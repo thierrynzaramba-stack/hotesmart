@@ -1651,9 +1651,18 @@ async function remplacanteApresRefus ({ userId, propertyId, departureDate, menag
     const exclus = new Set(refus.get(String(menageId)) || [])
     exclus.add(String(refusee))
 
+    // ⚠ UNE PERSONNE D'OFFICE QUI VIENT DE REFUSER EST ABSENTE POUR CE MENAGE
+    // (review du lot mode-et-rang, constat D1). Depuis le 29 novembre 2026, la
+    // porteuse BORNE la file de proposition : la laisser dans les liaisons
+    // calculait la borne contre elle, puis l'ecartait plus bas — et le renfort
+    // classe apres elle n'etait jamais sollicite (`orphaned` + verrou, alerte).
+    // Vecu en test : Marie, proposee, passee « d'office r1 » en un clic, refuse ;
+    // la troisieme « avec validation r2 » doit prendre le relais.
+    const toutes = liaisonsParBien.get(`${userId}|${String(propertyId)}`) || []
     const bien = {
       userId, propertyId: String(propertyId),
-      liaisons: liaisonsParBien.get(`${userId}|${String(propertyId)}`) || [],
+      liaisons: toutes.filter(l => !(l.requires_ack === false &&
+        exclus.has(String(l.provider_id != null ? l.provider_id : l.providerId)))),
       regles: dispos.regles, exceptions: dispos.exceptions, conges: dispos.conges
     }
     const choix = deciderParGarde(bien, departureDate, { exclus })

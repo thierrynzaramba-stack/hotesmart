@@ -34,6 +34,11 @@ const REGINA = 'p-regina', SECONDE = 'p-seconde', TROISIEME = 'p-troisieme'
 // ─── LE CAS RÉEL DE BAGNÈRES-DE-BIGORRE ────────────────────────────────────
 // Régina : attitrée tous les jours (`weekdays` NULL), assignée d'office.
 // La seconde : le week-end une semaine sur deux, doit confirmer.
+// ⚠ RANGS INVERSÉS DEPUIS LE 29 NOVEMBRE 2026 (spec-menages-mode-et-rang §3).
+// Le rang compte désormais pour toutes : une personne à confirmer n'est
+// sollicitée À CÔTÉ de la porteuse que si elle est classée AVANT elle. Le cas
+// « la seconde reçoit la proposition ses week-ends, Régina porte » s'écrit donc
+// seconde rang 1, Régina rang 2 — c'est ce que l'hôte règle pour l'obtenir.
 const WEEKEND_QUINZAINE = construireRrule({ jours: [0, 6], toutesLesNSemaines: 2, depuis: '2026-09-05' })
 const AVANT = Date.parse('2026-09-01T08:00:00Z')   // 4 jours avant le samedi « on »
 
@@ -41,8 +46,8 @@ function bagneres ({ liaisons = null, exceptions = [], regles = null } = {}) {
   return {
     userId: COMPTE, propertyId: '209413',
     liaisons: liaisons || [
-      { provider_id: REGINA,  rang: 1, weekdays: null,   requires_ack: false, active: true },
-      { provider_id: SECONDE, rang: 2, weekdays: [0, 6], requires_ack: true,  active: true }
+      { provider_id: REGINA,  rang: 2, weekdays: null,   requires_ack: false, active: true },
+      { provider_id: SECONDE, rang: 1, weekdays: [0, 6], requires_ack: true,  active: true }
     ],
     regles: indexerParPrestataire(regles || [
       { user_id: COMPTE, provider_id: SECONDE, rrule: WEEKEND_QUINZAINE, active: true }
@@ -162,9 +167,12 @@ test('une liaison SANS jours attitrés n\'est JAMAIS sollicitée', async () => {
   // tant qu'aucun écran ne permet de régler ces jours, ferait recevoir une
   // proposition à CHAQUE départ, donc un SMS par ménage, à quelqu'un qui n'a
   // jamais déclaré prendre ces jours-là. Le défaut est le silence.
+  // La seconde est classée AVANT Régina : seuls ses jours non réglés la taisent
+  // (classée après, la règle du rang la tairait aussi, et le test passerait
+  // pour une autre raison que la sienne).
   const c = deciderParGarde(bagneres({ liaisons: [
-    { provider_id: REGINA,  rang: 1, weekdays: null, requires_ack: false, active: true },
-    { provider_id: SECONDE, rang: 2, weekdays: null, requires_ack: true,  active: true }
+    { provider_id: REGINA,  rang: 2, weekdays: null, requires_ack: false, active: true },
+    { provider_id: SECONDE, rang: 1, weekdays: null, requires_ack: true,  active: true }
   ], regles: [] }), '2026-09-05', { maintenant: AVANT })
   assert.strictEqual(c.providerId, REGINA, 'la porteuse d\'office n\'est PAS concernée')
   assert.strictEqual(c.offeredTo, null, 'aucune proposition, donc aucun SMS')
@@ -172,8 +180,8 @@ test('une liaison SANS jours attitrés n\'est JAMAIS sollicitée', async () => {
 
 test('les jours RÉGLÉS rouvrent la sollicitation, sans rien d\'autre à faire', async () => {
   const c = deciderParGarde(bagneres({ liaisons: [
-    { provider_id: REGINA,  rang: 1, weekdays: null,   requires_ack: false, active: true },
-    { provider_id: SECONDE, rang: 2, weekdays: [0, 6], requires_ack: true,  active: true }
+    { provider_id: REGINA,  rang: 2, weekdays: null,   requires_ack: false, active: true },
+    { provider_id: SECONDE, rang: 1, weekdays: [0, 6], requires_ack: true,  active: true }
   ], regles: [] }), '2026-09-05', { maintenant: AVANT })
   assert.strictEqual(c.offeredTo, SECONDE)
 })
@@ -204,25 +212,69 @@ test('personne d\'office ET personne aux jours réglés : ce n\'est PAS silencie
     'jamais `orphaned` : rien d\'humain n\'a été décidé, et le rattrapage doit pouvoir reprendre ce ménage')
 })
 
-test('la file de proposition suit le CLASSEMENT DU JOUR, pas la place de la porteuse', async () => {
-  // ⚠ C'est le déroulé du tableau §12.4 : Régina est rang 1 ET d'office, la
-  // seconde rang 2 et doit confirmer — et c'est bien à la seconde qu'on propose.
-  // Borner la file aux candidates qui PRIMENT sur la porteuse ne proposait plus
-  // jamais rien sur le seul cas réel du dépôt : proposition et escalade
-  // seraient nées mortes.
+// ─── LE RANG COMPTE POUR TOUTES (décision de Thierry, 29 novembre 2026) ────
+// spec-menages-mode-et-rang §2. Remplace le test « la file de proposition suit
+// le CLASSEMENT DU JOUR, pas la place de la porteuse », qui gravait le modèle
+// parallèle du 4 septembre : une personne à confirmer était sollicitée à côté
+// de la porteuse QUEL QUE SOIT son rang. Vécu le 29 novembre : Ana, « Proposé
+// en 1er » sur La bulle, recevait chaque ménage de Régina (d'office, rang 1)
+// alors que Thierry la voulait en renfort.
+
+test('porteuse d\'office rang 1, à confirmer rang 2 et 3 : PERSONNE n\'est sollicité', async () => {
   const bien = bagneres({ liaisons: [
     { provider_id: REGINA,    rang: 1, requires_ack: false, active: true },
-    { provider_id: SECONDE,   rang: 2, requires_ack: true, weekdays: TOUS_LES_JOURS,  active: true },
-    { provider_id: TROISIEME, rang: 3, requires_ack: true, weekdays: TOUS_LES_JOURS,  active: true }
+    { provider_id: SECONDE,   rang: 2, requires_ack: true, weekdays: TOUS_LES_JOURS, active: true },
+    { provider_id: TROISIEME, rang: 3, requires_ack: true, weekdays: TOUS_LES_JOURS, active: true }
   ], regles: [] })
   const c = deciderParGarde(bien, '2026-09-05', { maintenant: AVANT })
   assert.strictEqual(c.providerId, REGINA)
-  assert.strictEqual(c.offeredTo, SECONDE, 'la première qui doit confirmer')
-  // Elle refuse : la suivante du classement, jamais la porteuse (elle porte déjà).
-  const apres = deciderParGarde(bien, '2026-09-05',
-    { maintenant: AVANT, exclus: new Set([SECONDE]) })
+  assert.strictEqual(c.status, 'accepted')
+  assert.strictEqual(c.offeredTo, null, 'classées après la porteuse : en renfort, pas sollicitées')
+  assert.deepStrictEqual(c.proposees, [])
+})
+
+test('à RANG ÉGAL, la porteuse d\'office gagne : la personne à confirmer n\'est pas sollicitée', async () => {
+  // Thierry : « celle d'office gagne, car l'autre n'a pas le temps de valider ».
+  const c = deciderParGarde(bagneres({ liaisons: [
+    { provider_id: REGINA,  rang: 1, requires_ack: false, active: true },
+    { provider_id: SECONDE, rang: 1, requires_ack: true, weekdays: TOUS_LES_JOURS, active: true }
+  ], regles: [] }), '2026-09-05', { maintenant: AVANT })
+  assert.strictEqual(c.providerId, REGINA)
+  assert.strictEqual(c.offeredTo, null)
+})
+
+test('la porteuse ABSENTE ce jour-là : la personne de rang 2 à confirmer est sollicitée', async () => {
+  // Le renfort sert exactement à ça : personne d'office n'est là, donc la file
+  // n'est plus bornée par une porteuse.
+  const c = deciderParGarde(bagneres({
+    liaisons: [
+      { provider_id: REGINA,  rang: 1, requires_ack: false, active: true },
+      { provider_id: SECONDE, rang: 2, requires_ack: true, weekdays: TOUS_LES_JOURS, active: true }
+    ],
+    regles: [],
+    exceptions: [{ user_id: COMPTE, provider_id: REGINA, date: '2026-09-05', available: false }]
+  }), '2026-09-05', { maintenant: AVANT })
+  assert.strictEqual(c.providerId, null)
+  assert.strictEqual(c.offeredTo, SECONDE)
+  assert.strictEqual(c.status, 'offered')
+})
+
+test('classée AVANT la porteuse : sollicitée à côté, puis la suivante AVANT elle, jamais celles d\'après', async () => {
+  const bien = bagneres({ liaisons: [
+    { provider_id: SECONDE,   rang: 1, requires_ack: true,  weekdays: TOUS_LES_JOURS, active: true },
+    { provider_id: TROISIEME, rang: 2, requires_ack: true,  weekdays: TOUS_LES_JOURS, active: true },
+    { provider_id: REGINA,    rang: 2, requires_ack: false, active: true },
+    { provider_id: 'p-quatrieme', rang: 3, requires_ack: true, weekdays: TOUS_LES_JOURS, active: true }
+  ], regles: [] })
+  const c = deciderParGarde(bien, '2026-09-05', { maintenant: AVANT })
+  assert.strictEqual(c.providerId, REGINA, 'la porteuse garde le ménage tant que personne n\'a accepté')
+  assert.deepStrictEqual(c.proposees, [SECONDE])
+  assert.strictEqual(c.rangsRestants, 1, 'seul le rang 1 est avant la porteuse : le délai ne se partage pas')
+  // Elle refuse : la troisième est au rang de la porteuse, la quatrième après —
+  // personne d'autre n'est sollicité, le ménage reste chez Régina.
+  const apres = deciderParGarde(bien, '2026-09-05', { maintenant: AVANT, exclus: new Set([SECONDE]) })
   assert.strictEqual(apres.providerId, REGINA)
-  assert.strictEqual(apres.offeredTo, TROISIEME)
+  assert.deepStrictEqual(apres.proposees, [])
 })
 
 // ─── L'ESCALADE : REFUS ET EXPIRATION (§12.4) ──────────────────────────────

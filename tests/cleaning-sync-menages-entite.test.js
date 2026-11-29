@@ -1197,9 +1197,13 @@ const { construireRrule } = require('../lib/cleaning/availability')
 const WEEKEND_QUINZAINE = construireRrule({ jours: [0, 6], toutesLesNSemaines: 2, depuis: '2026-09-05' })
 const T0 = Date.parse('2026-09-01T08:00:00Z')
 
+// ⚠ RANGS INVERSÉS DEPUIS LE 29 NOVEMBRE 2026 (spec-menages-mode-et-rang §3) :
+// une personne à confirmer n'est sollicitée à côté de la porteuse que si elle
+// est classée AVANT elle. Le cas des week-ends s'écrit donc seconde rang 1,
+// Régina rang 2 — c'est le réglage que l'hôte fait pour l'obtenir.
 const BAGNERES = [
-  { user_id: U, property_id: '209413', provider_id: REGINA,   rang: 1, weekdays: null,   requires_ack: false, active: true },
-  { user_id: U, property_id: '209413', provider_id: NOUVELLE, rang: 2, weekdays: [0, 6], requires_ack: true,  active: true }
+  { user_id: U, property_id: '209413', provider_id: REGINA,   rang: 2, weekdays: null,   requires_ack: false, active: true },
+  { user_id: U, property_id: '209413', provider_id: NOUVELLE, rang: 1, weekdays: [0, 6], requires_ack: true,  active: true }
 ]
 const REGLES_SECONDE = [{ user_id: U, provider_id: NOUVELLE, rrule: WEEKEND_QUINZAINE, active: true }]
 
@@ -1715,11 +1719,14 @@ test('RANG : un ménage ACCEPTÉ par une du rang n\'est PAS reproposé à sa col
   assert.strictEqual(etat.notifs.length, 0, 'aucun SMS à Tiphaine')
 })
 
-test('RANG : porteuse d\'office SEULE, le modèle parallèle propose toujours au rang (non-régression)', async () => {
+test('RANG : porteuse d\'office SEULE, la proposition à côté part toujours au rang (non-régression)', async () => {
   // Le correctif ci-dessus ne doit pas éteindre la proposition à côté d'une
-  // porteuse d'office qui n'est pas du rang sollicité.
+  // porteuse d'office qui n'est pas du rang sollicité. ⚠ Depuis le 29 novembre
+  // 2026 (spec-menages-mode-et-rang §2), le rang sollicité doit être classé
+  // AVANT la porteuse : Régina passe en rang 3 (à rang 1, égal à celui de Lena
+  // et Tiphaine, elle gagnerait et personne ne serait sollicité).
   const etat = preparer({
-    liaisons: [{ user_id: U, property_id: '209413', provider_id: REGINA, rang: 1, weekdays: null, requires_ack: false, active: true },
+    liaisons: [{ user_id: U, property_id: '209413', provider_id: REGINA, rang: 3, weekdays: null, requires_ack: false, active: true },
                ...OFURO(false)],
     propositions: [{ id: 'm1', user_id: U, property_id: '209413', booking_id: 'b1',
                      departure_date: '2026-09-05', provider_id: REGINA, status: 'accepted' }]

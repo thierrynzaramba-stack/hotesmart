@@ -687,10 +687,11 @@
     // ⚠ TROIS RÉGLAGES PAR BIEN, ET ILS NE DISENT PAS LA MÊME CHOSE :
     //   - la case du bien : est-ce qu'elle y intervient ;
     //   - les JOURS (L-D) : quels jours vous lui confiez CE bien (`weekdays`) ;
-    //   - l'ENGAGEMENT : d'office, ou elle confirme (`requires_ack`).
-    // Le rang, lui, n'apparaît plus : il ne sert qu'à départager deux personnes
-    // et à décider qui remplace, et le lui faire choisir revenait à lui faire
-    // régler l'engagement par la bande (lot 3.3).
+    //   - l'ENGAGEMENT : d'office, ou elle confirme (`requires_ack`) ;
+    //   - le RANG (1-3) : l'ordre de passage, POUR TOUTES depuis le 29 novembre
+    //     2026 (spec-menages-mode-et-rang) — une personne qui confirme n'est
+    //     sollicitée que si elle est classée AVANT la personne d'office, et à
+    //     rang égal, d'office gagne.
     //
     // ⚠ « D'office » n'est PAS le défaut : c'est le rôle le plus engageant, il
     // se choisit. On ne devient pas responsable d'un logement par accident.
@@ -710,7 +711,7 @@
             <option value="0">D'office — elle reçoit sans confirmer</option>
           </select>
           <select class="form-input rang-num" id="rang-${p.id}" data-bien="${p.id}"
-                  aria-label="Rang sur ce bien" title="Les personnes du même rang reçoivent la proposition en même temps ; le rang 2 n'est sollicité que si personne du rang 1 n'a accepté.">
+                  aria-label="Rang sur ce bien" title="Le rang compte pour toutes : une personne qui confirme n'est sollicitée que si elle est classée avant la personne d'office (à rang égal, d'office gagne). Les personnes du même rang reçoivent la proposition en même temps ; le rang suivant ne l'est que si personne n'a accepté.">
             <option value="1" selected>Rang 1</option>
             <option value="2">Rang 2</option>
             <option value="3">Rang 3</option>
