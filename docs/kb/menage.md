@@ -1226,8 +1226,13 @@ d'abord en **notification** sur les téléphones qu'elle a abonnés depuis sa pa
     est effacé** (`vu_le`, `vu_par` à `null` — sa validation d'avant ne vaut plus : l'hôte
     relit « Pas vu », les relances repartent), et sa porteuse est prévenue, ménage à venir
     seulement : « Le ménage du {jour} - {bien} est de nouveau prévu. » si elle en était,
-    l'avis « Nouveau ménage » si la garde le donne à une autre. Un ménage verrouillé revient
-    sans personne : rien à prévenir.
+    l'avis « Nouveau ménage » si la garde le donne à une autre. Un ménage **verrouillé**
+    (`assigned_by = 'manual'`) revient **tel qu'il était** : chez sa porteuse si elle est
+    encore active — elle reçoit « de nouveau prévu » —, sans personne s'il n'en avait pas
+    (refus, « Personne ») ou si sa porteuse a été désactivée depuis. ⚠️ Corrigé en recette le
+    29 novembre 2026 : la branche vidait `provider_id`, donc un ménage **confié à la main**
+    (« Assigner » pose aussi le verrou) revenait sans personne et sans avis
+    (docs/kb/pwa.md §13.19).
   - **proposé par l'hôte** (**Q48** de Thierry, 19 nov. 2026) — `reassigner`, geste
     « Proposer » : celle à qui l'hôte propose reçoit « Ménage à confirmer », avec l'échéance
     écrite, ménage à venir seulement. Ce silence (« c'est la PWA qui l'annonce ») datait d'avant
@@ -2143,7 +2148,7 @@ verrou :
 |---|---|---|
 | `api/menages.js` — l'hôte désassigne | `unassigned` | **décision de l'hôte** |
 | `api/menages-public.js` — un refus, et personne ne porte | `orphaned` | **un refus**, l'hôte n'y est pour rien |
-| `sync-menages-entite.js` — résurrection | `orphaned` | conserve le verrou d'avant, quel qu'il soit |
+| `sync-menages-entite.js` — résurrection | `accepted` chez sa porteuse active, sinon `orphaned` | conserve le verrou d'avant, quel qu'il soit (porteuse rendue depuis le 29 novembre 2026) |
 
 Filtrer sur `assigned_by <> 'manual'` écartait donc **tous les ménages refusés** —
 c'est-à-dire le cas principal, celui qui a le plus besoin d'un preneur. Et la
@@ -2312,7 +2317,7 @@ décisions qui n'ont rien à voir** :
 | `api/menages.js` | `unassigned` | l'**hôte** a désassigné à la main |
 | `api/menages-public.js` (refus) | `orphaned` | une **prestataire** a refusé, personne ne porte |
 | `api/menages-public.js` (prise, lot 2) | inchangé | une **prestataire** s'est saisie du ménage |
-| `lib/cleaning/sync-menages-entite.js` | `orphaned` | résurrection : conserve le verrou d'avant, **quel qu'il soit** |
+| `lib/cleaning/sync-menages-entite.js` | `accepted` chez sa porteuse active, sinon `orphaned` | résurrection : conserve le verrou d'avant, **quel qu'il soit**, et sa porteuse (29 novembre 2026) |
 
 Le lot 2 s'en sort en lisant le **statut** : `unassigned` + `manual` = l'hôte,
 `orphaned` = personne ne porte. Ça tient pour les trois premiers écrivains.

@@ -51,7 +51,10 @@ function preparer ({ snaps = [], menages = [], liaisons = [], erreurSnaps = null
                      bilanNotif = { sms: true, email: false },
                      // PWA lot 3 : une ANNULATION refusée par la base (seulement
                      // les mises à jour qui passent `status: 'cancelled'`).
-                     erreurAnnulation = null } = {}) {
+                     erreurAnnulation = null,
+                     // Recette du 29 novembre 2026 : les porteuses relues avant
+                     // de rendre un ménage verrouillé (profils, ou panne).
+                     profils = [], erreurProfils = null } = {}) {
   const etat = { hote: [], inseres: [], majs: [], journal: [], incidents: [], requetes: [],
                  notifs: [], annulations: [], retours: [] }
 
@@ -187,6 +190,11 @@ function preparer ({ snaps = [], menages = [], liaisons = [], erreurSnaps = null
                    error: null }
         }
         if (table === 'property_cleaning_providers') return { data: liaisons, error: null }
+        if (table === 'profiles') {
+          if (erreurProfils) return { data: null, error: erreurProfils }
+          // ⚠ LE DOUBLE APPLIQUE SON FILTRE `in('id', …)`.
+          return { data: profils.filter(p => !a.ins || a.ins.v.map(String).includes(String(p.id))), error: null }
+        }
         if (table === 'properties') {
           if (erreurBiens) return { data: null, error: erreurBiens }
           // ⚠ LA LECTURE DES BIENS ARCHIVES EST UNE AUTRE LECTURE. Elle porte
@@ -578,14 +586,85 @@ test('Q47 : revenu chez QUELQU’UN D’AUTRE, c’est un « Nouveau ménage » 
   assert.strictEqual(b.ressuscites, 1)
   assert.deepStrictEqual(passe.retours, [])
 
+  // Verrouillé SANS porteuse (refus, « Personne », porteuse supprimée — clé
+  // étrangère en SET NULL, `accepted_at` resté posé) : il revient sans personne.
   const verrou = preparer({
     snaps: [SNAP({ departure: jour(3) })],
-    menages: [ANNULE_VU({ assigned_by: 'manual' })],
+    menages: [ANNULE_VU({ assigned_by: 'manual', provider_id: null, vu_par: null,
+                          accepted_at: '2026-11-01T08:00:00Z' })],
     liaisons: [{ user_id: U, property_id: '209413', provider_id: REGINA, rang: 1, requires_ack: false }]
   })
   await require('../lib/cleaning/sync-menages-entite').synchroniserMenages()
-  assert.deepStrictEqual(verrou.retours, [], 'verrouillé : revient sans personne, personne à prévenir')
-  assert.strictEqual(verrou.majs.find(m => m.ids[0] === 'm1').row.vu_par, null)
+  assert.deepStrictEqual(verrou.retours, [], 'verrouillé sans porteuse : revient sans personne, personne à prévenir')
+  assert.deepStrictEqual(verrou.notifs, [])
+  const majVerrou = verrou.majs.find(m => m.ids[0] === 'm1').row
+  assert.strictEqual(majVerrou.provider_id, null)
+  assert.strictEqual(majVerrou.status, 'orphaned')
+  assert.strictEqual(majVerrou.accepted_at, null, 'pas de « pris le … » sans porteuse')
+  assert.strictEqual(majVerrou.vu_par, null)
+})
+
+test('recette du 29 novembre (review, constat 1) : sa porteuse DÉSACTIVÉE depuis l’annulation ne le récupère pas', async () => {
+  const etat = preparer({
+    snaps: [SNAP({ departure: jour(3) })],
+    menages: [ANNULE_VU({ provider_id: NOUVELLE, vu_par: NOUVELLE, assigned_by: 'manual',
+                          accepted_at: '2026-11-01T08:00:00Z' })],
+    liaisons: [{ user_id: U, property_id: '209413', provider_id: REGINA, rang: 1, requires_ack: false }],
+    profils: [{ id: NOUVELLE, account_user_id: U, active: false, access_mode: 'lien' }]
+  })
+  const bilan = await require('../lib/cleaning/sync-menages-entite').synchroniserMenages()
+  assert.strictEqual(bilan.ressuscites, 1)
+  const maj = etat.majs.find(m => m.ids[0] === 'm1').row
+  assert.strictEqual(maj.provider_id, null, 'personne ne porte : l’hôte le voit « non assigné »')
+  assert.strictEqual(maj.status, 'orphaned')
+  assert.strictEqual(maj.assigned_by, 'manual', 'ni la garde ni l’automate ne reprennent sa décision')
+  assert.strictEqual(maj.accepted_at, null)
+  assert.match(maj.assignment_reason, /desactivee/)
+  assert.deepStrictEqual(etat.retours, [])
+  assert.deepStrictEqual(etat.notifs, [])
+})
+
+test('recette du 29 novembre (review, constat 1) : porteuses illisibles — le ménage verrouillé attend le cycle suivant', async () => {
+  const results = { errors: [] }
+  const etat = preparer({
+    snaps: [SNAP({ departure: jour(3) })],
+    menages: [ANNULE_VU({ provider_id: NOUVELLE, vu_par: NOUVELLE, assigned_by: 'manual' })],
+    liaisons: [{ user_id: U, property_id: '209413', provider_id: REGINA, rang: 1, requires_ack: false }],
+    erreurProfils: { message: 'panne' }
+  })
+  const bilan = await require('../lib/cleaning/sync-menages-entite').synchroniserMenages(results)
+  assert.strictEqual(bilan.ressuscites, 0, 'il reste annulé : rien n’est rendu à une porteuse qu’on n’a pas pu relire')
+  assert.deepStrictEqual(etat.majs.filter(m => m.ids.includes('m1')), [])
+  assert.deepStrictEqual(etat.retours, [])
+  assert.deepStrictEqual(results.errors.map(e => e.context), ['sync_menages_entite_porteuses'])
+})
+
+test('LE TEST QUI COMPTE (recette du 29 novembre 2026) : un ménage CONFIÉ À LA MAIN, annulé puis revenu, revient chez SA porteuse — et elle est prévenue', async () => {
+  // ⚠ Le défaut : « Assigner » pose `assigned_by = 'manual'`, et la résurrection
+  // d'un ménage verrouillé vidait `provider_id`. Vécu en recette : le ménage
+  // confié à Berthe est revenu « orphaned », sans personne et sans avis, alors
+  // qu'elle avait reçu « annulé ».
+  const etat = preparer({
+    biens: BIENS_NOMMES,
+    snaps: [SNAP({ departure: jour(3) })],
+    menages: [ANNULE_VU({ provider_id: NOUVELLE, vu_par: NOUVELLE, assigned_by: 'manual',
+                          assignment_reason: 'Assigne directement par l\'hote (sans confirmation).' })],
+    // La garde du jour désignerait une AUTRE personne : la décision de l'hôte prime.
+    liaisons: [{ user_id: U, property_id: '209413', provider_id: REGINA, rang: 1, requires_ack: false }],
+    profils: [{ id: NOUVELLE, account_user_id: U, active: true, access_mode: 'lien' }]
+  })
+  const bilan = await require('../lib/cleaning/sync-menages-entite').synchroniserMenages()
+  assert.strictEqual(bilan.ressuscites, 1)
+  const maj = etat.majs.find(m => m.ids[0] === 'm1').row
+  assert.strictEqual(maj.provider_id, NOUVELLE, 'sa porteuse, pas celle de la garde')
+  assert.strictEqual(maj.status, 'accepted')
+  assert.strictEqual(maj.assigned_by, 'manual', 'le verrou survit')
+  assert.strictEqual(maj.assignment_reason, 'Assigne directement par l\'hote (sans confirmation).')
+  assert.ok(!('accepted_at' in maj), 'son acceptation d\'avant n\'est pas réécrite')
+  assert.strictEqual(maj.vu_le, null, 'le « Vu » d\'avant ne vaut plus (Q47)')
+  assert.deepStrictEqual(etat.retours.map(r => [r.providerId, r.departureDate]), [[NOUVELLE, jour(3)]],
+    '« de nouveau prévu » à celle qui le portait')
+  assert.deepStrictEqual(etat.notifs, [], 'pas de « Nouveau ménage » : elle en était')
 })
 
 // ─── Isolation multi-comptes ───────────────────────────────────────────────

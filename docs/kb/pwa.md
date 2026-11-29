@@ -3071,3 +3071,84 @@ Aucun constat de sécurité : correction sans nouvelle review.
 10. **Actions** — une seule à la fois ; suffixe à la seconde ; avertissement
     au-delà de 7 jours quand le bien est « à confirmer ».
 11. **Référence de la spec** — l'en-tête dit qu'elle vit sur `pwa-lot-3-spec`.
+
+### 13.19 Recette du 29 novembre 2026 (staging, Samsung de Thierry, Berthe Recette)
+
+Gestes de l'hôte joués par Claude dans le Chrome de Thierry (sa demande),
+script `--annuler` / `--retablir` / `--cron` par Thierry :
+
+| pièce | résultat |
+|---|---|
+| « Proposer » de l'hôte → « Ménage à confirmer » | **reçu** |
+| « Retirer la proposition » → « ne vous est plus confié » | **reçu** (un premier essai, 22 h 27, envoyé et accepté par le service — `dernier_envoi_le` posé — n'a rien montré : le téléphone était en « Ne pas déranger ») |
+| « Assigner » → « Nouveau ménage » | **reçu** |
+| réservation annulée + cron → « annulé » | **reçu** |
+| réservation rétablie + cron → « de nouveau prévu » (Q47) | ❌ **rien** : le ménage est revenu `orphaned`, sans porteuse |
+| proposition du moteur à la création (départ dans 3 jours) | ❌ **rien** : voir plus bas |
+
+**Défaut du retour (corrigé sur la branche, go de Thierry du 29 novembre).**
+« Assigner » pose `assigned_by = 'manual'`, et la résurrection d'un ménage
+verrouillé vidait `provider_id` : un ménage confié à la main revenait sans
+personne, et sa porteuse — prévenue de l'annulation — n'apprenait jamais son
+retour. Un test du lot 3 FIGEAIT ce comportement (« verrouillé : revient sans
+personne ») : REVIEW.md règle 17. Correctif : le verrou garde sa porteuse.
+
+**Silence à la création (question Q52 posée à Thierry, en attente).** Un
+ménage créé à moins de 7 jours du départ naît DÉJÀ proposé (ou attribué) par
+`colonnesAssignation`, et aucun avis ne part à la création — ni SMS avant le
+lot 3, ni notification depuis. `poserPropositionsDues` ne le reprend pas : il
+est déjà proposé. Seuls les départs à plus de 7 jours sont annoncés, à leur
+entrée dans la fenêtre. Le cas silencieux est donc la réservation de dernière
+minute, celle où l'avis compte le plus.
+
+**Hors lot, à router (moteur des prestataires).** Le ménage de test du
+28 novembre, passé, a été re-proposé à « Carla » le 29 au soir, avec une
+échéance après son départ : l'escalade d'une proposition expirée ne vérifie
+pas que le ménage est encore à venir.
+
+**Staging.** Le premier passage complet du cron a dépassé sa minute (504) ;
+les suivants : 35 s, puis 6 s. `CRON_SECRET` de staging était illisible
+(variable « sensible ») et absente du `.env.staging` de Thierry : une valeur
+NEUVE a été posée pour staging seul (écrite dans le fichier et dans Vercel
+sans affichage, staging redéployé).
+
+### 13.20 Trace de la review du correctif du retour (29 novembre 2026)
+
+Sous-agent, arbre `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`,
+HEAD `ea64d34e11171eb4f0becd234c63177aff261600`, diff non commité
+(`lib/cleaning/sync-menages-entite.js`, `tests/cleaning-sync-menages-entite.test.js`).
+Rapport tel quel :
+
+> **Arbre lu :** `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`, HEAD `ea64d34e11171eb4f0becd234c63177aff261600`. Je n'ai relu que le diff non commité, soit `lib/cleaning/sync-menages-entite.js` et `tests/cleaning-sync-menages-entite.test.js`. Pour la contre-épreuve, j'ai copié l'arbre hors du worktree, dans `/tmp`, puis supprimé la copie. Le worktree n'a pas bougé.
+>
+> **Mesures :** fichier de test sur l'arbre corrigé : 105 verts, 0 rouge ; même résultat avec l'horloge décalée à J+4, J+30, J+60 et J+200 ; code de HEAD avec les nouveaux tests : 1 rouge, le nouveau test, et lui seul — il rougit donc bien contre le code d'avant ; suites voisines (prise, offre, réassignation, notifications, archivage) : 196 verts, 0 rouge.
+>
+> **1. MINEUR — `lib/cleaning/sync-menages-entite.js:582-586` : une porteuse désactivée pendant l'annulation récupère le ménage sans le savoir, et l'hôte n'est pas alerté.** La branche reprend `m.provider_id` sans vérifier que la personne est encore active. Or la désactivation (`api/membres.js:509-518`, `basculerActivite`) passe `profiles.active` à false et supprime son lien, mais ne touche aucune ligne `menages`. Scénario : l'hôte confie à la main le ménage à Berthe ; le voyageur décale son départ, le ménage est annulé, Berthe reçoit « annulé » ; l'hôte désactive Berthe ; le voyageur revient sur sa date : le ménage est ressuscité avec `provider_id = Berthe`, statut `accepted` ; l'avis « de nouveau prévu » ne part pas (`profilNotifiable` rend `null` quand `active === false`, `lib/cleaning/notifier-prestataire.js:89`) ; côté hôte, aucune alerte (pas de « non assigné » puisque quelqu'un porte le ménage, `shared/menages-a-traiter.js:234` ; pas de « pas vu », sans lien il n'y a pas d'alerte, `:204-211`). Effet : le logement n'est couvert par personne, sans aucun signal. Avant le correctif, ce même cas revenait `orphaned`, donc « non assigné » chez l'hôte : c'est une régression, étroite mais réelle. Correctif proposé : avant la boucle, une seule lecture groupée de `profiles` (id, active) filtrée par `.in('id', porteuses)`, `account_user_id` et `access_mode = 'lien'` ; porteuse absente ou inactive → branche sans porteuse (`provider_id` null, `orphaned`, `accepted_at` null, motif « porteuse désactivée depuis l'annulation ») ; panne de cette lecture → on ne ressuscite pas ces lignes à ce cycle, elles restent `cancelled`, le compte va dans `results.errors` ; côté tests, une option `profils` au double, le nouveau test déclarant NOUVELLE active.
+>
+> **2. MINEUR — `lib/cleaning/sync-menages-entite.js:2` (« DOC : docs/kb/menage.md (modif = MEME COMMIT) ») et `:579-587` : la base de connaissance n'est pas mise à jour dans le même commit.** `docs/kb/menage.md:1229-1231` dit encore « Un ménage verrouillé revient sans personne : rien à prévenir » — maintenant faux. Les tableaux en `:2146` et `:2315` disent « résurrection → `orphaned` » : écrire « `accepted` chez sa porteuse s'il y en a une, `orphaned` sinon ». Le commentaire de `api/menages-public.js:936-937` est périmé de la même façon. Correctif : mettre ces trois endroits à jour dans le commit du correctif.
+>
+> **3. MINEUR — `tests/cleaning-sync-menages-entite.test.js:581-594` : le `accepted_at: null` de la branche sans porteuse (`sync:586`) n'est vérifié par aucun test.** Mesure : clé supprimée dans une copie, le fichier reste à 105 verts. Quand ça compte : une ligne annulée dont la porteuse a été supprimée — la clé étrangère est en `ON DELETE SET NULL` (`migrations/0000-schema-initial.sql:4149`), `provider_id` passe à null mais `accepted_at` garde l'ancienne date ; sans la clé, la ligne reviendrait `orphaned` avec une date de prise, et la fiche afficherait « pris le … » (`api/garde.js:541`). Correctif : dans ce test, donner à `ANNULE_VU` un `accepted_at` et vérifier `majVerrou.accepted_at === null`.
+>
+> **Réponses aux questions.** (1) Tous les chemins qui écrivent `assigned_by = 'manual'` avec une porteuse — « Assigner » ou d'office posée à la main (`api/menages.js:1242`), « Prendre » depuis l'appli prestataire (`api/menages-public.js:1988-2001`), acceptation d'une proposition sur une ligne déjà `manual` (`:1349`), refus avec relève par la porteuse d'office (`:1477-1479`), « Retirer la proposition » — : « revenir à elle » est juste partout, sauf pour une porteuse désactivée (constat 1). Refus sans relève, retrait par l'appli prestataire, « Personne » : `provider_id` null, branche sans porteuse, juste. Porteuse avec une proposition en cours vers B : la proposition tombe (`SANS_OFFRE`), acceptable. Porteuse supprimée : clé étrangère `SET NULL`, donc `orphaned`, juste. Porteuse déliée du bien entre-temps : même état qu'une ligne vivante, pas un défaut du diff (« Assigner » vise légitimement une personne sans liaison, `api/menages.js:1217-1222`). (2) Aucune contrainte de la table ne refuse la ligne écrite (`menages_accepted_a_un_porteur`, `menages_proposee_pas_a_soi`, `menages_offre_datee`, `menages_offre_pas_a_soi`, `menages_proposee_non_vide` satisfaites ; déclencheur `menages_offered_to_vers_liste` cohérent ; aucune contrainte sur `accepted_at`) ; `accepted` est le bon statut. (3) Omettre `accepted_at` est correct : l'annulation n'écrit que `status` et `updated_at` (`sync:670-671`), la ligne garde l'instant réel de la prise ; le compteur « acceptés depuis 7 jours » de l'accueil (`api/ecran/aujourdhui.js:988`) ne recompte pas le ménage. (4) Le nouveau test prouve le comportement (porteuse ≠ personne de garde, verrou et motif conservés, `accepted_at` non réécrit, « Vu » effacé, « de nouveau prévu » et pas « Nouveau ménage ») ; le test modifié change d'objet comme voulu et garde l'essentiel ; il manque la vérification de `accepted_at` (constat 3).
+>
+> **Hors du diff, à signaler à la session concernée.** Dans `api/menages-public.js`, la branche finale du refus (`:1467-1494`) n'a pas de `.neq('status', 'cancelled')`, contrairement à l'acceptation (`:1373`) et au reste du tour (`:1444`). Une appli restée ouverte peut donc refuser sur un ménage annulé et repasser la ligne en `accepted` avec la porteuse d'office, ou en `orphaned` avec le verrou. Le cycle suivant la ré-annule, et la nouvelle porteuse reçoit un « annulé » pour un ménage qu'on ne lui avait pas annoncé.
+
+### 13.21 Suites données à la review du correctif du retour (29 novembre 2026)
+
+Aucun constat de sécurité : correction sans nouvelle review.
+
+1. **Porteuse désactivée** — une lecture groupée de `profiles` (id, compte,
+   `active`, `access_mode = 'lien'`) avant la boucle ; une porteuse inactive
+   ou absente fait revenir le ménage `orphaned`, verrou gardé, motif « Porteuse
+   desactivee depuis l'annulation. » ; une panne de cette lecture laisse ces
+   lignes annulées (reprises au cycle suivant) et s'inscrit dans
+   `results.errors` (`sync_menages_entite_porteuses`). Deux tests.
+2. **Documentation** — `docs/kb/menage.md` (Q47 et les deux tableaux des
+   écrivains du verrou) et le commentaire de `api/menages-public.js` disent la
+   règle nouvelle.
+3. **`accepted_at` sans porteuse** — vérifié à `null` dans le test du
+   verrouillé sans porteuse.
+
+Contre-épreuve : les trois tests neufs rougissent contre `ea64d34e`.
+Le constat « hors diff » (refus sur un ménage annulé, `api/menages-public.js`)
+est routé avec ceux du moteur, §13.19.

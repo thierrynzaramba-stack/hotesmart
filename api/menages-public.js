@@ -933,8 +933,10 @@ module.exports = async function handler(req, res) {
     //   api/menages.js         -> `unassigned` + manual : l'hote DESASSIGNE ;
     //   ce fichier (refus)     -> `orphaned`   + manual : quelqu'un a REFUSE et
     //                             plus personne ne porte le menage ;
-    //   sync-menages-entite.js -> `orphaned`   + manual : resurrection, qui
-    //                             conserve le verrou d'avant, quel qu'il soit.
+    //   sync-menages-entite.js -> `orphaned`   + manual : resurrection SANS
+    //                             porteuse (refus, « Personne », porteuse
+    //                             desactivee) ; avec une porteuse active, elle
+    //                             revient `accepted` chez elle (29 novembre 2026).
     // Un refus n'est PAS une decision de l'hote. C'est donc le STATUT qui
     // tranche : `unassigned` + manual = on n'y touche pas ; `orphaned` = personne
     // ne porte, on propose.
