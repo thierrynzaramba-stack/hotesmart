@@ -1782,6 +1782,7 @@
   "charges.motif_email_ligne_refusee": "An attachment could not be saved.",
   "charges.motif_email_quota_jour": "More than 50 invoices received by email in 24 hours: the next ones were not taken. Add them by hand, or send them again tomorrow.",
   "charges.sans_entite_choix": "No legal entity",
+  "charges.sans_entite_vue": "Properties without an entity",
   "charges.sans_entite_rappel": "These invoices belong to properties that are not linked to any legal entity. Link each property from its page: its invoices will move there automatically.",
   "charges.factures_sans_entite": "Invoices without a legal entity",
   "charges.refus_bien_requis": "Choose the property: an invoice without a legal entity belongs to a property.",
