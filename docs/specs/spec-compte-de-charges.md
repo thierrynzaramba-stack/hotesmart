@@ -4247,6 +4247,1462 @@ Migration et contrôle passés sur staging le 21 novembre à 17:02 (2 lignes à
   `tests/charges-page.test.js`, rouge sans le correctif. Pas de garde touchée :
   pas de nouvelle review.
 
+### 14.22 Lot 8c — charger en masse, parcourir pour valider (22 novembre 2026)
+
+Branche `charges-masse`, partie de `main` (`b2ef2115`, lot 8b en production).
+
+#### 14.22.1 Décisions de Thierry (22 novembre 2026)
+
+1. **La limite de lectures IA passe de 50 à 100 par compte et par jour.**
+2. **On dépose jusqu'à 50 fichiers d'un coup.**
+3. **« Règle de base : toutes les factures pour une entité de base, mais on peut
+   modifier après. »** Les factures d'un dépôt sont rattachées à une même
+   entité ; chacune se corrige ensuite dans sa fiche (logement compris).
+4. **Sur l'ordinateur, la facture s'affiche à droite** des champs, pour
+   modifier les informations en la regardant.
+5. **Deux façons d'enregistrer** : tout d'un coup, ou une par une pour
+   modifier (exemple donné : attribuer un logement de l'entité).
+   ⚠ « Tout d'un coup » est **retiré en recette** (14.22.9) : une par une
+   seulement, ouverte d'elle-même après le dépôt.
+6. **On parcourt les factures dans l'ordre de dépôt.**
+
+#### 14.22.2 Ce qui est à coder
+
+**Dépôt en masse.**
+- Le choix de fichiers accepte plusieurs fichiers ; au-delà de 50, rien ne
+  part et l'écran le dit.
+- Les fichiers partent **un par un**, par le chemin existant (`envoi`, dépôt
+  à l'URL signée, `confirmer`) : la reconnaissance des tableaux, la
+  conversion HEIC et la lecture IA restent celles d'un dépôt seul.
+- L'écran montre l'avancement (« 12 sur 50 ») ; un fichier refusé ne bloque
+  pas les suivants, et la liste des refus est donnée à la fin, nom par nom.
+- `MAX_ENVOIS_OUVERTS` (30 envois **non confirmés** sur 24 h) **reste à 30**
+  (correction au codage) : les fichiers partent un par un et chacun est
+  confirmé avant le suivant. ⚠ Un envoi qui échoue laisse sa ligne ouverte
+  24 h (review, M6) : **trois pannes de suite arrêtent le dépôt**, et l'écran
+  dit combien de fichiers ne sont pas partis.
+
+**L'entité (décision 3, remplacée le 22 novembre 2026 — voir 14.22.8).**
+- ~~L'entité affichée devient l'entité de base du dépôt~~ : abandonné en
+  recette. L'entité de chaque facture est **reconnue** à la lecture (SIRET ou
+  nom exact du destinataire), et **laissée vide dans le doute** ; l'hôte la
+  choisit alors pour enregistrer.
+
+**La fiche à l'ordinateur (décision 4).**
+- Sur un écran large, la fiche d'une facture s'ouvre en deux colonnes : les
+  champs à gauche, le document à droite (image ou PDF, par l'URL signée de
+  `consulter`, valable 60 s, rechargée à chaque fiche).
+- Au téléphone : voir 14.22.4.
+
+**Parcourir (décisions 5 et 6).**
+- La fiche porte « Enregistrer et suivante » et « Passer », et un compteur
+  (« 3 sur 17 »). L'ordre est celui du dépôt : `cree_le` puis `id`,
+  croissants, sur les factures « À vérifier » du compte.
+- « Enregistrer et suivante » valide par le chemin existant (`valider`) et
+  ouvre la suivante ; à la dernière, la fiche se ferme.
+
+**Enregistrer tout (décision 5) — RETIRÉ en recette (14.22.9).**
+- Un bouton dans « À traiter » : « Enregistrer les N factures complètes ».
+- Une facture est **complète** quand elle est « À vérifier », a une entité,
+  une catégorie et un montant TTC, et ne porte aucun signal non tranché
+  (doublon). Les autres restent dans « À traiter », à faire une par une.
+- Une confirmation dit le compte avant d'agir : « N factures vont être
+  enregistrées telles que lues. M restent à vérifier une par une. »
+- Côté serveur, une action `valider_lot` (au plus **20** identifiants par
+  appel — correction au codage : six requêtes par facture doivent tenir dans
+  les 60 s d'une fonction ; l'écran enchaîne les appels) qui applique à
+  chacune **la même validation** que `valider`, avec les valeurs lues ; elle
+  rend le nombre enregistré et la liste des refus avec leur code.
+
+**Dette 153, soldée dans ce lot.** « À traiter » se lit par curseur, au-delà
+des 50 premières lignes : un dépôt de 50 la dépasserait tout de suite.
+
+#### 14.22.3 Inventaire
+
+| Existant | Devient |
+|---|---|
+| Dépôt d'un fichier à la fois | Conservé, comme dépôt de un. |
+| Fiche d'une facture (champs, « Voir la facture », « Supprimer », « Valider ») | Conservée ; à l'ordinateur, le document s'affiche à droite. « Voir la facture » reste. |
+| Entité proposée par le code à la lecture | Conservée telle quelle : reconnue, ou vide dans le doute (14.22.8). |
+| Limite de 50 lectures IA par jour | 100. |
+| « À traiter » bornée à 50 lignes | Lue par curseur (dette 153). |
+
+#### 14.22.4 Le téléphone (décision de Thierry, 22 novembre 2026 : « oui d'accord »)
+
+Le dépôt en masse et « Vérifier une par une » existent aussi au téléphone
+(« Enregistrer tout » est retiré, 14.22.9), et la fenêtre de chargement y est
+la même. Le document y reste derrière « Voir la facture », faute de
+place pour deux colonnes : la fiche à deux colonnes n'est montée qu'au-delà de
+1 100 px de large (`deps.ecranLarge`), et rien n'est demandé au serveur
+au-dessous.
+
+#### 14.22.5 Case PERFORMANCE (à mesurer)
+
+1. Un endpoint d'écran : inchangé (`/api/ecran/charges`), plus une lecture
+   « À traiter suite » par curseur, seulement au clic.
+2. Donnée non urgente : sans objet.
+3. Cache navigateur : sans objet.
+4. `private, no-store` : inchangé (`api/charges.js` n'a plus d'action
+   nouvelle depuis 14.22.9).
+5. Statiques versionnés : inchangé.
+6. Lecture tronquée : c'est la dette 153 qu'on solde.
+7. Budget : le dépôt de 50 fichiers n'est pas un affichage ; l'écran garde
+   ses 2 appels.
+8. AVANT / APRÈS : à mesurer sur staging (appels, requêtes, octets de
+   l'écran ; durée d'un dépôt de 10 fichiers). Coût connu dès le code : à
+   l'ordinateur, chaque fiche ouverte demande une adresse de lecture
+   (`consulter`, une requête), pour afficher la facture.
+
+#### 14.22.6 Ce qui est codé (22 novembre 2026)
+
+**Serveur.**
+- `lib/charges.js` : `PLAFOND_LECTURES_JOUR` = 100. `ouvrirEnvoi` reçoit
+  `entiteId` : identifiant validé par motif, entité lue dans le compte, refus
+  400 `entite_invalide`, 403 `entite_hors_compte`, 409 `entite_archivee`,
+  **avant** toute ligne ni URL ; posée sur la ligne de l'envoi.
+  `appliquerLecture` relit `entite_juridique_id` et la **garde** ; les
+  entités ne sont lues (pour la proposition) que s'il n'y en a pas.
+  `estComplete`, `validerTelleQueLue`, `validerLot` (doublons retirés, motif
+  des identifiants, entités lues une fois pour le lot, une panne arrête le
+  lot et rend ce qui est déjà passé).
+- `api/charges.js` : `envoi` transmet `entite_id` ; action `valider_lot`.
+- `lib/charges/ecran.js` : `aTraiter(db, compte, curseur)` lit `PAGE + 1` et
+  rend `suite` ; la condition de la file et celle du curseur sont dans **un
+  seul** `or` (`and(or(…),or(…))`), jamais deux paramètres `or`. `aVerifier`
+  : statut `a_verifier`, `cree_le` puis `id` croissants, nombre exact à la
+  première page. `lireCurseurArrivee` : `cree_le|id`, motifs ancrés.
+- `api/ecran/charges.js` : `?suite_a_traiter=<curseur>` et
+  `?parcours=debut|<curseur>`, chacun une seule lecture ; un curseur forgé
+  est refusé en 400 avant toute requête ; la garde (titulaire) est celle de
+  l'écran.
+
+**Écran** (`shared/charges-vue.js`, `pages/charges.html`, `shared/ui.css`).
+- Le sélecteur de fichiers est `multiple`. Un seul fichier : le geste d'avant
+  (sa fiche s'ouvre). Plusieurs : « Dépôt 3 sur 12… », un par un, puis
+  « 10 factures déposées. 2 refusées : a.txt (motif) ; … », une seule
+  relecture de l'écran. Plus de 50 : rien ne part.
+- ~~L'entité de base est nommée sous le bouton~~ : retiré en recette
+  (14.22.8).
+- « À traiter » : « Afficher plus » à la place de « Et N de plus » ; deux
+  boutons dès qu'une facture est à vérifier : « Vérifier une par une » et
+  « Enregistrer les factures complètes ».
+- Parcours : compteur « 3 sur 17 », « Passer », « Enregistrer et suivante »
+  (le chemin `valider`) ; « Supprimer » passe aussi à la suivante ;
+  « Garder les deux » repeint la même fiche ; la page suivante se lit au fil ;
+  fermer la fiche arrête le parcours et relit l'écran.
+- « Enregistrer tout » : toute la file relue (40 pages au plus), les
+  complètes seules, confirmation avec les deux nombres, paquets de 20, bilan.
+- À l'ordinateur : fiche en deux colonnes (480 px de champs, la facture
+  dans un cadre à droite), adresse de 60 s demandée pour la fiche ouverte ;
+  une réponse arrivée après un changement de fiche est jetée.
+- `estComplete` est la même règle qu'au serveur, qui reste la garde.
+
+**Registre.** Dette 153 barrée, soldée par ce lot (effective en production).
+
+**Tests.** `tests/charges-masse.test.js` (serveur), `tests/charges-masse-page.test.js`
+(écran), ajouts à `charges-endpoint`, `charges-ecran`, `charges-page`,
+`charges-writer` ; le banc sait monter un écran d'ordinateur et déposer
+plusieurs fichiers. Contre-épreuve : vingt sabotages, chacun fait rougir au
+moins un test (entité d'un autre compte ou archivée acceptée, entité de base
+remplacée à la lecture, doublon compté complet au serveur et à l'écran, avoir
+signé deux fois, panne qui n'arrête pas le lot, lot sans borne, suite sans
+curseur, parcours à l'envers, entité non transmise, limite de 50 absente, un
+refus qui arrête le dépôt, entité archivée envoyée, pas de confirmation,
+valider qui ne passe pas à la suivante, page suivante non lue, commission en
+deux colonnes, document d'une autre fiche, fermeture qui ne relit pas).
+Suite complète : 9 250 verts à l'heure réelle, et à J+60.
+
+#### 14.22.7 Review du lot 8c (22 novembre 2026)
+
+Brief : arbre `/home/claude/hotesmart-8c`, branche `charges-masse`, plage
+`b2ef211591a5fa4babd7f2d44d2833ca2b546e2b..e5f52370d425a9fa7e39c8a996af45af414855ee`.
+Les fichiers cités sont tous dans la plage. **Aucun constat de sécurité** :
+les correctifs ne sont pas re-reviewés (une review par commit).
+
+**Rapport, recopié tel quel.**
+
+Review du lot 8c, branche `charges-masse` : aucun constat de sécurité, un constat bloquant
+
+**Arbre lu :** `/home/claude/hotesmart-8c`. **Branche :** `charges-masse`. **SHA de `git rev-parse HEAD` :** `e5f52370d425a9fa7e39c8a996af45af414855ee`. **Plage relue :** `b2ef211591a5fa4babd7f2d44d2833ca2b546e2b..e5f52370d425a9fa7e39c8a996af45af414855ee` (4 commits, 21 fichiers). Tous les fichiers cités ci-dessous sont dans ce diff. Je n'ai rien écrit dans l'arbre ; mes essais sont dans `/tmp/revue-8c/`. Les 6 fichiers de tests du lot passent : 223 verts, 0 rouge.
+
+##### SÉCURITÉ
+
+Rien trouvé (détail dans « Vérifié sans constat »).
+
+##### BLOQUANT
+
+**B1. Un dépôt de plusieurs fichiers se répartit sur deux entités si l'hôte change l'entité affichée pendant le dépôt.** `shared/charges-vue.js:1318`
+- **Cause :** dans `deposerUn`, `const base = entiteDeBase()` relit l'entité affichée **à chaque fichier**. `envoyerTous` (l. 1353) ne la fixe pas au départ.
+- **Pourquoi c'est probable :** un dépôt de 50 fichiers prend plusieurs minutes, car chaque `confirmer` attend la lecture IA. Pendant ce temps, la page reste utilisable, et changer d'entité pour regarder les totaux d'une autre société est un geste naturel.
+- **Scénario mesuré** (banc jsdom, `/tmp/revue-8c/essai-page.test.js`) : 3 fichiers déposés, l'hôte passe de « Moi » à « SCI » pendant le premier `confirmer`. Les `entite_id` envoyés sont `[ENT, ENT2, ENT2]`. Le bilan affiche « 3 factures déposées. » sans rien signaler.
+- **Conséquence :** des factures rattachées à une autre entité que celle choisie au dépôt, ce qui contredit la décision 3. « Enregistrer tout » peut ensuite les valider dans la mauvaise entité sans qu'aucune fiche ait été ouverte.
+- **Correction :** lire `entiteDeBase()` une fois avant la boucle, et la passer à `deposerUn`.
+
+##### MINEUR
+
+**M1. Un tableau d'amortissement reconnu garde l'entité de base, alors que la spec dit le contraire.**
+- **Où :** `lib/charges.js:369`. `champsDeTableau` ne remet pas `entite_juridique_id` à vide, alors que `passerEnTableau` le fait (l. 1068).
+- **Mesuré** (`/tmp/revue-8c/essai-serveur.test.js`) : sur une charge `a_lire` qui porte une entité, l'écriture `tableau` ne touche pas `entite_juridique_id`.
+- **Contradiction :** la spec §14.22.2 (`docs/specs/spec-compte-de-charges.md:4289`) dit « Un tableau d'amortissement reconnu l'efface, comme aujourd'hui ».
+- **Effet visible :** la ligne « Tableau d'amortissement », sans montant, apparaît aussi dans « Factures de <entité> ». La liste filtre par entité sur tous les statuts sauf `envoi`. Aucun total n'est faussé : le résumé ne compte que `a_verifier` et `validee`.
+- **Aucun test ne couvre ce cas.** Il faut corriger soit le code, soit la spec.
+
+**M2. Le parcours rouvre la fiche si l'hôte la ferme pendant la lecture de la page suivante.** `shared/charges-vue.js:1182-1193`
+- **Cause :** `suivante()` garde `p` en mémoire et, après l'`await pageDuParcours`, ne vérifie pas que le parcours tourne toujours.
+- **Mesuré** (`essai-parcours.test.js`) : « Passer » sur la dernière facture de la page, puis Échap pendant la lecture. Quand la réponse arrive, la fiche se rouvre sur « Fournisseur 2 », hors parcours, avec un bouton « Valider ».
+
+**M3. Une facture est sautée après un échec de lecture de la page suivante.** Même fonction, l. 1185 : `p.pos++` est fait avant la lecture.
+- **Mesuré** (`essai-saut.test.js`) : la page C1 échoue une fois. L'erreur s'affiche dans la fiche. Un nouveau « Passer » ouvre « Fournisseur 3 » : la facture 2 n'est jamais présentée.
+- **Variante après « Enregistrer et suivante » :** le bouton reste affiché sur une facture déjà validée. Un second clic la revalide, ce qui est sans dégât, puis ferme le parcours.
+
+**M4. La fiche d'un tableau garde la mise en page à deux colonnes.** `shared/charges-vue.js:672`
+- **Cause :** `peindreFicheTableau` ne retire pas la classe `chg-fiche--double`. Seule `peindreFiche` la bascule (l. 969).
+- **Mesuré** (banc, puis rendu Chrome headless) : à l'ordinateur, une facture ouverte puis un tableau ouvert donnent une fiche de 1280 px, avec 480 px de contenu et environ 800 px vides à droite.
+- **Même effet en plein parcours :** quand le type passe à « Tableau d'amortissement » (`changerNature` → `ouvrirFiche`).
+
+**M5. L'en-tête de « À traiter » déborde au téléphone.** `shared/ui.css:2285` et `:2364`
+- **Cause :** `.chg-bloc__tete` ne passe pas à la ligne (`flex-wrap` absent), et les boutons `.btn` sont en `nowrap`. Le bloc de boutons ne peut pas devenir plus étroit que « Enregistrer les factures complètes ».
+- **Mesuré** (Chrome headless, police de repli car Plus Jakarta Sans n'est pas installée ici) :
+  - à 360 px de large, la page défile horizontalement jusqu'à 406 px ;
+  - à 390 px, le débordement est encore de 16 px.
+- La fiche elle-même ne déborde pas au téléphone.
+
+**M6. `MAX_ENVOIS_OUVERTS` = 30 suppose qu'aucun envoi n'échoue (`lib/charges.js:57`, spec l. 4279).**
+- **Cause :** un dépôt au stockage (PUT) raté, ou un `confirmer` qui rend 503 (`stockage`, `conversion_occupee`), laisse sa ligne `envoi` ouverte pendant 24 h. `envoyerTous` continue malgré les pannes.
+- **Scénario :** un dépôt de photos en 4G instable, où les petits appels d'API passent mais les gros dépôts échouent. Les lignes ouvertes s'accumulent ; à 30, chaque `envoi` est refusé (429 `trop_d_envois`) pour tout le compte jusqu'à 24 h.
+- **Contradiction :** la phrase de la spec « un dépôt de 50 n'en tient jamais plus d'un ouvert à la fois » n'est vraie que si tout réussit.
+- **Piste :** supprimer la ligne quand le dépôt échoue, ou arrêter le dépôt après N pannes de suite.
+- Constat **lu**, pas mesuré.
+
+**M7. Un test n'apporte pas la preuve qu'il annonce.** `tests/charges-masse.test.js:116`
+- **Ce que le test affirme :** que `valider_lot` garde la période de la facture.
+- **Sabotage mesuré** (copie par `git archive` dans `/tmp`) : avec `validerTelleQueLue` qui envoie `periode_debut: null, periode_fin: null` (la période est alors effacée), `charges-masse` et `charges-endpoint` restent à 26 verts sur 26.
+- **Pourquoi :** la ligne de test n'a pas de période, et l'assertion accepte `null`.
+- **Le code, lui, est juste :** la période n'est pas envoyée, donc `valider` garde celle de la charge.
+
+**M8. Une facture déjà validée ailleurs est revalidée avec des valeurs périmées.** Constat lu.
+- **Cause :** le parcours ouvre les lignes telles qu'elles ont été lues au début, parfois des dizaines de minutes plus tôt.
+- **Scénario :** une facture validée entre-temps depuis un autre onglet ou appareil s'affiche « À vérifier ». « Enregistrer et suivante » la revalide, car `validee` est accepté par `valider`, et écrase sans un mot la correction faite ailleurs.
+- **Si la facture a été supprimée ailleurs :** l'erreur 404 s'affiche dans la fiche, et « Passer » continue.
+
+**M9. Une entité de base archivée avant la lecture IA est gardée.** `lib/charges.js:391`. Constat lu.
+- **Effet :** `estComplete` la compte comme complète, puis `valider_lot` la refuse en `entite_archivee` ; la fiche présélectionne l'entité archivée. Avant le lot, la proposition du code aurait choisi une entité active.
+- **Cas rare :** il faut que la lecture soit différée par le plafond ou une panne, puis faite par le cron.
+
+**Question produit à faire trancher par Thierry (lue, pas un défaut) :**
+- « Enregistrer tout » valide **toutes** les « À vérifier » complètes du compte, toutes entités confondues.
+- Cela inclut les factures dont l'entité n'est qu'une **proposition du code** : arrivées par e-mail, ou déposées avant le lot. Or le commentaire du code dit « la proposition est un confort, la validation la redemandera ».
+- La confirmation ne nomme pas les entités concernées.
+
+##### Vérifié sans constat
+
+- **Gardes (lu, et tests du lot) :**
+  - `api/charges.js` (`envoi` avec `entite_id`, `valider_lot`) et `api/ecran/charges.js` (`suite_a_traiter`, `parcours`) refusent un non-titulaire avant toute lecture.
+  - En-tête `private, no-store` posé avant le 405.
+- **Cloisonnement par compte :**
+  - Toutes les lectures et écritures de `charges` portent `user_id = compte`.
+  - L'entité envoyée à `envoi` est vérifiée par motif, puis lue dans le compte : refus 400, 403 ou 409, avant toute ligne et toute URL.
+  - Les identifiants de `valider_lot` sont résolus par `chargeDuCompte`. Un identifiant d'un autre compte rend 404 `charge_introuvable`, comme un identifiant inexistant : on ne peut pas savoir qu'il existe.
+  - Une liste de plus de 20, ou contenant un identifiant mal formé, est refusée en 400 avant toute requête.
+- **Curseurs :** `lireCurseurArrivee` valide l'instant et l'identifiant par des motifs ancrés, et l'instant est mis entre guillemets dans le filtre. Aucune injection possible dans `auDelaDe`. L'encodage de l'URL garde le `+` du fuseau.
+- **Imbrication `and(or(…),or(…))` dans un seul `.or()` (lu) :** la grammaire des opérateurs logiques de PostgREST est récursive. `or=(and(P,Q))` équivaut à P ET Q, et la forme non imbriquée du même filtre tourne déjà en production. Non exécuté contre un vrai PostgREST.
+- **Pagination de « À traiter » et du parcours :** les curseurs sont stricts et l'ordre est total (`cree_le`, puis `id`). Ni doublon ni trou quand des factures sortent de la file ; « Passer » ne fait pas de double. La garde de génération de « Afficher plus » de « À traiter » est correcte.
+- **`validerLot` et `validerTelleQueLue` :**
+  - Elles passent par `valider` : même catégorie, même entité active du compte, même logement de l'entité, même archivage, même clé de doublon.
+  - Avoir : montant remis positif par `Math.abs`, puis signé par `montantsDuType`.
+  - Avis d'impôt : HT = TTC et TVA = 0.
+  - Période non envoyée, donc gardée.
+  - La mémoïsation des entités se fait par appel, pour un seul compte. Un échec mémorisé arrête de toute façon le lot en 503.
+- **Lecture par le cron :** `lireEnAttente` passe par `appliquerLecture`, donc garde l'entité comme l'écran.
+- **Coût :**
+  - Plafond de lectures IA à 100.
+  - `valider_lot` : environ 4 requêtes par facture, au plus une dizaine, donc moins de 200 pour 20 factures ; ça tient dans les 60 s.
+  - Le dépôt se fait en série : une conversion HEIC ou une reconnaissance de tableau à la fois.
+  - Un `consulter` par fiche ouverte à l'ordinateur, plus un à chaque fiche repeinte (« Garder les deux » en parcours) ; rien au téléphone.
+- **Cadre du document :**
+  - Il pointe vers une autre origine (le stockage Supabase), donc le document n'accède jamais à la page.
+  - Seuls PDF, JPEG et PNG sont stockés (le HEIC est converti) : pas de SVG, pas de téléchargement forcé.
+  - `referrerpolicy=no-referrer` est posé, et aucune règle CSP de la page ne bloque le cadre.
+  - La réponse tardive d'une autre fiche est bien jetée (test mesuré).
+  - Le rendu Chrome donne une colonne de 480 px pour les champs et un cadre de 798 × 813 px.
+  - **Non vérifiable ici :** un éventuel en-tête anti-cadre (`X-Frame-Options`) du stockage Supabase. À regarder en recette sur staging.
+- **i18n :** `scripts/i18n-check.js` passe avec 1662 clés en fr, en et es. Toutes les nouvelles clés sont utilisées, les `refus_*` par leur code. `a_traiter_plus` est retirée partout. Aucun texte en dur affiché.
+- **Contre-épreuve des tests de page contre le code d'avant :** 9 sur 11 rougissent. Les deux qui restent verts (« entité archivée affichée » et « commission en une colonne ») sont des gardes de non-régression, chacune couplée à un test positif qui, lui, rougit.
+
+**Ce qui a été fait de chaque constat.**
+- **B1 — corrigé.** L'entité de base est lue une fois, au départ du dépôt,
+  et passée à chaque fichier. Test : l'entité change pendant le premier
+  `confirmer`, les trois envois gardent la première ; rouge sans le correctif.
+- **M1 — corrigé (le code suit la spec).** `champsDeTableau` efface l'entité
+  et le logement. Test de 8b mis à jour.
+- **M2, M3 — corrigés.** `suivante()` n'avance la position qu'une fois la
+  suivante connue, et ne rouvre rien si le parcours a été arrêté pendant la
+  lecture. Tests : page qui échoue une fois (aucune facture sautée), fiche
+  fermée pendant la lecture (ne se rouvre pas) ; rouges sans les correctifs.
+- **M4 — corrigé.** La fiche d'un tableau retire la mise en page à deux
+  colonnes. Test.
+- **M5 — corrigé.** L'en-tête de « À traiter » passe à la ligne ; au
+  téléphone, les deux boutons prennent toute la largeur et leur texte peut se
+  couper.
+- **M6 — corrigé.** Trois pannes de suite arrêtent le dépôt, avec le nombre
+  de fichiers non partis. Test.
+- **M7 — corrigé.** Le test porte une période, et vérifie qu'elle est gardée.
+- **M8 — non corrigé, noté.** La fiche d'une facture validée ailleurs entre-
+  temps se valide encore : c'était déjà vrai d'une fiche ouverte depuis
+  « À traiter » avant le lot. Une garde demanderait que `valider` refuse une
+  facture déjà validée quand l'écran l'attend « À vérifier » : contrat de
+  `valider` à changer, hors de ce lot.
+- **M9 — corrigé.** Une entité de base archivée entre le dépôt et la lecture
+  cède à la proposition du code ; des entités illisibles la gardent. Test.
+- **Question produit — tranchée par Thierry le 22 novembre 2026 (« ça me
+  va »)** : la confirmation de « Enregistrer tout » dit la **répartition par
+  entité** (« 15 factures vont être enregistrées telles que lues : 12 pour
+  SCI Le Florian, 3 pour Thierry en nom propre. 2 restent à vérifier une par
+  une. »), les plus nombreuses d'abord. Rien d'autre ne change : une facture
+  à l'entité proposée par le code reste enregistrable d'un coup, mais l'hôte
+  voit la répartition avant d'accepter. Test dans
+  `tests/charges-masse-page.test.js`.
+
+#### 14.22.8 Recette sur staging — l'entité de base abandonnée (22 novembre 2026)
+
+Vérifié sur staging, à l'ordinateur : la facture s'affiche dans le cadre de
+droite (PDF de l'échéancier BPCE, lisible page par page), à côté de ses
+champs. Le stockage ne refuse pas l'affichage en cadre.
+
+**Décision de Thierry, en recette** : « on laisse tomber cette spec ; on fait
+une reconnaissance auto de l'entité, et dans le doute on ne remplit pas, et il
+faut que l'opérateur la sélectionne obligatoirement pour enregistrer. »
+
+Ce qui change (correctif de recette sur `charges-masse`) :
+- plus de phrase « Les factures déposées sont rattachées à : … » ;
+- aucune entité ne part avec `envoi` ; `ouvrirEnvoi` et `api/charges.js`
+  reviennent à leur forme d'avant le lot ;
+- `appliquerLecture` revient à la seule reconnaissance (`proposerEntite` :
+  SIRET ou nom exact du destinataire, une seule entité active qui
+  correspond ; sinon `null`) ;
+- l'enregistrement exige toujours l'entité (`valider` la refuse vide), et
+  « Enregistrer tout » ne prend pas une facture sans entité (retiré ensuite,
+  14.22.9) ;
+- constats de review devenus sans objet : **B1** (l'entité ne part plus du
+  dépôt) et **M9** (aucune entité posée avant la lecture). M1 reste : un
+  tableau reconnu efface toujours entité et logement.
+Tests mis à la décision : `tests/charges-masse.test.js` (aucune entité à
+l'envoi ; reconnue par SIRET, par nom exact ; vide dans le doute),
+`tests/charges-masse-page.test.js`, `tests/charges-page.test.js`. Suite :
+9 250 verts.
+
+#### 14.22.9 Recette sur staging — une par une seulement, et une fenêtre de chargement (22 novembre 2026)
+
+Dépôt de plusieurs factures d'un coup vérifié par Thierry sur staging :
+« ça fonctionne ».
+
+**Décisions de Thierry, en recette** : « supprime « Enregistrer les factures
+complètes », et ouvre directement la page une par une. Pendant le chargement,
+mets une pop-up de chargement dynamique. »
+
+Ce qui change (correctif de recette sur `charges-masse`) :
+- **« Enregistrer les factures complètes » est retiré**, à l'écran ET au
+  serveur : l'action `valider_lot` n'existe plus (`api/charges.js` revient à
+  sa forme de `main`, une action inconnue est refusée en 400 avant toute
+  requête), et `estComplete`, `validerTelleQueLue`, `validerLot` quittent
+  `lib/charges.js`. Le correctif **retire** un chemin serveur, il n'en ajoute
+  aucun.
+- **Après un dépôt de plusieurs, la vérification une par une s'ouvre
+  d'elle-même**, sur les factures **de ce dépôt**, dans l'ordre du dépôt —
+  pas sur toute la file du compte : le compteur dit « 1 sur 8 » pour huit
+  déposées. N'y entrent que celles que la lecture a rendues « À vérifier »
+  (la règle du parcours du serveur) ; une facture qui attend sa lecture,
+  illisible ou reconnue comme tableau reste dans « À traiter ». À la fin :
+  « Toutes les factures déposées ont été vues. » Rien à vérifier : la ligne
+  d'état le dit, aucune fiche ne s'ouvre. « Vérifier une par une » (renommé
+  « Tout traiter », ci-dessous), dans
+  « À traiter », reste pour toute la file.
+- **Une fenêtre de chargement** suit tout dépôt, d'un fichier comme de
+  plusieurs : « Dépôt de 8 factures », « Facture 3 sur 8 », l'étape
+  (« Envoi de la facture… », puis « Lecture de la facture… »), le nom du
+  fichier, une roue qui tourne et une barre qui avance d'une demi-case par
+  étape. Échap ne la ferme pas pendant le dépôt. Sans refus, elle se ferme
+  d'elle-même ; un refus ou un arrêt après trois pannes **y reste écrit**,
+  avec « Continuer » (ou « Fermer » s'il n'y a rien à vérifier) — sinon la
+  fiche le cacherait. Le dépôt ne dépend pas d'elle : fermée de force, il
+  continue, et la ligne d'état garde le résumé.
+- Un seul fichier : la fenêtre, sans compteur, puis sa fiche, comme avant.
+
+**Case PERFORMANCE** : inchangée. Le parcours d'un dépôt ne lit rien de plus
+(les lignes viennent de l'écran relu après le dépôt, ou de la réponse de la
+confirmation) ; la fenêtre ne fait aucun appel.
+
+**Tests.** `tests/charges-masse-page.test.js` : la vérification ouverte
+d'elle-même sur le dépôt (sans relire la file du compte, ni la facture en
+attente, ni une plus ancienne), la fenêtre pendant le dépôt (titre, compteur,
+étape, nom, barre à 1,5 sur 3, Échap empêché), le refus lu dans la fenêtre
+puis « Continuer », rien à vérifier, un seul fichier, plus aucun bouton
+« Enregistrer les factures complètes », l'arrêt après trois pannes avec
+« Fermer ». `tests/charges-endpoint.test.js` : `valider_lot` refusé en 400
+`action_inconnue`, aucune requête. Les tests de `validerLot` et
+`estComplete` sont retirés avec le code. Contre-épreuve : les huit tests
+neufs ou modifiés rougissent contre `319fb669`. Suite : 9 249 verts à l'heure
+réelle ; les fichiers du compte de charges à J+60 : 405 verts.
+
+**Fin de recette (22 novembre 2026, 23 h 42).** Thierry : « parfait, on passe
+en prod ; au lieu de « Vérifier une par une », « Tout traiter » ». Le bouton
+de « À traiter » s'appelle désormais **« Tout traiter »** (anglais « Handle
+all », espagnol « Tratar todo ») ; il ouvre toujours, une par une, toutes les
+factures « À vérifier » du compte dans l'ordre de dépôt. Seul le texte change.
+
+### 14.23 Lot 8d — télécharger un exercice en ZIP (23 novembre 2026)
+
+Branche `charges-export`, partie de `main` (`8b102089`, lot 8c en production).
+
+#### 14.23.1 Décisions de Thierry (23 novembre 2026, 0 h 33 à 0 h 39)
+
+1. **« Télécharger l'exercice »** : un ZIP de l'exercice choisi, pour l'entité
+   choisie (maquette montrée dans la conversation).
+2. **Le ZIP contient** : un PDF de la **liste** des factures, les **factures
+   elles-mêmes en fichiers séparés** (« les factures ne sont pas
+   concaténées »), et un **tableau CSV** (« Oui »).
+3. **Les factures ENREGISTRÉES seulement.** Celles qui restent à traiter n'y
+   sont pas, et le PDF dit combien.
+4. **Version 1 : la liste seulement** (« version 1 seulement les factures et
+   la liste ») — ni totaux par catégorie, ni par logement, ni par mois.
+5. Un **total** en bas de la liste : proposé à Thierry (« sauf si vous ne le
+   voulez pas »), sans objection. À confirmer en recette.
+6. « Code-le pour que demain il soit prêt pour recette. »
+
+#### 14.23.2 Ce qui est à coder
+
+**Le bouton.** Sur `/charges`, sous le choix de l'entité et de l'exercice :
+« Télécharger l'exercice ». Il n'apparaît qu'avec une entité et un exercice.
+
+**Le ZIP** : `Charges-<exercice>-<entité>.zip`, sans dossier racine :
+- `Liste-<exercice>.pdf` ;
+- `Factures/NNN_AAAA-MM-JJ_Fournisseur_TTC.ext` — `NNN` est le numéro de la
+  ligne dans la liste (001, 002…), la date est le jour de la facture, le TTC
+  s'écrit avec une virgule (`84,20`) et garde le signe d'un avoir ; noms en
+  caractères simples (accents retirés), extension selon le type du fichier ;
+- `Factures-<exercice>.csv`.
+
+**Quelles factures.** Les charges `validee` de l'entité dont le **jour** est
+dans l'exercice — la lecture « Date de facture » de l'écran —, rangées par
+jour puis par arrivée. Une charge enregistrée sans fichier (commission de
+plateforme, échéance de crédit) est dans la liste et dans le CSV, marquée
+« sans fichier », et n'a pas de fichier dans le ZIP.
+
+**Le PDF (liste).** A4 paysage. En-tête : « Factures de l'exercice 2026 »,
+l'entité et son SIRET, « Du … au … », le nombre de factures, la date
+d'édition, et, s'il y en a, « N factures sont encore à traiter et ne sont pas
+dans cet export ». Colonnes : N°, Date, Fournisseur, N° de facture,
+Catégorie, Logement, HT, TVA, TTC. Une ligne de total (HT, TVA, TTC ; un
+montant non lu n'y compte pas, et la note le dit). Pied : « Page x sur y ».
+
+**Le CSV.** UTF-8 avec BOM, séparateur `;`, décimale `,` (Excel en français
+l'ouvre tel quel). Colonnes : N°, Date, Fournisseur, SIRET, N° de facture,
+Type, Catégorie, Logement, Début de période, Fin de période, HT, TVA, TTC,
+Fichier.
+
+**Où se fabrique le ZIP : dans le navigateur.** Une réponse de fonction
+Vercel est bornée à 4,5 Mo, et deux cents factures en font souvent bien
+plus. Le serveur rend la LISTE et des ADRESSES de lecture ; le navigateur
+télécharge chaque fichier au stockage, écrit le PDF, le CSV et le ZIP, puis
+le propose au téléchargement. **Aucune bibliothèque ajoutée** : un écrivain
+de ZIP « stocké » (sans compression — les PDF et les photos le sont déjà) et
+un écrivain de PDF minimal (police Helvetica standard, codage WinAnsi), dans
+`shared/`, testés.
+
+**Serveur.**
+- `GET /api/ecran/charges?export=1&entite=<uuid>&periode=<AAAA>` : la liste
+  d'export, page après page de 1 000 (5 000 au plus, sinon refus
+  `trop_de_factures`), et le nombre de factures à traiter du compte. Mêmes
+  gardes que le détail d'un mois : titulaire, entité relue dans le compte,
+  exercice relu (une année hors des bornes est refusée). Le chemin du fichier
+  ne sort pas : seulement « a un fichier ».
+- `POST /api/charges { action: 'export_urls', ids }` : 20 identifiants au
+  plus, motif vérifié avant toute lecture, charges du compte ET `validee`
+  seulement ; une adresse de lecture de 60 s par fichier
+  (`createSignedUrls`). L'écran les demande PAR GROUPE DE QUATRE, juste avant
+  de télécharger le groupe (review, M5).
+
+**La fenêtre de progression** (celle du dépôt, 14.22.9) : « Préparation de
+la liste… », « Facture 12 sur 217 », « Création du ZIP… », une barre. Un
+fichier qui ne se télécharge pas après trois essais ARRÊTE l'export, et la
+fenêtre nomme la facture : aucun ZIP incomplet ne sort sans le dire.
+
+#### 14.23.3 Inventaire
+
+Rien n'est retiré. Le bouton s'ajoute à l'en-tête de la page.
+
+#### 14.23.4 Le téléphone
+
+Le même bouton. Le ZIP se construit en mémoire : un exercice très chargé peut
+peser sur un téléphone ancien. À mesurer en recette.
+
+#### 14.23.5 Case PERFORMANCE
+
+1. Un endpoint d'écran : inchangé ; l'export est un GESTE, servi par une
+   branche du même endpoint (`?export=1`), au clic seulement.
+2. Donnée non urgente : sans objet (une liste de factures, lue au geste).
+3. Cache navigateur : aucun. Ni la liste ni les adresses ne sont gardées.
+4. `private, no-store` : posé avant tout refus, sur les deux endpoints, déjà.
+5. Statiques versionnés : deux modules nouveaux, chargés par la page.
+6. Lecture tronquée : la liste se lit page après page ; au-delà de 5 000, le
+   refus est dit.
+7. Budget de l'écran : inchangé, aucun appel de plus au chargement.
+8. AVANT / APRÈS : l'écran ne change pas (2 appels). Le geste : 1 lecture de
+   liste, N ÷ 20 demandes d'adresses, N téléchargements au stockage. Durée et
+   taille du ZIP à mesurer en recette sur l'exercice réel.
+
+#### 14.23.6 Ce qui est codé (23 novembre 2026, nuit)
+
+**Serveur.**
+- `lib/charges/ecran.js` : `aExporter` (colonnes `COLONNES_EXPORT`, `user_id`,
+  entité, `statut = 'validee'`, `jour` entre les bornes, ordre jour puis
+  `cree_le` puis `id`, pages de 1 000 par `range`, refus au-delà de 5 000 ;
+  `justificatif_chemin` lu puis retiré, remplacé par `fichier` — faux pour une
+  commission ou une échéance de crédit) ; `nombreATraiter` (compte exact de la
+  file « À traiter », la même condition que l'écran).
+- `api/ecran/charges.js` : branche `?export=1`, mêmes gardes et même ordre que
+  le détail d'un mois (entité requise et relue, exercice relu, 413 au-delà).
+- `lib/charges.js` : `urlsExport` (≤ 20, motif avant lecture, `user_id`,
+  `validee` et fichier, `createSignedUrls` de 60 s, rapprochement par chemin,
+  `absentes`) ; `api/charges.js` : action `export_urls`.
+
+**Écran.**
+- `shared/zip-simple.js` : CRC-32, ZIP stocké, noms en UTF-8, pas de ZIP64.
+- `shared/pdf-simple.js` : PDF 1.4, Helvetica et Helvetica-Bold, WinAnsi
+  (largeurs des fichiers AFM d'Adobe), chaînes en hexadécimal ; `couper` par
+  « … ».
+- `shared/charges-export.js` : `preparerExport` (numéros 001…, sur quatre
+  chiffres au-delà de 999 ; noms simples, ligatures dépliées), `totauxExport`,
+  `csvExport`, `pdfExport` (A4 paysage, titre répété, total, notes, « Page x
+  sur y »), `telechargerFichiers` (paquets de 20, quatre de front, trois
+  essais avec adresse neuve), `zipExport`.
+- `shared/charges-vue.js` : bouton dans le bloc des totaux, `exporter`, la
+  fenêtre de chargement reprise (titre et étape au choix), Échap bloqué
+  pendant l'export, `sauverParDefaut` (lien de téléchargement d'un Blob).
+- `pages/charges.html` : `telecharger(url)` injecté.
+
+**Tests.** `tests/charges-export.test.js` (ZIP relu, PDF relu par unpdf,
+noms, CSV, paquets et essais), `tests/charges-export-page.test.js` (le geste
+dans la vraie page, ZIP relu), ajouts à `charges-ecran` et `charges-endpoint`.
+Contre-épreuve : quinze sabotages, chacun fait rougir au moins un test (statut
+non filtré, chemin exposé, sans borne, sans compte, non enregistrées signées,
+rapprochement par position, motif absent, un seul essai, paquets de 50, ZIP
+incomplet, commission avec fichier, Échap pendant l'export, montants non lus
+tus, CSV sans guillemets, exercice hors bornes). Suite : 9 283 verts à l'heure
+réelle et à J+60.
+
+#### 14.23.7 Review du lot 8d (23 novembre 2026)
+
+Brief : arbre `/home/claude/hotesmart-8d`, branche `charges-export`, plage
+`8b102089bc1f45ac731aa1fa7a99b65a37ed5c26..33549fde79cd9a4e1be8fafc28c9c16a785bc97e`.
+La review dit avoir lu cet arbre et ce SHA ; tous les fichiers qu'elle cite
+sont dans le diff de la plage. **Aucun constat de sécurité** : les
+correctifs ne sont pas re-reviewés (une review par commit).
+
+**Rapport, recopié tel quel.**
+
+```
+TRACE : arbre lu = /home/claude/hotesmart-8d, branche = charges-export, SHA de tête lu = 33549fde79cd9a4e1be8fafc28c9c16a785bc97e (vérifié par `git rev-parse HEAD`). Plage relue : 8b102089..33549fde. Tous les fichiers cités ci-dessous font partie du diff.
+
+Tests lancés :
+- `tests/charges-*.test.js` : 424 sur 424 verts.
+- budget-ecran, i18n (doublons, paramètres, version), masquage-hidden, pages-non-delegables : 90 sur 90.
+- Fichiers d'export à J+60 (horloge décalée) : 54 sur 54.
+
+Contrôles faits en dehors des tests :
+- Le ZIP produit passe `unzip -t` et `zipfile` de Python.
+- Le PDF produit passe `qpdf --check` et `pdftotext`.
+
+## SÉCURITÉ — aucun constat
+
+- Garde `estTitulaireDuCompte` avant toute lecture sur les deux endpoints.
+- En-tête `private, no-store` posé avant le premier refus, le 405 compris.
+- `user_id` = compte de la garde sur chaque requête : `aExporter`, `nombreATraiter`, `urlsExport`.
+- Les identifiants sont vérifiés par leur forme (UUID) avant le filtre `.in`. L'entité est relue dans le compte. L'exercice est relu à partir d'elle.
+- Le chemin du fichier ne sort pas.
+- Les adresses sont rapprochées par chemin, et `absentes` ne dit rien d'un autre compte.
+
+## BLOQUANT
+
+**B1 — Le total du PDF compte ce que l'écran ne compte pas, et la note « à traiter » est fausse**
+Fichiers : lib/charges/ecran.js:331, lib/charges/ecran.js:348, shared/charges-export.js:60-66.
+
+- `aExporter` prend toutes les charges `validee`. Or le résumé et `charges_detail_mois` en excluent trois sortes : l'échéancier (`type_document <> 'echeancier'`, Q25), les membres d'un doublon non tranché, et `commission_deja_comptee` non tranchée. L'écran dit pourtant à l'hôte : « Un échéancier n'est pas une charge : il ne compte pas dans les totaux. »
+- **Vérifié :** j'ai produit un PDF avec une facture à 120 €, un échéancier à 960 €, un avoir à −50 € et une seconde facture à 120 €. Le PDF affiche un TTC total de 1 150,00 € ; l'écran afficherait 190 €.
+- **Doublon (lu dans le code) :** une facture A est validée, puis on dépose B, son doublon, et on valide B (`valider` ne le refuse pas). Les deux sont dans l'export, donc TTC compté deux fois. Les deux sont aussi comptées dans `a_traiter`, car `A_TRAITER` inclut `signal non nul et non tranché`. Le PDF imprime alors « 2 factures sont encore à traiter et ne sont pas dans cet export » alors qu'elles y sont.
+- **Correction :**
+  - Le serveur rend pour chaque ligne un booléen `compte`, avec la règle exacte du SQL.
+  - `totauxExport` ignore les lignes à `compte === false`.
+  - Le PDF et le CSV marquent « Non comptée » (clé `charges.non_comptee`, déjà présente).
+  - `nombreATraiter` ajoute `.neq('statut','validee')`, ou bien la note ne dit plus « ne sont pas dans cet export ».
+
+**B2 — Un HT ou une TVA non lus sortent du total sans que la note le dise ; une colonne entièrement non lue affiche « 0,00 € »**
+Fichiers : shared/charges-export.js:66, 176, 179.
+
+- `non_lus` ne compte que le TTC manquant. Le cas est courant : `valider` accepte une facture avec seulement le TTC.
+- **Vérifié :** j'ai produit un PDF avec un HT à « — » sur une ligne. Le « Total » HT s'affiche sans aucune note.
+- Si tous les TTC sont non lus, la ligne de total affiche « 0,00 € ».
+- La spec §14.23.2 (« un montant non lu n'y compte pas, et la note le dit ») et la règle du dépôt (le résumé tient `nb_sans_ht`, `nb_sans_tva` et `nb_sans_ttc`) ne sont donc pas respectées.
+- **Correction :** compter les montants non lus par colonne et le dire par colonne. Afficher « — » quand aucune ligne de la colonne n'a de montant.
+
+## MINEUR
+
+**M1 — Le CSV n'est pas « juste tel quel » dans Excel en français**
+Fichier : shared/charges-export.js:81-97.
+
+- Ce qui est juste : BOM, `;` et virgule décimale.
+- Mais Excel convertit les colonnes de texte qui ressemblent à des nombres ou à des dates :
+  - un SIRET de 14 chiffres s'affiche `1,23457E+13` ;
+  - « 001 » devient 1 ;
+  - un numéro de facture comme « 000123 » perd ses zéros, et « 2026-03 » devient une date.
+- Durcissement en plus (ce n'est pas une fuite entre comptes) : un texte lu par l'IA sur la facture d'un fournisseur et commençant par `=`, `+`, `-` ou `@` est écrit tel quel. Par exemple `=HYPERLINK(...)` sort sous forme de formule (vérifié en sortie de `csvExport`).
+- **Correction :** préfixer d'une apostrophe les champs de texte qui commencent par `= + - @` ; écrire SIRET, N° et numéro de facture en `="…"`.
+
+**M2 — Les dates du CSV suivent la langue de l'interface**
+Fichier : shared/charges-export.js:71-76, 92.
+
+- En `en`, `jourCourt` rend `01/05/2026` pour le 5 janvier, alors que les séparateurs restent ceux d'Excel en français.
+- Résultat dans Excel en français : 1er mai. Jour et mois sont inversés sans erreur.
+- **Correction :** une date fixe `JJ/MM/AAAA` dans le CSV.
+
+**M3 — La colonne « Type » du CSV dit « Facture » pour une échéance de crédit**
+Fichiers : shared/charges-export.js:93, shared/charges-vue.js:1499.
+
+- `chargeDEcheance` écrit `type_document: 'facture'`, `categorie: 'credit'`.
+- C'est exactement le défaut corrigé à l'écran lors de la recette du 19 novembre (charges-vue.js:440).
+- **Correction :** même règle qu'à l'écran — catégorie `credit` → `charges.type_echeance_credit`.
+
+**M4 — Après un échec, les téléchargements en cours continuent et écrivent dans la fenêtre**
+Fichier : shared/charges-export.js:224.
+
+- `Promise.all` rejette, mais les trois autres `prendre` continuent, sans moyen de les interrompre.
+- **Vérifié par simulation :** après `ECHEC fichier_absent`, trois appels `avancer 1/4`, `2/4`, `3/4` arrivent quand même.
+  - Dans la page, « Facture 3 sur 4 » s'affiche au-dessus du message d'échec.
+  - La barre recule.
+  - Si l'hôte relance tout de suite, ces mises à jour tombent dans le nouvel export.
+- **Correction :** un `AbortController` (signal passé à `telecharger`) et un drapeau `fini` testé avant `avancer`.
+
+**M5 — Une panne de la demande d'adresses par paquet de 20 n'est pas réessayée**
+Fichier : shared/charges-export.js:206.
+
+- L'appel `agir` du paquet n'est pas dans un `try`. Un seul 503 (`panne('stockage')`) arrête un export de 200 factures, même après 180 téléchargements.
+- De plus, les 20 adresses sont prises au début du paquet. Sur une connexion lente, celles des groupes suivants ont expiré avant usage et consomment un des trois essais.
+- **Correction :**
+  - si l'appel du paquet échoue, partir d'une Map vide, pour que chaque fichier passe par `urlNeuve` ;
+  - ou demander les adresses par groupe de 4.
+
+**M6 — Aucun délai maximal sur le téléchargement, et la fenêtre ne se ferme pas**
+Fichiers : pages/charges.html:143-144, shared/charges-vue.js:1600.
+
+- Si une connexion mobile se fige, `fetch(url)` ne rend jamais la main.
+- Échap est bloqué et la fenêtre n'a aucun bouton : l'hôte doit recharger la page.
+- **Correction :** `AbortSignal.timeout(...)` dans `telecharger`. Le délai dépassé compte comme un essai.
+
+**M7 — Pagination par décalage plutôt que par curseur**
+Fichier : lib/charges/ecran.js:334.
+
+- Au-delà de 1 000 lignes, une écriture entre deux pages décale la lecture d'une ligne. Exemples : le cron qui crée une échéance de crédit, ou une validation dans un autre onglet.
+- Effet : une ligne doublée (numérotée deux fois, comptée deux fois) ou sautée, sans erreur.
+- C'est la règle que `liste` applique déjà (« PAR CURSEUR, JAMAIS PAR DÉCALAGE »).
+- **Correction :** curseur sur `(jour, cree_le, id)`, ou au minimum un dédoublonnage par `id`.
+
+**M8 — Textes en dur dans `shared/`**
+Fichiers : shared/charges-export.js:54, shared/charges-vue.js:1487, 1522.
+
+- `'Facture'` est atteint dès qu'un fournisseur n'est pas lu, ou qu'il est écrit dans un alphabet non latin. Le fichier s'appelle alors `…_Facture.pdf` même pour une interface en anglais ou en espagnol.
+- Même problème pour `'Factures'` et `'entite'`.
+- **Correction :** passer ces textes par `t()`.
+
+**M9 — Mémoire**
+Fichiers : shared/charges-export.js:197-226, shared/zip-simple.js:84.
+
+- Le pic de mémoire vaut environ deux fois le poids total de l'export : la Map des fichiers plus la copie dans le Blob.
+- La limite de 4 Go n'est vérifiée qu'après le téléchargement de tous les fichiers.
+- La spec renvoie la mesure à la recette. Correction peu coûteuse :
+  - calculer le CRC à la réception, puis garder un `Blob` au lieu du `Uint8Array` ;
+  - additionner la taille au fil du téléchargement.
+
+**M10 — Tests qui passeraient avec du code faux**
+Fichier : tests/charges-export.test.js.
+
+- **Prouvé :** j'ai cassé un PDF généré (offsets du xref décalés de 7, chaque `/Length` augmenté de 50, `startxref` décalé de 3). unpdf le relit quand même et trouve « Fournisseur 1 » et « Page 1 sur 1 » ; seul `qpdf` signale l'erreur. Le test « le PDF se RELIT » ne protège donc ni le xref ni les `Length`.
+- `lireZip` ignore le CRC et les tailles de l'en-tête local.
+- Le test du total ne vérifie que le TTC.
+- Aucun test ne couvre l'échéancier, les doublons ou un HT non lu (B1 et B2 passent au vert aujourd'hui).
+- **Correction :**
+  - vérifier que chaque offset du xref pointe sur `N 0 obj`, que `Length` est égal à la taille réelle du flux, et que `startxref` pointe sur `xref` ;
+  - comparer l'en-tête local du ZIP au répertoire central ;
+  - ajouter les cas de B1 et B2.
+
+## Hors catégorie
+
+Dans lib/charges/ecran.js, le bloc d'export a été inséré entre le commentaire de `detailMois` et la fonction elle-même : le commentaire des lignes 304-309 décrit maintenant `COLONNES_EXPORT`.
+
+## Points vérifiés et justes
+
+- **ZIP :** signatures, champs, CRC, tailles, position de chaque fichier et fin du répertoire central sont justes ; noms en ASCII.
+- **PDF :** xref à 20 octets par entrée, `Length` exact (flux en ASCII grâce aux chaînes hexadécimales), WinAnsi juste. Seul défaut, sans effet sur le rendu : la largeur de « Ÿ » (code 0x9F) vaut 500 au lieu de 667.
+- **Numérotation :** les numéros des fichiers correspondent à ceux de la liste du PDF.
+- **Signes :** un avoir est négatif dans le nom du fichier, dans le CSV et dans le total.
+- **Double clic et dépôt en cours :** l'export est refusé dans les deux cas.
+```
+
+**Ce qui a été fait de chaque constat** (commit de correctifs sur la branche,
+sans nouvelle review — aucun constat de sécurité) :
+
+| Constat | Suite |
+|---|---|
+| B1 | Corrigé. `compteDansLesTotaux` reprend la condition de `charges_detail_mois` à l'identique ; chaque ligne porte `compte` ; le total l'ignore ; la ligne s'écrit en gris, marquée « ° », expliquée en bas ; le CSV a une colonne « Comptée dans le total ». `nombreATraiter` exclut les `validee`. |
+| B2 | Corrigé. Non lus comptés par colonne et dits par colonne ; une colonne sans aucun montant lu a « — » pour total. |
+| M1 | Corrigé. N°, SIRET et numéro de facture en `="…"` ; un texte qui commence par `= + - @` (ou une tabulation) est précédé d'une apostrophe. |
+| M2 | Corrigé. Dates `JJ/MM/AAAA` dans le CSV et le PDF, quelle que soit la langue. |
+| M3 | Corrigé. Type d'une échéance de crédit : « Échéance de crédit », la règle de l'écran. |
+| M4 | Corrigé. `AbortController` de la fenêtre de la page (un signal d'une autre fenêtre est refusé par `AbortSignal.any`), drapeau `fini` testé avant chaque annonce. |
+| M5 | Corrigé. Adresses demandées par groupe de quatre, juste avant le groupe ; une demande en panne n'arrête rien (chaque fichier redemande la sienne). |
+| M6 | Corrigé. `telecharger` : délai de 45 s, combiné au signal de l'export ; le délai compte comme un essai. |
+| M7 | Corrigé. Curseur `(jour, cree_le, id)`, parties validées par motif avant le filtre, et dédoublonnage par `id`. |
+| M8 | Corrigé. Dossier et fournisseur inconnu viennent de `t()` ; le nom du ZIP omet l'entité si elle n'a pas de caractère simple. |
+| M9 | Corrigé. Chaque fichier gardé en Blob, CRC calculé à la réception ; le poids s'additionne au fil du téléchargement, arrêt dit au-delà de ce qu'un ZIP porte. |
+| M10 | Corrigé. Structure du PDF vérifiée (xref, `Length`, `startxref`), en-têtes locaux du ZIP comparés au répertoire central, cas B1, B2, M4, M5 et Blob couverts. |
+| Hors catégorie | Corrigé. Le bloc d'export est placé après `detailMois`. Largeur de « Ÿ » : 667. |
+
+Contre-épreuve des correctifs : seize sabotages (total qui compte tout,
+serveur qui compte tout, « à traiter » avec les enregistrées, HT non lu tu,
+zéro inventé, décalage, doublon de page, annonce après l'arrêt, arrêt sans
+interruption, paquets de 20, panne d'adresses fatale, formule, identifiants
+en nombres, contrôleur d'une autre fenêtre, xref décalé), chacun fait rougir
+au moins un test. Suite : 9 288 verts à l'heure réelle et à J+60.
+
+### 14.24 Lot 5 — recevoir les factures par e-mail (23 novembre 2026)
+
+Branche `charges-email`, partie de `main` (`5e220196`, lot 8d en production).
+Lancé par Thierry le 23 novembre 2026 à 14 h 39 (« lance-le »), après sa
+demande de « tester l'envoi de facture par e-mail » : la fonction n'existait
+pas, elle était prévue au découpage (§8, lot 5) et décrite au §7.
+
+#### 14.24.1 Ce qui est déjà décidé (8 et 9 novembre 2026)
+
+- ~~Une adresse de factures **par compte** (Q6)~~ — remplacé le 23 novembre
+  2026 par une adresse par entité et par logement (§14.24.2). Ouverte à
+  **tout expéditeur**,
+  fournisseurs compris (Q7), sur `reply.hotesmart.fr` (Q8) : aucun geste DNS,
+  le sous-domaine reçoit déjà toute adresse et l'envoie à
+  `api/inbound-email.js`.
+- Un bouton **« Changer d'adresse »** : l'ancienne est refusée aussitôt
+  (Q16).
+- Chaque pièce jointe devient une facture **« à lire »**, puis lue par l'IA
+  **à l'arrivée** (Q28), comme une facture déposée ; tout arrive « à
+  vérifier ». Gardes sur les pièces jointes : nombre, nom, type et taille
+  confrontés à la relecture Brevo (Q15).
+- Un e-mail sans pièce jointe lisible arrive **« sans facture lisible »**,
+  avec son expéditeur, son sujet et son texte (Q19) ; l'hôte ajoute le PDF à
+  la main.
+- Un doublon n'est jamais refusé, il est regroupé (Q14) ; un **rejeu** du
+  même e-mail par Brevo ne crée rien.
+- L'entité est reconnue sur la facture, ou laissée à choisir (Q6, recette du
+  lot 8c).
+
+#### 14.24.2 Décision de Thierry du 23 novembre 2026, et ce qui en découle
+
+**Thierry, 23 novembre 2026, 15 h 02 : « nom de l'entité dans le mail et aussi
+un lien par bien ».** Cela remplace Q6 (« une adresse par compte ») :
+
+- **Une adresse par entité juridique** non archivée, qui porte le nom de
+  l'entité. Une facture qui y arrive est rangée dans cette entité.
+- **Une adresse par logement**, qui porte le nom du logement. Une facture qui
+  y arrive est rangée dans ce logement **et** dans son entité (lue par
+  `entiteDuBien` à l'arrivée, Q18).
+- ~~Un logement sans entité n'a pas d'adresse~~ — **changement de consigne
+  de Thierry, 23 novembre 2026 à 15 h 16 : « un bien peut avoir des factures
+  sans être lié à une entité, mais un rappel est fait qu'il manque l'entité
+  juridique ».** Un logement sans entité a son adresse comme les autres ; sa
+  ligne, dans la fenêtre, porte le rappel « Entité juridique manquante —
+  rattachez ce logement depuis sa fiche ». Une facture qui y arrive est rangée
+  dans le logement, sans entité, et porte le même rappel. **Et elle se valide
+  sans entité** (Thierry, 15 h 18, option « Oui, valider sans entité ») :
+  c'est le lot 5 bis (§14.25), qui lève Q18 pour ce cas.
+
+**Ce qui en découle, et qui est une proposition** (le développeur la tient
+pour acquise jusqu'à avis contraire de Thierry) :
+
+1. **Le nom ne suffit pas : on lui ajoute 8 caractères tirés au hasard.**
+   `la-bulle.k2j9x7q4@reply.hotesmart.fr`. Le nom seul se devine (celui d'un
+   logement est public sur Airbnb) et n'est pas unique : deux hôtes peuvent
+   avoir une « La bulle ». Avec la partie tirée au hasard, l'adresse reste
+   lisible et impossible à deviner, et **aucun secret de plus** n'est à créer
+   dans Vercel (la signature du §7 et de Q16 est abandonnée). Le point sépare
+   le nom du code : une adresse de réponse d'un voyageur n'en contient jamais,
+   donc les deux ne se confondent pas.
+2. **Le nom est figé à la création de l'adresse.** Renommer l'entité ou le
+   logement ne change pas l'adresse déjà donnée aux fournisseurs ; « Changer
+   d'adresse » en tire une nouvelle, avec le nom du moment, et l'ancienne est
+   refusée aussitôt (Q16).
+3. **Entité ou logement archivé : son adresse est refusée** (200, trace au
+   journal serveur), comme une adresse changée, et elle n'est plus affichée.
+4. **L'adresse range, la lecture ne la contredit pas.** L'entité (et le
+   logement) viennent de l'adresse ; la reconnaissance du destinataire sur la
+   facture (Q6, recette du lot 8c) ne sert plus que pour une facture déposée à
+   la main. Tout arrive « à vérifier » : l'hôte corrige si besoin.
+
+**Les trois questions restées sans réponse le 23 novembre, prises à leur
+option recommandée** (Thierry peut revenir dessus) :
+
+5. ~~Où les adresses s'affichent : sous « Ajouter une facture », en
+   liste~~ — **tranché par Thierry le 23 novembre 2026 à 15 h 14 : « en
+   dessous d'ajouter une facture, une petite phrase de type "envoi par
+   e-mail" ; quand on clique, un pop-up s'ouvre et les e-mails sont affichés
+   avec la possibilité de copier ou de changer ».** Sous « Ajouter une
+   facture », un lien « Envoyer par e-mail » ; il ouvre une fenêtre qui liste
+   une adresse par entité et une par logement, chacune avec « Copier » et
+   « Changer d'adresse ».
+6. **Les petites images ignorées** : une image de moins de 30 Ko (logo de
+   signature, icône de réseau social) est ignorée ; un PDF est toujours pris.
+7. **Aucune notification en V1** : une facture arrivée par e-mail apparaît
+   dans « À traiter », comme une facture déposée.
+
+#### 14.24.3 Ce qui est à coder
+
+**Données (migration AVANT le code).**
+- Table `charges_adresses_email` : `locale` (clé ; partie avant `@`, motif
+  `^[a-z0-9]+(-[a-z0-9]+)*\.[a-z0-9]{8}$`, 50 caractères au plus),
+  `user_id`, `entite_id` **ou** `property_uuid` (exactement un des deux),
+  `cree_le`. Au plus une adresse vivante par entité et par logement (index
+  uniques partiels). Entité et logement **du même compte**, garantis en base
+  (clé étrangère composée vers `entites_juridiques (id, user_id)`, déclencheur
+  pour `properties`). RLS sans politique ; writer unique
+  `lib/charges/adresse.js`. « Changer d'adresse » remplace la ligne : l'ancienne
+  `locale` n'existe plus, donc elle est refusée.
+- L'ancienne table `charges_adresses` (compte, numéro de version, Q16) n'a
+  jamais été lue ni écrite par aucun code : elle est supprimée par la même
+  migration, qui refuse de le faire si elle contient une ligne.
+- `charges.email_sujet` et `charges.email_texte` (texte, bornés en base à
+  300 et 2 000 caractères), pour la ligne « sans facture lisible » (Q19).
+- Fichiers : `migrations/2026-11-23-charges-adresses-email.sql`, son contrôle
+  `2026-11-23-controle-charges-adresses-email.sql` (cinq lignes à `true`), et
+  l'épreuve sur un Postgres local `scripts/eprouver-adresses-factures.sh`
+  (31 gestes, 0 écart ; le contrôle rend cinq `false` avant la migration).
+- **Appliquée par Thierry le 23 novembre 2026** : staging à 16 h 49 (contrôle
+  à 16 h 51 : cinq `true`), production à 16 h 54 (contrôle à 16 h 55 : cinq
+  `true`). Avant le code, donc : la migration ne fait qu'ajouter, et supprime
+  une table vide que rien ne lisait.
+
+**L'aiguillage**, dans `api/inbound-email.js` : APRÈS la relecture chez
+Brevo et le refus d'une divergence, et AVANT le filtre anti-boucle et le
+refus d'un message sans texte (§7) — ces deux gardes existent parce que
+l'agent IA répond, et le chemin des factures ne répond jamais. Le score de
+spam reste appliqué. ⚠ L'aiguillage lit le `recipient` RELU, jamais celui du
+POST, et une adresse de factures (un point dans la partie locale) ne tombe
+jamais dans le chemin des réponses. **Le chemin des réponses voyageurs ne change pas**, et des tests
+le prouvent.
+
+**Le chemin des factures** (`lib/charges/email.js`) :
+- le compte, l'entité et le logement viennent de l'adresse, **résolue en
+  base** ; pour une adresse de logement, l'entité est celle du logement à
+  l'arrivée, ou aucune s'il n'en a pas (la charge porte alors le rappel) ;
+  une adresse inconnue, changée, ou d'une entité ou d'un logement archivé est
+  refusée en 200 (définitif), trace au journal serveur seulement ;
+- au plus 10 pièces jointes prises par e-mail ; types : ceux d'un dépôt —
+  PDF, JPEG, PNG, HEIC et HEIF (convertis comme au dépôt) ; un autre type
+  (WebP, `.ics`, `.docx`) est ignoré ; 10 Mo au plus pour un PDF, 7 Mo pour
+  une image ;
+- chaque pièce : nom, type et taille confrontés à la relecture (un champ
+  absent de la relecture est un refus), jeton de téléchargement vérifié par
+  motif puis encodé, octets téléchargés chez Brevo
+  (`GET /v3/inbound/attachments/<jeton>`) dont la taille doit égaler la
+  taille relue ;
+- puis le même chemin qu'un dépôt : fichier au bucket, empreinte, doublons,
+  charge `a_lire` d'origine `email` (`email_uuid`, `email_expediteur`,
+  `email_recu_le` de Brevo), lecture par l'IA si le budget de temps et la
+  limite de 100 lectures par jour le permettent, sinon le cron quotidien la
+  rattrape ;
+- un e-mail sans pièce prise (aucune, ou toutes ignorées) : UNE ligne
+  `sans_facture` avec expéditeur, sujet et texte ; une pièce refusée
+  définitivement (taille qui ne correspond pas, jeton refusé) : une ligne
+  `sans_facture` avec son motif, visible de l'hôte ;
+- panne passagère (réseau, Brevo en 5xx, stockage) : 503, Brevo rejoue ;
+  l'index unique (compte, e-mail, empreinte) rend le rejeu sans effet.
+
+**L'écran.** Sous « Ajouter une facture », le lien « Envoyer par e-mail ».
+Il ouvre une fenêtre (`<dialog>`) qui liste une adresse par entité non
+archivée, puis une par logement non archivé (avec le rappel « Entité
+juridique manquante » s'il n'en a pas), chacune avec « Copier » et « Changer d'adresse »
+(confirmation : « l'ancienne adresse ne recevra plus rien »). À l'ouverture,
+UN appel `POST /api/charges` action `adresses` (titulaire seul) : il crée
+les adresses qui manquent et rend la liste — idempotent, rien n'est créé deux
+fois. `adresse_changer` désigne une entité ou un logement, dont le compte est
+vérifié avant toute écriture. La ligne « sans
+facture lisible » entre dans « À traiter », et sa fiche montre l'expéditeur,
+le sujet et le texte, avec « Supprimer ».
+
+**La recette.** ⚠ L'envoi réel ne se recette QU'EN PRODUCTION : Brevo
+envoie les e-mails du sous-domaine à l'adresse de production seulement. Sur
+staging : la fenêtre, « Copier », « Changer d'adresse », et la ligne « sans
+facture lisible » posée par un test. En production : un e-mail avec un PDF,
+une photo, un e-mail sans pièce jointe, puis « Changer d'adresse » et un
+e-mail à l'ancienne adresse.
+
+#### 14.24.4 Inventaire
+
+Rien n'est retiré de l'écran. Le chemin des réponses voyageurs reste
+identique, octet pour octet sur ce qu'il écrit ; seule la fonction du score de
+spam est sortie de celle des en-têtes, et celle-ci l'appelle toujours. En base,
+la table `charges_adresses` (Q16), qu'aucun code n'a jamais lue ni écrite, est
+supprimée par la migration, vide.
+
+#### 14.24.5 Le téléphone
+
+La même fenêtre, en plein écran, l'adresse sur deux lignes si besoin ;
+« Copier » est le geste utile au téléphone.
+
+#### 14.24.6 Case PERFORMANCE
+
+1. Un endpoint d'écran : l'écran ne charge rien de plus ; les adresses
+   arrivent par UN appel, seulement à l'ouverture de la fenêtre.
+2. Donnée non urgente : sans objet (des adresses, lues telles quelles).
+3. Cache navigateur : aucun.
+4. `private, no-store` : déjà posé sur les deux endpoints.
+5. Statiques versionnés : inchangé (pas de module nouveau côté écran).
+6. Lecture tronquée : au plus une adresse par entité et par logement du
+   compte, très en dessous de 1 000 ; la lecture est quand même bornée et un
+   dépassement est une erreur, pas une troncature.
+7. Budget de l'écran : inchangé ; la fenêtre ajoute un appel au clic, dont
+   les lectures (entités, logements, adresses) partent en parallèle.
+8. AVANT / APRÈS : appels de l'écran 2 → 2, requêtes et octets inchangés au
+   chargement ; à l'ouverture de la fenêtre, 1 appel. À mesurer en recette.
+
+#### 14.24.7 Ce qui est codé (23 novembre 2026)
+
+- **`lib/charges/adresse.js`**, writer unique des adresses : forme
+  `nom.code8` (nom en ASCII et tirets, coupé à 41 caractères, repli
+  « factures » ou « logement » ; code de 8 tiré par `crypto`, un octet ≥ 252
+  rejeté pour ne biaiser aucune lettre), `adresses` (une par entité active et
+  par logement actif, celles qui manquent créées ; deux fenêtres ouvertes en
+  même temps ne créent rien deux fois), `changer` (cible résolue dans le
+  compte AVANT toute écriture ; l'ancienne adresse n'existe plus), `resoudre`
+  (refus **définitif** : adresse inconnue ou changée, cible archivée ; sinon
+  panne, rejouée).
+- **`lib/charges/email.js`**, le chemin d'un e-mail : appariement POST ↔
+  relecture par nom, type et Content-ID ; un champ absent de la relecture, un
+  nombre ou une pièce qui diffère : tout l'e-mail refusé
+  (`relecture_incomplete`, `pieces_divergentes`), rien téléchargé ; images de
+  moins de 30 Ko ignorées ; au-delà de 10, `trop_de_pieces` ; jeton contrôlé
+  (`^[A-Za-z0-9._~-]{8,1024}$`) puis encodé ; octets téléchargés = taille
+  RELUE, sinon `taille_differente`. ⚠ **La taille du POST n'est pas
+  comparée** : Brevo la documente comme une estimation. Budgets : les
+  téléchargements finis à 35 s (sinon 503, Brevo rejoue), une lecture IA ne
+  démarre plus après 30 s (elle dure 20 s au plus).
+- **`lib/charges.js`** : `deposerPieceEmail` et `noterSansFacture` (writer
+  unique de `charges` et du bucket) ; `appliquerLecture` garde l'entité de
+  l'adresse pour une facture d'origine `email` (§14.24.2, point 4).
+- **`api/inbound-email.js`** : l'aiguillage ; **`vercel.json`** :
+  `maxDuration` 60 s pour ce webhook.
+- **`api/charges.js`** : `adresses`, `adresse_changer`.
+- **Écran** : le lien, la fenêtre (Copier, Changer avec confirmation), la
+  ligne et la fiche « sans facture lisible » (expéditeur, objet, reçu le,
+  texte, motif ; seul « Supprimer »), le rappel « Entité juridique manquante »
+  dans la ligne et la fiche. 36 textes en trois langues.
+- **Tests** : `tests/charges-adresse.test.js` (11), `tests/charges-email.test.js`
+  (15), `tests/inbound-email-factures.test.js` (6),
+  `tests/charges-email-page.test.js` (7, dans la vraie page),
+  `tests/charges-migration-adresses-email.test.js` (6), 3 de plus dans
+  `tests/charges-endpoint.test.js`. **26 sabotages, 26 rouges.** Suite :
+  9371 verts à l'heure réelle et à J+60. Analyseur des colonnes : 43
+  formes non résolues (inchangé). Après la review (§14.24.8) : 13 tests
+  d'adresses, 23 du chemin e-mail, 17 sabotages de plus, tous rouges ;
+  suite 9381 verts à l'heure réelle et à J+60.
+- **Risque à mesurer en recette** : la durée du webhook quand il lit une
+  facture à l'arrivée (jusqu'à ~25 s ; le budget total est de 55 s). Si Brevo coupe et rejoue avant la fin,
+  le rejeu ne crée rien (index uniques), mais une lecture peut être payée deux
+  fois. Le journal de Vercel le dira (`[inbound-email] factures_recue`).
+
+#### 14.24.8 Review 1 — sur `650ee0fa` (23 novembre 2026)
+
+Brief envoyé, tel quel (extrait de ce qui désigne l'arbre et la plage) :
+
+```
+- Chemin absolu du worktree : /home/claude/hotesmart-8e
+- Branche : charges-email
+- Plage exacte : 5e220196b70adfb2f1ab0b6c270eb87da5414812..650ee0fa94424a48b3873a80bfb802f9d30db9d9
+```
+
+Contrôle : la review dit avoir lu `/home/claude/hotesmart-8e` à
+`650ee0fa94424a48b3873a80bfb802f9d30db9d9`, et chaque fichier qu'elle cite
+(`lib/charges/email.js`, `lib/charges.js`, `lib/charges/adresse.js`,
+`tests/charges-email.test.js`, `tests/charges-adresse.test.js`) est dans
+`git diff --name-only` de la plage.
+
+Rapport, tel quel :
+
+Arbre lu : `/home/claude/hotesmart-8e`, branche `charges-email`, tête `650ee0fa94424a48b3873a80bfb802f9d30db9d9` (vérifié par `rev-parse HEAD`). Plage relue : `5e220196b70adfb2f1ab0b6c270eb87da5414812..650ee0fa94424a48b3873a80bfb802f9d30db9d9`. Chaque fichier cité plus bas fait partie de ce diff.
+
+**Mesures faites**
+- Les tests du lot passent tous : `charges-adresse` 11/11, `charges-email` 15/15, `charges-email-page` 7/7, `charges-endpoint` 22/22, `charges-migration-adresses-email` 6/6, `inbound-email-factures` 6/6, `charges-ecran` 42/42, `charges-masse` 4/4.
+- `inbound-email.test.js`, que le lot ne touche pas, passe à 36/36.
+- `node scripts/i18n-check.js` : 1736 clés dans chacune des trois langues.
+- Une simulation `node -e` rejoue plusieurs fois le même e-mail (constat 1). Elle n'a rien écrit dans le dépôt.
+
+**Sécurité : aucun défaut trouvé**
+- Le compte, l'entité et le logement viennent toujours de la base. Chaque requête porte le compte ou la clé `locale`.
+- Le chemin est choisi sur le destinataire relu chez Brevo, et seulement après le refus d'une divergence.
+- Le jeton de téléchargement est contrôlé par un motif, puis envoyé uniquement à l'hôte fixe de Brevo.
+- Une adresse changée n'existe plus ; une entité ou un logement archivé est refusé.
+- La base garantit l'isolation : RLS sans politique, droits retirés, clé composée et déclencheur.
+- La garde « titulaire » passe avant toute requête dans `api/charges.js`.
+- L'écran échappe tout (`esc`) et aucun secret n'apparaît dans les journaux.
+
+**Chemin des voyageurs : inchangé**
+- `motifAutomatique` est identique au code de base : la seule différence est que le calcul du score de spam a été sorti dans `motifSpam`, que `motifAutomatique` appelle toujours.
+- Les deux formes d'adresse ne peuvent pas se confondre : une adresse de réponse finit par `-` + 12 caractères hexadécimaux, une adresse de factures par `.` + 8 caractères.
+- Seul changement pour les voyageurs : `maxDuration` passe à 60 s, ce qui ne leur nuit pas.
+
+---
+
+1. **Bloquant — `lib/charges/email.js:180`. Après un « délai », Brevo rejoue l'e-mail sans jamais avancer, et les pièces restantes sont perdues sans trace.**
+   - **Défaut.** Pour reconnaître une pièce déjà entrée, il faut son empreinte. Un rejeu doit donc tout refaire pour chaque pièce : télécharger, convertir un HEIC, déposer au stockage, insérer (refus 23505), effacer. Il coûte plus cher que le premier passage et bute sur la limite de 35 s au même endroit, à chaque fois.
+   - **Mesure.** 5 PDF à 10 s de téléchargement chacun, 4 passages :
+     - chaque passage rend `{"rejouer":true,"raison":"delai"}` ;
+     - la base garde 4 charges, la 5e n'entre jamais ;
+     - aucune ligne « sans facture lisible ».
+
+     Quand Brevo abandonne, l'hôte ne voit rien, contrairement à « l'hôte voit toujours qu'on lui a écrit ».
+   - **Scénario réaliste.** Un e-mail de 8 à 10 photos HEIC (conversion, puis dépôt de chaque fichier), ou des PDF lourds avec un stockage lent.
+   - **Correction.**
+     - Vérifier `(compte, email_uuid, empreinte)` AVANT le dépôt au stockage, pour qu'un rejeu ne paie plus le dépôt puis l'effacement.
+     - Mieux : tenir une clé par pièce (rang ou nom + taille relus), unique avec `(user_id, email_uuid)`, et la vérifier avant même le téléchargement.
+     - Garantir la fin : si un passage atteint le délai sans aucune pièce nouvelle (`nouvelles.length === 0 && deja > 0`), poser la ligne `sans_facture` (motif « délai ») et rendre 200.
+     - Le test « les téléchargements ont un budget » (`tests/charges-email.test.js:360`) ne vérifie que le premier 503. Il passe donc contre ce défaut : il faut deux passages et exiger qu'ils aboutissent ou laissent une trace.
+
+2. **Mineur — `lib/charges/email.js:51-52`, `:180`, `:215` et `lib/charges.js:851-859`. Les limites de temps ne contrôlent que le DÉBUT de chaque étape, d'où des fichiers orphelins.**
+   - **Défaut.** Un téléchargement peut commencer à 34,9 s. Le pire cas devient : 15 s de téléchargement (`DELAI_PIECE_MS`), puis 15 s de conversion HEIC, puis 8 s de dépôt, soit environ 73 s, au-delà des 60 s permises par Vercel. Côté lecture : début à 29,9 s, puis 6 s de reconnaissance et 20 s d'IA, plus les écritures, soit environ 58 à 60 s.
+   - **Scénario.** Vercel coupe la fonction entre le dépôt du fichier (ligne 851) et l'insertion de la ligne. Il reste un fichier sous `compte/<id aléatoire>` sans aucune ligne en base, que la purge (qui part des lignes) ne retrouvera jamais. Même effet quand `remplacerFichier` rend `false` sur délai alors que le dépôt finit en arrière-plan : on rejoue, avec un nouvel `id`, donc un nouvel orphelin.
+   - **Correction.**
+     - Donner à chaque étape le minimum entre son délai et le temps restant (par exemple 55 s moins le temps écoulé), ou exiger un temps restant au moins égal au pire cas avant d'entamer une pièce.
+     - Utiliser un chemin déterministe par `(compte, email_uuid, empreinte)` : un rejeu écrase alors le même objet au lieu d'en créer un autre. Dans ce cas, ne plus effacer le fichier sur 23505, car c'est celui de la ligne existante.
+
+3. **Mineur — `lib/charges.js:885` et `:858-862`, avec `:800-802` et `:814`. Un refus définitif de la base est traité comme une panne, donc Brevo rejoue à l'infini.**
+   - **Défaut.** Toute erreur autre que 23505 devient `panne()`, donc 503. Or `texteEmail` et `texteCourt` laissent passer U+0000, et coupent en unités UTF-16.
+   - **Mesure côté JS.** `("a"×1999 + "😀").slice(0, 2000)` se termine par `"\ud83d"`, un demi-caractère orphelin.
+   - **Scénario.**
+     - Un e-mail sans pièce jointe dont le texte ou le sujet contient un U+0000 : Postgres refuse ce caractère dans un champ texte (erreur 22P05).
+     - Un emoji coupé pile à la position 2000 du texte ou 300 du sujet : le rejet par Postgres et PostgREST est probable, mais je ne l'ai pas mesuré.
+
+     Dans les deux cas : 503 à chaque essai, puis l'e-mail est perdu sans ligne.
+   - **Correction.**
+     - Retirer `\u0000` et couper par points de code (`Array.from(t).slice(0, n).join('')`).
+     - Classer les erreurs 22xxx et 23514 comme définitives : 200 et une trace au journal. Garder 503 pour le réseau et les 5xx seulement.
+
+4. **Mineur — `lib/charges/adresse.js:270-272` (et `:171`, `:194`). Une adresse de logement dont l'entité est archivée range la facture dans cette entité archivée.**
+   - **Défaut.** `entiteDuBien` rend l'entité même archivée (c'est son contrat), et `resoudre` ne la filtre pas.
+   - **Scénario.** Un logement est rattaché à une entité archivée. La facture reçue par e-mail porte cette entité. Le rappel « entité juridique manquante » ne s'affiche pas. À l'enregistrement, l'écran refuse avec « entité archivée ». Dans la fenêtre des adresses, la ligne du logement n'a pas non plus de rappel.
+   - **Correction.** `entiteId: eb.entite && !eb.entite.archivee_le ? eb.entite.id : null`, la même règle dans `adresses()` pour `entite_id`, et un test pour ce cas (absent de `tests/charges-adresse.test.js:221`).
+
+5. **Mineur — `lib/charges/email.js:82`. Un POST sans pièce jointe face à une relecture qui en liste est rangé « sans pièce » au lieu de « pièces divergentes ».**
+   - **Défaut.** `if (!post.length) return { ok: true, paires: [] }` passe avant la comparaison avec la relecture.
+   - **Scénario.** Brevo enregistre 2 pièces, mais le POST n'en porte aucune (champ absent ou tronqué). L'hôte lit « Cet e-mail n'a pas de facture en pièce jointe » alors qu'il en avait.
+   - **Correction.** Comparer d'abord les longueurs dès que la relecture rend une liste non vide. Ajouter ce cas au test, qui ne couvre aujourd'hui que « vide des deux côtés ».
+
+6. **Mineur — `lib/charges/email.js:116`. Une pièce annoncée `application/octet-stream` est ignorée, sans trace si une autre pièce est prise.**
+   - **Défaut.** Le tri se fait sur le type annoncé, alors que le type réel est de toute façon relu dans le contenu (`typeReel`).
+   - **Scénario.** Un logiciel de facturation envoie le PDF en `application/octet-stream`, ce qui est courant (la spec le relève pour les dépôts manuels). Seul dans l'e-mail : ligne « pas de facture en pièce jointe ». À côté d'une autre facture : la seconde est perdue sans aucune trace.
+   - **Correction.** Pour `octet-stream` (et les variantes `image/jpg`, `application/x-pdf`), prendre la pièce et laisser `typeReel` décider ; un refus devient alors `type_refuse`, visible. C'est une décision produit à confirmer avec Thierry.
+
+7. **Mineur — `lib/charges/email.js:157-230`. Aucune limite de volume par compte.**
+   - **Défaut.** N'importe qui connaissant l'adresse peut envoyer un nombre illimité d'e-mails de 10 pièces de 10 Mo, qui remplissent le stockage. Chacun consomme aussi les 100 lectures IA par 24 h, que les dépôts manuels partagent. Le dépôt manuel, lui, est plafonné à 30 envois ouverts par 24 h ; rien d'équivalent ici.
+   - **Scénario.** Un expéditeur hostile ou un automate en boucle épuise le quota du jour : les factures déposées à la main par l'hôte restent « à lire (plafond) ».
+   - **Correction.** Compter les charges d'origine `email` du compte sur 24 h avant de prendre une pièce. Au-delà d'un seuil, une seule ligne `sans_facture` (motif « quota ») et 200. Le seuil est à décider avec Thierry.
+
+8. **Mineur — `lib/charges/adresse.js:113-118`. La garde « dépassement = panne » ne peut jamais se déclencher.**
+   - **Défaut.** PostgREST plafonne `.limit(2001)` à 1000 lignes, sans erreur. `data.length > 2000` n'arrive donc jamais. Le résultat reste juste (au-delà de 1000, `creer` retombe sur 23505 puis `adresseDe`), mais au prix d'une requête de plus par adresse. Et la spec (§14.24.6, point 6) affirme une garantie qui n'existe pas.
+   - **Correction.** Lire page par page (`range`), comme le fait `biensDuCompte` juste au-dessus.
+
+9. **Mineur — `lib/charges/email.js:179-198`. Pré-existant, hérité du chemin voyageurs : seul `Uuid[0]` est relu.**
+   - **Scénario.** Un e-mail adressé à la fois à l'adresse d'une entité et à celle d'un logement (ou à deux comptes) n'est rangé qu'au premier destinataire. L'autre ne reçoit rien, sans trace.
+   - **Correction.** Pour les factures, boucler sur chaque `Uuid`, ou documenter la limite dans le guide.
+
+10. **Mineur (tests) — `tests/charges-email.test.js`. Trois tests ne prouvent pas tout ce qu'ils annoncent.**
+    - `:360` passe contre le défaut du constat 1 (voir plus haut).
+    - `:320`, « puis ENCODÉ » : le motif n'accepte que des caractères qu'`encodeURIComponent` ne modifie pas. Retirer l'encodage ne ferait rougir aucun test. La garde réelle est le motif ; le nom du test promet plus qu'il ne vérifie.
+    - Le double de `monde()` rend chaque entité non archivée : la branche `entite_archivee` du chemin e-mail n'est pas couverte (lien avec le constat 4).
+
+Constats de sécurité : 0
+
+**Ce qui en a été fait.** Aucun constat de sécurité : on corrige sans nouvelle
+review (règle « une review par commit »), puis on pousse.
+
+| Constat | Suite |
+|---|---|
+| 1 (bloquant) | **Corrigé.** Chaque pièce a un identifiant STABLE, tiré du compte, de l'e-mail et de ce que la relecture dit d'elle (rang, nom, type, taille) : il nomme la charge et le chemin du fichier. Un rejeu lit les pièces déjà entrées (`piecesDeLEmail`) et les saute SANS les retélécharger. Une pièce ne commence plus après 17 s ; ce qui reste se fait au rejeu, qui avance donc à chaque passage. Test : 5 pièces de 10 s, les rejeux finissent en 3 passages au plus, 5 charges, 5 dépôts, aucune pièce ne commence après 17 s. |
+| 2 | **Corrigé.** Budget total 55 s ; le téléchargement et le dépôt reçoivent ce qui RESTE (test : un téléchargement fini à 50 s ne laisse que 5 s au dépôt) ; une lecture ne commence plus après 28 s. Le chemin stable fait qu'une coupure entre le dépôt et la ligne est reprise par le rejeu (même objet réécrit). Sur un conflit d'index, le fichier n'est effacé que s'il n'est pas celui d'une ligne existante (test des passages croisés). |
+| 3 | **Corrigé.** Caractère nul retiré, coupe par caractère (`Array.from`) pour l'expéditeur, le sujet et le texte ; une erreur 22xxx ou 23514 est un refus définitif (`ligne_refusee`, 200, tracé), plus une panne. |
+| 4 | **Corrigé.** Une entité archivée ne range plus une facture neuve : `resoudre` et `adresses` la traitent comme une absence d'entité (le rappel). Test ajouté. |
+| 5 | **Corrigé.** POST sans pièce face à une relecture qui en liste : `pieces_divergentes`. Test ajouté. |
+| 6 | **Corrigé, confirmé par Thierry (23 novembre 2026, 22 h 06 : « ok pour les deux »)** : une pièce au type vague (`application/octet-stream`, `application/x-pdf`, `image/jpg`…) est prise, son contenu décide ; un faux devient `type_refuse`, visible. Un type précis qu'on ne lit pas (agenda, Word) reste ignoré. |
+| 7 | **Corrigé sur l'accord de Thierry (même message)** : au plus **50 lignes reçues par e-mail par compte et par 24 heures glissantes** (pièces et « sans facture lisible » comprises ; le chiffre est celui du développeur, Thierry peut le changer : `QUOTA_EMAIL_JOUR`). Au-delà, rien n'est téléchargé ni n'entre, et UNE ligne « sans facture lisible » de motif `quota_jour` le dit — une seule par 24 heures, sinon un expéditeur en boucle remplirait la file avec elle. Une panne du comptage fait rejouer. 4 tests, 7 sabotages rouges. |
+| 8 | **Corrigé.** Lecture des adresses par pages (`range`) ; la spec (§14.24.6, point 6) dit désormais vrai. Test ajouté. |
+| 9 | **Dette 5-2, documentée** (guide et KB) : une seule adresse HôteSmart par e-mail est servie, la première ; héritée du chemin des voyageurs. |
+| 10 | **Corrigé.** Le test du budget fait plusieurs passages et exige qu'ils aboutissent ; le test du jeton dit ce qu'il prouve (le motif) ; le cas de l'entité archivée est couvert. |
+
+Contre-épreuve des correctifs : 17 sabotages, 17 rouges (en plus des 26 du
+lot). Un premier sabotage — retirer le seuil des 17 s — restait vert : le test
+des pièces lentes vérifie désormais qu'aucune pièce ne commence après 17 s.
+
+#### 14.24.9 Recette et mise en production (23-24 novembre 2026)
+
+- **Recette écran sur staging** (Thierry, 23 novembre, 22 h 45) : la fenêtre,
+  « Copier », « Changer » et le rappel sont conformes ; un défaut, le lien
+  « Envoyer par e-mail » parti à gauche (une règle `.chg-lien` plus bas dans
+  la feuille l'emportait), corrigé sur la branche du lot (`52ebae43`) et
+  revu sur staging.
+- **Production** : go de Thierry au chef de file le 23 novembre à 23 h 08 ;
+  merge dans `main` `874e6b7c`, déployé à 23 h 16.
+- **Recette des vrais e-mails** (journal Vercel, requête → ligne
+  `factures_recue`) :
+
+| Essai | Résultat | Durée du webhook |
+|---|---|---|
+| PDF transféré (à l'adresse de La bulle) | entré, lu, rangé (23 h 26) | ~5 s |
+| Photo prise au téléphone (Cœur de vie 23) | entrée, lue, rangée (23 h 30) | ~10 s |
+| E-mail sans pièce jointe | à 23 h 33, la relecture chez Brevo rend 500 : 503, Brevo rejoue ; à 23 h 38, ligne « sans facture lisible » posée | ~1 s |
+| « Changer », puis un PDF à l'ancienne adresse | rien n'entre (constaté par Thierry le 24 novembre à 11 h 46, l'e-mail étant arrivé avec retard) | — |
+
+  La lecture IA à l'arrivée tient largement dans le budget (55 s) : le
+  risque noté au §14.24.7 ne s'est pas présenté.
+- **Le rejeu a servi dès le premier soir** : la panne passagère de Brevo
+  (500 sur la relecture) a été rattrapée sans intervention, comme prévu au
+  §7.
+- **Cron** : six passages de 23 h 25 à 23 h 50, tous en 200, `errors: []`.
+- **Reste à observer** : qu'une réponse de VOYAGEUR arrive toujours dans la
+  messagerie, au premier cas réel (le chemin est inchangé et testé, mais
+  aucun cas réel n'est passé depuis la mise en production).
+
+### 14.25 Lot 5 bis — valider une facture d'un logement sans entité (23 novembre 2026)
+
+**Décision de Thierry, 23 novembre 2026, 15 h 16 et 15 h 18.** « Un bien peut
+avoir des factures sans être lié à une entité, mais un rappel est fait qu'il
+manque l'entité juridique » ; et à la question « peut-on la valider avant
+d'avoir rattaché le logement ? » : **« Oui, valider sans entité »**, en
+sachant qu'elle compte dans un total à part et que les totaux et l'export,
+déjà en production, sont à retoucher.
+
+**Ce que ça lève.** Q18 refusait une facture rattachée à un logement sans
+entité (`bien_sans_entite`). Désormais : une facture d'un logement **sans
+entité** se valide **sans entité**. Q18 reste entière pour tout le reste :
+un logement qui a une entité impose celle-là, et une facture sans logement
+exige toujours une entité.
+
+**Ordre.** Lot 5 d'abord (les e-mails), puis ce lot, sur sa propre branche
+partie de `main`. En attendant ce lot, une facture reçue pour un logement sans
+entité attend dans « À traiter » avec son rappel.
+
+**La question ouverte, tranchée par Thierry le 24 novembre 2026, 14 h 05** :
+« Un logement sans entité a des factures déjà validées. Quand vous le
+rattachez ensuite à une entité, que deviennent ces factures ? » —
+**« Elles suivent d'elles-mêmes. »**
+
+Branche `charges-sans-entite`, partie de `main` (`874e6b7c`), worktree
+`/home/claude/hotesmart-5bis`.
+
+#### 14.25.1 La règle, en une phrase
+
+**Une facture sans entité juridique est la facture d'un logement qui n'en a
+pas — et elle ne l'est que tant que ce logement n'en a pas.** Tout le reste en
+découle :
+
+| cas | avant (Q18) | après |
+|---|---|---|
+| facture d'un logement **sans** entité, entité vide | refusée `bien_sans_entite` | **validée sans entité** |
+| facture d'un logement **avec** entité, entité vide | `entite_requise` | `entite_requise` (inchangé) |
+| facture d'un logement avec entité E, entité F | `bien_hors_entite` | inchangé |
+| facture **sans logement**, entité vide | `entite_requise` | `entite_requise` (inchangé : une charge générale a son entité) |
+| crédit (import du tableau) | entité obligatoire | **inchangé** : la consigne parle des factures d'un logement |
+
+« Sans entité » veut dire **aucune ligne dans `biens_entites`** (D2 bis,
+`entiteDuBien` rend `null`).
+
+**Et le total « Sans entité juridique » ne contient QUE ces factures-là**
+(Thierry, 25 novembre 2026, après la review 1, constat B1 : « Logements sans
+entité ») : sans entité, **avec** un logement, et ce logement sans entité. Une
+facture générale dont HôteSmart n'a pas reconnu l'entité attend dans « À
+traiter », hors totaux, comme avant ; une facture d'un logement rattaché à une
+entité archivée aussi. Une facture validée dont le logement a été **supprimé**
+sort des totaux et de l'export (dette 5 bis-1). Un logement rattaché à une entité **archivée**
+n'est pas « sans entité » : il garde la règle d'aujourd'hui (on le rattache à
+une entité active, et ses factures sans entité le suivent).
+
+#### 14.25.2 Le rattachement : les factures suivent
+
+Quand un logement reçoit une entité — premier rattachement, ou passage d'une
+entité à une autre —, **toutes ses factures sans entité prennent celle-là**,
+quel que soit leur statut (validées, à vérifier, à lire, sans facture…). Les
+factures qui portent déjà une entité **ne bougent pas** : « une charge passée
+garde le sien » (§6), et c'est vrai aussi au détachement — retirer l'entité
+d'un logement ne vide l'entité d'aucune facture.
+
+**Où ça vit : en base, pas dans le code.** Un déclencheur sur `biens_entites`
+(après insertion, ou changement de `entite_id`) passe les factures du
+logement. Le writer des rattachements (`lib/entites-juridiques.js`,
+`rattacherBien`) n'a rien à savoir des charges, et aucun autre chemin
+d'écriture de `biens_entites` ne peut l'oublier.
+
+**Les totaux suivent d'eux-mêmes** : chaque facture déplacée passe par
+`charges_resume_suivre`, qui recalcule la cellule « sans entité » qu'elle
+quitte et celle de l'entité où elle arrive.
+
+⚠ **Conséquence à savoir, et à dire dans le guide** : un export « Sans entité
+juridique » déjà téléchargé n'est pas modifié ; les factures qu'il contenait
+apparaîtront dans l'export de l'entité au prochain téléchargement.
+
+#### 14.25.3 Ce que la base garantit
+
+`charges_validee_entite_ck` (« une charge validée a son entité », D3 / Q20)
+est **retirée**, et remplacée par un déclencheur `before insert or update` sur
+`charges`, qui refuse (23514) :
+1. une facture **validée**, sans entité, dont le logement **a** une entité ;
+2. une facture qui **devient** validée sans entité ni logement (insertion,
+   passage d'un autre statut, d'une entité à aucune, ou **perte de son
+   logement par un writer** — review 1, M3 : seule la suppression du logement,
+   dont la ligne n'est alors plus visible, y mène).
+
+⚠ **Pas de contrainte `check` à la place, et c'est voulu** : la suppression
+d'un logement met `bien_id` à `NULL` (`on delete set null`). Une contrainte
+« validée ⇒ entité ou logement » ferait échouer la suppression du logement
+(`api/channel-property.js`). Le point 2 ne refuse donc que ce qu'un
+**writer** pose ; une facture validée sans entité dont le logement est
+supprimé reste dans « Sans entité juridique », sans logement.
+
+⚠ **La course entre une validation et un rattachement est fermée par le
+verrou de compte** (`charges_verrou_compte`, déjà pris par
+`charges_resume_suivre`). Le déclencheur de `charges` le prend **avant** de
+lire `biens_entites` ; celui de `biens_entites`, **avant** de déplacer les
+factures. Quel que soit l'ordre, la seconde transaction voit la première
+(une fonction plpgsql volatile relit à chaque instruction, en `read
+committed`) : soit la validation sans entité est refusée — un **409**
+`entite_requise`, pas une panne (review 1, M2) —, soit la facture validée est
+déplacée.
+
+⚠ **Et les lignes avant le verrou, dans le déplacement** (review 1, M1, mesuré
+en interblocage) : toute écriture sur `charges` tient sa ligne PUIS prend le
+verrou du compte. Le déplacement prenait le verrou puis les lignes : avec un
+tiers qui tient le verrou (le recalcul, une autre écriture), une écriture
+ordinaire sur une facture du logement et le rattachement s'attendaient l'un
+l'autre, et Postgres annulait le rattachement. Il verrouille désormais les
+factures candidates (`for update`, par identifiant) **puis** le compte, puis
+les déplace : l'ordre de tout le monde.
+
+**La garantie porte sur les factures validées.** Une facture à vérifier
+insérée sans entité au moment exact où son logement est rattaché peut garder
+son entité vide ; la fiche lui propose alors l'entité du logement, et la
+validation sans entité est refusée (`entite_requise`). Rien ne compte faux.
+
+#### 14.25.4 Les fonctions SQL des totaux
+
+`charges_totaux`, `charges_exercices_bornes` et `charges_detail_mois`
+filtraient par `entite_juridique_id = p_entite`. **`p_entite` NULL veut
+désormais dire « sans entité »** au sens du §14.25.1 : sans entité, avec un
+logement, et ce logement sans ligne `biens_entites`. Même signature : un
+`create or replace`, pas de fenêtre où la fonction manque, droits inchangés.
+
+⚠ **L'ORDRE MIGRATION → CODE EST CRITIQUE, ET INVERSÉ IL NE SE VOIT PAS**
+(review 1, M5) : sans la migration, `charges_totaux(NULL)` veut encore dire
+« toutes les entités », et la vue « Sans entité » afficherait en silence le
+total de tout le compte. La migration passe en production **avant** le
+merge.
+
+⚠ **L'ancien sens de `NULL` dans `charges_totaux` (« toutes les entités »)
+est abandonné**, et c'est mesuré : aucun appelant ne le passe — le seul est
+`api/ecran/charges.js`, qui choisit toujours une entité depuis le lot 8a
+(§14.21, décision 7). Le code de production d'avant ce lot n'appelle donc
+aucune des trois fonctions avec `NULL` : la migration peut passer avant lui.
+
+Côté code, « sans entité » se nomme `'sans'` (constante `SANS_ENTITE` de
+`lib/charges/ecran.js`) ; c'est lui, et lui seul, qui devient `NULL` au moment
+de l'appel. `totaux`, `detailMois`, `aExporter` et `exercicesBornes` refusent
+une entité absente : un oubli d'argument ne peut plus devenir une lecture
+« sans entité » par accident.
+
+#### 14.25.5 L'écran
+
+- **Le choix d'entité** (en tête de page) gagne une option **« Sans entité
+  juridique »**, en dernier. Elle apparaît quand le résumé porte au moins une
+  facture comptée sans entité — lue par `charges_exercices_bornes(NULL)`, la
+  règle même des totaux — et quand c'est elle qu'on lit.
+- **La liste** « sans entité » suit la même règle : sans entité, avec un
+  logement, et pas un logement rattaché (les liens sont relus et écartés,
+  `not bien_id in (…)`, chaque identifiant vérifié avant d'entrer dans le
+  filtre).
+- **Par défaut** : la première entité active, comme aujourd'hui. Un compte
+  **sans aucune entité** qui a des factures sans entité ouvre sur « Sans entité
+  juridique » (il avait jusqu'ici le message « il faut une entité »).
+- **En tête de la vue, le rappel** : « Ces factures concernent des logements
+  rattachés à aucune entité juridique. Rattachez chaque logement depuis sa
+  fiche : ses factures y passeront d'elles-mêmes », avec le lien vers les
+  logements.
+- **Les totaux, par mois, sur l'année civile** : comme une entité dont le
+  début d'exercice n'est pas réglé (`bornesPeriode` avec une entité nulle).
+  La mention « Réglage standard » ne s'affiche pas : le rappel la remplace.
+- **Le détail d'un mois** et **« Télécharger l'exercice »** fonctionnent comme
+  pour une entité ; l'export s'intitule « Sans entité juridique », sans SIRET.
+- **Les crédits** : aucun (un crédit a toujours son entité), rien n'est lu.
+- **La liste** s'intitule « Factures sans entité juridique ». « À traiter »
+  reste commun au compte.
+
+**La fiche d'une facture** :
+- le choix d'entité propose « Sans entité juridique » quand un logement actif
+  n'a pas d'entité, ou que la facture est déjà sans entité ;
+- avec ce choix, la liste des logements ne propose **que les logements sans
+  entité**, et un logement est **obligatoire** (sans lui, la page le dit avant
+  d'appeler : « Choisissez le logement : une facture sans entité juridique est
+  celle d'un logement ») ;
+- **le choix proposé d'office** : l'entité de la facture ; sinon celle de son
+  logement s'il en a une ; sinon « Sans entité juridique » si son logement n'en
+  a pas ; sinon la seule entité active ;
+- le rappel « Entité juridique manquante » s'affiche dès que « Sans entité
+  juridique » est choisi, et pas seulement à l'ouverture ;
+- un compte sans aucune entité **peut désormais valider** la facture d'un
+  logement ; le message « il faut une entité » ne reste que lorsqu'il n'y a
+  ni entité active ni logement sans entité.
+
+`charges.sans_entite` (« Pour valider une facture, il faut une entité
+juridique… ») devient faux : il dit désormais qu'une **charge générale** (sans
+logement) demande une entité.
+
+#### 14.25.6 Inventaire
+
+Rien n'est retiré. Changent : le message « il faut une entité » (reformulé,
+même trois emplacements : totaux, fiche, import de crédit) ; le choix
+d'entité par défaut dans la fiche d'une facture dont le logement n'a pas
+d'entité (« Sans entité juridique » au lieu de la seule entité active, qui
+était de toute façon refusée par `bien_hors_entite`).
+
+#### 14.25.7 Mobile
+
+Même page, même module (`shared/charges-vue.js`) : le choix d'entité, le
+rappel et la fiche sont les mêmes composants. Le rappel suit le gabarit
+`.chg-alerte`, déjà vérifié sous 899 px. Rien de propre au téléphone.
+
+#### 14.25.8 Case performance
+
+1. Un écran, un endpoint : `/api/ecran/charges`, inchangé.
+2. Les totaux « Sans entité » viennent du **résumé** (`charges_resume`),
+   comme ceux d'une entité ; l'heure du calcul s'affiche de même.
+3. Cache navigateur : sans objet (la page n'en a pas).
+4. `private, no-store` : inchangé, posé avant tout refus.
+5. Fichiers statiques : les dictionnaires portent la version calculée au
+   déploiement (`i18n.modele.js`) ; `charges-vue.js` et `ui.css` ne sont pas
+   versionnés aujourd'hui, et ce lot n'y change rien (aucune feuille touchée).
+6. Aucune lecture nouvelle sans borne : la présence de « Sans entité » est un
+   `limit 1` ; la liste reste par curseur ; les totaux, un objet.
+7. Budget : **+1 requête** au chargement de l'écran (la présence), lancée en
+   parallèle des autres ; aucune en vue « Sans entité » pour les crédits (−1).
+8. Mesure avant / après : §14.25.10, comptée par le banc de l'endpoint.
+
+#### 14.25.9 Ce que ce lot ne fait pas
+
+- Il ne rattache aucun logement : c'est la fiche du logement qui le fait.
+- Il ne touche ni l'import de crédit ni l'adresse e-mail d'un logement.
+- Il ne change rien pour un logement rattaché à une entité archivée.
+
+#### 14.25.10 Mesure avant / après
+
+Comptée par le banc de l'endpoint (`tests/charges-ecran.test.js`, test
+« mesure (case PERFORMANCE, point 8) ») : requêtes Supabase + fonctions +
+lectures d'entités, pour UN appel d'écran.
+
+| écran | appels | requêtes avant | requêtes après |
+|---|---|---|---|
+| une entité, sans crédit | 1 | 8 | **9** (+ la présence, en parallèle des entités) |
+| une entité, avec crédits | 1 | 9 | **10** |
+| « Sans entité juridique » | 1 | — | **9** (aucun crédit lu ; les liens, que la liste écarte) |
+| détail d'un mois « sans entité » | 1 | — | **1** (aucune entité relue) |
+
+Octets : la réponse gagne `option_sans_entite` (un booléen, ~26 octets) ;
+rien d'autre ne change de taille.
+
+#### 14.25.11 Preuves
+
+- **Épreuve sur un vrai Postgres** (`scripts/eprouver-charges-sans-entite.sh`) :
+  la chaîne réelle des migrations du compte de charges, puis celle-ci, deux
+  fois. **51 gestes, 0 écart** après la review 1 (44 avant : s'ajoutent le
+  logement retiré par un writer, une facture à vérifier d'un logement sans
+  entité comptée, la facture d'un logement supprimé qui sort des totaux, et
+  les courses 3 et 4 avec un tiers qui tient le verrou) — dont la garde (validée sans entité sur un
+  logement sans / avec / à entité archivée, sans logement, transitions), le
+  rattrapage (entité active seulement), le déplacement au rattachement et au
+  changement d'entité, le détachement qui ne touche rien, la suppression d'un
+  logement qui passe, les trois lectures « sans entité », et **les deux
+  courses** validation / rattachement jouées dans deux sessions réelles.
+  Contrôle : `f f f f t` avant, `t t t t t` après.
+- **Trois sabotages de la migration, trois rouges** : verrou retiré de la
+  garde (course 2 passe), verrou retiré du déplacement (courses 1 et 2),
+  `= p_entite` remis dans `charges_totaux` (totaux à 0). **Après la review 1,
+  trois de plus, trois rouges** : le `for update` retiré du déplacement
+  (course 3 : interblocage, le rattachement annulé), la règle M3 retirée (le
+  logement retiré passe), `is not distinct from` remis (la facture générale,
+  celle d'un logement rattaché et celle d'une entité archivée reviennent dans
+  le total).
+- **Contre-épreuve des tests** contre le code de `main` : 23 des nouveaux
+  tests rougissent. Restent verts, et c'est leur rôle, quatre gardes de
+  non-régression qui disent ce que l'assouplissement **n'ouvre pas** : une
+  entité ni UUID ni `sans` (400), entité vide sans logement, entité vide sur
+  un logement qui en a une (`entite_requise`), Q18 pour une entité choisie
+  (`bien_sans_entite`).
+- **Trois sabotages du code, trois rouges** : le refus « logement avec
+  entité » retiré (writer), `sans` non traduit en NULL (lectures), `sans`
+  envoyé tel quel par la fiche (page).
+- **Suite** (après la review 1) : 9442 / 9442 à l'heure réelle. À J+60 :
+  9441, le rouge étant
+  `tests/marche-comparables-api.test.js` (dette 124, déjà rouge sur `main` à
+  J+60, mesuré : aucun fichier de ce lot).
+
+- **Migration appliquée par Thierry** : staging le 24 novembre 2026 à
+  14 h 22, recollée dans sa version d'après la review le 25 novembre à
+  00 h 34 ; production le 25 novembre à 00 h 40. Contrôle : 5 lignes sur 5 à
+  `true` sur les deux bases (une première tentative sur la production avait
+  rendu `f f f f t` — la migration avait été collée sur l'autre base ; le
+  contrôle l'a dit, et elle a été recollée au bon endroit).
+
+#### 14.25.12 Review 1 — rapport recopié, et ce qui en a été fait
+
+Lancée sur l'arbre `/home/claude/hotesmart-5bis`, branche
+`charges-sans-entite`, plage
+`874e6b7c7a803226a268fef6f97d80f2c7063a69..8bcefcd61126762faa04909975e50f4a77e6898e`.
+Chaque fichier cité est dans le diff du lot. Rapport recopié tel quel :
+
+> Arbre lu : `/home/claude/hotesmart-5bis`, branche `charges-sans-entite`, HEAD `8bcefcd61126762faa04909975e50f4a77e6898e`, plage `874e6b7c7a803226a268fef6f97d80f2c7063a69..8bcefcd61126762faa04909975e50f4a77e6898e`. Rien modifié dans l'arbre (`git status` : seul `node_modules` non suivi) ; mes essais tournaient sur un cluster Postgres 16 jetable dans `/tmp`, supprimé.
+>
+> Lancé : l'épreuve `bash scripts/eprouver-charges-sans-entite.sh` → **44 ok, 0 écart** ; les 5 fichiers de tests du lot → **221/221** ; la suite complète → **9439/9439, 0 rouge** ; `scripts/i18n-check.js` vert (1742 clés ×3) ; `node -c` vert sur les 3 JS.
+>
+> **SÉCURITÉ** — Aucun constat.
+>
+> **BLOQUANT — B1. « Sans entité juridique » inclut des factures qui ne sont pas « d'un logement sans entité » ; le rappel affiché devient faux.** `lib/charges/ecran.js:409` (présence), `:227` (liste), `:378` (export) ; `migrations/2026-11-24-charges-sans-entite.sql:179, 286, 316` (les trois lectures) ; `shared/i18n/fr.json:1741` (texte du rappel). « Sans entité » n'est filtré que par `entite_juridique_id IS NULL` ; le résumé compte `a_verifier` + `validee` sans regarder le logement. Mesuré sur Postgres : un compte dont le seul logement a une entité dépose une facture dont l'entité n'est pas reconnue (cas courant depuis la décision « dans le doute, rien » du 22 nov.) → présence = 1, l'option « Sans entité juridique » apparaît, total sans entité = 12000 centimes, liste = `a_verifier/-` et un `tableau/-` (tableau d'amortissement). L'hôte voit alors le rappel « Ces factures concernent des logements rattachés à aucune entité juridique… » au-dessus de charges générales pas encore rangées et d'un tableau d'amortissement. Même chose pour les factures (à vérifier) d'un logement rattaché à une entité archivée (arrivées par e-mail, ou restées après le rattrapage) : le rappel les présente comme d'un logement sans entité. L'épreuve fige d'ailleurs ce comportement (geste 17 : 5 factures, dont C2 sans logement et C4 sur X qui a une entité). Contredit le §14.25.1 et le texte du rappel. À trancher (décision produit, Thierry) : (a) limiter « sans » aux factures portant un logement — `bien_id is not null` dans la présence et la liste, `(p_entite is not null or r.bien_id is not null)` dans les trois fonctions ; attention, une facture validée dont le logement a été supprimé en sortirait (la spec dit le contraire, §14.25.3), il faut alors décider de son sort ; ou (b) garder le périmètre, mais reformuler le rappel et le titre (« factures pas encore rattachées à une entité »).
+>
+> **MINEUR — M1. Interblocage possible entre un rattachement et une écriture sur une facture du logement ; la spec annonce deux issues, il y en a une troisième.** `migrations/2026-11-24-charges-sans-entite.sql:117-123` (et spec §14.25.3, « Quel que soit l'ordre… soit refusée, soit déplacée »). Le déplacement prend d'abord le verrou de compte, puis les lignes de `charges` ; toute écriture sur `charges` fait l'inverse (ligne verrouillée avant le déclencheur BEFORE, puis la garde ou `charges_resume_suivre` prend le verrou de compte). Mesuré, avec le verrou tenu par une troisième session (ce que fait le recalcul du cron ou toute écriture en cours) : scénario A, validation sans entité de X1 (logement P1) pendant le rattachement de P1 → `ERROR: deadlock detected`, le rattachement est annulé ; scénario B, simple `update fournisseur_nom` de X2 (même schéma que la lecture IA d'une facture reçue par e-mail) pendant le rattachement de P2 → même interblocage. Données cohérentes, mais l'hôte prend une erreur au rattachement (ou un 503 côté écriture). Corrections possibles : dans le déclencheur, verrouiller d'abord les lignes candidates (`perform 1 from charges where user_id=… and bien_id=… and entite_juridique_id is null order by id for update`) puis le verrou de compte, puis l'`update` ; à défaut, rejouer une fois sur 40P01 dans `rattacherBien`/`valider`. Ajouter une course 3 à l'épreuve (X portant déjà `bien_id`, verrou tenu par un tiers).
+>
+> **M2. `lib/charges.js:550` : un refus de la garde (23514) est rendu comme une panne.** Contrôles JS passés, rattachement concurrent commité → l'`UPDATE` est refusé par la garde → `panne()` → 503 « erreur serveur ». La spec annonce « la validation est refusée ». Correction : traduire `error.code === '23514'` en `refus(409, 'entite_requise')`.
+>
+> **M3. La garde laisse un writer retirer le logement d'une facture validée sans entité.** `migrations/2026-11-24-charges-sans-entite.sql:63-71`. Mesuré : `update charges set bien_id = null` sur une facture validée sans entité du logement P3 passe → `validee|∅|∅`. Le §14.25.3 dit que seule la suppression du logement doit mener là ; aucun writer actuel ne le fait. Correction : refuser aussi quand `old.bien_id` existe encore dans `properties` (pendant la cascade `on delete set null`, la ligne n'est plus visible, la suppression reste permise).
+>
+> **M4. Documentation inexacte sur les logements d'une entité archivée.** `docs/kb/compte-de-charges.md:133` et le commentaire du rattrapage (`migration:139-141`) disent que ces factures « gardent leur rappel ». Mesuré dans le banc de la vraie page : facture sur un logement dont l'entité est archivée → aucun rappel (`rappel-entite` caché, pas de « Entité juridique manquante » sur la ligne), le choix d'entité vide, et ni « Sans entité » ni l'entité active ne passeraient (`entite_requise` / `bien_hors_entite`). Comportement antérieur, exclu par le §14.25.9, mais la doc l'affirme. Corriger la doc, ou afficher le rappel dans ce cas.
+>
+> **M5. L'ordre migration → code est critique, et l'inversion ne se voit pas.** Si le code part avant la migration, l'ancien `charges_totaux(NULL)` veut dire « toutes les entités » : la vue « Sans entité » afficherait en silence le total de toutes les entités. À dire noir sur blanc dans le message de commit et l'annonce du go prod.
+>
+> **M6. Un test qui ne prouve pas tout ce qu'il semble couvrir.** `tests/charges-writer.test.js`, « entité vide + logement d'un AUTRE compte → 403 » : le double rend `null` pour `AILLEURS` même sans filtre `user_id` ; il prouve l'ordre (le lien n'est pas lu), pas le cloisonnement. Pas faux, mais à ne pas compter comme preuve de compte.
+>
+> **Vérifié sans constat** — Compte toujours porté : `api/ecran/charges.js` refuse le membre avant toute lecture ; présence, liste, totaux, bornes, détail et export filtrés par le compte de la garde ; `?entite=sans` ne relit aucune entité ; une valeur ni UUID ni `sans` → 400 ; une entité d'un autre compte → 404 ; en-tête privé avant tout refus, `Server-Timing` inchangé. Base, cloisonnement : le déplacement filtre `c.user_id = new.user_id` ; `biens_entites` a une clé primaire `property_uuid`, des clés composées vers l'entité, un déclencheur « même compte », et l'écriture y est retirée à `anon`/`authenticated` ; le rattrapage est joint par compte et ne prend que les entités actives. Droits : les fonctions `security definer` marchent sous `service_role` (mesuré : validation sans entité puis déplacement) ; les droits des trois lectures sont conservés par `create or replace`. Writers existants : aucun n'est refusé à tort par la garde — `valider` couvert ; les échéances de crédit ont toujours une entité (`not null`) ; `passerEnTableau` / `tableauEnFacture` / `appliquerLecture` ne posent pas `validee` ; `trancher`, les doublons et la suppression d'un logement passent ; les deux courses de l'épreuve sont justes, le rattrapage est rejouable. Ancien sens de NULL : aucun appelant n'en dépend dans tout l'arbre (seul `lib/charges/ecran.js` ; le contrôle 2026-11-13 n'en lit que les clés ; `scripts/recette-charges.js` lit `charges_resume` en direct ; aucun cron). Écran : choix par défaut inchangé pour un compte avec entités ; un compte sans entité ouvre sur « sans » ; année civile, aucun crédit, détail du mois et export « sans » corrects. Page : option en dernier, entité vide envoyée avec le logement exigé, rappel qui suit le choix, fiche d'un compte avec entités comme avant. Tests : ils disent ce qu'ils prouvent, à M6 près.
+
+**Ce qui en a été fait.** Aucun constat de sécurité : pas de seconde review
+(règle « une review par commit »).
+
+| constat | décision | ce qui a changé | preuve |
+|---|---|---|---|
+| B1 | **Thierry, 25 novembre 2026 : « Logements sans entité »** | « sans » = sans entité, avec un logement, ce logement sans ligne `biens_entites` — dans les trois fonctions (`not exists`), la présence (par `charges_exercices_bornes(NULL)`, la règle même), la liste (liens relus et écartés) et l'export (`bien_id not null`) | épreuve, gestes 17, 18, 25, 35 bis ; sabotage : `is not distinct from` remis → 6 écarts ; tests de l'endpoint |
+| M1 | corrigé comme proposé | `for update` sur les factures candidates, PUIS le verrou de compte, PUIS le déplacement | épreuve, courses 3 et 4 ; sabotage : `for update` retiré → interblocage, course 3 en écart |
+| M2 | corrigé | le refus de LA garde (`23514` + son message) devient `409 entite_requise` ; toute autre contrainte reste une panne | `tests/charges-writer.test.js` (les deux cas) |
+| M3 | corrigé comme proposé | la garde refuse aussi la perte du logement tant que sa ligne `properties` existe | épreuve, geste 16 bis ; sabotage → écart |
+| M4 | doc corrigée | KB et commentaire du rattrapage ; le rappel absent pour une entité archivée devient la dette 5 bis-2 | — |
+| M5 | dit | §14.25.4, message de commit, remise au chef de file : migration en production AVANT le merge | — |
+| M6 | corrigé | le test vérifie que le logement se cherche dans le compte (`id` ET `user_id`) | `tests/charges-writer.test.js` |
+
 ## 12. Trace des reviews du lot 2
 
 Demandée par le chef de file le 9 novembre 2026 : arbre, branche, plage et

@@ -7,7 +7,8 @@
 // passent sous « À traiter ».
 //
 // ⚠ AUCUN APPEL RÉSEAU ÉCRIT ICI. La page injecte `charger` (l'appel d'écran),
-// `agir` (les gestes) et `deposer` (l'envoi du fichier au stockage) : c'est
+// `agir` (les gestes), `deposer` (l'envoi du fichier au stockage) et
+// `telecharger` (la lecture d'un fichier de l'export, lot 8d) : c'est
 // elle qui porte l'inventaire de ses endpoints (tests/budget-ecran.test.js).
 //
 // ⚠ AUCUN TEXTE EN DUR, AUCUN HEXA, AUCUNE ICÔNE DESSINÉE : les textes passent
@@ -15,6 +16,8 @@
 //
 // ⚠ UN MONTANT ABSENT N'EST JAMAIS 0 : il s'affiche « non lu », et le total dit
 // combien de factures n'ont pas de montant (règle du résumé, spec §8).
+
+import { preparerExport, csvExport, pdfExport, telechargerFichiers, zipExport, nomSimple } from './charges-export.js'
 
 // Les types que le serveur accepte (lib/charges/regles.js, TYPES) : la même
 // borne ici évite d'envoyer ce qui sera refusé — elle ne remplace pas la garde
@@ -133,6 +136,15 @@ export function enSaisie (cents, langue = 'fr') {
 // (TYPES_DOCUMENT), comparée par tests/charges-page.test.js.
 export const TYPES_DOCUMENT = ['facture', 'regularisation', 'avoir', 'echeancier', 'avis_impot']
 
+// ─── Lot 8c (§14.22) : charger en masse, parcourir pour valider ─────────────
+// 50 fichiers d'un coup au plus (décision de Thierry, 22 novembre 2026).
+export const MAX_FICHIERS = 50
+
+// « Sans entité juridique » (lot 5 bis, §14.25) : le nom que le serveur
+// comprend partout où il attend une entité (`entite=sans`). Dans la fiche
+// d'une facture, il devient une entité VIDE à l'envoi.
+export const SANS_ENTITE = 'sans'
+
 /**
  * La période saisie, contrôlée comme le serveur (`periodeSaisie`) : les deux
  * bornes ou aucune, dans l'ordre, trois ans (1 097 jours) au plus — la borne
@@ -200,10 +212,18 @@ export function monter (racine, deps) {
     // sous une génération plus ancienne est jetée — le détail d'un mois comme
     // la page suivante de la liste.
     generation: 0,
-    aTraiter: { lignes: [], nombre: 0 }, liste: [], suite: null,
+    aTraiter: { lignes: [], nombre: 0, suite: null }, liste: [], suite: null,
+    // Le parcours « une par une » (lot 8c) : sa file, dans l'ordre de dépôt.
+    parcours: null,
     entites: [], biens: [], biensArchives: [], categories: [], totaux: null,
     fiche: null, occupe: false, envoiEnCours: false, ficheEnCours: false,
-    credits: null, creditEnCours: false, creditRetour: null
+    // Ce que « Continuer » fait à la fin d'un dépôt (recette du lot 8c).
+    apresChargement: null,
+    // Un export d'exercice en cours (lot 8d).
+    exportEnCours: false,
+    credits: null, creditEnCours: false, creditRetour: null,
+    // Lot 5 (§14.24) : les adresses de factures, lues à l'ouverture de leur fenêtre.
+    adresses: null, emailEnCours: false
   }
 
   // ─── Les noms ────────────────────────────────────────────────────────────
@@ -222,7 +242,8 @@ export function monter (racine, deps) {
   function connues () {
     const vues = new Map()
     const detail = Object.values(etat.detailMois || {}).flatMap(d => (d && d.lignes) || [])
-    for (const c of [...detail, ...(etat.aTraiter.lignes || []), ...(etat.liste || [])]) vues.set(String(c.id), c)
+    const file = (etat.parcours && etat.parcours.lignes) || []
+    for (const c of [...detail, ...file, ...(etat.aTraiter.lignes || []), ...(etat.liste || [])]) vues.set(String(c.id), c)
     return vues
   }
 
@@ -243,22 +264,38 @@ export function monter (racine, deps) {
   const echeancesLisibles = (tb) => (tb && tb.echeances
     ? t('charges.credit_echeances', { n: tb.echeances, debut: jourLisible(tb.debut), fin: jourLisible(tb.fin) })
     : '')
-  const ACTION_DE = { tableau: 'charges.tableau_importer', a_verifier: 'charges.ouvrir', a_lire: 'charges.saisir_main', panne: 'charges.saisir_main', plafond: 'charges.saisir_main', illisible: 'charges.saisir_main', doublon: 'charges.verifier' }
+  const ACTION_DE = { tableau: 'charges.tableau_importer', a_verifier: 'charges.ouvrir', a_lire: 'charges.saisir_main', panne: 'charges.saisir_main', plafond: 'charges.saisir_main', illisible: 'charges.saisir_main', doublon: 'charges.verifier', sans_facture: 'charges.ouvrir' }
+  // ⚠ LE RAPPEL « ENTITÉ JURIDIQUE MANQUANTE » (Thierry, 23 novembre 2026) :
+  // une facture rangée dans un logement qui n'a pas d'entité. Lu sur le
+  // logement tel qu'il est AUJOURD'HUI : rattaché depuis, le rappel tombe.
+  function entiteManquante (c) {
+    if (!c || !c.bien_id || c.entite_juridique_id) return false
+    const b = [...(etat.biens || []), ...(etat.biensArchives || [])].find(x => String(x.id) === String(c.bien_id))
+    return Boolean(b && !b.entite_id)
+  }
   function ligne (c, avecAction) {
     const e = etatDe(c)
     const tb = c.statut === 'tableau'
-    const infos = (tb ? [echeancesLisibles(tableauDe(c))] : [
+    // Lot 5 (§14.24) : un e-mail reçu sans pièce lisible se nomme par son
+    // expéditeur et son sujet ; il n'a pas de montant.
+    const sansFacture = c.statut === 'sans_facture'
+    const infos = (tb ? [echeancesLisibles(tableauDe(c))] : sansFacture ? [c.email_sujet || '', nomBien(c.bien_id)] : [
+      c.origine === 'email' ? t('charges.recue_email') : '',
       c.type_document && c.type_document !== 'facture' ? (connu('charges.type_' + c.type_document) || '') : '',
       periodeLisible(c),
       c.categorie ? nomCategorie(c.categorie) : '', nomBien(c.bien_id)
-    ]).filter(Boolean).join(' · ')
+    ]).concat(entiteManquante(c) ? [t('charges.entite_manquante')] : []).filter(Boolean).join(' · ')
+    const qui = tb ? t('charges.type_tableau_amortissement')
+      : sansFacture ? (c.email_expediteur || t('charges.expediteur_inconnu'))
+        : (c.fournisseur_nom || t('charges.fournisseur_inconnu'))
     const action = avecAction && e && ACTION_DE[e] ? `<span class="chg-ligne__action">${esc(t(ACTION_DE[e]))}</span>` : ''
     return `<li><button type="button" class="chg-ligne" data-ouvrir="${esc(c.id)}">`
       + `<span class="chg-ligne__jour">${esc(jourLisible(c.jour))}</span>`
-      + `<span class="chg-ligne__qui"><b>${esc(tb ? t('charges.type_tableau_amortissement') : c.fournisseur_nom || t('charges.fournisseur_inconnu'))}</b>`
+      + `<span class="chg-ligne__qui"><b>${esc(qui)}</b>`
       + (infos ? `<span class="chg-ligne__infos">${esc(infos)}</span>` : '') + '</span>'
-      // Un tableau n'a pas de montant : ni « non lu », ni 0.
-      + `<span class="chg-ligne__ttc">${tb ? '' : montant(c.montant_ttc_cents)}</span>`
+      // Un tableau n'a pas de montant : ni « non lu », ni 0. Un e-mail sans
+      // facture non plus.
+      + `<span class="chg-ligne__ttc">${tb || sansFacture ? '' : montant(c.montant_ttc_cents)}</span>`
       + (e ? `<span class="chg-etat chg-etat--${esc(e)}">${esc(t('charges.etat_' + e))}</span>` : '<span></span>')
       + action + '</button></li>'
   }
@@ -266,13 +303,24 @@ export function monter (racine, deps) {
   // ─── À traiter ───────────────────────────────────────────────────────────
   function peindreATraiter () {
     const z = $('[data-bind="a-traiter"]')
-    const { lignes, nombre } = etat.aTraiter
+    const { lignes, nombre, suite } = etat.aTraiter
+    // Lot 8c : « une par une », dès qu'une facture est à vérifier. Le compte
+    // exact se donne au clic, sur toute la file. « Enregistrer les factures
+    // complètes » est RETIRÉ (décision de Thierry, recette du 22 novembre
+    // 2026) : chaque facture se vérifie, une par une.
+    const aVerifier = lignes.some(c => c.statut === 'a_verifier') || Boolean(suite)
+    const gestes = aVerifier
+      ? '<div class="chg-a-traiter__gestes">'
+        + `<button type="button" class="btn btn--secondary" data-geste="parcourir">${esc(t('charges.parcourir'))}</button>`
+        + '</div>'
+      : ''
     const tete = `<div class="chg-bloc__tete"><h2 class="chg-h2">${esc(t('charges.a_traiter'))}</h2>`
-      + (nombre ? `<span class="chg-compte">${esc(nombre)}</span>` : '') + '</div>'
+      + (nombre ? `<span class="chg-compte">${esc(nombre)}</span>` : '') + gestes + '</div>'
     if (!lignes.length) { z.innerHTML = tete + `<p class="muted">${esc(t('charges.a_traiter_vide'))}</p>`; return }
-    const reste = nombre - lignes.length
+    // ⚠ LA SUITE SE LIT (lot 8c, dette 153) : au-delà des 50 premières, une
+    // facture n'était visible nulle part.
     z.innerHTML = tete + `<ul class="chg-lignes chg-lignes--fines">${lignes.map(c => ligne(c, true)).join('')}</ul>`
-      + (reste > 0 ? `<p class="muted small">${esc(t('charges.a_traiter_plus', { n: reste }))}</p>` : '')
+      + (suite ? `<button type="button" class="btn btn--secondary chg-plus" data-geste="plus-a-traiter">${esc(t('charges.afficher_plus'))}</button>` : '')
   }
 
   // ─── Les totaux ──────────────────────────────────────────────────────────
@@ -282,11 +330,15 @@ export function monter (racine, deps) {
     : t('charges.exercice_decale', { debut: annee, fin: String(Number(annee) + 1) }))
   // ⚠ L'ENTITÉ SE CHOISIT EN TÊTE DE PAGE (retour de recette du lot 8a) :
   // tout ce qui suit en dépend — totaux, mois, crédits, factures.
+  // Lot 5 bis (§14.25) : « Sans entité juridique », en dernier, quand le
+  // serveur dit qu'il y a de quoi l'afficher.
   function peindreEntite () {
     const z = $('[data-bind="entite"]')
     if (!z) return
-    if (!etat.entites.length) { z.innerHTML = ''; return }
+    const sans = etat.optionSansEntite || etat.entite === SANS_ENTITE
+    if (!etat.entites.length && !sans) { z.innerHTML = ''; return }
     const ents = etat.entites.map(e => `<option value="${esc(e.id)}"${String(e.id) === etat.entite ? ' selected' : ''}>${esc(nomEntite(e))}</option>`).join('')
+      + (sans ? `<option value="${SANS_ENTITE}"${etat.entite === SANS_ENTITE ? ' selected' : ''}>${esc(t('charges.sans_entite_choix'))}</option>` : '')
     z.innerHTML = `<select class="chg-select" data-choix="entite" aria-label="${esc(t('charges.entite_aria'))}">${ents}</select>`
   }
   function selecteurExercice () {
@@ -519,8 +571,15 @@ export function monter (racine, deps) {
     } else if (!tot) {
       corps = `<p class="muted">${esc(t('charges.totaux_indispo'))}</p>`
     } else {
-      const bornes = `<div class="chg-choix">${selecteurExercice()}<p class="chg-mentions">${esc(t('charges.du_au', { debut: jourLisible(tot.debut), fin: jourLisible(tot.fin) }))}</p></div>`
-        + (tot.standard ? `<p class="chg-mentions">${esc(t('charges.exercice_standard'))}</p>` : '')
+      // Lot 5 bis (§14.25) : « Sans entité juridique » porte son rappel EN TÊTE
+      // — ces factures attendent que leur logement soit rattaché.
+      const rappelSans = tot.entite === SANS_ENTITE
+        ? `<div class="chg-alerte" data-bind="rappel-sans-entite"><p>${esc(t('charges.sans_entite_rappel'))}</p><a class="btn btn--secondary" href="/logements">${esc(t('charges.vers_logements'))}</a></div>`
+        : ''
+      // Lot 8d : « Télécharger l'exercice », l'exercice et l'entité affichés.
+      const bornes = rappelSans + `<div class="chg-choix">${selecteurExercice()}<p class="chg-mentions">${esc(t('charges.du_au', { debut: jourLisible(tot.debut), fin: jourLisible(tot.fin) }))}</p>`
+        + `<button type="button" class="btn btn--secondary chg-exporter" data-geste="exporter">${esc(t('charges.exporter'))}</button></div>`
+        + (tot.standard && tot.entite !== SANS_ENTITE ? `<p class="chg-mentions">${esc(t('charges.exercice_standard'))}</p>` : '')
         + (tot.exercices_indisponibles ? `<p class="chg-mentions">${esc(t('charges.exercices_indispo'))}</p>` : '')
       const s = tot.total || {}
       // ⚠ « ESTIMATION », ET LES TROIS RAISONS DE LA SPEC (§6, Q4) : une
@@ -576,7 +635,9 @@ export function monter (racine, deps) {
     const z = $('[data-bind="liste"]')
     // « Factures de <entité> » : la liste suit l'entité choisie (§14.21).
     const ent = etat.entites.find(e => String(e.id) === etat.entite)
-    const tete = `<div class="chg-bloc__tete"><h2 class="chg-h2">${esc(ent ? t('charges.factures_de', { entite: ent.nom }) : t('charges.toutes'))}</h2></div>`
+    const titre = etat.entite === SANS_ENTITE ? t('charges.factures_sans_entite')
+      : ent ? t('charges.factures_de', { entite: ent.nom }) : t('charges.toutes')
+    const tete = `<div class="chg-bloc__tete"><h2 class="chg-h2">${esc(titre)}</h2></div>`
     z.innerHTML = tete + (etat.liste.length
       ? `<ul class="chg-lignes chg-lignes--liste chg-lignes--fines">${etat.liste.map(c => ligne(c, false)).join('')}</ul>`
       : `<p class="muted">${esc(t('charges.liste_vide'))}</p>`)
@@ -625,6 +686,8 @@ export function monter (racine, deps) {
 
   // ─── Un tableau d'amortissement reconnu : sa fiche et son import ─────────
   function peindreFicheTableau (c) {
+    // La fiche d'un tableau n'a pas de document à droite (review du lot 8c, M4).
+    dialogue().classList.remove('chg-fiche--double')
     const actives = entitesActives()
     const choisie = actives.length === 1 ? String(actives[0].id) : (actives.some(x => String(x.id) === etat.entite) ? etat.entite : '')
     const lu = echeancesLisibles(tableauDe(c))
@@ -734,10 +797,11 @@ export function monter (racine, deps) {
 
   // ─── Les lectures ────────────────────────────────────────────────────────
   function appliquer (d) {
-    etat.aTraiter = (d && d.a_traiter) || { lignes: [], nombre: 0 }
+    etat.aTraiter = (d && d.a_traiter) || { lignes: [], nombre: 0, suite: null }
     etat.liste = (d && d.liste && d.liste.lignes) || []
     etat.suite = (d && d.liste && d.liste.suite) || null
     etat.entites = (d && d.entites) || []
+    etat.optionSansEntite = Boolean(d && d.option_sans_entite)
     etat.biens = (d && d.biens) || []
     etat.biensArchives = (d && d.biens_archives) || []
     etat.categories = (d && d.categories) || []
@@ -799,6 +863,27 @@ export function monter (racine, deps) {
     peindreListe()
   }
 
+  // « À traiter », la suite (lot 8c, dette 153) : même garde de génération.
+  async function afficherPlusATraiter (bouton) {
+    if (!etat.aTraiter.suite || etat.occupe) return
+    etat.occupe = true
+    bouton.disabled = true
+    const gen = etat.generation
+    try {
+      const d = await deps.charger('suite_a_traiter=' + encodeURIComponent(etat.aTraiter.suite))
+      if (etat.generation !== gen) { etat.occupe = false; return }
+      const p = (d && d.a_traiter) || {}
+      etat.aTraiter = { ...etat.aTraiter, lignes: etat.aTraiter.lignes.concat(p.lignes || []), suite: p.suite || null }
+    } catch (e) {
+      bouton.disabled = false
+      etat.occupe = false
+      bouton.insertAdjacentHTML('afterend', `<p class="chg-erreur">${esc(messageErreur(e))}</p>`)
+      return
+    }
+    etat.occupe = false
+    peindreATraiter()
+  }
+
   // ─── La fiche ────────────────────────────────────────────────────────────
   const dialogue = () => $('[data-bind="fiche"]')
   function ouvrirDialogue (dlg) {
@@ -812,13 +897,20 @@ export function monter (racine, deps) {
 
   const entitesActives = () => etat.entites.filter(e => !e.archivee)
 
+  // Lot 5 bis (§14.25) : les logements ACTIFS qui n'ont pas d'entité.
+  const biensSansEntite = () => (etat.biens || []).filter(b => !b.entite_id)
+  const bienDe = (id) => [...(etat.biens || []), ...(etat.biensArchives || [])].find(x => String(x.id) === String(id))
+
+  // « Sans entité juridique » propose les logements QUI N'EN ONT PAS, et un
+  // logement y est obligatoire : une charge générale a toujours son entité.
   function optionsBiens (entiteId, actuel) {
-    const proposes = (etat.biens || []).filter(b => entiteId && String(b.entite_id) === String(entiteId))
+    const sans = entiteId === SANS_ENTITE
+    const proposes = (etat.biens || []).filter(b => (sans ? !b.entite_id : (entiteId && String(b.entite_id) === String(entiteId))))
     // Le logement que la facture porte déjà reste proposé, même archivé ou
     // passé à une autre entité : une facture validée garde son rattachement.
     const garde = actuel && !proposes.some(b => String(b.id) === String(actuel))
       ? [{ id: actuel, nom: nomBien(actuel) || actuel }] : []
-    return `<option value="">${esc(t('charges.aucun_bien'))}</option>`
+    return `<option value="">${esc(t(sans ? 'charges.choisir' : 'charges.aucun_bien'))}</option>`
       + [...proposes, ...garde].map(b => `<option value="${esc(b.id)}"${String(b.id) === String(actuel || '') ? ' selected' : ''}>${esc(b.nom)}</option>`).join('')
   }
 
@@ -859,8 +951,37 @@ export function monter (racine, deps) {
     tva.closest('label').hidden = impot
   }
 
+  // ─── Un e-mail reçu sans facture lisible (lot 5, §14.24 ; Q19) ───────────
+  // Ce qu'on a reçu, tel quel : l'expéditeur, le sujet, le texte, et pourquoi
+  // rien n'est entré. Pas de formulaire : l'hôte ajoute le PDF par « Ajouter
+  // une facture », puis supprime la ligne.
+  function peindreFicheSansFacture (c) {
+    dialogue().classList.remove('chg-fiche--double')
+    const motif = connu('charges.motif_email_' + (c.motif || '')) || t('charges.motif_email_sans_piece')
+    const info = (cle, valeur) => (valeur ? `<div class="chg-email-recu__info"><dt>${esc(t(cle))}</dt><dd>${esc(valeur)}</dd></div>` : '')
+    dialogue().innerHTML = '<div class="chg-fiche__tete">'
+      + `<h2 class="chg-h2" id="chg-fiche-titre">${esc(t('charges.email_recu_titre'))}</h2>`
+      + `<span class="chg-etat chg-etat--sans_facture">${esc(t('charges.etat_sans_facture'))}</span>`
+      + `<button type="button" class="btn btn--secondary btn--icon" data-geste="fermer" aria-label="${esc(t('charges.fermer'))}"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-close"/></svg></button>`
+      + '</div><div class="chg-fiche__corps">'
+      + `<div class="chg-alerte"><p>${esc(motif)}</p><p>${esc(t('charges.email_recu_aide'))}</p></div>`
+      + '<dl class="chg-email-recu">'
+      + info('charges.email_de', c.email_expediteur)
+      + info('charges.email_objet', c.email_sujet)
+      + info('charges.email_recu_le', instantLisible(c.email_recu_le))
+      + info('charges.champ_bien', nomBien(c.bien_id))
+      + '</dl>'
+      + (c.email_texte ? `<p class="chg-email-recu__texte">${esc(c.email_texte)}</p>` : '')
+      + (entiteManquante(c) ? `<div class="chg-alerte"><p>${esc(t('charges.entite_manquante_aide'))}</p><a class="btn btn--secondary" href="/logements">${esc(t('charges.vers_logements'))}</a></div>` : '')
+      + '<p class="chg-erreur" data-bind="fiche-retour" role="status"></p>'
+      + '</div><div class="chg-fiche__pied">'
+      + `<button type="button" class="btn btn--secondary chg-danger" data-geste="supprimer">${esc(t('charges.supprimer'))}</button>`
+      + '</div>'
+  }
+
   function peindreFiche (c) {
     if (c.statut === 'tableau') { peindreFicheTableau(c); return }
+    if (c.statut === 'sans_facture') { peindreFicheSansFacture(c); return }
     const e = etatDe(c)
     const ota = c.origine === 'ota'
     // Une échéance de crédit vient de son tableau : elle se lit, elle ne se
@@ -868,13 +989,25 @@ export function monter (racine, deps) {
     const credit = c.origine === 'credit'
     const fige = ota || credit ? ' disabled' : ''
     const actives = entitesActives()
-    // L'entité de la facture : celle qu'elle porte (même archivée), sinon la
-    // seule entité active s'il n'y en a qu'une.
-    const entiteChoisie = c.entite_juridique_id || (actives.length === 1 ? actives[0].id : '')
+    // Lot 5 bis (§14.25) : « Sans entité juridique » est proposé quand un
+    // logement actif n'a pas d'entité, ou que la facture porte déjà un
+    // logement sans entité.
+    const bienPorte = c.bien_id ? bienDe(c.bien_id) : null
+    const offreSans = biensSansEntite().length > 0 || Boolean(!c.entite_juridique_id && bienPorte && !bienPorte.entite_id)
+    // L'entité proposée d'office : celle que la facture porte (même archivée) ;
+    // sinon celle de son logement ; sinon « Sans entité » si son logement n'en
+    // a pas ; sinon la seule entité active. ⚠ La seule entité active ne vaut
+    // plus pour un logement sans entité : elle serait refusée
+    // (`bien_sans_entite`).
+    const entiteChoisie = c.entite_juridique_id ? String(c.entite_juridique_id)
+      : bienPorte && bienPorte.entite_id ? String(bienPorte.entite_id)
+        : bienPorte ? SANS_ENTITE
+          : (actives.length === 1 ? String(actives[0].id) : '')
     const proposables = [...actives]
     const portee = etat.entites.find(x => String(x.id) === String(c.entite_juridique_id || ''))
     if (portee && portee.archivee) proposables.push(portee)
-    const sansEntite = !actives.length && !(c.statut === 'validee' && c.entite_juridique_id)
+    // Rien à choisir : ni entité active, ni logement sans entité.
+    const sansEntite = !actives.length && !offreSans && !(c.statut === 'validee' && c.entite_juridique_id)
 
     const autres = [...connues().values()].filter(x => racineDe(x) === racineDe(c) && x.id !== c.id)
     const blocDoublon = e === 'doublon'
@@ -894,8 +1027,17 @@ export function monter (racine, deps) {
     const type = c.type_document || 'facture'
     const retypable = !ota && !credit && ['a_lire', 'a_verifier', 'illisible'].includes(c.statut)
 
+    // Le parcours « une par une » (lot 8c) : la facture courante de la file.
+    const p = etat.parcours
+    const enParcours = Boolean(p && p.lignes[p.pos] && String(p.lignes[p.pos].id) === String(c.id))
+    // À l'ordinateur, la facture s'affiche À DROITE des champs (décision 4).
+    const avecFichier = !ota && !credit && c.statut !== 'sans_facture'
+    const double = avecFichier && Boolean(deps.ecranLarge && deps.ecranLarge())
+    dialogue().classList.toggle('chg-fiche--double', double)
+
     dialogue().innerHTML = '<div class="chg-fiche__tete">'
       + `<h2 class="chg-h2" id="chg-fiche-titre">${esc(t('charges.fiche_titre'))}</h2>`
+      + (enParcours ? `<span class="chg-compte" data-bind="parcours-compteur">${esc(t('charges.parcours_compteur', { i: p.pos + 1, n: Math.max(p.nombre, p.pos + 1) }))}</span>` : '')
       + (e ? `<span class="chg-etat chg-etat--${esc(e)}">${esc(t('charges.etat_' + e))}</span>` : '')
       + `<button type="button" class="btn btn--secondary btn--icon" data-geste="fermer" aria-label="${esc(t('charges.fermer'))}"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-close"/></svg></button>`
       + '</div><div class="chg-fiche__corps">'
@@ -927,19 +1069,57 @@ export function monter (racine, deps) {
         + [...etat.categories, ...(c.categorie && !etat.categories.includes(c.categorie) ? [c.categorie] : [])]
           .map(k => `<option value="${esc(k)}"${k === c.categorie ? ' selected' : ''}>${esc(nomCategorie(k))}</option>`).join('') + '</select>')
       + (sansEntite ? '' : champ('entite_juridique_id', t('charges.champ_entite'), `<select data-champ="entite_juridique_id"${fige}><option value="">${esc(t('charges.choisir'))}</option>`
-        + proposables.map(x => `<option value="${esc(x.id)}"${String(x.id) === String(entiteChoisie) ? ' selected' : ''}>${esc(nomEntite(x))}</option>`).join('') + '</select>'))
+        + proposables.map(x => `<option value="${esc(x.id)}"${String(x.id) === String(entiteChoisie) ? ' selected' : ''}>${esc(nomEntite(x))}</option>`).join('')
+        + (offreSans ? `<option value="${SANS_ENTITE}"${entiteChoisie === SANS_ENTITE ? ' selected' : ''}>${esc(t('charges.sans_entite_choix'))}</option>` : '')
+        + '</select>'))
       + (sansEntite ? '' : champ('bien_id', t('charges.champ_bien'), `<select data-champ="bien_id"${fige}>${optionsBiens(entiteChoisie, c.bien_id)}</select>`, true))
       + '</form>'
       + (sansEntite ? `<div class="chg-alerte"><p>${esc(t('charges.sans_entite'))}</p><a class="btn btn--secondary" href="/logements">${esc(t('charges.vers_logements'))}</a></div>` : '')
+      // Le rappel suit le choix : il s'affiche dès que « Sans entité
+      // juridique » est choisi, pas seulement à l'ouverture (lot 5 bis).
+      + (sansEntite ? '' : `<div class="chg-alerte" data-bind="rappel-entite"${entiteChoisie === SANS_ENTITE || entiteManquante(c) ? '' : ' hidden'}><p>${esc(t('charges.entite_manquante_aide'))}</p><a class="btn btn--secondary" href="/logements">${esc(t('charges.vers_logements'))}</a></div>`)
+      + (c.origine === 'email' && c.email_expediteur ? `<p class="chg-note">${esc(t('charges.recue_email_de', { de: c.email_expediteur }))}</p>` : '')
       + '<p class="chg-erreur" data-bind="fiche-retour" role="status"></p>'
       + '</div><div class="chg-fiche__pied">'
-      + (ota || credit || c.statut === 'sans_facture' ? '' : `<button type="button" class="btn btn--secondary" data-geste="voir">${esc(t('charges.voir'))}</button>`)
+      + (ota || credit ? '' : `<button type="button" class="btn btn--secondary" data-geste="voir">${esc(t('charges.voir'))}</button>`)
       + (credit ? '' : `<button type="button" class="btn btn--secondary chg-danger" data-geste="supprimer">${esc(t('charges.supprimer'))}</button>`)
-      + (ota || credit || sansEntite ? '' : `<button type="button" class="btn btn--primary" data-geste="valider">${esc(t('charges.valider'))}</button>`)
+      + (enParcours ? `<button type="button" class="btn btn--secondary" data-geste="passer">${esc(t('charges.passer'))}</button>` : '')
+      + (ota || credit || sansEntite ? '' : `<button type="button" class="btn btn--primary" data-geste="valider">${esc(t(enParcours ? 'charges.enregistrer_suivante' : 'charges.valider'))}</button>`)
       + '</div>'
+      + (double ? `<div class="chg-fiche__doc" data-bind="fiche-doc"><p class="muted small">${esc(t('common.loading'))}</p></div>` : '')
+    if (double) afficherDocument(c)
     // Entrée dans un champ ne doit ni fermer la fenêtre ni rien envoyer.
     dialogue().querySelector('[data-bind="fiche-form"]').addEventListener('submit', (ev) => ev.preventDefault())
     adapterMontants(type)
+  }
+
+  // Le document à droite de la fiche (lot 8c, décision 4) : l'adresse de
+  // lecture de 60 s, demandée pour CETTE fiche. Une réponse arrivée après un
+  // changement de fiche est jetée.
+  async function afficherDocument (c) {
+    let url = null
+    try {
+      const r = await deps.agir({ action: 'consulter', id: c.id })
+      url = r && r.url
+    } catch { url = null }
+    if (!etat.fiche || String(etat.fiche.id) !== String(c.id)) return
+    const z = dialogue().querySelector('[data-bind="fiche-doc"]')
+    if (!z) return
+    if (!url) { z.innerHTML = `<p class="chg-erreur">${esc(t('charges.document_indisponible'))}</p>`; return }
+    z.innerHTML = ''
+    const cadre = doc.createElement('iframe')
+    cadre.className = 'chg-fiche__cadre'
+    cadre.setAttribute('title', t('charges.document_titre'))
+    cadre.setAttribute('referrerpolicy', 'no-referrer')
+    cadre.src = url
+    z.appendChild(cadre)
+  }
+
+  function ouvrirLigne (c) {
+    etat.fiche = c
+    peindreFiche(c)
+    const dlg = dialogue()
+    if (!dlg.open && !dlg.hasAttribute('open')) ouvrirDialogue(dlg)
   }
 
   function ouvrirFiche (id) {
@@ -980,6 +1160,11 @@ export function monter (racine, deps) {
     if (impot) { champs.montant_ht_cents = champs.montant_ttc_cents; champs.montant_tva_cents = 0 }
     if (!champs.categorie) return { refus: 'categorie_invalide' }
     if (!champs.entite_juridique_id) return { refus: 'entite_requise' }
+    // Lot 5 bis : « Sans entité » part VIDE, et exige son logement.
+    if (champs.entite_juridique_id === SANS_ENTITE) {
+      if (!champs.bien_id) return { refus: 'bien_requis' }
+      champs.entite_juridique_id = ''
+    }
     return { champs }
   }
 
@@ -999,7 +1184,15 @@ export function monter (racine, deps) {
     }
   }
 
-  const fermerFiche = () => { etat.fiche = null; fermerDialogue(dialogue()) }
+  const fermerFiche = () => {
+    etat.fiche = null
+    // Fermer la fiche en plein parcours l'arrête (lot 8c) : ce qui a été
+    // enregistré depuis le début se relit.
+    const enCours = etat.parcours
+    etat.parcours = null
+    fermerDialogue(dialogue())
+    if (enCours) recharger()
+  }
 
   function valider () {
     return gesteFiche(async () => {
@@ -1007,6 +1200,7 @@ export function monter (racine, deps) {
       const l = lireChamps()
       if (l.refus) { retourFiche(t('charges.refus_' + l.refus)); return }
       await deps.agir({ action: 'valider', id: c.id, champs: l.champs })
+      if (enParcoursSur(c)) { await suivante(); return }
       fermerFiche()
       await recharger()
     })
@@ -1014,7 +1208,10 @@ export function monter (racine, deps) {
 
   function trancher () {
     return gesteFiche(async () => {
-      await deps.agir({ action: 'trancher', id: etat.fiche.id })
+      const c = etat.fiche
+      await deps.agir({ action: 'trancher', id: c.id })
+      // En parcours, la facture reste à vérifier : sa fiche se repeint.
+      if (enParcoursSur(c)) { Object.assign(c, { signal_tranche: true }); peindreFiche(c); return }
       fermerFiche()
       await recharger()
     })
@@ -1023,10 +1220,85 @@ export function monter (racine, deps) {
   function supprimer () {
     if (!deps.confirmer(t('charges.confirmer_suppression'))) return
     return gesteFiche(async () => {
-      await deps.agir({ action: 'supprimer', id: etat.fiche.id })
+      const c = etat.fiche
+      await deps.agir({ action: 'supprimer', id: c.id })
+      if (enParcoursSur(c)) { await suivante(); return }
       fermerFiche()
       await recharger()
     })
+  }
+
+  // ─── Le parcours « une par une » (lot 8c, décisions 5 et 6) ──────────────
+  // Les factures « À vérifier » dans l'ORDRE DE DÉPÔT, lues par pages de 50 au
+  // fil du parcours. La fiche porte « Passer » et « Enregistrer et suivante ».
+  const enParcoursSur = (c) => {
+    const p = etat.parcours
+    return Boolean(c && p && p.lignes[p.pos] && String(p.lignes[p.pos].id) === String(c.id))
+  }
+  async function pageDuParcours (curseur) {
+    const d = await deps.charger('parcours=' + encodeURIComponent(curseur || 'debut'))
+    const p = (d && d.parcours) || {}
+    return { lignes: p.lignes || [], suite: p.suite || null, nombre: p.nombre }
+  }
+  async function parcourir (bouton) {
+    if (etat.parcours || etat.occupe) return
+    etat.occupe = true
+    if (bouton) bouton.disabled = true
+    try {
+      const p = await pageDuParcours(null)
+      if (!p.lignes.length) { statutEnvoi(t('charges.parcours_vide')); return }
+      etat.parcours = { lignes: p.lignes, suite: p.suite, nombre: Number.isInteger(p.nombre) ? p.nombre : p.lignes.length, pos: 0 }
+      ouvrirLigne(p.lignes[0])
+    } catch (e) {
+      statutEnvoi(messageErreur(e), true)
+    } finally {
+      etat.occupe = false
+      if (bouton) bouton.disabled = false
+    }
+  }
+  // La suivante, ou la fin : la file se complète par sa page suivante.
+  // ⚠ LA POSITION N'AVANCE QU'UNE FOIS LA SUIVANTE CONNUE (review du lot 8c,
+  // M3) : une page qui ne se lit pas laisse la fiche où elle était, et un
+  // nouvel essai ne saute aucune facture. Et un parcours ARRÊTÉ pendant la
+  // lecture (fiche fermée) ne rouvre rien (M2).
+  async function suivante () {
+    const p = etat.parcours
+    if (!p) return
+    if (p.pos + 1 >= p.lignes.length && p.suite) {
+      const n = await pageDuParcours(p.suite)
+      if (etat.parcours !== p) return
+      p.lignes = p.lignes.concat(n.lignes)
+      p.suite = n.suite
+    }
+    if (etat.parcours !== p) return
+    if (p.pos + 1 < p.lignes.length) { p.pos++; ouvrirLigne(p.lignes[p.pos]); return }
+    await finirParcours(t(p.fin || 'charges.parcours_fin'))
+  }
+  async function finirParcours (message) {
+    etat.parcours = null
+    fermerFiche()
+    if (message) statutEnvoi(message)
+    await recharger()
+  }
+  const passer = () => gesteFiche(suivante)
+
+  // ⚠ APRÈS UN DÉPÔT, LA VÉRIFICATION S'OUVRE D'ELLE-MÊME (décision de
+  // Thierry, recette du 22 novembre 2026), sur les factures QUE L'HÔTE VIENT
+  // DE DÉPOSER, dans l'ordre du dépôt : le compteur dit « 1 sur 8 » pour huit
+  // déposées, pas pour toute la file du compte. Seules celles que la lecture
+  // a rendues « À vérifier » y entrent — la même règle que le parcours du
+  // serveur ; une facture en attente de lecture, illisible ou reconnue comme
+  // tableau reste dans « À traiter » avec son geste.
+  // La ligne vient de l'écran relu quand il la connaît (mêmes colonnes que le
+  // parcours), sinon de la réponse de la confirmation.
+  const lignesDuDepot = (deposees) => deposees
+    .map(c => connues().get(String(c.id)) || c)
+    .filter(c => c.statut === 'a_verifier')
+  function parcourirLeDepot (lignes, resume, erreur) {
+    if (!lignes.length) { statutEnvoi(resume + ' ' + t('charges.depot_rien_a_verifier'), erreur); return }
+    if (etat.parcours) return
+    etat.parcours = { lignes, suite: null, nombre: lignes.length, pos: 0, fin: 'charges.depot_fin' }
+    ouvrirLigne(lignes[0])
   }
 
   // ⚠ L'ONGLET S'OUVRE AU CLIC, AVANT LA RÉPONSE : ouvert après un `await`, le
@@ -1052,64 +1324,156 @@ export function monter (racine, deps) {
     z.classList.toggle('chg-erreur', Boolean(erreur))
   }
 
-  async function envoyer (fichier) {
-    if (etat.envoiEnCours || !fichier) return
+  // ─── La fenêtre de chargement (recette du lot 8c) ────────────────────────
+  // ⚠ PENDANT UN DÉPÔT, UNE FENÊTRE DIT OÙ IL EN EST (décision de Thierry,
+  // recette du 22 novembre 2026) : la facture en cours sur combien, son étape
+  // — envoi, puis lecture —, son nom, et une barre qui avance d'une demi-case
+  // à chaque étape. Elle se ferme d'elle-même à la fin ; un refus ou un arrêt
+  // y reste écrit, avec « Continuer ». ⚠ LE DÉPÔT NE DÉPEND PAS D'ELLE : fermée
+  // de force (le navigateur laisse Échap passer à la seconde fois), il
+  // continue, et la ligne d'état garde le résumé.
+  const fenetre = () => $('[data-bind="chargement"]')
+  const fenetreOuverte = (f) => Boolean(f && (f.open || f.hasAttribute('open')))
+  function ouvrirChargement (n, titre = null) {
+    const f = fenetre()
+    if (!f) return
+    etat.apresChargement = null
+    f.innerHTML = `<h2 class="chg-h2" id="chg-chargement-titre">${esc(titre || (n > 1 ? t('charges.chargement_titre_masse', { n }) : t('charges.chargement_titre')))}</h2>`
+      + '<p class="chg-chargement__compte" data-bind="chargement-compte"></p>'
+      + '<p class="chg-chargement__etape" data-bind="chargement-en-cours"><span class="chg-chargement__roue" aria-hidden="true"></span><span data-bind="chargement-etape"></span></p>'
+      + '<p class="chg-chargement__nom" data-bind="chargement-nom"></p>'
+      + `<progress class="chg-chargement__barre" data-bind="chargement-barre" max="${n}" value="0"></progress>`
+      + '<div class="chg-chargement__fin" data-bind="chargement-fin" hidden></div>'
+    f.setAttribute('aria-busy', 'true')
+    ouvrirDialogue(f)
+  }
+  // `texte` remplace l'étape du dépôt (l'export a les siennes) ; `max` et
+  // `valeur` règlent la barre quand elle ne compte pas des demi-cases.
+  function avancerChargement ({ i, n, etape, nom, texte = null, max = null, valeur = null }) {
+    const f = fenetre()
+    if (!f) return
+    const z = (k) => f.querySelector(`[data-bind="chargement-${k}"]`)
+    if (z('compte')) z('compte').textContent = n > 1 ? t('charges.masse_progression', { i: i + 1, n }) : ''
+    if (z('etape')) z('etape').textContent = texte || t(etape === 'lecture' ? 'charges.lecture_en_cours' : 'charges.envoi_en_cours')
+    if (z('nom')) z('nom').textContent = nom || ''
+    if (z('barre')) {
+      if (max != null) z('barre').setAttribute('max', String(max))
+      z('barre').value = valeur != null ? valeur : i + (etape === 'lecture' ? 0.5 : 0)
+    }
+  }
+  function fermerChargement () {
+    const f = fenetre()
+    if (!f) return
+    f.removeAttribute('aria-busy')
+    if (fenetreOuverte(f)) fermerDialogue(f)
+  }
+  // La fin d'un dépôt qui a quelque chose à dire : le résumé reste dans la
+  // fenêtre, et son bouton ouvre la vérification — « Fermer » s'il n'y a rien
+  // à vérifier. Fenêtre déjà fermée : on enchaîne.
+  function finirChargement (resume, erreur, continuer, rienAVoir) {
+    const f = fenetre()
+    if (!fenetreOuverte(f)) { continuer(); return }
+    f.removeAttribute('aria-busy')
+    const z = (k) => f.querySelector(`[data-bind="chargement-${k}"]`)
+    z('en-cours').hidden = true
+    z('nom').hidden = true
+    z('barre').value = Number(z('barre').getAttribute('max')) || 0
+    const fin = z('fin')
+    fin.innerHTML = `<p class="${erreur ? 'chg-erreur' : 'chg-note'}" role="status">${esc(resume)}</p>`
+      + '<div class="chg-chargement__gestes">'
+      + `<button type="button" class="btn btn--primary" data-geste="chargement-continuer">${esc(t(rienAVoir ? 'charges.fermer' : 'charges.continuer'))}</button>`
+      + '</div>'
+    fin.hidden = false
+    etat.apresChargement = continuer
+    const b = fin.querySelector('button')
+    if (b && typeof b.focus === 'function') b.focus()
+  }
+  function continuerApresChargement () {
+    const k = etat.apresChargement
+    etat.apresChargement = null
+    fermerChargement()
+    if (k) k()
+  }
+
+  // Un refus d'UN fichier, dit par son texte (type, taille, image illisible).
+  const refusFichier = (texte) => Object.assign(new Error(texte), { texte })
+
+  /**
+   * Dépose UN fichier par le chemin de toujours (`envoi`, dépôt à l'URL signée,
+   * `confirmer`) et rend la réponse de la confirmation. Lève un `refusFichier`
+   * pour un fichier refusé avant tout envoi, l'erreur du serveur sinon.
+   * ⚠ AUCUNE ENTITÉ NE PART AVEC L'ENVOI (décision de Thierry, recette du lot
+   * 8c) : la lecture la reconnaît, ou laisse le champ vide dans le doute.
+   */
+  async function deposerUn (fichier, suivi = () => {}) {
     let type = typeDuFichier(fichier)
     // Un fichier SANS type, ou au type générique, que son nom ne fait pas
     // reconnaître : son contenu tranche. Un type précis (texte, tableur…)
     // n'est pas contredit.
     if (!type || type === 'application/octet-stream') type = (await formatLu(fichier, Lecteur)) || type
     const image = /^image\//.test(type)
-    if (type !== 'application/pdf' && !image) { statutEnvoi(t('charges.refus_type_refuse'), true); return }
-    etat.envoiEnCours = true
-    const bouton = $('[data-action="ajouter"]')
-    if (bouton) bouton.disabled = true
-    try {
-      let corps = fichier
-      // Une photo se réduit AVANT l'envoi (shared/photo-bien-client.js) : moins
-      // lourde à envoyer en 4G, et moins chère à lire.
-      if (image) {
-        let brut = null
-        try {
-          // ⚠ Le type reconnu (extension ou contenu) est donné au fichier, parce
-          // que `preparerJpeg` refuse tout fichier dont le TYPE n'est pas
-          // `image/…` (shared/photo-bien-client.js). Le navigateur, lui,
-          // reconnaît l'image à son contenu : ce retypage sert la garde.
-          corps = await deps.reduireImage(fichier.type === type ? fichier : fichier.slice(0, fichier.size, type))
-        } catch (e) {
-          // Le message de FORMAT ne vaut que pour un refus de format
-          // (`code: 'type'`) ; toute autre panne de conversion (mémoire,
-          // canvas) est un refus ordinaire (review, constat 3). Un HEIC se
-          // reconnaît aussi à son contenu, même nommé « .jpg ».
-          let refus = 'charges.refus'
-          if (e && e.code === 'taille') refus = 'charges.refus_trop_gros'
-          else if (e && e.code === 'type') {
-            const heic = estHeic(type) ? type : await formatLu(fichier, Lecteur)
-            // ⚠ UN HEIC QUE CE NAVIGATEUR NE SAIT PAS LIRE PART TEL QUEL : le
-            // serveur le convertit en JPEG à la confirmation (§14.19).
-            if (estHeic(heic)) brut = heic.replace('-sequence', '')
-            else refus = 'charges.refus_image_illisible'
-          }
-          if (!brut) { statutEnvoi(t(refus), true); return }
+    if (type !== 'application/pdf' && !image) throw refusFichier(t('charges.refus_type_refuse'))
+    let corps = fichier
+    // Une photo se réduit AVANT l'envoi (shared/photo-bien-client.js) : moins
+    // lourde à envoyer en 4G, et moins chère à lire.
+    if (image) {
+      let brut = null
+      try {
+        // ⚠ Le type reconnu (extension ou contenu) est donné au fichier, parce
+        // que `preparerJpeg` refuse tout fichier dont le TYPE n'est pas
+        // `image/…` (shared/photo-bien-client.js). Le navigateur, lui,
+        // reconnaît l'image à son contenu : ce retypage sert la garde.
+        corps = await deps.reduireImage(fichier.type === type ? fichier : fichier.slice(0, fichier.size, type))
+      } catch (e) {
+        // Le message de FORMAT ne vaut que pour un refus de format
+        // (`code: 'type'`) ; toute autre panne de conversion (mémoire,
+        // canvas) est un refus ordinaire (review, constat 3). Un HEIC se
+        // reconnaît aussi à son contenu, même nommé « .jpg ».
+        let refus = 'charges.refus'
+        if (e && e.code === 'taille') refus = 'charges.refus_trop_gros'
+        else if (e && e.code === 'type') {
+          const heic = estHeic(type) ? type : await formatLu(fichier, Lecteur)
+          // ⚠ UN HEIC QUE CE NAVIGATEUR NE SAIT PAS LIRE PART TEL QUEL : le
+          // serveur le convertit en JPEG à la confirmation (§14.19).
+          if (estHeic(heic)) brut = heic.replace('-sequence', '')
+          else refus = 'charges.refus_image_illisible'
         }
-        if (brut) {
-          type = brut
-          corps = fichier.type === type ? fichier : fichier.slice(0, fichier.size, type)
-        } else type = 'image/jpeg'
-      } else if (corps.type !== type) {
-        // ⚠ UN PDF SANS TYPE (certains sélecteurs Android et Windows) : le
-        // fichier repartirait en `application/octet-stream`, que le bucket
-        // refuse. On lui donne le type qu'on annonce à `envoi`.
-        corps = fichier.slice(0, fichier.size, type)
+        if (!brut) throw refusFichier(t(refus))
       }
-      if (corps.size > TYPES_ACCEPTES[type]) { statutEnvoi(t('charges.refus_trop_gros'), true); return }
-      statutEnvoi(t('charges.envoi_en_cours'))
-      const o = await deps.agir({ action: 'envoi', type, octets: corps.size, origine: type === 'application/pdf' ? 'fichier' : 'photo' })
-      await deps.deposer(o.url, corps)
-      statutEnvoi(t('charges.lecture_en_cours'))
-      const r = await deps.agir({ action: 'confirmer', id: o.id })
-      statutEnvoi('')
+      if (brut) {
+        type = brut
+        corps = fichier.type === type ? fichier : fichier.slice(0, fichier.size, type)
+      } else type = 'image/jpeg'
+    } else if (corps.type !== type) {
+      // ⚠ UN PDF SANS TYPE (certains sélecteurs Android et Windows) : le
+      // fichier repartirait en `application/octet-stream`, que le bucket
+      // refuse. On lui donne le type qu'on annonce à `envoi`.
+      corps = fichier.slice(0, fichier.size, type)
+    }
+    if (corps.size > TYPES_ACCEPTES[type]) throw refusFichier(t('charges.refus_trop_gros'))
+    suivi('envoi')
+    const o = await deps.agir({ action: 'envoi', type, octets: corps.size, origine: type === 'application/pdf' ? 'fichier' : 'photo' })
+    await deps.deposer(o.url, corps)
+    suivi('lecture')
+    return deps.agir({ action: 'confirmer', id: o.id })
+  }
+
+  const boutonAjouter = (actif) => { const b = $('[data-action="ajouter"]'); if (b) b.disabled = !actif }
+
+  // UN fichier : sa fiche s'ouvre ensuite, lue ou non (le geste d'avant le lot).
+  // La fenêtre de chargement le suit aussi, sans compteur.
+  async function envoyer (fichier) {
+    if (etat.envoiEnCours || !fichier) return
+    etat.envoiEnCours = true
+    boutonAjouter(false)
+    statutEnvoi('')
+    const nom = (fichier && fichier.name) || ''
+    ouvrirChargement(1)
+    avancerChargement({ i: 0, n: 1, etape: 'envoi', nom })
+    try {
+      const r = await deposerUn(fichier, (etape) => avancerChargement({ i: 0, n: 1, etape, nom }))
       await recharger()
+      fermerChargement()
       if (r && r.charge && r.charge.id) {
         // La facture qu'on vient d'envoyer s'ouvre, lue ou non : elle est en
         // tête de « À traiter » et de la liste, donc connue de l'écran.
@@ -1117,10 +1481,247 @@ export function monter (racine, deps) {
         ouvrirFiche(r.charge.id)
       }
     } catch (e) {
-      statutEnvoi(messageErreur(e), true)
+      fermerChargement()
+      statutEnvoi(e && e.texte ? e.texte : messageErreur(e), true)
     } finally {
       etat.envoiEnCours = false
+      boutonAjouter(true)
+    }
+  }
+
+  // ─── Le dépôt en masse (lot 8c, décisions 2 et 3) ────────────────────────
+  // Jusqu'à 50 fichiers, déposés UN PAR UN par le même chemin : un fichier
+  // refusé n'arrête pas les suivants, et les refus sont nommés à la fin.
+  async function envoyerTous (fichiers) {
+    if (etat.envoiEnCours || !fichiers.length) return
+    if (fichiers.length === 1) return envoyer(fichiers[0])
+    if (fichiers.length > MAX_FICHIERS) { statutEnvoi(t('charges.masse_trop', { n: fichiers.length, max: MAX_FICHIERS }), true); return }
+    etat.envoiEnCours = true
+    boutonAjouter(false)
+    statutEnvoi('')
+    const n = fichiers.length
+    ouvrirChargement(n)
+    const refus = []
+    const deposees = []
+    let ok = 0
+    let pannes = 0
+    let arret = 0
+    try {
+      for (const [i, f] of fichiers.entries()) {
+        const nom = (f && f.name) || ''
+        avancerChargement({ i, n, etape: 'envoi', nom })
+        try {
+          const r = await deposerUn(f, (etape) => avancerChargement({ i, n, etape, nom }))
+          ok++
+          if (r && r.charge && r.charge.id) deposees.push(r.charge)
+          pannes = 0
+        } catch (e) {
+          refus.push(t('charges.masse_refus_un', { nom: (f && f.name) || '?', motif: e && e.texte ? e.texte : messageErreur(e) }))
+          // ⚠ TROIS PANNES DE SUITE ARRÊTENT LE DÉPÔT (review du lot 8c, M6) :
+          // chaque envoi raté laisse une ligne ouverte 24 h, et 30 lignes
+          // ouvertes bloquent tout dépôt du compte. Un refus de fichier (type,
+          // taille) n'est pas une panne.
+          pannes = e && e.texte ? 0 : pannes + 1
+          if (pannes >= 3) { arret = fichiers.length - i - 1; break }
+        }
+      }
+    } finally {
+      etat.envoiEnCours = false
+      boutonAjouter(true)
+    }
+    await recharger()
+    const resume = t('charges.masse_fin', { n: ok })
+      + (refus.length ? ' ' + t('charges.masse_refus', { n: refus.length, liste: refus.join(' ; ') }) : '')
+      + (arret ? ' ' + t('charges.masse_arret', { n: arret }) : '')
+    const erreur = refus.length > 0 || arret > 0
+    statutEnvoi(resume, erreur)
+    // ⚠ PUIS LA VÉRIFICATION S'OUVRE D'ELLE-MÊME (recette du lot 8c), sur ce
+    // dépôt. Un refus ou un arrêt se lit d'abord dans la fenêtre : sinon la
+    // fiche le cacherait.
+    const lignes = lignesDuDepot(deposees)
+    const suite = () => parcourirLeDepot(lignes, resume, erreur)
+    if (erreur) { finirChargement(resume, true, suite, !lignes.length); return }
+    fermerChargement()
+    suite()
+  }
+
+  // ─── Télécharger l'exercice (lot 8d, §14.23) ─────────────────────────────
+  // Un ZIP de l'exercice et de l'entité AFFICHÉS : la liste en PDF, les
+  // factures enregistrées en fichiers séparés, et un CSV. Tout se fabrique ici
+  // (shared/charges-export.js) ; le serveur rend la liste et les adresses.
+  // « 2026 » pour un exercice civil, « 2025-2026 » sinon.
+  const anneesExercice = (annee, mmjj) => (mmjj === '01-01' || !mmjj ? String(annee) : `${annee}-${Number(annee) + 1}`)
+  function sauverParDefaut (morceaux, nom) {
+    const w = doc.defaultView
+    const url = w.URL.createObjectURL(new w.Blob(morceaux, { type: 'application/zip' }))
+    const a = doc.createElement('a')
+    a.href = url
+    a.download = nom
+    a.hidden = true
+    doc.body.appendChild(a)
+    a.click()
+    // L'adresse vit le temps que le navigateur prenne le fichier.
+    w.setTimeout(() => { w.URL.revokeObjectURL(url); a.remove() }, 60000)
+  }
+  async function exporter (bouton) {
+    const tot = etat.totaux
+    if (etat.exportEnCours || etat.envoiEnCours || !tot || tot.sans_entite || !tot.entite || !tot.periode) return
+    etat.exportEnCours = true
+    if (bouton) bouton.disabled = true
+    const annees = anneesExercice(tot.periode, tot.debut_exercice)
+    ouvrirChargement(1, t('charges.export_fenetre', { exercice: annees }))
+    avancerChargement({ i: 0, n: 1, texte: t('charges.export_preparation'), max: 1, valeur: 0 })
+    let message = null
+    let erreur = false
+    try {
+      const d = await deps.charger('export=1&entite=' + encodeURIComponent(tot.entite) + '&periode=' + encodeURIComponent(tot.periode))
+      const x = (d && d.export) || null
+      if (!x) throw Object.assign(new Error('erreur'), { status: 500 })
+      if (!x.lignes.length) { message = t('charges.export_vide'); return }
+      const prepare = preparerExport(x.lignes, { dossier: nomSimple(t('charges.export_dossier')), sansNom: t('charges.export_sans_fournisseur') })
+      const nbFichiers = prepare.filter(l => l.chemin).length
+      avancerChargement({ i: 0, n: 1, texte: t('charges.export_telechargement'), max: nbFichiers + 1, valeur: 0 })
+      const fichiers = await telechargerFichiers(prepare, {
+        agir: deps.agir,
+        telecharger: deps.telecharger,
+        Blob: doc.defaultView.Blob,
+        AbortController: doc.defaultView.AbortController,
+        avancer: (fait, total, l) => avancerChargement({ i: fait - 1, n: total, texte: t('charges.export_telechargement'), nom: l.chemin.split('/').pop(), max: total + 1, valeur: fait })
+      })
+      avancerChargement({ i: 0, n: 1, texte: t('charges.export_creation'), max: nbFichiers + 1, valeur: nbFichiers })
+      // Le type d'une ligne : une échéance de crédit n'est pas une « facture »
+      // (la règle de l'écran, recette du 19 novembre 2026 ; review du lot 8d, M3).
+      const noms = {
+        bien: nomBien,
+        categorie: nomCategorie,
+        type: (l) => (l.categorie === 'credit' ? t('charges.type_echeance_credit')
+          : connu('charges.type_' + (l.type_document || 'facture')) || t('charges.type_facture'))
+      }
+      const aujourdhui = new Date()
+      const jourIso = `${aujourdhui.getFullYear()}-${String(aujourdhui.getMonth() + 1).padStart(2, '0')}-${String(aujourdhui.getDate()).padStart(2, '0')}`
+      // « Sans entité juridique » n'a ni nom ni SIRET : la page écrit le sien.
+      const nomEntiteExport = x.entite.sans ? t('charges.sans_entite_choix') : x.entite.nom
+      const entete = {
+        titre: t('charges.export_titre', { exercice: annees }),
+        entite: x.entite.siret ? t('charges.export_entite_siret', { entite: nomEntiteExport, siret: x.entite.siret }) : nomEntiteExport,
+        du_au: t('charges.du_au', { debut: jourLisible(x.debut), fin: jourLisible(x.fin) }),
+        compte: t('charges.export_compte', { n: prepare.length, date: jourLisible(jourIso) }),
+        a_traiter: x.a_traiter ? t('charges.export_a_traiter', { n: x.a_traiter }) : ''
+      }
+      const pdf = pdfExport(prepare, { t, langue, noms, entete })
+      const csv = csvExport(prepare, { t, noms })
+      const simple = (k) => nomSimple(t(k)) || k
+      const morceaux = zipExport({
+        nomListe: `${simple('charges.export_nom_liste')}-${annees}.pdf`,
+        pdf,
+        nomCsv: `${simple('charges.export_dossier')}-${annees}.csv`,
+        csv,
+        prepare,
+        fichiers,
+        date: aujourdhui
+      })
+      ;(deps.sauver || sauverParDefaut)(morceaux, [simple('charges.export_nom_zip'), annees, nomSimple(nomEntiteExport)].filter(Boolean).join('-') + '.zip')
+      message = t('charges.export_fin', { n: prepare.length, f: nbFichiers })
+    } catch (e) {
+      erreur = true
+      message = e && e.code === 'fichier_absent'
+        ? t('charges.export_echec_fichier', { numero: e.ligne.numero, fournisseur: e.ligne.fournisseur_nom || t('charges.fournisseur_inconnu') })
+        : e && e.code === 'zip_trop_gros' ? t('charges.export_trop_gros') : messageErreur(e)
+    } finally {
+      etat.exportEnCours = false
       if (bouton) bouton.disabled = false
+      if (message) {
+        statutEnvoi(message, erreur)
+        finirChargement(message, erreur, () => {}, true)
+      }
+    }
+  }
+
+  // ─── Envoyer par e-mail (lot 5, §14.24) ──────────────────────────────────
+  // Sous « Ajouter une facture », une petite phrase ; au clic, une fenêtre
+  // liste une adresse par entité et une par logement, chacune avec « Copier »
+  // et « Changer » (Thierry, 23 novembre 2026). Les adresses arrivent par UN
+  // appel, à l'ouverture seulement : l'écran ne charge rien de plus.
+  const fenetreEmail = () => $('[data-bind="email"]')
+  function ligneAdresse (cible, x) {
+    const rappel = cible === 'bien' && !x.entite_id
+    return `<li class="chg-email__ligne" data-email-cible="${esc(cible)}" data-email-id="${esc(x.id)}">`
+      + `<p class="chg-email__nom">${esc(x.nom || '')}</p>`
+      + `<p class="chg-email__adresse" data-bind="email-adresse">${esc(x.adresse)}</p>`
+      + (rappel ? `<p class="chg-email__rappel">${esc(t('charges.entite_manquante_aide'))}</p>` : '')
+      + '<div class="chg-email__gestes">'
+      + `<button type="button" class="btn btn--secondary" data-geste="email-copier">${esc(t('charges.email_copier'))}</button>`
+      + `<button type="button" class="btn btn--secondary" data-geste="email-changer">${esc(t('charges.email_changer'))}</button>`
+      + '</div><p class="chg-note" data-bind="email-retour" role="status"></p></li>'
+  }
+  function peindreEmail ({ attente = false, erreur = null } = {}) {
+    const f = fenetreEmail()
+    if (!f) return
+    const a = etat.adresses || { entites: [], biens: [] }
+    const tete = '<div class="chg-email__tete">'
+      + `<h2 class="chg-h2" id="chg-email-titre">${esc(t('charges.email_titre'))}</h2>`
+      + `<button type="button" class="btn btn--secondary btn--icon" data-geste="email-fermer" aria-label="${esc(t('charges.fermer'))}"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-close"/></svg></button>`
+      + '</div>'
+    if (attente) { f.innerHTML = tete + `<p class="muted">${esc(t('common.loading'))}</p>`; return }
+    if (erreur) { f.innerHTML = tete + `<p class="chg-erreur">${esc(erreur)}</p>`; return }
+    const bloc = (titre, cible, liste) => (liste.length
+      ? `<p class="chg-email__groupe">${esc(t(titre))}</p><ul class="chg-email__liste">${liste.map(x => ligneAdresse(cible, x)).join('')}</ul>`
+      : '')
+    const vide = !a.entites.length && !a.biens.length
+    f.innerHTML = tete
+      + `<p class="chg-note">${esc(t('charges.email_aide'))}</p>`
+      + (vide ? `<p class="muted">${esc(t('charges.email_vide'))}</p>` : '')
+      + bloc('charges.email_entites', 'entite', a.entites)
+      + bloc('charges.email_logements', 'bien', a.biens)
+  }
+  async function ouvrirEmail () {
+    const f = fenetreEmail()
+    if (!f || etat.emailEnCours) return
+    etat.emailEnCours = true
+    peindreEmail({ attente: true })
+    if (!f.open && !f.hasAttribute('open')) ouvrirDialogue(f)
+    try {
+      const r = await deps.agir({ action: 'adresses' })
+      etat.adresses = { entites: (r && r.entites) || [], biens: (r && r.biens) || [] }
+      peindreEmail()
+    } catch (e) {
+      peindreEmail({ erreur: messageErreur(e) })
+    } finally {
+      etat.emailEnCours = false
+    }
+  }
+  const retourEmail = (li, texte) => { const r = li && li.querySelector('[data-bind="email-retour"]'); if (r) r.textContent = texte || '' }
+  async function copierAdresse (bouton) {
+    const li = bouton.closest('[data-email-id]')
+    const a = li && li.querySelector('[data-bind="email-adresse"]')
+    if (!a) return
+    try {
+      await deps.copier(a.textContent)
+      retourEmail(li, t('charges.email_copiee'))
+    } catch (e) {
+      retourEmail(li, t('charges.email_copie_impossible'))
+    }
+  }
+  async function changerAdresse (bouton) {
+    const li = bouton.closest('[data-email-id]')
+    if (!li || etat.emailEnCours) return
+    if (!deps.confirmer(t('charges.email_changer_confirmer'))) return
+    etat.emailEnCours = true
+    li.querySelectorAll('button').forEach(b => { b.disabled = true })
+    const cible = li.dataset.emailCible === 'entite' ? { entite_id: li.dataset.emailId } : { bien_id: li.dataset.emailId }
+    try {
+      const r = await deps.agir({ action: 'adresse_changer', ...cible })
+      const liste = li.dataset.emailCible === 'entite' ? etat.adresses.entites : etat.adresses.biens
+      const x = liste.find(y => String(y.id) === String(li.dataset.emailId))
+      if (x && r && r.adresse) x.adresse = r.adresse
+      const a = li.querySelector('[data-bind="email-adresse"]')
+      if (a && r && r.adresse) a.textContent = r.adresse
+      retourEmail(li, t('charges.email_changee'))
+    } catch (e) {
+      retourEmail(li, messageErreur(e))
+    } finally {
+      li.querySelectorAll('button').forEach(b => { b.disabled = false })
+      etat.emailEnCours = false
     }
   }
 
@@ -1132,7 +1733,16 @@ export function monter (racine, deps) {
     if (el.dataset.mois) { basculerMois(el.dataset.mois); return }
     const g = el.dataset.geste || el.dataset.action
     if (g === 'ajouter') $('[data-bind="fichier"]').click()
+    else if (g === 'email') ouvrirEmail()
+    else if (g === 'email-fermer') { const f = fenetreEmail(); if (f) fermerDialogue(f) }
+    else if (g === 'email-copier') copierAdresse(el)
+    else if (g === 'email-changer') changerAdresse(el)
     else if (g === 'plus') afficherPlus(el)
+    else if (g === 'plus-a-traiter') afficherPlusATraiter(el)
+    else if (g === 'parcourir') parcourir(el)
+    else if (g === 'chargement-continuer') continuerApresChargement()
+    else if (g === 'exporter') exporter(el)
+    else if (g === 'passer') passer()
     else if (g === 'fermer') fermerFiche()
     else if (g === 'valider') valider()
     else if (g === 'trancher') trancher()
@@ -1165,16 +1775,36 @@ export function monter (racine, deps) {
     }
     if (el.dataset && el.dataset.champ === 'entite_juridique_id') {
       const b = dialogue().querySelector('[data-champ="bien_id"]')
-      if (b) b.innerHTML = optionsBiens(el.value, etat.fiche && String(etat.fiche.entite_juridique_id || '') === el.value ? etat.fiche.bien_id : null)
+      const f = etat.fiche
+      // Le logement de la facture reste choisi quand on revient à SON entité —
+      // ou à « Sans entité », si elle n'en a pas.
+      const memeEntite = f && (String(f.entite_juridique_id || '') === el.value || (el.value === SANS_ENTITE && !f.entite_juridique_id))
+      if (b) b.innerHTML = optionsBiens(el.value, memeEntite ? f.bien_id : null)
+      const r = dialogue().querySelector('[data-bind="rappel-entite"]')
+      if (r) r.hidden = el.value !== SANS_ENTITE
       return
     }
     if (el.dataset && el.dataset.bind === 'fichier') {
-      const f = el.files && el.files[0]
+      // Lot 8c : plusieurs fichiers d'un coup (50 au plus).
+      const fichiers = el.files ? [...el.files] : []
       el.value = ''
-      envoyer(f)
+      envoyerTous(fichiers)
     }
   })
-  dialogue().addEventListener('close', () => { etat.fiche = null })
+  // La fenêtre de chargement ne se ferme pas par Échap pendant un dépôt ;
+  // fermée à la fin sans son bouton, elle n'ouvre rien (« Vérifier une par
+  // une » reste là).
+  const f8c = fenetre()
+  if (f8c) {
+    f8c.addEventListener('cancel', (ev) => { if (etat.envoiEnCours || etat.exportEnCours) ev.preventDefault() })
+    f8c.addEventListener('close', () => { etat.apresChargement = null })
+  }
+  dialogue().addEventListener('close', () => {
+    etat.fiche = null
+    // Une fiche fermée en plein parcours arrête le parcours : ce qui a été
+    // enregistré depuis le début se relit.
+    if (etat.parcours) { etat.parcours = null; recharger() }
+  })
 
   return { recharger, etat, ouvrirFiche, doc }
 }

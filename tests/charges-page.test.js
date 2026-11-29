@@ -113,7 +113,9 @@ test('« À traiter » : son nombre exact, et le geste qui convient à chaque é
     assert.match(texte(panne), /Fournisseur inconnu/)
     assert.match(texte(panne), /non lu/, 'un montant absent n\'est pas 0 €')
     assert.doesNotMatch(texte(panne), /0,00/)
-    assert.match(texte(z), /Et 49 de plus/)
+    // Lot 8c (dette 153) : la suite se LIT, par un bouton — plus une phrase
+    // qui renvoyait à une liste où ces factures n'étaient pas.
+    assert.doesNotMatch(texte(z), /de plus, dans la liste/)
   } finally { b.fermer() }
 })
 
@@ -274,7 +276,9 @@ test('un compte sans entité : le chemin pour en créer une, ni choix ni totaux'
   const b = await monter({ ecran: () => Object.assign(reponseEcran({ entites: [], totaux: { sans_entite: true }, credits: {} }), { entite: null }) })
   try {
     assert.equal(b.$('[data-choix="entite"]'), null)
-    assert.match(texte(b.$('[data-bind="totaux"]')), /il faut une entité juridique/)
+    // Lot 5 bis : la facture d'un LOGEMENT se valide sans entité ; c'est la
+    // charge générale qui en demande une.
+    assert.match(texte(b.$('[data-bind="totaux"]')), /charge générale \(sans logement\) demande une entité juridique/)
     assert.equal(b.$('[data-bind="totaux"] a').getAttribute('href'), '/logements')
   } finally { b.fermer() }
 })
@@ -694,14 +698,14 @@ test('la fiche ne propose que les logements de l\'entité choisie ; un logement 
   } finally { b.fermer() }
 })
 
-test('LE TEST QUI COMPTE : sans entité active, « Valider » est remplacé par l\'explication et le chemin vers les logements (Q20)', async () => {
+test('LE TEST QUI COMPTE : sans entité active NI logement sans entité, « Valider » est remplacé par l\'explication et le chemin vers les logements (Q20, lot 5 bis)', async () => {
   const c = facture(1, { statut: 'a_verifier', entite_juridique_id: null })
   const b = await monter({ ecran: () => reponseEcran({ aTraiter: [c], entites: [] }) })
   try {
     await b.cliquer(b.$(`[data-ouvrir="${c.id}"]`))
     const f = b.$('[data-bind="fiche"]')
     assert.equal(f.querySelector('[data-geste="valider"]'), null)
-    assert.match(texte(f), /il faut une entité juridique/)
+    assert.match(texte(f), /charge générale \(sans logement\) demande une entité juridique/)
     assert.equal(f.querySelector('a[href="/logements"]') !== null, true)
   } finally { b.fermer() }
 })
@@ -1027,7 +1031,7 @@ test('le sélecteur propose toutes les images, HEIC compris ; un fichier ni PDF 
   // ⚠ LA LISTE EST EXPLICITE, PAS `image/*` : « /* » dans une page se lit
   // comme un début de commentaire par les tests qui nettoient le code
   // (tests/pages-non-delegables.test.js), et masquait la garde de la page.
-  assert.match(html, /<input type="file" data-bind="fichier" accept="application\/pdf,image\/jpeg,image\/png,image\/webp,image\/gif,image\/avif,image\/bmp,image\/tiff,image\/heic,image\/heif,\.heic,\.heif"/)
+  assert.match(html, /<input type="file" data-bind="fichier" multiple accept="application\/pdf,image\/jpeg,image\/png,image\/webp,image\/gif,image\/avif,image\/bmp,image\/tiff,image\/heic,image\/heif,\.heic,\.heif"/)
   const { typeDuFichier } = await import('../shared/charges-vue.js')
   assert.equal(typeDuFichier({ type: '', name: 'a.HEIC' }), 'image/heic')
   assert.equal(typeDuFichier({ type: 'application/octet-stream', name: 'b.jpg' }), 'image/jpeg', 'un type générique cède à l\'extension')

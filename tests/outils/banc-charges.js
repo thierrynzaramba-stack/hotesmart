@@ -89,24 +89,35 @@ function reponseEcran ({ aTraiter = [], nombre = null, liste = [], suite = null,
  * @param o.confirmer    réponse de `confirm` (vrai par défaut)
  * @param o.titulaire    faux : le compte courant n'est pas le sien
  * @param o.preparerJpeg(f, w) → remplace la réduction d'image (peut lever)
+ * @param o.large        vrai : un écran d'ordinateur (lot 8c, la facture à
+ *                       droite de sa fiche)
  */
 async function monter (o = {}) {
   const html = lire('pages/charges.html')
   const corps = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script src="/shared/i18n/i18n.js">'))
   const dom = new JSDOM(`<!doctype html><html><body>${corps}</body></html>`, { url: 'https://hs.test/charges', runScripts: 'outside-only', pretendToBeVisual: true })
   const w = dom.window
-  const journal = { fetch: [], onglets: [], confirmations: [], gardes: 0, reduits: [] }
+  const journal = { fetch: [], onglets: [], confirmations: [], gardes: 0, reduits: [], zips: [], clics: [], copies: [] }
 
-  const repondre = (statut, corpsJson) => ({ ok: statut >= 200 && statut < 300, status: statut, json: async () => corpsJson })
+  // `arrayBuffer` : un fichier lu au stockage (lot 8d, l'export d'un
+  // exercice) ; `o.fichier(url)` en donne le contenu, ou lève.
+  const repondre = (statut, corpsJson, octets = null) => ({
+    ok: statut >= 200 && statut < 300, status: statut, json: async () => corpsJson,
+    arrayBuffer: async () => (octets || new TextEncoder().encode('')).slice().buffer
+  })
   w.fetch = async (url, opts = {}) => {
     const u = String(url)
-    const entree = { url: u, methode: opts.method || 'GET', entetes: opts.headers || {}, corps: null }
+    const entree = { url: u, methode: opts.method || 'GET', entetes: opts.headers || {}, corps: null, signal: opts.signal || null }
     if (typeof opts.body === 'string') entree.corps = JSON.parse(opts.body)
     else if (opts.body) entree.corps = opts.body
     journal.fetch.push(entree)
     try {
       if (u.startsWith('/api/ecran/charges')) return repondre(200, (o.ecran || (() => reponseEcran()))(u))
       if (u === '/api/charges') return repondre(200, (o.geste || (() => ({ ok: true })))(entree.corps))
+      if (u.startsWith('https://stockage.test/lire/')) {
+        if (o.fichier) { const r = await o.fichier(u); return repondre(r.statut || 200, {}, r.octets) }
+        return repondre(200, {}, new TextEncoder().encode('fichier:' + u))
+      }
       if (u.startsWith('https://stockage.test/')) return repondre(o.depot ? o.depot(u) : 200, {})
     } catch (e) {
       if (e && e.status) return repondre(e.status, { error: e.error || e.message, ...(e.detail ? { detail: e.detail } : {}) })
@@ -115,8 +126,20 @@ async function monter (o = {}) {
     return repondre(404, { error: 'inconnu' })
   }
   w.confirm = (texte) => { journal.confirmations.push(texte); return o.confirmer !== false }
+  // Lot 8d : le ZIP proposé au téléchargement. Le Blob est gardé, et le clic
+  // sur le lien est noté au lieu de naviguer (jsdom ne sait pas).
+  w.URL.createObjectURL = (b) => { journal.zips.push(b); return 'blob:hs-test/' + journal.zips.length }
+  w.URL.revokeObjectURL = () => {}
+  w.HTMLAnchorElement.prototype.click = function () { journal.clics.push({ href: this.href, download: this.download }) }
   w.open = () => { const onglet = { location: { href: '' }, closed: false, opener: 'moi', close () { this.closed = true } }; journal.onglets.push(onglet); return onglet }
+  // Lot 5 : « Copier » une adresse de factures. `o.copier` peut lever (un
+  // navigateur qui refuse le presse-papiers).
+  Object.defineProperty(w.navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async (texte) => { if (o.copier) await o.copier(texte); journal.copies.push(texte) } }
+  })
   w.I18n = i18nFr()
+  if (o.large) w.matchMedia = (q) => ({ matches: /min-width/.test(q), media: q })
   w.HSNav = { renderMenu () {}, render () {} }
 
   const vue = await import(path.join(RACINE, 'shared/charges-vue.js'))
@@ -167,6 +190,14 @@ async function monter (o = {}) {
       Object.defineProperty(input, 'files', { value: [f], configurable: true })
       input.dispatchEvent(new w.Event('change', { bubbles: true }))
       for (let i = 0; i < 12; i++) await attendre()
+    },
+    // Lot 8c : plusieurs fichiers d'un coup, `[nom, type, contenu]` chacun.
+    deposerFichiers: async (liste) => {
+      const input = w.document.querySelector('[data-bind="fichier"]')
+      const fichiers = liste.map(([nom, type, contenu = '%PDF-1.4']) => new w.File([contenu], nom, { type }))
+      Object.defineProperty(input, 'files', { value: fichiers, configurable: true })
+      input.dispatchEvent(new w.Event('change', { bubbles: true }))
+      for (let i = 0; i < 12 * Math.max(1, liste.length); i++) await attendre()
     },
     gestes: () => journal.fetch.filter(f => f.url === '/api/charges').map(f => f.corps),
     lecturesEcran: () => journal.fetch.filter(f => f.url.startsWith('/api/ecran/charges')),

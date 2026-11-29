@@ -10,7 +10,7 @@ process.env.SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || 'test-key
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { baseEnregistreuse } = require('./outils/base-enregistreuse')
+const { baseEnregistreuse, filtre } = require('./outils/base-enregistreuse')
 
 const TITULAIRE = '11111111-1111-4111-8111-111111111111'
 const MEMBRE = '22222222-2222-4222-8222-222222222222'
@@ -126,7 +126,7 @@ test('⚠ confirmer AU PLAFOND du jour : l’IA n’est PAS appelée, la charge 
   let appels = 0
   const r = await appeler({
     corps: { action: 'confirmer', id: ID },
-    repondre: confirmable(50),
+    repondre: confirmable(100),
     stockage: { download: () => ({ data: blob(PDF), error: null }) },
     lire: async () => { appels++; return { echec: true } }
   })
@@ -156,7 +156,7 @@ const ech = (i, date) => ({ indice: i, rang: i, date, interets_cents: 1000, assu
 const TROIS = () => ({ ok: true, echeances: [ech(1, '2026-09-22'), ech(2, '2026-10-22'), ech(3, '2026-12-22')] })
 
 test('LE TEST QUI COMPTE (8b) : confirmer un PDF qui est un tableau d\'amortissement — AUCUN appel à l\'IA, même AU PLAFOND du jour, et la charge passe `tableau`', async () => {
-  for (const dejaLues of [3, 50]) {
+  for (const dejaLues of [3, 100]) {
     let ia = 0
     const r = await appeler({
       corps: { action: 'confirmer', id: ID },
@@ -234,6 +234,14 @@ test('8b : tableau_en_facture — la charge repart en lecture et l\'IA la lit TO
   assert.equal(ia, 1)
   assert.equal(r.lectures.length, 0, 'sinon elle reviendrait `tableau` aussitôt')
   assert.ok(r.requetes.some(x => x.op === 'update' && x.charge.statut === 'a_lire'))
+})
+
+// ─── Lot 8c, recette : « Enregistrer les factures complètes » retiré ───────
+test('8c, recette : `valider_lot` n\'existe plus — action inconnue, refusée avant toute requête', async () => {
+  const r = await appeler({ corps: { action: 'valider_lot', ids: ['33333333-3333-4333-8333-3333333333a1'] } })
+  assert.equal(r.statut, 400)
+  assert.equal(r.charge.error, 'action_inconnue')
+  assert.equal(r.requetes.length, 0)
 })
 
 test('8b : tableau_importer — le titulaire seul, le crédit sous SON compte, la charge retirée ; un membre est refusé avant toute requête', async () => {
@@ -315,4 +323,95 @@ test('LE TEST QUI COMPTE : un refus du writer porte sa LIGNE fautive jusqu\'à l
     require.cache[absPerm].exports = vraiePerm
     delete require.cache[absEndpoint]
   }
+})
+
+// ─── Lot 8d (§14.23) : les adresses des fichiers de l'export ────────────────
+const IDX = (n) => `33333333-3333-4333-8333-3333333333${String(n).padStart(2, '0')}`
+
+test('⚠ 8d : `export_urls` — un membre est refusé AVANT toute requête', async () => {
+  const r = await appeler({ titulaire: false, corps: { action: 'export_urls', ids: [IDX(1)] } })
+  assert.equal(r.statut, 403)
+  assert.equal(r.requetes.length, 0)
+  assert.equal(r.gestes.length, 0)
+})
+
+test('LE TEST QUI COMPTE (8d) : `export_urls` ne signe que des factures DU COMPTE, ENREGISTRÉES et AVEC fichier — rapprochées par leur chemin, les autres dites absentes', async () => {
+  const lignes = [
+    { id: IDX(1), user_id: TITULAIRE, statut: 'validee', origine: 'fichier', justificatif_chemin: `${TITULAIRE}/a.pdf` },
+    { id: IDX(2), user_id: TITULAIRE, statut: 'validee', origine: 'photo', justificatif_chemin: `${TITULAIRE}/b.jpg` },
+    { id: IDX(3), user_id: TITULAIRE, statut: 'a_verifier', origine: 'fichier', justificatif_chemin: `${TITULAIRE}/c.pdf` },
+    { id: IDX(4), user_id: 'autre-compte', statut: 'validee', origine: 'fichier', justificatif_chemin: 'autre/d.pdf' },
+    { id: IDX(5), user_id: TITULAIRE, statut: 'validee', origine: 'ota', justificatif_chemin: null }
+  ]
+  const r = await appeler({
+    corps: { action: 'export_urls', ids: [IDX(1), IDX(2), IDX(3), IDX(4), IDX(5)] },
+    repondre: () => ({ data: lignes }),
+    // Le stockage rend les adresses DANS UN AUTRE ORDRE : le rapprochement se
+    // fait par le chemin, jamais par la position.
+    stockage: { createSignedUrls: (chemins, s) => ({ data: [...chemins].reverse().map(c => ({ path: c, signedUrl: `https://stockage.test/lire/${c}?s=${s}`, error: null })), error: null }) }
+  })
+  assert.equal(r.statut, 200)
+  assert.deepEqual(r.charge.urls, [
+    { id: IDX(1), url: `https://stockage.test/lire/${TITULAIRE}/a.pdf?s=60` },
+    { id: IDX(2), url: `https://stockage.test/lire/${TITULAIRE}/b.jpg?s=60` }
+  ])
+  assert.deepEqual(r.charge.absentes, [IDX(3), IDX(4), IDX(5)])
+  const lecture = r.requetes.find(q => q.table === 'charges')
+  assert.equal(filtre(lecture, 'user_id'), TITULAIRE)
+  assert.deepEqual(r.gestes.map(g => [g.nom, g.args[0]]), [['createSignedUrls', [`${TITULAIRE}/a.pdf`, `${TITULAIRE}/b.jpg`]]])
+})
+
+test('8d : `export_urls` — au plus 20, des identifiants forgés refusés AVANT toute lecture ; une panne du stockage est une panne', async () => {
+  for (const [ids, code] of [[[], 'aucune_charge'], [null, 'aucune_charge'], [Array.from({ length: 21 }, (_, i) => IDX(i + 1)), 'trop_de_charges'], [[IDX(1), 'x),user_id.neq.(y'], 'charge_non_designee']]) {
+    const r = await appeler({ corps: { action: 'export_urls', ids } })
+    assert.deepEqual([r.statut, r.charge.error], [400, code], JSON.stringify(ids))
+    assert.equal(r.requetes.length, 0)
+  }
+  const p = await appeler({
+    corps: { action: 'export_urls', ids: [IDX(1)] },
+    repondre: () => ({ data: [{ id: IDX(1), user_id: TITULAIRE, statut: 'validee', origine: 'fichier', justificatif_chemin: 'a.pdf' }] }),
+    stockage: { createSignedUrls: () => ({ data: null, error: { message: 'panne' } }) }
+  })
+  assert.ok(p.statut >= 500)
+})
+
+// ─── Lot 5 (§14.24) : les adresses de factures ──────────────────────────────
+test('⚠ lot 5 : `adresses` et `adresse_changer` — un membre est refusé AVANT toute requête', async () => {
+  for (const corps of [{ action: 'adresses' }, { action: 'adresse_changer', bien_id: '33333333-3333-4333-8333-333333333333' }]) {
+    const r = await appeler({ titulaire: false, corps })
+    assert.equal(r.statut, 403, corps.action)
+    assert.equal(r.requetes.length, 0)
+  }
+})
+
+test('LE TEST QUI COMPTE (lot 5) : `adresses` lit et crée sous le compte DE LA GARDE — un `compte` glissé dans le corps n\'est pas lu', async () => {
+  const BIEN = '44444444-4444-4444-8444-444444444444'
+  const r = await appeler({
+    corps: { action: 'adresses', compte: MEMBRE, user_id: MEMBRE },
+    repondre: (q) => {
+      if (q.table === 'properties') return { data: [{ id: BIEN, name: 'La bulle', archive_le: null }], error: null }
+      if (q.table === 'charges_adresses_email' && q.op === 'insert') return { data: [q.charge], error: null }
+      return { data: [], error: null }
+    }
+  })
+  assert.equal(r.statut, 200)
+  assert.deepEqual(r.charge.entites, [])
+  assert.match(r.charge.biens[0].adresse, /^la-bulle\.[a-z0-9]{8}@reply\.hotesmart\.fr$/)
+  assert.equal(r.charge.biens[0].entite_id, null)
+  for (const q of r.requetes.filter(x => ['charges_adresses_email', 'properties', 'entites_juridiques', 'biens_entites'].includes(x.table))) {
+    if (q.op === 'insert') assert.equal(q.charge.user_id, TITULAIRE)
+    else assert.equal(filtre(q, 'user_id'), TITULAIRE, `${q.table} ${q.op}`)
+  }
+  assert.match(String(r.entetes['cache-control']), /private/)
+})
+
+test('lot 5 : `adresse_changer` sur un logement qui n\'est pas DU COMPTE — 404, rien d\'écrit', async () => {
+  const r = await appeler({
+    corps: { action: 'adresse_changer', bien_id: '55555555-5555-4555-8555-555555555555' },
+    repondre: () => ({ data: [], error: null })
+  })
+  assert.equal(r.statut, 404)
+  assert.equal(r.charge.error, 'bien_introuvable')
+  assert.equal(r.requetes.filter(q => q.op !== 'select').length, 0)
+  assert.equal(filtre(r.requetes.find(q => q.table === 'properties'), 'user_id'), TITULAIRE)
 })

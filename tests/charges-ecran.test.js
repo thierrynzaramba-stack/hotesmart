@@ -115,7 +115,10 @@ test('LE TEST QUI COMPTE : chaque lecture porte le compte de la GARDE, et les to
   assert.equal(r.rep.statut, 200)
   for (const q of r.requetes) assert.equal(filtre(q, 'user_id'), TITULAIRE, `${q.table} sans le compte`)
   assert.deepEqual(r.ej.appels.map(a => a[1]), [TITULAIRE, TITULAIRE])
-  assert.deepEqual(r.rpcs.map(x => x.nom).sort(), ['charges_exercices_bornes', 'charges_totaux'])
+  // Lot 5 bis : les bornes « sans entité » (p_entite NULL) disent si l'option
+  // « Sans entité juridique » est offerte.
+  assert.deepEqual(r.rpcs.map(x => x.nom).sort(), ['charges_exercices_bornes', 'charges_exercices_bornes', 'charges_totaux'])
+  assert.deepEqual(r.rpcs.filter(x => x.nom === 'charges_exercices_bornes').map(x => x.args.p_entite).sort(), [ENT_A, null].sort())
   for (const x of r.rpcs) assert.equal(x.args.p_user, TITULAIRE)
   // ⚠ Plus de « toutes les entités » (§14.21, décision 7) : sans entité
   // demandée, la première ACTIVE par son nom — « Moi » avant « SCI ».
@@ -178,21 +181,22 @@ test('une SCI au 1er avril se lit par exercice d\'avril à mars ; les exercices 
   const enCours = ecran.anneeDExercice(jourParis(), '04-01')
   assert.equal(t.proposees[0], String(Math.max(enCours, 2025)))
   assert.equal(t.proposees[t.proposees.length - 1], '2023', 'du premier exercice qui porte une facture')
-  assert.equal(r.rpcs.find(x => x.nom === 'charges_exercices_bornes').args.p_entite, ENT_B)
+  assert.ok(r.rpcs.some(x => x.nom === 'charges_exercices_bornes' && x.args.p_entite === ENT_B))
 })
 
-test('un compte SANS entité : « À traiter » et la liste, pas de totaux ni de lecture du résumé', async () => {
+test('un compte SANS entité ni facture d\'un logement sans entité : « À traiter » et la liste, pas de totaux', async () => {
   const r = await appeler({ entites: entitesDouble({ entites: [] }) })
   assert.equal(r.rep.statut, 200)
   assert.deepEqual(r.rep.corps.totaux, { sans_entite: true })
   assert.equal(r.rep.corps.entite, null)
-  assert.equal(r.rpcs.length, 0)
+  // La seule lecture du résumé : la présence « sans entité » (lot 5 bis).
+  assert.deepEqual(r.rpcs.map(x => [x.nom, x.args.p_entite]), [['charges_exercices_bornes', null]])
 })
 
 test('LE TEST QUI COMPTE : une entité qui n\'est pas du compte rend 404, sans totaux', async () => {
   const r = await appeler({ query: { entite: ENT_AUTRE } })
   assert.equal(r.rep.statut, 404)
-  assert.equal(r.rpcs.length, 0)
+  assert.ok(!r.rpcs.some(x => x.nom === 'charges_totaux' || x.args.p_entite === ENT_AUTRE))
 })
 
 test('une entité mal formée rend 400', async () => {
@@ -212,11 +216,13 @@ test('les totaux en panne se DISENT (`null`) sans casser l\'écran ; la liste en
   assert.equal(c.rep.statut, 503)
 })
 
-test('les entités en panne rendent 503, sans autre lecture', async () => {
+test('les entités en panne rendent 503, sans autre lecture que la présence « sans entité » partie avec elles', async () => {
   const r = await appeler({ entites: entitesDouble({ panne: true }) })
   assert.equal(r.rep.statut, 503)
+  // Lot 5 bis (§14.25) : la présence d'un total « Sans entité » part EN MÊME
+  // TEMPS que les entités (un compte sans entité ouvre dessus) ; rien après.
   assert.equal(r.requetes.length, 0)
-  assert.equal(r.rpcs.length, 0)
+  assert.deepEqual(r.rpcs.map(x => [x.nom, x.args.p_entite]), [['charges_exercices_bornes', null]])
 })
 
 // ─── La liste, par curseur ───────────────────────────────────────────────────
@@ -257,12 +263,36 @@ test('« À traiter » : à lire, à vérifier, illisible, et tout signal non tr
   const r = await appeler()
   const q = r.requetes.find(x => x.table === 'charges' && x.optionsSelect && x.optionsSelect.count === 'exact')
   assert.ok(q, 'la file compte en base')
-  assert.equal(q.limite, 50)
-  assert.deepEqual(q.filtres.find(f => f[0] === 'or'), ['or', 'statut.in.(a_lire,a_verifier,illisible,tableau),and(signal.not.is.null,signal_tranche.is.false)'], 'un tableau reconnu attend son import (§14.21.3)')
+  assert.equal(q.limite, 51, 'une page de 50, plus une ligne pour savoir s\'il y a une suite (lot 8c, dette 153)')
+  assert.deepEqual(q.filtres.find(f => f[0] === 'or'), ['or', 'statut.in.(a_lire,a_verifier,illisible,tableau,sans_facture),and(signal.not.is.null,signal_tranche.is.false)'], 'un tableau reconnu attend son import (§14.21.3) ; un e-mail sans facture lisible se voit (lot 5)')
   assert.ok(q.filtres.some(f => f[0] === 'neq' && f[2] === 'envoi'))
   assert.doesNotMatch(q.colonnes, /justificatif_chemin/, 'jamais le chemin du fichier')
   // ⚠ De la réponse de l'IA, le SEUL solde d'une régularisation (lot 7a).
   assert.deepEqual(q.colonnes.match(/[\w:>-]*lecture_ia[\w:>-]*/g), ['solde_lu:lecture_ia->solde_ttc_cents', 'tableau_lu:lecture_ia->tableau'], 'jamais la réponse brute de l\'IA entière : le solde d\'une régularisation, et les bornes d\'un tableau reconnu (lot 8b)')
+})
+
+// ─── Lot 8c : la suite de « À traiter », le parcours ────────────────────────
+test('8c : `suite_a_traiter` et `parcours` — un membre est refusé, un curseur forgé aussi, AVANT toute requête', async () => {
+  const CR = '2026-11-22T19:00:00.123+00:00'
+  for (const query of [{ suite_a_traiter: `${CR}|${uuid(1)}` }, { parcours: 'debut' }]) {
+    const m = await appeler({ titulaire: false, query })
+    assert.equal(m.rep.statut, 403)
+    assert.equal(m.requetes.length, 0)
+  }
+  for (const query of [{ suite_a_traiter: `${CR}"),user_id.neq.(x|${uuid(1)}` }, { parcours: 'x|y' }]) {
+    const r = await appeler({ query })
+    assert.equal(r.rep.statut, 400, JSON.stringify(query))
+    assert.equal(r.requetes.length, 0)
+  }
+})
+
+test('8c : `parcours=debut` lit les « À vérifier » dans l\'ordre de dépôt, et rien d\'autre de l\'écran', async () => {
+  const r = await appeler({ query: { parcours: 'debut' }, repondre: () => ({ data: [], count: 0 }) })
+  assert.equal(r.rep.statut, 200)
+  assert.deepEqual(r.rep.corps, { parcours: { lignes: [], suite: null, nombre: 0 } })
+  assert.equal(r.requetes.length, 1, 'une seule lecture')
+  assert.equal(filtre(r.requetes[0], 'statut'), 'a_verifier')
+  assert.equal(filtre(r.requetes[0], 'user_id'), TITULAIRE)
 })
 
 // ─── Les bornes d'une période ────────────────────────────────────────────────
@@ -372,12 +402,18 @@ test('sans crédit, les échéances ne se lisent pas ; une entité choisie filtr
   assert.equal(panne.rep.corps.credits, null)
 })
 
-test('mesure (case PERFORMANCE, point 8) : l\'écran complet compte 8 lectures sans crédit, 9 avec (les bornes des exercices en plus)', async () => {
+test('mesure (case PERFORMANCE, point 8) : l\'écran complet compte 9 lectures sans crédit, 10 avec ; la vue « Sans entité », 9', async () => {
   const sans = await appeler()
   const avec = await appeler({ repondre: (q) => (q.table === 'charges_credits' ? { data: [{ id: CREDIT_A }] } : { data: [], count: 0 }) })
+  const vueSans = await appeler({ query: { entite: 'sans' } })
   const compte = (r) => r.requetes.length + r.rpcs.length + r.ej.appels.length
-  assert.equal(compte(sans), 8)
-  assert.equal(compte(avec), 9)
+  // Lot 5 bis (§14.25.10) : +1, la présence d'un total « Sans entité » (8 → 9,
+  // 9 → 10). La vue « Sans entité » ne lit aucun crédit (un crédit a toujours
+  // son entité) et lit les liens des logements, que sa liste écarte.
+  assert.equal(compte(sans), 9)
+  assert.equal(compte(avec), 10)
+  assert.equal(compte(vueSans), 9)
+  assert.equal(vueSans.requetes.filter(q => q.table === 'charges_credits').length, 0)
 })
 
 // ─── Le détail d'un mois (§14.21.2) ──────────────────────────────────────────
@@ -496,4 +532,228 @@ test('les échéances se lisent page après page, dans un ordre TOTAL — 1000 +
   assert.deepEqual(pages.map(q => q.plage), [[0, 999], [1000, 1999]])
   assert.deepEqual(pages[0].ordre, [['date_echeance', true], ['credit_id', true], ['indice', true]])
   assert.equal(r.rep.corps.credits.echeances.length, 1001)
+})
+
+// ─── Lot 8d (§14.23) : la liste d'export d'un exercice ───────────────────────
+const ligneExport = (n, extra = {}) => ({
+  id: uuid(n), jour: '2026-03-0' + ((n % 9) + 1), date_facture: '2026-03-01', fournisseur_nom: 'F' + n, fournisseur_siret: null,
+  numero_facture: 'N' + n, type_document: 'facture', categorie: 'energie', bien_id: null, periode_debut: null, periode_fin: null,
+  montant_ht_cents: 1000, montant_tva_cents: 200, montant_ttc_cents: 1200, origine: 'fichier', justificatif_type: 'application/pdf',
+  justificatif_chemin: `${TITULAIRE}/${uuid(n)}.pdf`, cree_le: '2026-03-01T10:00:00Z', ...extra
+})
+
+test('LE TEST QUI COMPTE (8d) : `?export=1` rend les factures ENREGISTRÉES de l\'entité et de l\'exercice, sans le chemin de leur fichier, et le nombre à traiter', async () => {
+  const r = await appeler({
+    query: { export: '1', entite: ENT_A, periode: '2026' },
+    repondre: (q) => {
+      if (q.optionsSelect && q.optionsSelect.head) return { count: 4 }
+      return { data: [
+        ligneExport(1), ligneExport(2, { origine: 'ota', justificatif_chemin: null }), ligneExport(3, { origine: 'credit', justificatif_chemin: 'x' }),
+        ligneExport(4, { type_document: 'echeancier' }), ligneExport(5, { groupe_doublon: uuid(1), signal: 'doublon', signal_tranche: false }),
+        ligneExport(6, { signal: 'commission_deja_comptee', signal_tranche: false }), ligneExport(7, { groupe_doublon: uuid(1), signal: 'doublon', signal_tranche: true })
+      ] }
+    }
+  })
+  assert.equal(r.rep.statut, 200)
+  const x = r.rep.corps.export
+  assert.deepEqual([x.periode, x.debut, x.fin, x.a_traiter, x.entite.nom], ['2026', '2026-01-01', '2026-12-31', 4, 'Moi'])
+  assert.deepEqual(x.lignes.map(l => l.fichier), [true, false, false, true, true, true, true], 'une commission et une échéance de crédit n\'ont pas de fichier')
+  // Review du lot 8d, B1 : la règle du résumé, à l'identique.
+  assert.deepEqual(x.lignes.map(l => l.compte), [true, true, true, false, false, false, true], 'échéancier, doublon et commission non tranchés ne comptent pas')
+  assert.ok(x.lignes.every(l => !('justificatif_chemin' in l) && !('signal' in l) && !('groupe_doublon' in l)), 'ni le chemin du fichier ni les signaux ne sortent')
+  const lecture = r.requetes.find(q => q.table === 'charges' && !(q.optionsSelect && q.optionsSelect.head))
+  assert.equal(filtre(lecture, 'user_id'), TITULAIRE)
+  assert.equal(filtre(lecture, 'entite_juridique_id'), ENT_A)
+  assert.equal(filtre(lecture, 'statut'), 'validee')
+  assert.deepEqual(lecture.filtres.filter(f => f[0] === 'gte' || f[0] === 'lte'), [['gte', 'jour', '2026-01-01'], ['lte', 'jour', '2026-12-31']])
+  assert.deepEqual(lecture.ordre, [['jour', true], ['cree_le', true], ['id', true]])
+  assert.equal(lecture.limite, 1000)
+  const compte = r.requetes.find(q => q.optionsSelect && q.optionsSelect.head)
+  assert.equal(filtre(compte, 'user_id'), TITULAIRE)
+  // Review B1 : une facture ENREGISTRÉE n'est pas « hors de l'export ».
+  assert.ok(compte.filtres.some(f => f[0] === 'neq' && f[1] === 'statut' && f[2] === 'validee'))
+  assert.match(String(r.rep.entetes['cache-control'] || ''), /no-store|private/)
+})
+
+test('8d : l\'export d\'un exercice décalé suit le début d\'exercice de l\'entité RELUE', async () => {
+  const r = await appeler({ query: { export: '1', entite: ENT_B, periode: '2025' }, repondre: (q) => (q.optionsSelect && q.optionsSelect.head ? { count: 0 } : { data: [] }) })
+  assert.equal(r.rep.statut, 200)
+  assert.deepEqual([r.rep.corps.export.debut, r.rep.corps.export.fin], ['2025-04-01', '2026-03-31'])
+})
+
+test('8d (review M7) : l\'export se lit PAR CURSEUR — la page suivante part APRÈS la dernière ligne (jour, arrivée, id), une ligne vue deux fois ne compte qu\'une fois ; au-delà de 5 000, refus dit', async () => {
+  const mille = Array.from({ length: 1000 }, (_, i) => ligneExport(i + 1, { jour: '2026-03-01', cree_le: '2026-03-01T10:00:00.123456+00:00' }))
+  let pages = 0
+  const r = await appeler({ query: { export: '1', entite: ENT_A, periode: '2026' }, repondre: (q) => {
+    if (q.optionsSelect && q.optionsSelect.head) return { count: 0 }
+    pages++
+    // La seconde page rend aussi la dernière de la première (une écriture
+    // entre deux pages) : elle ne doit pas être numérotée deux fois.
+    return { data: pages === 1 ? mille : [mille[999], ligneExport(5000)] }
+  } })
+  assert.equal(r.rep.statut, 200)
+  assert.equal(r.rep.corps.export.lignes.length, 1001)
+  const lectures = r.requetes.filter(q => q.table === 'charges' && !(q.optionsSelect && q.optionsSelect.head))
+  assert.equal(lectures.length, 2)
+  assert.equal(lectures[0].filtres.find(f => f[0] === 'or'), undefined)
+  const d = mille[999]
+  assert.deepEqual(lectures[1].filtres.find(f => f[0] === 'or'), ['or', `jour.gt.2026-03-01,and(jour.eq.2026-03-01,cree_le.gt."${d.cree_le}"),and(jour.eq.2026-03-01,cree_le.eq."${d.cree_le}",id.gt.${d.id})`])
+  assert.ok(lectures.every(q => q.limite === 1000 && !q.plage), 'jamais par décalage')
+  const trop = await appeler({ query: { export: '1', entite: ENT_A, periode: '2026' }, repondre: (q) => {
+    if (q.optionsSelect && q.optionsSelect.head) return { count: 0 }
+    pages++
+    return { data: Array.from({ length: 1000 }, (_, i) => ligneExport(pages * 1000 + i, { jour: '2026-03-01' })) }
+  } })
+  assert.equal(trop.rep.statut, 413)
+  assert.equal(trop.rep.corps.error, 'trop_de_factures')
+  assert.equal(trop.requetes.filter(q => q.table === 'charges' && q.limite === 1000).length, 6, 'on s\'arrête après 5 000, sans tout lire')
+})
+
+test('⚠ 8d : un MEMBRE est refusé AVANT toute lecture ; une entité, un exercice ou une entité d\'un autre compte manquants ou faux sont refusés avant la liste', async () => {
+  const m = await appeler({ titulaire: false, query: { export: '1', entite: ENT_A, periode: '2026' } })
+  assert.equal(m.rep.statut, 403)
+  assert.equal(m.requetes.length, 0)
+  for (const [query, statut, erreur] of [
+    [{ export: '1', periode: '2026' }, 400, 'entite_requise'],
+    [{ export: '1', entite: 'pas-un-uuid', periode: '2026' }, 400, 'entite_invalide'],
+    [{ export: '1', entite: ENT_A }, 400, 'periode_requise'],
+    [{ export: '1', entite: ENT_AUTRE, periode: '2026' }, 404, 'entite_introuvable'],
+    [{ export: '1', entite: ENT_A, periode: '1900' }, 400, 'periode_invalide']
+  ]) {
+    const r = await appeler({ query })
+    assert.deepEqual([r.rep.statut, r.rep.corps.error], [statut, erreur], JSON.stringify(query))
+    assert.equal(r.requetes.filter(q => q.table === 'charges').length, 0, 'aucune facture lue')
+  }
+})
+
+// ─── « Sans entité juridique » (lot 5 bis, §14.25) ──────────────────────────
+// Une présence de total « sans entité » : les bornes du résumé « sans entité »
+// (p_entite NULL), la même règle que les totaux, dite par la base.
+let r0 = 0
+const avecSans = (nom, args) => (nom === 'charges_exercices_bornes'
+  ? { data: args.p_entite === null ? { premier: '2026-11-10', dernier: '2026-11-10' } : { premier: null, dernier: null }, error: null }
+  : { data: TOTAUX, error: null })
+// Les liens bien → entité du double : BIEN_1 est rattaché à ENT_A.
+
+test('LE TEST QUI COMPTE : ?entite=sans lit les totaux, les bornes et la liste SANS entité — p_entite NULL, aucune entité inventée', async () => {
+  const r = await appeler({ query: { entite: 'sans' }, rpc: avecSans })
+  assert.equal(r.rep.statut, 200)
+  assert.equal(r.rep.corps.entite, 'sans')
+  assert.equal(r.rep.corps.option_sans_entite, true)
+  // Les lectures du résumé : « sans entité », c'est NULL, et le compte.
+  assert.deepEqual(r.rpcs.map(x => x.nom).sort(), ['charges_exercices_bornes', 'charges_exercices_bornes', 'charges_totaux'])
+  for (const x of r.rpcs) assert.deepEqual([x.args.p_user, x.args.p_entite], [TITULAIRE, null], x.nom)
+  // La liste : sans entité, AVEC un logement, et pas un logement RATTACHÉ —
+  // la règle des totaux (Thierry, 25 novembre 2026, review 1 B1).
+  const liste = r.requetes.find(q => q.table === 'charges' && !(q.optionsSelect && q.optionsSelect.count) && q.limite === 51)
+  assert.ok(liste.filtres.some(f => f[0] === 'is' && f[1] === 'entite_juridique_id' && f[2] === null))
+  assert.ok(liste.filtres.some(f => f[0] === 'not' && f[1] === 'bien_id' && f[2] === 'is' && f[3] === null), 'pas une charge générale')
+  assert.ok(liste.filtres.some(f => f[0] === 'not' && f[1] === 'bien_id' && f[2] === 'in' && f[3] === `(${BIEN_1})`), 'pas un logement rattaché')
+  assert.ok(!liste.filtres.some(f => f[0] === 'eq' && f[1] === 'entite_juridique_id'))
+  assert.deepEqual(r.ej.appels.map(a => a[0]).sort(), ['entites', 'liens', 'liens'])
+  // Aucun crédit (un crédit a toujours son entité), et l'année civile.
+  assert.equal(r.requetes.filter(q => q.table === 'charges_credits').length, 0)
+  assert.deepEqual(r.rep.corps.credits, { liste: [], echeances: [], aujourdhui: null })
+  assert.equal(r.rep.corps.totaux.entite, 'sans')
+  assert.equal(r.rep.corps.totaux.debut_exercice, '01-01')
+  assert.equal(r.rep.corps.totaux.standard, true)
+})
+
+test('la présence « sans entité » : les bornes du résumé « sans entité » du compte — la règle des totaux, dite par la base', async () => {
+  const r = await appeler({ rpc: avecSans })
+  assert.ok(r.rpcs.some(x => x.nom === 'charges_exercices_bornes' && x.args.p_user === TITULAIRE && x.args.p_entite === null))
+  assert.equal(r.requetes.filter(x => x.table === 'charges_resume').length, 0, 'aucune lecture du résumé hors de ses fonctions')
+  // Un compte AVEC entités : la première reste lue par défaut, l'option est offerte.
+  assert.equal(r.rep.corps.entite, ENT_A)
+  assert.equal(r.rep.corps.option_sans_entite, true)
+  // Sans total sans entité : pas d'option.
+  const rien = await appeler()
+  assert.equal(rien.rep.corps.option_sans_entite, false)
+})
+
+test('LE TEST QUI COMPTE : un compte SANS aucune entité ouvre sur « Sans entité » s\'il y a de quoi l\'afficher ; sinon, comme avant', async () => {
+  const aucune = entitesDouble({ entites: [] })
+  const r = await appeler({ entites: aucune, rpc: avecSans })
+  assert.equal(r.rep.corps.entite, 'sans')
+  assert.equal(r.rep.corps.totaux.entite, 'sans')
+  assert.ok(r.rpcs.some(x => x.nom === 'charges_totaux' && x.args.p_entite === null))
+  const vide = await appeler({ entites: entitesDouble({ entites: [] }) })
+  assert.equal(vide.rep.corps.entite, null)
+  assert.deepEqual(vide.rep.corps.totaux, { sans_entite: true })
+  assert.deepEqual(vide.rpcs.map(x => [x.nom, x.args.p_entite]), [['charges_exercices_bornes', null]], 'la présence seule : ni totaux ni bornes d\'exercice')
+  assert.equal(vide.rep.corps.option_sans_entite, false)
+})
+
+test('?entite=sans : la présence en panne n\'empêche pas la vue, et l\'option reste offerte puisqu\'on la lit', async () => {
+  const r = await appeler({ query: { entite: 'sans' }, rpc: (nom, args) => (nom === 'charges_exercices_bornes' && args.p_entite === null && !r0++ ? { data: null, error: { message: 'panne' } } : { data: TOTAUX, error: null }) })
+  assert.equal(r.rep.statut, 200)
+  assert.equal(r.rep.corps.option_sans_entite, true)
+})
+
+test('le détail d\'un mois « sans entité » : aucune entité relue, l\'année civile, p_entite NULL', async () => {
+  const lignes = [{ id: uuid(1), part_ttc_cents: 100, compte: true }]
+  const r = await appeler({ query: { mois: '2026-03', entite: 'sans', periode: '2026' }, rpc: () => ({ data: lignes, error: null }) })
+  assert.equal(r.rep.statut, 200)
+  assert.deepEqual(r.rep.corps.detail_mois, { mois: '2026-03', periode: '2026', debut: '2026-03-01', fin: '2026-03-31', partiel: false, entite: 'sans', lignes })
+  assert.deepEqual(r.rpcs.map(x => [x.nom, x.args]), [['charges_detail_mois', { p_user: TITULAIRE, p_debut: '2026-03-01', p_fin: '2026-03-31', p_entite: null }]])
+  assert.deepEqual(r.ej.appels, [])
+})
+
+test('LE TEST QUI COMPTE : l\'export « sans entité » — les factures enregistrées SANS entité, et une entité qui le dit', async () => {
+  const r = await appeler({ query: { export: '1', entite: 'sans', periode: '2026' }, repondre: (q) => (q.optionsSelect && q.optionsSelect.count ? { data: null, error: null, count: 0 } : { data: [], error: null }) })
+  assert.equal(r.rep.statut, 200)
+  assert.deepEqual(r.rep.corps.export.entite, { id: 'sans', nom: null, siret: null, sans: true })
+  assert.deepEqual([r.rep.corps.export.debut, r.rep.corps.export.fin], ['2026-01-01', '2026-12-31'])
+  const q = r.requetes.find(x => x.table === 'charges' && !(x.optionsSelect && x.optionsSelect.count))
+  assert.equal(filtre(q, 'user_id'), TITULAIRE)
+  assert.equal(filtre(q, 'statut'), 'validee')
+  assert.ok(q.filtres.some(f => f[0] === 'is' && f[1] === 'entite_juridique_id' && f[2] === null))
+  assert.ok(!q.filtres.some(f => f[0] === 'eq' && f[1] === 'entite_juridique_id'))
+  assert.deepEqual(r.ej.appels, [])
+})
+
+test('une entité ni UUID ni « sans » : 400, rien lu', async () => {
+  for (const entite of ['SANS', 'sans ', 'null', 'x']) {
+    const r = await appeler({ query: { entite } })
+    assert.equal(r.rep.statut, 400, entite)
+    assert.equal(r.requetes.length + r.rpcs.length, 0)
+  }
+})
+
+test('LE TEST QUI COMPTE : les lectures du résumé refusent une entité ABSENTE — un oubli ne devient pas « sans entité »', async () => {
+  const { client, rpcs, requetes } = baseEnregistreuse(() => ({ data: [], error: null }), { rpc: () => ({ data: {}, error: null }) })
+  const plage = { debut: '2026-01-01', fin: '2026-12-31' }
+  for (const entiteId of [undefined, null, '', 'toutes']) {
+    assert.equal((await ecran.totaux(client, TITULAIRE, { ...plage, entiteId })).invalide, true, String(entiteId))
+    assert.equal((await ecran.exercicesBornes(client, TITULAIRE, entiteId)).invalide, true, String(entiteId))
+    assert.equal((await ecran.detailMois(client, TITULAIRE, { ...plage, entiteId })).invalide, true, String(entiteId))
+    assert.equal((await ecran.aExporter(client, TITULAIRE, { ...plage, entiteId })).invalide, true, String(entiteId))
+  }
+  assert.equal(rpcs.length + requetes.length, 0)
+  // Une entité nommée passe telle quelle ; « sans » devient NULL.
+  await ecran.totaux(client, TITULAIRE, { ...plage, entiteId: ENT_A })
+  await ecran.totaux(client, TITULAIRE, { ...plage, entiteId: ecran.SANS_ENTITE })
+  assert.deepEqual(rpcs.map(x => x.args.p_entite), [ENT_A, null])
+})
+
+test('« Afficher plus » en vue « sans » : les logements rattachés relus et écartés ; leurs liens en panne → 503, aucune facture lue', async () => {
+  const r = await appeler({ query: { entite: 'sans', curseur: `2026-10-15|${CREE}|${uuid(51)}` } })
+  assert.equal(r.rep.statut, 200)
+  assert.deepEqual(r.ej.appels.map(a => a[0]), ['liens'])
+  const q = r.requetes.find(x => x.table === 'charges')
+  assert.ok(q.filtres.some(f => f[0] === 'not' && f[1] === 'bien_id' && f[2] === 'in' && f[3] === `(${BIEN_1})`))
+  const panne = entitesDouble({ entites: [] })
+  panne.liensDuCompte = async (u) => { panne.appels.push(['liens', u]); return { ok: false, motif: 'panne' } }
+  const p = await appeler({ query: { entite: 'sans', curseur: `2026-10-15|${CREE}|${uuid(51)}` }, entites: panne })
+  assert.equal(p.rep.statut, 503)
+  assert.equal(p.requetes.length, 0)
+  const e = await appeler({ query: { entite: 'sans' }, entites: panne })
+  assert.equal(e.rep.statut, 503)
+})
+
+test('la liste « sans entité » refuse un lien qui ne serait pas un UUID (il entre dans un filtre)', async () => {
+  const { client, requetes } = baseEnregistreuse(() => ({ data: [], error: null }))
+  const l = await ecran.liste(client, TITULAIRE, null, ecran.SANS_ENTITE, { rattaches: ['x),id.neq.(0'] })
+  assert.equal(l.ok, false)
+  assert.equal(requetes.length, 0)
 })
