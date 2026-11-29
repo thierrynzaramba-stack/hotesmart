@@ -5703,6 +5703,26 @@ Chaque fichier cité est dans le diff du lot. Rapport recopié tel quel :
 | M5 | dit | §14.25.4, message de commit, remise au chef de file : migration en production AVANT le merge | — |
 | M6 | corrigé | le test vérifie que le logement se cherche dans le compte (`id` ET `user_id`) | `tests/charges-writer.test.js` |
 
+#### 14.25.13 Recette en production, et le libellé du haut de page
+
+**Recette en production le 29 novembre 2026** (lot en prod depuis le 25 à
+10:29:34, `main` `0428e0ad`) :
+1. Thierry valide une facture d'un logement sans entité : enregistrée ;
+2. il retrouve « Sans entité juridique » en haut de page : deux factures
+   d'Ofuro Futari (Tecnomat 92,76 € en 2026, Leroy Merlin 103,70 € en 2025),
+   le rappel en tête ;
+3. sur sa demande, Ofuro Futari est rattaché à « Thierry nzaramba » : les deux
+   factures y passent (totaux 2026 et 2025 de l'entité, ligne Ofuro Futari),
+   et l'option « Sans entité » disparaît. Puis, toujours à sa demande, l'entité
+   est retirée du logement : il repart sans entité, et les deux factures
+   restent dans l'entité — « une charge passée garde la sienne ».
+
+**Le libellé, Thierry, 29 novembre 2026** : l'option du choix en haut de page
+devient **« Logements sans entité »** (`charges.sans_entite_vue`). La fiche
+d'une facture et l'export gardent « Sans entité juridique »
+(`charges.sans_entite_choix`) : là, c'est la valeur d'un champ entité, pas le
+nom d'une vue. Branche `charges-libelle-sans-entite`, partie de `main`.
+
 ## 12. Trace des reviews du lot 2
 
 Demandée par le chef de file le 9 novembre 2026 : arbre, branche, plage et
