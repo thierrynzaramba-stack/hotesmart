@@ -5,8 +5,9 @@ HôteSmart »). Références : maquette validée du bon et de l'e-mail
 (https://claude.ai/artifact/UKyqF2guuehYajkHanpyXD), offre et conditions
 (https://claude.ai/artifact/HM6BTPGJ5TWyc6rRvfhNvs).
 
-**Statut : AUCUN CODE.** Spec et découpage à valider. Les questions du §4
-attendent Thierry ; rien ne démarre avant ses réponses et son go, lot par lot.
+**Statut : AUCUN CODE.** Spec relue par un sous-agent (15 constats, tous
+intégrés, §14). Les questions du §4 attendent Thierry ; rien ne démarre avant
+ses réponses et son go, lot par lot.
 
 Lecture du dépôt faite sur `main` = `eebf6e886613cd3321b91365b389110b0df7ecfa`.
 
@@ -33,17 +34,20 @@ bulle, pas sur Cœur de vie 23. Le module sert ensuite à tout hôte.
 | Savoir qu'un paiement a abouti | Webhook **par hôte** `/api/book-webhook/<jeton>`, signature vérifiée sur le corps brut, rejeux et transitions gardés | `api/book-webhook.js` |
 | Événements reçus | `checkout.session.completed`, `checkout.session.expired`, `payment_intent.payment_failed`, `charge.refunded` | `lib/stripe-hote.js` l. 28-33 |
 | Rembourser | `stripe.refunds.create` avec clé d'idempotence ; le droit `Charges and Refunds : écriture` est déjà exigé de l'hôte | `lib/moteur-creation.js` `rembourser`, `apps/reservation-directe/paiements.html` l. 122 |
-| E-mail sous l'enseigne de l'hôte | `envoyerHtml` : clé Brevo du compte, expéditeur vérifié, issue incertaine jamais rejouée — **mais pas de pièce jointe** | `lib/email-guestflow.js` l. 236 |
+| E-mail sous l'enseigne de l'hôte | `envoyerHtml` : clé Brevo du compte, expéditeur vérifié — **sans repli ni pièce jointe** | `lib/email-guestflow.js` l. 236 |
+| Repli plateforme d'un e-mail qui prouve un paiement | `envoyer()` de la confirmation (décision du 17 septembre) — `sendPlatformEmail` n'accepte pas de pièce jointe | `lib/email-voyageur.js` l. 252-284, `lib/platform-notify.js` l. 37 |
 | Page publique en marque blanche | `/book/<token>` : page autonome, trilingue, aucun CSS externe, jeton de 43 caractères dans `booking_links` | `pages/book.html`, `api/book-public.js`, `lib/moteur-coeur.js` |
 | Page ouverte par un jeton secret | Facture voyageur : jeton dans le **fragment** (`/facture#<jeton>`), stocké **haché**, lu par POST | `api/facture-publique.js`, `docs/kb/facture-voyageur.md` |
 | Chiffrement d'un secret | AES-256-GCM, clé `BOOKING_SECRET_ENCRYPTION_KEY` | `lib/chiffrement.js` |
-| Tenue à durée limitée | `write_locks` + TTL, tenue du moteur à 35 min | `lib/reservation-directe.js`, `lib/moteur-paiement.js` |
-| Création CRS après paiement, refus certain → remboursement, issue incertaine → alarme | `creerDepuisTentative`, `alerterReveil` | `lib/moteur-creation.js` |
+| Tenue à durée limitée | `write_locks` + TTL ; tenue des nuits du moteur = **45 min** (`TENUE_MINUTES`), Session expirée 10 min avant | `lib/moteur-paiement.js` l. 147 et 172-178 |
+| Création CRS après paiement, refus certain → remboursement, issue incertaine → alarme | `creerDepuisTentative`, `echecCertain`, `alerterReveil`, `rattraperBloquees` | `lib/moteur-creation.js` |
+| Tables « service seul » | `booking_links`, `booking_attempts` : politique `TO authenticated USING (false)` | `migrations/0000-schema-initial.sql` l. 4599 et 4625 |
 | Biens qui changent d'UUID (bascule vers un bien neuf) | Liste des tables clées sur l'UUID | `migrations/2026-09-10-transfert-vers-bien-neuf.sql` l. 109-110 |
 
-Ce qui n'existe pas : **aucune bibliothèque PDF** dans `package.json` (déjà noté
-par la spec facture, §3 l. 118), aucune limitation de débit sur les endpoints
-publics (dette 1 du KB moteur), aucune pièce jointe dans les envois Brevo.
+Ce qui n'existe pas : **aucune bibliothèque pour écrire un PDF** (`unpdf`, dans
+`package.json`, ne fait que les lire), aucune limitation de débit sur les
+endpoints publics (dette 1 du KB moteur), aucune pièce jointe dans les envois
+Brevo.
 
 Compteur de fonctions Vercel : **78** fichiers sous `api/`, plafond 100.
 
@@ -70,6 +74,11 @@ Ce que ça apporte :
   aucune purge à construire (le moteur, lui, doit anonymiser `booking_attempts`
   à 30 jours) ;
 - aucun cron, conformément au brief.
+
+⚠ Les `metadata` d'une Session ne sont recopiées **ni sur le PaymentIntent ni
+sur la Charge**. Les remboursements (`charge.refunded`) ne les voient donc pas :
+la Session pose aussi `payment_intent_data.metadata` (source, offre), et le bon
+garde son `payment_intent_id` (§6.1, point 7).
 
 ### 3.2 Le code ne se stocke pas en clair
 
@@ -112,7 +121,7 @@ Et l'éligibilité est **figée sur chaque bon au moment de l'achat** (copie de
 l'offre) : l'acheteur a payé pour Ofuro et La bulle ; si l'hôte change son
 offre ensuite, les bons déjà vendus ne perdent rien. Question P3.
 
-### 3.5 L'atomicité vient d'une fonction SQL, pas de `write_locks`
+### 3.5 L'atomicité vient d'une fonction SQL ; la tenue vit hors du journal
 
 Le brief propose un marqueur d'intention comme pour le verrou
 anti-surréservation. Pour un solde, une transaction SQL fait mieux :
@@ -121,12 +130,19 @@ anti-surréservation. Pour un solde, une transaction SQL fait mieux :
 onglets qui débitent en même temps : le second attend le premier, puis lit le
 solde à jour.
 
-Le marqueur à durée limitée reste, mais **dans la table des mouvements** : une
-« tenue » (lot B) réserve un montant pendant que le voyageur paie le
-complément. Le solde disponible = solde − tenues non expirées. Une tenue
-expire d'elle-même par sa date : aucun cron.
+Le marqueur à durée limitée reste (lot B), mais **dans sa propre table,
+`gift_card_holds`, pas dans le journal** : une tenue doit pouvoir passer
+`levee` ou `convertie`, et le journal est immuable (§5.3). Une tenue ne change
+pas le solde ; elle réduit le **disponible** :
 
-### 3.6 Le ré-crédit automatique seulement quand rien n'a été vendu
+> disponible = solde − somme des tenues `active` dont `expires_at` est future
+
+Une tenue expire d'elle-même par sa date : aucun cron. Elle est **levée** sur
+`checkout.session.expired`, sur échec certain et quand le voyageur change de
+code ; **convertie** au paiement, dans la même transaction que le mouvement
+`utilisation` qui débite le solde.
+
+### 3.6 Le ré-crédit : automatique seulement quand rien n'a été vendu, et toujours rattaché
 
 Le brief ré-crédite le bon « si la réservation est annulée et remboursée selon
 la politique du bien ». Je propose de distinguer :
@@ -138,6 +154,14 @@ la politique du bien ». Je propose de distinguer :
   automatique. La bulle est non annulable : un ré-crédit automatique à
   l'annulation rendrait de l'argent que la politique ne rend pas. Question P6.
 
+Et **chaque ré-crédit désigne l'utilisation qu'il corrige**
+(`corrige_movement_id`), plafonné à ce qui reste non re-crédité de cette
+utilisation. Un plafond global par bon ne suffit pas : bon de 150 € utilisé
+pour 80 € puis 50 €, ré-crédit de 80 € par la fiche puis de 50 € par l'écran —
+le plafond global (130 €) laisse passer, et 50 € sont offerts. Le ré-crédit
+automatique est unique par tentative (comme `bkrf_<id>` pour le remboursement
+du moteur).
+
 ### 3.7 L'issue incertaine : le bon reste débité
 
 « Ni débit définitif ni rejeu » : si le POST CRS a une issue incertaine, la
@@ -146,14 +170,23 @@ l'alarme « argent en suspens » part avec les faits, et seul un geste humain
 tranche (confirmer, ou re-créditer). Libérer la somme par expiration rendrait
 le bon dépensable deux fois si la réservation existe.
 
-### 3.8 Le paiement de secours d'avant le lot A va sonner l'alarme
+### 3.8 Le paiement de secours d'avant le lot A : à éviter
 
 Le brief propose, en attendant le lot A, un lien de paiement Stripe de
-secours. Ce lien crée des Checkout Sessions **sur le compte de l'hôte**, donc
-le webhook du moteur les reçoit, ne trouve aucune tentative, et lève
-**« paiement ORPHELIN »** à chaque vente (`api/book-webhook.js` l. 160-168,
-seuil 1, e-mail et SMS fondateur). Sans danger, mais à savoir. Le lot A1 range
-ces Sessions à part (`payment_link` renseigné → simple trace, sans alarme).
+secours. Deux effets à connaître :
+- ce lien crée des Checkout Sessions **sur le compte de l'hôte** ; le webhook
+  du moteur les reçoit, ne trouve aucune tentative, et lève « paiement
+  ORPHELIN » (`api/book-webhook.js` l. 160-168). Et l'anti-spam de cette
+  alarme porte sur (type, bien vide) pendant une heure, **tous comptes
+  confondus** (`lib/founder-notify.js` l. 306-319) : une vente de secours
+  **éteint pendant une heure l'alarme d'un vrai orphelin du moteur** ;
+- ces bons n'ont aucune ligne dans `gift_cards` : pas de code utilisable au
+  lot B, absents de l'écran de l'hôte.
+
+Recommandation : **pas de lien de secours** si A1 est en production avant le
+8 décembre (§11) ; sinon, tu vérifies chaque vente dans Stripe, et je reprends
+ces paiements par un script qui appelle `bon_creer` (code, e-mail, PDF).
+Question P13.
 
 ### 3.9 Un défaut du moteur trouvé en lisant (préexistant, hors lot)
 
@@ -166,11 +199,27 @@ l'argent soit arrivé**. Pour les bons : carte seule (Apple Pay et Google Pay
 inclus) et `payment_status === 'paid'` exigé. Pour le moteur : à ouvrir comme
 dette, à trancher par Thierry.
 
-### 3.10 Une seule bibliothèque PDF pour le dépôt
+### 3.10 Une seule bibliothèque pour écrire des PDF
 
-L'étape 3 de la facture voyageur aura besoin d'un PDF elle aussi. Le choix du
-§6.2 doit servir les deux : deux bibliothèques PDF dans un même dépôt, c'est
-deux façons de casser.
+L'étape 3 de la facture voyageur aura besoin d'écrire un PDF elle aussi. Le
+choix du §6.2 doit servir les deux : deux bibliothèques d'écriture dans un
+même dépôt, c'est deux façons de casser.
+
+### 3.11 Le module des bons ne doit pas pouvoir casser le webhook du moteur
+
+`api/book-webhook.js` est le seul chemin d'argent du moteur : toute exception
+y rend 500, et une exception **avant** l'écriture `paid` laisse une tentative
+payée en `pending`, ses nuits relâchées, sans alarme. Un `require` de
+`pdfkit` ou une police absente en tête de module ferait tomber **tous** les
+événements du moteur. Donc :
+- les événements du moteur suivent leur chemin actuel **sans toucher au code
+  des bons** : routage par `metadata.source` pour les Sessions, et pour
+  `charge.refunded`, tentative cherchée d'abord, bon seulement si aucune
+  tentative ne correspond ;
+- le module des bons est chargé **paresseusement**, dans sa seule branche,
+  sous son propre `try/catch` ;
+- un test prouve qu'un événement du moteur passe avec le module des bons
+  cassé.
 
 ---
 
@@ -189,11 +238,15 @@ deux façons de casser.
    arrondis. Écartés : Chromium sans interface (≈ 60 Mo, démarrage lent, mémoire),
    `pdf-lib` (plus maintenue depuis 2021, pas de retour à la ligne), tout
    service externe payant. Détail §6.2.
-3. **Revenus et YieldFlow** : d'accord avec la proposition, et elle tombe
-   d'elle-même. La réservation part chez Channex avec le **prix total du
-   séjour** (part bon + part carte) : `bookings_snapshot`, le bloc Revenus et
-   YieldFlow lisent ce total, sans une ligne de code. La vente du bon, elle,
-   n'est pas un revenu de séjour et n'apparaît nulle part dans les revenus.
+3. **Revenus et YieldFlow** : d'accord avec la proposition. La réservation
+   part chez Channex avec le **prix total du séjour** (part bon + part carte) :
+   `bookings_snapshot`, le chiffre d'affaires et YieldFlow lisent ce total. La
+   vente du bon n'est pas un revenu de séjour et n'apparaît pas dans les
+   revenus. **Un écart reste**, sur le « reçu / à venir » du bloc Revenus : il
+   date le versement d'une vente directe par le délai du canal `direct`
+   (`lib/revenus/versement.js` l. 80), donc la part payée par bon y serait
+   « reçue » au mois du séjour, alors que l'argent est arrivé à la vente du
+   bon. Question P14.
 4. **Taxe de séjour** : la question ne se pose pas aujourd'hui. Le total du
    moteur est **hors taxe de séjour** (`docs/specs/spec-taxe-sejour.md` :
    « Offline / direct → hors taxe ») ; il vaut nuits + supplément voyageurs
@@ -215,7 +268,7 @@ deux façons de casser.
 - **P4. « Annuler » (rétractation)** : bouton disponible **14 jours après
   l'achat et si le bon n'a pas servi**, remboursement intégral automatique —
   *recommandé*. Après 14 jours, pas de bouton : un geste commercial se fait
-  dans Stripe, et le webhook l'enregistre (§6.4).
+  dans Stripe, et le webhook l'enregistre (§6.1, point 7).
 - **P5. Un seul code par réservation** dans le moteur — *recommandé*. Deux
   bons pour un séjour : par l'hôte, à la main.
 - **P6. Ré-crédit à l'annulation d'une réservation** : par geste de l'hôte,
@@ -236,6 +289,15 @@ deux façons de casser.
   fin de chantier (règle « le mobile suit l'ordinateur »).
 - **P11. Coffrets à prix fixe** (299 € et 219 €, doc des conditions) : hors
   de ce chantier. Le modèle les permet (une offre a un type) ; à confirmer.
+- **P12. Ré-crédit sur un bon déjà expiré** (réservation annulée ou échec
+  Channex après la date de fin) : sans règle, la somme est perdue pour le
+  bénéficiaire. *Recommandé* : le ré-crédit repousse la date de fin à
+  aujourd'hui + 3 mois si elle est plus proche.
+- **P13. Lien de paiement de secours** : *recommandé* — aucun, sauf si A1
+  n'est pas en production le 8 décembre (§3.8).
+- **P14. Part payée par bon dans le « reçu / à venir » du bloc Revenus** :
+  *recommandé* — corrigée au lot B2 (datée du jour de la vente du bon) ;
+  sinon, écart accepté et noté en dette.
 
 ### 4.3 À vérifier par toi (une réponse suffit)
 
@@ -244,9 +306,10 @@ deux façons de casser.
   (lien de réservation actif, `BOOKING_ENGINE_PAYMENT` ouvert, Stripe en mode
   **live** sur l'écran Paiements) ? Sinon, le lot B ne sert à rien tant que ce
   n'est pas le cas, et l'achat réel de la recette du lot A exige le mode live.
-- **V3.** Ton compte a un expéditeur Brevo vérifié (sinon l'e-mail du bon part
-  sous l'enseigne HôteSmart, avec un incident — même règle que la confirmation
-  de réservation, décidée le 17 septembre).
+- **V3.** Ton compte a un expéditeur Brevo vérifié. Sinon l'e-mail du bon part
+  quand même, sous l'enseigne HôteSmart, avec un incident : même arbitrage que
+  la confirmation de réservation (17 septembre), que A1 reproduit (§6.1,
+  point 5).
 - **V4.** Ofuro Futari est-il un bien Channex ? Le moteur ne vend pas un bien
   sans écriture CRS (`sans_ecriture_crs`, KB moteur §7 bis), et son calendrier
   s'arrête au 2 janvier d'après le doc des conditions.
@@ -273,23 +336,29 @@ Biens : `gift_card_offer_properties (offer_id, property_id uuid FK, user_id)`.
 ### 5.2 `gift_cards` — un bon vendu (lot A)
 
 `id`, `user_id`, `offer_id`, `code_hash` (unique), `code_chiffre`,
-`code_fin`, `initial_cents`, `balance_cents`, `currency`, `purchased_at`,
-`expires_on` (date, achat + 12 mois, Europe/Paris, **incluse**), `status`
-(`active` | `spent` | `cancelled` ; « expiré » se **lit** de `expires_on`,
-aucun cron), `buyer_name`, `buyer_email`, `recipient_names`, `from_name`,
-`message`, `lang`, `source` (utm du site vitrine), `checkout_session_id`
-(unique : c'est l'idempotence du webhook), `payment_intent_id`,
-`print_token_hash`, `buyer_email_status`, `host_email_status`, `created_at`.
+`code_fin`, `initial_cents`, `balance_cents`, `refunded_cents` (cumul des
+remboursements Stripe appliqués), `currency`, `purchased_at`, `expires_on`
+(date, achat + 12 mois, Europe/Paris, **incluse**), `status` (`active` |
+`spent` | `cancelled` ; « expiré » se **lit** de `expires_on`, aucun cron),
+`buyer_name`, `buyer_email`, `recipient_names`, `from_name`, `message`,
+`lang`, `source` (utm du site vitrine), `checkout_session_id` (unique : c'est
+l'idempotence du webhook), `payment_intent_id` (unique), `print_token_hash`,
+`buyer_email_status` (`null` | `en_cours` | `envoye` | `repli` | `incertain` |
+`echec`), `host_email_status`, `created_at`.
 
 Biens figés : `gift_card_properties (gift_card_id, property_id uuid FK, user_id)`.
 
 ### 5.3 `gift_card_movements` — le journal (lot A)
 
 `id`, `gift_card_id`, `user_id`, `kind` (`achat` | `utilisation` |
-`recredit` | `annulation` | `tenue` au lot B), `amount_cents` (signé),
-`balance_after_cents`, `hold_expires_at` (tenues seulement),
-`booking_attempt_id` (lot B), `note`, `actor` (UUID du profil, ou `moteur`,
-ou `webhook`), `created_at`.
+`recredit` | `annulation` | `remboursement`), `amount_cents` (signé),
+`balance_after_cents`, `corrige_movement_id` (ré-crédit → l'utilisation qu'il
+corrige), `booking_attempt_id` (lot B), `hold_id` (lot B, l'utilisation née
+d'une tenue), `note`, `actor` (UUID du profil, ou `moteur`, ou `webhook`),
+`created_at`.
+
+Unicités : une `utilisation` par `hold_id` ; un `recredit` automatique par
+`booking_attempt_id`.
 
 **Immuable pour de vrai** : un trigger `before update or delete` lève une
 exception. La RLS ne suffit pas : la service key la contourne. Une erreur se
@@ -300,25 +369,62 @@ corrige par un mouvement inverse, jamais par une réécriture.
 vérification comparent les deux (le brief : « le solde se vérifie par ce
 journal »).
 
-### 5.4 Les fonctions SQL (le seul chemin d'écriture d'un solde)
+### 5.4 `gift_card_holds` — les tenues (lot B)
 
-`bon_creer`, `bon_debiter`, `bon_recrediter`, `bon_annuler` (lot A),
-`bon_tenir`, `bon_convertir_tenue` (lot B). Chacune :
+`id`, `gift_card_id`, `user_id`, `booking_attempt_id`, `amount_cents`,
+`expires_at`, `status` (`active` | `convertie` | `levee`), `created_at`,
+`updated_at`. Seule table du module dont les lignes changent d'état ; elle ne
+porte aucun solde (§3.5).
+
+### 5.5 `gift_card_code_checks` — les essais de code (lot B)
+
+`link_id`, `ip_hash`, `created_at` : compteur des essais faux (§7.1), purgé à
+l'insertion pour ce lien.
+
+### 5.6 Les fonctions SQL (le seul chemin d'écriture d'un solde)
+
+Lot A : `bon_creer`, `bon_debiter`, `bon_recrediter`, `bon_annuler`,
+`bon_appliquer_remboursement`. Lot B : `bon_tenir`, `bon_lever_tenue`,
+`bon_convertir_tenue`, `bon_debiter_tentative`. Chacune :
 - prend `p_user` et refuse un bon d'un autre compte (elle tourne en
   `security definer`, donc contourne la RLS — même précaution que
   `rekeying_compter`) ;
-- verrouille la ligne (`for update`), contrôle statut, date de fin et solde
-  disponible, écrit le mouvement et le solde ensemble ;
+- verrouille la ligne (`for update`) et écrit le mouvement et le solde
+  ensemble ;
 - est **retirée à `anon` et `authenticated`** (`revoke execute … from public,
   anon, authenticated`) : Supabase expose sinon toute fonction en RPC à
   n'importe quel visiteur.
 
-### 5.5 RLS
+**Qui contrôle quoi**, et ce n'est pas la même chose partout :
 
-Activée sur les cinq tables, politiques `user_id = auth.uid()` en lecture
-(REVIEW.md règle 5), **aucune politique pour `anon`** (comme `booking_links` :
-sinon on énumère les jetons d'offre), aucune politique `update`/`delete` sur
-les mouvements. Les endpoints écrivent en service key, gardés.
+| Fonction | Statut `active` et date de fin | Solde disponible |
+|---|---|---|
+| `bon_debiter` (Utiliser), `bon_tenir`, `bon_debiter_tentative` | oui | oui |
+| `bon_convertir_tenue` | **non** : la tenue a été posée sur un bon valable, le paiement a eu lieu pendant la tenue | la tenue seule |
+| `bon_recrediter` | **non** : un bon `spent` repasse `active`, un bon expiré suit P12 | ce qui reste à re-créditer de l'utilisation visée |
+| `bon_annuler` | `active`, aucune utilisation, **aucune tenue active** | — |
+
+`bon_debiter_tentative` (part carte = 0) écrit **dans la même transaction**
+le mouvement `utilisation` et le passage de la tentative en `paid` : deux
+transactions laisseraient, sur un arrêt entre les deux, un bon débité et une
+tentative `pending` dont les nuits se relâchent, sans alarme
+(`rattraperBloquees` ne lit que `paid`).
+
+### 5.7 RLS : service seul
+
+**Toutes les tables du module sont « service seul »** : RLS activée,
+politique `TO authenticated USING (false) WITH CHECK (false)`, `revoke all …
+from anon, authenticated` — exactement comme `booking_links` et
+`booking_attempts` (`migrations/0000-schema-initial.sql` l. 4599 et 4625), et
+comme `taxes_sejour`.
+
+C'est une **exception écrite à REVIEW.md règle 5** (politiques
+`user_id = auth.uid()` sur les quatre opérations), pour deux raisons : une
+politique `update` laisserait le navigateur réécrire `balance_cents`, et une
+politique `select` livrerait `code_chiffre`, `code_hash`, `print_token_hash`
+et les données de l'acheteur à tout jeton de session de l'hôte — alors que
+`lib/stripe-hote.js` (l. 139-141) refuse de rendre un secret même chiffré. Les
+écrans passent par leurs endpoints, gardés.
 
 ---
 
@@ -336,28 +442,51 @@ les mouvements. Les endpoints écrivent en service key, gardés.
 2. `POST /api/bon-public` `{ action: 'acheter' }` : l'offre est résolue par
    son jeton (inactive ou inconnue → 404 identique), le montant est contrôlé
    (entier, min, max), la Checkout Session est créée **avec la clé de l'hôte
-   propriétaire de l'offre**, carte seule, `metadata.source =
-   'hotesmart-bon'`, libellé = nom de l'offre (marque blanche), URLs de retour
-   **bâties côté serveur** (REVIEW.md règle 11). Le navigateur est redirigé.
+   propriétaire de l'offre**, carte seule, `metadata` **et**
+   `payment_intent_data.metadata` avec `source = 'hotesmart-bon'` et l'offre,
+   libellé = nom de l'offre (marque blanche), URLs de retour **bâties côté
+   serveur** (REVIEW.md règle 11). Le navigateur est redirigé.
 3. Retour `?paiement=ok` : « Merci, votre bon arrive par e-mail ». La page de
    retour ne montre jamais le bon.
-4. **Webhook** (`api/book-webhook.js`, étendu — pas de second webhook, aucun
-   réglage Stripe à changer) : une Session `metadata.source = 'hotesmart-bon'`
-   part vers `lib/bons-cadeaux/webhook.js` **avant** la recherche de
-   tentative. Contrôles : `payment_status === 'paid'`, l'offre appartient au
-   compte du jeton d'URL. Puis `bon_creer` (code, solde, date de fin, biens
-   figés, mouvement `achat`), idempotent par `checkout_session_id`.
-5. **E-mail à l'acheteur**, par la clé Brevo de l'hôte (`envoyerHtml`, étendu
-   d'une pièce jointe facultative) : récapitulatif de la maquette, lien vers
-   le bon imprimable, et le PDF dès A2. Issue enregistrée sur le bon ;
-   rejeu de Stripe : on renvoie seulement si aucun envoi n'a été tenté, jamais
-   après une issue incertaine (alarme à la place).
+4. **Webhook** (`api/book-webhook.js`, étendu selon §3.11 — pas de second
+   webhook, aucun réglage Stripe à changer) : une Session
+   `metadata.source = 'hotesmart-bon'` part vers `lib/bons-cadeaux/webhook.js`.
+   Contrôles : `payment_status === 'paid'`, l'offre appartient au compte du
+   jeton d'URL. Puis `bon_creer` (code, solde, date de fin, biens figés,
+   mouvement `achat`), idempotent par `checkout_session_id`. Juste après, le
+   PaymentIntent est **relu** : un remboursement déjà fait (arrivé avant que
+   `completed` n'aboutisse, par un rejeu) est appliqué aussitôt.
+5. **E-mail à l'acheteur**, calqué sur `envoyer()` de la confirmation de
+   réservation :
+   - l'envoi est **réservé** par une écriture conditionnelle
+     (`buyer_email_status` passe de `null` à `en_cours`) : deux livraisons
+     simultanées du webhook n'envoient pas deux e-mails ;
+   - clé Brevo de l'hôte (`envoyerHtml`, étendu d'une pièce jointe
+     facultative) ; configuration absente ou refus permanent → **repli
+     plateforme** (`sendPlatformEmail`, étendu lui aussi à la pièce jointe)
+     avec l'incident `email_bon_repli` ;
+   - échec **transitoire** (5xx, 429, quota) → statut remis à `null` et
+     **réponse 500 au webhook** : Stripe rejoue (jusqu'à 3 jours), et le
+     rejeu, qui trouve le bon déjà créé, ne refait que l'envoi. Aucun cron ;
+   - issue **incertaine** → pas de rejeu, alarme ; tout autre échec
+     (repli compris) → alarme. Le contenu : récapitulatif de la maquette, lien
+     vers le bon imprimable, et le PDF dès A2.
 6. **E-mail à l'hôte** : « Bon vendu — 150 € — pour … — code se terminant par
    …» au profil propriétaire (même destinataire que `notif-hote-resa.js`).
-7. Remboursement fait dans Stripe (`charge.refunded` intégral) sur un bon :
-   bon `cancelled`, mouvement `annulation`. Sur un bon **déjà utilisé** :
-   alarme, rien d'autre.
-8. Session `payment_link` (lien de secours, §3.8) : trace, pas d'alarme.
+7. **Remboursement fait dans Stripe** (`charge.refunded`), routé par
+   `gift_cards.payment_intent_id` quand aucune tentative du moteur ne
+   correspond (§3.11) — **avant** le filtre qui ignore les remboursements
+   partiels du moteur. `bon_appliquer_remboursement` applique l'**écart**
+   entre `amount_refunded` (cumul Stripe) et `refunded_cents` (déjà appliqué),
+   donc chaque rejeu est sans effet :
+   - bon non entamé, remboursement intégral → `cancelled` ;
+   - remboursement partiel → mouvement `remboursement`, le solde baisse
+     d'autant ;
+   - remboursement supérieur au solde restant (bon déjà en partie utilisé)
+     → le reste est **gelé** (solde à 0, `cancelled`) et une alarme part : de
+     l'argent a été rendu pour une valeur déjà consommée.
+8. Session portant un `payment_link` (lien de secours, §3.8) : trace, pas
+   d'alarme « orphelin ».
 
 **Page imprimable** `/bon#<jeton>` : la maquette A4 paysage, bouton
 « Imprimer / Enregistrer en PDF », `noindex`, `private, no-store`, lue par
@@ -375,6 +504,8 @@ de l'offre vient après (§8).
 - Outfit (600, 700) et Inter (400, 500, 600) en TTF dans
   `lib/bons-cadeaux/polices/`, déclarés en `includeFiles` dans `vercel.json`
   pour la fonction du webhook ; les mêmes en woff2 pour les deux pages.
+  `pdfkit` et les polices ne sont chargés **que** dans la branche des bons
+  (§3.11).
 - **Un seul module de contenu** (`lib/bons-cadeaux/contenu.js`) donne les
   textes à la page imprimable ET au PDF : seule la mise en page est double. Un
   test compare les textes des deux rendus.
@@ -391,11 +522,19 @@ de l'offre vient après (§8).
   curseur.
 - **Utiliser** : montant ≤ solde disponible, note obligatoire (« séjour du …
   au … »). L'hôte crée ensuite la réservation manuelle comme aujourd'hui.
-- **Re-créditer** : corrige une utilisation saisie par erreur, plafonné à ce
-  qui a été utilisé, note obligatoire. Indispensable avec un journal immuable.
-- **Annuler** (P4) : remboursement Stripe intégral (clé d'idempotence
-  `gcrf_<id>`), puis mouvement `annulation`. Si l'écriture rate après le
-  remboursement, le webhook `charge.refunded` rattrape.
+- **Re-créditer** : corrige une utilisation désignée, plafonnée à ce qui en
+  reste non re-crédité, note obligatoire (§3.6). Indispensable avec un journal
+  immuable.
+- **Annuler** (P4), dans cet ordre :
+  1. `bon_annuler` : verrou, contrôle « jamais servi, aucune tenue active »,
+     statut `cancelled` — **plus aucun débit possible** à partir d'ici ;
+  2. remboursement Stripe intégral, clé d'idempotence `gcrf_<id>` ;
+  3. refus certain → mouvement inverse, le bon redevient `active` ; issue
+     incertaine → alarme, le bon reste annulé, et « Réessayer le
+     remboursement » rejoue la **même** clé (sans risque de double
+     remboursement pendant 24 h).
+  L'ordre inverse (rembourser, puis annuler) laisserait passer un débit
+  pendant l'appel à Stripe : acheteur remboursé **et** séjour payé par le bon.
 - **Télécharger le PDF** et **Renvoyer le bon** par e-mail (« bon perdu »,
   doc des conditions).
 
@@ -405,7 +544,9 @@ de l'offre vient après (§8).
 |---|---|
 | Valeur du bon | `amount_total` de la Session Stripe signée |
 | Solde | le journal, copié sur le bon dans la même transaction |
+| Disponible | solde − tenues actives non expirées |
 | Compte du bon | l'offre lue en base, comparée au compte du jeton de webhook |
+| Remboursements appliqués | `refunded_cents`, comparé au cumul Stripe |
 | Expiration | `expires_on`, lue à chaque usage |
 
 ---
@@ -414,39 +555,69 @@ de l'offre vient après (§8).
 
 ### 7.1 B1 — le code à l'étape de paiement
 
-1. Champ « Code cadeau » dans `pages/book.html`, à l'étape de paiement.
-   `POST /api/book-public { action: 'verifier-code' }` montre la déduction
-   avant de payer ; **le serveur recalcule tout** au paiement.
+1. Champ « Code cadeau » dans `pages/book.html`, à l'étape de paiement. La
+   vérification passe par `POST /api/book-pay { action: 'verifier-code' }` —
+   pas par `api/book-public.js`, qui refuse tout ce qui n'est pas GET par
+   contrat (l. 70-75), et pas en GET : le code partirait dans l'URL. Elle porte
+   **les mêmes gardes** que le paiement (point 2), limite d'essais comprise.
+   Elle montre la déduction ; **le serveur recalcule tout** au paiement.
 2. `api/book-pay.js` : sous le verrou du moteur, le code est résolu par son
    HMAC, puis contrôlé : compte du bon = compte du bien du lien (sinon
    « code invalide », même message qu'un code inconnu), bien éligible, bon
-   actif et non expiré (P1), voyageurs ≤ `max_guests` (P2), solde disponible
-   > 0. **Essais limités** : 5 codes faux par lien et par adresse IP (hachée)
-   sur 15 minutes, compteur en table, purgé à l'insertion.
-3. Déduction = min(solde disponible, total). Elle est figée sur la tentative
+   actif et non expiré (P1), voyageurs ≤ `max_guests` (P2), disponible > 0.
+   **Essais limités** : 5 codes faux par lien et par adresse IP (hachée) sur
+   15 minutes (`gift_card_code_checks`).
+3. Déduction = min(disponible, total). Elle est figée sur la tentative
    (`gift_card_id`, `gift_card_cents`) ; `amount_cents` reste le total du
    séjour, et la part carte = total − bon.
-4. **Part carte > 0** : `bon_tenir` (tenue = durée de la tenue des nuits +
-   25 min, car la Session expire avant la tenue mais le webhook peut arriver
-   après), puis Checkout Session de la part carte. Au `completed` :
-   `bon_convertir_tenue`, puis création CRS. Une tenue expirée et dépensée
-   entre-temps → échec certain → remboursement de la carte.
-5. **Part carte = 0** : `bon_debiter` sous le verrou, tentative `paid` sans
-   Stripe, création CRS immédiate. La page de retour est celle d'un paiement
-   réussi.
-6. **Refus certain du CRS** : ré-crédit automatique du bon + remboursement
-   de la part carte s'il y en a une. **Issue incertaine** : le bon reste
-   débité, alarme (§3.7).
-7. La réservation part chez Channex avec le total du séjour ; le `meta` porte
-   la part bon.
+4. **Les chemins de réutilisation de `api/book-pay.js` tiennent compte du
+   code.** Aujourd'hui une Session encore ouverte est rendue telle quelle
+   (l. 149-157) et la clé Stripe porte le total (l. 355) : un voyageur qui
+   ajoute ou change un code paierait l'ancienne part carte, ou Stripe
+   refuserait la clé pendant 24 h. Donc :
+   - la clé Stripe et le test de réutilisation portent `gift_card_id` et la
+     part carte ;
+   - un changement de code **fait expirer l'ancienne Session**
+     (`checkout.sessions.expire`) et lève l'ancienne tenue ;
+   - chaque pose ou renouvellement de la tenue des nuits **repose la tenue du
+     bon** avec la même échéance.
+5. **Part carte > 0** : `bon_tenir`, échéance = celle de la tenue des nuits
+   (calculée depuis `TENUE_MS`, jamais un chiffre recopié), puis Checkout
+   Session de la part carte. Au `completed`, la conversion
+   (`bon_convertir_tenue`) se fait **dans `creerDepuisTentative`, sous le
+   claim `resa-crs:`**, avant le POST CRS. Si elle échoue, c'est un échec
+   certain (point 7) : elle ne peut pas être perdue par un rejeu que
+   `transitionPermise` ignorerait.
+6. **Part carte = 0** : `bon_debiter_tentative` sous le verrou (débit et
+   `paid` dans une transaction, §5.6), puis création CRS immédiate. La page de
+   retour est celle d'un paiement réussi.
+7. **`echecCertain` change, et la spec le nomme** (`lib/moteur-creation.js`) :
+   - ré-crédit du bon, idempotent par tentative ;
+   - **pas d'appel à `rembourser` quand la part carte vaut 0** — aujourd'hui
+     il rendrait `sans_payment_intent` (l. 126), laisserait la tentative en
+     `paid` et lèverait à tort « REMBOURSEMENT ECHOUE » (l. 463-464), puis
+     `rattraperBloquees` ré-alerterait ;
+   - statut final `refunded` dans les deux cas ;
+   - **montants carte et bon séparés** dans l'e-mail au voyageur
+     (`lib/email-voyageur.js` dit aujourd'hui « intégralement remboursé » avec
+     le total) et dans l'alarme (`faits()`, l. 168).
+8. **Issue incertaine** du CRS : le bon reste débité, alarme (§3.7).
+9. `checkout.session.expired` d'une tentative avec bon : la tenue du bon est
+   levée en même temps que les nuits.
+10. La réservation part chez Channex avec le total du séjour ; le `meta` porte
+    la part bon.
 
-### 7.2 B2 — la fiche et l'annulation
+### 7.2 B2 — la fiche, l'annulation, les revenus
 
 - Fiche de réservation (`GET /api/calendar?booking=`) : « Payé par bon :
-  80 € (code …TA) · par carte : 70 € », lu de la tentative.
+  80 € (code …TA) · par carte : 70 € ». C'est une **lecture nouvelle** de
+  `booking_attempts` dans `api/calendar.js` (aujourd'hui l. 266-290 ne la font
+  pas).
 - Réservation annulée payée en partie par bon : bouton « Re-créditer le bon »
-  sur la fiche (P6), avec le montant proposé et modifiable.
+  sur la fiche (P6), qui vise l'utilisation de cette tentative, montant
+  proposé et modifiable dans la limite du §3.6.
 - Écran des bons : chaque utilisation par le moteur renvoie à sa réservation.
+- Bloc Revenus : part bon datée du jour de la vente du bon (P14).
 
 ---
 
@@ -459,6 +630,9 @@ de l'offre vient après (§8).
 - Limitation de débit sur `/api/bon-public` (même dette que le moteur) ;
   Stripe Checkout et Radar portent la protection d'ici là.
 - Défaut `payment_status` du moteur (§3.9).
+- KB moteur §11.2 : il dit une tenue de 35 min, le code en a 45 depuis une
+  review (`lib/moteur-paiement.js` l. 133-147). À corriger avec le lot B, qui
+  modifie ce KB.
 - Version mobile de l'écran des bons (proposée en fin de chantier).
 
 ---
@@ -469,43 +643,42 @@ de l'offre vient après (§8).
   l'offre ou du bien lus en base, jamais de l'appelant ; le webhook compare le
   compte du jeton d'URL et celui de l'offre (comme pour les tentatives).
 - **Argent** : aucun POST non idempotent rejoué ; remboursements avec clé
-  d'idempotence ; issue incertaine = alarme, jamais correction automatique.
+  d'idempotence ; issue incertaine = alarme, jamais correction automatique ;
+  on bloque le bon **avant** de rendre l'argent.
 - **Clés Stripe** : déchiffrées dans la fonction seulement, messages passés
   par `sansSecrets` ; webhook existant étendu, liste d'événements inchangée.
-- **Aucun cron**, rien de global : expiration et tenues lues par leur date.
+- **Aucun cron**, rien de global : expiration et tenues lues par leur date ;
+  les relances d'e-mail passent par les rejeux de Stripe.
 - **Envoi** : un e-mail par achat, déclenché par un paiement réel — pas
   d'envoi de masse possible (REVIEW.md règle 2).
 - **Envoi à un client** : l'e-mail à l'acheteur n'est pas un envoi au
   voyageur au sens strict, mais il en a les risques (un client qui a payé et
   ne reçoit rien). Je propose de lui appliquer l'exception du 27 octobre :
   **trois reviews** au plus sur A1 et A2.
+- **RLS** : service seul, exception écrite à la règle 5 (§5.7).
 - **Documentation** : `docs/kb/bons-cadeaux.md` créé avec le premier commit
   de code, mis à jour dans chaque commit ; KB moteur §11 au lot B.
 - **Tests** : chaque test neuf rougit contre le code d'avant (règle 19) ; le
   double débit simultané est éprouvé **sur staging** par deux appels RPC
-  parallèles, jamais avec la clé de prod (règle 21).
+  parallèles, jamais avec la clé de prod (règle 21) ; un test prouve qu'un
+  événement du moteur passe avec le module des bons cassé (§3.11).
 
 ---
 
 ## 10. Case performance
 
-**Pages publiques** (`/offrir/<token>`, `/bon#<jeton>`) : autonomes comme
-`pages/book.html`, un appel de lecture, un appel au paiement.
+Les huit points, pour chaque surface qui touche le front.
 
-**Écran des bons (A3)** :
-1. Un endpoint d'écran : `/api/ecran/bons-cadeaux`, garde unique, lectures en
-   parallèle (bons + noms des biens).
-2. Donnée non urgente : **aucune**. Solde, statut, encours = état d'argent,
-   catégorie **temps réel**, jamais de résumé.
-3. Cache navigateur : **aucun** (état de paiement, interdit par la règle).
-4. `private, no-store` posé avant le premier refus, 405 compris.
-5. Fichiers statiques : page en ligne, rien à versionner hors des polices
-   (`?v=<empreinte>`, cache long).
-6. Lecture paginée par curseur (`created_at`, `id`), 50 par page.
-7. Budget : 1 appel, 3 requêtes au plus, test qui compte les appels,
-   `Server-Timing` avec le nombre de requêtes.
-8. Mesure avant / après : avant = écran inexistant ; après = mesurée en
-   recette (appels, requêtes, octets).
+| Point | Page d'achat `/offrir/<token>` et bon `/bon#<jeton>` (A1) | Écran des bons (A3) | Code dans `book.html` (B1) | Fiche de réservation (B2) |
+|---|---|---|---|---|
+| 1. Un endpoint | `api/bon-public.js` : une lecture au chargement, un POST à l'achat | `/api/ecran/bons-cadeaux`, garde unique, lectures en parallèle (bons + noms des biens) | aucun appel au chargement ; un POST à la vérification, dans `book-pay` | aucun appel de plus : la part bon entre dans la réponse existante de `?booking=` |
+| 2. Non urgent | aucune donnée non urgente | aucune : solde, statut, encours = état d'argent, **temps réel** | aucune | aucune |
+| 3. Cache navigateur | aucun | **aucun** (état de paiement, interdit) | aucun | inchangé (la fiche n'en a pas pour le paiement) |
+| 4. `private, no-store` | sur la lecture du bon, avant le premier refus | avant le premier refus, 405 compris | réponse de vérification | inchangé |
+| 5. Statiques | pages autonomes ; polices `?v=<empreinte>`, cache long | idem | rien de neuf | rien de neuf |
+| 6. Pas de troncature | lectures unitaires | pagination par curseur (`created_at`, `id`), 50 par page | lecture unitaire | lecture unitaire par tentative |
+| 7. Budget | 1 appel, 2 requêtes ; test qui compte | 1 appel, 3 requêtes ; test qui compte, `Server-Timing` | 0 appel au chargement (test) | +1 requête sur `?booking=` (test) |
+| 8. Avant / après | avant : page inexistante (0 appel) ; après : appels, requêtes, octets mesurés sur staging et écrits dans le KB | idem | avant : mesure de `/book/<token>` sur staging **avant** le lot ; après : la même | avant : mesure de `?booking=` sur staging avant le lot ; après : la même |
 
 ---
 
@@ -513,19 +686,20 @@ de l'offre vient après (§8).
 
 | Lot | Contenu | Fonctions Vercel | Estimation (fil) |
 |---|---|---|---|
-| **A1** | migration, page d'achat, achat, webhook, bon, e-mails, page imprimable | +1 (`bon-public`) | 2 jours + reviews |
+| **A1** | migration, page d'achat, achat, webhook (création, remboursements), bon, e-mails avec repli, page imprimable | +1 (`bon-public`) | 2,5 jours + reviews |
 | **A2** | PDF joint | 0 | 1 jour |
 | **A3** | écran de l'hôte, Utiliser, Re-créditer, Annuler, PDF, renvoi | +2 (`bons-cadeaux`, `ecran/bons-cadeaux`) | 1,5 jour |
-| **B1** | code dans le moteur, tenue, part carte, part nulle, ré-crédit sur échec | 0 | 3 jours |
-| **B2** | fiche, ré-crédit sur annulation | 0 | 1 jour |
+| **B1** | code dans le moteur, tenues, réutilisation de Session, part carte, part nulle, `echecCertain` | 0 | 4 jours |
+| **B2** | fiche, ré-crédit sur annulation, revenus | 0 | 1 jour |
 
 78 + 3 = **81 fonctions** sur 100.
 
-**Le lot A tient-il avant le 8 décembre ?** Oui pour **A1 + A2** — donc vendre
-et livrer le PDF sans rien faire — si tes réponses au §4 arrivent le
-30 novembre : A1 en recette staging le 3, en production le 4 ; A2 en
-production le 6 ou le 7. Le risque, c'est la recette argent, qui exige ta
-présence juste après chaque merge (règle 5 du chef de file).
+**Le lot A tient-il avant le 8 décembre ?** **A1 + A2, de justesse** — donc
+vendre et livrer le PDF sans rien faire — si tes réponses au §4 arrivent le
+30 novembre : A1 en recette staging le 3 ou le 4, en production le 4 ou le 5 ;
+A2 en production le 7. Le risque, c'est la recette argent, qui exige ta
+présence juste après chaque merge (règle 5 du chef de file), et les trois
+reviews d'A1.
 
 **A3 vient juste après** (vers le 10-12 décembre) et c'est acceptable :
 aucune utilisation n'est attendue avant Noël, et d'ici là une rétractation
@@ -536,8 +710,10 @@ se traite par un remboursement dans Stripe, que le webhook enregistre
 
 Dépendances : A1 part de `main` ; A2 et A3 partent de `main` après A1 en
 production ; B1 après A3 ; B2 après B1. Fichiers partagés avec d'autres
-chantiers : `api/book-webhook.js` (A1), `pages/book.html` et
-`api/book-pay.js` (B1), `api/calendar.js` (B2), `vercel.json` (A2, A3).
+chantiers : `api/book-webhook.js` et `lib/platform-notify.js` (A1),
+`pages/book.html`, `api/book-pay.js`, `lib/moteur-creation.js` et
+`lib/email-voyageur.js` (B1), `api/calendar.js` et `lib/revenus/` (B2),
+`vercel.json` (A2, A3).
 
 ---
 
@@ -553,7 +729,8 @@ chantiers : `api/book-webhook.js` (A1), `pages/book.html` et
 4. **Staging** : coller la migration A1 dans l'éditeur SQL Supabase de
    staging, puis le SQL de l'offre de test. Je donne les deux fichiers.
 5. **Recette staging** : acheter un bon avec la carte de test
-   `4242 4242 4242 4242`, vérifier la page imprimable, puis (A3) Utiliser,
+   `4242 4242 4242 4242`, vérifier la page imprimable, rembourser dans Stripe
+   (test) pour voir le bon passer « annulé », puis (A3) Utiliser,
    Re-créditer, Annuler. ⚠ Staging n'envoie **aucun** e-mail (pas de clé
    Brevo) : l'e-mail se vérifie en production, et le PDF par le bouton
    « Télécharger » (A3) ou par un aperçu que je te fournis en A2.
@@ -573,6 +750,31 @@ restreinte et les événements du webhook suffisent déjà.
 
 Une page « Offrir » et une entrée de menu sur coeurdevie65.com et
 ofurofutari.fr, bouton vers `/offrir/<token>?utm_source=<site>&utm_campaign=c1-offrez-une-nuit`.
-La provenance est gardée sur chaque bon (`source`). En attendant A1 : le lien
-de paiement Stripe de secours fonctionne, mais lève l'alarme « paiement
-orphelin » à chaque vente (§3.8).
+La provenance est gardée sur chaque bon (`source`). En attendant A1 : pas de
+lien de paiement de secours, sauf décision contraire (P13, §3.8).
+
+---
+
+## 14. Relecture par un sous-agent (29 novembre 2026)
+
+Arbre `/home/claude/hotesmart`, branche `bons-cadeaux-spec`, plage
+`eebf6e88..f7d813cb` (ce seul fichier). 15 constats, chacun vérifié dans le
+code avant intégration :
+
+| # | Gravité | Constat | Intégré |
+|---|---|---|---|
+| 1 | bloquant | `charge.refunded` ne porte pas les `metadata` de la Session : un remboursement fait dans Stripe n'atteignait jamais le bon | §3.1, §6.1 pt 4 et 7 |
+| 2 | bloquant | Annuler remboursait avant de bloquer le bon : double dépense | §6.3 |
+| 3 | bloquant (B) | `echecCertain` et `rembourser` ignoraient la part bon | §7.1 pt 7 |
+| 4 | important | débit du bon et statut de la tentative en deux transactions | §5.6, §7.1 pt 5-6 |
+| 5 | important | une tenue ne peut pas vivre dans un journal immuable | §3.5, §5.4 |
+| 6 | important | ré-crédit non rattaché à une utilisation | §3.6, §5.3 |
+| 7 | important | contrôle de date et statut au mauvais endroit (conversion, ré-crédit) | §5.6, P12 |
+| 8 | important | chemins de réutilisation de `book-pay` aveugles au code | §7.1 pt 4 |
+| 9 | important | e-mail sans repli, sans relance, double envoi possible | §6.1 pt 5, V3 |
+| 10 | important | RLS « par compte » contraire aux précédents, fuite des secrets du bon | §5.7 |
+| 11 | important | le code des bons pouvait faire tomber le webhook du moteur | §3.11 |
+| 12 | important | lien de secours : alarme masquée une heure, bons inutilisables | §3.8, P13 |
+| 13 | mineur | `book-public` refuse le POST par contrat | §7.1 pt 1 |
+| 14 | mineur | case performance absente pour B1, B2 et la page d'achat | §10 |
+| 15 | mineur | tenue de 45 min (pas 35), `unpdf` déjà présent, écart du « reçu » au bloc Revenus | §2, §3.10, §4.1 Q3, P14, §8 |
