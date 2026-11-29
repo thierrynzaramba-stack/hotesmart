@@ -135,6 +135,18 @@ test('LE TEST QUI COMPTE : la Session nait chez le PROPRIETAIRE, carte seule, UR
   for (const v of Object.values(p.metadata)) assert.ok(String(v).length <= 500, 'limite Stripe des metadata')
 })
 
+test('review 2.6 : la cle d idempotence couvre l e-mail TEL QU ENVOYE a Stripe', async () => {
+  // Une majuscule corrigee dans la minute change `customer_email` : la cle
+  // doit changer aussi, sinon Stripe refuse la cle rejouee avec d'autres
+  // parametres et l'acheteur lit « paiement indisponible ».
+  remise()
+  await appeler(achat())
+  await appeler(achat({ acheteur: { nom: 'Marie Dupont', email: 'Marie@exemple.fr' } }))
+  const [a, b] = etat.sessions
+  assert.notEqual(a.p.customer_email, b.p.customer_email)
+  assert.notEqual(a.o.idempotencyKey, b.o.idempotencyKey)
+})
+
 test('montant, date et champs sont controles AVANT Stripe', async () => {
   for (const [extra, code] of [
     [{ montant: 49 }, 'montant_trop_bas'], [{ montant: 501 }, 'montant_trop_haut'], [{ montant: 75.5 }, 'montant_invalide'],

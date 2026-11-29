@@ -117,14 +117,26 @@ aucun cron.
 - Les deux canaux muets → statut `echec`, alarme qui réveille.
 - L'annonce à l'hôte (`host_email_status`) : une fois, sans rejeu, même
   destinataire que l'annonce d'une réservation directe.
+- **Un envoi `en_cours` depuis moins de 5 minutes** est tenu par une autre
+  livraison : le webhook rend **500** et Stripe rejoue (rendre 200 arrêtait les
+  rejeux, et un envoi dont la fonction meurt ensuite restait « en cours » pour
+  toujours). Il ne sonne pas : ce n'est pas une panne.
 - **Un envoi resté `en_cours`** plus de 5 minutes (fonction tuée entre la
-  réservation et le résultat) passe `incertain` au rejeu suivant et sonne,
-  **sans renvoi**. Toute erreur après la réservation de l'envoi fait de même.
+  réservation et le résultat, `buyer_email_at`) passe `incertain` au rejeu
+  suivant et sonne, **sans renvoi**. Toute erreur après le début de l'envoi
+  fait de même.
+- **Un rendu impossible** (avant tout appel d'envoi) est un `echec` qui sonne
+  `bon_email_non_envoye` : on sait que rien n'est parti.
+- **Une exception entre la création du bon et l'envoi** (base en panne à la
+  lecture des biens) sonne `bon_email_non_envoye` (clé `<bon>:rejeu`) puis
+  rend 500 : Stripe rejoue.
 - **Un bon déjà annulé** à sa création (remboursé avant, vu par la relecture)
   n'annonce rien, ni à l'acheteur ni à l'hôte.
 - L'annonce à l'hôte ne se replie pas après une issue incertaine ; tout manque
   sonne (`bon_vente_non_annoncee`, sans SMS), sauf un refus de l'hôte
-  (notifications e-mail coupées).
+  (notifications e-mail coupées). Même règle des 5 minutes que l'acheteur,
+  par `host_email_at` : récente → 500 ; périmée → `echec`, alarme, sans
+  renvoi.
 
 ### 3.10 Les remboursements faits dans Stripe
 
@@ -135,11 +147,15 @@ tout autre remboursement reste au moteur. Puis `bon_appliquer_remboursement
 `refunded_cents` s'applique, donc un rejeu ne fait rien. Partiel → le solde
 baisse ; plus rien à dépenser → `cancelled` ; **rendu plus que le reste** →
 reste gelé et alarme `bon_rembourse_apres_usage`. Une devise différente de
-celle du bon → rien n'est appliqué, alarme.
+celle du bon → rien n'est appliqué, le bon **reste actif**, alarme dédiée
+`bon_remboursement_non_applique` (à désactiver à la main).
 
 Un remboursement d'un bon **pas encore créé** (le `completed` a échoué et sera
 rejoué) rend **500** : Stripe le rejoue quand le bon existe. Au-delà d'un jour,
-on cesse et on sonne (`bon_paiement_sans_bon`). Second filet : la création
+on cesse et on sonne (`bon_paiement_sans_bon`). Si l'offre de la Charge n'est
+**pas sur ce compte**, aucun bon ne naîtra jamais : le paiement a déjà sonné
+« rembourser », ce remboursement est le geste demandé — ni attente ni seconde
+alarme. Second filet : la création
 relit le PaymentIntent ; un échec de relecture sonne (`bon_relecture_impossible`,
 sans SMS).
 

@@ -5,7 +5,7 @@
 // vrai (pas en lisant la source). Ce qu'on prouve :
 //   - un evenement du MOTEUR passe meme si le module des bons ne se charge pas ;
 //   - une Session de bon va au module des bons, jamais aux tentatives ;
-//   - un remboursement va au bon SEULEMENT si aucune tentative ne le reclame ;
+//   - un remboursement va au bon SEULEMENT si sa Charge porte la marque du bon ;
 //   - un lien de paiement Stripe de l'hote n'est pas un « orphelin ».
 
 const test = require('node:test')

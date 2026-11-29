@@ -135,8 +135,9 @@ const CIBLE = {
 //     serveur pose (`metadata.source`, Session signee) ;
 //   - le module des bons est charge PARESSEUSEMENT, dans sa seule branche : un
 //     `require` casse n'atteint que les evenements de bons ;
-//   - un remboursement va au bon SEULEMENT si aucune tentative du moteur ne
-//     porte son PaymentIntent.
+//   - un remboursement va au bon SEULEMENT si sa Charge porte la meme marque
+//     (Stripe y copie les metadata du PaymentIntent, que l'achat d'un bon
+//     pose) ; tout autre remboursement suit son chemin d'avant.
 const SOURCE_BON = 'hotesmart-bon'
 
 function chargerModuleBon () {

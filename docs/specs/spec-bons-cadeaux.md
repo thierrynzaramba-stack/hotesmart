@@ -347,7 +347,7 @@ D17), `status` (`active` | `spent` | `cancelled` ; « pas encore valable » et
 vitrine), `checkout_session_id` (unique, nul pour `origin = hote`),
 `payment_intent_id` (unique), `print_token_hash`, `buyer_email_status`
 (`null` | `en_cours` | `envoye` | `repli` | `incertain` | `echec`),
-`host_email_status`, `created_at`.
+`host_email_status`, `host_email_at`, `created_at`.
 
 ### 5.3 `gift_card_movements` — le journal (lot A)
 

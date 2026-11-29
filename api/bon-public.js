@@ -190,7 +190,7 @@ async function acheter (body, res) {
   // (review A1, constat 7).
   const minute = Math.floor(Date.now() / 60000)
   const cleStripe = 'bon_' + crypto.createHash('sha256')
-    .update(JSON.stringify([offre.id, email.toLowerCase(), montant.cents, metadata, minute]))
+    .update(JSON.stringify([offre.id, email, montant.cents, metadata, minute]))
     .digest('hex').slice(0, 48)
 
   let session

@@ -42,6 +42,12 @@ function session (extra = {}) {
   }
 }
 const evt = (type, objet) => ({ type, data: { object: objet } })
+const projeter = (ligne, colonnes) => {
+  if (!colonnes || colonnes.trim() === '*') return ligne
+  const o = {}
+  for (const c of colonnes.split(',').map(x => x.trim())) if (c in ligne) o[c] = ligne[c]
+  return o
+}
 
 // Un monde : l'offre de A, un bon cree par la fonction SQL, et ses statuts.
 function monde ({ offre = OFFRE, bonCree = true, statutEmail = null, statutHote = null, reserveVide = false, statut = 'active', emailA = null } = {}) {
@@ -55,7 +61,10 @@ function monde ({ offre = OFFRE, bonCree = true, statutEmail = null, statutHote 
   const { client, requetes } = baseEnregistreuse((r) => {
     if (r.table === 'gift_card_offers') return { data: offre }
     if (r.table === 'gift_card_offer_properties') return { data: [{ property_id: 'p1', user_id: A, properties: { name: 'Ofuro Futari' } }] }
-    if (r.table === 'gift_cards' && r.op === 'select') return { data: bon }
+    // ⚠ Le double ne rend QUE les colonnes demandees (review 2 du lot A1,
+    // constat 1) : une colonne oubliee dans un select se lit `undefined`, comme
+    // en production — rendre la ligne entiere avait cache un oubli.
+    if (r.table === 'gift_cards' && r.op === 'select') return { data: projeter(bon, r.colonnes) }
     if (r.table === 'gift_cards' && r.op === 'update') {
       if (reserveVide && r.charge.buyer_email_status === 'en_cours') return { data: [] }
       // L'ecriture conditionnelle « en_cours -> incertain » ne passe que si le statut l'est encore.
@@ -216,7 +225,8 @@ test('l alarme rendue par la fonction SQL (rendu > reste) est RELAYEE', async ()
 test('chaque type d alerte des bons a un libelle lisible', () => {
   const { LABELS } = require('../lib/founder-notify')
   for (const t of ['bon_paiement_sans_bon', 'bon_email_non_envoye', 'bon_email_incertain', 'bon_email_repli',
-    'bon_vente_non_annoncee', 'bon_rembourse_apres_usage', 'bon_module_indisponible']) {
+    'bon_vente_non_annoncee', 'bon_rembourse_apres_usage', 'bon_module_indisponible', 'bon_relecture_impossible',
+    'bon_remboursement_non_applique']) {
     assert.ok(LABELS[t], `${t} sans libelle : l e-mail fondateur afficherait le code brut`)
   }
 })
@@ -240,9 +250,9 @@ test('review 1 : un remboursement d un bon PAS ENCORE CREE rend une erreur (Stri
   m.client.from = ((orig) => (t) => t === 'gift_cards' ? { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }) } : orig(t))(m.client.from)
   m.deps.maintenant = () => new Date('2026-12-01T10:00:00Z')
   const recent = Date.parse('2026-12-01T09:30:00Z') / 1000
-  await assert.rejects(traiter(evt('charge.refunded', { payment_intent: 'pi_1', created: recent, amount_refunded: 15000, currency: 'eur' }), HOTE_A, m.deps), /Stripe rejouera/)
+  await assert.rejects(traiter(evt('charge.refunded', { payment_intent: 'pi_1', created: recent, amount_refunded: 15000, currency: 'eur', metadata: { source: 'hotesmart-bon', offer_id: 'offre-1' } }), HOTE_A, m.deps), /Stripe rejouera/)
   const vieux = Date.parse('2026-11-29T09:30:00Z') / 1000
-  const r = await traiter(evt('charge.refunded', { payment_intent: 'pi_1', created: vieux, amount_refunded: 15000, currency: 'eur' }), HOTE_A, m.deps)
+  const r = await traiter(evt('charge.refunded', { payment_intent: 'pi_1', created: vieux, amount_refunded: 15000, currency: 'eur', metadata: { source: 'hotesmart-bon', offer_id: 'offre-1' } }), HOTE_A, m.deps)
   assert.equal(r.ignore, 'aucun_bon')
   assert.ok(m.envois.alertes.some(a => a.type === 'bon_paiement_sans_bon'), 'au-dela d un jour : on cesse et on sonne')
 })
@@ -265,12 +275,20 @@ test('review 3 : un envoi reste « en cours » plus de 5 minutes devient incerta
   assert.ok(m.envois.alertes.some(a => a.type === 'bon_email_incertain'))
 })
 
-test('review 3 : un envoi « en cours » depuis une minute est laisse a son auteur', async () => {
+test('review 3 : un envoi « en cours » depuis une minute est laisse a son auteur, et Stripe REJOUERA', async () => {
+  // Review 2, constat 1 : `buyer_email_at` n'etait pas lu, donc tout « en
+  // cours » passait pour perime ; et repondre 200 arretait les rejeux.
   const m = monde({ bonCree: false, statutEmail: 'en_cours', statutHote: 'envoye', emailA: '2026-12-01T09:09:00Z' })
   m.deps.maintenant = () => new Date('2026-12-01T09:10:00Z')
-  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  await assert.rejects(traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps), /autre livraison/)
   assert.equal(m.bon.buyer_email_status, 'en_cours')
-  assert.equal(m.envois.alertes.length, 0)
+  assert.equal(m.envois.hote.length + m.envois.plateforme.length, 0)
+  assert.equal(m.envois.alertes.length, 0, 'une livraison concurrente n est pas une panne')
+  // Le rejeu, six minutes plus tard, trouve l'envoi perime : il sonne.
+  m.deps.maintenant = () => new Date('2026-12-01T09:15:00Z')
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.equal(m.bon.buyer_email_status, 'incertain')
+  assert.ok(m.envois.alertes.some(a => a.type === 'bon_email_incertain'))
 })
 
 test('review 3 : une exception APRES la reservation laisse « incertain » et sonne', async () => {
@@ -302,5 +320,64 @@ test('review 8 : un remboursement dans une AUTRE devise n est pas applique', asy
   m.client.from = ((orig) => (t) => t === 'gift_cards' ? { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: 'bon-1', currency: 'EUR' }, error: null }) }) }) }) } : orig(t))(m.client.from)
   await traiter(evt('charge.refunded', { payment_intent: 'pi_1', amount_refunded: 3000, currency: 'usd' }), HOTE_A, m.deps)
   assert.equal(m.rpcs.filter(r => r.nom === 'bon_appliquer_remboursement').length, 0)
-  assert.ok(m.envois.alertes.some(a => a.type === 'bon_rembourse_apres_usage'))
+  // Review 2, constat 3 : pas « reste gele » — le bon reste ACTIF, l'alerte le dit.
+  assert.ok(m.envois.alertes.some(a => a.type === 'bon_remboursement_non_applique' && /ACTIF/.test(a.detail)))
+  assert.ok(!require('../lib/founder-notify').SANS_SMS.has('bon_remboursement_non_applique'))
+})
+
+// ─── Les constats de la seconde review (diff des correctifs) ────────────────
+
+test('review 2.2 : une exception ENTRE la creation et l envoi sonne, puis rend 500', async () => {
+  const m = monde()
+  const orig = m.client.from
+  m.client.from = (t) => (t === 'gift_card_offer_properties'
+    ? { select: () => ({ eq: () => ({ eq: async () => ({ data: null, error: { message: 'base en panne' } }) }) }) }
+    : orig(t))
+  await assert.rejects(traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps), /base en panne/)
+  const a = m.envois.alertes.find(x => x.type === 'bon_email_non_envoye')
+  assert.ok(a, 'acheteur paye, bon cree, rien parti : jamais silencieux')
+  assert.equal(a.cle, 'bon-1:rejeu')
+})
+
+test('review 2.7 : un rendu impossible est un ECHEC (rien n est parti), pas une issue incertaine', async () => {
+  const m = monde()
+  m.bon.starts_on = 'pas-une-date'
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.equal(m.envois.hote.filter(e => e.destinataire === 'marie@exemple.fr').length, 0)
+  assert.equal(m.bon.buyer_email_status, 'echec')
+  assert.ok(m.envois.alertes.some(a => a.type === 'bon_email_non_envoye' && /rendu impossible/.test(a.detail)))
+  assert.ok(!m.envois.alertes.some(a => a.type === 'bon_email_incertain'))
+})
+
+test('review 2.8 : une annonce a l hote restee « en cours » sonne apres 5 minutes, sans renvoi', async () => {
+  const m = monde({ bonCree: false, statutEmail: 'envoye', statutHote: 'en_cours' })
+  m.bon.host_email_at = '2026-12-01T09:09:00Z'
+  m.deps.maintenant = () => new Date('2026-12-01T09:10:00Z')
+  await assert.rejects(traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps), /autre livraison/)
+  assert.equal(m.envois.alertes.length, 0)
+  m.deps.maintenant = () => new Date('2026-12-01T09:15:00Z')
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.equal(m.envois.hote.length + m.envois.plateforme.length, 0, 'aucun renvoi')
+  assert.equal(m.bon.host_email_status, 'echec')
+  assert.ok(m.envois.alertes.some(a => a.type === 'bon_vente_non_annoncee'))
+})
+
+test('review 2.8 : la reservation de l annonce a l hote pose son horodatage', async () => {
+  const m = monde()
+  m.deps.maintenant = () => new Date('2026-12-01T09:10:00Z')
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  const r = m.requetes.find(x => x.table === 'gift_cards' && x.op === 'update' && x.charge.host_email_status === 'en_cours')
+  assert.equal(r.charge.host_email_at, '2026-12-01T09:10:00.000Z')
+})
+
+test('review 2.9 : le remboursement d un paiement SANS offre sur ce compte ne fait ni attendre ni sonner', async () => {
+  const m = monde()
+  m.client.from = ((orig) => (t) => t === 'gift_cards' ? { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }) } : orig(t))(m.client.from)
+  m.deps.maintenant = () => new Date('2026-12-01T10:00:00Z')
+  const recent = Date.parse('2026-12-01T09:30:00Z') / 1000
+  const r = await traiter(evt('charge.refunded', { payment_intent: 'pi_1', created: recent, amount_refunded: 15000, currency: 'eur', metadata: { source: 'hotesmart-bon', offer_id: 'offre-de-B' } }), HOTE_A, m.deps)
+  assert.equal(r.ignore, 'offre_inconnue')
+  assert.equal(m.envois.alertes.length, 0, 'le paiement a deja sonne « rembourser » ; ce remboursement est le geste demande')
+  const lu = m.requetes.find(x => x.table === 'gift_card_offers')
+  assert.equal(filtre(lu, 'user_id'), A, 'l offre se cherche sur le compte du jeton')
 })

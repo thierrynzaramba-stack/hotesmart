@@ -233,6 +233,7 @@ create table if not exists
   buyer_email_at timestamptz,
   buyer_email_detail text,
   host_email_status text,
+  host_email_at timestamptz,
   created_at timestamptz not null
     default now(),
   updated_at timestamptz not null
