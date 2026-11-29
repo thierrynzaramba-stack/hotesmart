@@ -105,15 +105,15 @@ Aucun constat de sécurité : pas de seconde review (règle « une review par co
 | constat | suite |
 |---|---|
 | D1 | corrigé (`api/menages-public.js`, `remplacanteApresRefus`) : les liaisons d'office des personnes exclues sont retirées avant `deciderParGarde`, la borne vient de la première personne d'office non exclue. Test « une personne D'OFFICE qui refuse est absente pour ce ménage… » (rouge contre bcf835dd). |
-| D2 | **question posée à Thierry (Q3 de la spec)** : retirer une proposition devenue caduque, ou la laisser expirer. Non traité tant qu'il n'a pas tranché. |
+| D2 | **question posée à Thierry (Q3 de la spec) : tranchée « la laisser expirer »** (29 novembre). Aucun code ; le guide et le KB le disent. |
 | D3 | corrigé (`lib/cleaning/garde.js`) : à rang égal, d'office d'abord, puis l'identifiant. Test « à RANG ÉGAL, la personne d'office est la responsable du jour… » (rouge contre bcf835dd). |
 | Piste `api/menages.js:371` | hors plage, pré-existante : notée au KB pour un lot séparé, non mesurée ici. |
 | Deux avertissements contraires | corrigé : le renfort ne s'affiche que si aucun avertissement de jours ne l'est. Test. |
 | Filtre `actif` | aligné sur le moteur : une personne d'office désactivée compte (elle porte toujours). Test. Le moteur lui-même : lot séparé, noté au KB. |
 | Lien direct `?presta=` / volet périmé | corrigé : `ouvrirConfig` charge l'équipe si besoin et repeint la même fiche ; `chargerEquipe` rend le chargement en cours au second appel. Test. |
 | Jours de la personne d'office | corrigé : `confies` porte `jours` ; l'avertissement n'est dit que si la personne d'office couvre tous les jours de celle-ci. Test. |
-| Rien pour une d'office classée après une d'office | **proposé à Thierry (Q4 de la spec)**, non codé. |
+| Rien pour une d'office classée après une d'office | **proposé à Thierry (Q4 de la spec) : tranché « non »**. |
 | Commentaires d'en-tête (`assign.js`, `garde.js`) | corrigés : le renversement est dit, l'ancien texte gardé comme histoire. |
 | « reçoit des propositions » (visibilité) | laissé : le renfort reste sollicité les jours d'absence de la porteuse ; noté au KB. |
-| Guide (rang baissé) | attend Q3. |
+| Guide (rang baissé) | corrigé après Q3 : une proposition déjà partie reste valable jusqu'à son échéance. |
 | Tests | « un bien D'OFFICE n'a pas d'avertissement… » réécrit avec une autre personne d'office sur le bien ; ajoutés : menus désactivés en lecture, refus du dernier bien, exclusion d'elle-même ; titre « LE GESTE RÉEL » corrigé. |

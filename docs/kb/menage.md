@@ -5239,8 +5239,11 @@ rien n'est dit.
 - **L'avertissement du renfort** se tait derrière un avertissement de jours, compte une
   personne d'office désactivée (le moteur ne lit pas `profiles.active` : lot séparé à
   ouvrir), et exige que la personne d'office couvre tous ses jours (`confies[].jours`).
-- **Limites connues** : une proposition devenue caduque par un changement de rang n'est pas
-  retirée (question Q3 à Thierry) ; « sur les biens où elle reçoit des propositions »
+- **Décision de Thierry (Q3, 29 novembre)** : une proposition déjà partie n'est PAS retirée
+  par un changement de rang ou de mode — elle vit jusqu'à son échéance, et si elle est
+  acceptée, le ménage passe à celle qui accepte. Le guide le dit. (Q4 : pas d'avertissement
+  pour une personne d'office classée après une autre d'office.)
+- **Limites connues** : « sur les biens où elle reçoit des propositions »
   (visibilité) compte aussi les biens en renfort ; le GET principal d'`api/menages.js`
   (l. ~371) ne borne pas les liaisons au périmètre d'un délégué — piste pré-existante, à
   mesurer dans un lot séparé.
