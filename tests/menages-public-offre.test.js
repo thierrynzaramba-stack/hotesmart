@@ -288,10 +288,14 @@ test('le refus est atomique : il ne touche que SA proposition', async () => {
 // ─── L'ESCALADE APRÈS UN REFUS (lot 3.3, §12.4) ────────────────────────────
 
 const TROISIEME = 'p-troisieme'
+// ⚠ RÉGINA EN RANG 3 DEPUIS LE 29 NOVEMBRE 2026 (spec-menages-mode-et-rang §2) :
+// une personne à confirmer n'est sollicitée à côté de la porteuse que si elle
+// est classée AVANT elle. Régina rang 1, Marie et la troisième ne seraient plus
+// jamais sollicitées, et il n'y aurait pas d'escalade à éprouver.
 const LIAISONS_TROIS = [
-  { user_id: U, property_id: '209413', provider_id: REGINA, rang: 1, requires_ack: false, active: true },
-  { user_id: U, property_id: '209413', provider_id: MARIE, rang: 2, requires_ack: true, weekdays: TOUS_LES_JOURS, active: true },
-  { user_id: U, property_id: '209413', provider_id: TROISIEME, rang: 3, requires_ack: true, weekdays: TOUS_LES_JOURS, active: true }
+  { user_id: U, property_id: '209413', provider_id: MARIE, rang: 1, requires_ack: true, weekdays: TOUS_LES_JOURS, active: true },
+  { user_id: U, property_id: '209413', provider_id: TROISIEME, rang: 2, requires_ack: true, weekdays: TOUS_LES_JOURS, active: true },
+  { user_id: U, property_id: '209413', provider_id: REGINA, rang: 3, requires_ack: false, active: true }
 ]
 
 test('refuser : la REMPLAÇANTE du jour prend le relais, dans le même écrit', async () => {
@@ -344,9 +348,11 @@ test('une escalade réussie N\'ALERTE PAS l\'hôte', async () => {
 test('personne d\'AUTRE : on retombe sur le modèle parallèle, sans boucle', async () => {
   // ⚠ La seule candidate qui doit confirmer vient de refuser : la file est
   // épuisée. Lui reproposer serait une boucle dont personne ne sortirait.
+  // Marie classée AVANT Régina : sinon, depuis le 29 novembre 2026, la règle du
+  // rang la tairait déjà et le test passerait pour une autre raison.
   const etat = preparer({ liaisons: [
-    { user_id: U, property_id: '209413', provider_id: REGINA, rang: 1, requires_ack: false, active: true },
-    { user_id: U, property_id: '209413', provider_id: MARIE, rang: 2, requires_ack: true, weekdays: TOUS_LES_JOURS, active: true }
+    { user_id: U, property_id: '209413', provider_id: MARIE, rang: 1, requires_ack: true, weekdays: TOUS_LES_JOURS, active: true },
+    { user_id: U, property_id: '209413', provider_id: REGINA, rang: 2, requires_ack: false, active: true }
   ] })
   const handler = require('../api/menages-public')
   const res = reponse()
@@ -410,10 +416,12 @@ test('escalade sur un ménage SANS porteur : la candidate d\'office est posée',
   // puisqu'une proposition y est posée.
   const etat = preparer({
     menage: { id: 'm1', provider_id: null, proposee_a: [MARIE], status: 'offered' },
+    // La troisième en rang 2, Régina en rang 3 : depuis le 29 novembre 2026,
+    // seule une personne classée AVANT la porteuse est sollicitée à côté.
     liaisons: [
       { user_id: U, property_id: '209413', provider_id: MARIE, rang: 1, requires_ack: true, weekdays: TOUS_LES_JOURS, active: true },
-      { user_id: U, property_id: '209413', provider_id: REGINA, rang: 2, requires_ack: false, active: true },
-      { user_id: U, property_id: '209413', provider_id: TROISIEME, rang: 3, requires_ack: true, weekdays: TOUS_LES_JOURS, active: true }
+      { user_id: U, property_id: '209413', provider_id: TROISIEME, rang: 2, requires_ack: true, weekdays: TOUS_LES_JOURS, active: true },
+      { user_id: U, property_id: '209413', provider_id: REGINA, rang: 3, requires_ack: false, active: true }
     ]
   })
   const handler = require('../api/menages-public')

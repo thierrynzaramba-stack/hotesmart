@@ -456,7 +456,7 @@ async function equipeMenage (req, res, garde, userId) {
   // Les biens couverts : liaisons ACTIVES, bornees au perimetre de l'appelant.
   const refs = refsDuPerimetre(garde.contexte)
   let qL = supabase.from('property_cleaning_providers')
-    .select('provider_id, property_id, requires_ack, weekdays')
+    .select('provider_id, property_id, requires_ack, weekdays, rang')
     .eq('user_id', userId).eq('active', true)
   if (Array.isArray(refs)) {
     if (!refs.length) return res.status(200).json({ prestataires: [], avec_avis: avecAvis, avec_personnes: true })
@@ -560,6 +560,16 @@ async function equipeMenage (req, res, garde, userId) {
       aRegler: siennes.some(l => l.requires_ack === true &&
                                  !(Array.isArray(l.weekdays) && l.weekdays.length)),
       biens: siennes.map(l => bienPar.get(String(l.property_id))).filter(Boolean),
+      // ⚠ LE MODE ET LE RANG DE CHAQUE BIEN CONFIÉ (spec-menages-mode-et-rang,
+      // 29 novembre 2026). La fiche d'une prestataire en a besoin pour dire,
+      // sous un bien « avec validation », qu'elle n'y sera sollicitée que les
+      // jours où la personne d'office classée avant elle est absente. Aucune
+      // requête de plus : ce sont les liaisons déjà lues pour `biens`.
+      confies: siennes.map(l => ({
+        bien: String(l.property_id),
+        office: l.requires_ack === false,
+        rang: Number.isInteger(l.rang) ? l.rang : 1
+      })),
       // ⚠ LE NUMERO SORT ICI, et nulle part ailleurs. `api/garde.js` le refuse
       // (« qui est de garde » n'est pas « comment la joindre ») ; cette branche
       // a les PERSONNES pour objet, et l'ecran propose de les appeler — un

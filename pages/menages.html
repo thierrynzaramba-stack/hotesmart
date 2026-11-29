@@ -1643,33 +1643,29 @@ function htmlOngletCal () {
     if (l && l.active) confies.push({ b, l }); else libres.push({ b, l: l || null })
   }
 
-  // ⚠ UN SEUL MENU PAR BIEN (décision de Thierry, recette du 14 octobre).
-  // « D'office / Elle confirme » et le rang étaient DEUX réglages pour une
-  // seule question — « qu'est-ce que je lui confie sur ce bien ? » — et leur
-  // combinaison se lisait mal : rien, à l'écran, ne disait que le rang ne sert
-  // qu'à celles qui confirment. Les quatre choix recouvrent exactement ce qui
-  // existe en base (relevé du 14 octobre 2026 : 0 combinaison hors de ces
-  // quatre sur les 15 liaisons de production).
-  //
-  // ⚠ ET LA CINQUIÈME OPTION N'EST PAS DÉCORATIVE : une liaison « d'office en
-  // rang 2 », ou un rang 3, reste possible en base. Elle s'affiche TELLE
-  // QUELLE plutôt que d'être silencieusement réécrite par le premier
-  // enregistrement — un écran qui ne sait pas montrer un état ne doit pas
-  // l'effacer.
-  const choixDuBien = (l) => {
-    if (!l || !l.active) return 'non'
-    if (l.requires_ack === false) return l.rang === 1 ? 'office' : 'autre'
-    if (l.rang === 1) return 'p1'
-    if (l.rang === 2) return 'p2'
-    return 'autre'
-  }
+  // ⚠ DEUX MENUS PAR BIEN : LE MODE, PUIS LE RANG (décision de Thierry du
+  // 29 novembre 2026, docs/specs/spec-menages-mode-et-rang.md). Ils avaient été
+  // fondus en un seul le 14 octobre, parce que leur combinaison se lisait mal :
+  // rien ne disait que le rang ne servait qu'à celles qui confirment. Depuis le
+  // 29 novembre, le rang compte pour TOUTES — une personne « avec validation »
+  // n'est sollicitée que si elle est classée AVANT la personne d'office, et à
+  // rang égal, d'office gagne. Le rang a donc un sens dans les deux modes, et
+  // toutes les combinaisons se règlent ici : il n'y a plus d'état que cet écran
+  // ne sait pas montrer (l'ancienne option « Tel quel » disparaît).
+  // Vécu : réglée en « Proposé en 1er » sur La bulle, Ana recevait chaque
+  // ménage de Régina (d'office, rang 1) ; Thierry la voulait en renfort, et
+  // seul l'ancien écran Prestataires savait faire « d'office, rang 2 ».
+  const modeDuBien = (l) => (!l || !l.active) ? 'non' : (l.requires_ack === false ? 'office' : 'valid')
+  // Un rang hors de 1-3 (le serveur accepte jusqu'à 9) s'affiche tel quel
+  // plutôt que d'être réécrit en silence au premier geste.
+  const RANGS = [1, 2, 3]
 
   const ligneBien = ({ b, l }) => {
     // ⚠ UN BIEN PEUT N'AVOIR AUCUNE LIAISON : il n'a jamais été confié à cette
     // personne. Le menu existe quand même — c'est par lui qu'on le lui confie —
     // mais il n'y a ni jours, ni avertissement à lire.
     const confie = !!(l && l.active)
-    const choix = choixDuBien(l)
+    const mode = modeDuBien(l)
     // ⚠ LA MEME SOURCE QUE LE CLIC (`shared/presta-etat.js`) : c'est leur
     // divergence qui avait inverse le geste sur une liaison vierge.
     const jours = joursAffiches(l)
@@ -1690,21 +1686,21 @@ function htmlOngletCal () {
         vierge ? ' is-vierge' : ''}" aria-pressed="${on && !vierge}" ${peut ? '' : 'disabled'}
         data-cfg-jour="${b.id}:${j.n}" aria-label="${esc(t('menages.jour_' + j.n))}"></button>`
     }).join('')
-    const options = ['office', 'p1', 'p2', 'non'].map(v =>
-      `<option value="${v}"${choix === v ? ' selected' : ''}>${esc(t('menages.equipe.config.choix_' + v))}</option>`)
-    if (choix === 'autre' && l) {
-      options.unshift(`<option value="autre" selected>${esc(t('menages.equipe.config.choix_autre', {
-        mode: t(l.requires_ack === false ? 'menages.equipe.config.doffice' : 'menages.equipe.config.confirme'),
-        rang: l.rang }))}</option>`)
-    }
+    const modes = ['non', 'office', 'valid'].map(v =>
+      `<option value="${v}"${mode === v ? ' selected' : ''}>${esc(t('menages.equipe.config.mode_' + v))}</option>`)
+    const rang = confie && Number.isInteger(l.rang) ? l.rang : 1
+    const rangs = (RANGS.includes(rang) ? RANGS : RANGS.concat(rang)).map(n =>
+      `<option value="${n}"${rang === n ? ' selected' : ''}>${esc(t('menages.equipe.config.rang_n', { n }))}</option>`)
     return `<div class="men-cfg__bien${confie ? '' : ' men-cfg__bien--off'}">
       <div class="men-cfg__bienTete">
         <span class="men-cfg__bienNom">${esc(b.nom)}</span>
-        <select class="men-cfg__choix" ${peut ? '' : 'disabled'} data-cfg-choix="${b.id}"
-                aria-label="${esc(t('menages.equipe.config.confier', { bien: b.nom }))}">${options.join('')}</select>
+        <select class="men-cfg__choix" ${peut ? '' : 'disabled'} data-cfg-mode="${b.id}"
+                aria-label="${esc(t('menages.equipe.config.mode_aria', { bien: b.nom }))}">${modes.join('')}</select>
+        ${confie ? `<select class="men-cfg__choix men-cfg__rang" ${peut ? '' : 'disabled'} data-cfg-rang="${b.id}"
+                aria-label="${esc(t('menages.equipe.config.rang_aria', { bien: b.nom }))}">${rangs.join('')}</select>` : ''}
       </div>
       ${confie ? `<div class="men-cfg__cells">${cases}</div>` : ''}
-      ${confie ? avertissementBien(l) : ''}
+      ${confie ? avertissementBien(l) + avertissementRenfort(b, l) : ''}
     </div>`
   }
 
@@ -1749,6 +1745,27 @@ function avertissementBien (l) {
     ? (l.requires_ack ? 'menages.equipe.config.av_aucun_jour' : 'menages.equipe.config.av_aucun_jour_office')
     : 'menages.equipe.config.av_a_regler'
   return `<p class="men-cfg__av" data-i18n="${cle}"></p>`
+}
+
+// ⚠ LE RENFORT, DIT LÀ OÙ IL SE RÈGLE (Q1 de spec-menages-mode-et-rang). Une
+// personne « avec validation » classée APRÈS — ou au même rang que — une
+// personne d'office du même bien n'y est sollicitée que les jours où celle-ci
+// est absente. C'est exactement le piège qui a fait naître la règle : sans ce
+// texte, l'hôte croit l'avoir mise « en plus » et attend des propositions qui
+// ne partiront pas. Lu dans le volet Équipe (`confies`) : sans lui — panne, ou
+// volet jamais chargé — on ne dit rien plutôt que d'inventer.
+function avertissementRenfort (b, l) {
+  if (!l || !l.active || l.requires_ack === false || !Array.isArray(etat.equipe)) return ''
+  const rang = Number.isInteger(l.rang) ? l.rang : 1
+  const avant = etat.equipe.filter(x => String(x.id) !== String(cfg.profilId) && x.actif !== false &&
+    (x.confies || []).some(c => String(c.bien) === String(b.id) && c.office && c.rang <= rang))
+  if (!avant.length) return ''
+  const noms = avant.map(x => x.prenom || x.nom || '').filter(Boolean)
+  if (!noms.length) return ''
+  const cle = noms.length === 1 ? 'menages.equipe.config.av_renfort_1' : 'menages.equipe.config.av_renfort_n'
+  const vars = { noms: noms.join(t('menages.equipe.config.noms_et')) }
+  return `<p class="men-cfg__av" data-i18n="${cle}" data-i18n-vars="${esc(JSON.stringify(vars))}">${
+    esc(t(cle, vars))}</p>`
 }
 
 // ⚠ LA TRACE NE S'AFFICHE QUE SI C'EST ELLE. « Modifié par vous » n'apprend
@@ -2496,14 +2513,11 @@ function brancherConfig () {
       return
     }
 
-    // ── Le menu d'un bien : UN geste, quatre choix ──
-    const menu = ev.target.closest('[data-cfg-choix]')
+    // ── Le mode d'un bien : ne pas lui confier, d'office, avec validation ──
+    const menu = ev.target.closest('[data-cfg-mode]')
     if (menu && !menu.disabled) {
-      const id = menu.dataset.cfgChoix
+      const id = menu.dataset.cfgMode
       const v = menu.value
-      // ⚠ « Tel quel » N'EST PAS UN CHOIX : c'est l'état lu en base, affiché
-      // pour ne pas l'effacer. Le sélectionner ne doit rien écrire.
-      if (v === 'autre') return
       const l = (cfg.fiche.liaisons || []).find(x => String(x.property_id) === String(id))
       const actifAvant = !!(l && l.active)
       // ⚠ RETIRER LE DERNIER BIEN EST REFUSÉ, et le message dit quoi faire : un
@@ -2514,11 +2528,23 @@ function brancherConfig () {
       if (v === 'non' && actifAvant && actifsApres === 0 && (cfg.fiche.droits || {}).perimetre_complet) {
         toast(t('menages.equipe.config.dernier_bien')); renderConfig(); return
       }
-      const vers = { office: { active: true, requires_ack: false, rang: 1 },
-                     p1: { active: true, requires_ack: true, rang: 1 },
-                     p2: { active: true, requires_ack: true, rang: 2 },
+      // ⚠ CHANGER DE MODE GARDE LE RANG : ce sont deux réglages. Un bien qu'on
+      // confie à l'instant part en rang 1, comme avant.
+      const rang = actifAvant && Number.isInteger(l.rang) ? l.rang : 1
+      const vers = { office: { active: true, requires_ack: false, rang },
+                     valid: { active: true, requires_ack: true, rang },
                      non: { active: false } }[v]
+      if (!vers) return
       envoyerLiaisons(b => (String(b.property_id) === String(id) ? { ...b, ...vers } : b))
+      return
+    }
+    // ── Le rang d'un bien : 1, 2 ou 3, quel que soit le mode ──
+    const menuRang = ev.target.closest('[data-cfg-rang]')
+    if (menuRang && !menuRang.disabled) {
+      const id = menuRang.dataset.cfgRang
+      const rang = Number(menuRang.value)
+      if (!Number.isInteger(rang) || rang < 1) return
+      envoyerLiaisons(b => (String(b.property_id) === String(id) ? { ...b, rang } : b))
       return
     }
     const el = ev.target.closest('[data-cfg-champ]')

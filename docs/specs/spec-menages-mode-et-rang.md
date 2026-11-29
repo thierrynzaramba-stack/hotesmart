@@ -89,7 +89,10 @@ la règle 2 ne s'y applique pas. Aucune proposition en cours ne serait retirée.
   sait pas montrer.
 - Un seul envoi, inchangé : `liaisonsAEnvoyer` → POST `action: 'liaisons'`.
   Le serveur accepte déjà `requires_ack` et un `rang` entier (il borne à 1-9,
-  l'écran propose 1-3) : **aucun changement d'API**.
+  l'écran propose 1-3) : **aucun changement d'écriture**. Seule addition, en
+  lecture : le volet Équipe (`/api/menages?equipe=1`) rend `confies` — mode et
+  rang de chaque bien confié, tirés des liaisons qu'il lit déjà — pour
+  l'avertissement du renfort (Q1). Aucune requête de plus.
 - Ancien écran (`apps/menages/prestataires.html`) : il règle déjà mode et rang
   séparément. Seul son texte d'aide change (« le rang 2 n'est sollicité que si
   personne du rang 1 n'a accepté » → la règle 2).
@@ -148,7 +151,9 @@ Même page : les deux menus passent l'un sous l'autre sous 600 px, cibles de
 
 ## 11. Questions à Thierry
 
-- **Q1 — Avertissement sur la fiche.** Quand une prestataire « avec validation »
+- **Q1 — Avertissement sur la fiche.** *Tranchée par défaut : oui* (go de Thierry du
+  29 novembre à 21 h 37 sans réponse à la question ; dit dans le fil). Clés
+  `av_renfort_1` / `av_renfort_n`, données lues dans `confies` du volet Équipe. Quand une prestataire « avec validation »
   est classée après une « d'office » du même logement, afficher sous la ligne :
   « Elle ne sera sollicitée que les jours où Régina est absente » ? (Proposé :
   oui — c'est exactement le piège qui a fait naître ce lot.)
@@ -159,11 +164,12 @@ Même page : les deux menus passent l'un sous l'autre sous 600 px, cibles de
 
 ## 12. Fichiers, reviews, dépendances
 
-- Fichiers prévus : `lib/cleaning/assign.js`, `pages/menages.html`,
-  `shared/i18n/{fr,en,es}.json`, `apps/menages/prestataires.html` (texte),
-  `pages/guide.html`, `tests/cleaning-assign.test.js`,
-  `tests/proposition-par-rang.test.js`, un test de la fiche, la KB et les deux
-  specs citées.
+- Fichiers du lot : `lib/cleaning/assign.js`, `api/menages.js` (lecture
+  `confies`), `pages/menages.html`, `shared/i18n/{fr,en,es}.json`,
+  `apps/menages/prestataires.html` (texte), `pages/guide.html`, la KB, les deux
+  specs citées ; tests : `cleaning-assign`, `proposition-par-rang`,
+  `cleaning-garde`, `cleaning-sync-menages-entite`, `menages-public-offre`,
+  `menages-equipe`, `menages-liaisons`, et `menages-mode-rang-dom` (neuf).
 - `pages/menages.html` est une page de la refonte V5 : vérifier avec le chef de
   file qu'aucun fil ne la tient. Le lot 3 PWA (sur staging) touche
   `api/menages.js`, pas ces fichiers.

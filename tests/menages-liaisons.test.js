@@ -809,9 +809,13 @@ const LIAISON_ANA = { user_id: PROD, property_id: '169567', provider_id: MARIE, 
                       requires_ack: false, weekdays: null, active: true }
 
 test('LE GESTE RÉEL : confier un bien en « Proposé en 1er » à une prestataire attribuée d’office ailleurs', async () => {
-  // Le choix `p1` du menu, tel que la page l'écrit.
-  assert.ok(PAGE_MENAGES().includes('p1: { active: true, requires_ack: true, rang: 1 }'),
-    'le choix « Proposé en 1er » a changé dans pages/menages.html')
+  // Le mode « Avec validation » du menu, tel que la page l'écrit (depuis le
+  // 29 novembre 2026, mode et rang sont deux menus ; un bien confié à
+  // l'instant part en rang 1).
+  assert.ok(PAGE_MENAGES().includes('valid: { active: true, requires_ack: true, rang }'),
+    'le mode « Avec validation » a changé dans pages/menages.html')
+  assert.ok(PAGE_MENAGES().includes('const rang = actifAvant && Number.isInteger(l.rang) ? l.rang : 1'),
+    'un bien confié à l\'instant ne part plus en rang 1')
   const p1 = { active: true, requires_ack: true, rang: 1 }
   const liaisons = liaisonsDeLaFiche(FICHE_ANA, b => (b.property_id === '209413' ? { ...b, ...p1 } : b))
   // Le jeu d'essai, vérifié : la fiche envoie bien `null` pour les deux biens.
