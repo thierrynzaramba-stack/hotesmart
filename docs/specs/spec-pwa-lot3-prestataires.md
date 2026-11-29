@@ -87,6 +87,8 @@ référence `auth.users`) : elle ne peut pas porter une prestataire.
 | Q46 | « Acceptée par le service » n'est pas « vue » | **Un ménage d'aujourd'hui ou de demain (heure de Paris) garde son SMS**, notification acceptée ou non ; plus tard, la notification remplace le SMS. Les rappels « Vu » gardent donc toujours leur SMS (décision du 18 novembre) |
 | Q47 | Un ménage annulé qui revient | **Son « Vu » est effacé** et sa porteuse est prévenue : « est de nouveau prévu », ou « Nouveau ménage » si la garde le donne à une autre ; ménage à venir seulement (décision du 19 novembre) |
 | Q48 | Le geste « Proposer » de l'hôte | **Il est annoncé** : « Ménage à confirmer », avec l'échéance écrite ; ménage à venir seulement (décision du 19 novembre) |
+| Q47 bis | Un ménage confié à la main, annulé puis revenu | **Il revient chez sa porteuse**, si elle est encore active, et elle reçoit « de nouveau prévu » ; sans porteuse ou porteuse désactivée, il revient sans personne (défaut trouvé en recette, correctif sur go du 29 novembre) |
+| Q52 | Un ménage qui naît à 7 jours ou moins du départ (réservation de dernière minute) | **Ses prestataires sont prévenues dès la création** : « Nouveau ménage » à la porteuse d'office, « Ménage à confirmer » à chaque sollicitée ; ménage à venir seulement, sous le plafond d'envois par passage (décision du 29 novembre, recette) |
 
 ## 3. Ce que voit la prestataire
 
