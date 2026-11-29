@@ -363,6 +363,27 @@ test('le verdict ne dépend pas du fuseau de la machine', async () => {
 
 // ─── LA GARDE EST BRANCHÉE (lot 3.3) ───────────────────────────────────────
 
+test('à RANG ÉGAL, la personne d\'office est la responsable du jour, quel que soit son identifiant', () => {
+  // Review du lot mode-et-rang, constat D3 : le planning départageait par
+  // l'identifiant seul et disait « responsable : Ana » là où le moteur fait
+  // porter Régina (à rang égal, d'office gagne).
+  const { responsableDuJour } = require('../lib/cleaning/garde')
+  const bien = (idOffice, idValid) => ({
+    userId: COMPTE, propertyId: '209413',
+    liaisons: [
+      { provider_id: idValid,  rang: 1, weekdays: null, requires_ack: true,  active: true },
+      { provider_id: idOffice, rang: 1, weekdays: null, requires_ack: false, active: true }
+    ],
+    regles: indexerParPrestataire([]), exceptions: indexerParPrestataire([])
+  })
+  // Les deux ordres d'identifiants : la personne d'office passe devant chaque fois.
+  for (const [office, valid] of [['p-a', 'p-z'], ['p-z', 'p-a']]) {
+    const r = responsableDuJour(bien(office, valid), '2026-09-08')
+    assert.strictEqual(r.responsable.providerId, office)
+    assert.strictEqual(r.remplacante.providerId, valid)
+  }
+})
+
 test('le moteur d\'assignation consomme bien la garde', async () => {
   // ⚠ Ce test remplace celui du lot 3.2 (« personne ne consomme encore la
   // garde »), qui devait tomber exactement quand le moteur la consommerait.
@@ -373,7 +394,15 @@ test('le moteur d\'assignation consomme bien la garde', async () => {
   const c = deciderParGarde(bagneres(), '2026-09-05',
     { maintenant: Date.parse('2026-09-01T08:00:00Z') })
   assert.strictEqual(c.providerId, REGINA, 'la porteuse vient de la garde du jour')
-  assert.strictEqual(c.offeredTo, SECONDE)
+  // ⚠ Depuis le 29 novembre 2026 (spec-menages-mode-et-rang §2), la seconde —
+  // rang 2, classée après Régina — est un renfort : pas de proposition à côté.
+  assert.strictEqual(c.offeredTo, null)
+  // Et c'est la garde qui la fait solliciter : Régina absente ce jour-là.
+  const absente = deciderParGarde(bagneres({
+    exceptions: [{ user_id: COMPTE, provider_id: REGINA, date: '2026-09-05', available: false }]
+  }), '2026-09-05', { maintenant: Date.parse('2026-09-01T08:00:00Z') })
+  assert.strictEqual(absente.providerId, null)
+  assert.strictEqual(absente.offeredTo, SECONDE)
 })
 
 test('plus AUCUN chemin ne décide par `rang === 1`', async () => {
