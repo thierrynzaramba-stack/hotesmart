@@ -44,11 +44,11 @@ function session (extra = {}) {
 const evt = (type, objet) => ({ type, data: { object: objet } })
 
 // Un monde : l'offre de A, un bon cree par la fonction SQL, et ses statuts.
-function monde ({ offre = OFFRE, bonCree = true, statutEmail = null, statutHote = null, reserveVide = false } = {}) {
+function monde ({ offre = OFFRE, bonCree = true, statutEmail = null, statutHote = null, reserveVide = false, statut = 'active', emailA = null } = {}) {
   const bon = {
     id: 'bon-1', user_id: A, offer_id: offre && offre.id, code_chiffre: chiffrer('RQND-7KQ2M-X9HTA'), code_fin: '9HTA',
     initial_cents: 15000, balance_cents: 15000, currency: 'EUR', starts_on: '2027-01-05', expires_on: '2028-01-05',
-    status: 'active', buyer_name: 'Marie Dupont', buyer_email: 'marie@exemple.fr', recipient_names: 'Léa et Tom',
+    status: statut, buyer_email_at: emailA, buyer_name: 'Marie Dupont', buyer_email: 'marie@exemple.fr', recipient_names: 'Léa et Tom',
     from_name: 'Marie', message: 'Bon séjour', lang: 'fr', buyer_email_status: statutEmail, host_email_status: statutHote
   }
   const rpcs = []
@@ -58,6 +58,9 @@ function monde ({ offre = OFFRE, bonCree = true, statutEmail = null, statutHote 
     if (r.table === 'gift_cards' && r.op === 'select') return { data: bon }
     if (r.table === 'gift_cards' && r.op === 'update') {
       if (reserveVide && r.charge.buyer_email_status === 'en_cours') return { data: [] }
+      // L'ecriture conditionnelle « en_cours -> incertain » ne passe que si le statut l'est encore.
+      const cond = r.filtres.find(f => f[0] === 'eq' && f[1] === 'buyer_email_status')
+      if (cond && bon.buyer_email_status !== cond[2]) return { data: [] }
       Object.assign(bon, r.charge)
       return { data: [{ id: bon.id }] }
     }
@@ -201,7 +204,9 @@ test('charge.refunded : le CUMUL Stripe va a la fonction SQL, sur le bon de CE c
   assert.equal(m.envois.alertes.length, 0)
 })
 
-test('un remboursement superieur au reste SONNE', async () => {
+test('l alarme rendue par la fonction SQL (rendu > reste) est RELAYEE', async () => {
+  // ⚠ Ce test prouve le RELAIS : ici, l'alarme vient du double RPC. Le calcul
+  // lui-meme est eprouve sur un vrai Postgres, tests/bons-cadeaux-sql.test.js.
   const m = monde()
   await traiter(evt('charge.refunded', { payment_intent: 'pi_1', amount: 20000, amount_refunded: 20000, refunded: true }), HOTE_A, m.deps)
   assert.ok(m.envois.alertes.some(a => a.type === 'bon_rembourse_apres_usage'))
@@ -214,4 +219,88 @@ test('chaque type d alerte des bons a un libelle lisible', () => {
     'bon_vente_non_annoncee', 'bon_rembourse_apres_usage', 'bon_module_indisponible']) {
     assert.ok(LABELS[t], `${t} sans libelle : l e-mail fondateur afficherait le code brut`)
   }
+})
+
+// ─── Les constats de la review du lot A1 ─────────────────────────────────────
+
+test('review 1 : une relecture du paiement en echec SONNE (sans SMS)', async () => {
+  const m = monde()
+  m.deps.stripeDe = () => ({ paymentIntents: { retrieve: async () => { throw new Error('403 permission') } } })
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.ok(m.envois.alertes.some(a => a.type === 'bon_relecture_impossible'))
+  assert.ok(require('../lib/founder-notify').SANS_SMS.has('bon_relecture_impossible'))
+  m.deps.cleDeLHote = async () => ({ ok: false, raison: 'non_connecte' })
+  m.envois.alertes.length = 0
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.ok(m.envois.alertes.some(a => a.type === 'bon_relecture_impossible'), 'cle absente : sonne aussi')
+})
+
+test('review 1 : un remboursement d un bon PAS ENCORE CREE rend une erreur (Stripe rejouera)', async () => {
+  const m = monde()
+  m.client.from = ((orig) => (t) => t === 'gift_cards' ? { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }) } : orig(t))(m.client.from)
+  m.deps.maintenant = () => new Date('2026-12-01T10:00:00Z')
+  const recent = Date.parse('2026-12-01T09:30:00Z') / 1000
+  await assert.rejects(traiter(evt('charge.refunded', { payment_intent: 'pi_1', created: recent, amount_refunded: 15000, currency: 'eur' }), HOTE_A, m.deps), /Stripe rejouera/)
+  const vieux = Date.parse('2026-11-29T09:30:00Z') / 1000
+  const r = await traiter(evt('charge.refunded', { payment_intent: 'pi_1', created: vieux, amount_refunded: 15000, currency: 'eur' }), HOTE_A, m.deps)
+  assert.equal(r.ignore, 'aucun_bon')
+  assert.ok(m.envois.alertes.some(a => a.type === 'bon_paiement_sans_bon'), 'au-dela d un jour : on cesse et on sonne')
+})
+
+test('review 2 : une creation qui LEVE sonne avant de rendre 500', async () => {
+  const m = monde()
+  m.deps.chiffrer = () => { throw new Error('BOOKING_SECRET_ENCRYPTION_KEY absente') }
+  await assert.rejects(traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps), /BOOKING_SECRET/)
+  const a = m.envois.alertes.find(x => x.type === 'bon_paiement_sans_bon')
+  assert.ok(a, 'argent pris sans bon : jamais silencieux')
+  assert.equal(a.cle, 'cs_1')
+})
+
+test('review 3 : un envoi reste « en cours » plus de 5 minutes devient incertain et SONNE, sans renvoi', async () => {
+  const m = monde({ bonCree: false, statutEmail: 'en_cours', statutHote: 'envoye', emailA: '2026-12-01T09:00:00Z' })
+  m.deps.maintenant = () => new Date('2026-12-01T09:10:00Z')
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.equal(m.envois.hote.length + m.envois.plateforme.length, 0, 'aucun renvoi')
+  assert.equal(m.bon.buyer_email_status, 'incertain')
+  assert.ok(m.envois.alertes.some(a => a.type === 'bon_email_incertain'))
+})
+
+test('review 3 : un envoi « en cours » depuis une minute est laisse a son auteur', async () => {
+  const m = monde({ bonCree: false, statutEmail: 'en_cours', statutHote: 'envoye', emailA: '2026-12-01T09:09:00Z' })
+  m.deps.maintenant = () => new Date('2026-12-01T09:10:00Z')
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.equal(m.bon.buyer_email_status, 'en_cours')
+  assert.equal(m.envois.alertes.length, 0)
+})
+
+test('review 3 : une exception APRES la reservation laisse « incertain » et sonne', async () => {
+  const m = monde()
+  m.deps.dechiffrer = () => 'RQND-7KQ2M-X9HTA'
+  m.deps.envoyerHtml = async (x) => { if (x.destinataire === 'marie@exemple.fr') throw new Error('coupure'); return { ok: true } }
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.equal(m.envois.plateforme.filter(e => e.to === 'marie@exemple.fr').length, 0, 'pas de repli : on ne sait pas')
+  assert.equal(m.bon.buyer_email_status, 'incertain')
+  assert.ok(m.envois.alertes.some(a => a.type === 'bon_email_incertain'))
+})
+
+test('review 4 : un bon deja ANNULE a sa creation n annonce rien', async () => {
+  const m = monde({ statut: 'cancelled' })
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.equal(m.envois.hote.length + m.envois.plateforme.length, 0)
+})
+
+test('review 6 : l annonce a l hote d issue incertaine ne se replie pas, et sonne', async () => {
+  const m = monde()
+  m.deps.envoyerHtml = async (x) => (x.destinataire === 'hote@exemple.fr' ? { ok: false, incertain: true, raison: 'coupure' } : { ok: true })
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.equal(m.envois.plateforme.length, 0)
+  assert.ok(m.envois.alertes.some(a => a.type === 'bon_vente_non_annoncee'))
+})
+
+test('review 8 : un remboursement dans une AUTRE devise n est pas applique', async () => {
+  const m = monde()
+  m.client.from = ((orig) => (t) => t === 'gift_cards' ? { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: 'bon-1', currency: 'EUR' }, error: null }) }) }) }) } : orig(t))(m.client.from)
+  await traiter(evt('charge.refunded', { payment_intent: 'pi_1', amount_refunded: 3000, currency: 'usd' }), HOTE_A, m.deps)
+  assert.equal(m.rpcs.filter(r => r.nom === 'bon_appliquer_remboursement').length, 0)
+  assert.ok(m.envois.alertes.some(a => a.type === 'bon_rembourse_apres_usage'))
 })

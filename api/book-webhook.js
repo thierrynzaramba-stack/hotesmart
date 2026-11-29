@@ -170,11 +170,14 @@ async function traiter (evenement, hote) {
   }
   // ⚠ AVANT le filtre des remboursements partiels : celui-ci vaut pour une
   // TENTATIVE du moteur, pas pour un bon (un remboursement partiel d'un bon
-  // baisse son solde). Les metadata de la Session ne sont pas recopiees sur la
-  // Charge : c'est le PaymentIntent qui dit a qui elle appartient.
-  if (evenement.type === 'charge.refunded' && objet.payment_intent) {
-    const duMoteur = await parColonne('payment_intent_id', objet.payment_intent)
-    if (!duMoteur) return traiterBon(evenement, hote)
+  // baisse son solde). Les metadata de la SESSION ne suivent pas sur la
+  // Charge, mais celles du PAYMENTINTENT, si : Stripe les y copie a la
+  // confirmation. L'achat d'un bon pose donc la marque sur le PaymentIntent
+  // (`payment_intent_data.metadata`), et c'est elle qu'on lit ici. Tout autre
+  // remboursement suit EXACTEMENT son chemin d'avant (review A1, constat 5).
+  if (evenement.type === 'charge.refunded'
+      && objet.metadata && objet.metadata.source === SOURCE_BON) {
+    return traiterBon(evenement, hote)
   }
 
   // ⚠ UN REMBOURSEMENT PARTIEL N'EST PAS UN REMBOURSEMENT. Constat de review :

@@ -601,11 +601,15 @@ Les bons cadeaux (`docs/kb/bons-cadeaux.md`) passent par **ce** webhook :
 aucun second webhook, aucun réglage Stripe à changer chez l'hôte. Mais ils ne
 doivent jamais pouvoir faire tomber un événement du moteur :
 
-- **Aiguillage en tête de `traiter`** : une Session `metadata.source =
-  'hotesmart-bon'` va au module des bons ; un `charge.refunded` y va **seulement
-  si aucune tentative** ne porte son PaymentIntent — et cette recherche passe
-  **avant** le filtre des remboursements partiels, qui ne vaut que pour une
-  tentative.
+- **Aiguillage en tête de `traiter`**, sur une marque que seul notre serveur
+  pose : une Session `metadata.source = 'hotesmart-bon'` va au module des bons ;
+  un `charge.refunded` aussi, quand la **Charge** porte cette marque — Stripe y
+  copie les metadata du PaymentIntent à la confirmation, et l'achat d'un bon
+  les pose (`payment_intent_data.metadata`). Ce test passe **avant** le filtre
+  des remboursements partiels, qui ne vaut que pour une tentative. **Tout autre
+  remboursement suit exactement son chemin d'avant** (review A1, constat 5 : une
+  première version envoyait au module des bons tout remboursement sans
+  tentative).
 - **Le module des bons est chargé paresseusement** (`_chargerModuleBon`), dans
   sa seule branche : un `require` cassé n'atteint que les événements de bons
   (500, Stripe rejoue, alerte `bon_module_indisponible`).

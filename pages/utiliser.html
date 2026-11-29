@@ -81,7 +81,13 @@ var T = {
 var params = new URLSearchParams(location.search);
 var jeton = (location.pathname.split('/').filter(Boolean)[1] || '');
 // Le code vient du fragment ; on n'en garde que des signes plausibles.
-var code = decodeURIComponent(location.hash.replace(/^#/, '')).toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 24);
+// ⚠ Un fragment mal forme (« #%E0 ») fait lever `decodeURIComponent` : sans ce
+// garde, tout le script s'arretait et la page restait vide.
+var code = (function () {
+  var brut = location.hash.replace(/^#/, '');
+  try { brut = decodeURIComponent(brut); } catch (e) { brut = ''; }
+  return brut.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 24);
+})();
 var langue = (function () {
   var l = (params.get('lang') || navigator.language || 'fr').slice(0, 2).toLowerCase();
   return T[l] ? l : 'fr';

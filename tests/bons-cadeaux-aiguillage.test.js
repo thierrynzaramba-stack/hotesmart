@@ -102,23 +102,48 @@ test('charge.refunded d une TENTATIVE reste au moteur, meme partiel', async () =
   webhook._chargerModuleBon = () => ({ traiter: async () => { appele = true } })
   try {
     etat.tentative = { id: 't1', user_id: A, status: 'booked', property_id: 'u1' }
-    await webhook.traiter(evt('charge.refunded', { payment_intent: 'pi_moteur', amount: 24000, amount_refunded: 2000, refunded: false }), HOTE)
+    await webhook.traiter(evt('charge.refunded', { payment_intent: 'pi_moteur', amount: 24000, amount_refunded: 2000, refunded: false, metadata: { source: 'hotesmart-engine' } }), HOTE)
     assert.equal(appele, false, 'le module des bons n est pas appele')
     assert.equal(etat.requetes.filter(r => r.table === 'booking_attempts' && r.op === 'update').length, 0,
       'le remboursement PARTIEL d une tentative reste ignore, comme avant')
+    // Integral : la tentative est cherchee PAR SON PaymentIntent, puis passe remboursee.
+    remise()
+    etat.tentative = { id: 't1', user_id: A, status: 'booked', property_id: 'u1', arrival: '2027-01-10', departure: '2027-01-12' }
+    await webhook.traiter(evt('charge.refunded', { payment_intent: 'pi_moteur', amount: 24000, amount_refunded: 24000, refunded: true, metadata: {} }), HOTE)
+    const lu = etat.requetes.find(r => r.table === 'booking_attempts' && r.op === 'select')
+    assert.deepEqual(lu.filtres, [['payment_intent_id', 'pi_moteur']], 'la recherche porte sur CE PaymentIntent')
+    const maj = etat.requetes.find(r => r.table === 'booking_attempts' && r.op === 'update')
+    assert.equal(maj && maj.charge.status, 'refunded')
+    assert.equal(appele, false)
   } finally {
     webhook._chargerModuleBon = vrai
   }
 })
 
-test('charge.refunded SANS tentative va au bon', async () => {
+test('LE TEST QUI COMPTE : un remboursement SANS tentative et sans marque de bon suit son chemin d avant', async () => {
+  // Review A1, constat 5 : un remboursement du moteur dont le PaymentIntent
+  // n'est pas encore ecrit, ou tout autre remboursement du compte de l'hote, ne
+  // doit ni passer par le module des bons ni le faire sonner.
+  remise()
+  const vrai = webhook._chargerModuleBon
+  webhook._chargerModuleBon = () => { throw new Error('module casse') }
+  try {
+    await webhook.traiter(evt('charge.refunded', { payment_intent: 'pi_autre', amount: 9000, amount_refunded: 9000, refunded: true, metadata: {} }), HOTE)
+    assert.equal(etat.alertes.length, 0)
+  } finally {
+    webhook._chargerModuleBon = vrai
+  }
+})
+
+test('charge.refunded MARQUE bon va au module des bons, sans chercher de tentative', async () => {
   remise()
   const vrai = webhook._chargerModuleBon
   const recus = []
   webhook._chargerModuleBon = () => ({ traiter: async (e) => { recus.push(e.data.object.payment_intent) } })
   try {
-    await webhook.traiter(evt('charge.refunded', { payment_intent: 'pi_bon', amount: 15000, amount_refunded: 3000, refunded: false }), HOTE)
-    assert.deepEqual(recus, ['pi_bon'])
+    await webhook.traiter(evt('charge.refunded', { payment_intent: 'pi_bon', amount: 15000, amount_refunded: 3000, refunded: false, metadata: { source: 'hotesmart-bon', offer_id: 'o1' } }), HOTE)
+    assert.deepEqual(recus, ['pi_bon'], 'un remboursement PARTIEL de bon n est pas ignore')
+    assert.equal(etat.requetes.filter(r => r.table === 'booking_attempts').length, 0)
   } finally {
     webhook._chargerModuleBon = vrai
   }

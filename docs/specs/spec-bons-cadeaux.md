@@ -490,10 +490,12 @@ et les données de l'acheteur à tout jeton de session de l'hôte — alors que
      §6.2), lien vers le bon imprimable, PDF dès A2.
 6. **E-mail à l'hôte** : « Bon vendu — 150 € — pour … — code se terminant par
    …» au profil propriétaire (même destinataire que `notif-hote-resa.js`).
-7. **Remboursement fait dans Stripe** (`charge.refunded`), routé par
-   `gift_cards.payment_intent_id` quand aucune tentative du moteur ne
-   correspond (§3.11) — **avant** le filtre qui ignore les remboursements
-   partiels du moteur. `bon_appliquer_remboursement` applique l'**écart**
+7. **Remboursement fait dans Stripe** (`charge.refunded`), reconnu par la
+   marque `hotesmart-bon` **de la Charge** (Stripe y copie les metadata du
+   PaymentIntent) — **avant** le filtre qui ignore les remboursements
+   partiels du moteur ; tout autre remboursement suit son chemin d'avant. Le
+   bon se retrouve par `gift_cards.payment_intent_id` ; pas encore créé → 500,
+   Stripe rejoue (*changé à la review du code A1*). `bon_appliquer_remboursement` applique l'**écart**
    entre `amount_refunded` (cumul Stripe) et `refunded_cents` (déjà appliqué),
    donc chaque rejeu est sans effet :
    - bon non entamé, remboursement intégral → `cancelled` ;

@@ -29,6 +29,7 @@ C (offres et émission dans HôteSmart).
 | `lib/bons-cadeaux/regles.js` | montant, dates (Paris), état d'un bon, nettoyage des champs |
 | `lib/bons-cadeaux/contenu.js` | **les textes du bon**, une seule fois : page imprimable, e-mail, PDF (A2) |
 | `lib/bons-cadeaux/webhook.js` | les événements Stripe d'un bon (chargé paresseusement) |
+| `tests/bons-cadeaux-sql.test.js` | la migration appliquée à un **vrai Postgres** (PGlite, dépendance de test) : fonctions appelées, contrôle rejoué |
 | `api/bon-public.js` | l'offre (GET), l'achat, la lecture du bon imprimable |
 | `api/book-webhook.js` | l'aiguillage (KB moteur §11.5 bis) |
 | `pages/offrir.html`, `pages/bon.html`, `pages/utiliser.html` | les trois pages publiques, autonomes, trilingues |
@@ -116,17 +117,34 @@ aucun cron.
 - Les deux canaux muets → statut `echec`, alarme qui réveille.
 - L'annonce à l'hôte (`host_email_status`) : une fois, sans rejeu, même
   destinataire que l'annonce d'une réservation directe.
-- ⚠ Un envoi resté `en_cours` (fonction tuée entre la réservation et l'envoi)
-  n'est pas repris : à traiter par « Renvoyer » (A3).
+- **Un envoi resté `en_cours`** plus de 5 minutes (fonction tuée entre la
+  réservation et le résultat) passe `incertain` au rejeu suivant et sonne,
+  **sans renvoi**. Toute erreur après la réservation de l'envoi fait de même.
+- **Un bon déjà annulé** à sa création (remboursé avant, vu par la relecture)
+  n'annonce rien, ni à l'acheteur ni à l'hôte.
+- L'annonce à l'hôte ne se replie pas après une issue incertaine ; tout manque
+  sonne (`bon_vente_non_annoncee`, sans SMS), sauf un refus de l'hôte
+  (notifications e-mail coupées).
 
 ### 3.10 Les remboursements faits dans Stripe
 
-`charge.refunded` d'un bon → `bon_appliquer_remboursement(cumul)` : seul
-l'écart entre `amount_refunded` (cumul Stripe) et `refunded_cents` s'applique,
-donc un rejeu ne fait rien. Partiel → le solde baisse ; plus rien à dépenser →
-`cancelled` ; **rendu plus que le reste** → reste gelé et alarme
-`bon_rembourse_apres_usage`. Un remboursement arrivé avant la création du bon
-(rejeu de `completed`) est rattrapé : la création relit le PaymentIntent.
+Un `charge.refunded` est reconnu comme celui d'un bon par la **marque de la
+Charge** (Stripe y copie les metadata du PaymentIntent, que l'achat pose) ;
+tout autre remboursement reste au moteur. Puis `bon_appliquer_remboursement
+(cumul)` : seul l'écart entre `amount_refunded` (cumul Stripe) et
+`refunded_cents` s'applique, donc un rejeu ne fait rien. Partiel → le solde
+baisse ; plus rien à dépenser → `cancelled` ; **rendu plus que le reste** →
+reste gelé et alarme `bon_rembourse_apres_usage`. Une devise différente de
+celle du bon → rien n'est appliqué, alarme.
+
+Un remboursement d'un bon **pas encore créé** (le `completed` a échoué et sera
+rejoué) rend **500** : Stripe le rejoue quand le bon existe. Au-delà d'un jour,
+on cesse et on sonne (`bon_paiement_sans_bon`). Second filet : la création
+relit le PaymentIntent ; un échec de relecture sonne (`bon_relecture_impossible`,
+sans SMS).
+
+Toute exception **avant** la création du bon (clé de chiffrement absente, base
+en panne) sonne `bon_paiement_sans_bon` avant de rendre 500.
 
 ### 3.11 Carte seule, `paid` exigé
 
@@ -177,6 +195,5 @@ voyageurs (D2).
    moteur) ; Stripe Checkout et Radar protègent l'achat, la lecture du bon
    exige un jeton de 256 bits.
 2. **Un seul jeton imprimable vivant** (§3.3).
-3. **Un envoi resté `en_cours`** n'est pas repris (§3.9).
-4. **Pas d'écran de réglage de l'offre** : au lot A, l'offre se crée par SQL
+3. **Pas d'écran de réglage de l'offre** : au lot A, l'offre se crée par SQL
    (`docs/recette/recette-bons-cadeaux-a1.md`) ; l'écran vient au lot C.

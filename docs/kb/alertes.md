@@ -706,7 +706,7 @@ ARRIVE, un jour de dos-à-dos — était consigné sans rien envoyer. La clé vi
 types ; avec une clé, le pied de l'e-mail dit « 1 par fait ». L'appelant garantit déjà un seul appel par réservation et par modèle
 (`message_sent_log`).
 
-## Bons cadeaux — sept alertes fondateur (30 novembre 2026)
+## Bons cadeaux — huit alertes fondateur (30 novembre 2026)
 
 Spec : `docs/specs/spec-bons-cadeaux.md` §6.1. KB : `docs/kb/bons-cadeaux.md`.
 Toutes passent par `reportIncident` avec une **clé par fait** (la Session ou le
@@ -722,3 +722,10 @@ bon) : deux bons dans la même heure alertent chacun, l'anti-spam par
 | `bon_vente_non_annoncee` | l'annonce « bon vendu » à l'hôte n'est pas partie | non |
 | `bon_rembourse_apres_usage` | Stripe a rendu **plus que le reste** du bon : reste gelé, vérifier les séjours payés avec | oui |
 | `bon_module_indisponible` | le module des bons ne se charge pas : l'événement est rejoué par Stripe, le moteur n'est pas touché | oui |
+| `bon_relecture_impossible` | à la création du bon, la relecture du paiement chez Stripe a échoué : un remboursement fait avant ne serait pas vu | non |
+
+`bon_paiement_sans_bon` part aussi quand la **création** du bon lève (clé de
+chiffrement absente, base en panne) : le webhook rend 500 et Stripe rejoue,
+mais l'état n'est jamais silencieux. `bon_email_incertain` part aussi pour un
+envoi resté « en cours » plus de 5 minutes (fonction arrêtée), et pour toute
+erreur après la réservation de l'envoi.

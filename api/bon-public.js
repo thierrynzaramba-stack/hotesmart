@@ -170,14 +170,6 @@ async function acheter (body, res) {
   const t = libelles(lang)
   const retour = `${R.base()}/offrir/${encodeURIComponent(offre.token)}`
 
-  // ⚠ UN DOUBLE CLIC NE CREE PAS DEUX SESSIONS : meme demande dans la meme
-  // minute = meme cle, et Stripe rend la Session deja creee. Le reste du temps,
-  // chaque achat est une Session neuve — rien n'est tenu, rien a liberer.
-  const minute = Math.floor(Date.now() / 60000)
-  const cleStripe = 'bon_' + crypto.createHash('sha256')
-    .update([offre.id, email.toLowerCase(), montant.cents, debut.debut, beneficiaires, minute].join('|'))
-    .digest('hex').slice(0, 48)
-
   const metadata = {
     source: 'hotesmart-bon',
     offer_id: offre.id,
@@ -189,6 +181,18 @@ async function acheter (body, res) {
     lang,
     utm_source: utm
   }
+
+  // ⚠ UN DOUBLE CLIC NE CREE PAS DEUX SESSIONS : meme demande dans la meme
+  // minute = meme cle, et Stripe rend la Session deja creee. La cle hache TOUT
+  // ce qui part chez Stripe : une saisie corrigee dans la minute (un mot du
+  // message) est une autre demande — sinon Stripe refuserait la cle rejouee
+  // avec d'autres parametres, et l'acheteur lirait « paiement indisponible »
+  // (review A1, constat 7).
+  const minute = Math.floor(Date.now() / 60000)
+  const cleStripe = 'bon_' + crypto.createHash('sha256')
+    .update(JSON.stringify([offre.id, email.toLowerCase(), montant.cents, metadata, minute]))
+    .digest('hex').slice(0, 48)
+
   let session
   try {
     session = await stripe.checkout.sessions.create({
