@@ -595,6 +595,27 @@ n'écrive.
 **Cloisonnement** : le jeton d'URL dit de quel hôte vient l'événement, la
 tentative dit à quel hôte elle appartient — les deux **doivent** coïncider.
 
+### 11.5 bis Le même webhook porte les bons cadeaux (30 novembre 2026)
+
+Les bons cadeaux (`docs/kb/bons-cadeaux.md`) passent par **ce** webhook :
+aucun second webhook, aucun réglage Stripe à changer chez l'hôte. Mais ils ne
+doivent jamais pouvoir faire tomber un événement du moteur :
+
+- **Aiguillage en tête de `traiter`** : une Session `metadata.source =
+  'hotesmart-bon'` va au module des bons ; un `charge.refunded` y va **seulement
+  si aucune tentative** ne porte son PaymentIntent — et cette recherche passe
+  **avant** le filtre des remboursements partiels, qui ne vaut que pour une
+  tentative.
+- **Le module des bons est chargé paresseusement** (`_chargerModuleBon`), dans
+  sa seule branche : un `require` cassé n'atteint que les événements de bons
+  (500, Stripe rejoue, alerte `bon_module_indisponible`).
+  `tests/bons-cadeaux-aiguillage.test.js` prouve qu'un événement du moteur
+  passe avec ce module cassé.
+- **Un lien de paiement Stripe de l'hôte** (`payment_link` renseigné) n'est
+  **pas** un « paiement orphelin » : l'alarme, dont l'anti-spam porte sur (type,
+  bien vide) pendant une heure tous comptes confondus, aurait éteint celle d'un
+  vrai orphelin du moteur.
+
 ### 11.6 Ce que l'étape 2 ne fait pas
 
 Elle ne crée **aucune réservation**. Deux protections tant que l'étape 3 n'existe

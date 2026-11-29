@@ -705,3 +705,20 @@ ARRIVE, un jour de dos-à-dos — était consigné sans rien envoyer. La clé vi
 `detail.cle`, jamais dans `property_id` (RLS). Sans clé, rien ne change pour les autres
 types ; avec une clé, le pied de l'e-mail dit « 1 par fait ». L'appelant garantit déjà un seul appel par réservation et par modèle
 (`message_sent_log`).
+
+## Bons cadeaux — sept alertes fondateur (30 novembre 2026)
+
+Spec : `docs/specs/spec-bons-cadeaux.md` §6.1. KB : `docs/kb/bons-cadeaux.md`.
+Toutes passent par `reportIncident` avec une **clé par fait** (la Session ou le
+bon) : deux bons dans la même heure alertent chacun, l'anti-spam par
+(type, bien) ne fait pas taire le second.
+
+| type | quand | SMS |
+|---|---|---|
+| `bon_paiement_sans_bon` | une Session de bon payée, mais l'offre n'est pas sur ce compte, ou le montant est illisible : **argent pris, aucun bon** | oui |
+| `bon_email_non_envoye` | l'acheteur a payé et **aucun e-mail n'est parti** (deux canaux muets, pas d'adresse, code indéchiffrable) | oui |
+| `bon_email_incertain` | la connexion à Brevo a coupé en cours d'envoi : **ne pas renvoyer** sans vérifier auprès de l'acheteur | oui |
+| `bon_email_repli` | le bon est parti, mais sous l'enseigne HôteSmart (canal de l'hôte indisponible) | non |
+| `bon_vente_non_annoncee` | l'annonce « bon vendu » à l'hôte n'est pas partie | non |
+| `bon_rembourse_apres_usage` | Stripe a rendu **plus que le reste** du bon : reste gelé, vérifier les séjours payés avec | oui |
+| `bon_module_indisponible` | le module des bons ne se charge pas : l'événement est rejoué par Stripe, le moteur n'est pas touché | oui |

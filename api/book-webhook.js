@@ -127,10 +127,55 @@ const CIBLE = {
   'charge.refunded':            ETAT.REMBOURSE
 }
 
+// ─── LES BONS CADEAUX (docs/specs/spec-bons-cadeaux.md §3.11) ───────────────
+// Ils passent par CE webhook — aucun second webhook, aucun reglage Stripe a
+// changer chez l'hote — mais ils ne doivent JAMAIS pouvoir faire tomber les
+// evenements du moteur. D'ou trois choses :
+//   - l'aiguillage se fait AVANT tout le reste, sur une marque que seul notre
+//     serveur pose (`metadata.source`, Session signee) ;
+//   - le module des bons est charge PARESSEUSEMENT, dans sa seule branche : un
+//     `require` casse n'atteint que les evenements de bons ;
+//   - un remboursement va au bon SEULEMENT si aucune tentative du moteur ne
+//     porte son PaymentIntent.
+const SOURCE_BON = 'hotesmart-bon'
+
+function chargerModuleBon () {
+  return require('../lib/bons-cadeaux/webhook')
+}
+
+async function traiterBon (evenement, hote) {
+  let m
+  try {
+    // Lu sur `module.exports` a l'appel : un test peut le remplacer par un
+    // chargement qui leve, et prouver que le moteur passe quand meme.
+    m = module.exports._chargerModuleBon()
+  } catch (e) {
+    console.error('[book-webhook] module des bons indisponible', sansSecrets(e.message))
+    await alerter('bon_module_indisponible', hote.user_id, null,
+      `Module des bons indisponible (${e.message}) : ${evenement.type} non traite, Stripe le rejouera.`)
+    // 500 : Stripe rejouera l'evenement une fois le module repare.
+    throw e
+  }
+  return m.traiter(evenement, hote, { supabase })
+}
+
 async function traiter (evenement, hote) {
   const objet = evenement.data && evenement.data.object
   let cible = CIBLE[evenement.type]
   if (!objet || !cible) return
+
+  if (evenement.type.startsWith('checkout.session.')
+      && objet.metadata && objet.metadata.source === SOURCE_BON) {
+    return traiterBon(evenement, hote)
+  }
+  // ⚠ AVANT le filtre des remboursements partiels : celui-ci vaut pour une
+  // TENTATIVE du moteur, pas pour un bon (un remboursement partiel d'un bon
+  // baisse son solde). Les metadata de la Session ne sont pas recopiees sur la
+  // Charge : c'est le PaymentIntent qui dit a qui elle appartient.
+  if (evenement.type === 'charge.refunded' && objet.payment_intent) {
+    const duMoteur = await parColonne('payment_intent_id', objet.payment_intent)
+    if (!duMoteur) return traiterBon(evenement, hote)
+  }
 
   // ⚠ UN REMBOURSEMENT PARTIEL N'EST PAS UN REMBOURSEMENT. Constat de review :
   // Stripe emet `charge.refunded` pour TOUT remboursement, y compris un geste
@@ -160,6 +205,14 @@ async function traiter (evenement, hote) {
   if (!tentative) {
     // Un paiement qui ne correspond a aucune tentative. Si de l'argent a ete
     // pris, c'est une anomalie qui se voit tout de suite — jamais un silence.
+    if (cible === ETAT.PAYE && objet.payment_link) {
+      // ⚠ UN LIEN DE PAIEMENT STRIPE de l'hote n'est pas un orphelin : il n'a
+      // jamais eu de tentative. L'alarme ici eteindrait pendant une heure
+      // celle d'un VRAI orphelin (anti-spam par type et bien vide, tous comptes
+      // confondus). Spec bons cadeaux §3.8.
+      console.log('[book-webhook] paiement par lien Stripe de l hote, hors moteur', objet.id)
+      return
+    }
     if (cible === ETAT.PAYE) {
       console.error('[book-webhook] paiement ORPHELIN', objet.id)
       await alerter('paiement_orphelin', hote.user_id, null,
@@ -346,3 +399,6 @@ module.exports.config = { api: { bodyParser: false } }
 // Expose pour que le garde anti-surreservation soit eprouve pour de vrai, et
 // non par une lecture de source — c'est ce qui avait laisse passer le code mort.
 module.exports.claimActif = claimActif
+// Exposes pour les tests de l'aiguillage des bons (spec bons cadeaux §3.11).
+module.exports.traiter = traiter
+module.exports._chargerModuleBon = chargerModuleBon

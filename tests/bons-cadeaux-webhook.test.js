@@ -1,0 +1,217 @@
+// tests/bons-cadeaux-webhook.test.js
+// Spec : docs/specs/spec-bons-cadeaux.md §6.1 (points 4 a 8) — KB : docs/kb/bons-cadeaux.md
+//
+// LES EVENEMENTS STRIPE D'UN BON, sur une base double qui APPLIQUE ses filtres
+// (REVIEW.md regle 22). Ce qu'on prouve :
+//   - la valeur du bon vient de la Session SIGNEE, jamais des metadata ;
+//   - une offre d'un AUTRE compte ne cree rien, et l'argent pris sonne ;
+//   - l'e-mail part une fois, se replie, et ne se rejoue jamais apres une issue
+//     incertaine ;
+//   - un remboursement s'applique par son CUMUL, et sonne s'il depasse le reste.
+
+const test = require('node:test')
+const assert = require('node:assert')
+const crypto = require('crypto')
+
+process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'http://localhost'
+process.env.SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || 'test'
+process.env.BOOKING_SECRET_ENCRYPTION_KEY = crypto.randomBytes(32).toString('base64')
+process.env.APP_URL = 'https://hote.test/'
+
+const { baseEnregistreuse, filtre } = require('./outils/base-enregistreuse')
+const { traiter } = require('../lib/bons-cadeaux/webhook')
+const { chiffrer, dechiffrer } = require('../lib/chiffrement')
+
+const A = '11111111-1111-4111-8111-111111111111'
+const B = '22222222-2222-4222-8222-222222222222'
+const OFFRE = { id: 'offre-1', user_id: A, token: 'o'.repeat(43), name: 'Rien que nous deux', code_prefix: 'RQND', validity_months: 12, currency: 'EUR', content: { fr: { marque: 'Cœur de vie' } } }
+
+function session (extra = {}) {
+  return {
+    id: 'cs_1', object: 'checkout.session', payment_status: 'paid',
+    amount_total: 15000, currency: 'eur', payment_intent: 'pi_1',
+    customer_details: { email: 'marie@exemple.fr', name: 'Marie Dupont' },
+    metadata: {
+      source: 'hotesmart-bon', offer_id: 'offre-1', starts_on: '2027-01-05',
+      buyer_name: 'Marie Dupont', recipient_names: 'Léa et Tom', from_name: 'Marie',
+      message: 'Bon séjour', lang: 'fr', utm_source: 'ofurofutari',
+      // ⚠ Un champ que personne ne doit lire : la valeur vient de amount_total.
+      initial_cents: '1'
+    },
+    ...extra
+  }
+}
+const evt = (type, objet) => ({ type, data: { object: objet } })
+
+// Un monde : l'offre de A, un bon cree par la fonction SQL, et ses statuts.
+function monde ({ offre = OFFRE, bonCree = true, statutEmail = null, statutHote = null, reserveVide = false } = {}) {
+  const bon = {
+    id: 'bon-1', user_id: A, offer_id: offre && offre.id, code_chiffre: chiffrer('RQND-7KQ2M-X9HTA'), code_fin: '9HTA',
+    initial_cents: 15000, balance_cents: 15000, currency: 'EUR', starts_on: '2027-01-05', expires_on: '2028-01-05',
+    status: 'active', buyer_name: 'Marie Dupont', buyer_email: 'marie@exemple.fr', recipient_names: 'Léa et Tom',
+    from_name: 'Marie', message: 'Bon séjour', lang: 'fr', buyer_email_status: statutEmail, host_email_status: statutHote
+  }
+  const rpcs = []
+  const { client, requetes } = baseEnregistreuse((r) => {
+    if (r.table === 'gift_card_offers') return { data: offre }
+    if (r.table === 'gift_card_offer_properties') return { data: [{ property_id: 'p1', user_id: A, properties: { name: 'Ofuro Futari' } }] }
+    if (r.table === 'gift_cards' && r.op === 'select') return { data: bon }
+    if (r.table === 'gift_cards' && r.op === 'update') {
+      if (reserveVide && r.charge.buyer_email_status === 'en_cours') return { data: [] }
+      Object.assign(bon, r.charge)
+      return { data: [{ id: bon.id }] }
+    }
+    return { data: null }
+  }, {
+    rpc: (nom, args) => {
+      rpcs.push({ nom, args })
+      if (nom === 'bon_creer') return { data: [{ bon_id: 'bon-1', cree: bonCree, fin_le: '2028-01-05' }], error: null }
+      if (nom === 'bon_appliquer_remboursement') return { data: { applique: 3000, alarme: args.p_cumul > 15000, utilise: 0 }, error: null }
+      return { data: null, error: null }
+    }
+  })
+  const envois = { hote: [], plateforme: [], alertes: [] }
+  const deps = {
+    supabase: client,
+    envoyerHtml: async (m) => { envois.hote.push(m); return { ok: true } },
+    sendPlatformEmail: async (to, sujet, html) => { envois.plateforme.push({ to, sujet, html }); return { ok: true } },
+    destinataireHote: async () => ({ ok: true, email: 'hote@exemple.fr' }),
+    reportIncident: async (type, o) => { envois.alertes.push({ type, ...o }) },
+    cleDeLHote: async () => ({ ok: true, cle: 'rk_test_x' }),
+    stripeDe: () => ({ paymentIntents: { retrieve: async () => ({ latest_charge: { amount_refunded: 0 } }) } })
+  }
+  return { client, requetes, rpcs, bon, envois, deps }
+}
+
+const HOTE_A = { user_id: A }
+
+test('LE TEST QUI COMPTE : la valeur du bon vient de amount_total signe, et le compte du jeton', async () => {
+  const m = monde()
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  const c = m.rpcs.find(r => r.nom === 'bon_creer')
+  assert.ok(c, 'bon_creer appele')
+  assert.equal(c.args.p_user, A, 'le compte est celui du jeton de webhook')
+  assert.equal(c.args.p_bon.initial_cents, 15000, 'amount_total, jamais une metadata')
+  assert.equal(c.args.p_bon.checkout_session_id, 'cs_1', 'l idempotence par Session')
+  assert.equal(c.args.p_bon.starts_on, '2027-01-05')
+  assert.equal(c.args.p_bon.currency, 'EUR')
+  // Le code n'est jamais en clair dans ce qui part en base.
+  assert.ok(!JSON.stringify(c.args).includes('RQND-'), 'aucun code en clair')
+  assert.match(c.args.p_bon.code_hash, /^[0-9a-f]{64}$/)
+  assert.match(dechiffrer(c.args.p_bon.code_chiffre), /^RQND-[2-9A-HJ-NP-Z]{5}-[2-9A-HJ-NP-Z]{5}$/)
+  // L'offre est lue SUR CE COMPTE.
+  const lu = m.requetes.find(r => r.table === 'gift_card_offers')
+  assert.equal(filtre(lu, 'user_id'), A)
+})
+
+test('une offre d un AUTRE compte ne cree rien, et l argent pris SONNE', async () => {
+  const m = monde({ offre: { ...OFFRE, user_id: B } })
+  const r = await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.equal(r.ignore, 'offre_inconnue')
+  assert.equal(m.rpcs.length, 0, 'aucun bon cree')
+  assert.equal(m.envois.alertes[0].type, 'bon_paiement_sans_bon')
+  assert.equal(m.envois.alertes[0].cle, 'cs_1', 'une alerte par paiement, pas une par heure')
+})
+
+test('une Session terminee SANS paiement ne cree aucun bon', async () => {
+  const m = monde()
+  const r = await traiter(evt('checkout.session.completed', session({ payment_status: 'unpaid' })), HOTE_A, m.deps)
+  assert.equal(r.ignore, 'non_paye')
+  assert.equal(m.rpcs.length, 0)
+})
+
+test('l e-mail part par le canal de l hote, avec un lien imprimable dont SEULE l empreinte est en base', async () => {
+  const m = monde()
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.equal(m.envois.hote.length, 2, 'acheteur puis hote')
+  const a = m.envois.hote[0]
+  assert.equal(a.destinataire, 'marie@exemple.fr')
+  const lien = a.html.match(/https:\/\/hote\.test\/bon#([A-Za-z0-9_-]{43})/)
+  assert.ok(lien, 'lien vers le bon imprimable, jeton dans le FRAGMENT')
+  const empreinte = crypto.createHash('sha256').update(lien[1]).digest('hex')
+  assert.equal(m.bon.print_token_hash, empreinte, 'la base garde l empreinte du jeton envoye')
+  assert.ok(a.html.includes('https://hote.test/utiliser/' + OFFRE.token + '#RQND-7KQ2M-X9HTA'), 'lien « Utiliser mon bon » avec le code en fragment')
+  assert.equal(m.bon.buyer_email_status, 'envoye')
+  assert.equal(m.envois.hote[1].destinataire, 'hote@exemple.fr')
+  assert.equal(m.bon.host_email_status, 'envoye')
+  assert.equal(m.envois.plateforme.length, 0)
+})
+
+test('LE TEST QUI COMPTE : un envoi RESERVE ailleurs ne part pas une seconde fois', async () => {
+  // Deux livraisons simultanees : la seconde ne trouve plus le statut vide.
+  const m = monde({ reserveVide: true })
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.equal(m.envois.hote.filter(e => e.destinataire === 'marie@exemple.fr').length, 0)
+  const reserve = m.requetes.find(r => r.table === 'gift_cards' && r.op === 'update' && r.charge.buyer_email_status === 'en_cours')
+  assert.ok(reserve.filtres.some(f => f[0] === 'is' && f[1] === 'buyer_email_status' && f[2] === null),
+    'la reservation est CONDITIONNELLE au statut vide')
+})
+
+test('un rejeu de Stripe sur un bon deja envoye n envoie rien', async () => {
+  const m = monde({ bonCree: false, statutEmail: 'envoye', statutHote: 'envoye' })
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.equal(m.envois.hote.length + m.envois.plateforme.length, 0)
+})
+
+test('issue INCERTAINE : aucun repli, statut incertain, alarme', async () => {
+  const m = monde()
+  m.deps.envoyerHtml = async (x) => { m.envois.hote.push(x); return x.destinataire === 'marie@exemple.fr' ? { ok: false, incertain: true, raison: 'brevo_injoignable' } : { ok: true } }
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.equal(m.envois.plateforme.length, 0, 'jamais deux e-mails pour un paiement')
+  assert.equal(m.bon.buyer_email_status, 'incertain')
+  assert.ok(m.envois.alertes.some(a => a.type === 'bon_email_incertain'))
+})
+
+test('canal de l hote indisponible : repli plateforme, statut repli, incident sans SMS', async () => {
+  const m = monde()
+  m.deps.envoyerHtml = async (x) => { m.envois.hote.push(x); return { ok: false, permanent: true, raison: 'brevo_non_configure' } }
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.equal(m.envois.plateforme[0].to, 'marie@exemple.fr')
+  assert.equal(m.bon.buyer_email_status, 'repli')
+  assert.ok(m.envois.alertes.some(a => a.type === 'bon_email_repli'))
+  assert.ok(require('../lib/founder-notify').SANS_SMS.has('bon_email_repli'))
+})
+
+test('les deux canaux muets : statut echec et alarme qui REVEILLE', async () => {
+  const m = monde()
+  m.deps.envoyerHtml = async () => ({ ok: false, raison: 'brevo_500' })
+  m.deps.sendPlatformEmail = async () => ({ ok: false, error: 'ALERT_BREVO_API_KEY absente' })
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.equal(m.bon.buyer_email_status, 'echec')
+  assert.ok(m.envois.alertes.some(a => a.type === 'bon_email_non_envoye'))
+  assert.ok(!require('../lib/founder-notify').SANS_SMS.has('bon_email_non_envoye'))
+})
+
+test('un remboursement deja fait AVANT la creation est applique aussitot', async () => {
+  const m = monde()
+  m.deps.stripeDe = () => ({ paymentIntents: { retrieve: async (id) => { assert.equal(id, 'pi_1'); return { latest_charge: { amount_refunded: 3000 } } } } })
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  const r = m.rpcs.find(x => x.nom === 'bon_appliquer_remboursement')
+  assert.deepEqual(r && r.args, { p_user: A, p_bon: 'bon-1', p_cumul: 3000 })
+})
+
+test('charge.refunded : le CUMUL Stripe va a la fonction SQL, sur le bon de CE compte', async () => {
+  const m = monde()
+  await traiter(evt('charge.refunded', { payment_intent: 'pi_1', amount: 15000, amount_refunded: 3000, refunded: false }), HOTE_A, m.deps)
+  const r = m.rpcs.find(x => x.nom === 'bon_appliquer_remboursement')
+  assert.deepEqual(r.args, { p_user: A, p_bon: 'bon-1', p_cumul: 3000 }, 'un partiel N EST PAS ignore pour un bon')
+  const lu = m.requetes.find(x => x.table === 'gift_cards' && x.op === 'select')
+  assert.equal(filtre(lu, 'payment_intent_id'), 'pi_1')
+  assert.equal(filtre(lu, 'user_id'), A)
+  assert.equal(m.envois.alertes.length, 0)
+})
+
+test('un remboursement superieur au reste SONNE', async () => {
+  const m = monde()
+  await traiter(evt('charge.refunded', { payment_intent: 'pi_1', amount: 20000, amount_refunded: 20000, refunded: true }), HOTE_A, m.deps)
+  assert.ok(m.envois.alertes.some(a => a.type === 'bon_rembourse_apres_usage'))
+  assert.ok(!require('../lib/founder-notify').SANS_SMS.has('bon_rembourse_apres_usage'))
+})
+
+test('chaque type d alerte des bons a un libelle lisible', () => {
+  const { LABELS } = require('../lib/founder-notify')
+  for (const t of ['bon_paiement_sans_bon', 'bon_email_non_envoye', 'bon_email_incertain', 'bon_email_repli',
+    'bon_vente_non_annoncee', 'bon_rembourse_apres_usage', 'bon_module_indisponible']) {
+    assert.ok(LABELS[t], `${t} sans libelle : l e-mail fondateur afficherait le code brut`)
+  }
+})

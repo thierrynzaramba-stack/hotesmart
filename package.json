@@ -5,6 +5,7 @@
     "dotenv": "^17.4.2",
     "heic-decode": "^2.1.0",
     "jpeg-js": "^0.4.4",
+    "qrcode": "^1.5.4",
     "rrule": "^2.8.1",
     "stripe": "^22.1.1",
     "unpdf": "^2.2.1",

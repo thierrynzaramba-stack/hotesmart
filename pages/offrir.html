@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Bon cadeau</title>
+<!--
+  pages/offrir.html — la page d'ACHAT d'un bon cadeau, servie sur /offrir/<jeton>.
+  DOC : docs/kb/bons-cadeaux.md — Spec : docs/specs/spec-bons-cadeaux.md §6.1
+
+  MARQUE BLANCHE, comme pages/book.html : aucune marque HoteSmart. Le titre de
+  l'onglet devient le titre de l'offre.
+
+  AUTONOME : aucun CSS ni JS externe. Les polices sont HEBERGEES CHEZ NOUS
+  (/public/polices) : un lien Google Fonts transmettrait l'adresse IP du
+  visiteur a Google.
+
+  LE SERVEUR EST LA SEULE AUTORITE : la page propose, `api/bon-public` controle
+  (montant, date de debut, champs) et cree la Session chez l'hote. La page
+  n'additionne rien et n'invente aucun prix.
+-->
+<style>[hidden] { display: none !important; }</style>
+<style>
+  @font-face { font-family: Inter; font-weight: 400; font-display: swap; src: url(/public/polices/inter-latin-400-normal.woff2?v=1) format('woff2'); }
+  @font-face { font-family: Inter; font-weight: 500; font-display: swap; src: url(/public/polices/inter-latin-500-normal.woff2?v=1) format('woff2'); }
+  @font-face { font-family: Inter; font-weight: 600; font-display: swap; src: url(/public/polices/inter-latin-600-normal.woff2?v=1) format('woff2'); }
+  @font-face { font-family: Outfit; font-weight: 600; font-display: swap; src: url(/public/polices/outfit-latin-600-normal.woff2?v=1) format('woff2'); }
+  @font-face { font-family: Outfit; font-weight: 700; font-display: swap; src: url(/public/polices/outfit-latin-700-normal.woff2?v=1) format('woff2'); }
+  :root { --nuit: #1B2340; --texte2: #4A5068; --rose: #B23A64; --rose-doux: #FBEFF3; --trait: #C9CDDA; --refuse: #b4342f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--nuit); font: 15px/1.5 Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .enveloppe { max-width: 720px; margin: 0 auto; padding: 24px 18px 72px; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 26px; }
+  .marque { font-family: Outfit, sans-serif; font-weight: 600; font-size: 13px; letter-spacing: .18em; text-transform: uppercase; color: var(--rose); }
+  .langues { display: flex; gap: 2px; border: 1px solid var(--trait); border-radius: 8px; padding: 2px; }
+  .langues button { border: 0; background: none; font: inherit; font-size: 12px; font-weight: 500; color: var(--texte2); padding: 6px 10px; border-radius: 6px; cursor: pointer; min-height: 32px; }
+  .langues button[aria-pressed="true"] { background: var(--rose-doux); color: var(--rose); }
+  h1 { font-family: Outfit, sans-serif; font-weight: 700; font-size: clamp(34px, 7vw, 52px); line-height: 1.05; letter-spacing: -.02em; margin: 0 0 10px; }
+  .sous-titre { font-size: 18px; color: var(--texte2); margin: 0 0 22px; }
+  .biens { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 28px; }
+  .bien { background: var(--rose-doux); border-radius: 16px; padding: 18px 20px; }
+  .bien .etiquette { font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--rose); }
+  .bien .nom { font-family: Outfit, sans-serif; font-weight: 600; font-size: 20px; }
+  .bien .desc { font-size: 14px; color: var(--texte2); }
+  form { display: flex; flex-direction: column; gap: 18px; }
+  fieldset { border: 0; margin: 0; padding: 0; }
+  legend, label { display: block; font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--texte2); margin-bottom: 6px; }
+  .montants { display: flex; flex-wrap: wrap; gap: 8px; }
+  .montants button { min-height: 44px; min-width: 76px; border: 1px solid var(--trait); background: #fff; border-radius: 10px; font: inherit; font-weight: 600; color: var(--nuit); cursor: pointer; }
+  .montants button[aria-pressed="true"] { border-color: var(--nuit); background: var(--nuit); color: #fff; }
+  input, textarea { width: 100%; font: inherit; color: var(--nuit); border: 1px solid var(--trait); border-radius: 10px; padding: 11px 12px; min-height: 44px; background: #fff; }
+  input:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--rose); outline-offset: 1px; }
+  textarea { min-height: 88px; resize: vertical; }
+  .deux { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 560px) { .deux { grid-template-columns: 1fr; } }
+  .aide { font-size: 13px; color: var(--texte2); margin-top: 4px; }
+  .payer { min-height: 52px; border: 0; border-radius: 12px; background: var(--rose); color: #fff; font: inherit; font-weight: 600; font-size: 17px; cursor: pointer; }
+  .payer[disabled] { opacity: .6; cursor: wait; }
+  .erreur { color: var(--refuse); font-size: 14px; }
+  .message-page { background: var(--rose-doux); border-radius: 14px; padding: 18px 20px; font-size: 16px; margin-bottom: 22px; }
+  .conditions { font-size: 12px; line-height: 1.55; color: var(--texte2); }
+</style>
+</head>
+<body>
+<div class="enveloppe">
+  <header>
+    <div class="marque" id="marque"></div>
+    <div class="langues" id="langues" role="group" aria-label="Langue"></div>
+  </header>
+  <div id="etat" class="message-page" hidden></div>
+  <main id="contenu" hidden>
+    <h1 id="titre"></h1>
+    <p class="sous-titre" id="sous-titre"></p>
+    <div class="biens" id="biens"></div>
+    <form id="formulaire" novalidate>
+      <fieldset>
+        <legend id="l-montant"></legend>
+        <div class="montants" id="montants"></div>
+        <label for="montant-libre" id="l-libre" style="margin-top:12px"></label>
+        <input id="montant-libre" type="number" inputmode="numeric" step="1">
+        <div class="aide" id="aide-montant"></div>
+      </fieldset>
+      <div>
+        <label for="debut" id="l-debut"></label>
+        <input id="debut" type="date">
+        <div class="aide" id="aide-debut"></div>
+      </div>
+      <div class="deux">
+        <div><label for="beneficiaires" id="l-beneficiaires"></label><input id="beneficiaires" maxlength="150" autocomplete="off"></div>
+        <div><label for="de-la-part" id="l-de-la-part"></label><input id="de-la-part" maxlength="100" autocomplete="off"></div>
+      </div>
+      <div><label for="message" id="l-message"></label><textarea id="message" maxlength="300"></textarea></div>
+      <div class="deux">
+        <div><label for="nom" id="l-nom"></label><input id="nom" maxlength="100" autocomplete="name"></div>
+        <div><label for="email" id="l-email"></label><input id="email" type="email" maxlength="200" autocomplete="email"></div>
+      </div>
+      <p class="conditions" id="conditions"></p>
+      <div class="erreur" id="erreur" role="alert" hidden></div>
+      <button class="payer" id="payer" type="submit"></button>
+    </form>
+  </main>
+</div>
+<script>
+'use strict';
+var T = {
+  fr: {
+    _nom: 'FR', _loc: 'fr-FR', bon_cadeau: 'Bon cadeau',
+    chargement: 'Chargement…', introuvable: 'Ce bon cadeau n’est plus proposé.', panne: 'La page est momentanément indisponible. Merci de réessayer dans un instant.',
+    montant: 'Montant du bon', libre: 'Ou un autre montant (en euros)', aide_montant: 'De {min} à {max} €.',
+    debut: 'Valable à partir du', aide_debut: 'Le bon est valable {mois} mois à partir de cette date, jusqu’au {fin}.',
+    beneficiaires: 'Pour (prénom·s)', de_la_part: 'De la part de', message: 'Un mot doux (facultatif)',
+    nom: 'Votre nom', email: 'Votre e-mail (le bon y sera envoyé)',
+    conditions: 'Le bon est envoyé par e-mail dès le paiement, avec un QR code pour réserver en ligne. Sa valeur est déduite du prix du séjour au tarif du jour de la réservation ; le complément éventuel se règle en ligne. Réservation uniquement en ligne. Transmissible ; rétractation possible 14 jours après l’achat s’il n’a pas servi ; ensuite ni remboursable ni échangeable contre de l’argent.',
+    payer: 'Payer {montant}', payer_vide: 'Choisissez un montant', redirection: 'Redirection vers le paiement sécurisé…',
+    ok: 'Merci ! Votre paiement a bien été reçu. Le bon cadeau arrive par e-mail dans quelques instants.',
+    annule: 'Le paiement a été annulé. Rien n’a été prélevé — vous pouvez recommencer.',
+    e_montant_invalide: 'Choisissez un montant en euros entiers.', e_montant_trop_bas: 'Le montant minimum est de {min} €.', e_montant_trop_haut: 'Le montant maximum est de {max} €.',
+    e_debut_invalide: 'Choisissez une date de début.', e_debut_passe: 'La date de début ne peut pas être passée.', e_debut_trop_loin: 'Cette date de début est trop lointaine.',
+    e_nom_manquant: 'Indiquez votre nom.', e_email_invalide: 'Cette adresse e-mail ne semble pas valide.', e_beneficiaire_manquant: 'Indiquez le ou les prénoms des bénéficiaires.',
+    e_paiement_non_configure: 'Le paiement en ligne n’est pas disponible pour le moment.', e_defaut: 'Le paiement n’a pas pu démarrer. Merci de réessayer.'
+  },
+  es: {
+    _nom: 'ES', _loc: 'es-ES', bon_cadeau: 'Tarjeta regalo',
+    chargement: 'Cargando…', introuvable: 'Esta tarjeta regalo ya no está disponible.', panne: 'La página no está disponible en este momento. Inténtelo de nuevo en unos instantes.',
+    montant: 'Importe de la tarjeta', libre: 'U otro importe (en euros)', aide_montant: 'De {min} a {max} €.',
+    debut: 'Válida a partir del', aide_debut: 'La tarjeta es válida {mois} meses a partir de esta fecha, hasta el {fin}.',
+    beneficiaires: 'Para (nombre·s)', de_la_part: 'De parte de', message: 'Unas palabras (opcional)',
+    nom: 'Su nombre', email: 'Su correo (le enviaremos la tarjeta)',
+    conditions: 'La tarjeta se envía por correo tras el pago, con un código QR para reservar en línea. Su valor se descuenta del precio de la estancia a la tarifa del día de la reserva; la posible diferencia se paga en línea. Reserva únicamente en línea. Transferible; desistimiento posible durante 14 días tras la compra si no se ha usado; después, no reembolsable ni canjeable por dinero.',
+    payer: 'Pagar {montant}', payer_vide: 'Elija un importe', redirection: 'Redirigiendo al pago seguro…',
+    ok: '¡Gracias! Hemos recibido su pago. La tarjeta regalo llegará por correo en unos instantes.',
+    annule: 'El pago se ha cancelado. No se ha cobrado nada; puede volver a empezar.',
+    e_montant_invalide: 'Elija un importe en euros enteros.', e_montant_trop_bas: 'El importe mínimo es de {min} €.', e_montant_trop_haut: 'El importe máximo es de {max} €.',
+    e_debut_invalide: 'Elija una fecha de inicio.', e_debut_passe: 'La fecha de inicio no puede ser pasada.', e_debut_trop_loin: 'Esta fecha de inicio es demasiado lejana.',
+    e_nom_manquant: 'Indique su nombre.', e_email_invalide: 'Este correo no parece válido.', e_beneficiaire_manquant: 'Indique el nombre de los beneficiarios.',
+    e_paiement_non_configure: 'El pago en línea no está disponible por el momento.', e_defaut: 'No se ha podido iniciar el pago. Inténtelo de nuevo.'
+  },
+  en: {
+    _nom: 'EN', _loc: 'en-GB', bon_cadeau: 'Gift card',
+    chargement: 'Loading…', introuvable: 'This gift card is no longer offered.', panne: 'This page is temporarily unavailable. Please try again in a moment.',
+    montant: 'Gift card value', libre: 'Or another amount (in euros)', aide_montant: 'From {min} to {max} €.',
+    debut: 'Valid from', aide_debut: 'The gift card is valid for {mois} months from this date, until {fin}.',
+    beneficiaires: 'For (first name·s)', de_la_part: 'From', message: 'A few words (optional)',
+    nom: 'Your name', email: 'Your email (we will send the gift card there)',
+    conditions: 'The gift card is emailed as soon as payment is made, with a QR code to book online. Its value is deducted from the price of the stay at the rate on the day of booking; any difference is paid online. Online booking only. Transferable; may be cancelled within 14 days of purchase if unused; after that, non-refundable and not exchangeable for cash.',
+    payer: 'Pay {montant}', payer_vide: 'Choose an amount', redirection: 'Redirecting to secure payment…',
+    ok: 'Thank you! Your payment has been received. The gift card will arrive by email in a moment.',
+    annule: 'The payment was cancelled. Nothing was charged — you can start again.',
+    e_montant_invalide: 'Choose a whole number of euros.', e_montant_trop_bas: 'The minimum amount is {min} €.', e_montant_trop_haut: 'The maximum amount is {max} €.',
+    e_debut_invalide: 'Choose a start date.', e_debut_passe: 'The start date cannot be in the past.', e_debut_trop_loin: 'This start date is too far ahead.',
+    e_nom_manquant: 'Please enter your name.', e_email_invalide: 'This email address does not look valid.', e_beneficiaire_manquant: 'Please enter the recipients’ first names.',
+    e_paiement_non_configure: 'Online payment is not available at the moment.', e_defaut: 'The payment could not start. Please try again.'
+  }
+};
+
+var params = new URLSearchParams(location.search);
+var jeton = (location.pathname.split('/').filter(Boolean)[1] || '');
+var langue = (function () {
+  var l = (params.get('lang') || navigator.language || 'fr').slice(0, 2).toLowerCase();
+  return T[l] ? l : 'fr';
+})();
+var offre = null;
+var choisi = null;
+
+function $ (id) { return document.getElementById(id); }
+function t (k, v) {
+  var s = T[langue][k] || T.fr[k] || '';
+  Object.keys(v || {}).forEach(function (n) { s = s.split('{' + n + '}').join(v[n]); });
+  return s;
+}
+function euros (n) {
+  return new Intl.NumberFormat(T[langue]._loc, { style: 'currency', currency: (offre && offre.devise) || 'EUR', maximumFractionDigits: 0 }).format(n);
+}
+function dateLongue (s) {
+  return new Intl.DateTimeFormat(T[langue]._loc, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(s + 'T00:00:00Z'));
+}
+// Meme regle que lib/bons-cadeaux/regles.js (ajouterMois) : le 31 + 1 mois = le
+// dernier jour du mois suivant. Ne sert qu'a AFFICHER ; le serveur fait foi.
+function ajouterMois (s, n) {
+  var p = s.split('-').map(Number);
+  var c = new Date(Date.UTC(p[0], p[1] - 1 + n, 1));
+  var dernier = new Date(Date.UTC(c.getUTCFullYear(), c.getUTCMonth() + 1, 0)).getUTCDate();
+  c.setUTCDate(Math.min(p[2], dernier));
+  return c.toISOString().slice(0, 10);
+}
+function etat (texte) { $('etat').textContent = texte; $('etat').hidden = !texte; }
+
+function langues () {
+  var g = $('langues'); g.textContent = '';
+  Object.keys(T).forEach(function (l) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = T[l]._nom; b.setAttribute('aria-pressed', String(l === langue));
+    b.addEventListener('click', function () { langue = l; document.documentElement.lang = l; rendre(); });
+    g.appendChild(b);
+  });
+}
+
+function montantActuel () {
+  var libre = $('montant-libre').value.trim();
+  if (libre !== '') return Number(libre);
+  return choisi;
+}
+
+function majBouton () {
+  var m = montantActuel();
+  $('payer').textContent = (m && Number.isInteger(m)) ? t('payer', { montant: euros(m) }) : t('payer_vide');
+}
+
+function majDebut () {
+  var d = $('debut').value;
+  $('aide-debut').textContent = d ? t('aide_debut', { mois: offre.vente.validite_mois, fin: dateLongue(ajouterMois(d, offre.vente.validite_mois)) }) : '';
+}
+
+function rendre () {
+  langues();
+  var c = (offre && offre.contenu[langue]) || {};
+  $('marque').textContent = [c.marque, t('bon_cadeau')].filter(Boolean).join(' · ');
+  if (!offre) return;
+  document.title = c.titre || offre.nom;
+  $('titre').textContent = c.titre || offre.nom;
+  $('sous-titre').textContent = c.sous_titre || '';
+  $('sous-titre').hidden = !c.sous_titre;
+  var biens = $('biens'); biens.textContent = '';
+  (c.biens || []).forEach(function (b) {
+    var d = document.createElement('div'); d.className = 'bien';
+    [['etiquette', b.etiquette], ['nom', b.nom], ['desc', b.description]].forEach(function (x) {
+      if (!x[1]) return;
+      var e = document.createElement('div'); e.className = x[0]; e.textContent = x[1]; d.appendChild(e);
+    });
+    biens.appendChild(d);
+  });
+  var v = offre.vente;
+  $('l-montant').textContent = t('montant');
+  var m = $('montants'); m.textContent = '';
+  v.suggeres.forEach(function (n) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = euros(n); b.setAttribute('aria-pressed', String(choisi === n && $('montant-libre').value === ''));
+    b.addEventListener('click', function () { choisi = n; $('montant-libre').value = ''; rendre(); });
+    m.appendChild(b);
+  });
+  $('l-libre').textContent = t('libre');
+  $('montant-libre').min = v.min; $('montant-libre').max = v.max;
+  $('aide-montant').textContent = t('aide_montant', { min: v.min, max: v.max });
+  $('l-debut').textContent = t('debut');
+  $('debut').min = v.debut_min; $('debut').max = v.debut_max;
+  if (!$('debut').value) $('debut').value = v.debut_min;
+  majDebut();
+  ['beneficiaires', 'de_la_part', 'message', 'nom', 'email'].forEach(function (k) { $('l-' + k.replace(/_/g, '-')).textContent = t(k); });
+  $('conditions').textContent = t('conditions');
+  majBouton();
+}
+
+function erreur (code) {
+  var v = (offre && offre.vente) || {};
+  $('erreur').textContent = t('e_' + code, { min: v.min, max: v.max }) || t('e_defaut');
+  $('erreur').hidden = false;
+}
+
+async function payer (ev) {
+  ev.preventDefault();
+  $('erreur').hidden = true;
+  var corps = {
+    action: 'acheter', token: jeton, montant: montantActuel(), debut: $('debut').value,
+    acheteur: { nom: $('nom').value, email: $('email').value },
+    beneficiaires: $('beneficiaires').value, de_la_part: $('de-la-part').value, message: $('message').value,
+    lang: langue, utm_source: params.get('utm_source') || ''
+  };
+  $('payer').disabled = true; $('payer').textContent = t('redirection');
+  try {
+    var r = await fetch('/api/bon-public', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
+    var j = await r.json().catch(function () { return {}; });
+    if (r.ok && j.url) { location.assign(j.url); return; }
+    erreur(j.error || 'defaut');
+  } catch (e) {
+    erreur('defaut');
+  }
+  $('payer').disabled = false; majBouton();
+}
+
+async function charger () {
+  langues();
+  etat(t('chargement'));
+  try {
+    var r = await fetch('/api/bon-public?page=offrir&offre=' + encodeURIComponent(jeton));
+    if (r.status === 404) { etat(t('introuvable')); return; }
+    if (!r.ok) { etat(t('panne')); return; }
+    offre = await r.json();
+  } catch (e) { etat(t('panne')); return; }
+  etat('');
+  if (params.get('paiement') === 'ok') etat(t('ok'));
+  if (params.get('paiement') === 'annule') etat(t('annule'));
+  choisi = offre.vente.suggeres.length ? offre.vente.suggeres[Math.min(1, offre.vente.suggeres.length - 1)] : null;
+  $('contenu').hidden = params.get('paiement') === 'ok';
+  rendre();
+}
+
+$('montant-libre').addEventListener('input', function () { rendre(); });
+$('debut').addEventListener('change', majDebut);
+$('formulaire').addEventListener('submit', payer);
+charger();
+</script>
+</body>
+</html>

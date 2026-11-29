@@ -477,14 +477,16 @@ et les données de l'acheteur à tout jeton de session de l'hôte — alors que
      (`buyer_email_status` passe de `null` à `en_cours`) : deux livraisons
      simultanées du webhook n'envoient pas deux e-mails ;
    - clé Brevo de l'hôte (`envoyerHtml`, étendu d'une pièce jointe
-     facultative) ; configuration absente ou refus permanent → **repli
-     plateforme** (`sendPlatformEmail`, étendu lui aussi à la pièce jointe)
-     avec l'incident `email_bon_repli` ;
-   - échec **transitoire** (5xx, 429, quota) → statut remis à `null` et
-     **réponse 500 au webhook** : Stripe rejoue (jusqu'à 3 jours), et le
-     rejeu, qui trouve le bon déjà créé, ne refait que l'envoi. Aucun cron ;
-   - issue **incertaine** → pas de rejeu, alarme ; tout autre échec (repli
-     compris) → alarme. Le contenu : récapitulatif de la maquette (corrigée,
+     facultative en A2) ; **tout échec non incertain** → **repli
+     plateforme** (`sendPlatformEmail`, étendu lui aussi en A2) avec
+     l'incident `bon_email_repli` ;
+   - ⚠ *Changé au codage d'A1* : la version précédente faisait rendre 500 au
+     webhook sur un échec transitoire, pour que Stripe rejoue. Le repli
+     immédiat le rend inutile, suit l'arbitrage déjà pris pour la
+     confirmation de réservation, et ne fait jamais échouer le webhook du
+     moteur pour un e-mail. Aucun cron ;
+   - issue **incertaine** → pas de repli, alarme ; les deux canaux muets →
+     alarme qui réveille. Le contenu : récapitulatif de la maquette (corrigée,
      §6.2), lien vers le bon imprimable, PDF dès A2.
 6. **E-mail à l'hôte** : « Bon vendu — 150 € — pour … — code se terminant par
    …» au profil propriétaire (même destinataire que `notif-hote-resa.js`).
@@ -502,7 +504,8 @@ et les données de l'acheteur à tout jeton de session de l'hôte — alors que
 8. Session portant un `payment_link` : trace, pas d'alarme « orphelin »
    (§3.8).
 
-**Page imprimable** `/bon#<jeton>` : la maquette corrigée (§6.2), A4 paysage,
+**Page imprimable** `/bon#<jeton>` : la maquette corrigée (§6.2), **QR code
+compris dès A1** (SVG dessiné par le serveur, `qrcode`), A4 paysage,
 bouton « Imprimer / Enregistrer en PDF », `noindex`, `private, no-store`, lue
 par `POST /api/bon-public { action: 'lire' }`.
 

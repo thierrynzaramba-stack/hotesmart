@@ -1,0 +1,182 @@
+# Bons cadeaux — connaissances
+
+> Spec : `docs/specs/spec-bons-cadeaux.md` (décisions de Thierry du 29 novembre
+> 2026, §4). Modifier `lib/bons-cadeaux/`, `api/bon-public.js`,
+> `pages/offrir.html`, `pages/bon.html` ou `pages/utiliser.html` = mettre ce
+> fichier à jour DANS LE MÊME COMMIT.
+
+## 1. Ce que c'est
+
+Un visiteur achète un bon d'un montant libre sur `/offrir/<jeton de l'offre>`,
+le paie **chez l'hôte** (Stripe Checkout, clé restreinte de l'hôte), et reçoit
+un e-mail avec le lien de son bon imprimable. Le bon porte un QR code vers
+`/utiliser/<jeton de l'offre>#<code>`, où le bénéficiaire choisit sa bulle ;
+il paiera en ligne avec son code quand le moteur l'acceptera (lot B1).
+
+**Lot A1 livré (cette KB)** : migration, achat, création du bon au webhook,
+e-mails à l'acheteur et à l'hôte, page imprimable avec QR, page « Utiliser mon
+bon » **en attente**. Restent : A2 (PDF joint), B1 (code dans le moteur), A3
+(page des bons de l'hôte), B2 (ré-crédit selon la politique, fiche, revenus),
+C (offres et émission dans HôteSmart).
+
+## 2. Les pièces
+
+| Fichier | Rôle |
+|---|---|
+| `migrations/2026-11-30-bons-cadeaux.sql` | tables, RLS service seul, journal immuable, `bon_creer`, `bon_appliquer_remboursement` |
+| `migrations/2026-11-30-controle-bons-cadeaux.sql` | contrôle en lecture seule, 8 lignes `ok` |
+| `lib/bons-cadeaux/code.js` | code (génération, HMAC), jeton imprimable |
+| `lib/bons-cadeaux/regles.js` | montant, dates (Paris), état d'un bon, nettoyage des champs |
+| `lib/bons-cadeaux/contenu.js` | **les textes du bon**, une seule fois : page imprimable, e-mail, PDF (A2) |
+| `lib/bons-cadeaux/webhook.js` | les événements Stripe d'un bon (chargé paresseusement) |
+| `api/bon-public.js` | l'offre (GET), l'achat, la lecture du bon imprimable |
+| `api/book-webhook.js` | l'aiguillage (KB moteur §11.5 bis) |
+| `pages/offrir.html`, `pages/bon.html`, `pages/utiliser.html` | les trois pages publiques, autonomes, trilingues |
+| `public/polices/` | Inter et Outfit (licence OFL), hébergées chez nous |
+
+## 3. Les règles gravées
+
+### 3.1 Rien n'est stocké avant le paiement
+
+Les champs de l'acheteur voyagent dans les `metadata` de la Checkout Session
+(message borné à 300 caractères, limite Stripe 500). Le bon naît au webhook,
+avec **`amount_total` de la Session signée** comme valeur : aucun chiffre du
+navigateur. Aucune donnée d'un acheteur qui n'a pas payé n'est chez nous, donc
+aucune purge.
+
+⚠ Les `metadata` de la Session ne suivent **ni sur le PaymentIntent ni sur la
+Charge** : l'achat pose aussi `payment_intent_data.metadata`, et le bon garde
+son `payment_intent_id`, par lequel un remboursement le retrouve.
+
+### 3.2 Le code ne se stocke jamais en clair
+
+`code_hash` (HMAC-SHA256, clé dérivée par HKDF de
+`BOOKING_SECRET_ENCRYPTION_KEY`), `code_chiffre` (AES-256-GCM,
+`lib/chiffrement.js`), `code_fin` (4 derniers signes). Un SHA-256 nu ne suffit
+pas : 50 bits se cassent hors ligne. Format `RQND-7KQ2M-X9HTA`, alphabet de 32
+signes sans 0/O ni 1/I, tiré par `crypto.randomInt`. Collision de code
+(une chance sur 10^15) : le webhook retire un autre code.
+
+### 3.3 Le lien du bon imprimable : fragment, empreinte, un seul vivant
+
+`/bon#<jeton>` : le jeton (32 octets) voyage dans le **fragment**, est **posté**
+à l'API, et seule son **empreinte** (`print_token_hash`) est en base. Il est
+tiré **au moment de l'envoi de l'e-mail**, dans la même écriture qui réserve
+l'envoi. ⚠ Limite assumée au lot A1 : un seul jeton vit à la fois — le renvoi
+du bon (A3) en tirera un nouveau et l'ancien lien cessera de marcher.
+
+### 3.4 Service seul, exception écrite à REVIEW.md règle 5
+
+RLS activée, politique `TO authenticated USING (false)`, `revoke all` pour
+`anon` et `authenticated`, sur les quatre tables — comme `booking_links` et
+`booking_attempts`. Une politique « par compte » laisserait le navigateur lire
+le code chiffré et réécrire le solde. Les deux fonctions SQL sont
+`security definer`, prennent `p_user`, refusent un autre compte, et sont
+retirées à `anon` et `authenticated`.
+
+### 3.5 Le journal est immuable pour de vrai
+
+`gift_card_movements` : un trigger refuse `update`, `delete` et `truncate`,
+service key comprise. `gift_cards.balance_cents` est la copie du dernier
+`balance_after_cents`, écrite dans la même transaction. Une erreur se corrige
+par un mouvement inverse.
+
+### 3.6 Les biens suivent l'offre (D3)
+
+`gift_card_offer_properties` (vraie clé étrangère, dans
+`transfert_tables_uuid`) porte les biens **et** le lien de réservation de
+chacun. Un trigger refuse une ligne dont l'offre, le bien ou le lien n'est pas
+du même compte, ou un lien d'un autre bien. Retirer un bien de l'offre le
+retire des bons déjà vendus.
+
+### 3.7 Vendre n'est pas la validité des bons
+
+`sale_active = false` ferme `/offrir` ; `/utiliser` et le bon imprimable
+restent servis : les bons vendus valent jusqu'à leur date de fin.
+
+### 3.8 Les dates : début choisi, fin incluse, jour lu à Paris
+
+L'acheteur choisit la date de début (au plus tôt aujourd'hui **à Paris**, au
+plus tard + `max_start_days`). Fin = début + `validity_months` (la fonction
+SQL la calcule ; le 31 janvier + 1 mois = le 28 février), **incluse**. « Pas
+encore valable », « expiré » et « épuisé » se **lisent** des dates et du solde :
+aucun cron.
+
+### 3.9 Les e-mails : réservés avant d'être faits, repli, jamais deux fois
+
+- L'envoi à l'acheteur est **réservé** par une écriture conditionnelle
+  (`buyer_email_status` passe de `null` à `en_cours`) : deux livraisons
+  simultanées du webhook n'envoient pas deux e-mails.
+- Canal de l'hôte (`envoyerHtml`) ; tout échec **non incertain** → **repli
+  plateforme** (`sendPlatformEmail`) avec l'incident `bon_email_repli` : même
+  arbitrage que la confirmation de réservation (17 septembre). La spec
+  prévoyait un rejeu Stripe sur échec transitoire ; le repli immédiat le rend
+  inutile et ne fait jamais rendre 500 au webhook pour un e-mail.
+- Issue **incertaine** → aucun repli, statut `incertain`, alarme.
+- Les deux canaux muets → statut `echec`, alarme qui réveille.
+- L'annonce à l'hôte (`host_email_status`) : une fois, sans rejeu, même
+  destinataire que l'annonce d'une réservation directe.
+- ⚠ Un envoi resté `en_cours` (fonction tuée entre la réservation et l'envoi)
+  n'est pas repris : à traiter par « Renvoyer » (A3).
+
+### 3.10 Les remboursements faits dans Stripe
+
+`charge.refunded` d'un bon → `bon_appliquer_remboursement(cumul)` : seul
+l'écart entre `amount_refunded` (cumul Stripe) et `refunded_cents` s'applique,
+donc un rejeu ne fait rien. Partiel → le solde baisse ; plus rien à dépenser →
+`cancelled` ; **rendu plus que le reste** → reste gelé et alarme
+`bon_rembourse_apres_usage`. Un remboursement arrivé avant la création du bon
+(rejeu de `completed`) est rattrapé : la création relit le PaymentIntent.
+
+### 3.11 Carte seule, `paid` exigé
+
+`payment_method_types: ['card']` (Apple Pay et Google Pay compris) et
+`payment_status === 'paid'` au webhook : un moyen à confirmation différée
+terminerait la Session sans argent (spec §3.9, défaut préexistant du moteur).
+
+### 3.12 « Utiliser mon bon » ne montre aucun lien avant le lot B1
+
+`RESERVATION_PAR_BON_OUVERTE = false` (`api/bon-public.js`) : la page dit
+« la réservation avec votre bon ouvre le … » (`redeem_opens_on` de l'offre).
+Un lien vers le moteur ferait payer le plein prix. La page ne lit pas le bon et
+n'affiche aucun solde : ce serait une seconde porte d'essai des codes.
+
+## 4. Les pages
+
+- **Autonomes**, comme `pages/book.html` : aucun CSS ni JS externe, règle
+  `[hidden]` en ligne, polices servies depuis `/public/polices` (cache long ;
+  un fichier remplacé change de nom ou de `?v=`).
+- **Marque blanche** : aucune mention HôteSmart ; le titre de l'onglet est
+  celui de l'offre.
+- **Trilingues** (FR, ES, EN) ; les textes de l'offre viennent de
+  `gift_card_offers.content[langue]`, avec repli sur le français champ par
+  champ.
+- Le bon imprimable : A4 paysage, `@page` sans marge, bouton « Imprimer /
+  Enregistrer en PDF », QR en SVG dessiné par le serveur (`qrcode`, MIT).
+
+## 5. Le contenu d'une offre (`gift_card_offers.content`)
+
+```json
+{ "fr": { "marque": "Cœur de vie", "titre": "Rien que nous deux",
+          "sous_titre": "Une nuit à deux, dans la bulle de votre choix.",
+          "signature": "À très vite,\nThierry, Tiphaine et les enfants",
+          "conditions": "(facultatif : remplace le texte par défaut)",
+          "biens": { "<uuid du bien>": { "etiquette": "La bulle en ville",
+            "nom": "Ofuro Futari · Toulouse", "description": "…", "site": "ofurofutari.fr" } } },
+  "es": { … }, "en": { … } }
+```
+
+Sans texte, une carte de bien prend le nom du bien. Les conditions par défaut
+(`contenu.js`) disent la réservation uniquement en ligne, la rétractation de
+14 jours et l'absence de remboursement ensuite — **sans** plafond de
+voyageurs (D2).
+
+## 6. Dettes
+
+1. **Aucune limitation de débit** sur `/api/bon-public` (même dette que le
+   moteur) ; Stripe Checkout et Radar protègent l'achat, la lecture du bon
+   exige un jeton de 256 bits.
+2. **Un seul jeton imprimable vivant** (§3.3).
+3. **Un envoi resté `en_cours`** n'est pas repris (§3.9).
+4. **Pas d'écran de réglage de l'offre** : au lot A, l'offre se crée par SQL
+   (`docs/recette/recette-bons-cadeaux-a1.md`) ; l'écran vient au lot C.
