@@ -5723,6 +5723,49 @@ d'une facture et l'export gardent « Sans entité juridique »
 (`charges.sans_entite_choix`) : là, c'est la valeur d'un champ entité, pas le
 nom d'une vue. Branche `charges-libelle-sans-entite`, partie de `main`.
 
+**Review 1 du libellé — rapport recopié, et ce qui en a été fait.** Lancée sur
+l'arbre `/home/claude/hotesmart-5ter`, branche `charges-libelle-sans-entite`,
+plage `eebf6e886613cd3321b91365b389110b0df7ecfa..66a099f2143fa088d6086ef132c03ccb559d504b`.
+Rapport recopié tel quel :
+
+> **Review du commit `66a099f2`** (worktree `/home/claude/hotesmart-5ter`, branche `charges-libelle-sans-entite`, plage `eebf6e886613cd3321b91365b389110b0df7ecfa..66a099f2143fa088d6086ef132c03ccb559d504b`). Les fichiers cités ci-dessous font tous partie du `git diff --name-only` de cette plage.
+>
+> **SÉCURITÉ** : aucun constat.
+>
+> **BLOQUANT** : aucun constat.
+>
+> **MINEUR**
+> - `tests/charges-sans-entite-page.test.js:27` : le titre du test annonce encore « « Sans entité juridique » s'offre en dernier dans le choix d'entité ». Il vérifie pourtant désormais « Logements sans entité ». Le commentaire d'en-tête (ligne 1) a le même décalage. C'est du libellé seulement, à corriger sans nouvelle review.
+>
+> **Vérifié sans constat**
+> - **Seule l'option du haut de page change.** `shared/charges-vue.js:344` passe à `charges.sans_entite_vue`. La fiche d'une facture (ligne 1076) et le nom de l'export (ligne 1606) gardent `charges.sans_entite_choix`. Aucun autre endroit n'affiche le nom de cette vue. Le titre de la liste reste `charges.factures_sans_entite` et n'est pas touché.
+> - **i18n.** `node scripts/i18n-check.js` donne fr, en et es à 1783 clés chacun. La nouvelle clé existe dans les trois langues, et le texte passe par `t()`, pas de texte en dur. `pages/guide.html` est écrit en français en dur, comme le reste du guide.
+> - **Le test prouve ce qu'il dit.**
+>   - J'ai lancé le test contre l'ancien `shared/charges-vue.js`, sorti par `git archive` hors de l'arbre : le test 1 échoue (7 réussis, 1 échec). La nouvelle vérification est donc réelle.
+>   - La vérification ajoutée dans la fiche (ligne 77) passe avant comme après la modification. C'est voulu : elle empêche une régression, elle ne prouve pas le changement.
+>   - L'export était déjà couvert : le test vérifie le nom du fichier, `Charges-2026-Sans-entite-juridique.zip`.
+> - **Mobile.** Le même module sert la seule page `pages/charges.html`, donc le téléphone a le même libellé.
+> - **Guide et spec.** Le guide parle de « Logements sans entité » pour le total du haut de page et garde « Sans entité juridique » pour le choix dans la fiche et pour l'export. La section §14.25.13 vient bien après la §14.25.12.
+> - **`npm test`** : 9518 tests, 9518 réussis, 0 échec.
+>
+> Je n'ai rien modifié, ni commit, ni push, ni checkout. Le dossier temporaire de la contre-épreuve est supprimé.
+
+**Les fichiers cités, mesurés contre `git diff --name-only` de la plage** :
+
+| fichier cité | dans le diff de la plage |
+|---|---|
+| `tests/charges-sans-entite-page.test.js` | oui |
+| `shared/charges-vue.js` | oui |
+| `pages/guide.html` | oui |
+| `docs/specs/spec-compte-de-charges.md` (§14.25.12, §14.25.13) | oui |
+| `shared/i18n/{fr,en,es}.json` (par la clé `charges.sans_entite_vue`) | oui |
+| `scripts/i18n-check.js` | **hors plage** : l'outil lancé, pas un constat |
+| `pages/charges.html` | **hors plage** : citée pour dire que la page mobile charge le même module, pas un constat |
+
+**Ce qui en a été fait.** Aucun constat de sécurité ni bloquant : pas de
+seconde review. Le mineur — le titre du test (ligne 27) et son en-tête
+(ligne 1) — est corrigé en `8a1476904df0912616b85d9a030548e2588aff3a`.
+
 ## 12. Trace des reviews du lot 2
 
 Demandée par le chef de file le 9 novembre 2026 : arbre, branche, plage et
