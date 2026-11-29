@@ -1,4 +1,5 @@
-// tests/charges-sans-entite-page.test.js — « Sans entité juridique » dans la
+// tests/charges-sans-entite-page.test.js — « Logements sans entité » (haut de
+// page) et « Sans entité juridique » (fiche, export) dans la
 // page `/charges` (compte de charges, lot 5 bis ; spec §14.25.5).
 //
 // ⚠ LE VRAI MODULE DE LA PAGE, DANS UN VRAI DOM (tests/outils/banc-charges.js) :
@@ -24,7 +25,7 @@ const vueSans = (extra = {}) => Object.assign(reponseEcran({ biens, ...extra }),
   credits: { liste: [], echeances: [], aujourdhui: null }
 })
 
-test('LE TEST QUI COMPTE : « Sans entité juridique » s\'offre en dernier dans le choix d\'entité, et le choisir relit l\'écran avec `entite=sans`', async () => {
+test('LE TEST QUI COMPTE : « Logements sans entité » s\'offre en dernier dans le choix d\'entité, et le choisir relit l\'écran avec `entite=sans`', async () => {
   const urls = []
   const b = await monter({ ecran: (u) => { urls.push(u); return u.includes('entite=sans') ? vueSans() : Object.assign(reponseEcran({ biens }), { option_sans_entite: true }) } })
   try {
