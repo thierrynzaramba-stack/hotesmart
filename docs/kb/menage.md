@@ -5230,6 +5230,21 @@ validation » classé après (ou au rang d'une) personne d'office, l'avertisseme
 `confies` du volet Équipe (`/api/menages?equipe=1`, aucune requête de plus) ; volet illisible :
 rien n'est dit.
 
+**Suites de la review 1** (docs/recette/reviews-menages-mode-et-rang.md) :
+- ⚠ **Une personne d'office qui refuse est absente pour ce ménage** : `remplacanteApresRefus`
+  retire ses liaisons d'office avant `deciderParGarde`, sinon la borne se calculait contre
+  elle et le renfort n'était jamais sollicité (`orphaned` + verrou).
+- **Le planning** (`garde.js`) départage un rang égal par le mode — d'office d'abord — puis
+  l'identifiant : il disait « responsable : Ana » là où le moteur fait porter Régina.
+- **L'avertissement du renfort** se tait derrière un avertissement de jours, compte une
+  personne d'office désactivée (le moteur ne lit pas `profiles.active` : lot séparé à
+  ouvrir), et exige que la personne d'office couvre tous ses jours (`confies[].jours`).
+- **Limites connues** : une proposition devenue caduque par un changement de rang n'est pas
+  retirée (question Q3 à Thierry) ; « sur les biens où elle reçoit des propositions »
+  (visibilité) compte aussi les biens en renfort ; le GET principal d'`api/menages.js`
+  (l. ~371) ne borne pas les liaisons au périmètre d'un délégué — piste pré-existante, à
+  mesurer dans un lot séparé.
+
 **Mesure de production avant le lot (29 novembre)** : aucune liaison touchée — la seule
 personne à confirmer classée après une porteuse (Lola, La bulle et Cœur de vie 23) n'a aucun
 jour réglé. À re-mesurer avant le merge.

@@ -364,6 +364,29 @@ test('personne d\'AUTRE : on retombe sur le modèle parallèle, sans boucle', as
   assert.strictEqual(etat.notifs.length, 0)
 })
 
+test('une personne D\'OFFICE qui refuse est absente pour ce ménage : le renfort classé après elle prend le relais', async () => {
+  // Review du lot mode-et-rang, constat D1. Marie avait une proposition en cours
+  // et personne ne portait ; l'hôte la passe « d'office, rang 1 » en un clic, puis
+  // elle refuse. La borne de la file se calculait contre elle — alors qu'elle est
+  // écartée — et la troisième (« avec validation », rang 2) n'était jamais
+  // sollicitée : `orphaned`, verrou, alerte.
+  const etat = preparer({
+    menage: { id: 'm1', provider_id: null, proposee_a: [MARIE], status: 'offered' },
+    liaisons: [
+      { user_id: U, property_id: '209413', provider_id: MARIE, rang: 1, requires_ack: false, active: true },
+      { user_id: U, property_id: '209413', provider_id: TROISIEME, rang: 2, requires_ack: true, weekdays: TOUS_LES_JOURS, active: true }
+    ]
+  })
+  const handler = require('../api/menages-public')
+  const res = reponse()
+  await handler(post('refuserMenage'), res)
+  assert.strictEqual(res.body.escalade, true)
+  const maj = etat.majs.find(m => m.table === 'menages')
+  assert.deepStrictEqual(maj.row.proposee_a, [TROISIEME])
+  assert.notStrictEqual(maj.row.status, 'orphaned')
+  assert.notStrictEqual(maj.row.provider_id, MARIE, 'jamais recollé à celle qui vient de refuser')
+})
+
 test('qui a DÉJÀ refusé ce ménage n\'est pas resollicité', async () => {
   // La mémoire est le journal : `declined` et `expired`.
   const etat = preparer({

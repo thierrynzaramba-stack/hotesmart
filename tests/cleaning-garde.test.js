@@ -363,6 +363,27 @@ test('le verdict ne dépend pas du fuseau de la machine', async () => {
 
 // ─── LA GARDE EST BRANCHÉE (lot 3.3) ───────────────────────────────────────
 
+test('à RANG ÉGAL, la personne d\'office est la responsable du jour, quel que soit son identifiant', () => {
+  // Review du lot mode-et-rang, constat D3 : le planning départageait par
+  // l'identifiant seul et disait « responsable : Ana » là où le moteur fait
+  // porter Régina (à rang égal, d'office gagne).
+  const { responsableDuJour } = require('../lib/cleaning/garde')
+  const bien = (idOffice, idValid) => ({
+    userId: COMPTE, propertyId: '209413',
+    liaisons: [
+      { provider_id: idValid,  rang: 1, weekdays: null, requires_ack: true,  active: true },
+      { provider_id: idOffice, rang: 1, weekdays: null, requires_ack: false, active: true }
+    ],
+    regles: indexerParPrestataire([]), exceptions: indexerParPrestataire([])
+  })
+  // Les deux ordres d'identifiants : la personne d'office passe devant chaque fois.
+  for (const [office, valid] of [['p-a', 'p-z'], ['p-z', 'p-a']]) {
+    const r = responsableDuJour(bien(office, valid), '2026-09-08')
+    assert.strictEqual(r.responsable.providerId, office)
+    assert.strictEqual(r.remplacante.providerId, valid)
+  }
+})
+
 test('le moteur d\'assignation consomme bien la garde', async () => {
   // ⚠ Ce test remplace celui du lot 3.2 (« personne ne consomme encore la
   // garde »), qui devait tomber exactement quand le moteur la consommerait.

@@ -808,7 +808,7 @@ const FICHE_ANA = {
 const LIAISON_ANA = { user_id: PROD, property_id: '169567', provider_id: MARIE, rang: 1,
                       requires_ack: false, weekdays: null, active: true }
 
-test('LE GESTE RÉEL : confier un bien en « Proposé en 1er » à une prestataire attribuée d’office ailleurs', async () => {
+test('LE GESTE RÉEL : confier un bien « avec validation » à une prestataire attribuée d’office ailleurs', async () => {
   // Le mode « Avec validation » du menu, tel que la page l'écrit (depuis le
   // 29 novembre 2026, mode et rang sont deux menus ; un bien confié à
   // l'instant part en rang 1).

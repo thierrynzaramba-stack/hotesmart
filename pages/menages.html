@@ -871,10 +871,15 @@ async function enregistrerNote (corps) {
 // couvre, et ce que les voyageurs ont dit d'elle.
 // `null` = jamais lu ou panne, `[]` = équipe vide (le serveur distingue).
 let equipeChargee = false
-let equipeEnCours = false
-async function chargerEquipe () {
-  if (equipeEnCours) return          // deux clics rapides, un seul appel
-  equipeEnCours = true
+let equipeEnCours = null
+// ⚠ DEUX APPELS RAPPROCHÉS, UN SEUL CHARGEMENT — et le second ATTEND le premier
+// au lieu de rendre tout de suite : la fiche, qui repeint quand l'équipe est là,
+// repeignait sinon avant qu'elle n'arrive (revue du lot mode-et-rang).
+function chargerEquipe () {
+  if (!equipeEnCours) equipeEnCours = chargerEquipeUneFois().finally(() => { equipeEnCours = null })
+  return equipeEnCours
+}
+async function chargerEquipeUneFois () {
   try {
     const r = await appel('/api/menages?equipe=1')
     etat.equipe = r.prestataires || []
@@ -889,8 +894,6 @@ async function chargerEquipe () {
     // ⚠ Une panne ne se déguise pas en équipe vide : `null` fait dire « non
     // lisible », jamais « personne dans l'équipe ».
     etat.equipe = null
-  } finally {
-    equipeEnCours = false
   }
   renderEquipe()
 }
@@ -1378,6 +1381,14 @@ async function ouvrirConfig (profilId) {
   document.body.classList.add('men-cfg-ouvert')
   renderConfig()
   $('[data-bind="cfg-fermer"]').focus()
+  // ⚠ L'ÉQUIPE SERT À LA FICHE (l'avertissement du renfort, spec
+  // mode-et-rang) : ouverte par le lien direct `?presta=` — celui des
+  // notifications —, la fiche arrivait avant le volet et ne disait rien. On la
+  // charge si besoin, et on repeint si la MÊME fiche est encore ouverte.
+  if (!equipeChargee) {
+    chargerEquipe().then(() => { if (cfg.profilId === String(profilId) && cfg.fiche) renderConfig() })
+      .catch(() => {})
+  }
   await chargerConfig()
 }
 
@@ -1753,12 +1764,25 @@ function avertissementBien (l) {
 // est absente. C'est exactement le piège qui a fait naître la règle : sans ce
 // texte, l'hôte croit l'avoir mise « en plus » et attend des propositions qui
 // ne partiront pas. Lu dans le volet Équipe (`confies`) : sans lui — panne, ou
-// volet jamais chargé — on ne dit rien plutôt que d'inventer.
+// volet pas encore chargé — on ne dit rien plutôt que d'inventer.
+// ⚠ TROIS PRÉCISIONS DE LA REVUE DU LOT :
+//   - un avertissement de jours (« jamais sollicitée ») passe AVANT : afficher
+//     les deux ferait dire à la fiche deux choses contraires ;
+//   - une personne d'office DÉSACTIVÉE compte quand même : le moteur ne lit pas
+//     `profiles.active`, elle continue de porter (le corriger est un autre lot) ;
+//   - la personne d'office doit couvrir TOUS les jours de celle-ci : Régina du
+//     lundi au vendredi ne tait pas Ana le week-end.
 function avertissementRenfort (b, l) {
   if (!l || !l.active || l.requires_ack === false || !Array.isArray(etat.equipe)) return ''
+  if (avertissementBien(l)) return ''
   const rang = Number.isInteger(l.rang) ? l.rang : 1
-  const avant = etat.equipe.filter(x => String(x.id) !== String(cfg.profilId) && x.actif !== false &&
-    (x.confies || []).some(c => String(c.bien) === String(b.id) && c.office && c.rang <= rang))
+  const siens = Array.isArray(l.weekdays) ? l.weekdays : [0, 1, 2, 3, 4, 5, 6]
+  const couvre = (c) => {
+    const jours = Array.isArray(c.jours) ? c.jours : [0, 1, 2, 3, 4, 5, 6]
+    return siens.every(j => jours.includes(j))
+  }
+  const avant = etat.equipe.filter(x => String(x.id) !== String(cfg.profilId) &&
+    (x.confies || []).some(c => String(c.bien) === String(b.id) && c.office && c.rang <= rang && couvre(c)))
   if (!avant.length) return ''
   const noms = avant.map(x => x.prenom || x.nom || '').filter(Boolean)
   if (!noms.length) return ''

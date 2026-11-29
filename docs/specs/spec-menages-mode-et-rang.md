@@ -162,6 +162,17 @@ Même page : les deux menus passent l'un sous l'autre sous 600 px, cibles de
   valide**. Préfères-tu « avec validation, rang 2 » (elle doit accepter) ?
   C'est un réglage, pas du code : il se fait après la mise en production.
 
+- **Q3 — Une proposition devenue caduque (review 1, constat D2).** Exemple :
+  Ana « avec validation » passe de rang 1 à rang 2 sous Régina d'office rang 1,
+  alors qu'une proposition lui est déjà partie. Aujourd'hui, elle reste valable
+  jusqu'à son échéance (48 h au plus) : si Ana accepte, le ménage quitte Régina.
+  **Retirer** la proposition au cycle suivant (5 minutes, Ana prévenue que le
+  ménage ne lui est plus proposé), ou la **laisser expirer** ?
+- **Q4 — Avertissement pour une personne d'office classée après une autre
+  d'office** (cas actuel d'Ana sur La bulle) : « Elle ne recevra un ménage que
+  les jours où Régina est absente » ? Q1 ne couvrait que le mode « avec
+  validation ».
+
 ## 12. Fichiers, reviews, dépendances
 
 - Fichiers du lot : `lib/cleaning/assign.js`, `api/menages.js` (lecture

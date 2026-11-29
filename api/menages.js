@@ -565,10 +565,14 @@ async function equipeMenage (req, res, garde, userId) {
       // sous un bien « avec validation », qu'elle n'y sera sollicitée que les
       // jours où la personne d'office classée avant elle est absente. Aucune
       // requête de plus : ce sont les liaisons déjà lues pour `biens`.
+      // ⚠ ET SES JOURS : une personne d'office qui ne couvre pas tous les jours
+      // de l'autre ne la tait que ces jours-là (`null` = tous les jours, comme
+      // pour le moteur).
       confies: siennes.map(l => ({
         bien: String(l.property_id),
         office: l.requires_ack === false,
-        rang: Number.isInteger(l.rang) ? l.rang : 1
+        rang: Number.isInteger(l.rang) ? l.rang : 1,
+        jours: Array.isArray(l.weekdays) ? l.weekdays : null
       })),
       // ⚠ LE NUMERO SORT ICI, et nulle part ailleurs. `api/garde.js` le refuse
       // (« qui est de garde » n'est pas « comment la joindre ») ; cette branche

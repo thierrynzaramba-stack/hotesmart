@@ -30,7 +30,7 @@ function chargerShared (w, fichier, noms) {
 const REGINA_R1 = { id: 'p-regina', prenom: 'Régina', actif: true,
                     confies: [{ bien: LA_BULLE, office: true, rang: 1 }] }
 
-function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write' } = {}) {
+function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServeur = null } = {}) {
   const dom = new JSDOM(HTML, { runScripts: 'outside-only',
                                 url: 'https://hotesmart.vercel.app/menages' })
   const w = dom.window
@@ -47,6 +47,9 @@ function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write' } = {}) {
   w.fetch = async (url, opts = {}) => {
     const corps = opts.body ? JSON.parse(opts.body) : null
     appels.push({ url: String(url), methode: opts.method || 'GET', corps })
+    if (String(url).startsWith('/api/menages?equipe=1')) {
+      return { ok: true, status: 200, json: async () => ({ prestataires: equipeServeur || [], avec_avis: false }) }
+    }
     if (String(url).startsWith('/api/menages?presta=')) {
       return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(fiche)) }
     }
@@ -120,17 +123,18 @@ function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write' } = {}) {
     .replace(/^\s*import\s+[\s\S]*?from\s*'[^']*'\s*$/gm, '')
     .replace(/^\s*init\(\)[\s\S]*?$/gm, '')
   src += `
-    globalThis.__c = { ouvrirConfig, brancherConfig, cfg, renderConfig, etat }
+    globalThis.__c = { ouvrirConfig, brancherConfig, cfg, renderConfig, etat,
+                    marquerEquipeChargee: () => { equipeChargee = true } }
   `
   w.eval(`(async () => {${src}})()`)
   return { w, appels, fiche, equipe, __c: () => w.__c }
 }
 
-async function ouvrir (ctx) {
+async function ouvrir (ctx, { equipeDejaLa = true } = {}) {
   await souffler(5)
   const c = ctx.__c()
   assert.ok(c, 'le script de la page s\'est exécuté')
-  c.etat.equipe = ctx.equipe
+  if (equipeDejaLa) { c.etat.equipe = ctx.equipe; c.marquerEquipeChargee() }
   c.brancherConfig()
   await c.ouvrirConfig(PROFIL)
   await souffler()
@@ -235,7 +239,18 @@ test('avec validation, classée APRÈS une personne d\'office : « sollicitée q
   const txt = texteBien(w, LA_BULLE)
   assert.match(txt, /av_renfort_1/)
   assert.match(txt, /Régina/)
-  assert.doesNotMatch(texteBien(w, CDV23), /av_renfort/, 'un bien d\'office n\'a pas d\'avertissement de renfort')
+})
+
+test('un bien D\'OFFICE n\'a pas d\'avertissement de renfort, même classé après une autre d\'office', async () => {
+  // Lola est d'office en rang 1 sur Cœur de vie 23, Ana d'office en rang 2 :
+  // l'avertissement de Q1 ne porte que sur le mode « avec validation ».
+  const ctx = monter({
+    liaisons: [{ property_id: CDV23, rang: 2, requires_ack: false, weekdays: null, active: true }],
+    equipe: [{ id: 'p-lola', prenom: 'Lola', actif: true, confies: [{ bien: CDV23, office: true, rang: 1 }] }]
+  })
+  const w = ctx.w
+  await ouvrir(ctx)
+  assert.doesNotMatch(texteBien(w, CDV23), /av_renfort/)
 })
 
 test('à RANG ÉGAL, d\'office gagne : l\'avertissement le dit aussi', async () => {
@@ -271,15 +286,91 @@ test('plusieurs personnes d\'office avant elle : leurs noms, au pluriel', async 
   assert.match(txt, /Lola/)
 })
 
-test('une personne d\'office DÉSACTIVÉE, ou d\'un autre bien, ne compte pas', async () => {
+test('une personne d\'office d\'un AUTRE bien, ou la prestataire elle-même, ne compte pas', async () => {
   const ctx = monter({
     liaisons: [{ property_id: LA_BULLE, rang: 2, requires_ack: true, weekdays: [0, 6], active: true }],
-    equipe: [{ ...REGINA_R1, actif: false },
-             { id: 'p-lola', prenom: 'Lola', actif: true, confies: [{ bien: CDV23, office: true, rang: 1 }] }]
+    equipe: [{ id: 'p-lola', prenom: 'Lola', actif: true, confies: [{ bien: CDV23, office: true, rang: 1 }] },
+             // Un volet Équipe en retard d'un geste : elle-même, encore d'office ici.
+             { id: PROFIL, prenom: 'Ana', actif: true, confies: [{ bien: LA_BULLE, office: true, rang: 1 }] }]
   })
   const w = ctx.w
   await ouvrir(ctx)
   assert.doesNotMatch(texteBien(w, LA_BULLE), /av_renfort/)
+})
+
+test('une personne d\'office DÉSACTIVÉE compte encore : le moteur la fait toujours porter', async () => {
+  // Revue du lot : `chargerLiaisons` ne lit pas `profiles.active`, et désactiver
+  // une personne ne coupe pas ses liaisons. Se taire ici ferait attendre à
+  // l'hôte des propositions qui ne partiront pas.
+  const ctx = monter({
+    liaisons: [{ property_id: LA_BULLE, rang: 2, requires_ack: true, weekdays: [0, 6], active: true }],
+    equipe: [{ ...REGINA_R1, actif: false }]
+  })
+  const w = ctx.w
+  await ouvrir(ctx)
+  assert.match(texteBien(w, LA_BULLE), /av_renfort_1/)
+})
+
+test('la personne d\'office doit couvrir TOUS ses jours : Régina en semaine ne tait pas Ana le week-end', async () => {
+  const semaine = { ...REGINA_R1, confies: [{ bien: LA_BULLE, office: true, rang: 1, jours: [1, 2, 3, 4, 5] }] }
+  const ctx = monter({
+    liaisons: [{ property_id: LA_BULLE, rang: 2, requires_ack: true, weekdays: [0, 6], active: true }],
+    equipe: [semaine]
+  })
+  await ouvrir(ctx)
+  assert.doesNotMatch(texteBien(ctx.w, LA_BULLE), /av_renfort/)
+  const tous = monter({
+    liaisons: [{ property_id: LA_BULLE, rang: 2, requires_ack: true, weekdays: [1, 3], active: true }],
+    equipe: [semaine]
+  })
+  await ouvrir(tous)
+  assert.match(texteBien(tous.w, LA_BULLE), /av_renfort_1/, 'ses jours sont couverts : l\'avertissement reste')
+})
+
+test('« jours non réglés » passe avant : jamais deux avertissements contraires', async () => {
+  // Configuration réelle de Lola sur La bulle : avec validation, aucun jour.
+  const ctx = monter({
+    liaisons: [{ property_id: LA_BULLE, rang: 2, requires_ack: true, weekdays: null, active: true }]
+  })
+  await ouvrir(ctx)
+  const bloc = mode(ctx.w, LA_BULLE).closest('.men-cfg__bien')
+  assert.ok(bloc.querySelector('[data-i18n="menages.equipe.config.av_a_regler"]'), 'l\'avertissement des jours est là')
+  assert.equal(bloc.querySelector('[data-i18n^="menages.equipe.config.av_renfort"]'), null)
+})
+
+test('fiche ouverte AVANT le volet Équipe (lien direct) : l\'équipe est chargée, puis l\'avertissement paraît', async () => {
+  const ctx = monter({
+    liaisons: [{ property_id: LA_BULLE, rang: 2, requires_ack: true, weekdays: [0, 6], active: true }],
+    equipeServeur: [REGINA_R1]
+  })
+  await ouvrir(ctx, { equipeDejaLa: false })
+  await souffler()
+  assert.ok(ctx.appels.some(a => a.url.startsWith('/api/menages?equipe=1')), 'l\'équipe est demandée')
+  assert.match(texteBien(ctx.w, LA_BULLE), /av_renfort_1/)
+})
+
+test('en LECTURE seule, les deux menus sont désactivés et rien ne part', async () => {
+  const ctx = monter({ droits: 'read', liaisons: [
+    { property_id: CDV23, rang: 1, requires_ack: false, weekdays: null, active: true }
+  ] })
+  const w = ctx.w
+  await ouvrir(ctx)
+  assert.equal(mode(w, CDV23).disabled, true)
+  assert.equal(rang(w, CDV23).disabled, true)
+  assert.equal(mode(w, LA_BULLE).disabled, true)
+  await choisir(rang(w, CDV23), 2)
+  await choisir(mode(w, LA_BULLE), 'valid')
+  assert.equal(dernierEnvoi(ctx), undefined)
+})
+
+test('retirer le DERNIER bien est refusé : rien ne part, le menu revient', async () => {
+  // Un périmètre vide ne retire pas l'accès, il l'OUVRE à tous les biens.
+  const ctx = monter()
+  const w = ctx.w
+  await ouvrir(ctx)
+  await choisir(mode(w, CDV23), 'non')
+  assert.equal(dernierEnvoi(ctx), undefined)
+  assert.equal(mode(w, CDV23).value, 'office')
 })
 
 test('volet Équipe illisible (panne) : on ne dit RIEN plutôt que d\'inventer', async () => {
