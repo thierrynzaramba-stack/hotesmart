@@ -114,29 +114,106 @@ export function moisDeLaFenetre (fenetre) {
   return out
 }
 
+// ─── LA FRISE (spec §18, décision de Thierry du 29 novembre 2026) ───────────
+//
+// ⚠ ELLE SE DESSINE EN PIXELS, PAS EN POURCENTS : mesuré en production le
+// 29 novembre 2026 (La bulle, 1 066 px), 27 barres sur 34 faisaient 13 px et
+// n'écrivaient qu'une ou deux lettres de leur nom. La largeur de la frise
+// décide donc de ce qui s'écrit : le nom s'il tient, sinon le chiffre du niveau.
+// Sans largeur connue (premier rendu, jsdom), on suppose `LARGEUR_PAR_DEFAUT`.
+export const LARGEUR_PAR_DEFAUT = 1000
+// Une barre d'une ou deux nuits devient une pastille : assez large pour un
+// chiffre (le minimum d'avant était 13 px). 16 et pas 20 : décembre porte
+// cinq dates en quinze jours (vacances, deux réveillons, Noël, 1er janvier),
+// et à 20 px elles s'empilaient sur quatre couloirs dès 1 066 px — mesuré sur
+// le banc : 16 px → trois couloirs à partir de 1 000 px.
+export const PASTILLE_PX = 16
+const ECART_PX = 2
+// Ce que la barre prend autour de son texte (feuille : `padding: 0 6px`).
+const MARGE_BARRE_PX = 12
+// Entre deux noms de mois, et le retrait du nom dans son mois (feuille).
+const ECART_MOIS_PX = 8
+const RETRAIT_MOIS_PX = 6
+
 /**
- * LA FRISE : une barre par événement pris en compte, placée au jour près, sur
- * des couloirs qui ne se chevauchent pas. Couleur = le niveau le plus haut de
- * ses nuits (la maquette).
+ * La largeur ESTIMÉE d'un texte, quand la page ne peut pas la mesurer (jsdom,
+ * ou un appel sans page). La page mesure les vrais caractères avec une sonde.
+ * `genre` : 'barre' (11 px, demi-gras) ou 'mois' (12 px, medium).
  */
-export function barresDeLaFrise (evenements, idx, fenetre) {
+export function estimerLargeur (texte, genre = 'barre') {
+  return String(texte == null ? '' : texte).length * (genre === 'mois' ? 7 : 6.6)
+}
+
+// ⚠ UNE OCCASION = UN FÉRIÉ, SON PONT, SON WEEK-END PROLONGÉ (§18.1, point 1).
+// Ils portent le même férié dans leur clé (`ferie:victoire_1945`,
+// `pont:pont_victoire_1945`, `week_end_prolonge:victoire_1945`) et se suivent
+// à quelques jours. Le « pont » du calendrier SCOLAIRE (`vacances_zone`) est un
+// autre objet : il garde sa barre.
+const TYPES_OCCASION = new Set(['ferie', 'pont', 'week_end_prolonge'])
+const ferieDe = e => String(e.cle || '').split(':').slice(1).join(':').replace(/^pont_/, '')
+// Une fenêtre de treize mois peut porter deux fois le même férié (11 novembre
+// 2026 et 2027) : seuls des membres à moins d'une semaine se regroupent.
+const JOURS_MAX_ENTRE_MEMBRES = 7
+
+/**
+ * Les OCCASIONS de la frise : les événements pris en compte, le férié, son
+ * pont et son week-end prolongé réunis. `ancre` = ce qu'ouvre un clic : le
+ * férié, à défaut le premier membre.
+ */
+export function occasionsDeLaFrise (evenements) {
+  const actifs = [...(evenements || [])].filter(x => x.actif).sort((a, b) => a.debut.localeCompare(b.debut) || a.fin.localeCompare(b.fin))
+  const out = []
+  const ouvertes = new Map()
+  for (const e of actifs) {
+    const cle = TYPES_OCCASION.has(e.type) ? ferieDe(e) : null
+    const o = cle ? ouvertes.get(cle) : null
+    if (o && enMs(e.debut) <= enMs(o.fin) + JOURS_MAX_ENTRE_MEMBRES * JOUR_MS) {
+      o.membres.push(e)
+      if (e.fin > o.fin) o.fin = e.fin
+      if (e.type === 'ferie' && o.ancre.type !== 'ferie') o.ancre = e
+      continue
+    }
+    const neuve = { membres: [e], debut: e.debut, fin: e.fin, ancre: e }
+    out.push(neuve)
+    if (cle) ouvertes.set(cle, neuve)
+  }
+  return out
+}
+
+/**
+ * LA FRISE : une barre par OCCASION prise en compte, placée au jour près, sur
+ * des couloirs qui ne se chevauchent pas. Couleur = le niveau le plus haut de
+ * ses nuits (la maquette), et d'une occasion, le plus haut de ses membres.
+ * `largeur` : celle de la frise en pixels.
+ * `b.e` est l'événement qu'ouvre la barre (l'ancre) ; `b.membres`, ce qu'elle
+ * couvre.
+ */
+export function barresDeLaFrise (evenements, idx, fenetre, { largeur } = {}) {
+  const L = largeur > 0 ? largeur : LARGEUR_PAR_DEFAUT
   const total = (enMs(fenetre.fin) - enMs(fenetre.debut)) / JOUR_MS + 1
   const couloirs = []
   const out = []
-  for (const e of [...evenements].filter(x => x.actif).sort((a, b) => a.debut.localeCompare(b.debut))) {
-    const a = Math.max(0, (enMs(e.debut) - enMs(fenetre.debut)) / JOUR_MS)
-    const b = Math.min(total, (enMs(e.fin) - enMs(fenetre.debut)) / JOUR_MS + 1)
+  for (const o of occasionsDeLaFrise(evenements)) {
+    const a = Math.max(0, (enMs(o.debut) - enMs(fenetre.debut)) / JOUR_MS)
+    const b = Math.min(total, (enMs(o.fin) - enMs(fenetre.debut)) / JOUR_MS + 1)
     if (b <= 0 || a >= total) continue
     // ⚠ LA FIN D'UNE BARRE EST CELLE QU'ON DESSINE, PAS CELLE DES NUITS : une
-    // date d'une nuit s'élargit à 1,2 % pour rester cliquable, et c'est cette
-    // largeur qui doit tenir le couloir (sinon l'Ascension et la Victoire 1945,
-    // à deux jours l'une de l'autre, se recouvraient).
-    const largeur = Math.max(1.2, (b - a) / total * 100)
-    const finDessinee = a + largeur / 100 * total
-    let c = couloirs.findIndex(fin => fin <= a - 1)
+    // date d'une nuit s'élargit en pastille pour rester lisible et touchable,
+    // et c'est cette largeur qui doit tenir le couloir (sinon l'Ascension et la
+    // Victoire 1945, à deux jours l'une de l'autre, se recouvraient).
+    const largeurPx = Math.min(L, Math.max(PASTILLE_PX, (b - a) / total * L))
+    // ⚠ UNE PASTILLE ÉLARGIE NE DÉBORDE PAS À DROITE : la Toussaint, dernière
+    // date de la fenêtre, sortait de la frise au téléphone (310 + 20 > 320 px).
+    const gauchePx = Math.max(0, Math.min(a / total * L, L - largeurPx))
+    let c = couloirs.findIndex(fin => fin <= gauchePx)
     if (c < 0) { c = couloirs.length; couloirs.push(0) }
-    couloirs[c] = finDessinee
-    out.push({ e, couloir: c, gauche: a / total * 100, largeur, niveau: resumeEvenement(e, idx).max })
+    couloirs[c] = gauchePx + largeurPx + ECART_PX
+    let niveau = null
+    for (const m of o.membres) {
+      const n = resumeEvenement(m, idx).max
+      if (n && (niveau === null || rangNiveau(n) > rangNiveau(niveau))) niveau = n
+    }
+    out.push({ e: o.ancre, membres: o.membres, couloir: c, gauche: gauchePx / L * 100, largeur: largeurPx / L * 100, largeurPx, niveau })
   }
   return { barres: out, couloirs: couloirs.length }
 }
@@ -430,28 +507,91 @@ export function rendreLegende (niveaux, motif, fmt) {
   return niveaux.map(n => `<span class="${classeNiveau(n.nom)} yfe-niv--legende">${esc(etiquetteNiveau(n.nom, fmt.t))} <span class="yfe-niv__prix num">${esc(fmt.money(n.prix))}</span></span>`).join('')
 }
 
-export function rendreFrise (data, idx, ouvert, fmt) {
+/**
+ * LES NOMS DES MOIS QUI TIENNENT (§18.1, point 5). De gauche à droite, un mois
+ * s'écrit s'il ne chevauche pas le précédent ; un mois PARTIEL (premier ou
+ * dernier) seulement si son nom tient dans sa propre largeur — mesuré le
+ * 29 novembre 2026 : le premier mois faisait un jour, et « nov. 2026 »
+ * s'écrivait sur « déc. ».
+ * ⚠ L'ANNÉE SUR LE PREMIER MOIS ÉCRIT, SUR LE PREMIER ÉCRIT DE CHAQUE ANNÉE ET
+ * SUR LE DERNIER : treize mois portent deux fois « nov. », et sans l'année on
+ * ne sait pas lequel est lequel. Au téléphone, la même règle espace les noms
+ * d'elle-même (elle remplace le « un mois sur deux » de la feuille).
+ */
+export function etiquettesDesMois (fenetre, fmt, { largeur, mesure } = {}) {
+  const L = largeur > 0 ? largeur : LARGEUR_PAR_DEFAUT
+  const mesurer = typeof mesure === 'function' ? mesure : estimerLargeur
+  const mois = moisDeLaFenetre(fenetre)
+  const debutPartiel = fenetre.debut.slice(8) !== '01'
+  const finPartiel = decaler(fenetre.fin, 1).slice(8) !== '01'
+  const out = []
+  let finPrecedente = -Infinity
+  let anneePrecedente = null
+  mois.forEach((m, i) => {
+    const x = m.gauche / 100 * L
+    const xSuivant = i < mois.length - 1 ? mois[i + 1].gauche / 100 * L : L
+    const dernier = i === mois.length - 1
+    const annee = m.cle.slice(0, 4)
+    const avecAnnee = anneePrecedente === null || annee !== anneePrecedente || dernier
+    const texte = fmt.date(m.date, avecAnnee ? { month: 'short', year: 'numeric' } : { month: 'short' })
+    const fin = x + RETRAIT_MOIS_PX + mesurer(texte, 'mois')
+    const partiel = (i === 0 && debutPartiel) || (dernier && finPartiel)
+    const tient = partiel ? fin <= xSuivant : (x >= finPrecedente + ECART_MOIS_PX && fin <= L)
+    if (!tient) return
+    out.push({ cle: m.cle, gauche: m.gauche, texte })
+    finPrecedente = fin
+    anneePrecedente = annee
+  })
+  return out
+}
+
+// ⚠ LE NOM D'UNE BARRE EST COURT, PARCE QU'IL DOIT TENIR DANS QUELQUES PIXELS.
+// Les vacances perdent « Vacances de » (la maquette : « Noël », « Hiver ») ;
+// le nom complet reste dans l'infobulle et le nom accessible. Le nom brut des
+// vacances est celui du calendrier officiel, en français dans toutes les
+// langues (`nomEvenement` le compose déjà ainsi).
+const PREFIXE_VACANCES = /^vacances\s+(?:de\s+la\s+|de\s+l['’]\s*|des\s+|de\s+|d['’]\s*|du\s+)/i
+function nomDeLaBarre (e, fmt) {
+  if (e.type === 'vacances_zone' || e.type === 'vacances_autre') {
+    const brut = String(e.nom || '')
+    const court = brut.replace(PREFIXE_VACANCES, '')
+    if (court && court !== brut) {
+      const nom = court.charAt(0).toUpperCase() + court.slice(1)
+      return e.type === 'vacances_autre' ? fmt.t('yfe.frise_autre_zone', { nom }) : nom
+    }
+  }
+  return nomDe(e, fmt)
+}
+
+/**
+ * `opts.largeur` : la largeur de la frise en pixels ; `opts.mesure(texte,
+ * genre)` : la largeur d'un texte (la page la mesure ; à défaut, estimée).
+ */
+export function rendreFrise (data, idx, ouvert, fmt, { largeur, mesure } = {}) {
+  const L = largeur > 0 ? largeur : LARGEUR_PAR_DEFAUT
+  const mesurer = typeof mesure === 'function' ? mesure : estimerLargeur
   const mois = moisDeLaFenetre(data.fenetre)
-  const { barres, couloirs } = barresDeLaFrise(data.evenements || [], idx, data.fenetre)
-  // ⚠ L'ANNÉE SUR LE PREMIER MOIS, SUR JANVIER ET SUR LE DERNIER : treize mois
-  // portent deux fois « nov. », et sans l'année on ne sait pas lequel est lequel.
-  const etiquettes = mois.map((m, i) => {
-    const annee = i === 0 || i === mois.length - 1 || m.cle.endsWith('-01')
-    // Le 13e mois, partiel, commence près du bord : son nom s'aligne à droite
-    // plutôt que d'être coupé.
-    const place = m.gauche > 90 ? 'inset-inline-end:0' : `inset-inline-start:${m.gauche.toFixed(3)}%`
-    return `<span class="yfe-frise__mois" style="${place}">${esc(fmt.date(m.date, annee ? { month: 'short', year: 'numeric' } : { month: 'short' }))}</span>`
-  }).join('')
+  const { barres, couloirs } = barresDeLaFrise(data.evenements || [], idx, data.fenetre, { largeur: L })
+  const etiquettes = etiquettesDesMois(data.fenetre, fmt, { largeur: L, mesure: mesurer })
+    .map(m => `<span class="yfe-frise__mois" style="inset-inline-start:${m.gauche.toFixed(3)}%">${esc(m.texte)}</span>`).join('')
   const traits = mois.map(m => `<span class="yfe-frise__trait" style="inset-inline-start:${m.gauche.toFixed(3)}%"></span>`).join('')
   const lignes = barres.map(b => {
-    const nom = nomDe(b.e, fmt)
     const id = idEvenement(b.e)
-    // ⚠ LE CHIFFRE DU NIVEAU EST DIT (règle 2) : la barre n'a pas la place de
-    // l'écrire, son nom et son accessibilité le portent.
-    const etiquette = b.niveau ? `${nom} · ${etiquetteNiveau(b.niveau, fmt.t)}` : nom
-    return `<button type="button" class="${classeNiveau(b.niveau)} yfe-barre" data-ouvrir="${esc(id)}" aria-expanded="${ouvert === id}"`
+    // L'infobulle et le nom accessible disent TOUT : chaque membre d'une
+    // occasion, puis le niveau, chiffre compris (règle 2).
+    const noms = b.membres.map(m => nomDe(m, fmt)).join(', ')
+    const etiquette = b.niveau ? `${noms} · ${etiquetteNiveau(b.niveau, fmt.t)}` : noms
+    // ⚠ LE NOM S'IL TIENT, SINON LE CHIFFRE DU NIVEAU — jamais un nom coupé
+    // (§18.1, point 2). Une barre sans niveau calculable n'écrit rien : son
+    // nom est dans l'infobulle, et un tiret dirait un fait qui n'existe pas.
+    const court = nomDeLaBarre(b.e, fmt)
+    const tient = mesurer(court, 'barre') + MARGE_BARRE_PX <= b.largeurPx
+    const rang = rangNiveau(b.niveau)
+    const texte = tient ? court : (rang >= 0 ? String(rang + 1) : '')
+    const ouverte = b.membres.some(m => idEvenement(m) === ouvert)
+    return `<button type="button" class="${classeNiveau(b.niveau)} yfe-barre${tient ? '' : ' yfe-barre--chiffre'}" data-ouvrir="${esc(id)}" aria-expanded="${ouverte}"`
       + ` style="inset-inline-start:${b.gauche.toFixed(3)}%;width:${b.largeur.toFixed(3)}%;top:${b.couloir * 22 + 4}px"`
-      + ` title="${esc(etiquette)}" aria-label="${esc(fmt.t('yfe.ouvrir_aria', { nom: etiquette }))}">${esc(nom)}</button>`
+      + ` title="${esc(etiquette)}" aria-label="${esc(fmt.t('yfe.ouvrir_aria', { nom: etiquette }))}">${esc(texte)}</button>`
   }).join('')
   return `<div class="yfe-frise__mois-ligne">${etiquettes}</div>`
     + `<div class="yfe-frise__piste" style="height:${Math.max(1, couloirs) * 22 + 8}px">${traits}${lignes}</div>`

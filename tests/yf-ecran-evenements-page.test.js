@@ -38,7 +38,8 @@ test('LE TEST QUI COMPTE (règle 2) : le chiffre du niveau est toujours écrit �
   // ⚠ ET LES BARRES DE LA FRISE : trop étroites pour l'écrire, elles le
   // portent dans leur nom accessible et leur infobulle (review de l'étape 2).
   const frise = r.rendreFrise(d, idx, null, fmt)
-  const barres = [...frise.matchAll(/<button type="button" class="yfe-niv yfe-niv--(\d) yfe-barre"[^>]*title="([^"]*)"[^>]*aria-label="([^"]*)"/g)]
+  // (§18 : une barre dont le nom ne tient pas porte `yfe-barre--chiffre`.)
+  const barres = [...frise.matchAll(/<button type="button" class="yfe-niv yfe-niv--(\d) yfe-barre(?: yfe-barre--chiffre)?"[^>]*title="([^"]*)"[^>]*aria-label="([^"]*)"/g)]
   assert.ok(barres.length > 10, `${barres.length} barres`)
   for (const [, n, titre, aria] of barres) {
     assert.ok(titre.includes(`${n} · yfe.niveau_${n}`) && aria.includes(`${n} · yfe.niveau_${n}`), `barre ${n} sans son chiffre : ${titre}`)
@@ -112,8 +113,13 @@ test('la frise place chaque événement pris en compte sur un couloir sans cheva
   const reglages = new Map([['commercial:saint_valentin', { segment: 'commercial:saint_valentin', actif: false, crans: null }]])
   const d = await reponseEcran({ reglages })
   const { barres } = r.barresDeLaFrise(d.evenements, r.indexerNuits(d.nuits), d.fenetre)
-  assert.ok(!barres.some(b => b.e.cle === 'commercial:saint_valentin'))
-  assert.equal(barres.length, d.evenements.filter(e => e.actif).length)
+  assert.ok(!barres.some(b => b.membres.some(m => m.cle === 'commercial:saint_valentin')))
+  // §18 : une barre par OCCASION — chaque date prise en compte est couverte
+  // par UNE barre, et une seule (le férié, son pont et son week-end en
+  // partagent une).
+  const couvertes = barres.flatMap(b => b.membres)
+  assert.equal(couvertes.length, d.evenements.filter(e => e.actif).length)
+  assert.equal(new Set(couvertes).size, couvertes.length)
   const parCouloir = new Map()
   for (const b of barres) {
     const l = parCouloir.get(b.couloir) || []
