@@ -3152,3 +3152,75 @@ Aucun constat de sécurité : correction sans nouvelle review.
 Contre-épreuve : les trois tests neufs rougissent contre `ea64d34e`.
 Le constat « hors diff » (refus sur un ménage annulé, `api/menages-public.js`)
 est routé avec ceux du moteur, §13.19.
+
+### 13.22 Q52 : un ménage qui naît près du départ prévient (29 novembre 2026)
+
+Décision de Thierry (« oui », puis go) sur le constat du §13.19. Dans
+`synchroniserMenages`, après l'insertion réussie, chaque ménage CRÉÉ dans la
+fenêtre de proposition (`dansLaFenetreDeProposition`, J-1 à J+7) ET à venir
+(`aVenir`) pousse dans la file des avis du cycle : `nouveau` à sa porteuse
+d'office, `proposition` (avec `expireLe` = `offer_expires_at`) à chaque
+sollicitée. (Version de la review : voir §13.24 — trois chemins, pas de
+« Nouveau ménage » à côté d'un tour ni quand la relance « Vu » du passage s'en
+charge, et une proposition non annoncée est retirée plutôt que perdue.) La
+relecture des lignes créées porte désormais `offer_expires_at`.
+Spec : Q47 bis et Q52 ajoutées à la table des décisions (`pwa-lot-3-spec`,
+`a2c416f3`). Guide : la section 11 annonçait déjà « attribué » et « proposé ».
+Tests : deux tests qui comptent (rouges contre `530ffd89`) et une garde des
+cas muets (départ lointain, passé, création refusée).
+
+### 13.23 Trace de la review de Q52 (29 novembre 2026)
+
+Sous-agent, arbre `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`,
+HEAD `530ffd89b930117670e8aee12ea7dd20861bd0ae`, diff non commité
+(`lib/cleaning/sync-menages-entite.js`, `tests/cleaning-sync-menages-entite.test.js`,
+`docs/kb/menage.md`, `docs/kb/pwa.md`). Rapport tel quel :
+
+> Arbre lu : `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`, HEAD `530ffd89b930117670e8aee12ea7dd20861bd0ae`. J'ai relu le diff non commité : `lib/cleaning/sync-menages-entite.js`, `tests/cleaning-sync-menages-entite.test.js`, `docs/kb/menage.md` et `docs/kb/pwa.md`. Pour vérifier les contrats, j'ai lu sans sortir de cet arbre `api/cron.js`, `api/menages-public.js`, `lib/cleaning/{assign,notifier-prestataire,relance-validation,menage-perdants}.js` et la version 2.102.1 de postgrest-js dans `node_modules`. Tests lancés : le fichier du lot passe à 110/110. Les six fichiers voisins (`cleaning-notifier`, `notifications-menages`, `pwa-prendre-menage`, `logement-archive`, `migration-purge-futur`, `pas-de-jetables`) passent à 148/148. `git status` est identique avant et après.
+>
+> **1. MAJEUR — Deux SMS dans le même cycle avec `relancerValidations`, pour un ménage d'aujourd'hui ou de demain** — `lib/cleaning/sync-menages-entite.js:564`. Dans le même appel du cron, `sync_menages` (`api/cron.js:511`) tourne avant `relance_validation` (`api/cron.js:568`). À partir de 9 h de Paris, la relance prend tout ménage `accepted`, avec une porteuse, dont le départ est aujourd'hui ou demain et dont le marqueur du jour est vide (`relance-validation.js:80`, `106-111`). Un ménage qui naît d'office ce jour-là remplit toutes ces conditions. Q52 envoie `notifierAssignation`, puis la relance envoie `notifierValidationAttendue` quelques secondes plus tard. Pour J0 et J+1, `estUrgent` force le SMS même si la notification est arrivée (`notifier-prestataire.js:158-171`). Scénario : une réservation tombe à 15 h pour un départ demain, Régina porte d'office ; elle reçoit « Nouveau menage vous est attribue : … », puis « Un menage vous a ete attribue le … Ouvrez votre page et touchez Vu. » — 2 SMS sur la clé Brevo de l'hôte, 2 e-mails, et une notification qui sonne deux fois (même `tag`) ; c'est justement le cas de dernière minute que Q52 vise ; avant 9 h, les deux SMS arrivent à environ deux heures d'écart. Correctif : ne pas pousser `nouveau` quand la relance de ce cycle s'en charge : départ ≤ demain (jour de Paris) et heure de Paris ≥ `HEURE_DE_RELANCE`, exporté par `relance-validation.js` ; calculer le jour avec `jourDeParis` (`menage-perdants.js`), pas `estUrgent` (les tests remplacent `notifier-prestataire` par un double qui ne l'exporte pas). Que faire avant 9 h est un choix produit pour Thierry. Ajouter un test.
+>
+> **2. MAJEUR — Un avis « proposition » non envoyé n'est jamais rattrapé, et la proposition expire comme si la personne n'avait pas répondu** — `lib/cleaning/sync-menages-entite.js:563-565` et `762-781`. La proposition est écrite à l'upsert (l.538), avant qu'on sache si l'avis passera sous le plafond. Ce qui empêche l'envoi : le plafond de 30, les 15 s, ou une fonction tuée entre l'upsert et la boucle (60 s, et le dispatch passe après). Rien ne rattrape ensuite : `poserNouveauxTours` saute le ménage (`.is('proposee_a', null)`, l.1062) ; `elargirToursEnCours` ne prévient que les `nouvelles` (l.1335) ; le ménage n'est jamais recréé. À l'échéance, une ligne `expired` est écrite par personne (l.904) ; `chargerRefus` la compte comme un refus (`assign.js:219-221`) ; la personne est exclue de ce ménage ; sans porteuse, le ménage passe `orphaned` et l'hôte reçoit l'alerte « proposition expirée ». `elargirToursEnCours` applique la règle inverse, exprès (l.1305-1308 : « LE PLAFOND AVANT D'ECRIRE »). Le commentaire des l.749-750 (« au cycle suivant, le ménage est déjà annulé ou revenu ») ne vaut pas pour un ménage qui vient de naître. Scénario : activation d'une conciergerie de 8 biens, environ 3 départs par bien entre J0 et J+7, une porteuse et un tour d'une personne : environ 48 avis ; 30 partent, 18 sont coupés — les plus lointains (J+5 à J+7), donc des propositions à 48 h ; 48 h plus tard, elles expirent, les personnes sollicitées sont exclues, et l'hôte reçoit une vague d'alertes « sans personne » ; `results.errors` dit seulement « 18 avis (ne, annule ou revenu) non envoyes ». Correctif, option a : pour chaque avis `proposition` non tenté, retirer la proposition sous condition (`SANS_OFFRE`, plus `status: 'unassigned'` s'il n'y a pas de porteuse, `.contains/.containedBy('proposee_a', tour)`) ; `poserPropositionsDues` la reposera alors et préviendra au cycle suivant, avec une échéance neuve. Option b : un marqueur persistant « avis de naissance dû » (migration), qui seul couvre aussi le cas de la fonction tuée. Dans les deux cas, détailler par type les avis coupés dans le message d'erreur.
+>
+> **3. MAJEUR — Le même trou reste ouvert sur les deux autres chemins qui posent une proposition dans la fenêtre** — `lib/cleaning/sync-menages-entite.js:641-647` (résurrection) et `664-683` (rattrapage). `colonnesAssignation` (l.149-150 : « pour les trois chemins ») pose `proposee_a` dans la fenêtre à la création, à la résurrection et au rattrapage ; Q52 ne couvre que la création. Au rattrapage : aucun avis ; à la résurrection : un avis à `colonnes.provider_id` seulement ; dans les deux cas, `poserNouveauxTours` saute ensuite le ménage. Scénario A : l'hôte branche son PMS, puis lie Lena (à confirmer, tous les jours) ; les ménages créés avant la liaison ont `assigned_by: null` (`AUCUNE_CANDIDATE`), donc `poserNouveauxTours` (`.eq('assigned_by', 'auto')`) ne les verra jamais ; le seul chemin est le rattrapage, qui propose à Lena le ménage de J+3 sans rien lui dire ; la proposition expire, Lena est exclue, l'hôte est alerté. Scénario B : un ménage est proposé à Lena, la réservation disparaît (Lena reçoit « annulé »), puis revient ; le ménage est ressuscité et reproposé à Lena sans aucun avis : elle le croit annulé. Correctif : pousser `proposition` sur ces deux chemins, et `nouveau` pour une porteuse d'office au rattrapage, sous la règle du constat 1 ; porter l'échéance dans l'entrée de file (`{ type, m, qui, expireLe: colonnes.offer_expires_at }`) — la l.771 lit `m.offer_expires_at`, qui sur ces chemins est la ligne `existant` d'avant l'écriture : échéance périmée ou nulle. Si le périmètre de Q52 est volontairement limité à la naissance, le dire dans la KB et le faire trancher par Thierry.
+>
+> **4. MINEUR — Deux écarts avec la pose différée** — `lib/cleaning/sync-menages-entite.js:563-565`. (a) Ménage né porté d'office ET proposé : la porteuse reçoit « Nouveau menage vous est attribue » alors qu'une autre personne est sollicitée ; si celle-ci accepte, `api/menages-public.js:1355` transfère le ménage sans aucun avis à l'ancienne porteuse ; le même ménage, quand il entre dans la fenêtre par la pose différée, ne prévient que la sollicitée (l.1183-1196). Correctif : pas de `nouveau` quand `proposeesDe(m).length` est non vide, sinon faire trancher par Thierry (`pwa.md:3163` présente le double avis comme acquis). (b) Ménage de la veille (J-1) : la fenêtre de proposition inclut J-1, et le moteur y pose une proposition à une heure d'échéance ; Q52 la tait (`aVenir`), alors que `poserNouveauxTours` notifie à J-1 (l.1053). À aligner ou à documenter.
+>
+> **5. MINEUR — Ordre de la file et message d'erreur** — `lib/cleaning/sync-menages-entite.js:753`, `779`. Le tri se fait par date seule et il est stable ; à date égale, les avis de naissance (poussés en premier, l.563) passent devant les annulations (l.739) ; comme Q52 se limite à J0..J+7, c'est acceptable, mais à date égale une annulation mérite de passer d'abord — départage proposé : annulation, puis proposition, puis retour, puis nouveau. Le message : le compte est juste, mais il affiche toujours `BUDGET_AVIS_MS / 1000` même quand `opts.budgetAvisMs` le remplace (défaut antérieur au diff), et il ne détaille pas les avis coupés par type.
+>
+> **6. MINEUR — Les tests ne gardent pas la colonne ajoutée et ne modélisent pas le conflit** — `tests/cleaning-sync-menages-entite.test.js:91`, `128-137`, `554-596`. `select: () => …` ignore la liste des colonnes : si on retire `offer_expires_at` du select de la l.538, le test de la l.566 reste vert, alors qu'en production « Répondez avant » disparaîtrait ; correctif : `select: (cols) => repUpsert(rows, cols)` avec une projection. Le double rend toutes les lignes passées et ne modélise jamais `DO NOTHING` : ajouter un test où `repUpsert` ne rend qu'une partie des lignes. Cas manquants : ménage porté d'office ET proposé ; avis de naissance mêlés à des annulations sous le plafond (ordre et message) ; doublon avec la relance (constat 1) ; `proposition` à J-1 (4b). Prouvé : `nouveau`, `proposition` avec son échéance, et le silence pour un départ lointain, un départ passé et une création refusée.
+>
+> **7. MINEUR — Documentation contradictoire** — `docs/kb/menage.md:1217-1219`, `1242`, `1253-1258` ; `docs/kb/pwa.md:3156-3170`. `menage.md:1217-1219` dit encore « sans avis quand il est créé d'office : le moteur ne prévient pas des ménages qu'il crée » — faux désormais dans la fenêtre ; même chose dans le commentaire de `notifier-prestataire.js:297-302` (hors diff, à corriger dans le même commit). `menage.md:1242` : « un départ lointain reste annoncé à son entrée dans la fenêtre » — vrai pour une proposition, faux pour une porteuse d'office (elle n'a que la relance de la veille). `menage.md:1253-1258` dit encore « (annulé, revenu) » et « perdu (au cycle suivant…) ». `pwa.md` §13.22 : « ce qui dépasse est compté dans `results.errors` » — exact, mais incomplet (constat 2).
+>
+> **Vérifié et sans défaut.** L'upsert : postgrest-js 2.102.1 envoie `Prefer: resolution=ignore-duplicates` (`node_modules/@supabase/postgrest-js/dist/index.cjs:4206`) ; la requête devient `INSERT … ON CONFLICT (user_id, property_id, booking_id, departure_date) DO NOTHING RETURNING` : seules les lignes réellement insérées reviennent — aucun second avis pour deux cycles concurrents, un archivage en parallèle (`lib/logement/archive.js:142`), une lecture des ménages existants tronquée à 2000 ; si une autre contrainte est violée, tout le lot échoue et aucun avis ne part. Les autres chemins : `poserNouveauxTours` ne reprend pas un ménage né proposé ; `elargirToursEnCours` peut élargir un tour né proposé sans reprévenir la première sollicitée ; un départ déplacé donne « annulé » sur l'ancienne date et « Nouveau ménage » sur la nouvelle. Le plafond : la file reste à 30 tentatives par cycle pour toute la plateforme, partagées avec « annulé » et « revenu » ; à l'activation, le nombre d'avis est, pour chaque départ entre J0 et J+7, la porteuse s'il y en a une plus le nombre de personnes du tour.
+
+### 13.24 Suites données à la review de Q52 (29 novembre 2026)
+
+Aucun constat de sécurité : correction sans nouvelle review (règle « une
+review par commit »). Une fonction `annoncer(m, colonnes)` sert les TROIS
+chemins qui posent une assignation dans la fenêtre.
+
+1. **Double SMS avec la relance** — pas de « Nouveau ménage » quand la relance
+   « Vu » du même passage s'en charge (départ aujourd'hui ou demain, heure de
+   Paris ≥ `HEURE_DE_RELANCE`). Avant 9 h, l'avis part, comme pour un
+   « Assigner » de l'hôte : même comportement qu'aujourd'hui, pas une décision
+   nouvelle. Trouvé par son test : l'heure lue par `format` en `fr-FR` valait
+   « 10 h », donc `NaN` — lue par `formatToParts`.
+2. **Proposition non annoncée** — option a : retirée sous condition du tour
+   exact (`contains` + `containedBy`, `neq cancelled`), statut `accepted` ou
+   `unassigned`, seulement si aucune personne du tour n'a été tentée ; la pose
+   différée la repose avec son avis. `bilan.propositions_retirees`. La
+   fonction tuée entre l'écriture et l'envoi reste non couverte (option b,
+   marqueur persistant : non retenue, elle demande une migration).
+3. **Résurrection et rattrapage** — annoncés ; l'échéance est celle de la
+   ligne ÉCRITE, portée par l'entrée de file (`expireLe`).
+4. **(a)** pas de « Nouveau ménage » à côté d'un tour ; **(b)** une
+   proposition à J-1 s'annonce (fenêtre seule), une attribution exige un
+   ménage à venir.
+5. **Ordre** — à date égale : annulation, proposition, retour, attribution ;
+   le message dit la durée APPLIQUÉE et détaille les coupes par type.
+6. **Tests** — le double projette sur les colonnes du `select`, ne rend que
+   les lignes insérées (`conflits`), et trace l'ordre des avis ; neuf tests
+   neufs, dix rouges contre `530ffd89`.
+7. **Documentation** — `docs/kb/menage.md` (annulé, né ou repris, plafond) et
+   le commentaire de `notifierAnnulation`.

@@ -54,9 +54,11 @@ function preparer ({ snaps = [], menages = [], liaisons = [], erreurSnaps = null
                      erreurAnnulation = null,
                      // Recette du 29 novembre 2026 : les porteuses relues avant
                      // de rendre un ménage verrouillé (profils, ou panne).
-                     profils = [], erreurProfils = null } = {}) {
+                     profils = [], erreurProfils = null,
+                     // Q52 : les lignes que l'upsert NE rend PAS (conflit, DO NOTHING).
+                     conflits = [] } = {}) {
   const etat = { hote: [], inseres: [], majs: [], journal: [], incidents: [], requetes: [],
-                 notifs: [], annulations: [], retours: [] }
+                 notifs: [], annulations: [], retours: [], ordre: [] }
 
   const client = {
     from (table) {
@@ -88,7 +90,9 @@ function preparer ({ snaps = [], menages = [], liaisons = [], erreurSnaps = null
         // ⚠ Les disponibilités et le journal se lisent PAGINÉS (`.range()`) :
         // seule la première page porte des lignes, la suivante clôt la boucle.
         range (from) { return Promise.resolve(from === 0 ? rep() : { data: [], error: null }) },
-        upsert (rows) { a.rows = rows; return { select: () => Promise.resolve(repUpsert(rows)) } },
+        // ⚠ LE DOUBLE PROJETTE SUR LES COLONNES DEMANDÉES (review de Q52,
+        // constat 6) : retirer `offer_expires_at` du select doit faire rougir.
+        upsert (rows) { a.rows = rows; return { select: (cols) => Promise.resolve(repUpsert(rows, cols)) } },
         update (row) { a.row = row; return chain2(a, row) },
         insert (rows) {
           if (table === 'menage_assignment_log') etat.journal.push(...[].concat(rows))
@@ -125,13 +129,20 @@ function preparer ({ snaps = [], menages = [], liaisons = [], erreurSnaps = null
         }
         return c2
       }
-      function repUpsert (rows) {
+      function repUpsert (rows, cols) {
         if (erreurUpsert) return { data: null, error: erreurUpsert }
         etat.inseres.push(...rows)
+        const garder = typeof cols === 'string' ? cols.split(',').map(c => c.trim()) : null
+        const projeter = (o) => garder ? Object.fromEntries(Object.entries(o).filter(([k]) => garder.includes(k))) : o
         // (PWA lot 2c-2 : le writer relit aussi le bien et le jour de ce qu'il a
         // créé, pour ne prévenir que d'un ménage qui existe.)
-        return { data: rows.map((r, i) => ({ id: `m${i}`, user_id: r.user_id, provider_id: r.provider_id, status: r.status,
-          property_id: r.property_id, departure_date: r.departure_date })), error: null }
+        // (Q52 : il relit aussi la proposition posée, pour prévenir à la naissance.)
+        // ⚠ ET IL NE REND QUE LES LIGNES INSÉRÉES (ON CONFLICT DO NOTHING ... RETURNING).
+        return { data: rows.map((r, i) => ({ r, i })).filter(({ r }) => !conflits.includes(r.booking_id))
+          .map(({ r, i }) => projeter({ id: `m${i}`, user_id: r.user_id, provider_id: r.provider_id, status: r.status,
+            property_id: r.property_id, departure_date: r.departure_date,
+            proposee_a: r.proposee_a ?? null, offered_to: r.offered_to ?? null,
+            offer_expires_at: r.offer_expires_at ?? null })), error: null }
       }
       function rep () {
         if (table === 'bookings_snapshot') {
@@ -228,11 +239,12 @@ function preparer ({ snaps = [], menages = [], liaisons = [], erreurSnaps = null
   const absPresta = require.resolve(path.join(__dirname, '..', 'lib/cleaning/notifier-prestataire.js'))
   const mp = new Module(absPresta)
   mp.exports = {
-    notifierProposition: async (o) => { etat.notifs.push(o); return bilanNotif },
-    notifierAssignation: async (o) => { etat.notifs.push({ ...o, assignation: true }); return { sms: true, email: false } },
+    notifierProposition: async (o) => { etat.notifs.push(o); etat.ordre.push(['proposition', o.providerId]); return bilanNotif },
+    notifierAssignation: async (o) => { etat.notifs.push({ ...o, assignation: true }); etat.ordre.push(['nouveau', o.providerId]); return { sms: true, email: false } },
     // PWA lot 3 : l'avis d'annulation. On note aussi CE QUI ÉTAIT ÉCRIT au
     // moment de l'appel, pour prouver qu'il part APRÈS l'annulation et le journal.
     notifierAnnulation: async (o) => {
+      etat.ordre.push(['annulation', o.providerId])
       etat.annulations.push({ ...o, majsAvant: etat.majs.length, journalAvant: etat.journal.length })
       return bilanNotif
     },
@@ -542,6 +554,155 @@ test('lot 3 (constat 3) : les avis du cycle s’arrêtent à leur limite de DUR�
   assert.deepStrictEqual(etat.annulations, [], 'mais plus de temps pour l’avis')
   assert.strictEqual(bilan.avis_non_envoyes, 1)
   assert.strictEqual(results.errors.length, 1)
+})
+
+// ─── Q52 : un ménage qui NAÎT près du départ prévient ses prestataires ──────
+// (recette du lot 3 PWA, 29 novembre 2026). Dans la fenêtre de proposition, le
+// ménage naît DÉJÀ proposé ou attribué ; la pose différée ne le reprend pas.
+
+test('LE TEST QUI COMPTE (Q52) : né D\'OFFICE à trois jours du départ, sa porteuse reçoit « Nouveau ménage »', async () => {
+  const etat = preparer({ biens: BIENS_NOMMES, snaps: [SNAP({ departure: jour(3) })],
+    liaisons: [{ user_id: U, property_id: '209413', provider_id: REGINA, rang: 1, requires_ack: false }] })
+  const results = { errors: [] }
+  const bilan = await require('../lib/cleaning/sync-menages-entite').synchroniserMenages(results)
+  assert.strictEqual(bilan.crees, 1)
+  assert.deepStrictEqual(etat.notifs.map(n => [n.providerId, n.departureDate, n.propertyName, !!n.assignation]),
+    [[REGINA, jour(3), 'La bulle', true]])
+  assert.strictEqual(bilan.avis_prevenues, 1)
+  assert.deepStrictEqual(results.errors, [])
+})
+
+test('LE TEST QUI COMPTE (Q52) : né PROPOSÉ à trois jours du départ, la sollicitée reçoit « Ménage à confirmer » avec l\'échéance', async () => {
+  const etat = preparer({ snaps: [SNAP({ departure: jour(3) })],
+    liaisons: [{ user_id: U, property_id: '209413', provider_id: NOUVELLE, rang: 2, requires_ack: true, weekdays: TOUS_LES_JOURS }] })
+  await require('../lib/cleaning/sync-menages-entite').synchroniserMenages()
+  assert.deepStrictEqual(etat.inseres[0].proposee_a, [NOUVELLE])
+  const props = etat.notifs.filter(n => !n.assignation)
+  assert.deepStrictEqual(props.map(n => [n.providerId, n.departureDate]), [[NOUVELLE, jour(3)]])
+  assert.ok(props[0].expireLe, 'l\'échéance est dans le texte')
+  assert.strictEqual(props[0].expireLe, etat.inseres[0].offer_expires_at)
+  assert.deepStrictEqual(etat.notifs.filter(n => n.assignation), [], 'personne ne porte : pas de « Nouveau ménage »')
+})
+
+test('Q52 : un départ LOINTAIN, un départ PASSÉ, une création REFUSÉE — rien ne part à la naissance', async () => {
+  const loin = preparer({ snaps: [SNAP({ arrival: jour(19), departure: jour(20) })],
+    liaisons: [{ user_id: U, property_id: '209413', provider_id: REGINA, rang: 1, requires_ack: false }] })
+  const bLoin = await require('../lib/cleaning/sync-menages-entite').synchroniserMenages()
+  assert.strictEqual(bLoin.crees, 1)
+  assert.deepStrictEqual(loin.notifs, [], 'il sera annoncé à son entrée dans la fenêtre')
+
+  const passe = preparer({ snaps: [SNAP({ arrival: jour(-3), departure: jour(-1) })],
+    liaisons: [{ user_id: U, property_id: '209413', provider_id: REGINA, rang: 1, requires_ack: false }] })
+  const bPasse = await require('../lib/cleaning/sync-menages-entite').synchroniserMenages()
+  assert.strictEqual(bPasse.crees, 1)
+  assert.deepStrictEqual(passe.notifs, [], 'un ménage d\'hier ne réveille personne')
+
+  const refuse = preparer({ snaps: [SNAP({ departure: jour(3) })], erreurUpsert: { message: 'refus' },
+    liaisons: [{ user_id: U, property_id: '209413', provider_id: REGINA, rang: 1, requires_ack: false }] })
+  await require('../lib/cleaning/sync-menages-entite').synchroniserMenages({ errors: [] })
+  assert.deepStrictEqual(refuse.notifs, [], 'un ménage qui n\'existe pas ne s\'annonce pas')
+})
+
+// Q52, review (constats 1 à 6) : la relance du passage, le tour, J-1, le
+// plafond qui retire, l'ordre, les deux autres chemins, le conflit.
+const A_CONFIRMER = [{ user_id: U, property_id: '209413', provider_id: NOUVELLE, rang: 2, requires_ack: true, weekdays: TOUS_LES_JOURS }]
+const D_OFFICE = [{ user_id: U, property_id: '209413', provider_id: REGINA, rang: 1, requires_ack: false }]
+const aParis = (jourIso, hh) => Date.parse(`${jourIso}T${hh}:00:00+01:00`)
+
+test('Q52 (constat 1) : départ DEMAIN, après 9 h — la relance « Vu » du passage dit l’attribution, pas de second avis', async () => {
+  const apres = preparer({ snaps: [SNAP({ arrival: jour(0), departure: jour(1) })], liaisons: D_OFFICE })
+  await require('../lib/cleaning/sync-menages-entite').synchroniserMenages(null, { maintenant: aParis(jour(0), '10') })
+  assert.deepStrictEqual(apres.notifs, [], 'la relance de 9 h part juste après dans le même cron')
+
+  const avant = preparer({ snaps: [SNAP({ arrival: jour(0), departure: jour(1) })], liaisons: D_OFFICE })
+  await require('../lib/cleaning/sync-menages-entite').synchroniserMenages(null, { maintenant: aParis(jour(0), '07') })
+  assert.deepStrictEqual(avant.notifs.map(n => [n.providerId, !!n.assignation]), [[REGINA, true]],
+    'avant 9 h, l’avis part — comme un « Assigner » de l’hôte')
+})
+
+test('Q52 (constat 4a) : né porté d’office ET proposé — seule la sollicitée est prévenue', async () => {
+  const etat = preparer({ snaps: [SNAP({ departure: '2026-09-05' })], liaisons: BAGNERES, regles: REGLES_SECONDE })
+  await require('../lib/cleaning/sync-menages-entite').synchroniserMenages(null, { maintenant: T0 })
+  assert.strictEqual(etat.inseres[0].provider_id, REGINA)
+  assert.deepStrictEqual(etat.inseres[0].proposee_a, [NOUVELLE])
+  assert.deepStrictEqual(etat.ordre, [['proposition', NOUVELLE]], 'pas de « Nouveau ménage » à côté d’un tour')
+})
+
+test('Q52 (constat 4b) : une proposition née pour un départ d’HIER s’annonce, comme dans la pose différée', async () => {
+  const etat = preparer({ snaps: [SNAP({ arrival: jour(-3), departure: jour(-1) })], liaisons: A_CONFIRMER })
+  await require('../lib/cleaning/sync-menages-entite').synchroniserMenages()
+  assert.deepStrictEqual(etat.inseres[0].proposee_a, [NOUVELLE])
+  assert.deepStrictEqual(etat.ordre, [['proposition', NOUVELLE]])
+})
+
+test('LE TEST QUI COMPTE (Q52, constat 2) : une proposition que personne n’a annoncée est RETIRÉE, pas laissée expirer comme un refus', async () => {
+  const results = { errors: [] }
+  const etat = preparer({ snaps: [SNAP({ departure: jour(3) })], liaisons: A_CONFIRMER })
+  const bilan = await require('../lib/cleaning/sync-menages-entite').synchroniserMenages(results, { budgetAvisMs: 0 })
+  assert.deepStrictEqual(etat.notifs, [])
+  const retrait = etat.majs.find(m => m.ids[0] === 'm0' && m.row.proposee_a === null)
+  assert.ok(retrait, 'la proposition muette est retirée')
+  assert.strictEqual(retrait.row.status, 'unassigned', 'personne ne porte : la pose différée la reposera')
+  assert.strictEqual(retrait.row.offer_expires_at, null)
+  assert.deepStrictEqual(retrait.cs, [NOUVELLE], 'sous condition du tour exact')
+  assert.deepStrictEqual(retrait.cd, [NOUVELLE])
+  assert.strictEqual(retrait.neq, 'cancelled')
+  assert.strictEqual(bilan.propositions_retirees, 1)
+  assert.match(results.errors.find(e => e.context === 'sync_menages_entite_avis').error, /1 proposition/)
+  assert.match(results.errors.find(e => e.context === 'sync_menages_entite_avis').error, / 0 s /, 'la durée dite est celle appliquée')
+})
+
+test('Q52 (constat 2) : un tour ANNONCÉ n’est pas retiré', async () => {
+  const etat = preparer({ snaps: [SNAP({ departure: jour(3) })], liaisons: A_CONFIRMER })
+  await require('../lib/cleaning/sync-menages-entite').synchroniserMenages()
+  assert.strictEqual(etat.notifs.length, 1)
+  assert.deepStrictEqual(etat.majs.filter(m => m.row && m.row.proposee_a === null && m.cs), [])
+})
+
+test('Q52 (constat 5) : à date égale, l’annulation passe avant la proposition', async () => {
+  const etat = preparer({
+    snaps: [{ ...SNAP(), snapshot: { status: 'cancelled', arrival: jour(1), departure: jour(3) } },
+            { ...SNAP({ arrival: jour(1), departure: jour(3) }), booking_id: 'b2' }],
+    menages: [{ id: 'm1', user_id: U, property_id: '209413', booking_id: 'b1', departure_date: jour(3),
+                status: 'accepted', provider_id: REGINA }],
+    liaisons: [...A_CONFIRMER, { user_id: U, property_id: '209413', provider_id: REGINA, rang: 3, requires_ack: true, weekdays: [] }]
+  })
+  await require('../lib/cleaning/sync-menages-entite').synchroniserMenages()
+  assert.deepStrictEqual(etat.ordre.map(o => o[0]), ['annulation', 'proposition'])
+})
+
+test('Q52 (constat 3) : le RATTRAPAGE d’un ménage sans personne annonce la proposition qu’il pose, avec SON échéance', async () => {
+  const etat = preparer({
+    snaps: [SNAP({ departure: jour(3) })],
+    menages: [{ id: 'm1', user_id: U, property_id: '209413', booking_id: 'b1', departure_date: jour(3),
+                status: 'unassigned', provider_id: null, assigned_by: null, offer_expires_at: null }],
+    liaisons: A_CONFIRMER
+  })
+  await require('../lib/cleaning/sync-menages-entite').synchroniserMenages()
+  const maj = etat.majs.find(m => m.ids.includes('m1') && m.row.proposee_a)
+  assert.deepStrictEqual(maj.row.proposee_a, [NOUVELLE])
+  assert.deepStrictEqual(etat.notifs.map(n => [n.providerId, n.departureDate]), [[NOUVELLE, jour(3)]])
+  assert.ok(etat.notifs[0].expireLe)
+  assert.strictEqual(etat.notifs[0].expireLe, maj.row.offer_expires_at, 'l’échéance ÉCRITE, pas celle lue avant')
+})
+
+test('Q52 (constat 3) : la RÉSURRECTION qui repose un tour l’annonce', async () => {
+  const etat = preparer({
+    snaps: [SNAP({ departure: jour(3) })],
+    menages: [ANNULE_VU({ provider_id: null, vu_par: null, assigned_by: 'auto' })],
+    liaisons: A_CONFIRMER
+  })
+  const bilan = await require('../lib/cleaning/sync-menages-entite').synchroniserMenages()
+  assert.strictEqual(bilan.ressuscites, 1)
+  assert.deepStrictEqual(etat.ordre, [['proposition', NOUVELLE]])
+  assert.deepStrictEqual(etat.retours, [])
+})
+
+test('Q52 (constat 6) : une ligne que l’upsert ne rend pas (conflit) ne s’annonce pas', async () => {
+  const etat = preparer({ snaps: [SNAP({ departure: jour(3) })], liaisons: D_OFFICE, conflits: ['b1'] })
+  const bilan = await require('../lib/cleaning/sync-menages-entite').synchroniserMenages()
+  assert.strictEqual(bilan.crees, 0)
+  assert.deepStrictEqual(etat.notifs, [])
 })
 
 // ─── Q47 : un ménage annulé qui REVIENT ─────────────────────────────────────
