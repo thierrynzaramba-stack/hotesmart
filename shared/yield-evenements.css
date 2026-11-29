@@ -45,6 +45,7 @@
 
 /* ---------- La frise ---------- */
 .yfe-frise {
+  position: relative; /* la sonde de mesure se place DANS la frise */
   border: 1px solid var(--border); border-radius: var(--radius-card);
   padding: 18px 18px 14px; display: flex; flex-direction: column; gap: 6px;
 }
@@ -64,7 +65,11 @@
   text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .yfe-barre, .yfe-frise__sonde--barre { font-size: 11px; font-weight: var(--fw-semibold); }
-.yfe-barre[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* ⚠ LA BARRE OUVERTE SE VOIT (review du 29 novembre 2026) : la règle visait
+   `aria-pressed`, que les barres ne portent pas — aucune barre ouverte n'était
+   marquée à l'œil. La barre dont un AUTRE membre est ouvert (le week-end,
+   depuis sa carte) porte le même trait (spec §18.1, point 1). */
+.yfe-barre[aria-expanded="true"], .yfe-barre--membre-ouvert { outline: 2px solid var(--ink); outline-offset: 2px; }
 /* Le nom ne tient pas : la barre porte le chiffre de son niveau, centré
    (spec §18.1, point 2). Jamais de points de suspension : un nom coupé ne se
    lit pas, et c'est le défaut que ce lot ferme. */

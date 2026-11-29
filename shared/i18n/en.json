@@ -1443,7 +1443,7 @@
   "yfe.filtres_aria": "Filter events",
   "yfe.frise_aide": "A month with no bar sells at the price of an ordinary week. Click a bar to open the event.",
   "yfe.frise_aria": "Timeline of the next twelve months",
-  "yfe.frise_autre_zone": "{nom}, other zone",
+  "yfe.frise_autre_zone": "{nom} — another zone",
   "yfe.hors_periode": "outside the period",
   "yfe.hors_zone_titre": "set beyond the displayed zone",
   "yfe.indisponible_bien_non_raccorde": "This property is not connected to any channel: there is nothing to calculate.",

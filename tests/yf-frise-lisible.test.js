@@ -35,7 +35,13 @@ const moisDuHtml = html => [...html.matchAll(/<span class="yfe-frise__mois" styl
 
 test('LE TEST QUI COMPTE (§18.1, point 2) : aucune barre n’écrit un nom qui ne tient pas — le nom entier, ou le chiffre du niveau', async () => {
   const r = await import(RENDU)
-  const d = await reponseEcran()
+  const banc = await reponseEcran()
+  // Les vacances d'été (deux mois) : la production les porte, le banc non. À
+  // 320 px elles font une cinquantaine de pixels, et « Été » y tient — ce
+  // n'est donc pas « tout devient pastille » (review du 29 novembre 2026).
+  const ete = { cle: "vacances_zone_du_bien:été", type: 'vacances_zone', famille: 'officiel', nom: "Vacances d'Été", actif: true, debut: '2027-07-03', fin: '2027-08-31', nuits: [] }
+  for (let j = ete.debut; j <= ete.fin; j = new Date(Date.parse(j + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10)) ete.nuits.push(j)
+  const d = { ...banc, evenements: [...banc.evenements, ete] }
   const idx = r.indexerNuits(d.nuits)
   for (const L of [1066, 760, 320]) {
     const barres = barresDuHtml(r.rendreFrise(d, idx, null, fmt, { largeur: L }))
@@ -59,7 +65,10 @@ test('LE TEST QUI COMPTE (§18.1, point 2) : aucune barre n’écrit un nom qui 
       const ecrits = barres.filter(b => !/^[1-5]$/.test(b.texte)).map(b => b.texte)
       assert.ok(ecrits.includes('Noël') && ecrits.includes('Hiver'), `noms écrits à 1 066 px : ${ecrits.join(', ')}`)
     }
-    if (L === 320) assert.equal(noms, 0, 'au téléphone, tout est pastille')
+    if (L === 320) {
+      assert.ok(barres.some(b => b.texte === 'Été'), 'deux mois de vacances écrivent leur nom, même au téléphone')
+      assert.ok(!barres.some(b => b.texte === 'Noël'), 'deux semaines n’y tiennent plus : chiffre')
+    }
   }
 })
 
@@ -125,7 +134,7 @@ test('une occasion ne traverse pas l’année : le même férié un an plus tard
   assert.equal(asc.ancre.cle, 'pont:pont_ascension')
 })
 
-test('LE TEST QUI COMPTE : la barre d’une occasion dit TOUS ses membres, et se dit ouverte quand l’un d’eux l’est', async () => {
+test('LE TEST QUI COMPTE : la barre d’une occasion dit TOUS ses membres ; elle se dit ouverte pour son férié, et se marque pour un autre membre', async () => {
   const r = await import(RENDU)
   const d = await reponseEcran()
   const idx = r.indexerNuits(d.nuits)
@@ -136,9 +145,16 @@ test('LE TEST QUI COMPTE : la barre d’une occasion dit TOUS ses membres, et se
   assert.equal(fermee.length, 1)
   assert.ok(fermee[0].titre.startsWith('8 mai, Week-end du 8 mai · '), fermee[0].titre)
   assert.equal(fermee[0].ouverte, false)
-  // Ouvert depuis SA carte de la liste, le week-end allume la barre de son férié.
-  assert.equal(trouver(r.rendreFrise(d, idx, r.idEvenement(wep), fmt, { largeur: 1066 }))[0].ouverte, true)
-  assert.equal(trouver(r.rendreFrise(d, idx, r.idEvenement(ferie), fmt, { largeur: 1066 }))[0].ouverte, true)
+  assert.doesNotMatch(fermee[0].classes, /yfe-barre--membre-ouvert/)
+  // Ouvert depuis SA carte de la liste, le week-end MARQUE la barre de son
+  // férié — mais `aria-expanded` ne dit que ce que le bouton ouvre, le férié :
+  // l'activer pour « replier » ouvrirait le férié (review du 29 novembre 2026).
+  const parWep = trouver(r.rendreFrise(d, idx, r.idEvenement(wep), fmt, { largeur: 1066 }))[0]
+  assert.equal(parWep.ouverte, false)
+  assert.match(parWep.classes, /yfe-barre--membre-ouvert/)
+  const parFerie = trouver(r.rendreFrise(d, idx, r.idEvenement(ferie), fmt, { largeur: 1066 }))[0]
+  assert.equal(parFerie.ouverte, true)
+  assert.doesNotMatch(parFerie.classes, /yfe-barre--membre-ouvert/)
   // La liste, elle, garde une carte par date (§12).
   const liste = r.rendreListe(d, idx, { filtre: 'tous', ouvert: null }, fmt, x => x)
   for (const e of [ferie, wep]) assert.ok(liste.includes(`data-ev="${r.idEvenement(e)}"`), `${e.cle} doit garder sa carte`)
@@ -194,12 +210,24 @@ test('LE TEST QUI COMPTE (§18.1, point 5) : les noms des mois ne se chevauchent
     assert.match(premier2027.texte, /2027$/)
   }
   assert.equal(moisDuHtml(r.rendreFrise(d, new Map(), null, fmt, { largeur: 1066 }))[0].texte, 'déc. 2026')
+  // ⚠ UN MOIS PARTIEL QUI TIENT NE FAIT PAS TAIRE LE SUIVANT (review du
+  // 29 novembre 2026) : un premier mois de 21 à 26 nuits écrivait son nom et
+  // décembre disparaissait — trois jours par mois, la fenêtre glissant.
+  for (const [debut, fin, attendu] of [['2026-11-05', '2027-11-05', 'déc.'], ['2027-03-08', '2028-03-08', 'avr.']]) {
+    for (const L of [1066, 760]) {
+      const ecrits = moisDuHtml(r.rendreFrise({ fenetre: { debut, fin }, evenements: [] }, new Map(), null, fmt, { largeur: L })).map(m => m.texte)
+      assert.ok(ecrits.some(x => x.startsWith(attendu)), `fenêtre du ${debut} à ${L} px : ${ecrits.join(' | ')}`)
+    }
+  }
 })
 
 test('la feuille : plus de « un mois sur deux », le chiffre se centre, et la police d’une barre est écrite UNE fois pour elle et sa sonde', () => {
   const css = fs.readFileSync(path.join(RACINE, 'shared/yield-evenements.css'), 'utf8')
   assert.doesNotMatch(css, /\.yfe-frise__mois:nth-child/, 'la règle de place remplace le « un mois sur deux »')
   assert.match(css, /\.yfe-barre--chiffre\s*\{[^}]*justify-content:\s*center/, 'la barre est un conteneur flex (`.yfe-niv`) : seul justify-content centre')
+  // La barre ouverte se voit : les barres portent `aria-expanded`, pas `aria-pressed`.
+  assert.match(css, /\.yfe-barre\[aria-expanded="true"\],\s*\.yfe-barre--membre-ouvert\s*\{[^}]*outline/)
+  assert.doesNotMatch(css, /\.yfe-barre\[aria-pressed/)
   assert.match(css, /\.yfe-barre,\s*\.yfe-frise__sonde--barre\s*\{[^}]*font-size/)
   assert.match(css, /\.yfe-frise__mois,\s*\.yfe-frise__sonde--mois\s*\{[^}]*font-size/)
   const barre = css.match(/\n\.yfe-barre\s*\{([^}]*)\}/)[1]
@@ -227,6 +255,12 @@ test('LE TEST QUI COMPTE (page) : la frise se dessine à sa largeur ; un changem
   await new Promise(res => setTimeout(res, 200))
   const lire = () => barresDuHtml(b.$('[data-bind="frise"]').innerHTML)
   assert.ok(lire().some(x => x.texte === 'Noël'), 'à 1 066 px, « Noël » s’écrit')
+  // La sonde se vide après chaque mesure : elle n'élargit pas la page.
+  assert.ok(b.$$('.yfe-frise__sonde').length >= 1)
+  assert.ok(b.$$('.yfe-frise__sonde').every(x => x.textContent === ''), 'la sonde garde un nom')
+  // Le focus clavier reste sur sa barre quand la frise se repeint.
+  const noel = b.$$('[data-bind="frise"] [data-ouvrir]').find(x => x.textContent === 'Noël')
+  noel.focus()
   const appels = b.journal.fetch.length
   const carte = b.$('[data-ev]')
   assert.ok(carte, 'la liste est peinte')
@@ -236,7 +270,12 @@ test('LE TEST QUI COMPTE (page) : la frise se dessine à sa largeur ; un changem
   await new Promise(res => setTimeout(res, 200))
   const etroites = lire()
   assert.ok(etroites.length > 10)
-  assert.ok(etroites.every(x => /^[1-5]?$/.test(x.texte)), `à 320 px : ${etroites.map(x => x.texte).join(' ')}`)
+  const r = await import(RENDU)
+  for (const x of etroites) {
+    if (!/^[1-5]?$/.test(x.texte)) assert.ok(r.estimerLargeur(x.texte) + 12 <= x.largeur / 100 * 320 + 1e-9, `à 320 px, « ${x.texte} » ne tient pas`)
+  }
+  assert.ok(!etroites.some(x => x.texte === 'Noël'), 'à 320 px, deux semaines portent le chiffre')
+  assert.equal(b.d.activeElement && b.d.activeElement.dataset.ouvrir, noel.dataset.ouvrir, 'le focus est resté sur la barre de Noël')
   assert.equal(b.journal.fetch.length, appels, 'un changement de largeur ne rappelle pas le serveur')
   assert.equal(carte.isConnected, true, 'la liste n’est pas repeinte pour une largeur')
 })
@@ -253,8 +292,48 @@ test('LE TEST QUI COMPTE (page) : toucher la barre du 8 mai ouvre la carte du f�
   await b.cliquer(barres.find(x => x.dataset.ouvrir === idF))
   assert.equal(b.$('.yfe-ev--ouvert').dataset.ev, idF)
   assert.ok(b.$$('[data-ev]').some(x => x.dataset.ev === idW), 'le week-end garde sa carte')
-  // Ouvert depuis sa carte, le week-end allume la barre de son férié.
+  assert.equal(b.$$('[data-bind="frise"] [data-ouvrir]').find(x => x.dataset.ouvrir === idF).getAttribute('aria-expanded'), 'true')
+  // Ouvert depuis sa carte, le week-end MARQUE la barre de son férié, sans
+  // la dire « développée » : la toucher ouvre le férié.
   await b.cliquer(b.$$('[data-ouvrir]').find(x => x.dataset.ouvrir === idW && !x.closest('[data-bind="frise"]')))
   assert.equal(b.$('.yfe-ev--ouvert').dataset.ev, idW)
-  assert.equal(b.$$('[data-bind="frise"] [data-ouvrir]').find(x => x.dataset.ouvrir === idF).getAttribute('aria-expanded'), 'true')
+  const barre = () => b.$$('[data-bind="frise"] [data-ouvrir]').find(x => x.dataset.ouvrir === idF)
+  assert.equal(barre().getAttribute('aria-expanded'), 'false')
+  assert.ok(barre().classList.contains('yfe-barre--membre-ouvert'))
+  await b.cliquer(barre())
+  assert.equal(b.$('.yfe-ev--ouvert').dataset.ev, idF, 'la barre ouvre ce qu’elle annonce : le férié')
+})
+
+test('LE TEST QUI COMPTE (page) : la page MESURE les noms avec sa sonde — une police plus large fait passer « Noël » au chiffre', async () => {
+  const d = await reponseEcran()
+  const b = await monter({ ecran: async () => d })
+  const w = b.w
+  const vraie = w.HTMLElement.prototype.getBoundingClientRect
+  w.HTMLElement.prototype.getBoundingClientRect = function () {
+    const r = vraie.call(this)
+    if (this.matches('[data-bind="frise"]')) return { ...r, width: 1066 }
+    // Une police imaginaire, trois fois plus large que l'estimation.
+    if (this.matches('.yfe-frise__sonde')) return { ...r, width: this.textContent.length * 20 }
+    return r
+  }
+  w.dispatchEvent(new w.Event('resize'))
+  await new Promise(res => setTimeout(res, 200))
+  const textes = barresDuHtml(b.$('[data-bind="frise"]').innerHTML).map(x => x.texte)
+  assert.ok(textes.length > 10)
+  assert.ok(!textes.includes('Noël'), `la mesure de la sonde n’est pas lue : ${textes.join(' ')}`)
+})
+
+test('le nom écrit dans une barre figure dans son nom accessible (WCAG 2.5.3) — « Hiver — autre zone » compris', async () => {
+  const r = await import(RENDU)
+  const fr = JSON.parse(fs.readFileSync(path.join(RACINE, 'shared/i18n/fr.json'), 'utf8'))
+  const tFr = (k, v = {}) => String(fr[k] == null ? k : fr[k]).replace(/\{(\w+)\}/g, (m, x) => (v[x] == null ? m : v[x]))
+  const fmtFr = { ...fmt, t: tFr }
+  const banc = await reponseEcran()
+  const autre = { cle: 'vacances_autre_zone:hiver', type: 'vacances_autre', famille: 'officiel', nom: "Vacances d'Hiver", actif: true, debut: '2027-02-06', fin: '2027-02-19', nuits: ['2027-02-06'] }
+  const d = { ...banc, evenements: [...banc.evenements, autre] }
+  // Assez large pour que les noms s'écrivent : c'est leur texte qu'on éprouve.
+  const barres = barresDuHtml(r.rendreFrise(d, r.indexerNuits(d.nuits), null, fmtFr, { largeur: 6000 }))
+  const ecrits = barres.filter(b => !/^[1-5]?$/.test(b.texte))
+  assert.ok(ecrits.some(b => b.texte === 'Hiver — autre zone'), ecrits.map(b => b.texte).join(' | '))
+  for (const b of ecrits) assert.ok(b.titre.includes(b.texte), `« ${b.texte} » absent de « ${b.titre} »`)
 })

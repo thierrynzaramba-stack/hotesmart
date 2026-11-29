@@ -536,7 +536,12 @@ export function etiquettesDesMois (fenetre, fmt, { largeur, mesure } = {}) {
     const texte = fmt.date(m.date, avecAnnee ? { month: 'short', year: 'numeric' } : { month: 'short' })
     const fin = x + RETRAIT_MOIS_PX + mesurer(texte, 'mois')
     const partiel = (i === 0 && debutPartiel) || (dernier && finPartiel)
-    const tient = partiel ? fin <= xSuivant : (x >= finPrecedente + ECART_MOIS_PX && fin <= L)
+    // ⚠ UN MOIS PARTIEL LAISSE LA PLACE AU SUIVANT (review du 29 novembre
+    // 2026) : un premier mois de 21 à 26 nuits dont le nom tenait tout juste
+    // faisait taire le mois plein d'après — « nov. 2026 | janv. 2027 », sans
+    // décembre, environ trois jours par mois puisque la fenêtre glisse.
+    const chevauche = x < finPrecedente + ECART_MOIS_PX
+    const tient = partiel ? (!chevauche && fin + ECART_MOIS_PX <= xSuivant && fin <= L) : (!chevauche && fin <= L)
     if (!tient) return
     out.push({ cle: m.cle, gauche: m.gauche, texte })
     finPrecedente = fin
@@ -588,8 +593,14 @@ export function rendreFrise (data, idx, ouvert, fmt, { largeur, mesure } = {}) {
     const tient = mesurer(court, 'barre') + MARGE_BARRE_PX <= b.largeurPx
     const rang = rangNiveau(b.niveau)
     const texte = tient ? court : (rang >= 0 ? String(rang + 1) : '')
-    const ouverte = b.membres.some(m => idEvenement(m) === ouvert)
-    return `<button type="button" class="${classeNiveau(b.niveau)} yfe-barre${tient ? '' : ' yfe-barre--chiffre'}" data-ouvrir="${esc(id)}" aria-expanded="${ouverte}"`
+    // ⚠ `aria-expanded` DIT CE QUE LE BOUTON OUVRE — le férié — et rien
+    // d'autre (review du 29 novembre 2026) : allumé pour le week-end ouvert
+    // depuis sa carte, il annonçait « développé » à un lecteur d'écran, et
+    // l'activer pour replier OUVRAIT le férié. Qu'un AUTRE membre soit ouvert
+    // se voit par la classe `yfe-barre--membre-ouvert`, le même trait.
+    const ouverte = ouvert === id
+    const membreOuvert = !ouverte && b.membres.some(m => idEvenement(m) === ouvert)
+    return `<button type="button" class="${classeNiveau(b.niveau)} yfe-barre${tient ? '' : ' yfe-barre--chiffre'}${membreOuvert ? ' yfe-barre--membre-ouvert' : ''}" data-ouvrir="${esc(id)}" aria-expanded="${ouverte}"`
       + ` style="inset-inline-start:${b.gauche.toFixed(3)}%;width:${b.largeur.toFixed(3)}%;top:${b.couloir * 22 + 4}px"`
       + ` title="${esc(etiquette)}" aria-label="${esc(fmt.t('yfe.ouvrir_aria', { nom: etiquette }))}">${esc(texte)}</button>`
   }).join('')
