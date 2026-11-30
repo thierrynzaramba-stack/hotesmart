@@ -233,6 +233,17 @@ n'affiche aucun solde : ce serait une seconde porte d'essai des codes.
   "es": { … }, "en": { … } }
 ```
 
+**Le site d'un logement (lot A1-bis, spec §15, 30 novembre 2026).** `site`
+est un texte (« ofurofutari.fr », « coeurdevie65.com/la-bulle »), montré sous
+chaque logement sur la page d'achat et sur le bon. Il devient un **lien**
+seulement si `lienDuSite` (`contenu.js`) en tire une adresse `https` sûre —
+domaine à point, sans identifiant ni port, sans espace ni guillemet — rendue
+par le serveur en `site_url`. Les pages ne bâtissent jamais un `href` depuis
+`site`, et refusent un `site_url` qui ne commence pas par `https://`. Tout
+autre schéma (`javascript:`, `data:`, `http:`, `//…`) reste du texte. Le
+lien s'ouvre dans un nouvel onglet : l'achat en cours reste ouvert. L'e-mail à
+l'acheteur ne montre pas le site (il mène au bon, qui le porte).
+
 Sans texte, une carte de bien prend le nom du bien. Les conditions par défaut
 (`contenu.js`) disent la réservation uniquement en ligne, la rétractation de
 14 jours et l'absence de remboursement ensuite — **sans** plafond de

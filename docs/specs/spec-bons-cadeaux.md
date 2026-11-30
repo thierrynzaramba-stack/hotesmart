@@ -835,3 +835,73 @@ Les décisions de Thierry du 29 novembre (§4) sont postérieures à la relectur
 Ce qu'elles ajoutent — date de début, QR code et page « Utiliser mon bon »,
 ré-crédit selon la politique par le dispatcher, page V5, lot C — **n'a pas été
 relu** : la review du premier lot de code le couvrira.
+
+---
+
+## 15. Lot A1-bis — le lien vers le site de chaque logement (30 novembre 2026)
+
+**Demande de Thierry (30 novembre, 23 h 11)** : « ajoute le lien des sites pour
+que la personne puisse voir l'autre proposition ». Quelqu'un qui arrive depuis
+ofurofutari.fr doit pouvoir aller voir La bulle, et l'inverse.
+
+**Ce qui est déjà fait, sans code** (go de Thierry, 23 h 14) :
+- le texte de l'offre « Rien que nous deux » en production, FR/ES/EN :
+  « En centre-ville… » / « … ou à la montagne », « Cocon avec jacuzzi dans un
+  village des Pyrénées. », et le champ `site` de chaque logement —
+  `ofurofutari.fr` et `coeurdevie65.com/la-bulle`. Commande SQL collée par
+  Thierry à 23 h 17, relue sur `GET /api/bon-public?page=offrir` dans les trois
+  langues ;
+- l'adresse courte `coeurdevie65.com/la-bulle` : redirection 302 vers
+  `/room/appartement-jacuzzi` (dépôt sites-vitrines, `4b1f431d`).
+
+**Ce que le lot code** :
+1. `lib/bons-cadeaux/contenu.js` — `lienDuSite(site)` bâtit **côté serveur**
+   l'URL du lien, et `cartesDesBiens` la rend en `site_url` à côté de `site`.
+   ⚠ **Un lien n'existe que pour une adresse web `https` sûre** : nom de domaine
+   à point, sans identifiant, sans port, sans espace ni guillemet ;
+   `ofurofutari.fr` devient `https://ofurofutari.fr/`. Tout autre schéma
+   (`javascript:`, `data:`, `http:`, `//…`) ne produit **aucun** lien — l'adresse
+   reste affichée en texte. Le texte vient de l'hôte (aujourd'hui par SQL,
+   demain par l'écran des offres du lot C) : c'est ce futur écran que la règle
+   protège.
+2. `pages/offrir.html` — l'adresse s'affiche sous chaque logement (elle n'y
+   était pas), en lien quand `site_url` existe, nouvel onglet,
+   `rel="noopener"`.
+3. `pages/bon.html` — l'adresse, déjà affichée en texte, devient un lien à
+   l'écran ; l'impression n'y change rien.
+4. La page ne fabrique jamais un `href` depuis `site` : seulement depuis
+   `site_url`, rendu par le serveur.
+
+**Hors lot, et pourquoi** : l'e-mail à l'acheteur ne montre pas l'adresse
+(c'était déjà le cas) — y toucher fait entrer le lot dans l'envoi, pour un gain
+faible : l'e-mail mène au bon, qui la porte. La page « Utiliser mon bon » ne
+montre que les liens de réservation (B1).
+
+**Catégorie de la donnée** : texte de l'offre, ni urgent ni non urgent — il est
+lu avec l'offre, dans la même requête, sans calcul.
+
+### 15.1 Case performance
+
+| Point | Réponse |
+|---|---|
+| 1. Un endpoint | inchangé : `api/bon-public.js`, une lecture au chargement de chaque page |
+| 2. Non urgent | sans objet : aucun chiffre, du texte de l'offre |
+| 3. Cache navigateur | sans objet : aucun cache ajouté |
+| 4. `private, no-store` | inchangé |
+| 5. Statiques | sans objet : aucun fichier neuf |
+| 6. Pas de troncature | inchangé : lectures unitaires |
+| 7. Budget | inchangé : 1 appel par page ; les tests de pages comptent les appels |
+| 8. Avant / après | ci-dessous |
+
+**Mesure avant** (production, 30 novembre 2026, 23 h 20, offre réelle) :
+
+| Surface | Appels | Requêtes Supabase | Octets |
+|---|---|---|---|
+| `/offrir/<token>` (HTML) | 1 | 0 | 20 829 |
+| `GET /api/bon-public?page=offrir` | 1 | 3 (offre, biens, paiement) | 1 608 |
+| `/bon` (HTML) | 1 | 0 | 10 719 |
+| `POST /api/bon-public` `lire` | 1 | 3 (bon, offre, biens) | non mesuré : demande un bon réel |
+
+**Mesure après** : sur staging, à la recette — mêmes appels et mêmes requêtes
+attendus ; la réponse grossit de `site_url` (une adresse par logement et par
+langue).

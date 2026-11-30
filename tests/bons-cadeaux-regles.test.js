@@ -152,3 +152,37 @@ test('l e-mail echappe ce que l acheteur a tape, et reprend les textes du bon', 
   }
   assert.ok(!/deux personnes|écrivez à|appelez/i.test(html))
 })
+
+// ─── Lot A1-bis (spec §15) : le lien vers le site d'un logement ──────────────
+test('LE TEST QUI COMPTE : un lien de site n existe que pour une adresse https sure, batie par le serveur', () => {
+  assert.equal(K.lienDuSite('ofurofutari.fr'), 'https://ofurofutari.fr/')
+  assert.equal(K.lienDuSite('coeurdevie65.com/la-bulle'), 'https://coeurdevie65.com/la-bulle')
+  assert.equal(K.lienDuSite('  https://ofurofutari.fr/le-rituel  '), 'https://ofurofutari.fr/le-rituel')
+  assert.equal(K.lienDuSite('HTTPS://Ofurofutari.fr'), 'https://ofurofutari.fr/')
+  for (const v of [
+    'javascript:alert(1)', 'JavaScript:alert(1)', ' javascript:alert(1)', 'data:text/html,x',
+    'vbscript:x', 'http://ofurofutari.fr', '//evil.fr', 'https://user:pw@evil.fr', 'https://evil.fr@ofurofutari.fr',
+    'ofurofutari.fr:8080', 'localhost', 'https://127.0.0.1/', '10.0.0.1', 'a b.fr', 'x"onmouseover=1.fr',
+    "o'f.fr", 'ofuro<futari.fr', 'https://\\evil.fr', 'mailto:a@b.fr', 'x'.repeat(201) + '.fr', '', null, undefined, 42
+  ]) {
+    assert.equal(K.lienDuSite(v), '', `aucun lien pour ${JSON.stringify(v)}`)
+  }
+})
+
+test('les cartes des biens portent le texte du site ET son lien, rien de plus pour un site douteux', () => {
+  const offre = {
+    token: 'o'.repeat(43), name: 'Rien que nous deux',
+    content: { fr: { biens: {
+      p1: { nom: 'Ofuro Futari · Toulouse', site: 'ofurofutari.fr' },
+      p2: { nom: 'La bulle', site: 'javascript:alert(1)' }
+    } } }
+  }
+  const c = K.cartesDesBiens(offre, BIENS, 'fr')
+  assert.deepEqual(c.map(b => [b.site, b.site_url]), [
+    ['ofurofutari.fr', 'https://ofurofutari.fr/'],
+    ['javascript:alert(1)', '']
+  ])
+  const bon = K.contenuDuBon({ bon: BON, offre, biens: BIENS, code: 'X' })
+  assert.equal(bon.biens[0].site_url, 'https://ofurofutari.fr/', 'le bon imprimable recoit le meme lien')
+  assert.deepEqual(K.cartesDesBiens(OFFRE, BIENS, 'fr').map(b => b.site_url), ['', ''], 'sans site, aucun lien')
+})
