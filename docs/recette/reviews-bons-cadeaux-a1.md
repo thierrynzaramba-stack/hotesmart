@@ -1,0 +1,244 @@
+# Reviews du code — bons cadeaux, lot A1
+
+Branche `bons-cadeaux-a1`, arbre `/home/claude/hotesmart` (le seul arbre de ce
+fil : aucun worktree, aucun autre clone). Deux reviews par sous-agent, en
+lecture seule. La relecture de la **spec** (spec §14) n'est pas une review du
+code et ne compte pas ici.
+
+| | review 1 — le lot | review 2 — le diff des correctifs |
+|---|---|---|
+| plage | `f66a123d93a13bd608e3b359eab7756a7cf88d74..21c38867f215789a29833e70ab6545ee83d0bc4a` | `21c38867f215789a29833e70ab6545ee83d0bc4a..64ae22019b1962220776f350faa77588423c4b01` |
+| rapport tel que rendu | **perdu** (voir §1.2) | §2.3, intégral |
+| constats | 11 | 9, aucun de sécurité |
+| correctifs | `2c13f68fad522f421ab08fa742a6f1c37690e3b6` | `276b8801730d92bcf2c44dcb945f00f6c4545f2b` |
+
+⚠ **`64ae2201` n'existe sur aucune branche poussée.** C'est le commit que la
+review 2 a lu ; son MESSAGE a été corrigé avant tout push (il annonçait un
+correctif « offre lue filtrée par compte » qui n'existait pas — constat 4 de la
+review 2), ce qui a donné `2c13f68f`. Le contenu est le même, mesuré à l'arbre :
+
+```
+64ae22019b1962220776f350faa77588423c4b01^{tree} = 537cbd148ab49b5992fb004776da9bfe69fcfa99
+2c13f68fad522f421ab08fa742a6f1c37690e3b6^{tree} = 537cbd148ab49b5992fb004776da9bfe69fcfa99
+```
+
+## 1. Review 1 — le lot
+
+### 1.1 Le brief, tel qu'envoyé
+
+> Tu fais la review de CODE d'un lot du dépôt HôteSmart. Réponds en français.
+>
+> ARBRE : /home/claude/hotesmart — n'en sors pas. Ne fais AUCUN git checkout/switch/stash/commit/push, n'écris AUCUN fichier dans l'arbre (si tu veux expérimenter, copie dans /tmp).
+> BRANCHE : bons-cadeaux-a1
+> PLAGE EXACTE : f66a123d93a13bd608e3b359eab7756a7cf88d74..21c38867f215789a29833e70ab6545ee83d0bc4a
+> Liste des fichiers : `git -C /home/claude/hotesmart diff --name-only f66a123d93a13bd608e3b359eab7756a7cf88d74 21c38867f215789a29833e70ab6545ee83d0bc4a`. Tout fichier que tu cites doit être dans cette liste (tu peux lire d'autres fichiers du dépôt pour vérifier un comportement, mais tes constats portent sur le diff).
+>
+> Contexte : lot A1 des bons cadeaux. Spec : docs/specs/spec-bons-cadeaux.md (lis §3, §4.2, §5, §6.1). Règles du dépôt : CLAUDE.md et REVIEW.md. Un visiteur achète un bon sur /offrir/<jeton> (api/bon-public.js), paie sur Stripe Checkout avec la clé restreinte de l'hôte, le webhook existant api/book-webhook.js aiguille l'événement vers lib/bons-cadeaux/webhook.js qui crée le bon via la fonction SQL bon_creer (migrations/2026-11-30-bons-cadeaux.sql), envoie l'e-mail à l'acheteur (repli plateforme) et à l'hôte. Pages publiques : pages/offrir.html, pages/bon.html (jeton dans le fragment), pages/utiliser.html.
+>
+> Priorités, dans l'ordre :
+> 1. ARGENT : bon créé sans paiement, valeur fausse, double bon pour un paiement, remboursement mal appliqué (cumul, rejeux, ordre des événements), argent pris sans bon et sans alarme, webhook du MOTEUR de réservation cassé ou modifié dans son comportement pour ses propres événements (c'est le plus grave : vérifie le chemin des tentatives existantes avant/après).
+> 2. ISOLATION ENTRE COMPTES et FUITES : un bon/une offre d'un autre compte lu ou utilisé, code en clair qui fuit (logs, réponses, URL), jeton imprimable, fonctions SQL exposées à anon/authenticated, RLS, champs renvoyés par l'endpoint public.
+> 3. SQL : correction de bon_creer et bon_appliquer_remboursement (concurrence, on conflict sur index partiel, calcul de date de fin, cas limites du remboursement), trigger d'immuabilité, trigger de cohérence, transfert_tables_uuid (la nouvelle définition remplace-t-elle fidèlement l'ancienne ?).
+> 4. E-MAILS : double envoi possible, envoi perdu sans alarme, XSS dans le HTML (champs saisis par l'acheteur), repli.
+> 5. PAGES : XSS (innerHTML), fuite du jeton/code vers un serveur, comportement si l'API échoue.
+> 6. Tests : un test qui ne teste pas ce qu'il dit (double qui n'applique pas un filtre, assertion vide), cas dangereux non couvert.
+>
+> Ignore le style. Ne propose pas de fonctionnalités nouvelles (le PDF, l'écran de l'hôte et le moteur sont des lots suivants).
+>
+> FORMAT : première ligne « ARBRE LU : <chemin> — SHA : <git -C /home/claude/hotesmart rev-parse HEAD> ». Puis au plus 15 constats numérotés, les plus graves d'abord : gravité (sécurité / bloquant / important / mineur), fichier:ligne, le fait vérifié, le scénario concret qui casse, la correction en une ou deux phrases. Ne liste pas ce qui est juste.
+
+### 1.2 ⚠ Le rapport tel que rendu est PERDU, et je ne le reconstitue pas
+
+Le rapport est arrivé comme message du sous-agent, dans le contexte de la
+session. La session a été compactée avant que je le commite. Il n'est plus
+nulle part : ni sur disque (transcript local, `/tmp`), ni dans l'historique de
+la conversation, qui garde les appels d'outils mais pas les retours des
+sous-agents — vérifié le 30 novembre 2026. **Je ne recopie donc pas un texte
+qui se donnerait pour lui.**
+
+**Conséquence, et c'est la question que la remise pose : je ne peux dire NI
+qu'il y avait un constat de sécurité, NI qu'il n'y en avait pas.** J'ai écrit à
+Thierry, le 30 novembre, qu'un constat portait sur le cloisonnement entre
+comptes : c'était faux, et je l'ai retiré le même jour — le filtre de compte de
+l'offre existait déjà à `21c38867`, avec son test (« une offre d un AUTRE
+compte ne cree rien, et l argent pris SONNE »). C'est la review 2 qui l'a relevé (son constat 4).
+
+### 1.3 Ce qui se vérifie : les marques posées dans le code
+
+Chaque correctif porte la marque « review A1, constat N » dans le code ou dans
+le nom de son test, au commit `2c13f68f`. C'est une trace de ce que j'ai
+CORRIGÉ, pas du texte de la review ; la colonne « constat » est ma lecture de
+la marque, pas la formulation ni la gravité du relecteur.
+
+| n° | ce que la marque dit du défaut | où (à `2c13f68f`) | test | sort |
+|---|---|---|---|---|
+| 1 | relecture du PaymentIntent en échec silencieuse ; remboursement d'un bon pas encore créé perdu | `lib/bons-cadeaux/webhook.js:173`, `:393` | « review 1 » (×2) | corrigé |
+| 2 | exception AVANT la création du bon sans alarme (acheteur payé sans bon) | `lib/bons-cadeaux/webhook.js:84` | « review 2 » | corrigé |
+| 3 | envoi resté « en cours » rejoué en silence, e-mail perdu | `lib/bons-cadeaux/webhook.js:244` | « review 3 » (×3) | corrigé — mal : la review 2 (constat 1) a montré que la règle des 5 minutes ne lisait pas sa colonne ; recorrigé à `276b8801` |
+| 4 | bon déjà annulé annoncé à l'acheteur et à l'hôte | `lib/bons-cadeaux/webhook.js:213` | « review 4 » | corrigé |
+| 5 | **tout** remboursement sans tentative du moteur aiguillé vers le module des bons (remboursements du moteur détournés) | `api/book-webhook.js:177`, `tests/bons-cadeaux-aiguillage.test.js:124` | aiguillage « sans tentative et sans marque » | corrigé (la review 2 confirme : aucune régression du moteur) |
+| 6 | annonce à l'hôte : manque silencieux | `lib/bons-cadeaux/webhook.js:338` | « review 6 » | corrigé — incomplet : l'annonce restée « en cours » se taisait encore (review 2, constat 8), recorrigé à `276b8801` |
+| 7 | clé d'idempotence de l'achat : même clé, paramètres différents → « paiement indisponible » | `api/bon-public.js:190` | — | corrigé — incomplet : l'e-mail était haché en minuscules (review 2, constat 6), recorrigé à `276b8801` |
+| 8 | remboursement dans une autre devise (tarification adaptative de Stripe) retiré du solde | `lib/bons-cadeaux/webhook.js:414` | « review 8 » | corrigé — l'alerte disait « gelé » à tort (review 2, constat 3), recorrigé à `276b8801` |
+| 9 | **aucune marque** | — | — | **non identifiable** |
+| 10 | **aucune marque** | — | — | **non identifiable** |
+| 11 | les tests du webhook prouvent le relais, pas le calcul SQL | `tests/bons-cadeaux-sql.test.js:5` | PGlite, 13 tests | corrigé |
+
+Les changements de `21c38867..2c13f68f` sans marque — donc peut-être 9 et 10,
+sans que je puisse l'affirmer : `pages/utiliser.html` (un fragment mal formé
+faisait lever `decodeURIComponent`), `lib/founder-notify.js` (libellés des
+alertes neuves, `bon_relecture_impossible` sans SMS), `docs/kb/alertes.md`.
+
+Fichiers cités ci-dessus, contre `git diff --name-only f66a123d..21c38867`
+(35 fichiers) : `lib/bons-cadeaux/webhook.js`, `api/book-webhook.js`,
+`api/bon-public.js`, `tests/bons-cadeaux-aiguillage.test.js`,
+`pages/utiliser.html`, `lib/founder-notify.js`, `docs/kb/alertes.md` — dans la
+plage. `tests/bons-cadeaux-sql.test.js` — **hors plage** : il n'existait pas à
+`21c38867`, c'est le correctif du constat 11 qui l'a créé.
+
+### 1.4 Ce que je propose, et ce n'est pas à moi de trancher
+
+Une **troisième review, sur le lot ENTIER à sa tête** (`f66a123d..<tête>`),
+dont le rapport est commité tel que rendu. Elle serait la dernière (exception
+« envoi » : trois au plus), et ce qu'elle trouve se corrige sans nouvelle
+review. C'est la seule façon de répondre à « y avait-il un constat de
+sécurité ? » par une trace plutôt que par ma mémoire.
+
+## 2. Review 2 — le diff des correctifs
+
+### 2.1 Le brief, tel qu'envoyé
+
+> Review de code, LECTURE SEULE. Ne modifie aucun fichier, ne fais aucun commit, aucun checkout, aucun push.
+>
+> ARBRE : /home/claude/hotesmart (n'en sors pas, ne lis aucun autre clone ni worktree).
+> BRANCHE : bons-cadeaux-a1.
+> PLAGE À RELIRE : 21c38867f215789a29833e70ab6545ee83d0bc4a..64ae22019b1962220776f350faa77588423c4b01 (git diff de cette plage UNIQUEMENT). C'est le diff des correctifs d'une première review ; ce n'est PAS une review du lot entier.
+>
+> Contexte : module « bons cadeaux » d'HôteSmart (Vercel serverless CommonJS, Supabase, Stripe avec la clé restreinte de chaque hôte, Brevo). Un acheteur paie un bon par Stripe Checkout ; le webhook existant `api/book-webhook.js` aiguille les événements du bon vers `lib/bons-cadeaux/webhook.js` (chargé paresseusement) ; le bon est créé par la fonction SQL `bon_creer` (migrations/2026-11-30-bons-cadeaux.sql), les remboursements Stripe passent par `bon_appliquer_remboursement`. La KB est docs/kb/bons-cadeaux.md.
+>
+> Les correctifs visés :
+> 1. un `charge.refunded` est aiguillé vers le module des bons seulement si la Charge porte `metadata.source = 'hotesmart-bon'` (Stripe copie les metadata du PaymentIntent sur la Charge) ; tout autre remboursement doit suivre EXACTEMENT son chemin d'avant dans le moteur de réservation ;
+> 2. remboursement d'un bon pas encore créé : 500 (Stripe rejoue) tant que la charge a moins de 24 h, puis alarme ;
+> 3. exception avant la création du bon : alarme `bon_paiement_sans_bon` puis 500 ;
+> 4. relecture du PaymentIntent en échec : alarme `bon_relecture_impossible` ;
+> 5. envoi d'e-mail resté `en_cours` plus de 5 min : passe `incertain`, alarme, jamais de renvoi ;
+> 6. bon déjà annulé : aucune annonce ;
+> 7. devise de la charge différente de celle du bon : rien appliqué, alarme ;
+> 8. lecture de l'offre filtrée par `user_id` (cloisonnement entre comptes) ;
+> 9. nouveau test SQL sur PGlite.
+>
+> Ce que je te demande, par ordre de priorité :
+> - FUITE ENTRE COMPTES, contournement de garde, argent (double crédit, remboursement appliqué au mauvais bon, remboursement du moteur de réservation perdu ou détourné), envoi en double à l'acheteur.
+> - Régression introduite par un correctif dans le chemin existant du moteur de réservation (`api/book-webhook.js`).
+> - Un test qui passerait aussi contre le code d'avant le correctif (donc qui ne prouve rien).
+> Ignore le style et le durcissement optionnel, sauf s'il cache un défaut réel.
+>
+> Format de la réponse :
+> - Première ligne : l'arbre et le SHA que tu as lus (`git -C /home/claude/hotesmart rev-parse HEAD`).
+> - Puis la sortie de `git -C /home/claude/hotesmart diff --name-only 21c38867f215789a29833e70ab6545ee83d0bc4a 64ae22019b1962220776f350faa77588423c4b01`.
+> - Puis les constats, du plus grave au moins grave, chacun avec : fichier:ligne, le défaut, un scénario concret qui le déclenche, et sa catégorie (sécurité / argent / envoi / régression / test / mineur). Ne cite que des fichiers de la liste ci-dessus. Si tu n'as aucun constat de sécurité ou d'argent, dis-le explicitement.
+> Réponds en français, de façon concise.
+
+### 2.2 Fichiers cités, contre `git diff --name-only 21c38867..64ae2201`
+
+| fichier cité | dans la plage |
+|---|---|
+| `lib/bons-cadeaux/webhook.js` | oui |
+| `tests/bons-cadeaux-webhook.test.js` | oui |
+| `lib/founder-notify.js` | oui |
+| `docs/kb/alertes.md` (« la KB alertes.md ») | oui |
+| `api/bon-public.js` | oui |
+| `api/book-webhook.js` | oui |
+| `tests/bons-cadeaux-aiguillage.test.js` | oui |
+
+Aucun fichier hors plage. Les numéros de ligne du constat 4 visent l'état de
+`21c38867`, base de la plage, et le relecteur le dit.
+
+### 2.3 Le rapport, tel que rendu
+
+> Arbre lu : /home/claude/hotesmart, branche bons-cadeaux-a1, HEAD = 64ae22019b1962220776f350faa77588423c4b01. Je n'ai lu que la plage 21c38867..64ae2201.
+>
+> Fichiers de la plage (`git diff --name-only`) :
+> ```
+> api/bon-public.js
+> api/book-webhook.js
+> docs/kb/alertes.md
+> docs/kb/bons-cadeaux.md
+> docs/kb/moteur-reservation.md
+> docs/specs/spec-bons-cadeaux.md
+> lib/bons-cadeaux/webhook.js
+> lib/founder-notify.js
+> package-lock.json
+> package.json
+> pages/utiliser.html
+> tests/bons-cadeaux-aiguillage.test.js
+> tests/bons-cadeaux-sql.test.js
+> tests/bons-cadeaux-webhook.test.js
+> ```
+>
+> **Verdict : je n'ai trouvé aucun problème de sécurité** (pas de fuite entre comptes, pas de garde contournée). Côté argent : pas de double crédit, pas de remboursement appliqué au mauvais bon, aucun remboursement du moteur perdu ou détourné, aucun envoi en double à l'acheteur. Un seul constat touche l'argent, et il est mineur (n° 3).
+>
+> **Pas de régression dans le moteur de réservation.** J'ai comparé `api/book-webhook.js` avec son état d'avant le lot (f66a123d). Un `charge.refunded` sans la marque du bon suit exactement le même code qu'avant. Le moteur ne pose aucune `payment_intent_data`, donc ses Charges ne peuvent pas porter la marque du bon. La documentation Stripe confirme le principe du correctif : les metadata du PaymentIntent sont copiées sur la Charge, une seule fois, au moment où elle est créée.
+>
+> Les 43 tests des trois fichiers de bons passent sur cet arbre, qui est resté propre.
+>
+> ## Constats, du plus grave au moins grave
+>
+> **1. lib/bons-cadeaux/webhook.js:248-249 (avec :194) — envoi + test.** La règle des 5 minutes ne marche pas en production.
+> - **Le défaut :** `lireBon` (ligne 194) ne lit pas la colonne `buyer_email_at`. Donc `bon.buyer_email_at` vaut toujours `undefined`, l'écart calculé fait environ 56 ans, et la branche « moins de 5 minutes » ne s'exécute jamais.
+> - **Scénario :** Stripe livre deux fois `completed` en même temps, ou relance pendant que la première fonction envoie encore. La seconde trouve `en_cours`, passe tout de suite le bon en `incertain` et envoie un SMS « NE PAS RENVOYER » (`bon_email_incertain` n'est pas dans SANS_SMS), alors que la première est encore en train d'envoyer. Ensuite, `marquerAcheteur` (lignes 226-227, écriture sans condition) remet le statut à `envoye`. Le fondateur a été réveillé pour rien. Il n'y a pas de double envoi.
+> - **Test qui ne prouve rien :** tests/bons-cadeaux-webhook.test.js:268 (« depuis une minute est laissé à son auteur ») passe seulement parce que le faux client rend la ligne entière, quelles que soient les colonnes demandées (ligne 58). Je l'ai vérifié avec un faux client qui ne rend que les colonnes demandées : statut `incertain`, 1 alarme.
+> - **Défaut de conception, une fois la colonne lue :** la ligne 249 répond 200 (`{deja:'en_cours'}`), donc Stripe ne relance plus. Si la première fonction meurt ensuite (maxDuration 60 s), le bon reste `en_cours` pour toujours, sans alarme. C'est exactement le silence que le constat 3 voulait fermer.
+> - **Correction :** ajouter `buyer_email_at` au select, et lever une erreur (500) dans la branche « moins de 5 minutes ».
+>
+> **2. lib/bons-cadeaux/webhook.js:209-210, 219, 277 — envoi (trou qui reste, pas introduit par ce diff).** Entre la création du bon et la réservation de l'e-mail, une exception (dans `lireBon`, `biensDeLOffre`, ou l'écriture qui réserve l'envoi) répond 500 sans alarme, et `buyer_email_status` reste vide. Si la panne dure plus que les relances de Stripe (environ 3 jours), on arrive à : acheteur qui a payé, bon créé, aucun e-mail, aucune alarme. L'alarme du constat 2 ne couvre que ce qui se passe *avant* la création.
+>
+> **3. lib/bons-cadeaux/webhook.js:416-419 — argent, mineur.** Quand la devise de la Charge diffère de celle du bon, on sonne `bon_rembourse_apres_usage`. Mais le libellé de cette alerte (lib/founder-notify.js:114) et la KB alertes.md disent « reste gelé », alors qu'ici rien n'est appliqué : le bon reste `active`, avec tout son solde, alors que Stripe a remboursé. Le fondateur qui lit « gelé » peut ne rien faire, et le bon reste utilisable. Il faut un type d'alerte dédié, ou geler le bon. Ce cas devrait être rare avec l'API basil, où la Session et la Charge sont dans la devise de l'intégration.
+>
+> **4. Correctif 8 (« Offre lue filtrée par compte ») — mineur, historique.** Aucune ligne du diff ne le porte. Les filtres `user_id` existaient déjà à 21c38867 : lib/bons-cadeaux/webhook.js:109, api/bon-public.js:249 et :63. Le message du commit annonce donc un changement absent. À revérifier contre le constat d'origine : soit c'était un faux positif, soit le vrai point n'est pas corrigé.
+>
+> **5. api/book-webhook.js:138-139 — mineur, commentaire faux.** Il dit encore « un remboursement va au bon SEULEMENT si aucune tentative du moteur ne porte son PaymentIntent ». Le code fait désormais l'inverse. Même chose dans lib/bons-cadeaux/webhook.js:10-11 et tests/bons-cadeaux-aiguillage.test.js:8.
+>
+> **6. api/bon-public.js:191-193 — mineur, envoi.** La clé d'idempotence hache `email.toLowerCase()`, mais Stripe reçoit `customer_email: email` tel que saisi. Si l'acheteur corrige seulement une majuscule de son e-mail dans la même minute, Stripe reçoit la même clé avec un paramètre différent, la refuse, et l'acheteur voit « paiement_indisponible ». C'est le même défaut que le constat 7, pas entièrement fermé.
+>
+> **7. lib/bons-cadeaux/webhook.js:327-331 — mineur, envoi.** Une exception levée *avant* l'appel d'envoi (rendu de `emailAcheteur`, `base()`) est classée `incertain` avec « ne pas renvoyer sans vérifier ». Or on sait qu'aucun e-mail n'est parti, et aucun repli n'est tenté : l'acheteur ne reçoit rien et l'alarme induit en erreur. Il faudrait `echec`, ou le repli.
+>
+> **8. lib/bons-cadeaux/webhook.js:340 — mineur, envoi.** Une annonce à l'hôte restée `host_email_status = 'en_cours'` (fonction tuée) repart en `{deja:true}` sans rien dire. C'est le silence que le constat 3 a fermé pour l'acheteur, et il reste pour l'hôte, alors que le constat 6 annonce « tout manque sonne ».
+>
+> **9. lib/bons-cadeaux/webhook.js:402-407 — mineur, bruit.** Prenons un paiement de bon qui ne donnera jamais de bon (offre introuvable, montant illisible). L'hôte le rembourse, ce qui est justement le geste que l'alarme lui demande. Résultat : 24 h de réponses 500 sur ce `charge.refunded`, puis une seconde alarme `bon_paiement_sans_bon`.
+>
+> ## Tests : lesquels échouent contre l'ancien code
+> Ces tests échoueraient bien contre le code d'avant 21c38867, donc ils prouvent le correctif :
+> - aiguillage « sans tentative et sans marque » ;
+> - aiguillage « MARQUE bon … sans chercher de tentative » ;
+> - review 1 (pas encore créé, et relecture) ;
+> - review 2 ;
+> - review 3 « exception après réservation » ;
+> - review 4, review 6, review 8.
+>
+> Un seul ne prouve rien : « depuis une minute » (constat 1). Le test SQL sur PGlite vérifie une migration que ce diff ne modifie pas : c'est de la couverture en plus, pas la preuve d'un correctif.
+>
+> Sources : [Stripe — Metadata, PaymentIntent vers Charge](https://docs.stripe.com/metadata), [Stripe — présentation des devises (presentment details), basil](https://docs.stripe.com/changelog/basil/2025-03-31/add_presentment_details), [Stripe — l'objet Charge](https://docs.stripe.com/api/charges/object).
+
+### 2.4 Sort des 9 constats — commit `276b8801730d92bcf2c44dcb945f00f6c4545f2b`
+
+Aucun constat de sécurité : corrigés **sans nouvelle review** (exception
+« envoi », c'était la dernière).
+
+| n° | catégorie | sort | test qui le prouve |
+|---|---|---|---|
+| 1 | envoi + test | corrigé : `buyer_email_at` lu ; moins de 5 min → erreur (500), Stripe rejoue ; le double Supabase ne rend plus que les colonnes demandées | « review 3 : … depuis une minute … et Stripe REJOUERA » |
+| 2 | envoi | corrigé : exception entre création et envoi → `bon_email_non_envoye` (clé `<bon>:rejeu`), puis 500 | « review 2.2 » |
+| 3 | argent, mineur | corrigé : alerte dédiée `bon_remboursement_non_applique` (avec SMS), « le bon reste ACTIF » | « review 8 » (adapté) |
+| 4 | mineur, historique | pas de code : le message du commit était faux, corrigé avant push (`64ae2201` → `2c13f68f`, même arbre) ; voir §1.2 | — |
+| 5 | mineur, commentaire | corrigé aux trois endroits | — |
+| 6 | mineur, envoi | corrigé : la clé hache l'e-mail tel qu'envoyé à Stripe | « review 2.6 » (`tests/bons-cadeaux-public.test.js`) |
+| 7 | mineur, envoi | corrigé : un rendu impossible est un `echec` qui sonne, plus `incertain` | « review 2.7 » |
+| 8 | mineur, envoi | corrigé : `host_email_at` (colonne ajoutée à la migration, pas encore appliquée) ; même règle des 5 minutes | « review 2.8 » (×2) |
+| 9 | mineur, bruit | corrigé : offre de la Charge absente de ce compte → ni attente ni seconde alarme | « review 2.9 » |
+
+**Contre-épreuve** (`git archive` de `2c13f68f` hors de l'arbre, tests neufs
+copiés dedans) : les 9 tests neufs ou changés rougissent tous contre le code
+d'avant. Mutations : retirer `buyer_email_at` du select, ou faire sonner une
+livraison concurrente, rougit 2 tests chacune. Suite complète à `276b8801` :
+9598 tests, 0 rouge ; J+60 et J+400 verts sur les fichiers des bons.
