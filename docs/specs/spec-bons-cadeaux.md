@@ -858,9 +858,10 @@ ofurofutari.fr doit pouvoir aller voir La bulle, et l'inverse.
 1. `lib/bons-cadeaux/contenu.js` — `urlDuSite(site)` bâtit **côté serveur**
    l'URL du lien, et `cartesDesBiens` la rend en `site_url` à côté de `site`.
    ⚠ **Un lien n'existe que pour une adresse web `https` sûre** : nom de domaine
-   à point, en ASCII seulement (review, constat 1 : l'Unicode du nom d'hôte
-   change la destination), sans identifiant, sans port, sans espace ni
-   guillemet ;
+   à point, en ASCII seulement (review 1, constat 1 : l'Unicode du nom d'hôte
+   change la destination), nom de domaine saisi identique à celui de la
+   destination (review 2, constat 1 : un `%XX` dans le nom d'hôte se décode),
+   sans identifiant, sans port, sans espace ni guillemet ;
    `ofurofutari.fr` devient `https://ofurofutari.fr/`. Tout autre schéma
    (`javascript:`, `data:`, `http:`, `//…`) ne produit **aucun** lien — l'adresse
    reste affichée en texte. Le texte vient de l'hôte (aujourd'hui par SQL,

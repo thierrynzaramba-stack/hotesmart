@@ -575,3 +575,153 @@ Un autre `lienDuSite(site, chemin)`, avec un autre rôle, existe déjà dans `li
 **Constat 1 classé sécurité par la review** : il appelle une seconde et
 dernière review, limitée au diff des correctifs (règle « une review par
 commit »). Elle est tracée au §4.5.
+
+### 4.5 Review 2 — limitée au diff des correctifs, et dernière
+
+Seconde review au titre du constat 1 (sécurité), limitée à
+`a72e54a5..b76f9363`. Règle « une review par commit » : c'est la dernière ;
+ce qu'elle trouve se corrige sans nouvelle review.
+
+#### Le brief, tel qu'envoyé
+
+```
+Tu fais la SECONDE et DERNIÈRE review d'un petit lot du dépôt HôteSmart, LIMITÉE AU DIFF DES CORRECTIFS. LECTURE SEULE : tu ne modifies aucun fichier du dépôt, tu ne commites rien, tu ne pousses rien, tu ne fais aucun checkout.
+
+ARBRE À LIRE, ET AUCUN AUTRE : /home/claude/hotesmart-lien-site (worktree git). Ne sors pas de cet arbre ; n'ouvre pas /home/claude/hotesmart (clone principal, autre branche).
+BRANCHE : bons-cadeaux-lien-site
+PLAGE EXACTE À RELIRE : a72e54a58fe15611305ac3bfed7208c93714cd0d..b76f936302c93b72e0cd3f006b06111d11e0b633
+Commence par : cd /home/claude/hotesmart-lien-site && git rev-parse HEAD && git diff --name-only a72e54a58fe15611305ac3bfed7208c93714cd0d..b76f936302c93b72e0cd3f006b06111d11e0b633
+Le HEAD doit être b76f936302c93b72e0cd3f006b06111d11e0b633 ; sinon arrête-toi et dis-le.
+
+CONTEXTE : le lot (commit a72e54a5) affiche sur les pages publiques des bons cadeaux (pages/offrir.html, pages/bon.html) l'adresse du site de chaque logement, en lien seulement si lib/bons-cadeaux/contenu.js en tire une URL https sûre côté serveur (`site_url`). Une première review a rendu 7 constats ; son rapport et le sort de chaque constat sont dans docs/recette/reviews-bons-cadeaux-a1.md §4. Le commit b76f9363 corrige les constats 1, 2, 3, 4, 6 et 7. Le constat 1 (sécurité, faible) : l'Unicode du nom d'hôte, converti par l'IDNA de `new URL`, faisait diverger le texte affiché et la destination du lien ; correctif = refus de tout caractère hors de l'ASCII imprimable dans `urlDuSite`.
+
+CE QUE TU CHERCHES, dans CE DIFF SEULEMENT :
+1. Les correctifs ferment-ils vraiment ce qu'ils annoncent (en particulier le constat 1 : reste-t-il une entrée ASCII imprimable dont le texte affiché et la destination du lien divergent, ou qui produit un href non https) ?
+2. Un correctif a-t-il cassé autre chose (régression créée par le correctif lui-même) ?
+3. Les tests ajoutés prouvent-ils ce qu'ils disent (un test qui passerait sans le correctif) ?
+Ne rouvre pas le reste du lot : il a déjà été relu.
+
+Tu peux lancer : node --test tests/bons-cadeaux-pages.test.js tests/bons-cadeaux-regles.test.js (node_modules est un lien symbolique présent).
+
+FORMAT, en français :
+- Première ligne : « Arbre lu : <chemin> — HEAD : <sha complet> — plage : <base>..<sha> ».
+- Chaque constat : numéro, gravité (sécurité / important / mineur), fichier:ligne, ce qui ne va pas, scénario concret, correction proposée. Chaque fichier cité doit appartenir au git diff --name-only ci-dessus ; sinon dis-le explicitement.
+- Si tu ne trouves rien, dis-le.
+
+AVANT DE RÉPONDRE, écris ton rapport complet, tel quel, dans /home/claude/reviews-hors-arbre/review2-bons-cadeaux-a1bis.md (hors du dépôt). Ta réponse finale reprend le même texte.
+```
+
+#### Fichiers cités, contre `git diff --name-only a72e54a5..b76f9363` (8 fichiers)
+
+Le rapport dit avoir lu `/home/claude/hotesmart-lien-site` à
+`b76f936302c93b72e0cd3f006b06111d11e0b633`. Ses constats citent
+`lib/bons-cadeaux/contenu.js`, `tests/bons-cadeaux-regles.test.js`,
+`docs/recette/reviews-bons-cadeaux-a1.md`, `docs/kb/bons-cadeaux.md` et
+`docs/specs/spec-bons-cadeaux.md` — tous dans le diff. Hors diff, nommés par
+le rapport lui-même : `api/bon-public.js` et `lib/notifications/textes.js`
+(lus par grep, aucun constat).
+
+#### Le rapport, tel que rendu
+
+Arbre lu : /home/claude/hotesmart-lien-site — HEAD : b76f936302c93b72e0cd3f006b06111d11e0b633 — plage : a72e54a58fe15611305ac3bfed7208c93714cd0d..b76f936302c93b72e0cd3f006b06111d11e0b633
+
+Fichiers du diff (git diff --name-only) : docs/kb/bons-cadeaux.md, docs/recette/reviews-bons-cadeaux-a1.md, docs/specs/spec-bons-cadeaux.md, lib/bons-cadeaux/contenu.js, pages/bon.html, pages/offrir.html, tests/bons-cadeaux-pages.test.js, tests/bons-cadeaux-regles.test.js. Les deux constats ci-dessous portent sur ces fichiers.
+
+Mesures faites :
+- Tests ciblés dans l'arbre : 27/27. Les six fichiers bons-cadeaux-* (copie `git archive` de b76f9363 dans /tmp/review2-a1bis) : 97/97. Arbre du dépôt resté propre (`git status --short` vide).
+- Mutations, toutes hors de l'arbre (copie /tmp) :
+  - retrait de la garde ASCII (`/[^\x21-\x7e]/`) : 1 rouge, sur « coeurdevie65.com∕la-bulle.fr ». Les six cas Unicode du test, passés un par un contre la version sans garde, donnent chacun un lien : aucun n'est un cas mort ;
+  - retour à `String(site)` : 1 rouge, sur `['ofurofutari.fr']` ;
+  - retrait de `|| u.port` : 1 rouge ; retrait de la garde `SCHEMA` : 1 rouge ;
+  - `rel = 'noopener'` sur offrir.html seule, puis sur bon.html seule : 1 rouge chaque fois. La boucle du test n'est pas vide : chaque test exige exactement un `a.site` ;
+  - retour de la carte à `site: x.site || ''` : **27 verts** (constat 2).
+- Renommage `lienDuSite` → `urlDuSite` : aucun consommateur de l'ancien nom dans l'arbre. `grep -rIl lienDuSite` (hors node_modules et .git) ne trouve que `lib/notifications/textes.js`, qui a sa propre fonction, et les docs. `api/bon-public.js` (hors diff, lu par grep seulement) n'importe que `cartesDesBiens` et les autres fonctions, pas cette fonction.
+- Sonde de `urlDuSite` sur environ 35 entrées en ASCII imprimable : schémas, port, `:443`, `:0443`, `:` vide, `?`, `#`, `..`, `%2e%2e`, accolades, IPv4 hexa, `xn--`, point final, pour-cent.
+
+---
+
+## Sécurité
+
+### 1. Sécurité (faible) : lib/bons-cadeaux/contenu.js:168-174. Le correctif du constat 1 se contourne en ASCII imprimable : un pour-cent dans le nom d'hôte
+
+**Ce qui ne va pas.** Pour une URL `https`, le parseur décode les `%XX` du nom d'hôte **avant** la conversion IDNA. La garde `[^\x21-\x7e]` (ligne 168) teste le texte brut, et `%E3%80%82` est de l'ASCII imprimable. L'Unicode refusé en clair passe donc encodé, et l'IDNA le convertit comme avant. `HOTE_PUBLIC` (ligne 174) teste le nom d'hôte une fois décodé, donc il ne voit rien. Mesuré sur `urlDuSite` à HEAD :
+
+| texte saisi (affiché tel quel) | `site_url` rendu |
+|---|---|
+| `ofurofutari.fr%2Eevil.com` | `https://ofurofutari.fr.evil.com/` |
+| `ofurofutari.fr%E3%80%82evil.com` | `https://ofurofutari.fr.evil.com/` |
+| `coeurdevie65.com%E2%88%95la-bulle.fr` | `https://coeurdevie65.xn--comla-bulle-wh8f.fr/` |
+| `%E2%93%94%E2%93%A5%E2%93%98%E2%93%9B.com` | `https://evil.com/` |
+| `ofurofutari%2efr`, `%6Ffurofutari.fr` | `https://ofurofutari.fr/` (sans danger, mais texte ≠ destination) |
+
+On retrouve les quatre destinations mesurées au constat 1, par une autre porte. Le commentaire du correctif pose la règle « le texte AFFICHÉ et la destination doivent être les mêmes caractères ». Cette règle n'est pas tenue. La KB (ligne 240) et la spec (ligne 861) disent « en ASCII seulement » comme si cela suffisait.
+
+**Ce qui ne pose pas problème.** C'est le seul écart trouvé. Toutes les autres normalisations en ASCII gardent l'hôte que le texte montre :
+- majuscules → minuscules ;
+- `:443`, `:0443` et `:` vide s'effacent ;
+- `..` et `%2e%2e` sont résolus **dans le chemin** ;
+- `{` et `}` sont encodés dans le chemin ;
+- les IPv4 numériques sont refusées par `HOTE_PUBLIC`.
+
+Avec `evil.com#.ofurofutari.fr`, le texte montre le vrai hôte en premier, caractère pour caractère. Aucun `href` non https : la fonction ne rend que `''` ou `u.href` avec `protocol === 'https:'`, et les pages le contrôlent encore.
+
+**Portée.** La même que celle du constat 1 : seul l'auteur du texte de l'offre peut le faire (SQL aujourd'hui, écran du lot C demain). Le leurre est moins fluide que l'Unicode, puisque les `%` restent visibles. Mais `coeurdevie65.com%2Ela-bulle.fr` se lit comme « coeurdevie65.com suivi d'un bout encodé » et mène à un sous-domaine de `la-bulle.fr`.
+
+**Scénario.** Au lot C, un membre délégué saisit `coeurdevie65.com%2Ela-bulle.fr`. L'acheteur voit une adresse qui commence par coeurdevie65.com, clique, et arrive sur `coeurdevie65.com.la-bulle.fr`, un domaine tiers.
+
+**Correction proposée.** Elle est éprouvée sur une copie hors de l'arbre : 27/27 verts, et les cinq entrées du tableau ci-dessus sont refusées. Juste avant la ligne 174 :
+
+```js
+const hote = brut.slice(8).split(/[/?#]/)[0].toLowerCase().replace(/:443$/, '')
+if (hote !== u.hostname) return ''
+```
+
+Ce contrôle fait respecter la règle elle-même (le nom d'hôte saisi est celui de la destination) au lieu d'énumérer des caractères. Il refuse aussi `:0443` et `:` vide, ce qui ne coûte rien. `xn--caf-dma.fr`, `HTTPS://Ofurofutari.fr`, `https://ofurofutari.fr:443/x`, les `%` dans le chemin, `?` et `#` gardent leur lien.
+
+Variante minimale : refuser `%` dans la seule partie hôte (`if (hote.includes('%')) return ''`).
+
+Dans les deux cas :
+- ajouter au test (tests/bons-cadeaux-regles.test.js:171-174) au moins `ofurofutari.fr%2Eevil.com`, `coeurdevie65.com%E2%88%95la-bulle.fr` et `%E2%93%94%E2%93%A5%E2%93%98%E2%93%9B.com` ;
+- remplacer « en ASCII seulement » par « en ASCII seulement, sans `%` dans le nom de domaine » dans la KB (ligne 240) et dans la spec (ligne 861).
+
+Je n'ai trouvé aucune autre faille de sécurité dans les correctifs.
+
+## Important
+
+**Aucune régression trouvée** dans ce que les correctifs ont changé :
+- **Renommage.** Aucun appelant de l'ancien nom exporté (voir les mesures).
+- **`if (typeof site !== 'string')`.** Le cas `null` est couvert, comme `undefined` et `42`. Toutes les entrées que la garde `\s` d'avant refusait sont refusées par `[^\x21-\x7e]`, qui en couvre l'ensemble. `trim()` passe avant la garde : une espace Unicode **aux bords** (U+3000, U+FEFF) garde le lien, mais l'hôte reste celui du texte, donc sans effet.
+- **`site: typeof x.site === 'string' ? x.site : ''`.** Les pages n'affichent le site que si `x.site` / `b.site` n'est pas vide (offrir.html:250, bon.html:151). Une valeur autre que du texte n'est plus affichée. C'est voulu.
+- **`rel="noopener noreferrer"`** sur les deux pages : pas d'effet de bord.
+- **`overflow-wrap: anywhere`**, avec `max-width: 100%` sur offrir.html. Pas d'effet hors du cas du débordement visé. **Non mesuré au rendu** : aucun test ne le couvre, et le rapport §4.4 le dit.
+
+## Tests
+
+### 2. Mineur : lib/bons-cadeaux/contenu.js:188 et docs/recette/reviews-bons-cadeaux-a1.md:570. La moitié « carte » du constat 4 n'a pas de test
+
+**Ce qui ne va pas.** Le tableau §4.4 (ligne 570) dit que le constat 4 est corrigé, que « la carte rend `site: ''` », et donne comme preuve « même test (`['ofurofutari.fr']`) ». Or ce test n'appelle que `urlDuSite`. Mesuré : remettre `site: x.site || ''` à la ligne 188 laisse **27 tests verts**. Seule la moitié `urlDuSite` du correctif est prouvée.
+
+**Scénario.** Une retouche de `cartesDesBiens` remet `x.site || ''`. Aucun test ne rougit, et une valeur autre que du texte (`["ofurofutari.fr"]`, `{}`) s'affiche convertie en texte (« [object Object] »). C'est sans danger, mais le registre affirme une preuve qui n'existe pas.
+
+**Correction proposée.** Dans le test « les cartes des biens portent le texte du site ET son lien… », ajouter un bien `p3: { site: ['ofurofutari.fr'] }`, attendu `['', '']`. Ou bien corriger la colonne « test qui le prouve » de la ligne 570.
+
+Les autres tests ajoutés prouvent ce qu'ils annoncent : chaque garde visée rougit quand on la retire (voir les mesures), et aucun ne dépend de l'horloge.
+
+Remarque, sans constat : contre le code d'avant (a72e54a5), le test des règles rougit pour une raison qui n'est pas la sienne (`K.urlDuSite is not a function`, à cause du renommage). La preuve valable est donc la mutation, et non la contre-épreuve sur l'ancien SHA. Le §4.4 s'appuie bien sur les mutations.
+
+## Mineur
+
+Rien d'autre. Le §4.4 renvoie à un « §4.5 » qui n'existe pas encore : il recevra cette review.
+
+#### Sort des 2 constats — corrigés sans nouvelle review
+
+| n° | gravité | sort | test qui le prouve |
+|---|---|---|---|
+| 1 | sécurité (faible) | corrigé par la correction proposée : `urlDuSite` compare le nom d'hôte **saisi** (casse et `:443` effacés) à `u.hostname`, et refuse s'ils diffèrent ; un `%` dans le chemin, `?` et `#` gardent leur lien. KB §5 et spec §15 : « nom de domaine saisi identique à celui de la destination » | « LE TEST QUI COMPTE : un lien de site… » (7 cas `%XX` + un chemin `%20` accepté) ; mutation : retirer la comparaison rougit le test |
+| 2 | mineur (tests) | corrigé : le test des cartes porte un bien `site: ['ofurofutari.fr']`, attendu `['', '']` | « les cartes des biens… » ; mutation : `x.site \|\| ''` rougit |
+
+**Ce que la mutation a aussi montré** : retirer désormais la garde ASCII
+laisse les tests verts — la comparaison du nom d'hôte refuse aussi tous les cas
+Unicode du constat 1 de la review 1. La garde ASCII reste, en défense en
+profondeur (elle refuse aussi l'Unicode du chemin, sans enjeu de sécurité) ;
+c'est la comparaison qui porte la règle.

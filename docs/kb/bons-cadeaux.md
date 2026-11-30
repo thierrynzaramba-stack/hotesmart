@@ -237,8 +237,9 @@ n'affiche aucun solde : ce serait une seconde porte d'essai des codes.
 est un texte (« ofurofutari.fr », « coeurdevie65.com/la-bulle »), montré sous
 chaque logement sur la page d'achat et sur le bon. Il devient un **lien**
 seulement si `urlDuSite` (`contenu.js`) en tire une adresse `https` sûre —
-domaine à point, en ASCII seulement, sans identifiant ni port, sans espace ni
-guillemet — rendue
+domaine à point, en ASCII seulement, nom de domaine saisi **identique** à
+celui de la destination (aucun `%` qui se décode), sans identifiant ni port,
+sans espace ni guillemet — rendue
 par le serveur en `site_url`. Les pages ne bâtissent jamais un `href` depuis
 `site`, et refusent un `site_url` qui ne commence pas par `https://`. Tout
 autre schéma (`javascript:`, `data:`, `http:`, `//…`) reste du texte. Le
