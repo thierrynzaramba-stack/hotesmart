@@ -12,6 +12,12 @@ code et ne compte pas ici.
 | constats | 11 | 9, aucun de sécurité |
 | correctifs | `2c13f68fad522f421ab08fa742a6f1c37690e3b6` | `276b8801730d92bcf2c44dcb945f00f6c4545f2b` |
 
+**Review 3 — le lot ENTIER** (exception accordée par Thierry le 30 novembre
+2026, la dernière) : plage
+`f66a123d93a13bd608e3b359eab7756a7cf88d74..cd9239dbed715c8c8fec725b03e36da4a7ce8f70`,
+rapport tel que rendu au §3.3, commité AVANT toute correction. Ses constats se
+corrigent sans nouvelle review.
+
 ⚠ **`64ae2201` n'existe sur aucune branche poussée.** C'est le commit que la
 review 2 a lu ; son MESSAGE a été corrigé avant tout push (il annonçait un
 correctif « offre lue filtrée par compte » qui n'existait pas — constat 4 de la
@@ -242,3 +248,151 @@ copiés dedans) : les 9 tests neufs ou changés rougissent tous contre le code
 d'avant. Mutations : retirer `buyer_email_at` du select, ou faire sonner une
 livraison concurrente, rougit 2 tests chacune. Suite complète à `276b8801` :
 9598 tests, 0 rouge ; J+60 et J+400 verts sur les fichiers des bons.
+
+## 3. Review 3 — le lot entier, à sa tête
+
+### 3.1 Le brief, tel qu'envoyé
+
+> Tu fais la review de CODE d'un lot ENTIER du dépôt HôteSmart. Réponds en français.
+>
+> ARBRE : /home/claude/hotesmart — n'en sors pas, ne lis aucun autre clone ni worktree. Ne fais AUCUN git checkout/switch/stash/commit/push/reset, n'écris AUCUN fichier dans l'arbre (pour expérimenter, copie dans /tmp).
+> BRANCHE : bons-cadeaux-a1
+> PLAGE EXACTE : f66a123d93a13bd608e3b359eab7756a7cf88d74..cd9239dbed715c8c8fec725b03e36da4a7ce8f70 (tout le code du lot A1 ; f66a123d est la dernière spec, cd9239db la tête).
+> Liste des fichiers : `git -C /home/claude/hotesmart diff --name-only f66a123d93a13bd608e3b359eab7756a7cf88d74 cd9239dbed715c8c8fec725b03e36da4a7ce8f70`. Tout fichier que tu cites dans un constat doit être dans cette liste (tu peux lire d'autres fichiers du dépôt pour vérifier un comportement, mais tes constats portent sur le diff). Relis le CODE lui-même : ne t'appuie pas sur docs/recette/reviews-bons-cadeaux-a1.md (les reviews précédentes).
+>
+> Contexte : lot A1 des bons cadeaux. Spec : docs/specs/spec-bons-cadeaux.md (§3, §4, §5, §6.1). KB : docs/kb/bons-cadeaux.md. Règles du dépôt : CLAUDE.md et REVIEW.md. Un visiteur achète un bon sur /offrir/<jeton> (api/bon-public.js), paie sur Stripe Checkout avec la clé restreinte de l'hôte ; le webhook existant api/book-webhook.js (webhook de paiement du moteur de réservation, DÉJÀ EN SERVICE) aiguille l'événement vers lib/bons-cadeaux/webhook.js (chargé paresseusement), qui crée le bon via la fonction SQL bon_creer (migrations/2026-11-30-bons-cadeaux.sql), envoie l'e-mail à l'acheteur (canal de l'hôte, repli plateforme) et l'annonce à l'hôte ; les remboursements Stripe passent par bon_appliquer_remboursement. Pages publiques en marque blanche : pages/offrir.html, pages/bon.html (jeton dans le fragment), pages/utiliser.html. Le code du bon n'est pas encore accepté par le moteur (lot B1, plus tard).
+>
+> Priorités, dans l'ordre :
+> 1. ARGENT : bon créé sans paiement, valeur fausse, double bon pour un paiement, remboursement mal appliqué (cumul, rejeux, ordre des événements, devise), argent pris sans bon et sans alarme ; et SURTOUT le webhook du MOTEUR de réservation cassé ou modifié pour ses propres événements (compare api/book-webhook.js avec son état à f66a123d : tout événement qui n'est pas un bon doit suivre exactement son chemin d'avant).
+> 2. SÉCURITÉ / ISOLATION ENTRE COMPTES : un bon ou une offre d'un autre compte lu ou utilisé, code en clair qui fuit (logs, réponses, URL, e-mails à la mauvaise personne), jeton imprimable, fonctions SQL exposées à anon/authenticated, RLS, champs renvoyés par l'endpoint public, en-têtes de cache.
+> 3. SQL : bon_creer et bon_appliquer_remboursement (concurrence, on conflict sur index partiel, date de fin, cas limites), triggers d'immuabilité et de cohérence, transfert_tables_uuid (la nouvelle définition remplace-t-elle fidèlement celle de migrations/2026-09-10-transfert-vers-bien-neuf.sql ?), idempotence de la migration, fidélité du fichier de contrôle.
+> 4. E-MAILS : double envoi possible, envoi perdu sans alarme, XSS dans le HTML, repli, statuts « en_cours » / « incertain ».
+> 5. PAGES : XSS (innerHTML), fuite du jeton ou du code vers un serveur tiers, comportement quand l'API échoue.
+> 6. Tests : un test qui ne prouve pas ce qu'il dit (double qui n'applique pas un filtre ou rend des colonnes non demandées, assertion vide, test qui passerait contre le code fautif), cas dangereux non couvert.
+> Ignore le style. Ne propose pas de fonctionnalités nouvelles (PDF, écran de l'hôte, moteur : lots suivants).
+>
+> FORMAT DU RAPPORT :
+> - Première ligne : « ARBRE LU : <chemin> — BRANCHE : <branche> — SHA : <sortie de git -C /home/claude/hotesmart rev-parse HEAD> ».
+> - Puis la sortie de `git -C /home/claude/hotesmart diff --name-only f66a123d93a13bd608e3b359eab7756a7cf88d74 cd9239dbed715c8c8fec725b03e36da4a7ce8f70`.
+> - Puis une ligne qui dit explicitement s'il y a un constat de SÉCURITÉ ou non.
+> - Puis au plus 15 constats numérotés, les plus graves d'abord, chacun avec : gravité (sécurité / argent / envoi / bloquant / important / mineur), fichier:ligne, le fait vérifié, le scénario concret qui casse, la correction en une ou deux phrases. Ne liste pas ce qui est juste.
+>
+> ⚠ OBLIGATOIRE, AVANT DE ME RENDRE LA MAIN : écris ton rapport complet, mot pour mot identique à celui que tu me rends, dans le fichier /home/claude/reviews-hors-arbre/review3-bons-cadeaux-a1.md (crée le dossier ; il est HORS de l'arbre du dépôt). C'est la seule écriture autorisée. Puis rends-moi ce même rapport.
+
+### 3.2 Fichiers cités, contre `git diff --name-only f66a123d..cd9239db` (37 fichiers)
+
+| fichier cité | dans la plage |
+|---|---|
+| `api/bon-public.js` | oui |
+| `lib/bons-cadeaux/webhook.js` | oui |
+| `migrations/2026-11-30-bons-cadeaux.sql` | oui |
+| `migrations/2026-11-30-controle-bons-cadeaux.sql` | oui |
+| `pages/offrir.html` | oui |
+| `api/book-webhook.js` | oui |
+| `tests/bons-cadeaux-sql.test.js` | oui |
+| `api/book-public.js` | **hors plage** — cité comme référence (la règle du moteur), pas comme lieu d'un défaut |
+| `lib/stripe-hote.js` | **hors plage** — cité comme référence (`creerWebhook`, `api_version`) |
+| `migrations/2026-09-10-transfert-vers-bien-neuf.sql` | **hors plage** — cité comme référence (contrôles de collision de `transferer_bien`) |
+
+Aucun constat ne porte sur un fichier hors plage.
+
+### 3.3 Le rapport, tel que rendu
+
+Écrit par le relecteur lui-même dans
+`/home/claude/reviews-hors-arbre/review3-bons-cadeaux-a1.md` (hors de l'arbre)
+avant de rendre la main, puis recopié ici sans retouche.
+
+> ARBRE LU : /home/claude/hotesmart — BRANCHE : bons-cadeaux-a1 — SHA : cd9239dbed715c8c8fec725b03e36da4a7ce8f70
+>
+> api/bon-public.js
+> api/book-webhook.js
+> docs/kb/alertes.md
+> docs/kb/bons-cadeaux.md
+> docs/kb/moteur-reservation.md
+> docs/recette/recette-bons-cadeaux-a1.md
+> docs/recette/reviews-bons-cadeaux-a1.md
+> docs/specs/spec-bons-cadeaux.md
+> lib/bons-cadeaux/code.js
+> lib/bons-cadeaux/contenu.js
+> lib/bons-cadeaux/regles.js
+> lib/bons-cadeaux/webhook.js
+> lib/founder-notify.js
+> migrations/2026-11-30-bons-cadeaux.sql
+> migrations/2026-11-30-controle-bons-cadeaux.sql
+> package-lock.json
+> package.json
+> pages/bon.html
+> pages/offrir.html
+> pages/utiliser.html
+> public/polices/LICENCE-inter-OFL.txt
+> public/polices/LICENCE-outfit-OFL.txt
+> public/polices/inter-latin-400-normal.woff2
+> public/polices/inter-latin-500-normal.woff2
+> public/polices/inter-latin-600-normal.woff2
+> public/polices/outfit-latin-600-normal.woff2
+> public/polices/outfit-latin-700-normal.woff2
+> tests/bons-cadeaux-aiguillage.test.js
+> tests/bons-cadeaux-pages.test.js
+> tests/bons-cadeaux-public.test.js
+> tests/bons-cadeaux-regles.test.js
+> tests/bons-cadeaux-sql.test.js
+> tests/bons-cadeaux-webhook.test.js
+> tests/cache-prive-endpoints.test.js
+> tests/i18n-version.test.js
+> tests/pages-non-delegables.test.js
+> vercel.json
+>
+> SÉCURITÉ : AUCUN constat de sécurité au sens isolation entre comptes / fuite (offre, bon, code, jetons, RLS, fonctions SQL, en-têtes : rien de cassé trouvé). Le constat 2 (un bon créé par un paiement de TEST) est classé « argent ».
+> MOTEUR (api/book-webhook.js comparé à f66a123d) : un seul écart pour un événement qui n'est pas un bon — l. 212, une Session SANS tentative qui porte un `payment_link` ne sonne plus « paiement orphelin ». C'est voulu (spec §3.8) et sans effet sur le moteur : book-pay ne crée jamais de payment link et marque ses Sessions `hotesmart-engine`. Tout le reste suit exactement le chemin d'avant. L'aiguillage se fait uniquement sur `metadata.source = 'hotesmart-bon'` ; Stripe copie bien les metadata du PaymentIntent sur la Charge (vérifié dans la doc Stripe « Metadata », exceptions de copie).
+> Suites du lot : 77/77 vertes (6 fichiers bons-cadeaux-*). Arbre non modifié.
+>
+> 1. ARGENT — api/bon-public.js:158-165 (acheter).
+>    Fait : la vente ne vérifie que `cleDeLHote(...).ok`, c'est-à-dire qu'une clé existe. Elle ne vérifie pas qu'un webhook existe (`stripe_accounts.webhook_endpoint_id` ou `webhook_secret_cipher`). Le moteur fait ce contrôle, et dit pourquoi : api/book-public.js:179-184, « sans webhook, un paiement aboutirait sans que rien ne le sache ». Un compte avec une clé et sans webhook est un état prévu : `creerWebhook` rend `droit_webhook_manquant` pour une clé restreinte sans ce droit, et l'écran affiche « manquant ».
+>    Scénario : l'hôte connecte une clé restreinte sans le droit Webhook, puis l'offre est mise en vente. L'acheteur paie 150 € et lit « Merci, le bon arrive par e-mail ». Aucun événement n'arrive jamais : aucun bon, aucun e-mail, aucune alarme. Aucun cron ne rattrape les bons.
+>    Correction : refuser l'achat (409 `paiement_non_configure`) tant que `webhook_endpoint_id || webhook_secret_cipher` est vide, avec la même règle que book-public. Un test doit couvrir ce refus.
+>
+> 2. ARGENT — lib/bons-cadeaux/webhook.js:75-118, migrations/2026-11-30-bons-cadeaux.sql:189-262, api/bon-public.js:231 et pages/offrir.html:273.
+>    Fait : le bon est créé sans lire `evenement.livemode` ni `hote.mode` (pourtant lu par `secretWebhookParJeton`). `gift_cards` n'a aucune colonne de mode. La page d'achat ignore le `mode` que rend l'API, alors que le moteur publie le mode pour qu'« une page en mode test le dise ».
+>    Scénario : en production, un compte a une clé de TEST (état prévu par le moteur) et une offre en vente. Un visiteur paie avec 4242 4242 4242 4242 et reçoit un bon ACTIF de 500 € avec son code. Ce bon ne se distingue pas d'un bon payé. Il reste actif quand l'hôte passe à une clé live, et le lot B1 l'acceptera : un séjour payé par un bon qui n'a jamais été encaissé.
+>    Correction : enregistrer `livemode` sur le bon (depuis l'événement), afficher « mode test » sur /offrir. Au plus tard en B1, refuser un bon de test sur un compte live, ou refuser la vente en mode test hors staging.
+>
+> 3. IMPORTANT (argent, probabilité faible) — lib/bons-cadeaux/webhook.js:29-47 et :64, api/book-webhook.js:160, lib/bons-cadeaux/webhook.js:447-473.
+>    Fait : `dependances()` n'est pas paresseuse. `lazy(k, f)` appelle `f()` tout de suite, donc chaque événement de bon fait les `require` de email-guestflow, platform-notify, notif-hote-resa, etc. avant tout `try`. Or `traiterBon` n'alarme que si le chargement du module échoue (l. 150-158) ; `m.traiter(...)` (l. 160) n'est sous aucune alarme. De même, toute exception de `remboursement()` (lecture du bon, lecture de l'offre, RPC) rend 500 sans alarme.
+>    Scénario : une dépendance qui lève au chargement, ou une base qui échoue plus de trois jours sur `charge.refunded`. Le webhook rend 500, puis Stripe abandonne au bout de trois jours. L'acheteur a payé sans bon, ou le bon reste actif après un remboursement, et rien n'a sonné. Le commentaire l. 85 (« TOUT CE QUI PRÉCÈDE LA CRÉATION DU BON EST SOUS ALARME ») est faux pour `dependances()`.
+>    Correction : dans `traiterBon`, entourer `m.traiter(...)` d'un try/catch qui sonne (clé = id de l'objet) puis relance, sauf pour `e.enCours`. Ou rendre les dépendances réellement paresseuses.
+>
+> 4. IMPORTANT (test) — tests/bons-cadeaux-sql.test.js:21-26 et :149-156.
+>    Fait, vérifié par exécution dans /tmp : le test « anon et authenticated n'ont ni les tables ni les fonctions » passe aussi contre une migration à laquelle on a retiré TOUS les `revoke all on <table> from anon, authenticated`, et dont les `revoke execute` sont réduits à `from public`. La raison : le SOCLE crée `anon` et `authenticated` sans les privilèges par défaut de Supabase. Avec `alter default privileges in schema public grant all on tables/functions to anon, authenticated`, la même migration fautive rend a=b=c=d=true ; la vraie migration rend bien false partout.
+>    Scénario : quelqu'un retire un revoke. Le test reste vert, et en production le navigateur lit `gift_cards` (code chiffré, acheteur) ou appelle `bon_creer` en RPC.
+>    Correction : ajouter ces deux `alter default privileges` au SOCLE, avant d'appliquer la migration.
+>
+> 5. MINEUR (argent) — lib/bons-cadeaux/webhook.js:157.
+>    Fait : la devise du bon est `session.currency`, sans comparaison avec `offre.currency`. Le chemin du remboursement, lui, compare les devises et sonne (l. 479). Le webhook est créé sans `api_version` explicite (lib/stripe-hote.js:106). Je n'ai pas vérifié si un endpoint d'une version antérieure à 2025-03-31 recevrait une Session en devise de présentation avec la tarification adaptative.
+>    Scénario : une Session arrive en USD sur une offre en EUR. Le bon est créé en centimes de dollars, sans alarme, et le moteur les déduira d'un prix en euros.
+>    Correction : si `session.currency` (en majuscules) diffère de `offre.currency`, ne pas créer le bon et sonner `bon_paiement_sans_bon`, comme pour un montant illisible.
+>
+> 6. MINEUR (page, argent) — pages/offrir.html:284-294.
+>    Fait : au retour `?paiement=ok`, la page refait le GET de l'offre avant d'afficher le remerciement. Un 404 (vente arrêtée pendant que l'acheteur était sur Stripe) affiche « Ce bon cadeau n'est plus proposé. », et une panne affiche « indisponible ». Le webhook, lui, crée bien le bon : il ne lit pas `sale_active`, et c'est juste.
+>    Scénario : l'hôte coupe la vente, l'acheteur paie dans la minute et lit que l'offre n'existe plus. Il croit le paiement perdu : contestation ou second achat.
+>    Correction : quand `paiement=ok`, afficher le remerciement sans dépendre du GET.
+>
+> 7. MINEUR (alarme fausse) — lib/bons-cadeaux/webhook.js:122-133.
+>    Fait : l'offre est cherchée filtrée par le compte du jeton. Si deux comptes HôteSmart branchent le même compte Stripe, chaque vente est livrée aux deux webhooks. Le second compte sonne alors « BON CADEAU PAYÉ SANS BON — rembourser ou créer le bon à la main », par SMS, alors que le bon existe chez le premier. Le moteur traite ce cas en silence (tentative d'un autre compte, book-webhook l. 229-232).
+>    Correction : quand l'offre est introuvable sur ce compte, relire par l'id seul. Si elle existe sur un autre compte, journaliser sans alarme.
+>
+> 8. MINEUR (SQL) — migrations/2026-11-30-bons-cadeaux.sql:128 et :684-685.
+>    Fait : `gift_card_offer_properties` a une clé primaire `(offer_id, property_id)`. Elle entre dans la liste de `transferer_bien` sans le contrôle de collision que cette fonction fait pour ses autres tables à contrainte unique (2026-09-10, l. 428-460).
+>    Scénario : la fiche neuve est déjà rattachée à la même offre (pour garder les bons valables pendant la bascule). Le transfert entier échoue alors sur un 23505 brut au lieu d'un refus nommé. Rien n'est corrompu : tout est annulé.
+>    Correction : ajouter la collision `(offer_id, cible)` aux contrôles de `transferer_bien`, ou documenter la règle « retirer la cible de l'offre avant le transfert ».
+>
+> 9. MINEUR (contrôle) — migrations/2026-11-30-controle-bons-cadeaux.sql:87-101 et :35-51.
+>    Fait : la ligne 7 « index uniques » ne vérifie que la présence des noms (`pg_indexes`), pas `indisunique`. La ligne 8 ne vérifie que l'ajout de `gift_card_offer_properties`, pas que les cinq entrées d'avant ont survécu au `create or replace`. La ligne 3 lit `information_schema.role_table_grants`, qui ne montre que les droits dont le donneur ou le bénéficiaire est un rôle actif de l'exécutant.
+>    Correction : tester `indisunique`, comparer la liste complète de `transfert_tables_uuid()` à la valeur attendue, et utiliser `has_table_privilege('anon', ...)`.
+>
+> 10. MINEUR (envoi) — lib/bons-cadeaux/webhook.js:349-364.
+>    Fait : `sendPlatformEmail` transforme une exception de `fetch` (coupure possible APRÈS acceptation par Brevo) en `{ ok:false, error }`. Le code la classe donc « echec » et sonne « Bon PAYÉ, AUCUN e-mail parti », alors que l'issue est incertaine.
+>    Scénario : le fondateur renvoie le bon à la main, et l'acheteur reçoit deux e-mails avec le code.
+>    Correction : dans l'alarme du double échec, dire « non confirmé » plutôt que « aucun e-mail parti » quand le repli a levé.
+
+**Constat de sécurité : aucun** (ligne « SÉCURITÉ » du rapport).
+
