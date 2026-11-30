@@ -572,7 +572,9 @@ test('LE TEST QUI COMPTE (Q6) : les crans d’avant se retirent après CONFIRMAT
   // Le réglage commun à tous les week-ends prolongés.
   const wep = d.evenements.find(e => e.type === 'week_end_prolonge' && e.reglage_d_avant)
   const b2 = await monter({ ecran: async () => d, ecriture: async () => ({ corps: {} }) })
-  await b2.cliquer(b2.$$('.yfe-barre').find(x => x.dataset.ouvrir === `${wep.cle}|${wep.debut}`))
+  // §18 : le week-end prolongé partage la barre de son férié dans la frise ;
+  // il s'ouvre depuis SA carte de la liste, qui ne change pas.
+  await b2.cliquer(b2.$$('[data-ouvrir]').find(x => x.dataset.ouvrir === `${wep.cle}|${wep.debut}` && !x.closest('[data-bind="frise"]')))
   await b2.cliquer(b2.$('[data-crans-retirer]'))
   assert.match(b2.$('.yfe-ev--ouvert').textContent, /commun à toutes les périodes de ce type/)
 })

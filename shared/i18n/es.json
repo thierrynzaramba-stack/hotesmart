@@ -1444,6 +1444,7 @@
   "yfe.filtres_aria": "Filtrar los eventos",
   "yfe.frise_aide": "Un mes sin barra se vende al precio de una semana normal. Haga clic en una barra para abrir el evento.",
   "yfe.frise_aria": "Cronología de los próximos doce meses",
+  "yfe.frise_autre_zone": "{nom} — otra zona",
   "yfe.hors_periode": "fuera del periodo",
   "yfe.hors_zone_titre": "ajustada más allá de la zona mostrada",
   "yfe.indisponible_bien_non_raccorde": "Este alojamiento no está conectado a ningún canal: no hay nada que calcular.",

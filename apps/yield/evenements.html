@@ -105,7 +105,8 @@ import { motif } from '/shared/yield-motifs.js'
 import {
   indexerNuits, rendreLegende, rendreFrise, rendreListe, jourLongPar, pourLeCache, idEvenement, positionsParDate,
   selectionTout, operationsPourNiveau, operationsPourRetrait, operationsPourLigne, phraseEnregistre, etiquetteNiveau,
-  libellePosition, largeurAffichee, nuitsTenuesAilleurs, nomDeCle, POSITIONS_PAR_GESTE, ID_SANS_EVENEMENT
+  libellePosition, largeurAffichee, nuitsTenuesAilleurs, nomDeCle, POSITIONS_PAR_GESTE, ID_SANS_EVENEMENT,
+  estimerLargeur
 } from '/shared/yield-evenements-rendu.js'
 
 initErrorHandler()
@@ -297,13 +298,86 @@ function peindre () {
     return
   }
   $('[data-bind="legende"]').innerHTML = rendreLegende(d.niveaux, d.niveaux_non_calculables, fmt)
-  $('[data-bind="frise"]').innerHTML = rendreFrise(d, etat.idx, etat.ouvert, fmt)
+  peindreFrise()
   for (const b of document.querySelectorAll('[data-filtre]')) b.setAttribute('aria-pressed', String(b.dataset.filtre === etat.filtre))
   $('[data-bind="liste"]').innerHTML = rendreListe(d, etat.idx, {
     filtre: etat.filtre, ouvert: etat.ouvert, nuit: etat.nuit, ecrire: peutRegler(), choix: etat.choix,
     geste: etat.geste, message: etat.message, occupe: etat.occupe, cransConfirmer: etat.cransConfirmer,
     couches: etat.couches, couchesMessage: etat.couchesMessage
   }, fmt, jourLong)
+}
+
+// ─── LA FRISE SE DESSINE À SA LARGEUR (spec §18) ──────────────────────────────
+// Le rendu décide en pixels de ce qui s'écrit : le nom s'il tient, sinon le
+// chiffre du niveau. Il lui faut donc la largeur de la frise et celle de chaque
+// nom, mesurée avec la vraie police par une sonde invisible. Là où rien ne se
+// mesure (jsdom, frise masquée), le rendu estime.
+let sondes = null
+// Un nom mesuré l'est une fois (review du 29 novembre 2026 : chaque repeint,
+// donc chaque nuit touchée, forçait une trentaine de mises en page). Le cache
+// se vide quand une police arrive : la mesure d'avant était celle de secours.
+const largeursMesurees = new Map()
+function mesurerTexte (texte, genre) {
+  const cle = `${genre}|${texte}`
+  if (largeursMesurees.has(cle)) return largeursMesurees.get(cle)
+  const zone = $('[data-bind="frise-zone"]')
+  if (!sondes || !zone.contains(sondes.barre)) {
+    sondes = {}
+    for (const g of ['barre', 'mois']) {
+      const s = document.createElement('span')
+      s.className = `yfe-frise__sonde yfe-frise__sonde--${g}`
+      s.setAttribute('aria-hidden', 'true')
+      zone.appendChild(s)
+      sondes[g] = s
+    }
+  }
+  const s = sondes[genre === 'mois' ? 'mois' : 'barre']
+  s.textContent = texte
+  const w = s.getBoundingClientRect().width
+  // ⚠ LA SONDE SE VIDE APRÈS LA MESURE (review du 29 novembre 2026) : gardant
+  // le dernier nom mesuré — jusqu'à 80 caractères pour une date de l'hôte —,
+  // elle élargissait la page au téléphone, même invisible.
+  s.textContent = ''
+  if (w > 0) { largeursMesurees.set(cle, w); return w }
+  return estimerLargeur(texte, genre)
+}
+let largeurPeinte = 0
+function peindreFrise () {
+  const d = etat.data
+  const frise = $('[data-bind="frise"]')
+  if (!d || !d.fenetre || !Array.isArray(d.evenements) || changementEnCours()) return
+  const w = frise.getBoundingClientRect().width
+  largeurPeinte = w
+  frise.innerHTML = rendreFrise(d, etat.idx, etat.ouvert, fmt, { largeur: w, mesure: mesurerTexte })
+}
+// La frise repeinte, le focus clavier reste sur la même barre.
+function repeindreFrise () {
+  const focus = document.activeElement && document.activeElement.closest && document.activeElement.closest('[data-bind="frise"] [data-ouvrir]')
+  const id = focus ? focus.dataset.ouvrir : null
+  peindreFrise()
+  if (id) rendreLeFocus('data-ouvrir', id, true)
+}
+// ⚠ LA FRISE SEULE SE REPEINT QUAND SA LARGEUR CHANGE (case performance,
+// point 7) : ni appel, ni liste ; au plus une fois par 150 ms, et seulement si
+// la largeur a vraiment bougé. On observe LA FRISE, pas la fenêtre (review du
+// 29 novembre 2026) : la barre de défilement qui apparaît sous la liste la
+// rétrécit d'une quinzaine de pixels sans aucun « resize ».
+let minuterieLargeur = null
+function surLargeur () {
+  clearTimeout(minuterieLargeur)
+  minuterieLargeur = setTimeout(() => {
+    const w = $('[data-bind="frise"]').getBoundingClientRect().width
+    if (Math.abs(w - largeurPeinte) < 1) return
+    repeindreFrise()
+  }, 150)
+}
+if (typeof ResizeObserver === 'function') new ResizeObserver(surLargeur).observe($('[data-bind="frise"]'))
+else window.addEventListener('resize', surLargeur)
+// ⚠ ET QUAND UNE POLICE ARRIVE : la première peinture a pu mesurer les noms
+// avec la police de secours. `ready` seul ne suffit pas — il peut être résolu
+// avant que la page ne demande ses graisses (review du 29 novembre 2026).
+if (document.fonts && document.fonts.addEventListener) {
+  document.fonts.addEventListener('loadingdone', () => { largeursMesurees.clear(); if (etat.data) repeindreFrise() })
 }
 
 function recevoir (d, { depuisCache = false, ageMs = 0 } = {}) {
