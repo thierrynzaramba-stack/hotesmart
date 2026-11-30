@@ -1,4 +1,5 @@
-// tests/charges-sans-entite-page.test.js — « Sans entité juridique » dans la
+// tests/charges-sans-entite-page.test.js — « Logements sans entité » (haut de
+// page) et « Sans entité juridique » (fiche, export) dans la
 // page `/charges` (compte de charges, lot 5 bis ; spec §14.25.5).
 //
 // ⚠ LE VRAI MODULE DE LA PAGE, DANS UN VRAI DOM (tests/outils/banc-charges.js) :
@@ -24,13 +25,14 @@ const vueSans = (extra = {}) => Object.assign(reponseEcran({ biens, ...extra }),
   credits: { liste: [], echeances: [], aujourdhui: null }
 })
 
-test('LE TEST QUI COMPTE : « Sans entité juridique » s\'offre en dernier dans le choix d\'entité, et le choisir relit l\'écran avec `entite=sans`', async () => {
+test('LE TEST QUI COMPTE : « Logements sans entité » s\'offre en dernier dans le choix d\'entité, et le choisir relit l\'écran avec `entite=sans`', async () => {
   const urls = []
   const b = await monter({ ecran: (u) => { urls.push(u); return u.includes('entite=sans') ? vueSans() : Object.assign(reponseEcran({ biens }), { option_sans_entite: true }) } })
   try {
     const sel = b.$('[data-choix="entite"]')
     const options = [...sel.options].map(o => [o.value, o.textContent])
-    assert.deepEqual(options, [[ENT, 'Moi'], ['sans', 'Sans entité juridique']])
+    // Thierry, 29 novembre 2026 : en haut de page, « Logements sans entité ».
+    assert.deepEqual(options, [[ENT, 'Moi'], ['sans', 'Logements sans entité']])
     await b.choisir(sel, 'sans')
     assert.match(urls[urls.length - 1], /[?&]entite=sans(&|$)/)
     assert.equal(b.$('[data-choix="entite"]').value, 'sans')
@@ -72,6 +74,8 @@ test('LE TEST QUI COMPTE : la fiche d\'une facture d\'un logement sans entité p
     const ent = f.querySelector('[data-champ="entite_juridique_id"]')
     assert.equal(ent.value, 'sans', '« Sans entité » proposé d\'office, pas la seule entité active')
     assert.deepEqual([...ent.options].map(o => o.value), ['', ENT, 'sans'])
+    // Dans la fiche, c'est la valeur d'un champ entité : « Sans entité juridique ».
+    assert.equal(ent.options[2].textContent, 'Sans entité juridique')
     const bien = f.querySelector('[data-champ="bien_id"]')
     assert.deepEqual([...bien.options].map(o => o.value), ['', SANS_BIEN, AUTRE_SANS], 'les logements SANS entité, et eux seuls')
     assert.equal(bien.value, SANS_BIEN)

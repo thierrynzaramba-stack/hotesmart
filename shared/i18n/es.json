@@ -1777,6 +1777,7 @@
   "charges.motif_email_ligne_refusee": "No se pudo guardar un adjunto.",
   "charges.motif_email_quota_jour": "Más de 50 facturas recibidas por correo en 24 horas: las siguientes no se tomaron. Añádalas a mano o reenvíelas mañana.",
   "charges.sans_entite_choix": "Sin entidad jurídica",
+  "charges.sans_entite_vue": "Alojamientos sin entidad",
   "charges.sans_entite_rappel": "Estas facturas pertenecen a alojamientos que no están vinculados a ninguna entidad jurídica. Vincule cada alojamiento desde su ficha: sus facturas pasarán a ella automáticamente.",
   "charges.factures_sans_entite": "Facturas sin entidad jurídica",
   "charges.refus_bien_requis": "Elija el alojamiento: una factura sin entidad jurídica es la de un alojamiento.",

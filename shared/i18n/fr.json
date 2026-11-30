@@ -1777,6 +1777,7 @@
   "charges.motif_email_ligne_refusee": "Une pièce jointe n'a pas pu être enregistrée.",
   "charges.motif_email_quota_jour": "Plus de 50 factures reçues par e-mail en 24 heures : les suivantes n'ont pas été prises. Ajoutez-les à la main, ou renvoyez-les demain.",
   "charges.sans_entite_choix": "Sans entité juridique",
+  "charges.sans_entite_vue": "Logements sans entité",
   "charges.sans_entite_rappel": "Ces factures concernent des logements rattachés à aucune entité juridique. Rattachez chaque logement depuis sa fiche : ses factures y passeront d'elles-mêmes.",
   "charges.factures_sans_entite": "Factures sans entité juridique",
   "charges.refus_bien_requis": "Choisissez le logement : une facture sans entité juridique est celle d'un logement.",
