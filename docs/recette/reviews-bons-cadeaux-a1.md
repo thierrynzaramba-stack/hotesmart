@@ -396,3 +396,29 @@ avant de rendre la main, puis recopié ici sans retouche.
 
 **Constat de sécurité : aucun** (ligne « SÉCURITÉ » du rapport).
 
+
+### 3.4 Sort des 10 constats — corrigés sans nouvelle review
+
+Aucun constat de sécurité. Correctifs dans le commit qui suit ce rapport
+(son SHA est donné dans la remise au chef de file).
+
+| n° | gravité | sort | test qui le prouve |
+|---|---|---|---|
+| 1 | argent | corrigé : achat refusé (409 `paiement_non_configure`) sans `webhook_endpoint_id` ni `webhook_secret_cipher`, règle du moteur ; le GET publie `vente.paiement.actif`, la page ne propose pas de payer | « review 3.1 » (public, pages) |
+| 2 | argent | corrigé : `gift_cards.livemode` (depuis `evenement.livemode`) ; « Mode test » sur `/offrir`, `[TEST]` dans les deux e-mails, bandeau sur le bon imprimable ; règle pour B1 écrite au KB §3.10 bis (un bon non `livemode` n'est jamais accepté sur un compte live) | « review 3.2 » (webhook, public, pages, sql) |
+| 3 | important | corrigé : `api/book-webhook.js` sonne `bon_evenement_en_echec` pour toute erreur du module non déjà signalée (`sonne` / `attendu` / `enCours` exclus) ; dépendances chargées au premier usage | « review 3.3 » (aiguillage ×2, webhook) |
+| 4 | test | corrigé : le socle PGlite porte les privilèges par défaut de Supabase ; retirer les `revoke` de la migration rougit désormais 4 tests (mutation faite) | « anon et authenticated… », contrôle |
+| 5 | argent, mineur | corrigé : devise de la Session ≠ devise de l'offre → aucun bon, `bon_paiement_sans_bon` | « review 3.5 » |
+| 6 | page, mineur | corrigé : au retour `?paiement=ok`, le merci s'affiche sans dépendre du GET | « review 3.6 » |
+| 7 | alarme fausse, mineur | corrigé : offre d'un autre compte → silence (lecture de l'existence seule) ; introuvable partout → sonne | « review 3.7 », « une offre INTROUVABLE… » |
+| 8 | SQL, mineur | **pas de code** : documenté au KB (§6, dette 4 : retirer la fiche neuve de l'offre avant `transferer_bien`) ; numéro de dette à demander au chef de file | — |
+| 9 | contrôle, mineur | corrigé : `has_table_privilege`, `indisunique`, liste de transfert comparée en entier ; 9e ligne pour les colonnes ajoutées après la première version | « le controle… rend 9 lignes ok », « une base qui a recu la PREMIERE version… » |
+| 10 | envoi, mineur | corrigé : `sendPlatformEmail` rend `incertain: true` sur une coupure (champ ajouté, aucun autre appelant ne le lit) ; l'envoi passe `incertain`, alarme « non confirmé » | « review 3.10 » |
+
+**Contre-épreuve** (`git archive` de `82ff994a` hors de l'arbre, tests copiés
+dedans) : 17 tests rougissent contre le code d'avant — tous les tests neufs de
+correctif. Un test neuf reste vert, et c'est attendu : « une erreur DEJA
+signalée… ne sonne pas deux fois » garde contre la sur-alarme, que l'ancien code
+ne pouvait pas commettre. Constat 4 : prouvé par mutation (retrait des
+`revoke`). Suite complète : 9614 tests, 0 rouge ; J+60 et J+400 verts sur les
+fichiers des bons.

@@ -95,6 +95,35 @@ test('module des bons casse : 500 (Stripe rejouera) ET alerte', async () => {
   }
 })
 
+test('review 3.3 : une erreur du module que RIEN n a signalee sonne, puis 500', async () => {
+  remise()
+  const vrai = webhook._chargerModuleBon
+  webhook._chargerModuleBon = () => ({ traiter: async () => { throw new Error('base en panne') } })
+  try {
+    await assert.rejects(webhook.traiter(evt('charge.refunded', { id: 'ch_9', payment_intent: 'pi_9', metadata: { source: 'hotesmart-bon' } }), HOTE), /base en panne/)
+    assert.equal(etat.alertes.length, 1)
+    assert.equal(etat.alertes[0].type, 'bon_evenement_en_echec')
+    assert.equal(etat.alertes[0].cle, 'bon:ch_9', 'une alerte par evenement, pas une par heure')
+    assert.ok(require('../lib/founder-notify.js').LABELS.bon_evenement_en_echec, 'libelle present')
+  } finally {
+    webhook._chargerModuleBon = vrai
+  }
+})
+
+test('review 3.3 : une erreur DEJA signalee, ou un rejeu VOULU, ne sonne pas deux fois', async () => {
+  const vrai = webhook._chargerModuleBon
+  try {
+    for (const drapeau of ['sonne', 'attendu', 'enCours']) {
+      remise()
+      webhook._chargerModuleBon = () => ({ traiter: async () => { const e = new Error('x'); e[drapeau] = true; throw e } })
+      await assert.rejects(webhook.traiter(evt('checkout.session.completed', { id: 'cs_bon', metadata: { source: 'hotesmart-bon' } }), HOTE))
+      assert.equal(etat.alertes.length, 0, drapeau)
+    }
+  } finally {
+    webhook._chargerModuleBon = vrai
+  }
+})
+
 test('charge.refunded d une TENTATIVE reste au moteur, meme partiel', async () => {
   remise()
   const vrai = webhook._chargerModuleBon

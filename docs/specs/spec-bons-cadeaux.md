@@ -345,7 +345,7 @@ D17), `status` (`active` | `spent` | `cancelled` ; « pas encore valable » et
 « expiré » se **lisent** des dates, aucun cron), `buyer_name`, `buyer_email`,
 `recipient_names`, `from_name`, `message`, `lang`, `source` (utm du site
 vitrine), `checkout_session_id` (unique, nul pour `origin = hote`),
-`payment_intent_id` (unique), `print_token_hash`, `buyer_email_status`
+`payment_intent_id` (unique), `livemode` (mode du paiement, review 3 du code A1), `print_token_hash`, `buyer_email_status`
 (`null` | `en_cours` | `envoye` | `repli` | `incertain` | `echec`),
 `host_email_status`, `host_email_at`, `created_at`.
 

@@ -48,7 +48,7 @@ const OFFRE = {
     es: { marque: '', titre: 'Solo nosotros dos', sous_titre: '', biens: [] },
     en: { marque: '', titre: 'Just us', sous_titre: '', biens: [] }
   },
-  vente: { min: 50, max: 500, suggeres: [50, 100, 150], validite_mois: 12, debut_min: '2026-12-01', debut_max: '2027-12-01' },
+  vente: { min: 50, max: 500, suggeres: [50, 100, 150], validite_mois: 12, debut_min: '2026-12-01', debut_max: '2027-12-01', paiement: { actif: true, mode: 'live' } },
   reservation: { ouverte: false, ouvre_le: '2026-12-18' }
 }
 
@@ -86,6 +86,36 @@ test('page d achat : un refus du serveur s affiche dans la langue de la page', a
   await attendre()
   assert.equal(p.d.getElementById('erreur').textContent, 'El importe máximo es de 500 €.')
   assert.equal(p.d.getElementById('erreur').hidden, false)
+})
+
+test('review 3.2 : en mode TEST, la page d achat le dit ; en live, non', async () => {
+  const essai = { ...OFFRE, vente: { ...OFFRE.vente, paiement: { actif: true, mode: 'test' } } }
+  const p = charger('offrir.html', `https://hote.test/offrir/${JETON}`, (u) => u.startsWith('/api/bon-public?') ? { status: 200, corps: essai } : null)
+  await attendre()
+  assert.equal(p.d.getElementById('mode-test').hidden, false)
+  assert.match(p.d.getElementById('mode-test').textContent, /Mode test/)
+  const live = charger('offrir.html', `https://hote.test/offrir/${JETON}`, (u) => u.startsWith('/api/bon-public?') ? { status: 200, corps: OFFRE } : null)
+  await attendre()
+  assert.equal(live.d.getElementById('mode-test').hidden, true)
+})
+
+test('review 3.1 : paiement NON configure, la page ne propose pas de payer et n envoie rien', async () => {
+  const sans = { ...OFFRE, vente: { ...OFFRE.vente, paiement: { actif: false, mode: null } } }
+  const p = charger('offrir.html', `https://hote.test/offrir/${JETON}`, (u) => u.startsWith('/api/bon-public?') ? { status: 200, corps: sans } : null)
+  await attendre()
+  assert.equal(p.d.getElementById('payer').disabled, true)
+  assert.match(p.d.getElementById('erreur').textContent, /pas disponible/)
+  p.d.getElementById('formulaire').dispatchEvent(new p.w.Event('submit', { cancelable: true }))
+  await attendre()
+  assert.equal(p.appels.filter(a => a.o && a.o.method === 'POST').length, 0, 'aucun achat tente')
+})
+
+test('review 3.6 : au retour de Stripe, le merci ne depend pas de l offre (vente arretee entre-temps)', async () => {
+  const p = charger('offrir.html', `https://hote.test/offrir/${JETON}?paiement=ok`, () => ({ status: 404, corps: { error: 'introuvable' } }))
+  await attendre()
+  assert.match(p.d.getElementById('etat').textContent, /paiement a bien été reçu/)
+  assert.equal(p.d.getElementById('etat').hidden, false)
+  assert.equal(p.d.getElementById('contenu').hidden, true)
 })
 
 test('LE TEST QUI COMPTE : « Utiliser mon bon » ne montre aucun lien tant que la reservation est fermee', async () => {
@@ -135,6 +165,17 @@ test('LE TEST QUI COMPTE : le bon imprimable lit son jeton dans le FRAGMENT et l
   assert.equal(p.d.getElementById('vue').hidden, false)
   p.d.getElementById('imprimer').click()
   assert.ok(p.appels.some(a => a.u === 'print'))
+})
+
+test('review 3.2 : un bon paye en mode TEST le dit, imprime compris', async () => {
+  const jeton = 'j'.repeat(43)
+  const essai = charger('bon.html', `https://hote.test/bon#${jeton}`, () => ({ status: 200, corps: { bon: { ...BON, test: 'BON DE TEST — payé en mode test, il n’a aucune valeur.' } } }))
+  await attendre()
+  assert.equal(essai.d.getElementById('test').hidden, false)
+  assert.match(essai.d.getElementById('test').textContent, /BON DE TEST/)
+  const vrai = charger('bon.html', `https://hote.test/bon#${jeton}`, () => ({ status: 200, corps: { bon: BON } }))
+  await attendre()
+  assert.equal(vrai.d.getElementById('test').hidden, true)
 })
 
 test('le bon imprimable : un fragment mal forme ne coute aucune requete', async () => {

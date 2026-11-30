@@ -116,13 +116,82 @@ test('LE TEST QUI COMPTE : la valeur du bon vient de amount_total signe, et le c
   assert.equal(filtre(lu, 'user_id'), A)
 })
 
-test('une offre d un AUTRE compte ne cree rien, et l argent pris SONNE', async () => {
-  const m = monde({ offre: { ...OFFRE, user_id: B } })
+test('une offre INTROUVABLE ne cree rien, et l argent pris SONNE', async () => {
+  const m = monde({ offre: null })
   const r = await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
   assert.equal(r.ignore, 'offre_inconnue')
   assert.equal(m.rpcs.length, 0, 'aucun bon cree')
   assert.equal(m.envois.alertes[0].type, 'bon_paiement_sans_bon')
   assert.equal(m.envois.alertes[0].cle, 'cs_1', 'une alerte par paiement, pas une par heure')
+})
+
+test('review 3.7 : une offre d un AUTRE compte (meme compte Stripe) ne cree rien et se TAIT', async () => {
+  // Deux comptes HoteSmart sur un compte Stripe : la vente arrive aux deux
+  // webhooks ; le compte proprietaire de l'offre cree le bon, l'autre se tait.
+  const m = monde({ offre: { ...OFFRE, user_id: B } })
+  const r = await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.equal(r.ignore, 'offre_autre_compte')
+  assert.equal(m.rpcs.length, 0, 'aucun bon cree sur le compte A')
+  assert.equal(m.envois.alertes.length, 0)
+  const lus = m.requetes.filter(x => x.table === 'gift_card_offers')
+  assert.equal(filtre(lus[0], 'user_id'), A, 'la creation ne lit que l offre du compte')
+  assert.equal(lus[1].colonnes, 'id', 'la seconde lecture ne prend que l existence')
+})
+
+test('review 3.5 : un paiement dans une AUTRE devise que l offre ne cree rien et SONNE', async () => {
+  const m = monde()
+  const r = await traiter(evt('checkout.session.completed', session({ currency: 'usd' })), HOTE_A, m.deps)
+  assert.equal(r.ignore, 'devise_differente')
+  assert.equal(m.rpcs.length, 0)
+  assert.equal(m.envois.alertes[0].type, 'bon_paiement_sans_bon')
+  assert.equal(m.envois.alertes[0].cle, 'cs_1')
+})
+
+test('review 3.2 : le mode de l evenement signe est garde sur le bon', async () => {
+  const live = monde()
+  await traiter({ ...evt('checkout.session.completed', session()), livemode: true }, HOTE_A, live.deps)
+  assert.equal(live.rpcs.find(r => r.nom === 'bon_creer').args.p_bon.livemode, true)
+  const essai = monde()
+  await traiter({ ...evt('checkout.session.completed', session()), livemode: false }, HOTE_A, essai.deps)
+  assert.equal(essai.rpcs.find(r => r.nom === 'bon_creer').args.p_bon.livemode, false)
+  const muet = monde()
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, muet.deps)
+  assert.equal(muet.rpcs.find(r => r.nom === 'bon_creer').args.p_bon.livemode, false, 'sans mode dit, ce n est pas de l argent')
+})
+
+test('review 3.2 : un bon de TEST le dit, a l acheteur et a l hote', async () => {
+  const m = monde()
+  m.bon.livemode = false
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  const [acheteur, hote] = m.envois.hote
+  assert.match(acheteur.sujet, /^\[TEST\] /)
+  assert.match(acheteur.html, /BON DE TEST/)
+  assert.match(hote.sujet, /^\[TEST\] /)
+  const vrai = monde()
+  vrai.bon.livemode = true
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, vrai.deps)
+  assert.doesNotMatch(vrai.envois.hote[0].sujet, /TEST/)
+})
+
+test('review 3.3 : une creation en echec est marquee « sonne » ; un remboursement trop tot, « attendu »', async () => {
+  const m = monde()
+  m.deps.chiffrer = () => { throw new Error('cle de chiffrement absente') }
+  await assert.rejects(traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps), e => e.sonne === true)
+  const r = monde()
+  r.client.from = ((orig) => (t) => t === 'gift_cards' ? { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }) } : orig(t))(r.client.from)
+  r.deps.maintenant = () => new Date('2026-12-01T10:00:00Z')
+  const recent = Date.parse('2026-12-01T09:30:00Z') / 1000
+  await assert.rejects(traiter(evt('charge.refunded', { payment_intent: 'pi_1', created: recent, amount_refunded: 15000, currency: 'eur', metadata: { source: 'hotesmart-bon', offer_id: 'offre-1' } }), HOTE_A, r.deps), e => e.attendu === true)
+})
+
+test('review 3.10 : un repli COUPE est une issue incertaine, jamais « aucun e-mail parti »', async () => {
+  const m = monde()
+  m.deps.envoyerHtml = async () => ({ ok: false, raison: 'pas de cle Brevo' })
+  m.deps.sendPlatformEmail = async () => ({ ok: false, incertain: true, error: 'socket hang up' })
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  assert.equal(m.bon.buyer_email_status, 'incertain')
+  assert.ok(m.envois.alertes.some(a => a.type === 'bon_email_incertain' && /NON CONFIRME/.test(a.detail)))
+  assert.ok(!m.envois.alertes.some(a => a.type === 'bon_email_non_envoye'))
 })
 
 test('une Session terminee SANS paiement ne cree aucun bon', async () => {
@@ -226,7 +295,7 @@ test('chaque type d alerte des bons a un libelle lisible', () => {
   const { LABELS } = require('../lib/founder-notify')
   for (const t of ['bon_paiement_sans_bon', 'bon_email_non_envoye', 'bon_email_incertain', 'bon_email_repli',
     'bon_vente_non_annoncee', 'bon_rembourse_apres_usage', 'bon_module_indisponible', 'bon_relecture_impossible',
-    'bon_remboursement_non_applique']) {
+    'bon_remboursement_non_applique', 'bon_evenement_en_echec']) {
     assert.ok(LABELS[t], `${t} sans libelle : l e-mail fondateur afficherait le code brut`)
   }
 })

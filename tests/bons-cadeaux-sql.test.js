@@ -18,8 +18,14 @@ const CONTROLE = fs.readFileSync(path.join(__dirname, '..', 'migrations', '2026-
 const A = '11111111-1111-4111-8111-111111111111'
 const B = '22222222-2222-4222-8222-222222222222'
 
+// ⚠ LES PRIVILEGES PAR DEFAUT DE SUPABASE (review 3, constat 4) : tout objet
+// cree dans `public` est ouvert a anon et authenticated. Sans ces deux lignes,
+// le test des droits passait aussi contre une migration privee de ses
+// `revoke` — il ne prouvait que l'absence de droits du socle.
 const SOCLE = `
   create role anon; create role authenticated; create role service_role;
+  alter default privileges in schema public grant all on tables to anon, authenticated;
+  alter default privileges in schema public grant all on functions to anon, authenticated;
   create table public.properties (id uuid primary key default gen_random_uuid(), user_id uuid, name text);
   create table public.booking_links (id uuid primary key default gen_random_uuid(), property_id uuid references public.properties(id));
   create table public.booking_attempts (id uuid primary key default gen_random_uuid(), property_id uuid);
@@ -55,9 +61,9 @@ test.before(async () => {
   offre = (await db.query(`insert into gift_card_offers (user_id, token, name, code_prefix) values ($1, $2, 'Rien que nous deux', 'RQND') returning id`, [A, 'a'.repeat(43)])).rows[0].id
 })
 
-test('le controle de la migration rend 8 lignes ok', async () => {
+test('le controle de la migration rend 9 lignes ok', async () => {
   const r = await db.query(CONTROLE)
-  assert.equal(r.rows.length, 8)
+  assert.equal(r.rows.length, 9)
   for (const l of r.rows) assert.equal(l.ok, true, `${l.controle} : ${l.detail}`)
 })
 
@@ -153,6 +159,31 @@ test('anon et authenticated n ont ni les tables ni les fonctions', async () => {
     has_table_privilege('anon', 'gift_cards', 'select') c,
     has_table_privilege('authenticated', 'gift_card_movements', 'insert') d`)).rows[0]
   assert.deepEqual(r, { a: false, b: false, c: false, d: false })
+})
+
+test('review 3.2 : le mode du paiement est garde sur le bon (vrai, faux, inconnu)', async () => {
+  const live = await creer('live', { livemode: true })
+  const essai = await creer('essai', { livemode: false })
+  const hote = await creer('sans', {})
+  const mode = async id => (await db.query('select livemode from gift_cards where id = $1', [id])).rows[0].livemode
+  assert.equal(await mode(live.bon_id), true)
+  assert.equal(await mode(essai.bon_id), false)
+  assert.equal(await mode(hote.bon_id), null)
+})
+
+test('review 3.2 : une base qui a recu la PREMIERE version recoit les colonnes neuves', async () => {
+  // Staging a pu recevoir la version d'avant la review 3 : la rejouer par-dessus
+  // doit ajouter les colonnes, et le controle doit le voir.
+  const { PGlite } = await import('@electric-sql/pglite')
+  const vieille = new PGlite()
+  await vieille.exec(SOCLE)
+  await vieille.exec(MIGRATION)
+  await vieille.exec('alter table gift_cards drop column livemode; alter table gift_cards drop column host_email_at')
+  const avant = (await vieille.query(CONTROLE)).rows.find(l => l.controle.startsWith('9'))
+  assert.equal(avant.ok, false, 'le controle voit les colonnes manquantes')
+  await vieille.exec(MIGRATION)
+  for (const l of (await vieille.query(CONTROLE)).rows) assert.equal(l.ok, true, `${l.controle} : ${l.detail}`)
+  await vieille.close()
 })
 
 test('la liaison des biens suit une bascule vers une fiche neuve', async () => {

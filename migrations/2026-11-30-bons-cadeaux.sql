@@ -228,6 +228,11 @@ create table if not exists
   source text,
   checkout_session_id text,
   payment_intent_id text,
+  -- Le mode Stripe du paiement (review 3,
+  -- constat 2) : un bon paye en mode TEST ne
+  -- vaut rien. Vrai seulement si l'evenement
+  -- le dit ; nul pour un bon emis par l'hote.
+  livemode boolean,
   print_token_hash text not null,
   buyer_email_status text,
   buyer_email_at timestamptz,
@@ -260,6 +265,16 @@ create table if not exists
       ('en_cours', 'envoye', 'repli',
        'incertain', 'echec'))
 );
+
+-- Rejouable par-dessus une version anterieure
+-- de cette migration (staging, 30 novembre) :
+-- `create table if not exists` n'ajoute pas
+-- de colonne a une table qui existe.
+alter table public.gift_cards
+  add column if not exists host_email_at
+    timestamptz;
+alter table public.gift_cards
+  add column if not exists livemode boolean;
 
 create unique index if not exists
   gift_cards_code_hash_idx
@@ -483,7 +498,8 @@ begin
     buyer_name, buyer_email,
     recipient_names, from_name, message,
     lang, source, checkout_session_id,
-    payment_intent_id, print_token_hash)
+    payment_intent_id, livemode,
+    print_token_hash)
   values (
     p_user, v_offre.id,
     coalesce(p_bon->>'origin', 'stripe'),
@@ -503,6 +519,7 @@ begin
     p_bon->>'source',
     v_session,
     p_bon->>'payment_intent_id',
+    (p_bon->>'livemode')::boolean,
     p_bon->>'print_token_hash')
   -- ⚠ DEUX LIVRAISONS SIMULTANEES du meme
   -- evenement passent toutes deux la lecture

@@ -61,6 +61,7 @@
   .qr { flex: 0 0 200px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; }
   .qr svg { width: 128px; height: 128px; display: block; }
   .qr .phrase { font-size: 13px; font-weight: 600; line-height: 1.3; }
+  .test { position: relative; margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: #FDECEC; color: #9B1C1C; font-size: 14px; font-weight: 600; text-align: center; }
   .pied { position: relative; border-top: 1px solid #C9CDDA; padding-top: 12px; font-size: 12px; line-height: 1.5; color: #4A5068; }
   @media print {
     body { background: #fff; }
@@ -82,6 +83,7 @@
         <circle cx="60" cy="200" r="22" fill="none" stroke="#E8B9C9" stroke-width="2"></circle>
         <circle cx="170" cy="380" r="14" fill="#F3D3DE"></circle>
       </svg>
+      <div class="test" id="test" hidden></div>
       <div class="tete"><div class="entete" id="entete"></div></div>
       <div class="corps">
         <div class="gauche">
@@ -120,6 +122,8 @@ function rendre (b) {
   document.documentElement.lang = b.lang;
   document.title = b.titre;
   texte('imprimer', b.imprimer);
+  // Un bon paye en mode test le dit, imprime compris (review 3, constat 2).
+  texte('test', b.test); $('test').hidden = !b.test;
   texte('entete', b.entete);
   texte('titre', b.titre);
   texte('sous-titre', b.sous_titre); $('sous-titre').hidden = !b.sous_titre;

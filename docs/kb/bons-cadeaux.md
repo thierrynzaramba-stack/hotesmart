@@ -24,7 +24,7 @@ C (offres et émission dans HôteSmart).
 | Fichier | Rôle |
 |---|---|
 | `migrations/2026-11-30-bons-cadeaux.sql` | tables, RLS service seul, journal immuable, `bon_creer`, `bon_appliquer_remboursement` |
-| `migrations/2026-11-30-controle-bons-cadeaux.sql` | contrôle en lecture seule, 8 lignes `ok` |
+| `migrations/2026-11-30-controle-bons-cadeaux.sql` | contrôle en lecture seule, 9 lignes `ok` (la 9e : les colonnes ajoutées après la première version) |
 | `lib/bons-cadeaux/code.js` | code (génération, HMAC), jeton imprimable |
 | `lib/bons-cadeaux/regles.js` | montant, dates (Paris), état d'un bon, nettoyage des champs |
 | `lib/bons-cadeaux/contenu.js` | **les textes du bon**, une seule fois : page imprimable, e-mail, PDF (A2) |
@@ -162,6 +162,39 @@ sans SMS).
 Toute exception **avant** la création du bon (clé de chiffrement absente, base
 en panne) sonne `bon_paiement_sans_bon` avant de rendre 500.
 
+**Et rien de ce que le module n'a pas déjà signalé ne se tait** (review 3,
+constat 3) : `api/book-webhook.js` entoure le module d'un `try` qui sonne
+`bon_evenement_en_echec` (clé `bon:<id de l'objet>`) avant de rendre 500. Ne
+sonnent pas : une erreur déjà signalée (`e.sonne`), un rejeu voulu
+(`e.attendu`, le remboursement d'un bon pas encore créé), un envoi tenu par une
+autre livraison (`e.enCours`). Les dépendances du module se chargent au
+premier usage, plus d'un coup avant tout `try`.
+
+### 3.10 bis Le paiement : un webhook, une devise, un mode
+
+- **Pas de webhook, pas de vente** (review 3, constat 1) : la règle du moteur
+  (`api/book-public.js`). L'achat rend 409 `paiement_non_configure` tant que
+  `stripe_accounts` n'a ni `webhook_endpoint_id` ni `webhook_secret_cipher` —
+  une clé restreinte sans le droit Webhook laisse un compte dans cet état, et
+  un paiement y aboutirait sans que rien ne le sache. La page d'achat le sait
+  par `vente.paiement.actif` (GET) et ne propose pas de payer.
+- **La devise du paiement est celle de l'offre** (constat 5) : sinon aucun bon,
+  `bon_paiement_sans_bon`.
+- **Le mode est gardé** (constat 2) : `gift_cards.livemode`, vrai seulement si
+  l'événement signé le dit (`evenement.livemode === true`) ; nul pour un bon
+  émis par l'hôte (lot C). Un bon payé en mode test le dit partout : bandeau
+  « Mode test » sur `/offrir` (le GET publie `vente.paiement.mode`, comme le
+  moteur), sujet `[TEST]` et bandeau dans les deux e-mails, bandeau sur le bon
+  imprimable. ⚠ **RÈGLE POUR LE LOT B1** : un bon dont `livemode` n'est pas
+  `true` n'est jamais accepté sur un compte en mode live.
+- **Deux comptes HôteSmart sur un même compte Stripe** (constat 7) : la vente
+  arrive aux deux webhooks ; celui dont l'offre n'est pas la sienne se tait
+  (il ne lit que l'existence de l'offre, rien de son contenu). Une offre
+  introuvable partout sonne toujours.
+- **Un repli coupé n'est pas un refus** (constat 10) : `sendPlatformEmail` rend
+  `incertain: true` sur une coupure pendant l'appel ; l'envoi passe
+  `incertain` et sonne « non confirmé », jamais « aucun e-mail parti ».
+
 ### 3.11 Carte seule, `paid` exigé
 
 `payment_method_types: ['card']` (Apple Pay et Google Pay compris) et
@@ -213,3 +246,10 @@ voyageurs (D2).
 2. **Un seul jeton imprimable vivant** (§3.3).
 3. **Pas d'écran de réglage de l'offre** : au lot A, l'offre se crée par SQL
    (`docs/recette/recette-bons-cadeaux-a1.md`) ; l'écran vient au lot C.
+4. **La bascule d'un bien vers une fiche neuve** (`transferer_bien`, migration
+   du 10 septembre 2026) ne contrôle pas la collision sur
+   `gift_card_offer_properties` (clé `(offer_id, property_id)`) — review 3,
+   constat 8. Si la fiche neuve est déjà rattachée à la même offre, le
+   transfert entier échoue sur un 23505 brut, **sans rien corrompre** (tout est
+   annulé). D'ici une correction : **retirer la fiche neuve de l'offre avant le
+   transfert**. Numéro de dette à demander au chef de file.

@@ -706,7 +706,7 @@ ARRIVE, un jour de dos-à-dos — était consigné sans rien envoyer. La clé vi
 types ; avec une clé, le pied de l'e-mail dit « 1 par fait ». L'appelant garantit déjà un seul appel par réservation et par modèle
 (`message_sent_log`).
 
-## Bons cadeaux — neuf alertes fondateur (30 novembre 2026)
+## Bons cadeaux — dix alertes fondateur (30 novembre 2026)
 
 Spec : `docs/specs/spec-bons-cadeaux.md` §6.1. KB : `docs/kb/bons-cadeaux.md`.
 Toutes passent par `reportIncident` avec une **clé par fait** (la Session ou le
@@ -715,7 +715,7 @@ bon) : deux bons dans la même heure alertent chacun, l'anti-spam par
 
 | type | quand | SMS |
 |---|---|---|
-| `bon_paiement_sans_bon` | une Session de bon payée, mais l'offre n'est pas sur ce compte, ou le montant est illisible : **argent pris, aucun bon** | oui |
+| `bon_paiement_sans_bon` | une Session de bon payée, mais l'offre est introuvable (sur aucun compte), le montant est illisible ou la devise n'est pas celle de l'offre : **argent pris, aucun bon** | oui |
 | `bon_email_non_envoye` | l'acheteur a payé et **aucun e-mail n'est parti** (deux canaux muets, pas d'adresse, code indéchiffrable) | oui |
 | `bon_email_incertain` | la connexion à Brevo a coupé en cours d'envoi : **ne pas renvoyer** sans vérifier auprès de l'acheteur | oui |
 | `bon_email_repli` | le bon est parti, mais sous l'enseigne HôteSmart (canal de l'hôte indisponible) | non |
@@ -724,6 +724,7 @@ bon) : deux bons dans la même heure alertent chacun, l'anti-spam par
 | `bon_module_indisponible` | le module des bons ne se charge pas : l'événement est rejoué par Stripe, le moteur n'est pas touché | oui |
 | `bon_relecture_impossible` | à la création du bon, la relecture du paiement chez Stripe a échoué : un remboursement fait avant ne serait pas vu | non |
 | `bon_remboursement_non_applique` | Stripe a remboursé dans une **autre devise** que celle du bon : rien n'est appliqué, le bon **reste actif** avec tout son solde — le désactiver à la main | oui |
+| `bon_evenement_en_echec` | un événement Stripe de bon a échoué sans que le module l'ait déjà signalé (base en panne, dépendance qui ne charge pas) : Stripe le rejoue ; si l'alerte revient, vérifier le bon dans Stripe et dans la base | oui |
 
 `bon_paiement_sans_bon` part aussi quand la **création** du bon lève (clé de
 chiffrement absente, base en panne) : le webhook rend 500 et Stripe rejoue,
@@ -733,4 +734,6 @@ erreur après le début de l'envoi. `bon_email_non_envoye` part aussi quand le
 rendu de l'e-mail échoue (rien n'est parti) et quand une exception survient
 entre la création du bon et l'envoi (clé `<bon>:rejeu`, Stripe rejoue).
 `bon_vente_non_annoncee` part aussi pour une annonce à l'hôte restée « en
-cours » plus de 5 minutes.
+cours » plus de 5 minutes. `bon_email_incertain` part aussi quand le repli
+plateforme est coupé pendant l'appel (« non confirmé »). Une offre qui existe
+sur un **autre** compte (deux comptes sur un même compte Stripe) ne sonne pas.

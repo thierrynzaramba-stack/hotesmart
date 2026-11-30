@@ -26,7 +26,7 @@ const { chiffrer } = require('../lib/chiffrement')
 
 const A = '11111111-1111-4111-8111-111111111111'
 const JETON_OFFRE = 'o'.repeat(43)
-const etat = { offre: null, bon: null, sessions: [], cles: [] }
+const etat = { offre: null, bon: null, sessions: [], cles: [], compte: null }
 
 const OFFRE = {
   id: 'offre-1', user_id: A, token: JETON_OFFRE, kind: 'montant', name: 'Rien que nous deux', code_prefix: 'RQND',
@@ -39,6 +39,7 @@ const base = baseEnregistreuse((r) => {
   if (r.table === 'gift_card_offers') return { data: etat.offre }
   if (r.table === 'gift_card_offer_properties') return { data: [{ property_id: 'p1', user_id: A, properties: { name: 'La bulle' } }] }
   if (r.table === 'gift_cards') return { data: etat.bon }
+  if (r.table === 'stripe_accounts') return { data: etat.compte }
   return { data: null }
 })
 
@@ -68,7 +69,7 @@ function reponse () {
   return r
 }
 const appeler = async (req) => { const res = reponse(); await handler({ query: {}, headers: {}, ...req }, res); return res }
-const remise = () => { etat.offre = { ...OFFRE }; etat.bon = null; etat.sessions = []; etat.cles = []; base.requetes.length = 0 }
+const remise = () => { etat.offre = { ...OFFRE }; etat.bon = null; etat.sessions = []; etat.cles = []; etat.compte = { user_id: A, mode: 'test', webhook_endpoint_id: 'we_1', webhook_secret_cipher: 'v1:x' }; base.requetes.length = 0 }
 
 const achat = (extra = {}) => ({
   method: 'POST',
@@ -145,6 +146,31 @@ test('review 2.6 : la cle d idempotence couvre l e-mail TEL QU ENVOYE a Stripe',
   const [a, b] = etat.sessions
   assert.notEqual(a.p.customer_email, b.p.customer_email)
   assert.notEqual(a.o.idempotencyKey, b.o.idempotencyKey)
+})
+
+test('review 3.1 : SANS webhook, l achat est refuse AVANT Stripe, et la page le sait', async () => {
+  // Une cle restreinte sans le droit Webhook : le paiement aboutirait chez
+  // Stripe sans que rien ne le sache — ni bon, ni e-mail, ni alarme.
+  remise()
+  etat.compte = { user_id: A, mode: 'live', webhook_endpoint_id: null, webhook_secret_cipher: null }
+  const r = await appeler(achat())
+  assert.equal(r.code, 409)
+  assert.equal(r.corps.error, 'paiement_non_configure')
+  assert.equal(etat.sessions.length, 0, 'aucune Session')
+  const lu = base.requetes.find(q => q.table === 'stripe_accounts')
+  assert.equal(filtre(lu, 'user_id'), A, 'le compte de l offre, pas un autre')
+  const g = await appeler({ method: 'GET', query: { page: 'offrir', offre: JETON_OFFRE } })
+  assert.deepEqual(g.corps.vente.paiement, { actif: false, mode: 'live' })
+  assert.doesNotMatch(JSON.stringify(g.corps), /we_1|webhook|cipher/, 'rien du compte Stripe ne sort')
+})
+
+test('review 3.2 : la page d achat connait le MODE du paiement', async () => {
+  remise()
+  const g = await appeler({ method: 'GET', query: { page: 'offrir', offre: JETON_OFFRE } })
+  assert.deepEqual(g.corps.vente.paiement, { actif: true, mode: 'test' })
+  const u = await appeler({ method: 'GET', query: { page: 'utiliser', offre: JETON_OFFRE } })
+  assert.equal(u.corps.vente, undefined)
+  assert.equal(base.requetes.filter(q => q.table === 'stripe_accounts').length, 1, 'la page Utiliser ne lit pas le compte Stripe')
 })
 
 test('montant, date et champs sont controles AVANT Stripe', async () => {

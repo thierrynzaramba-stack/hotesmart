@@ -59,6 +59,7 @@
   .payer[disabled] { opacity: .6; cursor: wait; }
   .erreur { color: var(--refuse); font-size: 14px; }
   .message-page { background: var(--rose-doux); border-radius: 14px; padding: 18px 20px; font-size: 16px; margin-bottom: 22px; }
+  .mode-test { background: #FDECEC; color: var(--refuse); font-weight: 600; border-radius: 12px; padding: 12px 16px; margin-bottom: 18px; }
   .conditions { font-size: 12px; line-height: 1.55; color: var(--texte2); }
 </style>
 </head>
@@ -70,6 +71,7 @@
   </header>
   <div id="etat" class="message-page" hidden></div>
   <main id="contenu" hidden>
+    <div class="mode-test" id="mode-test" role="note" hidden></div>
     <h1 id="titre"></h1>
     <p class="sous-titre" id="sous-titre"></p>
     <div class="biens" id="biens"></div>
@@ -118,6 +120,7 @@ var T = {
     e_montant_invalide: 'Choisissez un montant en euros entiers.', e_montant_trop_bas: 'Le montant minimum est de {min} €.', e_montant_trop_haut: 'Le montant maximum est de {max} €.',
     e_debut_invalide: 'Choisissez une date de début.', e_debut_passe: 'La date de début ne peut pas être passée.', e_debut_trop_loin: 'Cette date de début est trop lointaine.',
     e_nom_manquant: 'Indiquez votre nom.', e_email_invalide: 'Cette adresse e-mail ne semble pas valide.', e_beneficiaire_manquant: 'Indiquez le ou les prénoms des bénéficiaires.',
+    mode_test: 'Mode test : aucun paiement réel n’est pris, et un bon acheté ici n’a aucune valeur.',
     e_paiement_non_configure: 'Le paiement en ligne n’est pas disponible pour le moment.', e_defaut: 'Le paiement n’a pas pu démarrer. Merci de réessayer.'
   },
   es: {
@@ -134,6 +137,7 @@ var T = {
     e_montant_invalide: 'Elija un importe en euros enteros.', e_montant_trop_bas: 'El importe mínimo es de {min} €.', e_montant_trop_haut: 'El importe máximo es de {max} €.',
     e_debut_invalide: 'Elija una fecha de inicio.', e_debut_passe: 'La fecha de inicio no puede ser pasada.', e_debut_trop_loin: 'Esta fecha de inicio es demasiado lejana.',
     e_nom_manquant: 'Indique su nombre.', e_email_invalide: 'Este correo no parece válido.', e_beneficiaire_manquant: 'Indique el nombre de los beneficiarios.',
+    mode_test: 'Modo de prueba: no se cobra ningún pago real y una tarjeta comprada aquí no tiene ningún valor.',
     e_paiement_non_configure: 'El pago en línea no está disponible por el momento.', e_defaut: 'No se ha podido iniciar el pago. Inténtelo de nuevo.'
   },
   en: {
@@ -150,6 +154,7 @@ var T = {
     e_montant_invalide: 'Choose a whole number of euros.', e_montant_trop_bas: 'The minimum amount is {min} €.', e_montant_trop_haut: 'The maximum amount is {max} €.',
     e_debut_invalide: 'Choose a start date.', e_debut_passe: 'The start date cannot be in the past.', e_debut_trop_loin: 'This start date is too far ahead.',
     e_nom_manquant: 'Please enter your name.', e_email_invalide: 'This email address does not look valid.', e_beneficiaire_manquant: 'Please enter the recipients’ first names.',
+    mode_test: 'Test mode: no real payment is taken, and a voucher bought here has no value.',
     e_paiement_non_configure: 'Online payment is not available at the moment.', e_defaut: 'The payment could not start. Please try again.'
   }
 };
@@ -248,7 +253,17 @@ function rendre () {
   majDebut();
   ['beneficiaires', 'de_la_part', 'message', 'nom', 'email'].forEach(function (k) { $('l-' + k.replace(/_/g, '-')).textContent = t(k); });
   $('conditions').textContent = t('conditions');
+  // ⚠ LE PAIEMENT, TEL QUE LE SERVEUR LE DIT (review 3 du lot A1, constats 1
+  // et 2) : sans webhook, on ne propose pas de payer ; en mode test, on le dit.
+  var p = v.paiement || {};
+  $('mode-test').textContent = t('mode_test');
+  $('mode-test').hidden = p.mode !== 'test';
   majBouton();
+  if (!p.actif) {
+    $('payer').disabled = true;
+    $('erreur').textContent = t('e_paiement_non_configure');
+    $('erreur').hidden = false;
+  }
 }
 
 function erreur (code) {
@@ -259,6 +274,8 @@ function erreur (code) {
 
 async function payer (ev) {
   ev.preventDefault();
+  // Le bouton grise ne suffit pas : un formulaire se soumet aussi autrement.
+  if (!(offre && offre.vente && offre.vente.paiement && offre.vente.paiement.actif)) { erreur('paiement_non_configure'); return; }
   $('erreur').hidden = true;
   var corps = {
     action: 'acheter', token: jeton, montant: montantActuel(), debut: $('debut').value,
@@ -280,6 +297,18 @@ async function payer (ev) {
 
 async function charger () {
   langues();
+  // ⚠ LE RETOUR DE STRIPE NE DEPEND PAS DE L'OFFRE (review 3 du lot A1,
+  // constat 6) : le paiement est fait, le bon se cree au webhook, meme si la
+  // vente vient d'etre arretee ou si la page est en panne. L'offre ne sert
+  // plus qu'a la marque, et son absence ne change pas le message.
+  if (params.get('paiement') === 'ok') {
+    etat(t('ok'));
+    try {
+      var r0 = await fetch('/api/bon-public?page=offrir&offre=' + encodeURIComponent(jeton));
+      if (r0.ok) { offre = await r0.json(); rendre(); }
+    } catch (e) { /* le message reste */ }
+    return;
+  }
   etat(t('chargement'));
   try {
     var r = await fetch('/api/bon-public?page=offrir&offre=' + encodeURIComponent(jeton));
@@ -288,10 +317,9 @@ async function charger () {
     offre = await r.json();
   } catch (e) { etat(t('panne')); return; }
   etat('');
-  if (params.get('paiement') === 'ok') etat(t('ok'));
   if (params.get('paiement') === 'annule') etat(t('annule'));
   choisi = offre.vente.suggeres.length ? offre.vente.suggeres[Math.min(1, offre.vente.suggeres.length - 1)] : null;
-  $('contenu').hidden = params.get('paiement') === 'ok';
+  $('contenu').hidden = false;
   rendre();
 }
 

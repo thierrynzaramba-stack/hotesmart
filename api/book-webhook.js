@@ -157,7 +157,24 @@ async function traiterBon (evenement, hote) {
     // 500 : Stripe rejouera l'evenement une fois le module repare.
     throw e
   }
-  return m.traiter(evenement, hote, { supabase })
+  // ⚠ TOUT CE QUE LE MODULE N'A PAS DEJA SIGNALE SONNE ICI (review 3 du lot
+  // A1, constat 3) : une panne qui dure plus que les rejeux de Stripe (trois
+  // jours) laissait un acheteur paye sans bon, ou un bon rembourse encore
+  // actif, sans un mot. Ne sonnent pas : une erreur deja signalee (`sonne`),
+  // un rejeu voulu (`attendu`), un envoi tenu par une autre livraison
+  // (`enCours`). 500 dans tous les cas : Stripe rejoue.
+  try {
+    return await m.traiter(evenement, hote, { supabase })
+  } catch (e) {
+    if (!(e && (e.sonne || e.attendu || e.enCours))) {
+      const objet = (evenement.data && evenement.data.object) || {}
+      console.error('[book-webhook] evenement de bon en echec', evenement.type, sansSecrets(e && e.message))
+      await alerter('bon_evenement_en_echec', hote.user_id, null,
+        `${evenement.type} (${objet.id || '?'}) non traite : ${e && e.message}. Stripe le rejoue ; `
+        + 'si l alerte revient, verifier le bon dans Stripe et dans la base.', `bon:${objet.id || evenement.id || ''}`)
+    }
+    throw e
+  }
 }
 
 async function traiter (evenement, hote) {
@@ -385,9 +402,9 @@ async function bienDe (uuid) {
 
 // L'alarme ne doit jamais faire echouer le webhook : Stripe rejouerait
 // l'evenement, et l'alerte partirait en boucle.
-async function alerter (type, userId, propId, detail) {
+async function alerter (type, userId, propId, detail, cle) {
   try {
-    await reportIncident(type, { userId, propertyId: propId, threshold: 1, detail })
+    await reportIncident(type, { userId, propertyId: propId, threshold: 1, detail, cle })
   } catch (e) {
     console.error('[book-webhook] alerte non partie', sansSecrets(e.message))
   }

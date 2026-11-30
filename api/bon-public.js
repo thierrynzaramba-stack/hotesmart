@@ -65,9 +65,27 @@ async function biensDeLOffre (offre) {
   return (data || []).map(r => ({ property_id: r.property_id, name: (r.properties && r.properties.name) || '' }))
 }
 
+// ─── Peut-on payer, et dans quel mode ? ──────────────────────────────────────
+// ⚠ LA REGLE DU MOTEUR (api/book-public.js), et la meme raison (review 3 du lot
+// A1, constat 1) : il faut une cle ET de quoi recevoir la confirmation. Une cle
+// restreinte sans le droit Webhook laisse un compte sans webhook ; un achat y
+// aboutirait chez Stripe sans que rien ne le sache — ni bon, ni e-mail, ni
+// alarme. Rien du compte Stripe ne sort d'ici : seulement « payable » et le
+// mode, publie a dessein (une page en mode test doit le dire).
+async function etatPaiement (userId) {
+  const { data, error } = await supabase.from('stripe_accounts')
+    .select('mode, webhook_endpoint_id, webhook_secret_cipher')
+    .eq('user_id', userId).maybeSingle()
+  if (error) throw new Error(`etat paiement : ${error.message}`)
+  return {
+    actif: !!(data && (data.webhook_endpoint_id || data.webhook_secret_cipher)),
+    mode: data ? data.mode : null
+  }
+}
+
 // ─── Ce que la page publique a le droit de voir de l'offre ───────────────────
 // LISTE FERMEE : ni `user_id`, ni `code_prefix`, ni les UUID des biens.
-function offrePublique (offre, biens, page) {
+function offrePublique (offre, biens, page, paiement) {
   const contenu = {}
   for (const l of R.LANGUES) {
     const o = texteOffre(offre, l)
@@ -88,7 +106,8 @@ function offrePublique (offre, biens, page) {
       suggeres: (offre.suggested_cents || []).filter(c => c >= offre.min_cents && c <= offre.max_cents).map(c => c / 100),
       validite_mois: offre.validity_months,
       debut_min: R.aujourdhuiParis(),
-      debut_max: R.ajouterJours(R.aujourdhuiParis(), offre.max_start_days)
+      debut_max: R.ajouterJours(R.aujourdhuiParis(), offre.max_start_days),
+      paiement: paiement || { actif: false, mode: null }
     }
   } else {
     pub.reservation = {
@@ -124,8 +143,18 @@ async function lireOffre (req, res) {
   // « Utiliser mon bon » reste servie, seule la page d'achat se ferme.
   if (page === 'offrir' && !offre.sale_active) return res.status(404).json({ error: 'introuvable' })
   try {
-    const biens = await biensDeLOffre(offre)
-    return res.status(200).json(offrePublique(offre, biens, page))
+    const [biens, paiement] = await Promise.all([
+      biensDeLOffre(offre),
+      page === 'offrir'
+        ? etatPaiement(offre.user_id).catch(e => {
+          // Un echec ici n'empeche pas de LIRE l'offre : « paiement
+          // indisponible » plutot qu'une page morte (meme choix que le moteur).
+          console.error('[bon-public] etat paiement', e.message)
+          return { actif: false, mode: null }
+        })
+        : null
+    ])
+    return res.status(200).json(offrePublique(offre, biens, page, paiement))
   } catch (e) {
     console.error('[bon-public] biens de l offre', e.message)
     return res.status(500).json({ error: 'indisponible' })
@@ -163,6 +192,14 @@ async function acheter (body, res) {
     return res.status(500).json({ error: 'indisponible' })
   }
   if (!cleHote.ok) return res.status(409).json({ error: 'paiement_non_configure' })
+  let paiement
+  try {
+    paiement = await etatPaiement(offre.user_id)
+  } catch (e) {
+    console.error('[bon-public] etat paiement', sansSecrets(e.message))
+    return res.status(500).json({ error: 'indisponible' })
+  }
+  if (!paiement.actif) return res.status(409).json({ error: 'paiement_non_configure' })
 
   const Stripe = require('stripe')
   const stripe = new Stripe(cleHote.cle, { apiVersion: API_VERSION })
@@ -238,7 +275,7 @@ async function lireBon (body, res) {
   if (!JETON_FORME.test(jeton)) return res.status(404).json({ error: 'introuvable' })
   try {
     const { data: bon, error } = await supabase.from('gift_cards')
-      .select('id, user_id, offer_id, code_chiffre, initial_cents, currency, starts_on, expires_on, status, recipient_names, from_name, message, lang')
+      .select('id, user_id, offer_id, code_chiffre, initial_cents, currency, starts_on, expires_on, status, recipient_names, from_name, message, lang, livemode')
       .eq('print_token_hash', hacherJeton(jeton)).maybeSingle()
     if (error) throw new Error(error.message)
     if (!bon) return res.status(404).json({ error: 'introuvable' })

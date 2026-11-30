@@ -11,7 +11,7 @@ Le SQL se colle dans l'éditeur SQL de Supabase ; lignes courtes, exprès.
    ne doit jamais tourner sur une base qui n'a pas les tables du bon. Coller
    `migrations/2026-11-30-bons-cadeaux.sql`, puis son contrôle
    `migrations/2026-11-30-controle-bons-cadeaux.sql` (lecture seule) :
-   **8 lignes `ok = true`**, relayées au chef de file.
+   **9 lignes `ok = true`**, relayées au chef de file.
 2. Le chef de file merge la branche dans `staging`.
 3. Une clé Stripe **de test** restreinte connectée depuis l'écran Paiements de
    staging (les comptes Stripe y sont effacés à chaque import) : le webhook de
@@ -95,7 +95,8 @@ La page d'achat est alors `https://<domaine>/offrir/<JETON>`.
 ## 6. Les pièces de la recette (staging)
 
 1. Ouvrir `/offrir/<JETON>` : titre, biens, montants 50 / 100 / 150 / 200 €,
-   date de début = aujourd'hui, fin affichée un an plus tard.
+   date de début = aujourd'hui, fin affichée un an plus tard, et le bandeau
+   **« Mode test »** (clé de test sur staging).
 2. Choisir 120 € en montant libre, remplir, payer avec la carte de test
    `4242 4242 4242 4242` (date future, CVC quelconque).
 3. Retour : « Merci ! … le bon arrive par e-mail ».
@@ -103,13 +104,14 @@ La page d'achat est alors `https://<domaine>/offrir/<JETON>`.
    ```sql
    select code_fin, initial_cents,
      balance_cents, starts_on,
-     expires_on, status,
+     expires_on, status, livemode,
      buyer_email_status
    from gift_cards
    order by created_at desc
    limit 1;
    ```
-   Attendu : `12000`, `12000`, fin = début + 1 an, `active`. Staging n'a pas
+   Attendu : `12000`, `12000`, fin = début + 1 an, `active`, `livemode`
+   = `false` (paiement de test). Staging n'a pas
    de clé Brevo : `buyer_email_status` vaut `echec` ou `repli`, et c'est
    normal **sur staging** (l'e-mail se vérifie en production).
 5. Rembourser 20 € dans Stripe (test) : `balance_cents` passe à `10000`.
@@ -123,7 +125,7 @@ La page d'achat est alors `https://<domaine>/offrir/<JETON>`.
 ## 7. Production (après le go)
 
 1. Coller la migration et son contrôle en production — **avant** le merge
-   dans `main`, comme sur staging ; 8 lignes `ok = true` relayées au chef de
+   dans `main`, comme sur staging ; 9 lignes `ok = true` relayées au chef de
    file, qui merge ensuite.
 2. Étapes 1 à 5 sur les biens de production.
 3. Acheter un bon de 50 € avec une vraie carte : e-mail reçu de l'adresse de
