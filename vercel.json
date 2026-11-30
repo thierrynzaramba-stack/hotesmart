@@ -72,6 +72,18 @@
       "destination": "/pages/facture"
     },
     {
+      "source": "/offrir/:token",
+      "destination": "/pages/offrir"
+    },
+    {
+      "source": "/utiliser/:token",
+      "destination": "/pages/utiliser"
+    },
+    {
+      "source": "/bon",
+      "destination": "/pages/bon"
+    },
+    {
       "source": "/api/book-webhook/:jeton",
       "destination": "/api/book-webhook?jeton=:jeton"
     },
@@ -195,6 +207,15 @@
         {
           "key": "Service-Worker-Allowed",
           "value": "/"
+        }
+      ]
+    },
+    {
+      "source": "/public/polices/(.*\\.woff2)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
         }
       ]
     },

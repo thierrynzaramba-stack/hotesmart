@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Utiliser mon bon</title>
+<!--
+  pages/utiliser.html — « UTILISER MON BON », servie sur /utiliser/<jeton de l'offre>#<code>.
+  C'est la page du QR code imprime sur le bon (decisions D9, D15).
+  DOC : docs/kb/bons-cadeaux.md — Spec : docs/specs/spec-bons-cadeaux.md §4.4, §6.1
+
+  ⚠ LE CODE VOYAGE DANS LE FRAGMENT : il pre-remplit la page sans passer par un
+  serveur. Cette page ne lit PAS le bon et n'affiche aucun solde : une page qui
+  dirait le solde a qui detient l'URL serait une seconde porte d'essai des
+  codes. Le code se verifie au moteur, au moment de payer (lot B1).
+
+  ⚠ TANT QUE LE MOTEUR N'ACCEPTE PAS LE CODE, AUCUN LIEN DE RESERVATION : le
+  beneficiaire paierait le plein prix. La page dit quand la reservation ouvre.
+
+  MARQUE BLANCHE et AUTONOME : aucune marque HoteSmart, aucun CSS ni JS externe.
+-->
+<style>[hidden] { display: none !important; }</style>
+<style>
+  @font-face { font-family: Inter; font-weight: 400; font-display: swap; src: url(/public/polices/inter-latin-400-normal.woff2?v=1) format('woff2'); }
+  @font-face { font-family: Inter; font-weight: 500; font-display: swap; src: url(/public/polices/inter-latin-500-normal.woff2?v=1) format('woff2'); }
+  @font-face { font-family: Inter; font-weight: 600; font-display: swap; src: url(/public/polices/inter-latin-600-normal.woff2?v=1) format('woff2'); }
+  @font-face { font-family: Outfit; font-weight: 600; font-display: swap; src: url(/public/polices/outfit-latin-600-normal.woff2?v=1) format('woff2'); }
+  @font-face { font-family: Outfit; font-weight: 700; font-display: swap; src: url(/public/polices/outfit-latin-700-normal.woff2?v=1) format('woff2'); }
+  :root { --nuit: #1B2340; --texte2: #4A5068; --rose: #B23A64; --rose-doux: #FBEFF3; --trait: #C9CDDA; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--nuit); font: 15px/1.5 Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .enveloppe { max-width: 720px; margin: 0 auto; padding: 24px 18px 72px; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 26px; }
+  .marque { font-family: Outfit, sans-serif; font-weight: 600; font-size: 13px; letter-spacing: .18em; text-transform: uppercase; color: var(--rose); }
+  .langues { display: flex; gap: 2px; border: 1px solid var(--trait); border-radius: 8px; padding: 2px; }
+  .langues button { border: 0; background: none; font: inherit; font-size: 12px; font-weight: 500; color: var(--texte2); padding: 6px 10px; border-radius: 6px; cursor: pointer; min-height: 32px; }
+  .langues button[aria-pressed="true"] { background: var(--rose-doux); color: var(--rose); }
+  h1 { font-family: Outfit, sans-serif; font-weight: 700; font-size: clamp(32px, 7vw, 48px); line-height: 1.05; letter-spacing: -.02em; margin: 0 0 18px; }
+  .code { background: var(--nuit); color: #fff; border-radius: 16px; padding: 18px 22px; margin-bottom: 22px; }
+  .code .petit { font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #F3D3DE; }
+  .code .valeur { font-family: Outfit, sans-serif; font-size: 26px; font-weight: 600; letter-spacing: .06em; word-break: break-all; }
+  .message-page { background: var(--rose-doux); border-radius: 14px; padding: 18px 20px; font-size: 16px; margin-bottom: 22px; }
+  .biens { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+  .bien { background: var(--rose-doux); border-radius: 16px; padding: 18px 20px; display: flex; flex-direction: column; gap: 6px; }
+  .bien .etiquette { font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--rose); }
+  .bien .nom { font-family: Outfit, sans-serif; font-weight: 600; font-size: 20px; }
+  .bien .desc { font-size: 14px; color: var(--texte2); }
+  .bien a { margin-top: 6px; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 10px; background: var(--rose); color: #fff; font-weight: 600; text-decoration: none; }
+  .bien a:focus-visible, .langues button:focus-visible { outline: 2px solid var(--nuit); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="enveloppe">
+  <header>
+    <div class="marque" id="marque"></div>
+    <div class="langues" id="langues" role="group" aria-label="Langue"></div>
+  </header>
+  <div id="etat" class="message-page" hidden></div>
+  <main id="contenu" hidden>
+    <h1 id="titre"></h1>
+    <div class="code" id="bloc-code" hidden><div class="petit" id="l-code"></div><div class="valeur" id="code"></div></div>
+    <div class="message-page" id="attente" hidden></div>
+    <div class="biens" id="biens"></div>
+  </main>
+</div>
+<script>
+'use strict';
+var T = {
+  fr: { _nom: 'FR', _loc: 'fr-FR', bon_cadeau: 'Bon cadeau', chargement: 'Chargement…', introuvable: 'Ce lien n’est plus valable.', panne: 'La page est momentanément indisponible. Merci de réessayer dans un instant.',
+        code: 'Votre code', attente_date: 'La réservation en ligne avec votre bon ouvre le {date}. Gardez votre bon : votre code sera demandé au moment de payer.', attente: 'La réservation en ligne avec votre bon ouvre très bientôt. Gardez votre bon : votre code sera demandé au moment de payer.',
+        reserver: 'Choisir mes dates' },
+  es: { _nom: 'ES', _loc: 'es-ES', bon_cadeau: 'Tarjeta regalo', chargement: 'Cargando…', introuvable: 'Este enlace ya no es válido.', panne: 'La página no está disponible en este momento. Inténtelo de nuevo en unos instantes.',
+        code: 'Su código', attente_date: 'La reserva en línea con su tarjeta abre el {date}. Guarde su tarjeta: se le pedirá el código al pagar.', attente: 'La reserva en línea con su tarjeta abre muy pronto. Guarde su tarjeta: se le pedirá el código al pagar.',
+        reserver: 'Elegir mis fechas' },
+  en: { _nom: 'EN', _loc: 'en-GB', bon_cadeau: 'Gift card', chargement: 'Loading…', introuvable: 'This link is no longer valid.', panne: 'This page is temporarily unavailable. Please try again in a moment.',
+        code: 'Your code', attente_date: 'Online booking with your gift card opens on {date}. Keep your gift card: your code will be asked for at payment.', attente: 'Online booking with your gift card opens very soon. Keep your gift card: your code will be asked for at payment.',
+        reserver: 'Choose my dates' }
+};
+var params = new URLSearchParams(location.search);
+var jeton = (location.pathname.split('/').filter(Boolean)[1] || '');
+// Le code vient du fragment ; on n'en garde que des signes plausibles.
+// ⚠ Un fragment mal forme (« #%E0 ») fait lever `decodeURIComponent` : sans ce
+// garde, tout le script s'arretait et la page restait vide.
+var code = (function () {
+  var brut = location.hash.replace(/^#/, '');
+  try { brut = decodeURIComponent(brut); } catch (e) { brut = ''; }
+  return brut.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 24);
+})();
+var langue = (function () {
+  var l = (params.get('lang') || navigator.language || 'fr').slice(0, 2).toLowerCase();
+  return T[l] ? l : 'fr';
+})();
+var offre = null;
+
+function $ (id) { return document.getElementById(id); }
+function t (k, v) {
+  var s = T[langue][k] || T.fr[k] || '';
+  Object.keys(v || {}).forEach(function (n) { s = s.split('{' + n + '}').join(v[n]); });
+  return s;
+}
+function etat (s) { $('etat').textContent = s; $('etat').hidden = !s; }
+function dateLongue (s) {
+  return new Intl.DateTimeFormat(T[langue]._loc, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(s + 'T00:00:00Z'));
+}
+
+function langues () {
+  var g = $('langues'); g.textContent = '';
+  Object.keys(T).forEach(function (l) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = T[l]._nom; b.setAttribute('aria-pressed', String(l === langue));
+    b.addEventListener('click', function () { langue = l; document.documentElement.lang = l; rendre(); });
+    g.appendChild(b);
+  });
+}
+
+function rendre () {
+  langues();
+  if (!offre) return;
+  var c = offre.contenu[langue] || offre.contenu.fr;
+  $('marque').textContent = [c.marque, t('bon_cadeau')].filter(Boolean).join(' · ');
+  document.title = c.titre || offre.nom;
+  $('titre').textContent = c.titre || offre.nom;
+  $('l-code').textContent = t('code'); $('code').textContent = code; $('bloc-code').hidden = !code;
+  var r = offre.reservation || {};
+  $('attente').hidden = !!r.ouverte;
+  $('attente').textContent = r.ouvre_le ? t('attente_date', { date: dateLongue(r.ouvre_le) }) : t('attente');
+  var biens = $('biens'); biens.textContent = '';
+  (c.biens || []).forEach(function (b) {
+    var d = document.createElement('div'); d.className = 'bien';
+    [['etiquette', b.etiquette], ['nom', b.nom], ['desc', b.description]].forEach(function (x) {
+      if (!x[1]) return;
+      var e = document.createElement('div'); e.className = x[0]; e.textContent = x[1]; d.appendChild(e);
+    });
+    // ⚠ Un lien SEULEMENT quand le moteur accepte le code (lot B1).
+    if (r.ouverte && b.lien) {
+      var a = document.createElement('a');
+      a.href = '/book/' + encodeURIComponent(b.lien) + (code ? '#code=' + encodeURIComponent(code) : '');
+      a.textContent = t('reserver');
+      d.appendChild(a);
+    }
+    biens.appendChild(d);
+  });
+}
+
+async function charger () {
+  langues();
+  etat(t('chargement'));
+  try {
+    var r = await fetch('/api/bon-public?page=utiliser&offre=' + encodeURIComponent(jeton));
+    if (r.status === 404) { etat(t('introuvable')); return; }
+    if (!r.ok) { etat(t('panne')); return; }
+    offre = await r.json();
+  } catch (e) { etat(t('panne')); return; }
+  etat('');
+  $('contenu').hidden = false;
+  rendre();
+}
+charger();
+</script>
+</body>
+</html>
