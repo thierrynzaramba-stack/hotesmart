@@ -37,8 +37,11 @@ const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SER
 // de reservation : le beneficiaire paierait le plein prix (spec §4.4).
 const RESERVATION_PAR_BON_OUVERTE = false
 
-const CHAMPS_OFFRE = 'id, user_id, token, kind, name, code_prefix, min_cents, max_cents, '
-  + 'suggested_cents, validity_months, max_start_days, currency, content, sale_active, redeem_opens_on'
+// ⚠ UNE SEULE CHAINE LITTERALE, pas une concatenation : c'est la forme que
+// tests/outils/colonnes-selectionnees sait resoudre, et une lecture d'une ligne
+// dont la liste n'est pas resolue echappe a la garde des colonnes selectionnees
+// (tests/garde-colonne-selectionnee.test.js).
+const CHAMPS_OFFRE = 'id, user_id, token, kind, name, code_prefix, min_cents, max_cents, suggested_cents, validity_months, max_start_days, currency, content, sale_active, redeem_opens_on'
 
 function corps (req) {
   if (!req.body) return {}

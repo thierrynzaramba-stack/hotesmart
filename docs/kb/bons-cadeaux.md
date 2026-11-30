@@ -252,4 +252,4 @@ voyageurs (D2).
    constat 8. Si la fiche neuve est déjà rattachée à la même offre, le
    transfert entier échoue sur un 23505 brut, **sans rien corrompre** (tout est
    annulé). D'ici une correction : **retirer la fiche neuve de l'offre avant le
-   transfert**. Numéro de dette à demander au chef de file.
+   transfert**. **Dette 158** du registre (`docs/kb/dettes-v1.md`).

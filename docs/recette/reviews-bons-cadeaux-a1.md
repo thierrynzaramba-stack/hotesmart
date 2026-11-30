@@ -411,7 +411,7 @@ Aucun constat de sécurité. Correctifs dans le commit qui suit ce rapport
 | 5 | argent, mineur | corrigé : devise de la Session ≠ devise de l'offre → aucun bon, `bon_paiement_sans_bon` | « review 3.5 » |
 | 6 | page, mineur | corrigé : au retour `?paiement=ok`, le merci s'affiche sans dépendre du GET | « review 3.6 » |
 | 7 | alarme fausse, mineur | corrigé : offre d'un autre compte → silence (lecture de l'existence seule) ; introuvable partout → sonne | « review 3.7 », « une offre INTROUVABLE… » |
-| 8 | SQL, mineur | **pas de code** : documenté au KB (§6, dette 4 : retirer la fiche neuve de l'offre avant `transferer_bien`) ; numéro de dette à demander au chef de file | — |
+| 8 | SQL, mineur | **pas de code** : **dette 158** (`docs/kb/dettes-v1.md`, numéro donné par le chef de file) ; KB §6 : retirer la fiche neuve de l'offre avant `transferer_bien` | — |
 | 9 | contrôle, mineur | corrigé : `has_table_privilege`, `indisunique`, liste de transfert comparée en entier ; 9e ligne pour les colonnes ajoutées après la première version | « le controle… rend 9 lignes ok », « une base qui a recu la PREMIERE version… » |
 | 10 | envoi, mineur | corrigé : `sendPlatformEmail` rend `incertain: true` sur une coupure (champ ajouté, aucun autre appelant ne le lit) ; l'envoi passe `incertain`, alarme « non confirmé » | « review 3.10 » |
 
