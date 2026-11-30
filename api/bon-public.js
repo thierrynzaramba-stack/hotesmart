@@ -1,0 +1,308 @@
+// api/bon-public.js
+// DOC : docs/kb/bons-cadeaux.md (modif = MEME COMMIT)
+// Spec : docs/specs/spec-bons-cadeaux.md §6.1
+//
+// LES PAGES PUBLIQUES DES BONS CADEAUX. Aucune session : comme /book, le jeton
+// est le seul droit.
+//
+//   GET  ?offre=<jeton>&page=offrir|utiliser  -> l'offre, pour la page
+//   POST { action: 'acheter', ... }            -> Checkout Session, chez l'HOTE
+//   POST { action: 'lire', jeton }             -> le bon imprimable
+//
+// ⚠ L'ARGENT VA CHEZ L'HOTE. La Session est creee avec la cle restreinte du
+// PROPRIETAIRE DE L'OFFRE (lib/stripe-hote.js) — jamais un compte plateforme.
+//
+// ⚠ RIEN N'EST STOCKE AVANT LE PAIEMENT (§3.1). Les champs de l'acheteur
+// voyagent dans les metadata de la Session ; le bon nait au webhook, avec la
+// valeur que Stripe a REELLEMENT encaissee.
+//
+// ⚠ CE QUI N'EST JAMAIS CRU DU NAVIGATEUR : l'offre (resolue par son jeton),
+// le compte (celui de l'offre), les URL de retour (bâties ici, REVIEW.md
+// regle 11), le montant (controle contre l'offre).
+//
+// ⚠ AUCUN EN-TETE CORS : meme domaine que les pages, comme /book (KB moteur §6).
+
+const crypto = require('crypto')
+const { createClient } = require('@supabase/supabase-js')
+const { cleDeLHote, API_VERSION } = require('../lib/stripe-hote')
+const { sansSecrets, dechiffrer } = require('../lib/chiffrement')
+const R = require('../lib/bons-cadeaux/regles')
+const { JETON_FORME, hacherJeton } = require('../lib/bons-cadeaux/code')
+const { contenuDuBon, libelles, texteOffre, cartesDesBiens, dateLongue } = require('../lib/bons-cadeaux/contenu')
+
+const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
+
+// La reservation par bon ouvre avec le lot B1 (le code dans le moteur).
+// ⚠ TANT QU'ELLE EST FERMEE, la page « Utiliser mon bon » ne montre AUCUN lien
+// de reservation : le beneficiaire paierait le plein prix (spec §4.4).
+const RESERVATION_PAR_BON_OUVERTE = false
+
+// ⚠ UNE SEULE CHAINE LITTERALE, pas une concatenation : c'est la forme que
+// tests/outils/colonnes-selectionnees sait resoudre, et une lecture d'une ligne
+// dont la liste n'est pas resolue echappe a la garde des colonnes selectionnees
+// (tests/garde-colonne-selectionnee.test.js).
+const CHAMPS_OFFRE = 'id, user_id, token, kind, name, code_prefix, min_cents, max_cents, suggested_cents, validity_months, max_start_days, currency, content, sale_active, redeem_opens_on'
+
+function corps (req) {
+  if (!req.body) return {}
+  if (typeof req.body === 'object') return req.body
+  try { return JSON.parse(req.body) } catch (e) { return null }
+}
+
+// Un refus ne dit rien de plus qu'un jeton inconnu : une offre retiree de la
+// vente ou un jeton faux se ressemblent, pour qui n'en est pas le detenteur.
+async function offreParJeton (jeton) {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(String(jeton || ''))) return { erreur: 'introuvable' }
+  const { data, error } = await supabase.from('gift_card_offers')
+    .select(CHAMPS_OFFRE).eq('token', String(jeton)).maybeSingle()
+  if (error) { console.error('[bon-public] lecture offre', error.message); return { erreur: 'indisponible' } }
+  if (!data) return { erreur: 'introuvable' }
+  return { offre: data }
+}
+
+async function biensDeLOffre (offre) {
+  const { data, error } = await supabase.from('gift_card_offer_properties')
+    .select('property_id, properties(name)')
+    .eq('offer_id', offre.id).eq('user_id', offre.user_id)
+  if (error) throw new Error(error.message)
+  return (data || []).map(r => ({ property_id: r.property_id, name: (r.properties && r.properties.name) || '' }))
+}
+
+// ─── Peut-on payer, et dans quel mode ? ──────────────────────────────────────
+// ⚠ LA REGLE DU MOTEUR (api/book-public.js), et la meme raison (review 3 du lot
+// A1, constat 1) : il faut une cle ET de quoi recevoir la confirmation. Une cle
+// restreinte sans le droit Webhook laisse un compte sans webhook ; un achat y
+// aboutirait chez Stripe sans que rien ne le sache — ni bon, ni e-mail, ni
+// alarme. Rien du compte Stripe ne sort d'ici : seulement « payable » et le
+// mode, publie a dessein (une page en mode test doit le dire).
+async function etatPaiement (userId) {
+  const { data, error } = await supabase.from('stripe_accounts')
+    .select('mode, webhook_endpoint_id, webhook_secret_cipher')
+    .eq('user_id', userId).maybeSingle()
+  if (error) throw new Error(`etat paiement : ${error.message}`)
+  return {
+    actif: !!(data && (data.webhook_endpoint_id || data.webhook_secret_cipher)),
+    mode: data ? data.mode : null
+  }
+}
+
+// ─── Ce que la page publique a le droit de voir de l'offre ───────────────────
+// LISTE FERMEE : ni `user_id`, ni `code_prefix`, ni les UUID des biens.
+function offrePublique (offre, biens, page, paiement) {
+  const contenu = {}
+  for (const l of R.LANGUES) {
+    const o = texteOffre(offre, l)
+    contenu[l] = {
+      marque: o.marque || '', titre: o.titre || offre.name, sous_titre: o.sous_titre || '',
+      biens: cartesDesBiens(offre, biens, l)
+    }
+  }
+  const pub = {
+    nom: offre.name,
+    devise: offre.currency,
+    contenu
+  }
+  if (page === 'offrir') {
+    pub.vente = {
+      min: offre.min_cents / 100,
+      max: offre.max_cents / 100,
+      suggeres: (offre.suggested_cents || []).filter(c => c >= offre.min_cents && c <= offre.max_cents).map(c => c / 100),
+      validite_mois: offre.validity_months,
+      debut_min: R.aujourdhuiParis(),
+      debut_max: R.ajouterJours(R.aujourdhuiParis(), offre.max_start_days),
+      paiement: paiement || { actif: false, mode: null }
+    }
+  } else {
+    pub.reservation = {
+      ouverte: RESERVATION_PAR_BON_OUVERTE,
+      ouvre_le: offre.redeem_opens_on || null
+    }
+  }
+  return pub
+}
+
+module.exports = async function handler (req, res) {
+  // ⚠ AVANT LE PREMIER REFUS (regle 4 de la performance) : la lecture d'un bon
+  // porte un code qui vaut de l'argent et le nom de l'acheteur.
+  res.setHeader('Cache-Control', 'private, no-store')
+  if (req.method === 'OPTIONS') return res.status(204).end()
+
+  if (req.method === 'GET') return lireOffre(req, res)
+  if (req.method !== 'POST') return res.status(405).json({ error: 'methode_non_autorisee' })
+
+  const body = corps(req)
+  if (!body) return res.status(400).json({ error: 'corps_illisible' })
+  if (body.action === 'acheter') return acheter(body, res)
+  if (body.action === 'lire') return lireBon(body, res)
+  return res.status(400).json({ error: 'action_inconnue' })
+}
+
+// ─── GET : l'offre ───────────────────────────────────────────────────────────
+async function lireOffre (req, res) {
+  const page = req.query.page === 'utiliser' ? 'utiliser' : 'offrir'
+  const { offre, erreur } = await offreParJeton(req.query.offre)
+  if (erreur) return res.status(erreur === 'indisponible' ? 500 : 404).json({ error: erreur })
+  // ⚠ ARRETER DE VENDRE ne touche pas les bons vendus (§3.12) : la page
+  // « Utiliser mon bon » reste servie, seule la page d'achat se ferme.
+  if (page === 'offrir' && !offre.sale_active) return res.status(404).json({ error: 'introuvable' })
+  try {
+    const [biens, paiement] = await Promise.all([
+      biensDeLOffre(offre),
+      page === 'offrir'
+        ? etatPaiement(offre.user_id).catch(e => {
+          // Un echec ici n'empeche pas de LIRE l'offre : « paiement
+          // indisponible » plutot qu'une page morte (meme choix que le moteur).
+          console.error('[bon-public] etat paiement', e.message)
+          return { actif: false, mode: null }
+        })
+        : null
+    ])
+    return res.status(200).json(offrePublique(offre, biens, page, paiement))
+  } catch (e) {
+    console.error('[bon-public] biens de l offre', e.message)
+    return res.status(500).json({ error: 'indisponible' })
+  }
+}
+
+// ─── POST acheter ────────────────────────────────────────────────────────────
+async function acheter (body, res) {
+  const { offre, erreur } = await offreParJeton(body.token)
+  if (erreur) return res.status(erreur === 'indisponible' ? 500 : 404).json({ error: erreur })
+  if (!offre.sale_active) return res.status(404).json({ error: 'introuvable' })
+
+  const montant = R.montantDemande(body.montant, offre)
+  if (!montant.ok) return res.status(400).json({ error: montant.raison })
+  const debut = R.debutDemande(String(body.debut || ''), offre)
+  if (!debut.ok) return res.status(400).json({ error: debut.raison })
+
+  const a = body.acheteur || {}
+  const nom = R.texte(a.nom, R.BORNES.nom)
+  const email = String(a.email || '').trim()
+  if (!nom) return res.status(400).json({ error: 'nom_manquant' })
+  if (!R.emailValide(email)) return res.status(400).json({ error: 'email_invalide' })
+  const beneficiaires = R.texte(body.beneficiaires, R.BORNES.beneficiaires)
+  if (!beneficiaires) return res.status(400).json({ error: 'beneficiaire_manquant' })
+  const deLaPart = R.texte(body.de_la_part, R.BORNES.de_la_part)
+  const message = R.texte(body.message, R.BORNES.message)
+  const lang = R.langueValide(body.lang)
+  const utm = R.texte(body.utm_source, R.BORNES.source)
+
+  let cleHote
+  try {
+    cleHote = await cleDeLHote(supabase, offre.user_id)
+  } catch (e) {
+    console.error('[bon-public] lecture cle hote', sansSecrets(e.message))
+    return res.status(500).json({ error: 'indisponible' })
+  }
+  if (!cleHote.ok) return res.status(409).json({ error: 'paiement_non_configure' })
+  let paiement
+  try {
+    paiement = await etatPaiement(offre.user_id)
+  } catch (e) {
+    console.error('[bon-public] etat paiement', sansSecrets(e.message))
+    return res.status(500).json({ error: 'indisponible' })
+  }
+  if (!paiement.actif) return res.status(409).json({ error: 'paiement_non_configure' })
+
+  const Stripe = require('stripe')
+  const stripe = new Stripe(cleHote.cle, { apiVersion: API_VERSION })
+  const titre = texteOffre(offre, lang).titre || offre.name
+  const t = libelles(lang)
+  const retour = `${R.base()}/offrir/${encodeURIComponent(offre.token)}`
+
+  const metadata = {
+    source: 'hotesmart-bon',
+    offer_id: offre.id,
+    starts_on: debut.debut,
+    buyer_name: nom,
+    recipient_names: beneficiaires,
+    from_name: deLaPart,
+    message,
+    lang,
+    utm_source: utm
+  }
+
+  // ⚠ UN DOUBLE CLIC NE CREE PAS DEUX SESSIONS : meme demande dans la meme
+  // minute = meme cle, et Stripe rend la Session deja creee. La cle hache TOUT
+  // ce qui part chez Stripe : une saisie corrigee dans la minute (un mot du
+  // message) est une autre demande — sinon Stripe refuserait la cle rejouee
+  // avec d'autres parametres, et l'acheteur lirait « paiement indisponible »
+  // (review A1, constat 7).
+  const minute = Math.floor(Date.now() / 60000)
+  const cleStripe = 'bon_' + crypto.createHash('sha256')
+    .update(JSON.stringify([offre.id, email, montant.cents, metadata, minute]))
+    .digest('hex').slice(0, 48)
+
+  let session
+  try {
+    session = await stripe.checkout.sessions.create({
+      mode: 'payment',
+      // ⚠ CARTE SEULE (Apple Pay et Google Pay compris) : un moyen a
+      // confirmation differee terminerait la Session SANS argent (§3.9).
+      payment_method_types: ['card'],
+      line_items: [{
+        quantity: 1,
+        price_data: {
+          currency: String(offre.currency || 'EUR').toLowerCase(),
+          unit_amount: montant.cents,
+          product_data: {
+            // MARQUE BLANCHE : ce que l'acheteur lit sur la page Stripe et
+            // sur son releve. Le nom de l'offre, jamais le notre.
+            name: `${t.bon_cadeau} « ${titre} »`,
+            description: `${t.validite} ${t.du_au(dateLongue(debut.debut, lang), dateLongue(debut.fin, lang))}`
+          }
+        }
+      }],
+      success_url: `${retour}?paiement=ok`,
+      cancel_url: `${retour}?paiement=annule`,
+      customer_email: email,
+      locale: lang,
+      metadata,
+      // ⚠ LES METADATA DE LA SESSION NE SUIVENT PAS SUR LA CHARGE. Sans
+      // celles-ci, un remboursement fait dans Stripe ne dirait pas qu'il
+      // concerne un bon (spec §3.1).
+      payment_intent_data: { metadata: { source: 'hotesmart-bon', offer_id: offre.id } }
+    }, { idempotencyKey: cleStripe })
+  } catch (e) {
+    console.error('[bon-public] Checkout Session', sansSecrets(e.message))
+    return res.status(502).json({ error: 'paiement_indisponible' })
+  }
+
+  return res.status(200).json({ url: session.url, mode: cleHote.mode })
+}
+
+// ─── POST lire : le bon imprimable ───────────────────────────────────────────
+async function lireBon (body, res) {
+  const jeton = String(body.jeton || '')
+  // Un jeton mal forme est refuse SANS requete.
+  if (!JETON_FORME.test(jeton)) return res.status(404).json({ error: 'introuvable' })
+  try {
+    const { data: bon, error } = await supabase.from('gift_cards')
+      .select('id, user_id, offer_id, code_chiffre, initial_cents, currency, starts_on, expires_on, status, recipient_names, from_name, message, lang, livemode')
+      .eq('print_token_hash', hacherJeton(jeton)).maybeSingle()
+    if (error) throw new Error(error.message)
+    if (!bon) return res.status(404).json({ error: 'introuvable' })
+    if (bon.status === 'cancelled') {
+      return res.status(200).json({ annule: true, lang: bon.lang, texte: libelles(bon.lang).annule })
+    }
+    const { data: offre, error: eO } = await supabase.from('gift_card_offers')
+      .select(CHAMPS_OFFRE).eq('id', bon.offer_id).eq('user_id', bon.user_id).maybeSingle()
+    if (eO) throw new Error(eO.message)
+    if (!offre) return res.status(404).json({ error: 'introuvable' })
+    const biens = await biensDeLOffre(offre)
+    // Le code n'est dechiffre QUE pour son porteur, et ne sort que vers lui.
+    const code = dechiffrer(bon.code_chiffre)
+    const contenu = contenuDuBon({ bon, offre, biens, code })
+    // Le QR (D9) : dessine ICI, en SVG, depuis une URL que nous batissons.
+    // Charge a la demande : seule la lecture d'un bon le paie.
+    contenu.qr_svg = await require('qrcode').toString(contenu.url_utiliser,
+      { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#1B2340', light: '#0000' } })
+    return res.status(200).json({ bon: contenu })
+  } catch (e) {
+    console.error('[bon-public] lecture du bon', sansSecrets(e.message))
+    return res.status(500).json({ error: 'indisponible' })
+  }
+}
+
+module.exports.RESERVATION_PAR_BON_OUVERTE = RESERVATION_PAR_BON_OUVERTE
+module.exports._interne = { offrePublique }
