@@ -43,7 +43,7 @@
   .bien .etiquette { font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--rose); }
   .bien .nom { font-family: Outfit, sans-serif; font-weight: 600; font-size: 20px; }
   .bien .desc { font-size: 14px; color: var(--texte2); }
-  .bien .site { display: inline-block; margin-top: 6px; font-size: 14px; font-weight: 500; color: var(--rose); }
+  .bien .site { display: inline-block; max-width: 100%; margin-top: 6px; font-size: 14px; font-weight: 500; color: var(--rose); overflow-wrap: anywhere; }
   .bien a.site { text-decoration: underline; text-underline-offset: 2px; }
   form { display: flex; flex-direction: column; gap: 18px; }
   fieldset { border: 0; margin: 0; padding: 0; }
@@ -162,13 +162,13 @@ var T = {
 };
 
 // Le site d'un logement : un LIEN seulement si le serveur a rendu `site_url`
-// (https, bati cote serveur, lib/bons-cadeaux/contenu.js lienDuSite) ; sinon
+// (https, bati cote serveur, lib/bons-cadeaux/contenu.js urlDuSite) ; sinon
 // le texte seul. Nouvel onglet : l'achat en cours reste ouvert.
 function siteDuBien (b) {
   var lien = typeof b.site_url === 'string' && /^https:\/\//.test(b.site_url);
   var e = document.createElement(lien ? 'a' : 'div');
   e.className = 'site'; e.textContent = b.site;
-  if (lien) { e.href = b.site_url; e.target = '_blank'; e.rel = 'noopener'; }
+  if (lien) { e.href = b.site_url; e.target = '_blank'; e.rel = 'noopener noreferrer'; }
   return e;
 }
 var params = new URLSearchParams(location.search);

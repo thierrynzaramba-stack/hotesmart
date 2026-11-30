@@ -57,7 +57,7 @@
   .bien .etiquette { font-size: 13px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #B23A64; }
   .bien .nom { font-family: Outfit, sans-serif; font-size: 21px; font-weight: 600; }
   .bien .desc { font-size: 14px; line-height: 1.45; color: #4A5068; }
-  .bien .site { font-size: 14px; font-weight: 500; color: #B23A64; }
+  .bien .site { font-size: 14px; font-weight: 500; color: #B23A64; overflow-wrap: anywhere; }
   .bien a.site { text-decoration: underline; text-underline-offset: 2px; }
   .qr { flex: 0 0 200px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; }
   .qr svg { width: 128px; height: 128px; display: block; }
@@ -152,7 +152,7 @@ function rendre (b) {
       var lien = typeof x.site_url === 'string' && /^https:\/\//.test(x.site_url);
       var s = document.createElement(lien ? 'a' : 'div');
       s.className = 'site'; s.textContent = x.site;
-      if (lien) { s.href = x.site_url; s.target = '_blank'; s.rel = 'noopener'; }
+      if (lien) { s.href = x.site_url; s.target = '_blank'; s.rel = 'noopener noreferrer'; }
       d.appendChild(s);
     }
     biens.appendChild(d);

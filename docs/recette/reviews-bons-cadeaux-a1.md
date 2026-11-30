@@ -422,3 +422,156 @@ signalée… ne sonne pas deux fois » garde contre la sur-alarme, que l'ancien 
 ne pouvait pas commettre. Constat 4 : prouvé par mutation (retrait des
 `revoke`). Suite complète : 9614 tests, 0 rouge ; J+60 et J+400 verts sur les
 fichiers des bons.
+
+
+---
+
+## 4. Lot A1-bis — le lien vers le site de chaque logement (review 1 du lot)
+
+Lot distinct d'A1 (spec §15), branche `bons-cadeaux-lien-site` partie de
+`main` (`978f962efff318f6705d2364aabc0b0cee78ff90`). Review lancée par un
+sous-agent le 30 novembre 2026 vers 23 h 35.
+
+### 4.1 Le brief, tel qu'envoyé
+
+```
+Tu fais la review de code d'un petit lot du dépôt HôteSmart. LECTURE SEULE : tu ne modifies aucun fichier du dépôt, tu ne commites rien, tu ne pousses rien, tu ne fais aucun checkout.
+
+ARBRE À LIRE, ET AUCUN AUTRE : /home/claude/hotesmart-lien-site (worktree git). Ne sors pas de cet arbre ; n'ouvre pas /home/claude/hotesmart (c'est le clone principal, sur une autre branche).
+BRANCHE : bons-cadeaux-lien-site
+PLAGE EXACTE : 978f962efff318f6705d2364aabc0b0cee78ff90..a72e54a58fe15611305ac3bfed7208c93714cd0d
+Commence par : cd /home/claude/hotesmart-lien-site && git rev-parse HEAD && git diff --name-only 978f962efff318f6705d2364aabc0b0cee78ff90..a72e54a58fe15611305ac3bfed7208c93714cd0d
+Le HEAD doit être a72e54a58fe15611305ac3bfed7208c93714cd0d ; sinon arrête-toi et dis-le.
+
+CE QUE FAIT LE LOT (spec : docs/specs/spec-bons-cadeaux.md §15, KB : docs/kb/bons-cadeaux.md §5) : sur les pages publiques des bons cadeaux, l'adresse du site de chaque logement (texte `site` saisi par l'hôte dans gift_card_offers.content, ex. « ofurofutari.fr ») s'affiche sous chaque logement ; elle devient un lien seulement si lib/bons-cadeaux/contenu.js lienDuSite() en tire une URL https sûre, rendue en `site_url` par le serveur. pages/offrir.html (page d'achat) et pages/bon.html (bon imprimable) affichent le lien. Ces pages sont publiques, sans authentification, en marque blanche.
+
+CE QUE JE VEUX QUE TU CHERCHES, par ordre d'importance :
+1. Sécurité du lien : un `site` malveillant peut-il produire un href dangereux (javascript:, data:, schéma déguisé, caractères Unicode, IDN, contournement de new URL, hôte interne ou IP) ou une injection HTML ? Les pages peuvent-elles fabriquer un href depuis autre chose que site_url ? target=_blank sans noopener ?
+2. Régressions : quelque chose que le diff casse sur ces pages ou dans api/bon-public.js / l'e-mail (qui consomment cartesDesBiens / contenuDuBon), y compris la mise en page d'impression du bon.
+3. Les tests : prouvent-ils vraiment ce qu'ils annoncent ? Un test qui passerait aussi contre le code d'avant, ou pour une mauvaise raison ?
+4. Le reste (mineur, style) en quelques lignes seulement.
+
+Tu peux lancer les tests ciblés : node --test tests/bons-cadeaux-pages.test.js tests/bons-cadeaux-regles.test.js (node_modules est un lien symbolique déjà présent).
+
+FORMAT DU RAPPORT, en français :
+- Première ligne : « Arbre lu : <chemin> — HEAD : <sha complet> — plage : <base>..<sha> ».
+- Puis chaque constat : numéro, gravité (sécurité / important / mineur), fichier:ligne, ce qui ne va pas, un scénario concret, la correction proposée. Chaque fichier cité doit appartenir à la liste git diff --name-only ci-dessus ; si un constat concerne un fichier hors de cette liste, dis-le explicitement.
+- Si tu ne trouves rien d'un type, dis-le.
+
+AVANT DE RÉPONDRE, écris ton rapport complet, tel quel, dans le fichier /home/claude/reviews-hors-arbre/review-bons-cadeaux-a1bis.md (hors du dépôt ; crée le dossier si besoin). Ta réponse finale reprend le même texte.
+```
+
+### 4.2 Fichiers cités, contre `git diff --name-only 978f962e..a72e54a5` (7 fichiers)
+
+Le rapport dit avoir lu `/home/claude/hotesmart-lien-site` à
+`a72e54a58fe15611305ac3bfed7208c93714cd0d`. Fichiers de ses constats :
+`lib/bons-cadeaux/contenu.js`, `tests/bons-cadeaux-regles.test.js`,
+`pages/offrir.html` — tous dans le diff. Deux fichiers hors diff sont nommés,
+et le rapport le dit lui-même : `api/bon-public.js` (« lu seulement », aucun
+constat) et `lib/notifications/textes.js` (constat 7, homonymie).
+
+### 4.3 Le rapport, tel que rendu
+
+Arbre lu : /home/claude/hotesmart-lien-site — HEAD : a72e54a58fe15611305ac3bfed7208c93714cd0d — plage : 978f962efff318f6705d2364aabc0b0cee78ff90..a72e54a58fe15611305ac3bfed7208c93714cd0d
+
+Fichiers du diff (git diff --name-only) : docs/kb/bons-cadeaux.md, docs/specs/spec-bons-cadeaux.md, lib/bons-cadeaux/contenu.js, pages/bon.html, pages/offrir.html, tests/bons-cadeaux-pages.test.js, tests/bons-cadeaux-regles.test.js. Tous les constats ci-dessous portent sur ces fichiers.
+
+Mesures faites :
+- Tests ciblés : 27/27 verts. Les six fichiers bons-cadeaux-* : 97/97. Suite complète dans l'arbre : 9643 tests, 9643 verts, 0 rouge. Arbre resté propre (git status vide).
+- Contre-épreuve hors de l'arbre (git archive des deux SHA dans /tmp/review-a1bis) : les 4 tests neufs passés contre le code d'avant donnent 4 rouges, 23 verts. Aucun ne passe contre l'ancien code.
+- Mutations hors de l'arbre : 7 mutations des pages testées (href bâti depuis `site`, `site_url` pris sans contrôle https, `rel` retiré, `target` retiré), 7 rouges sur 7. 8 mutations de `lienDuSite` testées : 2 restent vertes (constat 2).
+- Sonde de `lienDuSite` sur environ 50 entrées hostiles (schémas, IDN, Unicode, IP, ports, identifiants, échappements).
+
+---
+
+## Sécurité
+
+**Rien de grave.** Je n'ai trouvé aucun `href` exécutable et aucune injection HTML :
+- `lienDuSite` rend toujours soit `''`, soit `u.href` d'un `new URL` dont le protocole vaut `https:` et dont l'hôte respecte `HOTE_PUBLIC`. `javascript:`, `data:`, `vbscript:`, `mailto:`, `http:`, `//…`, `https:/x`, `https:x`, identifiant, port non standard, IPv4 (y compris en hexa, `0x7f.1`), IPv6, `localhost` et anti-slash ne donnent aucun lien.
+- Les deux pages n'écrivent le `href` que par propriété DOM, à partir de `site_url`, et seulement s'il commence par `https://`. Le texte passe par `textContent`.
+- `target=_blank` est toujours accompagné de `rel=noopener`.
+- L'e-mail n'utilise ni `site` ni `site_url`.
+- Rien côté serveur ne récupère `site_url` (pas de SSRF possible). Un hôte « interne » comme `metadata.google.internal` reçoit bien un lien, mais c'est le navigateur du visiteur qui l'ouvre : ce n'est pas un risque.
+
+### 1. Sécurité (faible) : lib/bons-cadeaux/contenu.js:160-167. Le texte affiché et la destination du lien peuvent différer à cause de l'Unicode
+
+**Ce qui ne va pas.** Le parseur d'URL applique la conversion IDNA (UTS-46) à l'hôte. Certains caractères y deviennent un point, ou une autre lettre. La page, elle, affiche le texte brut. Un texte peut donc ressembler au vrai site et mener ailleurs. Mesuré :
+- `coeurdevie65.com∕la-bulle.fr` (U+2215, une barre de division qui ressemble à « / ») s'affiche comme un chemin de coeurdevie65.com. Il donne pourtant `https://coeurdevie65.xn--comla-bulle-wh8f.fr/`, un domaine que n'importe qui peut acheter.
+- `ofurofutari.fr。evil.com` (U+3002) et `ofurofutari.fr．evil.com` (U+FF0E) donnent `https://ofurofutari.fr.evil.com/`.
+- `ⓔⓥⓘⓛ.com` donne `https://evil.com/`.
+- `ofurofutari.fr` suivi d'une espace de largeur nulle (U+200B) donne `https://ofurofutari.fr/`. C'est sans danger, mais le texte et le lien ne sont plus identiques.
+
+**Portée.** Seul l'auteur du texte de l'offre peut le faire : Thierry aujourd'hui par SQL, demain l'écran des offres du lot C, et peut-être un membre délégué. Un tel auteur pourrait déjà écrire `evil.com` en clair. Ce que le piège ajoute, c'est un lien dont le texte imite le site légitime. Or le commentaire du code dit que la règle protège justement ce futur écran.
+
+**Scénario.** Au lot C, un membre délégué (ou un compte compromis) saisit `coeurdevie65.com∕la-bulle.fr`. L'acheteur lit « coeurdevie65.com/la-bulle.fr » sur la page d'achat, clique, et arrive sur un domaine tiers.
+
+**Correction.** Refuser tout caractère hors de l'ASCII imprimable avant de parser :
+
+    if (/[^\x21-\x7e]/.test(s)) return ''   // (après trim)
+
+Le texte reste affiché, il n'y a simplement pas de lien. Le coût : un domaine accentué (`café.fr`) n'a plus de lien, sauf s'il est saisi sous sa forme `xn--caf-dma.fr`. Ajouter les quatre cas ci-dessus au test de `lienDuSite`.
+
+Je n'ai trouvé aucune autre faille de sécurité.
+
+## Important
+
+**Aucune régression trouvée.** Vérifié :
+- **pages/bon.html.** `.bien` est un `flex` en colonne : le `<a>` y devient un bloc, comme le `<div>` d'avant. Hauteur et taille de police inchangées. Le soulignement est retiré à l'impression, et la page avait déjà `<meta name="referrer" content="no-referrer">`.
+- **pages/offrir.html.** `.site` est en `inline-block`, sans effet sur la grille.
+- **api/bon-public.js** (hors diff, lu seulement). `site_url` s'ajoute aux cartes des trois langues, pour `page=offrir` comme pour `page=utiliser`. `utiliser.html` ne l'affiche pas. Le test « la page publique ne voit ni compte, ni préfixe, ni lien de réservation » reste vert : il teste la clé `lien`, pas `site_url`.
+- **E-mail et contenuDuBon.** L'e-mail est inchangé. `contenuDuBon` reçoit `site_url` par `cartesDesBiens`.
+
+## Tests
+
+### 2. Mineur : tests/bons-cadeaux-regles.test.js:165. Le cas du port ne teste pas la garde du port
+
+**Ce qui ne va pas.** `'ofurofutari.fr:8080'` est refusé par `SCHEMA` : `ofurofutari.fr:` a la forme d'un schéma. La garde `u.port` (contenu.js:165) n'est jamais atteinte. Mesuré : retirer `|| u.port` laisse les 27 tests verts.
+
+De même, retirer toute la garde `SCHEMA` (contenu.js:161) laisse tout vert. Chaque entrée à schéma de la liste est refusée plus loin : port invalide pour `javascript:alert(1)`, `data:` et `vbscript:` ; identifiant pour `mailto:` ; hôte sans point pour `http://…`. Le résultat reste sûr, c'est une défense en profondeur, mais le test ne prouve pas la garde qu'il semble viser.
+
+**Scénario.** Une retouche future supprime `u.port`. Plus aucun test ne rougit, et `https://ofurofutari.fr:8080` redevient un lien.
+
+**Correction.** Ajouter `'https://ofurofutari.fr:8080'` aux refus, et `'https://ofurofutari.fr:443/x'` (rend `https://ofurofutari.fr/x`) aux acceptations. Pour `SCHEMA`, ajouter un cas que seule cette garde refuse : `'evil.fr:443'` rend `''` aujourd'hui, mais `https://evil.fr/` sans la garde.
+
+Le reste des tests prouve ce qu'il annonce :
+- Les deux tests de pages couvrent le href bâti depuis `site`, un `site_url` non https, `rel` et `target`. Chacune de ces mutations les fait rougir.
+- Le test des cartes vérifie que `contenuDuBon` transmet le lien.
+- Aucun test neuf ne dépend de l'horloge.
+
+## Mineur
+
+### 3. Mineur : pages/offrir.html:171. `rel="noopener"` sans `noreferrer`, et aucune politique de referrer sur la page
+
+`bon.html` a `no-referrer`, `offrir.html` n'a rien. Avec la politique par défaut, le site de l'hôte reçoit seulement l'origine `hotesmart.vercel.app`. Un navigateur ancien enverrait toute l'URL `/offrir/<jeton>?lang=…&utm_source=…`. Ce jeton n'est pas secret (c'est l'adresse publique de la boutique), donc rien de grave. Correction : `rel = 'noopener noreferrer'`, pour s'aligner sur `bon.html` et sur la marque blanche.
+
+### 4. Mineur : lib/bons-cadeaux/contenu.js:159. `String(site)` accepte une valeur qui n'est pas du texte
+
+Un JSON `"site": ["ofurofutari.fr"]` produit le lien `https://ofurofutari.fr/`, et la page affiche le tableau converti en texte. C'est sans danger. Correction : `if (typeof site !== 'string') return ''`.
+
+### 5. Mineur, déjà là avant le lot : lib/bons-cadeaux/contenu.js:144. `texteOffre` remplace la fiche entière d'un bien d'une langue à l'autre
+
+La fusion des langues se fait bien par bien, pas champ par champ. Si la fiche ES d'un bien n'a pas de `site`, le site et son lien disparaissent en espagnol. Aucun effet aujourd'hui : le SQL de Thierry porte `site` dans les trois langues. C'est à garder en tête pour l'écran du lot C, car un site ne dépend pas de la langue.
+
+### 6. Mineur : pages/offrir.html:46. Un texte long sans espace peut déborder
+
+`.bien .site` n'a pas `overflow-wrap: anywhere`. Un texte long et sans espace, jusqu'à 200 caractères pour un lien et sans limite pour un texte seul, peut dépasser la carte sur téléphone. `bon.html` avait déjà ce cas avant le lot.
+
+### 7. Remarque
+
+Un autre `lienDuSite(site, chemin)`, avec un autre rôle, existe déjà dans `lib/notifications/textes.js` (hors diff). Ce doublon de nom peut prêter à confusion dans une recherche.
+
+### 4.4 Sort des 7 constats
+
+| n° | gravité | sort | test qui le prouve |
+|---|---|---|---|
+| 1 | sécurité (faible) | corrigé : `urlDuSite` refuse tout caractère hors de l'ASCII imprimable (`[^\x21-\x7e]`) — le texte reste affiché, sans lien ; un domaine accentué n'a de lien que saisi en `xn--…` | « LE TEST QUI COMPTE : un lien de site… » (5 cas Unicode + `café.fr`) ; mutation : retirer la garde rougit le test |
+| 2 | mineur (tests) | corrigé : `https://ofurofutari.fr:8080` (seule la garde `u.port` le refuse), `evil.fr:443` (seule `SCHEMA` le refuse), `https://ofurofutari.fr:443/x` accepté | même test ; mutations : retirer `u.port` ou `SCHEMA` rougit |
+| 3 | mineur | corrigé : `rel="noopener noreferrer"` sur les deux pages | tests de pages ; mutation sur chaque page rougit |
+| 4 | mineur | corrigé : `urlDuSite` refuse une valeur qui n'est pas du texte ; la carte rend `site: ''` | même test (`['ofurofutari.fr']`) |
+| 5 | mineur, antérieur au lot | **pas de code** : `texteOffre` remplace la fiche entière d'un bien d'une langue à l'autre ; KB §6, dette 5, à traiter avec l'écran des offres (lot C) | — |
+| 6 | mineur | corrigé : `overflow-wrap: anywhere` sur `.bien .site` des deux pages | — (rendu) |
+| 7 | remarque | corrigé : la fonction s'appelle `urlDuSite` (plus d'homonymie avec `lib/notifications/textes.js`) | — |
+
+**Constat 1 classé sécurité par la review** : il appelle une seconde et
+dernière review, limitée au diff des correctifs (règle « une review par
+commit »). Elle est tracée au §4.5.

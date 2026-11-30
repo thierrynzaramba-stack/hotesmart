@@ -202,6 +202,7 @@ function verifierSites (d, cartes) {
   for (const e of a) {
     assert.equal(e.getAttribute('target'), '_blank')
     assert.match(e.getAttribute('rel'), /noopener/)
+    assert.match(e.getAttribute('rel'), /noreferrer/, 'review A1-bis, constat 3 : le site de l hote ne recoit pas l URL de la page')
   }
   assert.deepEqual([...d.querySelectorAll('#biens .site')].map(e => e.textContent), cartes.map(b => b.site), 'l adresse reste lisible, en texte')
   assert.ok(![...d.querySelectorAll('#biens [href]')].some(e => /^javascript:/i.test(e.getAttribute('href'))))

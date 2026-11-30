@@ -155,17 +155,25 @@ test('l e-mail echappe ce que l acheteur a tape, et reprend les textes du bon', 
 
 // ─── Lot A1-bis (spec §15) : le lien vers le site d'un logement ──────────────
 test('LE TEST QUI COMPTE : un lien de site n existe que pour une adresse https sure, batie par le serveur', () => {
-  assert.equal(K.lienDuSite('ofurofutari.fr'), 'https://ofurofutari.fr/')
-  assert.equal(K.lienDuSite('coeurdevie65.com/la-bulle'), 'https://coeurdevie65.com/la-bulle')
-  assert.equal(K.lienDuSite('  https://ofurofutari.fr/le-rituel  '), 'https://ofurofutari.fr/le-rituel')
-  assert.equal(K.lienDuSite('HTTPS://Ofurofutari.fr'), 'https://ofurofutari.fr/')
+  assert.equal(K.urlDuSite('ofurofutari.fr'), 'https://ofurofutari.fr/')
+  assert.equal(K.urlDuSite('coeurdevie65.com/la-bulle'), 'https://coeurdevie65.com/la-bulle')
+  assert.equal(K.urlDuSite('  https://ofurofutari.fr/le-rituel  '), 'https://ofurofutari.fr/le-rituel')
+  assert.equal(K.urlDuSite('HTTPS://Ofurofutari.fr'), 'https://ofurofutari.fr/')
+  // Le port par defaut s'efface : seule la garde `u.port` refuse un autre port.
+  assert.equal(K.urlDuSite('https://ofurofutari.fr:443/x'), 'https://ofurofutari.fr/x')
   for (const v of [
     'javascript:alert(1)', 'JavaScript:alert(1)', ' javascript:alert(1)', 'data:text/html,x',
     'vbscript:x', 'http://ofurofutari.fr', '//evil.fr', 'https://user:pw@evil.fr', 'https://evil.fr@ofurofutari.fr',
     'ofurofutari.fr:8080', 'localhost', 'https://127.0.0.1/', '10.0.0.1', 'a b.fr', 'x"onmouseover=1.fr',
-    "o'f.fr", 'ofuro<futari.fr', 'https://\\evil.fr', 'mailto:a@b.fr', 'x'.repeat(201) + '.fr', '', null, undefined, 42
+    "o'f.fr", 'ofuro<futari.fr', 'https://\\evil.fr', 'mailto:a@b.fr', 'x'.repeat(201) + '.fr', '', null, undefined, 42,
+    // review A1-bis, constat 2 : chaque garde a son cas, que seule elle refuse
+    'https://ofurofutari.fr:8080', 'evil.fr:443', ['ofurofutari.fr'],
+    // review A1-bis, constat 1 : l'Unicode que l'IDNA convertit en point, en
+    // barre ou en lettre — le texte lu et la destination divergeraient
+    'coeurdevie65.com\u2215la-bulle.fr', 'ofurofutari.fr\u3002evil.com', 'ofurofutari.fr\uff0eevil.com',
+    '\u24d4\u24e5\u24d8\u24db.com', 'ofurofutari.fr\u200b', 'café.fr'
   ]) {
-    assert.equal(K.lienDuSite(v), '', `aucun lien pour ${JSON.stringify(v)}`)
+    assert.equal(K.urlDuSite(v), '', `aucun lien pour ${JSON.stringify(v)}`)
   }
 })
 

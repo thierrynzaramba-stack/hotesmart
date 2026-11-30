@@ -236,8 +236,9 @@ n'affiche aucun solde : ce serait une seconde porte d'essai des codes.
 **Le site d'un logement (lot A1-bis, spec §15, 30 novembre 2026).** `site`
 est un texte (« ofurofutari.fr », « coeurdevie65.com/la-bulle »), montré sous
 chaque logement sur la page d'achat et sur le bon. Il devient un **lien**
-seulement si `lienDuSite` (`contenu.js`) en tire une adresse `https` sûre —
-domaine à point, sans identifiant ni port, sans espace ni guillemet — rendue
+seulement si `urlDuSite` (`contenu.js`) en tire une adresse `https` sûre —
+domaine à point, en ASCII seulement, sans identifiant ni port, sans espace ni
+guillemet — rendue
 par le serveur en `site_url`. Les pages ne bâtissent jamais un `href` depuis
 `site`, et refusent un `site_url` qui ne commence pas par `https://`. Tout
 autre schéma (`javascript:`, `data:`, `http:`, `//…`) reste du texte. Le
@@ -264,3 +265,9 @@ voyageurs (D2).
    transfert entier échoue sur un 23505 brut, **sans rien corrompre** (tout est
    annulé). D'ici une correction : **retirer la fiche neuve de l'offre avant le
    transfert**. **Dette 158** du registre (`docs/kb/dettes-v1.md`).
+5. **Le texte d'un bien se remplace en entier d'une langue à l'autre**
+   (`texteOffre`, `contenu.js`) : une fiche espagnole sans `site` fait
+   disparaître le site et son lien en espagnol, au lieu de reprendre celui du
+   français. Sans effet aujourd'hui (l'offre « Rien que nous deux » porte
+   `site` dans les trois langues). À traiter avec l'écran des offres (lot C) —
+   review du lot A1-bis, constat 5.
