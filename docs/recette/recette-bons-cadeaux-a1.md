@@ -4,14 +4,18 @@ Spec : `docs/specs/spec-bons-cadeaux.md`. KB : `docs/kb/bons-cadeaux.md`.
 Ordre : **staging d'abord** (Stripe en mode test), puis production après le go.
 Le SQL se colle dans l'éditeur SQL de Supabase ; lignes courtes, exprès.
 
-## 0. Prérequis staging
+## 0. Prérequis staging — ⚠ DANS CET ORDRE
 
-- Une clé Stripe **de test** restreinte connectée depuis l'écran Paiements de
-  staging (les comptes Stripe y sont effacés à chaque import) : le webhook de
-  staging se crée tout seul.
-- La migration `migrations/2026-11-30-bons-cadeaux.sql` collée, puis son
-  contrôle `migrations/2026-11-30-controle-bons-cadeaux.sql` : **8 lignes
-  `ok = true`**.
+1. **La migration AVANT le code** (exigence du chef de file, 30 novembre
+   2026) : `api/book-webhook.js` est le webhook de paiement déjà en service, il
+   ne doit jamais tourner sur une base qui n'a pas les tables du bon. Coller
+   `migrations/2026-11-30-bons-cadeaux.sql`, puis son contrôle
+   `migrations/2026-11-30-controle-bons-cadeaux.sql` (lecture seule) :
+   **8 lignes `ok = true`**, relayées au chef de file.
+2. Le chef de file merge la branche dans `staging`.
+3. Une clé Stripe **de test** restreinte connectée depuis l'écran Paiements de
+   staging (les comptes Stripe y sont effacés à chaque import) : le webhook de
+   staging se crée tout seul.
 
 ## 1. Lire les biens et leurs liens de réservation
 
@@ -118,7 +122,9 @@ La page d'achat est alors `https://<domaine>/offrir/<JETON>`.
 
 ## 7. Production (après le go)
 
-1. Coller la migration et son contrôle en production.
+1. Coller la migration et son contrôle en production — **avant** le merge
+   dans `main`, comme sur staging ; 8 lignes `ok = true` relayées au chef de
+   file, qui merge ensuite.
 2. Étapes 1 à 5 sur les biens de production.
 3. Acheter un bon de 50 € avec une vraie carte : e-mail reçu de l'adresse de
    l'hôte, lien « Voir et imprimer le bon » → bon A4 avec QR ; scanner le QR.
