@@ -1220,9 +1220,10 @@ d'abord en **notification** sur les téléphones qu'elle a abonnés depuis sa pa
   - **annulé ou déplacé** (`notifierAnnulation`) — le moteur (`synchroniserMenages`) prévient,
     APRÈS l'annulation et le journal, la porteuse et chaque prestataire à qui le ménage était
     proposé ; « Ménage du {jour} - {bien} annulé : la réservation est annulée ou son départ a
-    changé. » Un départ déplacé fait naître un autre ménage — ⚠️ **sans avis** quand il est créé
-    d'office : le moteur ne prévient pas des ménages qu'il crée (des centaines au branchement
-    d'un PMS) ; la porteuse le voit dans sa page, et la relance « Vu » de la veille le rappelle.
+    changé. » Un départ déplacé fait naître un autre ménage : **annoncé s'il naît dans la
+    fenêtre de proposition** (Q52, ci-dessous) ; plus loin, une porteuse d'office le voit dans
+    sa page et la relance « Vu » de la veille le rappelle (le moteur en crée des centaines au
+    branchement d'un PMS : c'est la garde d'envoi de masse).
   - **retiré par l'hôte** (`notifierRetrait`) — `api/menages.js` (`reassigner`) prévient celles
     qui PERDENT le ménage : « Personne », « Retirer la proposition », une attribution qui change
     la porteuse, une nouvelle proposition qui remplace l'ancienne ; « Le ménage du {jour} -
@@ -1232,8 +1233,30 @@ d'abord en **notification** sur les téléphones qu'elle a abonnés depuis sa pa
     est effacé** (`vu_le`, `vu_par` à `null` — sa validation d'avant ne vaut plus : l'hôte
     relit « Pas vu », les relances repartent), et sa porteuse est prévenue, ménage à venir
     seulement : « Le ménage du {jour} - {bien} est de nouveau prévu. » si elle en était,
-    l'avis « Nouveau ménage » si la garde le donne à une autre. Un ménage verrouillé revient
-    sans personne : rien à prévenir.
+    l'avis « Nouveau ménage » si la garde le donne à une autre. Un ménage **verrouillé**
+    (`assigned_by = 'manual'`) revient **tel qu'il était** : chez sa porteuse si elle est
+    encore active — elle reçoit « de nouveau prévu » —, sans personne s'il n'en avait pas
+    (refus, « Personne ») ou si sa porteuse a été désactivée depuis. ⚠️ Corrigé en recette le
+    29 novembre 2026 : la branche vidait `provider_id`, donc un ménage **confié à la main**
+    (« Assigner » pose aussi le verrou) revenait sans personne et sans avis
+    (docs/kb/pwa.md §13.19).
+  - **né ou repris près du départ** (**Q52** de Thierry, 29 nov. 2026, recette du lot 3) —
+    `colonnesAssignation` pose une proposition DANS la fenêtre (J-1 à J+7) sur trois chemins :
+    création, résurrection, rattrapage d'un ménage sans personne (le cas nominal : une liaison
+    posée après le branchement du PMS). La pose différée (`poserNouveauxTours`) saute ensuite
+    le ménage, déjà proposé : rien ne partait, et la proposition expirait comme un **refus**.
+    Désormais, sur les trois chemins : « Ménage à confirmer » (échéance de la ligne ÉCRITE) à
+    chaque sollicitée ; « Nouveau ménage » à une porteuse d'office **seulement s'il n'y a pas de
+    tour** (la sollicitée peut la remplacer, et la pose différée ne prévient pas la porteuse non
+    plus) et seulement à venir — à la résurrection, l'attribution garde son avis Q47.
+    ⚠️ **Pas de « Nouveau ménage » quand la relance « Vu » du même passage s'en charge** : départ
+    aujourd'hui ou demain, après 9 h (Paris) — elle tourne juste après et dit déjà « un ménage
+    vous a été attribué ». Avant 9 h l'avis part, comme pour un « Assigner » de l'hôte.
+    ⚠️ **Une proposition que personne n'a annoncée est retirée** (plafond ou durée atteints) :
+    écriture conditionnelle sur le tour exact, `status` repassé `accepted` ou `unassigned` ; la
+    pose différée la repose avec son avis et une échéance neuve. Un tour en partie annoncé reste.
+    Un départ **lointain** : sa proposition est annoncée à son entrée dans la fenêtre ; une
+    porteuse d'office lointaine, elle, n'a que sa page et la relance de la veille.
   - **proposé par l'hôte** (**Q48** de Thierry, 19 nov. 2026) — `reassigner`, geste
     « Proposer » : celle à qui l'hôte propose reçoit « Ménage à confirmer », avec l'échéance
     écrite, ménage à venir seulement. Ce silence (« c'est la PWA qui l'annonce ») datait d'avant
@@ -1244,11 +1267,13 @@ d'abord en **notification** sur les téléphones qu'elle a abonnés depuis sa pa
     que le geste n'écrit pas garde sa valeur d'avant.
   - ⚠️ **Seulement un ménage À VENIR** (départ aujourd'hui ou plus tard, à Paris) : une
     correction de l'historique ne réveille personne.
-  - ⚠️ **Les avis du moteur (annulé, revenu) partent ensemble, sous un plafond ET une limite
-    de durée** (`MAX_NOTIFS_PAR_CYCLE`, `BUDGET_AVIS_MS` = 15 s ; les plus proches d'abord) : ce
-    qui les déclenche en nombre est la perte partielle des réservations d'un bien. Ce qui n'est
-    pas envoyé est **perdu** (au cycle suivant, le ménage est déjà annulé ou revenu) : le compte
-    `avis_non_envoyes` remonte dans **`results.errors`**, là où se lit le diagnostic du cron.
+  - ⚠️ **Les avis du moteur (né ou repris, annulé, revenu) partent ensemble, sous un plafond
+    ET une limite de durée** (`MAX_NOTIFS_PAR_CYCLE`, `BUDGET_AVIS_MS` = 15 s ; les plus
+    proches d'abord, et à date égale : annulation, proposition, retour, attribution) : ce qui
+    les déclenche en nombre est la perte partielle des réservations d'un bien, ou une première
+    activation. Un avis d'annulation, de retour ou d'attribution non envoyé est **perdu** ; une
+    **proposition** non annoncée est **retirée**, donc reposée avec son avis. Le compte
+    `avis_non_envoyes`, détaillé par type, remonte dans **`results.errors`**.
     Ce plafond n'est pas partagé avec celui des propositions (`propositions_dues`) : au pire,
     30 + 30 avis par cycle.
 
@@ -2149,7 +2174,7 @@ verrou :
 |---|---|---|
 | `api/menages.js` — l'hôte désassigne | `unassigned` | **décision de l'hôte** |
 | `api/menages-public.js` — un refus, et personne ne porte | `orphaned` | **un refus**, l'hôte n'y est pour rien |
-| `sync-menages-entite.js` — résurrection | `orphaned` | conserve le verrou d'avant, quel qu'il soit |
+| `sync-menages-entite.js` — résurrection | `accepted` chez sa porteuse active, sinon `orphaned` | conserve le verrou d'avant, quel qu'il soit (porteuse rendue depuis le 29 novembre 2026) |
 
 Filtrer sur `assigned_by <> 'manual'` écartait donc **tous les ménages refusés** —
 c'est-à-dire le cas principal, celui qui a le plus besoin d'un preneur. Et la
@@ -2318,7 +2343,7 @@ décisions qui n'ont rien à voir** :
 | `api/menages.js` | `unassigned` | l'**hôte** a désassigné à la main |
 | `api/menages-public.js` (refus) | `orphaned` | une **prestataire** a refusé, personne ne porte |
 | `api/menages-public.js` (prise, lot 2) | inchangé | une **prestataire** s'est saisie du ménage |
-| `lib/cleaning/sync-menages-entite.js` | `orphaned` | résurrection : conserve le verrou d'avant, **quel qu'il soit** |
+| `lib/cleaning/sync-menages-entite.js` | `accepted` chez sa porteuse active, sinon `orphaned` | résurrection : conserve le verrou d'avant, **quel qu'il soit**, et sa porteuse (29 novembre 2026) |
 
 Le lot 2 s'en sort en lisant le **statut** : `unassigned` + `manual` = l'hôte,
 `orphaned` = personne ne porte. Ça tient pour les trois premiers écrivains.

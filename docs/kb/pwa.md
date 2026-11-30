@@ -2985,3 +2985,244 @@ Aucun constat de sécurité : correction sans nouvelle review.
 Hors du diff : l'aide s'écarte de la spec §4 (Q46) ; la correction de la spec
 se fait sur `pwa-lot-3-spec` (PR #26), signalée au chef de file à la remise.
 
+
+### 13.16 Recette sur staging (24-25 novembre 2026, en cours)
+
+Staging à `851dc2822ce01fc9acb98886b642978d755fb636` (le lot 3 fusionné par le
+chef de file ; arbre testé `05bf50db` + le fichier de contrôle, 9594/9594).
+
+**La migration et son contrôle** (Thierry, éditeur SQL de staging, version en
+lignes courtes, même SQL que les fichiers) : « Success. No rows returned »,
+puis le contrôle `2026-11-17-controle-push-abonnements-prestataires` à **13
+lignes sur 13 `true`**. Ligne 11 : l'ACL de `purger_push_prestataire` garde
+EXECUTE pour `anon` et `authenticated` (droits par défaut de Supabase) — sans
+portée, la fonction rend un trigger (ligne 12).
+
+**Pièces jouées** (Samsung de Thierry, Chrome, lien de « Berthe Recette ») :
+1. Le bloc Notifications disait « bloquées » à l'ouverture. Le site était
+   pourtant autorisé dans Chrome : c'est **Android** qui interdisait les
+   notifications à Chrome (Paramètres → Applications → Chrome →
+   Notifications). Rouvertes, le bouton est apparu ; abonnement fait.
+   ⚠ **Constat de recette** : le texte « bloquées » (`texteNotifBloquees`,
+   `apps/menages/public.html`) ne cite que le réglage du SITE dans Chrome. Il
+   doit citer aussi le réglage du TÉLÉPHONE pour Chrome — à proposer à
+   Thierry (fichier sous `apps/`, son accord requis).
+2. Fiche de l'hôte : « Reçoit les notifications sur 1 téléphone » ; pas
+   d'aide sur le SMS (SMS de Berthe coupé) — conforme §4.
+
+**Le script de recette** `scripts/recette-pwa-lot3.js` (go de Thierry du
+25 novembre) : séjour de test sur le bien de Berthe, annulation, rétablissement,
+nettoyage, et un passage du cron de STAGING par HTTP — les clés de
+notification n'existent que dans Vercel, donc seul le serveur peut envoyer.
+
+### 13.17 Trace de la review du script de recette (25 novembre 2026)
+
+Sous-agent, arbre `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`,
+HEAD `8000e3ab75da707bf42c37c77ecf7f9c57d51744`, fichier non suivi
+`scripts/recette-pwa-lot3.js`. Rapport tel quel :
+
+> Arbre lu : `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`, HEAD `8000e3ab75da707bf42c37c77ecf7f9c57d51744`. Fichier relu : `scripts/recette-pwa-lot3.js` (non suivi, 179 lignes). J'ai vérifié la syntaxe avec `node -c` sans lancer le script. J'ai lu `lib/empreinte-base.js`, `lib/bookings-snapshot-status.js`, `lib/cleaning/sync-menages-entite.js`, `lib/cleaning/assign.js`, `lib/cleaning/relance-validation.js`, `lib/cron-overbooking.js`, `api/cron.js`, `docs/STAGING.md` et les migrations des tables utilisées pour vérifier les contrats.
+>
+> **Réponses courtes**
+> 1. **Staging et secrets.** Le script ne peut pas écrire ailleurs que sur staging : `nomDeLaBase(URL)` refuse toute autre base avant de créer le client. L'adresse du cron est écrite en dur (`hotesmart-staging.vercel.app`). Aucun secret ne s'affiche : `CRON_SECRET` n'apparaît que par sa longueur, la clé de service n'est jamais imprimée, et ni `pwa_token` ni `public_tokens` ne sont lus. Seul un durcissement mineur reste à faire (constat 7).
+> 2. **Forme du séjour.** Elle convient à `synchroniserMenages` : dates `YYYY-MM-DD` dans la fenêtre J-30 à J+180, statut canonique, `property_id` texte égal à `provider_property_id`, `user_id` égal au compte. L'annulation et le rétablissement sont bien vus : un séjour `cancelled` sort des réservations vivantes et son ménage est annulé ; un séjour revenu à `confirmed` ressuscite le ménage, efface le « Vu » et envoie l'avis `retour`. Une condition n'est pas vérifiée par le script : que le bien existe et ne soit pas archivé (constat 1).
+> 3. **`--nettoyer`.** Il reste dans son périmètre (compte de Berthe, préfixe `RECETTE-PWA3-`), mais il est fragile et laisse des restes (constat 5).
+> 4. **Colonnes.** Toutes les colonnes utilisées existent. Les défauts de logique sont listés ci-dessous.
+>
+> **Constats**
+>
+> 1. **MAJEUR — `scripts/recette-pwa-lot3.js:74-77`, puis 140 et 145** — la lecture du bien ne vérifie ni l'erreur, ni l'absence de résultat, ni l'archivage (`archive_le`). Si `bien` est vide, le séjour est créé quand même avec `provider: 'channex'`. Or `synchroniserMenages` ignore tout séjour dont le bien n'est pas dans `properties` (avec `provider_property_id` non nul), ou dont le bien est archivé. Scénario : la liaison de Berthe pointe vers un identifiant sans bien, ou vers un bien archivé. Le script affiche « Le ménage naîtra au prochain --cron », chaque `--cron` rend « ménages créés : 0 », et la recette conclut à tort que le serveur est en panne. De même, `liaison.user_id` n'est ni lu ni comparé au compte : s'ils diffèrent, le ménage naît sans prestataire. Correctif : dans `berthe()`, lire aussi `user_id` de la liaison, ainsi que `provider_property_id` et `archive_le` du bien. Arrêter avec un `echec(...)` si l'erreur est posée, si le bien est absent, s'il est archivé, ou si `liaison.user_id !== p.account_user_id`.
+> 2. **MAJEUR — `scripts/recette-pwa-lot3.js:99` et `:113`** — l'état ne lit que `offered_to`. Or le serveur n'écrit plus jamais cette colonne (`colonnesAssignation` la met à `null`) : la proposition vit dans `proposee_a`. Scénario : `requires_ack` vaut `true` par défaut, donc c'est le cas le plus probable. Le ménage s'affiche « ménage offered · porté par — · pas vu », sans « proposé à Berthe » ni échéance. La recette ne peut pas confirmer la proposition qu'elle teste. Correctif : remplacer `m.offered_to` par la liste `proposee_a` (ou `offered_to` en repli, comme `proposeesDe`), et l'ajouter à `ids` pour retrouver les prénoms. Afficher `offer_expires_at` dès que cette liste n'est pas vide.
+> 3. **MINEUR — `scripts/recette-pwa-lot3.js:134`** — `Number(null)` vaut 0. Si la valeur manque, le séjour part aujourd'hui sans aucun message (mesuré : `--sejour` seul donne `0 true`). Scénario : `--sejour 3`, avec un espace, ou `--sejour=` vide, crée un départ aujourd'hui au lieu de J+3, et déclenche la relance du jour même. Correctif : exiger une valeur explicite : `const brut = val('sejour'); if (brut == null || !/^\d+$/.test(brut)) echec(...)`.
+> 4. **MINEUR — `scripts/recette-pwa-lot3.js:138-143`** — rien ne vérifie le chevauchement avec un séjour confirmé du même bien. Scénario : lancer `--sejour=3` deux fois (à des minutes différentes), ou tomber sur une réservation existante du bien. La sonde de surréservation du cron lève alors une alarme qui relance le fondateur à chaque passage, jusqu'à un nouveau `--cron` après nettoyage. Deux ménages naissent aussi le même jour. Correctif : avant l'insertion, lire les séjours `confirmed` du bien dont l'arrivée est avant le départ et le départ après l'arrivée. S'il y en a un, arrêter, ou proposer `--annuler` d'abord.
+> 5. **MINEUR — `scripts/recette-pwa-lot3.js:130` et `:155-160`** — `--nettoyer` passe d'abord par `berthe()`, qui exige exactement un bien actif confié à Berthe. Scénario : si la recette lui retire son bien ou lui en confie un second, le nettoyage refuse de tourner et les séjours et ménages de recette restent en base. Aucun décompte des lignes supprimées ni restantes : le script annonce « retirés » même si rien n'a été supprimé — le constat déjà corrigé dans `recette-avis-staging.js`. Restes possibles après nettoyage : `menage_done` si « Ménage fait » a été cliqué ; le marqueur hôte `menage_sans_personne` dans `message_sent_log` (une fois par bien et par jour) : un deuxième passage le même jour sur le même bien ne préviendra plus l'hôte ; l'alarme de surréservation, qui ne se ferme qu'au cron suivant. Correctif : pour `--nettoyer`, ne demander que le profil (son `account_user_id`), pas la liaison ; supprimer avec `.select('id')` et afficher les nombres ; ajouter `menage_done` au nettoyage ; recompter ce qui reste ; dire qu'il faut lancer un `--cron` après le nettoyage.
+> 6. **MINEUR — `scripts/recette-pwa-lot3.js:112`** — le script affiche « vu le … » dès que `vu_le` est posé, sans vérifier `vu_par === provider_id`. La règle gravée dit qu'une validation ne vaut que pour la personne qui l'a posée. Scénario : le ménage change de mains. L'état affiche « vu » alors que la nouvelle porteuse n'a rien lu. Correctif : `const vu = m.vu_le && String(m.vu_par) === String(m.provider_id)`.
+> 7. **MINEUR — `scripts/recette-pwa-lot3.js:167` et `:171`** — `fetch` suit les redirections par défaut, avec l'en-tête `Authorization`. Les versions récentes de Node le retirent quand la redirection change de domaine, mais ce n'est pas garanti partout. Par ailleurs, un 401 peut venir d'une protection du déploiement Vercel (page HTML) et non du cron, et le message dit alors à tort « CRON_SECRET refusé ». Correctif : ajouter `redirect: 'error'`. N'attribuer le 401 au secret que si le corps JSON vaut `{ error: 'Non autorisé' }`.
+> 8. **MINEUR — `scripts/recette-pwa-lot3.js:173-175`** — certaines erreurs du cron n'ont pas de `context` (surréservation : `etape` ; `{ user_id, error }` ; `{ property_id, error }`). Elles s'impriment « undefined ». Et `relancesValidation` n'est pas posé avant 9 h à Paris (retour anticipé), donc « relances « Vu » : 0 » ne distingue pas « reportée » de « aucune ». Correctif : utiliser `e.context || e.etape || 'sans contexte'`, et afficher « non lancée (avant 9 h) » quand le champ est absent.
+> 9. **MINEUR — `scripts/recette-pwa-lot3.js:85-98`** — les lectures de `etat()` ignorent leur `error`. Scénario : si la migration `2026-11-17-push-abonnements-prestataires` n'est pas appliquée sur staging, le script affiche « Téléphones abonnés : 0 » au lieu de signaler la table absente. Une erreur sur `bookings_snapshot` devient « Aucun séjour de recette. » Correctif : déstructurer `error` et appeler `echec(...)` sur chacune de ces lectures.
+> 10. **MINEUR — `scripts/recette-pwa-lot3.js:133-176`** — les actions sont exclusives (enchaînement de `else if`), sans le dire. Avec `--sejour=3 --cron`, le cron est ignoré en silence. De plus : deux `--sejour` dans la même minute entrent en conflit sur l'unicité `(user_id, booking_id)` (l'échec est clair) ; avec `requires_ack`, un départ au-delà de J+7 ne reçoit sa proposition qu'à l'approche du départ (`JOURS_PROPOSITION = 7`), donc aucune notification n'arrive pendant la recette. Correctif : refuser plus d'une action à la fois ; ajouter les secondes au suffixe ; prévenir quand `n > 7` et que la liaison est « à confirmer ».
+> 11. **MINEUR — `scripts/recette-pwa-lot3.js:5`** — l'en-tête cite `docs/specs/spec-pwa-lot3-prestataires.md §11`. Ce fichier n'existe pas dans cet arbre (`git ls-files` ne le connaît pas), alors que `docs/kb/pwa.md §13` le cite aussi. Correctif : pousser la spec sur la branche, ou corriger la référence.
+>
+> Note hors constat : `--cron` lance un passage COMPLET du cron de staging, pour tous les comptes, comme le prescrit `docs/STAGING.md §7`. Les alarmes au fondateur et les notifications des autres comptes de staging partent aussi.
+
+### 13.18 Suites données à la review du script de recette (25 novembre 2026)
+
+Aucun constat de sécurité : correction sans nouvelle review.
+
+1. **Bien non vérifié** — `berthe()` lit le bien par compte ET clé, refuse
+   s'il n'y en a pas exactement un, s'il est archivé (`archive_le`), ou si la
+   liaison appartient à un autre compte.
+2. **La proposition lue dans `offered_to`** — l'état lit `proposee_a` (repli
+   `offered_to`, même règle que `proposeesDe`) et affiche les prénoms et
+   l'échéance.
+3. **`--sejour` sans valeur partait aujourd'hui** — la valeur est exigée
+   (`--sejour=N`, 0 à 60), vérifiée avant toute lecture.
+4. **Chevauchement** — refusé s'il existe un séjour confirmé du bien sur ces
+   dates.
+5. **Nettoyage** — ne demande que le profil, retire aussi `menage_done`,
+   compte ce qu'il retire, recompte ce qui reste, et rappelle le `--cron` qui
+   referme une alarme de surréservation. Le marqueur hôte `menage_sans_personne`
+   n'est pas retiré : il ne joue que sur la notification de l'HÔTE, hors
+   périmètre de cette recette.
+6. **« vu »** — seulement si `vu_par` est la porteuse.
+7. **Redirection et 401** — `redirect: 'error'` ; un 401 n'est attribué au
+   secret que si le corps est celui du cron.
+8. **Bilan du cron** — contexte de repli (`etape`, sinon « sans contexte ») ;
+   relances « non lancées (avant 9 h à Paris) » quand le champ manque.
+9. **Lectures muettes** — chaque lecture de l'état arrête sur son erreur.
+10. **Actions** — une seule à la fois ; suffixe à la seconde ; avertissement
+    au-delà de 7 jours quand le bien est « à confirmer ».
+11. **Référence de la spec** — l'en-tête dit qu'elle vit sur `pwa-lot-3-spec`.
+
+### 13.19 Recette du 29 novembre 2026 (staging, Samsung de Thierry, Berthe Recette)
+
+Gestes de l'hôte joués par Claude dans le Chrome de Thierry (sa demande),
+script `--annuler` / `--retablir` / `--cron` par Thierry :
+
+| pièce | résultat |
+|---|---|
+| « Proposer » de l'hôte → « Ménage à confirmer » | **reçu** |
+| « Retirer la proposition » → « ne vous est plus confié » | **reçu** (un premier essai, 22 h 27, envoyé et accepté par le service — `dernier_envoi_le` posé — n'a rien montré : le téléphone était en « Ne pas déranger ») |
+| « Assigner » → « Nouveau ménage » | **reçu** |
+| réservation annulée + cron → « annulé » | **reçu** |
+| réservation rétablie + cron → « de nouveau prévu » (Q47) | ❌ **rien** : le ménage est revenu `orphaned`, sans porteuse |
+| proposition du moteur à la création (départ dans 3 jours) | ❌ **rien** : voir plus bas |
+
+**Défaut du retour (corrigé sur la branche, go de Thierry du 29 novembre).**
+« Assigner » pose `assigned_by = 'manual'`, et la résurrection d'un ménage
+verrouillé vidait `provider_id` : un ménage confié à la main revenait sans
+personne, et sa porteuse — prévenue de l'annulation — n'apprenait jamais son
+retour. Un test du lot 3 FIGEAIT ce comportement (« verrouillé : revient sans
+personne ») : REVIEW.md règle 17. Correctif : le verrou garde sa porteuse.
+
+**Silence à la création (question Q52 posée à Thierry, en attente).** Un
+ménage créé à moins de 7 jours du départ naît DÉJÀ proposé (ou attribué) par
+`colonnesAssignation`, et aucun avis ne part à la création — ni SMS avant le
+lot 3, ni notification depuis. `poserPropositionsDues` ne le reprend pas : il
+est déjà proposé. Seuls les départs à plus de 7 jours sont annoncés, à leur
+entrée dans la fenêtre. Le cas silencieux est donc la réservation de dernière
+minute, celle où l'avis compte le plus.
+
+**Hors lot, à router (moteur des prestataires).** Le ménage de test du
+28 novembre, passé, a été re-proposé à « Carla » le 29 au soir, avec une
+échéance après son départ : l'escalade d'une proposition expirée ne vérifie
+pas que le ménage est encore à venir.
+
+**Staging.** Le premier passage complet du cron a dépassé sa minute (504) ;
+les suivants : 35 s, puis 6 s. `CRON_SECRET` de staging était illisible
+(variable « sensible ») et absente du `.env.staging` de Thierry : une valeur
+NEUVE a été posée pour staging seul (écrite dans le fichier et dans Vercel
+sans affichage, staging redéployé).
+
+### 13.20 Trace de la review du correctif du retour (29 novembre 2026)
+
+Sous-agent, arbre `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`,
+HEAD `ea64d34e11171eb4f0becd234c63177aff261600`, diff non commité
+(`lib/cleaning/sync-menages-entite.js`, `tests/cleaning-sync-menages-entite.test.js`).
+Rapport tel quel :
+
+> **Arbre lu :** `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`, HEAD `ea64d34e11171eb4f0becd234c63177aff261600`. Je n'ai relu que le diff non commité, soit `lib/cleaning/sync-menages-entite.js` et `tests/cleaning-sync-menages-entite.test.js`. Pour la contre-épreuve, j'ai copié l'arbre hors du worktree, dans `/tmp`, puis supprimé la copie. Le worktree n'a pas bougé.
+>
+> **Mesures :** fichier de test sur l'arbre corrigé : 105 verts, 0 rouge ; même résultat avec l'horloge décalée à J+4, J+30, J+60 et J+200 ; code de HEAD avec les nouveaux tests : 1 rouge, le nouveau test, et lui seul — il rougit donc bien contre le code d'avant ; suites voisines (prise, offre, réassignation, notifications, archivage) : 196 verts, 0 rouge.
+>
+> **1. MINEUR — `lib/cleaning/sync-menages-entite.js:582-586` : une porteuse désactivée pendant l'annulation récupère le ménage sans le savoir, et l'hôte n'est pas alerté.** La branche reprend `m.provider_id` sans vérifier que la personne est encore active. Or la désactivation (`api/membres.js:509-518`, `basculerActivite`) passe `profiles.active` à false et supprime son lien, mais ne touche aucune ligne `menages`. Scénario : l'hôte confie à la main le ménage à Berthe ; le voyageur décale son départ, le ménage est annulé, Berthe reçoit « annulé » ; l'hôte désactive Berthe ; le voyageur revient sur sa date : le ménage est ressuscité avec `provider_id = Berthe`, statut `accepted` ; l'avis « de nouveau prévu » ne part pas (`profilNotifiable` rend `null` quand `active === false`, `lib/cleaning/notifier-prestataire.js:89`) ; côté hôte, aucune alerte (pas de « non assigné » puisque quelqu'un porte le ménage, `shared/menages-a-traiter.js:234` ; pas de « pas vu », sans lien il n'y a pas d'alerte, `:204-211`). Effet : le logement n'est couvert par personne, sans aucun signal. Avant le correctif, ce même cas revenait `orphaned`, donc « non assigné » chez l'hôte : c'est une régression, étroite mais réelle. Correctif proposé : avant la boucle, une seule lecture groupée de `profiles` (id, active) filtrée par `.in('id', porteuses)`, `account_user_id` et `access_mode = 'lien'` ; porteuse absente ou inactive → branche sans porteuse (`provider_id` null, `orphaned`, `accepted_at` null, motif « porteuse désactivée depuis l'annulation ») ; panne de cette lecture → on ne ressuscite pas ces lignes à ce cycle, elles restent `cancelled`, le compte va dans `results.errors` ; côté tests, une option `profils` au double, le nouveau test déclarant NOUVELLE active.
+>
+> **2. MINEUR — `lib/cleaning/sync-menages-entite.js:2` (« DOC : docs/kb/menage.md (modif = MEME COMMIT) ») et `:579-587` : la base de connaissance n'est pas mise à jour dans le même commit.** `docs/kb/menage.md:1229-1231` dit encore « Un ménage verrouillé revient sans personne : rien à prévenir » — maintenant faux. Les tableaux en `:2146` et `:2315` disent « résurrection → `orphaned` » : écrire « `accepted` chez sa porteuse s'il y en a une, `orphaned` sinon ». Le commentaire de `api/menages-public.js:936-937` est périmé de la même façon. Correctif : mettre ces trois endroits à jour dans le commit du correctif.
+>
+> **3. MINEUR — `tests/cleaning-sync-menages-entite.test.js:581-594` : le `accepted_at: null` de la branche sans porteuse (`sync:586`) n'est vérifié par aucun test.** Mesure : clé supprimée dans une copie, le fichier reste à 105 verts. Quand ça compte : une ligne annulée dont la porteuse a été supprimée — la clé étrangère est en `ON DELETE SET NULL` (`migrations/0000-schema-initial.sql:4149`), `provider_id` passe à null mais `accepted_at` garde l'ancienne date ; sans la clé, la ligne reviendrait `orphaned` avec une date de prise, et la fiche afficherait « pris le … » (`api/garde.js:541`). Correctif : dans ce test, donner à `ANNULE_VU` un `accepted_at` et vérifier `majVerrou.accepted_at === null`.
+>
+> **Réponses aux questions.** (1) Tous les chemins qui écrivent `assigned_by = 'manual'` avec une porteuse — « Assigner » ou d'office posée à la main (`api/menages.js:1242`), « Prendre » depuis l'appli prestataire (`api/menages-public.js:1988-2001`), acceptation d'une proposition sur une ligne déjà `manual` (`:1349`), refus avec relève par la porteuse d'office (`:1477-1479`), « Retirer la proposition » — : « revenir à elle » est juste partout, sauf pour une porteuse désactivée (constat 1). Refus sans relève, retrait par l'appli prestataire, « Personne » : `provider_id` null, branche sans porteuse, juste. Porteuse avec une proposition en cours vers B : la proposition tombe (`SANS_OFFRE`), acceptable. Porteuse supprimée : clé étrangère `SET NULL`, donc `orphaned`, juste. Porteuse déliée du bien entre-temps : même état qu'une ligne vivante, pas un défaut du diff (« Assigner » vise légitimement une personne sans liaison, `api/menages.js:1217-1222`). (2) Aucune contrainte de la table ne refuse la ligne écrite (`menages_accepted_a_un_porteur`, `menages_proposee_pas_a_soi`, `menages_offre_datee`, `menages_offre_pas_a_soi`, `menages_proposee_non_vide` satisfaites ; déclencheur `menages_offered_to_vers_liste` cohérent ; aucune contrainte sur `accepted_at`) ; `accepted` est le bon statut. (3) Omettre `accepted_at` est correct : l'annulation n'écrit que `status` et `updated_at` (`sync:670-671`), la ligne garde l'instant réel de la prise ; le compteur « acceptés depuis 7 jours » de l'accueil (`api/ecran/aujourdhui.js:988`) ne recompte pas le ménage. (4) Le nouveau test prouve le comportement (porteuse ≠ personne de garde, verrou et motif conservés, `accepted_at` non réécrit, « Vu » effacé, « de nouveau prévu » et pas « Nouveau ménage ») ; le test modifié change d'objet comme voulu et garde l'essentiel ; il manque la vérification de `accepted_at` (constat 3).
+>
+> **Hors du diff, à signaler à la session concernée.** Dans `api/menages-public.js`, la branche finale du refus (`:1467-1494`) n'a pas de `.neq('status', 'cancelled')`, contrairement à l'acceptation (`:1373`) et au reste du tour (`:1444`). Une appli restée ouverte peut donc refuser sur un ménage annulé et repasser la ligne en `accepted` avec la porteuse d'office, ou en `orphaned` avec le verrou. Le cycle suivant la ré-annule, et la nouvelle porteuse reçoit un « annulé » pour un ménage qu'on ne lui avait pas annoncé.
+
+### 13.21 Suites données à la review du correctif du retour (29 novembre 2026)
+
+Aucun constat de sécurité : correction sans nouvelle review.
+
+1. **Porteuse désactivée** — une lecture groupée de `profiles` (id, compte,
+   `active`, `access_mode = 'lien'`) avant la boucle ; une porteuse inactive
+   ou absente fait revenir le ménage `orphaned`, verrou gardé, motif « Porteuse
+   desactivee depuis l'annulation. » ; une panne de cette lecture laisse ces
+   lignes annulées (reprises au cycle suivant) et s'inscrit dans
+   `results.errors` (`sync_menages_entite_porteuses`). Deux tests.
+2. **Documentation** — `docs/kb/menage.md` (Q47 et les deux tableaux des
+   écrivains du verrou) et le commentaire de `api/menages-public.js` disent la
+   règle nouvelle.
+3. **`accepted_at` sans porteuse** — vérifié à `null` dans le test du
+   verrouillé sans porteuse.
+
+Contre-épreuve : les trois tests neufs rougissent contre `ea64d34e`.
+Le constat « hors diff » (refus sur un ménage annulé, `api/menages-public.js`)
+est routé avec ceux du moteur, §13.19.
+
+### 13.22 Q52 : un ménage qui naît près du départ prévient (29 novembre 2026)
+
+Décision de Thierry (« oui », puis go) sur le constat du §13.19. Dans
+`synchroniserMenages`, après l'insertion réussie, chaque ménage CRÉÉ dans la
+fenêtre de proposition (`dansLaFenetreDeProposition`, J-1 à J+7) ET à venir
+(`aVenir`) pousse dans la file des avis du cycle : `nouveau` à sa porteuse
+d'office, `proposition` (avec `expireLe` = `offer_expires_at`) à chaque
+sollicitée. (Version de la review : voir §13.24 — trois chemins, pas de
+« Nouveau ménage » à côté d'un tour ni quand la relance « Vu » du passage s'en
+charge, et une proposition non annoncée est retirée plutôt que perdue.) La
+relecture des lignes créées porte désormais `offer_expires_at`.
+Spec : Q47 bis et Q52 ajoutées à la table des décisions (`pwa-lot-3-spec`,
+`a2c416f3`). Guide : la section 11 annonçait déjà « attribué » et « proposé ».
+Tests : deux tests qui comptent (rouges contre `530ffd89`) et une garde des
+cas muets (départ lointain, passé, création refusée).
+
+### 13.23 Trace de la review de Q52 (29 novembre 2026)
+
+Sous-agent, arbre `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`,
+HEAD `530ffd89b930117670e8aee12ea7dd20861bd0ae`, diff non commité
+(`lib/cleaning/sync-menages-entite.js`, `tests/cleaning-sync-menages-entite.test.js`,
+`docs/kb/menage.md`, `docs/kb/pwa.md`). Rapport tel quel :
+
+> Arbre lu : `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`, HEAD `530ffd89b930117670e8aee12ea7dd20861bd0ae`. J'ai relu le diff non commité : `lib/cleaning/sync-menages-entite.js`, `tests/cleaning-sync-menages-entite.test.js`, `docs/kb/menage.md` et `docs/kb/pwa.md`. Pour vérifier les contrats, j'ai lu sans sortir de cet arbre `api/cron.js`, `api/menages-public.js`, `lib/cleaning/{assign,notifier-prestataire,relance-validation,menage-perdants}.js` et la version 2.102.1 de postgrest-js dans `node_modules`. Tests lancés : le fichier du lot passe à 110/110. Les six fichiers voisins (`cleaning-notifier`, `notifications-menages`, `pwa-prendre-menage`, `logement-archive`, `migration-purge-futur`, `pas-de-jetables`) passent à 148/148. `git status` est identique avant et après.
+>
+> **1. MAJEUR — Deux SMS dans le même cycle avec `relancerValidations`, pour un ménage d'aujourd'hui ou de demain** — `lib/cleaning/sync-menages-entite.js:564`. Dans le même appel du cron, `sync_menages` (`api/cron.js:511`) tourne avant `relance_validation` (`api/cron.js:568`). À partir de 9 h de Paris, la relance prend tout ménage `accepted`, avec une porteuse, dont le départ est aujourd'hui ou demain et dont le marqueur du jour est vide (`relance-validation.js:80`, `106-111`). Un ménage qui naît d'office ce jour-là remplit toutes ces conditions. Q52 envoie `notifierAssignation`, puis la relance envoie `notifierValidationAttendue` quelques secondes plus tard. Pour J0 et J+1, `estUrgent` force le SMS même si la notification est arrivée (`notifier-prestataire.js:158-171`). Scénario : une réservation tombe à 15 h pour un départ demain, Régina porte d'office ; elle reçoit « Nouveau menage vous est attribue : … », puis « Un menage vous a ete attribue le … Ouvrez votre page et touchez Vu. » — 2 SMS sur la clé Brevo de l'hôte, 2 e-mails, et une notification qui sonne deux fois (même `tag`) ; c'est justement le cas de dernière minute que Q52 vise ; avant 9 h, les deux SMS arrivent à environ deux heures d'écart. Correctif : ne pas pousser `nouveau` quand la relance de ce cycle s'en charge : départ ≤ demain (jour de Paris) et heure de Paris ≥ `HEURE_DE_RELANCE`, exporté par `relance-validation.js` ; calculer le jour avec `jourDeParis` (`menage-perdants.js`), pas `estUrgent` (les tests remplacent `notifier-prestataire` par un double qui ne l'exporte pas). Que faire avant 9 h est un choix produit pour Thierry. Ajouter un test.
+>
+> **2. MAJEUR — Un avis « proposition » non envoyé n'est jamais rattrapé, et la proposition expire comme si la personne n'avait pas répondu** — `lib/cleaning/sync-menages-entite.js:563-565` et `762-781`. La proposition est écrite à l'upsert (l.538), avant qu'on sache si l'avis passera sous le plafond. Ce qui empêche l'envoi : le plafond de 30, les 15 s, ou une fonction tuée entre l'upsert et la boucle (60 s, et le dispatch passe après). Rien ne rattrape ensuite : `poserNouveauxTours` saute le ménage (`.is('proposee_a', null)`, l.1062) ; `elargirToursEnCours` ne prévient que les `nouvelles` (l.1335) ; le ménage n'est jamais recréé. À l'échéance, une ligne `expired` est écrite par personne (l.904) ; `chargerRefus` la compte comme un refus (`assign.js:219-221`) ; la personne est exclue de ce ménage ; sans porteuse, le ménage passe `orphaned` et l'hôte reçoit l'alerte « proposition expirée ». `elargirToursEnCours` applique la règle inverse, exprès (l.1305-1308 : « LE PLAFOND AVANT D'ECRIRE »). Le commentaire des l.749-750 (« au cycle suivant, le ménage est déjà annulé ou revenu ») ne vaut pas pour un ménage qui vient de naître. Scénario : activation d'une conciergerie de 8 biens, environ 3 départs par bien entre J0 et J+7, une porteuse et un tour d'une personne : environ 48 avis ; 30 partent, 18 sont coupés — les plus lointains (J+5 à J+7), donc des propositions à 48 h ; 48 h plus tard, elles expirent, les personnes sollicitées sont exclues, et l'hôte reçoit une vague d'alertes « sans personne » ; `results.errors` dit seulement « 18 avis (ne, annule ou revenu) non envoyes ». Correctif, option a : pour chaque avis `proposition` non tenté, retirer la proposition sous condition (`SANS_OFFRE`, plus `status: 'unassigned'` s'il n'y a pas de porteuse, `.contains/.containedBy('proposee_a', tour)`) ; `poserPropositionsDues` la reposera alors et préviendra au cycle suivant, avec une échéance neuve. Option b : un marqueur persistant « avis de naissance dû » (migration), qui seul couvre aussi le cas de la fonction tuée. Dans les deux cas, détailler par type les avis coupés dans le message d'erreur.
+>
+> **3. MAJEUR — Le même trou reste ouvert sur les deux autres chemins qui posent une proposition dans la fenêtre** — `lib/cleaning/sync-menages-entite.js:641-647` (résurrection) et `664-683` (rattrapage). `colonnesAssignation` (l.149-150 : « pour les trois chemins ») pose `proposee_a` dans la fenêtre à la création, à la résurrection et au rattrapage ; Q52 ne couvre que la création. Au rattrapage : aucun avis ; à la résurrection : un avis à `colonnes.provider_id` seulement ; dans les deux cas, `poserNouveauxTours` saute ensuite le ménage. Scénario A : l'hôte branche son PMS, puis lie Lena (à confirmer, tous les jours) ; les ménages créés avant la liaison ont `assigned_by: null` (`AUCUNE_CANDIDATE`), donc `poserNouveauxTours` (`.eq('assigned_by', 'auto')`) ne les verra jamais ; le seul chemin est le rattrapage, qui propose à Lena le ménage de J+3 sans rien lui dire ; la proposition expire, Lena est exclue, l'hôte est alerté. Scénario B : un ménage est proposé à Lena, la réservation disparaît (Lena reçoit « annulé »), puis revient ; le ménage est ressuscité et reproposé à Lena sans aucun avis : elle le croit annulé. Correctif : pousser `proposition` sur ces deux chemins, et `nouveau` pour une porteuse d'office au rattrapage, sous la règle du constat 1 ; porter l'échéance dans l'entrée de file (`{ type, m, qui, expireLe: colonnes.offer_expires_at }`) — la l.771 lit `m.offer_expires_at`, qui sur ces chemins est la ligne `existant` d'avant l'écriture : échéance périmée ou nulle. Si le périmètre de Q52 est volontairement limité à la naissance, le dire dans la KB et le faire trancher par Thierry.
+>
+> **4. MINEUR — Deux écarts avec la pose différée** — `lib/cleaning/sync-menages-entite.js:563-565`. (a) Ménage né porté d'office ET proposé : la porteuse reçoit « Nouveau menage vous est attribue » alors qu'une autre personne est sollicitée ; si celle-ci accepte, `api/menages-public.js:1355` transfère le ménage sans aucun avis à l'ancienne porteuse ; le même ménage, quand il entre dans la fenêtre par la pose différée, ne prévient que la sollicitée (l.1183-1196). Correctif : pas de `nouveau` quand `proposeesDe(m).length` est non vide, sinon faire trancher par Thierry (`pwa.md:3163` présente le double avis comme acquis). (b) Ménage de la veille (J-1) : la fenêtre de proposition inclut J-1, et le moteur y pose une proposition à une heure d'échéance ; Q52 la tait (`aVenir`), alors que `poserNouveauxTours` notifie à J-1 (l.1053). À aligner ou à documenter.
+>
+> **5. MINEUR — Ordre de la file et message d'erreur** — `lib/cleaning/sync-menages-entite.js:753`, `779`. Le tri se fait par date seule et il est stable ; à date égale, les avis de naissance (poussés en premier, l.563) passent devant les annulations (l.739) ; comme Q52 se limite à J0..J+7, c'est acceptable, mais à date égale une annulation mérite de passer d'abord — départage proposé : annulation, puis proposition, puis retour, puis nouveau. Le message : le compte est juste, mais il affiche toujours `BUDGET_AVIS_MS / 1000` même quand `opts.budgetAvisMs` le remplace (défaut antérieur au diff), et il ne détaille pas les avis coupés par type.
+>
+> **6. MINEUR — Les tests ne gardent pas la colonne ajoutée et ne modélisent pas le conflit** — `tests/cleaning-sync-menages-entite.test.js:91`, `128-137`, `554-596`. `select: () => …` ignore la liste des colonnes : si on retire `offer_expires_at` du select de la l.538, le test de la l.566 reste vert, alors qu'en production « Répondez avant » disparaîtrait ; correctif : `select: (cols) => repUpsert(rows, cols)` avec une projection. Le double rend toutes les lignes passées et ne modélise jamais `DO NOTHING` : ajouter un test où `repUpsert` ne rend qu'une partie des lignes. Cas manquants : ménage porté d'office ET proposé ; avis de naissance mêlés à des annulations sous le plafond (ordre et message) ; doublon avec la relance (constat 1) ; `proposition` à J-1 (4b). Prouvé : `nouveau`, `proposition` avec son échéance, et le silence pour un départ lointain, un départ passé et une création refusée.
+>
+> **7. MINEUR — Documentation contradictoire** — `docs/kb/menage.md:1217-1219`, `1242`, `1253-1258` ; `docs/kb/pwa.md:3156-3170`. `menage.md:1217-1219` dit encore « sans avis quand il est créé d'office : le moteur ne prévient pas des ménages qu'il crée » — faux désormais dans la fenêtre ; même chose dans le commentaire de `notifier-prestataire.js:297-302` (hors diff, à corriger dans le même commit). `menage.md:1242` : « un départ lointain reste annoncé à son entrée dans la fenêtre » — vrai pour une proposition, faux pour une porteuse d'office (elle n'a que la relance de la veille). `menage.md:1253-1258` dit encore « (annulé, revenu) » et « perdu (au cycle suivant…) ». `pwa.md` §13.22 : « ce qui dépasse est compté dans `results.errors` » — exact, mais incomplet (constat 2).
+>
+> **Vérifié et sans défaut.** L'upsert : postgrest-js 2.102.1 envoie `Prefer: resolution=ignore-duplicates` (`node_modules/@supabase/postgrest-js/dist/index.cjs:4206`) ; la requête devient `INSERT … ON CONFLICT (user_id, property_id, booking_id, departure_date) DO NOTHING RETURNING` : seules les lignes réellement insérées reviennent — aucun second avis pour deux cycles concurrents, un archivage en parallèle (`lib/logement/archive.js:142`), une lecture des ménages existants tronquée à 2000 ; si une autre contrainte est violée, tout le lot échoue et aucun avis ne part. Les autres chemins : `poserNouveauxTours` ne reprend pas un ménage né proposé ; `elargirToursEnCours` peut élargir un tour né proposé sans reprévenir la première sollicitée ; un départ déplacé donne « annulé » sur l'ancienne date et « Nouveau ménage » sur la nouvelle. Le plafond : la file reste à 30 tentatives par cycle pour toute la plateforme, partagées avec « annulé » et « revenu » ; à l'activation, le nombre d'avis est, pour chaque départ entre J0 et J+7, la porteuse s'il y en a une plus le nombre de personnes du tour.
+
+### 13.24 Suites données à la review de Q52 (29 novembre 2026)
+
+Aucun constat de sécurité : correction sans nouvelle review (règle « une
+review par commit »). Une fonction `annoncer(m, colonnes)` sert les TROIS
+chemins qui posent une assignation dans la fenêtre.
+
+1. **Double SMS avec la relance** — pas de « Nouveau ménage » quand la relance
+   « Vu » du même passage s'en charge (départ aujourd'hui ou demain, heure de
+   Paris ≥ `HEURE_DE_RELANCE`). Avant 9 h, l'avis part, comme pour un
+   « Assigner » de l'hôte : même comportement qu'aujourd'hui, pas une décision
+   nouvelle. Trouvé par son test : l'heure lue par `format` en `fr-FR` valait
+   « 10 h », donc `NaN` — lue par `formatToParts`.
+2. **Proposition non annoncée** — option a : retirée sous condition du tour
+   exact (`contains` + `containedBy`, `neq cancelled`), statut `accepted` ou
+   `unassigned`, seulement si aucune personne du tour n'a été tentée ; la pose
+   différée la repose avec son avis. `bilan.propositions_retirees`. La
+   fonction tuée entre l'écriture et l'envoi reste non couverte (option b,
+   marqueur persistant : non retenue, elle demande une migration).
+3. **Résurrection et rattrapage** — annoncés ; l'échéance est celle de la
+   ligne ÉCRITE, portée par l'entrée de file (`expireLe`).
+4. **(a)** pas de « Nouveau ménage » à côté d'un tour ; **(b)** une
+   proposition à J-1 s'annonce (fenêtre seule), une attribution exige un
+   ménage à venir.
+5. **Ordre** — à date égale : annulation, proposition, retour, attribution ;
+   le message dit la durée APPLIQUÉE et détaille les coupes par type.
+6. **Tests** — le double projette sur les colonnes du `select`, ne rend que
+   les lignes insérées (`conflits`), et trace l'ordre des avis ; neuf tests
+   neufs, dix rouges contre `530ffd89`.
+7. **Documentation** — `docs/kb/menage.md` (annulé, né ou repris, plafond) et
+   le commentaire de `notifierAnnulation`.
