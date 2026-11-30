@@ -45,22 +45,42 @@
 
 /* ---------- La frise ---------- */
 .yfe-frise {
+  position: relative; /* la sonde de mesure se place DANS la frise */
   border: 1px solid var(--border); border-radius: var(--radius-card);
   padding: 18px 18px 14px; display: flex; flex-direction: column; gap: 6px;
 }
 .yfe-frise__mois-ligne { position: relative; height: 18px; overflow: hidden; }
 .yfe-frise__mois {
   position: absolute; top: 0; padding-inline-start: 6px;
-  font-size: 12px; color: var(--muted); font-weight: var(--fw-medium); white-space: nowrap;
+  color: var(--muted); white-space: nowrap;
 }
+/* ⚠ LA POLICE D'UN NOM DE MOIS ET D'UNE BARRE EST DÉCLARÉE UNE FOIS, POUR ELLE
+   ET POUR SA SONDE : la page mesure un nom avec la sonde avant de décider s'il
+   tient (spec §18), et deux polices écrites deux fois finiraient par différer. */
+.yfe-frise__mois, .yfe-frise__sonde--mois { font-size: 12px; font-weight: var(--fw-medium); }
 .yfe-frise__piste { position: relative; }
 .yfe-frise__trait { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
 .yfe-barre {
   position: absolute; height: 18px; border: 0; padding: 0 6px; border-radius: 4px;
-  font-size: 11px; font-weight: var(--fw-semibold); text-align: start;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.yfe-barre[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 2px; }
+.yfe-barre, .yfe-frise__sonde--barre { font-size: 11px; font-weight: var(--fw-semibold); }
+/* ⚠ LA BARRE OUVERTE SE VOIT (review du 29 novembre 2026) : la règle visait
+   `aria-pressed`, que les barres ne portent pas — aucune barre ouverte n'était
+   marquée à l'œil. La barre dont un AUTRE membre est ouvert (le week-end,
+   depuis sa carte) porte le même trait (spec §18.1, point 1). */
+.yfe-barre[aria-expanded="true"], .yfe-barre--membre-ouvert { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* Le nom ne tient pas : la barre porte le chiffre de son niveau, centré
+   (spec §18.1, point 2). Jamais de points de suspension : un nom coupé ne se
+   lit pas, et c'est le défaut que ce lot ferme. */
+.yfe-barre--chiffre { padding: 0 2px; justify-content: center; text-align: center; text-overflow: clip; }
+/* La sonde qui mesure un nom avant de l'écrire (page, `mesurerTexte`) : la
+   police de la barre ou du mois (règles ci-dessus), sans marge, hors de la vue.
+   Elle ne porte PAS la classe de la barre : elle n'en est pas une. */
+.yfe-frise__sonde {
+  position: absolute; inset-inline-start: 0; top: 0; width: auto; height: auto;
+  padding: 0; visibility: hidden; pointer-events: none; white-space: nowrap;
+}
 .yfe-frise__aide { font-size: 12px; color: var(--muted); }
 
 /* ---------- Les filtres ---------- */
@@ -261,6 +281,6 @@
   .yfe-editeur__niv { flex: 1 1 calc(50% - 6px); }
   .yfe-cal__sep { display: block; font-size: 11px; color: var(--muted); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: 0.04em; padding: 6px 2px 0; }
   .yfe-frise { padding: 12px; }
-  /* Treize mois sur 350 px : un sur deux, sinon les noms se chevauchent. */
-  .yfe-frise__mois:nth-child(even) { visibility: hidden; }
+  /* Les noms des mois s'espacent d'eux-mêmes : le rendu n'écrit que ceux qui
+     tiennent (spec §18.1, point 5 ; il remplace le « un mois sur deux »). */
 }
