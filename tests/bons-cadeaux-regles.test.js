@@ -152,3 +152,55 @@ test('l e-mail echappe ce que l acheteur a tape, et reprend les textes du bon', 
   }
   assert.ok(!/deux personnes|écrivez à|appelez/i.test(html))
 })
+
+// ─── Lot A1-bis (spec §15) : le lien vers le site d'un logement ──────────────
+test('LE TEST QUI COMPTE : un lien de site n existe que pour une adresse https sure, batie par le serveur', () => {
+  assert.equal(K.urlDuSite('ofurofutari.fr'), 'https://ofurofutari.fr/')
+  assert.equal(K.urlDuSite('coeurdevie65.com/la-bulle'), 'https://coeurdevie65.com/la-bulle')
+  assert.equal(K.urlDuSite('  https://ofurofutari.fr/le-rituel  '), 'https://ofurofutari.fr/le-rituel')
+  assert.equal(K.urlDuSite('HTTPS://Ofurofutari.fr'), 'https://ofurofutari.fr/')
+  // Le port par defaut s'efface : seule la garde `u.port` refuse un autre port.
+  assert.equal(K.urlDuSite('https://ofurofutari.fr:443/x'), 'https://ofurofutari.fr/x')
+  // Un `%` dans le CHEMIN, `?` et `#` gardent leur lien : seul le nom d'hote est compare.
+  assert.equal(K.urlDuSite('ofurofutari.fr/la%20bulle?x=1#y'), 'https://ofurofutari.fr/la%20bulle?x=1#y')
+  for (const v of [
+    'javascript:alert(1)', 'JavaScript:alert(1)', ' javascript:alert(1)', 'data:text/html,x',
+    'vbscript:x', 'http://ofurofutari.fr', '//evil.fr', 'https://user:pw@evil.fr', 'https://evil.fr@ofurofutari.fr',
+    'ofurofutari.fr:8080', 'localhost', 'https://127.0.0.1/', '10.0.0.1', 'a b.fr', 'x"onmouseover=1.fr',
+    "o'f.fr", 'ofuro<futari.fr', 'https://\\evil.fr', 'mailto:a@b.fr', 'x'.repeat(201) + '.fr', '', null, undefined, 42,
+    // review A1-bis, constat 2 : chaque garde a son cas, que seule elle refuse
+    'https://ofurofutari.fr:8080', 'evil.fr:443', ['ofurofutari.fr'],
+    // review A1-bis, constat 1 : l'Unicode que l'IDNA convertit en point, en
+    // barre ou en lettre — le texte lu et la destination divergeraient
+    'coeurdevie65.com\u2215la-bulle.fr', 'ofurofutari.fr\u3002evil.com', 'ofurofutari.fr\uff0eevil.com',
+    '\u24d4\u24e5\u24d8\u24db.com', 'ofurofutari.fr\u200b', 'café.fr',
+    // review 2 du lot A1-bis, constat 1 : le meme Unicode, encode en `%XX`
+    // dans le nom d'hote — de l'ASCII imprimable que le parseur decode
+    'ofurofutari.fr%2Eevil.com', 'ofurofutari.fr%E3%80%82evil.com', 'coeurdevie65.com%E2%88%95la-bulle.fr',
+    '%E2%93%94%E2%93%A5%E2%93%98%E2%93%9B.com', 'ofurofutari%2efr', '%6Ffurofutari.fr', 'https://ofurofutari.fr%2Eevil.com/x'
+  ]) {
+    assert.equal(K.urlDuSite(v), '', `aucun lien pour ${JSON.stringify(v)}`)
+  }
+})
+
+test('les cartes des biens portent le texte du site ET son lien, rien de plus pour un site douteux', () => {
+  const offre = {
+    token: 'o'.repeat(43), name: 'Rien que nous deux',
+    content: { fr: { biens: {
+      p1: { nom: 'Ofuro Futari · Toulouse', site: 'ofurofutari.fr' },
+      p2: { nom: 'La bulle', site: 'javascript:alert(1)' },
+      // review 2 du lot A1-bis, constat 2 : une valeur qui n'est pas du texte
+      // n'est ni un lien, ni un texte affiche (« [object Object] »)
+      p3: { nom: 'Autre', site: ['ofurofutari.fr'] }
+    } } }
+  }
+  const c = K.cartesDesBiens(offre, [...BIENS, { property_id: 'p3', name: 'Autre' }], 'fr')
+  assert.deepEqual(c.map(b => [b.site, b.site_url]), [
+    ['ofurofutari.fr', 'https://ofurofutari.fr/'],
+    ['javascript:alert(1)', ''],
+    ['', '']
+  ])
+  const bon = K.contenuDuBon({ bon: BON, offre, biens: BIENS, code: 'X' })
+  assert.equal(bon.biens[0].site_url, 'https://ofurofutari.fr/', 'le bon imprimable recoit le meme lien')
+  assert.deepEqual(K.cartesDesBiens(OFFRE, BIENS, 'fr').map(b => b.site_url), ['', ''], 'sans site, aucun lien')
+})

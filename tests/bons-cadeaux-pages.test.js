@@ -184,3 +184,47 @@ test('le bon imprimable : un fragment mal forme ne coute aucune requete', async 
   assert.equal(p.appels.length, 0)
   assert.match(p.d.getElementById('etat').textContent, /n’est plus valable/)
 })
+
+// ─── Lot A1-bis (spec §15) : le site de chaque logement ──────────────────────
+const SITES = [
+  { etiquette: 'En centre-ville…', nom: 'Ofuro Futari', description: '', site: 'ofurofutari.fr', site_url: 'https://ofurofutari.fr/' },
+  { etiquette: '… ou à la montagne', nom: 'La bulle', description: '', site: 'coeurdevie65.com/la-bulle', site_url: '' },
+  // Un serveur d'avant le lot, ou un site douteux : la page ne fabrique JAMAIS
+  // un href depuis le texte, ni depuis un site_url qui ne serait pas https.
+  { etiquette: '', nom: 'Piège', description: '', site: 'javascript:alert(1)', site_url: 'javascript:alert(1)' }
+]
+
+function verifierSites (d, cartes) {
+  const attendus = cartes.filter(b => /^https:\/\//.test(b.site_url))
+  const a = [...d.querySelectorAll('#biens a.site')]
+  assert.deepEqual(a.map(e => e.getAttribute('href')), attendus.map(b => b.site_url), 'un lien seulement depuis un site_url https')
+  assert.deepEqual(a.map(e => e.textContent), attendus.map(b => b.site))
+  for (const e of a) {
+    assert.equal(e.getAttribute('target'), '_blank')
+    assert.match(e.getAttribute('rel'), /noopener/)
+    assert.match(e.getAttribute('rel'), /noreferrer/, 'review A1-bis, constat 3 : le site de l hote ne recoit pas l URL de la page')
+  }
+  assert.deepEqual([...d.querySelectorAll('#biens .site')].map(e => e.textContent), cartes.map(b => b.site), 'l adresse reste lisible, en texte')
+  assert.ok(![...d.querySelectorAll('#biens [href]')].some(e => /^javascript:/i.test(e.getAttribute('href'))))
+}
+
+test('LE TEST QUI COMPTE : la page d achat montre le site de chaque logement, en lien https seulement', async () => {
+  const offre = { ...OFFRE, contenu: { ...OFFRE.contenu, fr: { ...OFFRE.contenu.fr, biens: SITES } } }
+  const p = charger('offrir.html', `https://hote.test/offrir/${JETON}`, (u) => u.startsWith('/api/bon-public?') ? { status: 200, corps: offre } : null)
+  await attendre()
+  verifierSites(p.d, SITES)
+  assert.equal(p.d.querySelectorAll('#biens a.site').length, 1)
+  assert.equal(p.appels.length, 1, 'aucun appel de plus pour afficher les sites')
+})
+
+test('LE TEST QUI COMPTE : le bon imprimable montre le site de chaque logement, en lien https seulement', async () => {
+  // Le bon montre deux logements au plus (sa mise en page) : deux rendus.
+  const jeton = 'j'.repeat(43)
+  for (const cartes of [[SITES[0], SITES[2]], [SITES[1], SITES[0]]]) {
+    const p = charger('bon.html', `https://hote.test/bon#${jeton}`, () => ({ status: 200, corps: { bon: { ...BON, biens: cartes } } }))
+    await attendre()
+    verifierSites(p.d, cartes)
+    assert.equal(p.d.querySelectorAll('#biens a.site').length, 1)
+    assert.equal(p.appels.length, 1)
+  }
+})

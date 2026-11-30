@@ -131,3 +131,37 @@ La page d'achat est alors `https://<domaine>/offrir/<JETON>`.
 3. Acheter un bon de 50 € avec une vraie carte : e-mail reçu de l'adresse de
    l'hôte, lien « Voir et imprimer le bon » → bon A4 avec QR ; scanner le QR.
 4. Rembourser ce bon dans Stripe (ou le garder) : le bon passe « annulé ».
+
+## 8. Résultat — staging, 30 novembre 2026 (Thierry présent)
+
+Déroulée dans le Chrome de Thierry, sur `hotesmart-staging` (base
+`ortyofzzdsthlhqmzsnq`), déploiement de `staging` = `01337f6f` puis son
+redéploiement (variable corrigée, voir plus bas). **Tout est conforme.**
+
+| pièce | attendu | mesuré |
+|---|---|---|
+| offre de test | deux biens de recette jouant Ofuro Futari et La bulle (staging n'a pas les vrais) ; textes FR/ES/EN de brouillon | `819429c3…`, 2 biens |
+| `/offrir` sans compte Stripe | vente fermée | « Le paiement en ligne n'est pas disponible », bouton grisé, achat 409 `paiement_non_configure` |
+| `/offrir` avec clé SANS droit Webhook | vente fermée (review 3, constat 1) | « Mode test » affiché, bouton grisé, achat 409 |
+| `/offrir` avec webhook | vente ouverte, « Mode test » | `paiement = { actif: true, mode: 'test' }` |
+| achat 120 € (carte de test) | retour « Merci », un bon | « Merci ! … », 1 bon : 12000 / 12000 EUR, 30/11/2026 → 30/11/2027, `active`, `livemode = false`, journal `achat 12000`, champs saisis gardés, `source = recette` |
+| e-mails | `echec` sur staging (pas de Brevo) | acheteur `echec` (« brevo_non_configure ; repli : ALERT_BREVO_API_KEY absente »), hôte `echec` ; alarmes `bon_email_non_envoye` ×1 et `bon_vente_non_annoncee` ×1 |
+| bon imprimable | bandeau test, QR vers « Utiliser mon bon » | conforme ; un message tapé en HTML reste du texte |
+| remboursement 20 € | solde 100 € | 10000, `refunded_cents` 2000, `active`, journal `remboursement -2000` |
+| remboursement du reste | bon annulé | 0, 12000, `cancelled`, journal `annulation -10000` ; `/bon` affiche « Ce bon a été annulé. » |
+| `sale_active = false` | `/offrir` fermé, `/utiliser` servi | 404 et 200 ; vente rouverte ensuite |
+| « Utiliser mon bon » | code, deux bulles, aucun lien | conforme (« ouvre le 18 décembre 2026 ») |
+
+**Trouvé en chemin, hors du lot :**
+- `BOOKING_SECRET_ENCRYPTION_KEY` de staging faisait **24 octets au lieu de
+  32** : aucune clé Stripe ne pouvait se connecter sur staging (journal Vercel
+  `[stripe-hote] connexion`). Remplacée par Thierry (valeur générée et posée
+  par lui), puis redéploiement du même commit. Rien n'avait pu être chiffré
+  avec l'ancienne valeur : rien n'est perdu.
+- Journal Vercel : `[email-guestflow] colonnes d'expediteur absentes, repli
+  sur le defaut — migration 2026-09-17 a appliquer` — une migration de
+  septembre absente de staging. Sans effet sur la recette (pas de Brevo).
+
+**Reste pour la production** : les textes de l'offre validés par Thierry, sur
+ses vrais biens et leurs liens actifs ; puis migration et contrôle (9/9)
+AVANT le merge dans `main`, et l'achat réel de 50 € du §7.
