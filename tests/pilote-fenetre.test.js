@@ -239,7 +239,9 @@ test('LE TEST QUI COMPTE : l ecran dit « pas encore ouverte », jamais « ferme
     'aucun compte recopie dans la page')
   // La legende l'explique une fois pour le mois — et SEULEMENT si l'etat peut
   // apparaitre : un hote en mode calendrier n'a pas de fenetre a lire.
-  assert.ok(/\$\{a \? b\('#B5C9DA', 'pas encore ouverte'/.test(src), 'legende conditionnelle')
+  // (Gris pointille depuis le 30 novembre 2026 : le bleu #B5C9DA se lisait
+  // comme le niveau 2 de la palette bleue — spec-palette-niveaux-bleue.md §4.)
+  assert.ok(/\$\{a \? b\('var\(--text3\)', 'pas encore ouverte'/.test(src), 'legende conditionnelle')
   assert.ok(/const a = \(d\.nuits \|\| \[\]\)\.some\(n => n\.hors_fenetre\)/.test(src))
   // Et son style existe : un etat sans style est invisible (lecon des trois
   // defauts de mise en page du chantier prestataires).

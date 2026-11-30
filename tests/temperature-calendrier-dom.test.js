@@ -123,7 +123,9 @@ test('pas de mode sombre : aucune variante sombre des couleurs de niveaux', () =
   // retiree inversait precisement.
   // ⚠ ET LE RENVOI PORTE UN REPLI : ce module vit dans shared/, il doit rendre
   // quelque chose meme si la feuille qui porte l echelle n est pas chargee.
-  assert.match(SOURCE, /--tc-pic:\s*var\(--niveau-5,\s*#222222\)/,
+  // (Le repli suit la valeur de la source : bleu acier depuis le 30 novembre
+  // 2026. tests/palette-niveaux.test.js exige que TOUS les replis la suivent.)
+  assert.match(SOURCE, /--tc-pic:\s*var\(--niveau-5,\s*#1C3A5A\)/,
     'l echelle claire reste : « Pic » est le plus fonce, et c est le sens')
 })
 

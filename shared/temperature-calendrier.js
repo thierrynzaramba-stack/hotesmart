@@ -38,8 +38,14 @@ function listeDuJour (x) {
     + `<dt>Demande du marché</dt><dd>${sens(sn.demande)} <span class="non-calc">(non comptée dans le niveau : elle date du calcul)</span></dd></dl>`
 }
 
-// Quatre paliers, et ils prennent L'ECHELLE D'ENCRE depuis le 3 novembre 2026.
-// Injecte une fois par page.
+// Quatre paliers, et ils prennent L'ECHELLE DES NIVEAUX (Creux = niveau 1 …
+// Pic = niveau 5, decision du 3 novembre 2026). Injecte une fois par page.
+//
+// ⚠ DEPUIS LE 30 NOVEMBRE 2026, CETTE ECHELLE EST EN BLEU ACIER (decision de
+// Thierry, docs/specs/spec-palette-niveaux-bleue.md) : le calendrier du marche
+// la suit par ses jetons. Le bleu des paliers n'est PAS le bleu vif des
+// actions (saturation 35-53 % contre 83 %) — a regarder en recette, puisque
+// l'historique ci-dessous dit pourquoi il etait parti.
 //
 // ⚠ LE BLEU EST PARTI, ET C'ETAIT LA DEMANDE — recette de Thierry sur staging :
 // « le calendrier AirROI quitte le bleu (reserve au cliquable) et passe sur
@@ -56,9 +62,8 @@ function listeDuJour (x) {
 // chargent ce module — marche-temperature et marche-global — chargent aussi
 // public/style.css, ou l'echelle est declaree une fois.
 //
-// ⚠ ET LE TEXTE GAGNE AU PASSAGE : 16,25 / 14,60 / 11,97 / 15,91:1 contre
-// 12,18 / 8,71 / 4,76 / 10,43:1 en bleu. Le palier « favorable » etait le plus
-// juste, a 4,76:1.
+// ⚠ LE TEXTE, MESURE : 13,66 / 6,99 / 6,82 / 11,65:1 en bleu acier (30
+// novembre), contre 16,25 / 11,97 / 5,18 / 15,91:1 sur l'echelle d'encre.
 const STYLES = `
   :root {
     /* ⚠ QUATRE PALIERS, ET LE SAUT EST SUR LE 2, PAS SUR LE 4. Thierry a pose
@@ -66,21 +71,29 @@ const STYLES = `
        milieu. Mesure du 3 novembre 2026 : avec 1-2-3-5, les trois paliers bas
        sont a 1,11:1 et 1,22:1 l'un de l'autre, c'est-a-dire INDISTINGUABLES.
        Une carte de chaleur a quatre paliers dont trois se confondent n'en
-       restitue plus que deux. Avec 1-3-4-5 : 1,36 / 2,31 / 4,73:1 — mieux que
+       restitue plus que deux. Avec 1-3-4-5 : 1,36 / 2,31 / 4,73:1 en gris (en bleu
+       acier, 30 novembre : 1,95 / 2,74 / 1,71:1 — le haut se resserre) — mieux que
        la rampe bleue remplacee, qui tenait 1,40 / 1,83 / 3,50. Releve en
        review ; le saut sur le 2 ne coute rien, le saut sur le 4 coutait la
        lisibilite de la moitie basse. */
-    --tc-creux: var(--niveau-1, #F7F7F7); --tc-modere: var(--niveau-3, #D6D6D6);
-    --tc-favorable: var(--niveau-4, #8C8C8C); --tc-pic: var(--niveau-5, #222222);
+    /* ⚠ LES PALIERS SUIVENT LEURS NIVEAUX, Y COMPRIS EN COULEUR : depuis le
+       30 novembre 2026 les niveaux sont en BLEU ACIER (decision de Thierry,
+       docs/specs/spec-palette-niveaux-bleue.md), donc le calendrier du marche
+       redevient bleu par ses jetons. Les replis suivent les valeurs. Le
+       palier « favorable » (niveau 4) prend l'encre CLAIRE : le noir sur
+       #335E85 tomberait a 2,99:1, le blanc y est a 6,82:1. */
+    --tc-creux: var(--niveau-1, #DCE5EE); --tc-modere: var(--niveau-3, #7DA9CE);
+    --tc-favorable: var(--niveau-4, #335E85); --tc-pic: var(--niveau-5, #1C3A5A);
     --tc-creux-txt: var(--text, #1a1a1a); --tc-modere-txt: var(--text, #1a1a1a);
-    --tc-favorable-txt: var(--text, #1a1a1a); --tc-pic-txt: var(--bg, #ffffff);
+    --tc-favorable-txt: var(--bg, #ffffff); --tc-pic-txt: var(--bg, #ffffff);
     /* Le lisere, meme mecanique que les pastilles : sans lui, un palier pale
        est a 1,07:1 du fond blanc de la page et la case n'a plus de forme. Il
        sert a VOIR la case, pas a distinguer les paliers entre eux — c'est le
-       fond qui s'en charge. Le palier le plus fonce prend un lisere CLAIR :
-       son fond est deja a 15,91:1 du blanc. */
-    --tc-creux-bord: var(--niveau-4, #8C8C8C); --tc-modere-bord: var(--niveau-5, #222222);
-    --tc-favorable-bord: var(--niveau-5, #222222); --tc-pic-bord: var(--niveau-3, #D6D6D6);
+       fond qui s'en charge. Les paliers FONCES prennent un lisere CLAIR :
+       en bleu, le --niveau-5 sur le --niveau-4 n'est qu'a 1,71:1 ; le
+       --niveau-1 y est a 5,35:1 (30 novembre 2026). */
+    --tc-creux-bord: var(--niveau-4, #335E85); --tc-modere-bord: var(--niveau-5, #1C3A5A);
+    --tc-favorable-bord: var(--niveau-1, #DCE5EE); --tc-pic-bord: var(--niveau-3, #7DA9CE);
   }
   /* ⚠ VARIANTE SOMBRE RETIREE — double validation de Thierry du 2 novembre
      2026 : « pas de mode sombre sur YieldFlow pour l'instant ».
