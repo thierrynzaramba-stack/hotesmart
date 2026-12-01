@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<title>Bon cadeau</title>
+<title>Carte cadeau</title>
 <!--
   pages/bon.html — le BON IMPRIMABLE, servi sur /bon#<jeton>.
   DOC : docs/kb/bons-cadeaux.md — Spec : docs/specs/spec-bons-cadeaux.md §3.3, §6.1, §6.2
@@ -53,15 +53,19 @@
   .code { font-family: Outfit, sans-serif; font-size: 23px; font-weight: 600; letter-spacing: .06em; }
   .bas { position: relative; display: flex; gap: 20px; align-items: stretch; }
   .biens { flex: 1 1 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
-  .bien { background: #FBEFF3; border-radius: 16px; padding: 18px 22px; display: flex; flex-direction: column; gap: 5px; }
+  .bien { background: #FBEFF3; border-radius: 16px; padding: 18px 22px; display: flex; align-items: center; gap: 16px; }
+  .bien .texte { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  .qr-bien { flex: none; width: 96px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+  .qr-bien img { width: 84px; height: 84px; display: block; }
+  .qr-bien .phrase { font-size: 11px; font-weight: 600; line-height: 1.25; }
   .bien .etiquette { font-size: 13px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #B23A64; }
   .bien .nom { font-family: Outfit, sans-serif; font-size: 21px; font-weight: 600; }
   .bien .desc { font-size: 14px; line-height: 1.45; color: #4A5068; }
   .bien .site { font-size: 14px; font-weight: 500; color: #B23A64; overflow-wrap: anywhere; }
   .bien a.site { text-decoration: underline; text-underline-offset: 2px; }
-  .qr { flex: 0 0 200px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; }
-  .qr svg { width: 128px; height: 128px; display: block; }
-  .qr .phrase { font-size: 13px; font-weight: 600; line-height: 1.3; }
+  .qr { flex: 0 0 110px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; }
+  .qr img { width: 72px; height: 72px; display: block; }
+  .qr .phrase { font-size: 11px; font-weight: 600; line-height: 1.25; color: #4A5068; }
   .test { position: relative; margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: #FDECEC; color: #9B1C1C; font-size: 14px; font-weight: 600; text-align: center; }
   .pied { position: relative; border-top: 1px solid #C9CDDA; padding-top: 12px; font-size: 12px; line-height: 1.5; color: #4A5068; }
   @media print {
@@ -111,7 +115,7 @@
 'use strict';
 // Les seuls textes propres a la page : avant que l'API ait repondu.
 var ERREURS = {
-  fr: { introuvable: 'Ce lien n’est plus valable. Demandez à l’acheteur de vous transférer son e-mail.', panne: 'Le bon est momentanément indisponible. Merci de réessayer dans un instant.' },
+  fr: { introuvable: 'Ce lien n’est plus valable. Demandez à l’acheteur de vous transférer son e-mail.', panne: 'La carte est momentanément indisponible. Merci de réessayer dans un instant.' },
   es: { introuvable: 'Este enlace ya no es válido. Pida al comprador que le reenvíe su correo.', panne: 'La tarjeta no está disponible en este momento. Inténtelo de nuevo en unos instantes.' },
   en: { introuvable: 'This link is no longer valid. Ask the buyer to forward you their email.', panne: 'The gift card is temporarily unavailable. Please try again in a moment.' }
 };
@@ -119,6 +123,16 @@ var l0 = (navigator.language || 'fr').slice(0, 2);
 var E = ERREURS[l0] || ERREURS.fr;
 function $ (id) { return document.getElementById(id); }
 function texte (id, v) { $(id).textContent = v || ''; }
+
+// Un QR s'affiche en IMAGE (data:image/svg+xml), jamais par innerHTML : un
+// SVG en <img> n'execute aucun script (review D22, constat 2). Le SVG vient de
+// notre serveur ; on n'accepte que ce qui en a la forme.
+function imageQr (svg) {
+  if (typeof svg !== 'string' || !/^<svg[\s>]/.test(svg)) return null;
+  var img = document.createElement('img');
+  img.alt = ''; img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  return img;
+}
 
 function rendre (b) {
   document.documentElement.lang = b.lang;
@@ -141,27 +155,42 @@ function rendre (b) {
   texte('l-code', b.code_libelle); texte('code', b.code);
   var biens = $('biens'); biens.textContent = '';
   b.biens.slice(0, 2).forEach(function (x) {
-    var d = document.createElement('div'); d.className = 'bien';
+    var carte = document.createElement('div'); carte.className = 'bien';
+    var d = document.createElement('div'); d.className = 'texte'; carte.appendChild(d);
     [['etiquette', x.etiquette], ['nom', x.nom], ['desc', x.description]].forEach(function (y) {
       if (!y[1]) return;
       var e = document.createElement('div'); e.className = y[0]; e.textContent = y[1]; d.appendChild(e);
     });
     // Le site du logement (spec §15) : un lien seulement depuis `site_url`,
     // bati par le serveur (https seul) ; jamais depuis le texte `site`.
+    var lien = !!x.site && typeof x.site_url === 'string' && /^https:\/\//.test(x.site_url);
     if (x.site) {
-      var lien = typeof x.site_url === 'string' && /^https:\/\//.test(x.site_url);
       var s = document.createElement(lien ? 'a' : 'div');
       s.className = 'site'; s.textContent = x.site;
       if (lien) { s.href = x.site_url; s.target = '_blank'; s.rel = 'noopener noreferrer'; }
       d.appendChild(s);
     }
-    biens.appendChild(d);
+    // D22 (Thierry, 1er decembre 2026) : le QR du logement, vers son site. Le
+    // SVG est dessine par NOTRE serveur depuis `site_url` (https sur) ; pas de
+    // `site_url` https, pas de QR — meme si un SVG arrivait.
+    var imageBien = lien ? imageQr(x.qr_svg) : null;
+    if (imageBien) {
+      var q = document.createElement('div'); q.className = 'qr-bien';
+      var cadre = document.createElement('div'); cadre.setAttribute('role', 'img'); cadre.setAttribute('aria-label', x.site_url);
+      cadre.appendChild(imageBien);
+      var p = document.createElement('div'); p.className = 'phrase'; p.textContent = b.scanner_bien || '';
+      q.appendChild(cadre); q.appendChild(p); carte.appendChild(q);
+    }
+    biens.appendChild(carte);
   });
+  // Le petit QR « Infos et conditions » (D22) : la page « Utiliser mon bon ».
   // Le SVG est dessine par NOTRE serveur (bibliotheque qrcode), depuis une URL
   // que nous batissons : aucune donnee de l'acheteur n'y entre.
-  $('qr').innerHTML = b.qr_svg || '';
+  $('qr').textContent = '';
+  var imageInfos = imageQr(b.qr_svg);
+  if (imageInfos) $('qr').appendChild(imageInfos);
   $('qr').setAttribute('aria-label', b.url_utiliser);
-  texte('scanner', b.scanner);
+  texte('scanner', b.scanner_infos);
   texte('conditions', b.conditions);
 }
 
