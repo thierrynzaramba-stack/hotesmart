@@ -3332,3 +3332,26 @@ neufs rougissent contre `1ee8cfc2` (contre-épreuve `git archive`, 2 rouges).
 Suite complète : **8798 tests, 0 rouge** (1 ignoré, d'avant le lot). À J+60 :
 1 rouge, `tests/marche-comparables-api.test.js` §22.11, **présent à l'identique
 sur `1ee8cfc2`** sans ce diff : c'est la dette 124 (calendrier), pas ce lot.
+
+### 13.28 Recette du texte « bloquées » (1er décembre 2026, staging `7e356e06`)
+
+`ab9fdb5f` mergé dans staging à `7e356e0681415621809e7f46232ea9dd440fec36`
+par le chef de file. Joué par Thierry sur son Samsung, Chrome, nouveau lien de
+« Berthe Recette » :
+
+| geste | résultat |
+|---|---|
+| page ouverte | carte « à activer » |
+| notifications de Chrome coupées dans le TÉLÉPHONE (appui long sur l'icône Chrome → ⓘ → Notifications), page rechargée | carte « bloquées » avec le chemin du téléphone |
+| notifications réactivées, retour sur la page **sans recharger** | la carte a quitté « bloquées » toute seule : « Ce téléphone reçoit les notifications. » + « Ne plus recevoir sur ce téléphone » — **conforme** |
+
+L'état final est « abonné » et non « à activer » : le téléphone était abonné,
+et l'abonnement du navigateur survit à la coupure par le téléphone.
+
+**Constat de lecture (Thierry)** : « Si elles y sont déjà autorisées, c'est le
+téléphone qui bloque » a été compris comme « elles sont autorisées, il reçoit
+quand même ». La formulation est à reprendre : question posée à Thierry.
+
+**Chemin plus simple sur Samsung** : Thierry n'a pas trouvé Paramètres →
+Applications → Chrome ; l'appui long sur l'icône Chrome → ⓘ → Notifications,
+oui. À prendre en compte dans la reformulation.
