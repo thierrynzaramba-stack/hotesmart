@@ -299,11 +299,48 @@ test('LE TEST QUI COMPTE : un releve de compte EN ECHEC ne conclut rien', () => 
   // « On ne sait pas » reste reserve a deux cas, et a eux seuls : le releve du
   // compte n'a jamais reussi, ou il a echoue. Un echec silencieux qui
   // ouvrirait la suppression est exactement ce que la regle interdit.
+  //
+  // ⚠ LE MOTIF A CHANGE LE 26 OCTOBRE 2026, LE REFUS NON. Il valait
+  // `jamais_releve` parce que l'echec n'etait consulte que dans la branche
+  // « aucune ligne de canal » — celle qui porte ce motif. Le refus sur echec
+  // est desormais tranche AVANT, pour toutes les formes de canaux (decision de
+  // Thierry : « si le releve est en echec, on refuse. Securite d'abord »), et
+  // son motif est `canaux_illisibles` : pour l'hote, « le releve a echoue » et
+  // « je n'ai pas pu lire les canaux » sont la meme chose, et le meme geste.
   const r = L.suppressionPossible(bienDe(), [], {
     releveDuCompte: '2026-10-22T08:00:00Z', releveEnEchec: true
   })
   assert.equal(r.possible, null)
-  assert.equal(r.motif, 'jamais_releve')
+  assert.equal(r.motif, 'canaux_illisibles')
+
+  // ⚠ ET IL REFUSE MAINTENANT MEME AVEC DES LIGNES, ce qui est tout l'objet du
+  // durcissement : une ligne `mappe = false` lue avant la panne est une ligne
+  // PERIMEE, et c'est par elle que la suppression passait.
+  const avecLigne = L.suppressionPossible(bienDe(), [{ ota: 'airbnb', mappe: false }], {
+    releveDuCompte: '2026-10-22T08:00:00Z', releveEnEchec: true
+  })
+  assert.equal(avecLigne.possible, null)
+  assert.equal(avecLigne.motif, 'canaux_illisibles')
+
+  // ⚠ ET UNE LIGNE SANS CLE PARTENAIRE REFUSE AUSSI (constat 4 de la relecture
+  // du 23 novembre 2026 : retirer `|| canaux.length` laissait la suite verte).
+  // Un bien dont la reference partenaire a ete videe garde ses lignes d'avant :
+  // elles sont perimees comme les autres, et c'est par elles que passerait la
+  // suppression.
+  const ligneSansCle = L.suppressionPossible(
+    bienDe({ provider_property_id: null, migration_target_property_id: null }),
+    [{ ota: 'airbnb', mappe: false }],
+    { releveDuCompte: '2026-10-22T08:00:00Z', releveEnEchec: true })
+  assert.equal(ligneSansCle.possible, null)
+  assert.equal(ligneSansCle.motif, 'canaux_illisibles')
+
+  // ⚠ MAIS PAS UN BIEN BEDS24 SANS LIGNE : le releve en echec est celui de
+  // l'AUTRE partenaire, il ne dit rien de ce bien. Sans cette borne, une panne
+  // Channex rendrait insupprimable tout le parc Beds24.
+  const b24 = L.suppressionPossible(bienDe({ provider: 'beds24' }), [], {
+    releveDuCompte: '2026-10-22T08:00:00Z', releveEnEchec: true
+  })
+  assert.equal(b24.possible, true, 'une panne Channex bloque un bien Beds24')
 })
 
 test('la fraicheur AFFICHEE du bien ne decide plus de la suppression', () => {
@@ -347,8 +384,19 @@ test('LE TEST QUI COMPTE : un bien EN VENTE ne se supprime pas, MEME sans plan t
   }
 
   // Et sans canal relie, le bouton reste actif : il n'y a rien a casser.
-  assert.equal(L.suppressionPossible(bienDe({ provider_rate_plan_id: null }), []).possible, true)
-  assert.equal(L.suppressionPossible(bienDe({ provider: 'beds24' }), []).possible, true)
+  //
+  // ⚠ A CONDITION QUE LE RELEVE AIT ABOUTI, et cette precision est le
+  // correctif du 26 octobre 2026. Ce test appelait `suppressionPossible` SANS
+  // options, donc avec `releveDuCompte = null` — ce qui ne veut pas dire « ce
+  // bien n'a pas de canal » mais « on n'a jamais reussi a le savoir ». Les deux
+  // etaient confondus, et c'est ce qui laissait passer le defaut mesure en
+  // review : un bien du canal sans plan de base, dont le coeur ne disait rien,
+  // s'effacait sans refus. Le cas « coeur muet » a desormais son test a lui,
+  // juste apres celui du bien Beds24.
+  const releveFait = { releveDuCompte: '2026-10-26T08:00:00Z' }
+  assert.equal(L.suppressionPossible(bienDe({ provider_rate_plan_id: null }), [], releveFait).possible, true)
+  assert.equal(L.suppressionPossible(bienDe({ provider: 'beds24' }), []).possible, true,
+    'un bien Beds24 ne depend pas du releve de l autre partenaire')
 
   // Des canaux ILLISIBLES n'ouvrent jamais l'action la plus destructrice,
   // quel que soit le plan tarifaire (constat H4 de l'etape 0).
@@ -1513,7 +1561,10 @@ test('LE TEST QUI COMPTE : un releve de compte en ECHEC ne conclut rien non plus
     horloge: { user_id: COMPTE, vu_le: '2026-10-19T08:00:00Z', ok: false, erreur: 'timeout' }
   }), { compte: COMPTE, bienId: BIEN, maintenant: MAINTENANT })
   assert.equal(f.suppression.possible, null)
-  assert.equal(f.suppression.motif, 'jamais_releve')
+  // Motif change le 26 octobre 2026 (le refus, lui, est le meme) : l'echec du
+  // releve est tranche avant la branche « aucune ligne », donc il porte
+  // desormais `canaux_illisibles`.
+  assert.equal(f.suppression.motif, 'canaux_illisibles')
 })
 
 test('et un releve SUSPENDU n est pas un echec visible par l hote', async () => {
@@ -1574,25 +1625,76 @@ test('et des canaux ILLISIBLES rendent `null`, jamais `false`', async () => {
 // Il efface le logement dans HoteSmart, purge ce qui s'y rattache, et ne touche
 // a rien chez Beds24 — l'annonce reste dans le compte de l'hote.
 
-test('LE TEST QUI COMPTE : la regle du serveur pour un bien Beds24 est gardee par sa condition', () => {
-  // ⚠ ON VERIFIE LA CONDITION ELLE-MEME, pas la presence d'un mot : c'est elle
-  // qui fait que ces biens ne passent jamais par le refus 409 ni par la
-  // suppression chez le partenaire. Si elle s'elargit un jour aux autres
-  // providers, ce test rougit — et la phrase ci-dessus devient fausse.
+test('LE TEST QUI COMPTE : AUCUNE garde par provider ne precede le refus du coeur', () => {
+  // ⚠ CE TEST A ETE RETOURNE LE 26 OCTOBRE 2026, ET C'EST LE SENS DU
+  // CORRECTIF. Il exigeait DEUX gardes `provider === 'channex'` dans le bloc
+  // DELETE — une pour l'appel au partenaire, une pour le refus 409 — et il
+  // disait que ces biens « ne passent jamais par le refus 409 ». C'etait vrai,
+  // et c'etait le defaut : le refus ne doit pas dependre du provider.
+  //
+  // Ce qui reste garde par le provider : l'APPEL AU PARTENAIRE. Un bien Beds24
+  // n'a pas de propriete chez Channex, donc on ne lui envoie pas de DELETE.
+  // Ce qui ne l'est plus : le REFUS. Il applique desormais la regle du coeur a
+  // tous les biens, par la meme fonction que l'ecran — parce que la divergence
+  // entre les deux etait la cause racine (voir le test de la regle partagee,
+  // plus bas).
   const src = fs.readFileSync(path.join(__dirname, '..', 'api', 'channel-property.js'), 'utf8')
   const i = src.indexOf("if (req.method === 'DELETE')")
   assert.ok(i > 0)
-  const bloc = src.slice(i)
-  const gardes = [...bloc.matchAll(/prop\.provider === 'channex' \|\| prop\.provider === 'channel'/g)]
-  assert.ok(gardes.length >= 2,
-    'le refus 409 ET la suppression chez le partenaire sont tous deux gardes par le provider')
-  assert.match(bloc, /encore relié à une annonce Airbnb ou Booking/)
+  // ⚠ LE BLOC S'ARRETE AU POST. `src.slice(i)` allait jusqu'a la fin du
+  // fichier : l'assertion sur le NOMBRE de gardes par provider contraignait
+  // donc aussi la creation, et le jour ou le POST en gagne une, ce test
+  // rougirait avec un message parlant du refus 409 — un rouge qui envoie
+  // chercher au mauvais endroit.
+  const finDuBloc = src.indexOf("if (req.method === 'POST')", i)
+  assert.ok(finDuBloc > i, 'le POST ne suit plus le DELETE : la borne du bloc est a revoir')
+  const bloc = src.slice(i, finDuBloc)
+  // ⚠ CE TEST A CHANGE D'INVARIANT DEUX FOIS, ET CHAQUE FOIS IL AVAIT RAISON DE
+  // CRIER. Il comptait les gardes `prop.provider === 'channex'` et exigeait 1 ;
+  // puis il a mesure leur PLACE quand le croisement en a ajoute une seconde ;
+  // le 26 octobre 2026 elles ont DISPARU toutes les deux, remplacees par
+  // `proprieteChezLePartenaire(prop)` — parce qu'un bien encore
+  // `provider = 'beds24'` dont la bascule a provisionne la cible EST chez le
+  // partenaire, et que le test du `provider` ne le voyait pas.
+  //
+  // CE QUI NE DOIT JAMAIS CHANGER, et c'est le defaut d'origine : le REFUS DU
+  // COEUR ne depend d'AUCUNE condition de provider ni de cle. Tout ce qui
+  // decide « ce bien est-il chez le partenaire ? » vient APRES lui.
+  const iRefus = bloc.indexOf('suppressionPossible(prop, canaux,')
+  assert.ok(iRefus > 0, 'la regle partagee n est plus appelee dans le DELETE')
+
+  const conditions = [
+    ...bloc.matchAll(/prop\.provider === '(?:channex|channel)'/g),
+    ...bloc.matchAll(/proprieteChezLePartenaire\(prop\)/g)
+  ]
+  assert.ok(conditions.length >= 1,
+    'plus aucune condition ne garde les appels au partenaire : un bien Beds24 l appellerait')
+  const avantLeRefus = conditions.filter(g => g.index < iRefus)
+  assert.deepEqual(avantLeRefus.map(g => g.index), [],
+    `${avantLeRefus.length} condition(s) de cle ou de provider PRECEDE(NT) le refus du `
+    + 'coeur : il est redevenu conditionnel, donc aveugle aux biens en cours de '
+    + 'migration. C est le defaut d origine.')
+
+  // ⚠ ET LA RESOLUTION DE CLE N'EST PAS RECOPIEE. Le `||` qui prenait la cle
+  // SOURCE d'abord a laisse supprimer un bien en bascule dont la propriete
+  // CIBLE vendait encore : une quatrieme regle de resolution dans ce fichier,
+  // c'est la divergence garantie.
+  assert.ok(!/provider_property_id \|\| prop\.migration_target_property_id/.test(bloc),
+    'la resolution de cle est recopiee dans le DELETE, et elle prend la cle SOURCE d abord')
+  assert.match(bloc, /encore relié à une annonce/)
 })
 
 test('LE TEST QUI COMPTE : un bien Beds24 se supprime, quel que soit l etat du releve', () => {
-  // Le releve est celui de l'autre partenaire : il ne decide rien ici, et le
-  // serveur ne le consulte pas.
-  const b24 = bienDe({ provider: 'beds24', provider_rate_plan_id: null })
+  // Le releve est celui de l'AUTRE partenaire : il ne dit rien de ce bien-la.
+  //
+  // ⚠ LE BIEN DE TEST PORTE UN PLAN TARIFAIRE, ET C'EST LE CORRECTIF DU
+  // 26 OCTOBRE 2026. Il portait `provider_rate_plan_id: null` en plus de
+  // `provider: 'beds24'` : les deux suffisaient seuls a rendre `possible: true`,
+  // donc le test ne disait pas lequel agissait — et il VERDISSAIT le defaut
+  // trouve en review ce jour-la (un bien du CANAL sans plan de base se
+  // supprimait sans refus, meme sans aucun releve). Un test qui passe pour deux
+  // raisons dont une est un bug ne garde rien.
+  const b24 = bienDe({ provider: 'beds24', provider_rate_plan_id: 'PLAN-BEDS24' })
   for (const opts of [
     { releveDuCompte: '2026-10-23T08:00:00Z' },
     { releveDuCompte: null },
@@ -1604,20 +1706,79 @@ test('LE TEST QUI COMPTE : un bien Beds24 se supprime, quel que soit l etat du r
   }
 })
 
-test('DEUX CAS OU L ECRAN EST PLUS STRICT QUE LE SERVEUR, et c est ecrit', () => {
-  // ⚠ CE TEST FIXE UNE DIVERGENCE ASSUMEE, pour qu'elle ne se decouvre pas.
-  // Le serveur ne regarde PAS `canaux_du_bien` pour un bien Beds24 ; l'ecran,
-  // lui, s'arrete dans deux cas :
+test('LE TEST QUI COMPTE : un bien DU CANAL sans plan tarifaire ne se supprime PAS sans releve', () => {
+  // ⚠ LE CAS SYMETRIQUE DU PRECEDENT, ET LE DEFAUT MESURE EN REVIEW LE
+  // 26 OCTOBRE 2026. `jamais_releve` vivait SOUS le retour qui exige
+  // `provider_rate_plan_id` : un bien channex sans plan de base, sans ligne de
+  // canal et sans releve rendait `possible: true`. La seule difference entre un
+  // refus et un effacement irreversible etait ce plan — qui ne sert qu'au
+  // chemin de verification chez le partenaire.
   //
-  //   1. canaux ILLISIBLES -> on n'ouvre pas l'action la plus destructrice sur
-  //      une lecture ratee. C'est la regle de tout ce lot.
-  //   2. une ligne de canal MAPPEE -> decision de Thierry a la recette du
-  //      22 octobre 2026 : « un canal mappe suffit a refuser, c'est la question
-  //      que l'hote se pose : ce logement est-il en vente ? ». Pour un bien
-  //      Beds24, ce cas ne se rencontre qu'en cours de MIGRATION vers le canal.
-  const b24 = bienDe({ provider: 'beds24', provider_rate_plan_id: null })
-  assert.deepEqual(L.suppressionPossible(b24, null, { releveDuCompte: 'x' }),
+  // C'est le profil exact du bien de la recette de Thierry du 22 octobre :
+  // « un bien sans plan de base », Airbnb en vente, 77 reservations.
+  const sansPlan = bienDe({ provider: 'channex', provider_rate_plan_id: null })
+  // ⚠ DEUX MOTIFS, ET LA DISTINCTION EST VENUE LE 26 OCTOBRE 2026 : le releve
+  // qui n'a JAMAIS abouti porte `jamais_releve`, celui qui ECHOUE porte
+  // `canaux_illisibles` — tranche plus haut dans la fonction, pour toutes les
+  // formes de canaux. Les deux refusent, et c'est ce qui compte ici.
+  assert.deepEqual(L.suppressionPossible(sansPlan, [], { releveDuCompte: null }),
+    { possible: null, motif: 'jamais_releve' })
+  assert.deepEqual(L.suppressionPossible(sansPlan, [],
+    { releveDuCompte: '2026-10-23T08:00:00Z', releveEnEchec: true }),
     { possible: null, motif: 'canaux_illisibles' })
-  assert.deepEqual(L.suppressionPossible(b24, [{ ota: 'airbnb', mappe: true }], { releveDuCompte: 'x' }),
-    { possible: false, motif: 'annonce_reliee' })
+  // ⚠ ET IL SE SUPPRIME DES QUE LE RELEVE A PARLE : le refus porte sur
+  // l'ignorance, pas sur le bien. Sans cette moitie, un durcissement qui
+  // rendrait le bien insupprimable passerait pour un correctif.
+  assert.deepEqual(L.suppressionPossible(sansPlan, [], { releveDuCompte: '2026-10-26T08:00:00Z' }),
+    { possible: true, motif: null })
+  // ⚠ ET UN BIEN SANS REFERENCE PARTENAIRE RESTE SUPPRIMABLE : il n'a aucune
+  // propriete chez le partenaire, donc aucune annonce possible. Le refuser
+  // serait un refus sans objet, et il bloquerait un bien dont la creation
+  // s'est arretee en route.
+  assert.deepEqual(L.suppressionPossible(
+    bienDe({ provider: 'channex', provider_property_id: null, provider_rate_plan_id: null }),
+    [], { releveDuCompte: null }), { possible: true, motif: null })
+})
+
+test('LE TEST QUI COMPTE : L ECRAN ET LE SERVEUR N ONT PLUS QU UNE SEULE REGLE', () => {
+  // ⚠ CE TEST FIXAIT UNE DIVERGENCE ASSUMEE ; LA DIVERGENCE EST SUPPRIMEE
+  // (decision de Thierry, 26 octobre 2026). Il s'appelait « DEUX CAS OU L ECRAN
+  // EST PLUS STRICT QUE LE SERVEUR, et c est ecrit » et il affirmait : « Le
+  // serveur ne regarde PAS `canaux_du_bien` pour un bien Beds24 ; l'ecran, si ».
+  //
+  // Cette divergence n'etait pas un choix, c'etait un defaut, et il a coute une
+  // garde serveur MORTE en production : l'ecran a ete durci deux fois (recette
+  // du 22 octobre, revue du 23) pendant que le handler gardait sa propre regle,
+  // laquelle comparait un plan tarifaire de BASE que plus aucun mapping ne
+  // porte. L'ecran refusait, le serveur supprimait.
+  //
+  // ⚠ ET LE COMPTE « DEUX » ETAIT DEJA FAUX : une troisieme divergence existait
+  // (`mapping_inconnu`, hissee par la revue du 23 octobre) sans que ce test la
+  // nomme — « une exemption se COMPTE, elle ne se decrit pas ». Un inventaire
+  // qui sous-compte est pire qu'absent : il rassure.
+  //
+  // On ne compte donc plus des divergences, on verifie qu'il n'y en a aucune :
+  // les deux cotes appellent `suppressionPossible`, sur les memes entrees.
+  const b24 = bienDe({ provider: 'beds24', provider_rate_plan_id: null })
+  const CAS = [
+    [null, { possible: null, motif: 'canaux_illisibles' }],
+    [[{ ota: 'airbnb', mappe: true }], { possible: false, motif: 'annonce_reliee' }],
+    [[{ ota: 'airbnb', mappe: null }], { possible: null, motif: 'mapping_inconnu' }]
+  ]
+  for (const [canaux, attendu] of CAS) {
+    assert.deepEqual(L.suppressionPossible(b24, canaux, { releveDuCompte: 'x' }), attendu,
+      `canaux = ${JSON.stringify(canaux)}`)
+  }
+  // ⚠ ET C'EST LA MEME FONCTION QUI TRANCHE COTE SERVEUR. Sans ce controle, les
+  // trois cas ci-dessus ne prouveraient que le comportement de l'ECRAN — ce que
+  // l'ancienne version de ce test faisait, pendant que le serveur en faisait
+  // un autre. `tests/suppression-bien-garde-serveur.test.js` mesure le refus en
+  // APPELANT le handler ; ici on verifie seulement qu'il n'existe pas de
+  // seconde copie de la regle.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'api', 'channel-property.js'), 'utf8')
+  const code = src.split('\n').filter(l => !l.trim().startsWith('//')).join('\n')
+  assert.match(code, /require\('\.\.\/lib\/logement\/lecture'\)/,
+    'le handler ne tire plus la regle partagee : une copie a ete reintroduite')
+  assert.ok(!/stillMapped/.test(code),
+    'le match sur le plan tarifaire de BASE est revenu dans le handler : il n aboutit jamais')
 })
