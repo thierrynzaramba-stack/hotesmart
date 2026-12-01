@@ -3224,3 +3224,28 @@ chemins qui posent une assignation dans la fenêtre.
    neufs, dix rouges contre `530ffd89`.
 7. **Documentation** — `docs/kb/menage.md` (annulé, né ou repris, plafond) et
    le commentaire de `notifierAnnulation`.
+
+### 13.25 Recette close (30 novembre - 1er décembre 2026, staging `644e7ba2`)
+
+Après le merge des correctifs (`710f2b31` dans staging à
+`644e7ba27e3da8986db2abe7993db0573cd11d31`), rejoué avec Thierry :
+
+| pièce | résultat |
+|---|---|
+| « Assigner » (hôte) → « Nouveau ménage » | reçu |
+| réservation annulée + cron → « annulé » | envoyé (13 h 39) |
+| réservation rétablie + cron → ménage **revenu chez Berthe** (`accepted`) + « de nouveau prévu » | **reçu — correctif du retour validé** |
+| séjour à J+3 + cron → ménage **né proposé** à Berthe et Anna + « Ménage à confirmer » à la création (Q52) | **envoyé à la création** (14 h 09, `dernier_envoi_le`) |
+| cron après 9 h, ménage du lendemain porté et pas vu → relance « Vu » | **reçue**, ménage marqué « relancé (veille) » |
+| « Nouveau lien » de Berthe → abonnement purgé par le déclencheur | fiche : « N'a pas activé les notifications sur son téléphone. », script : 0 téléphone |
+| nettoyage (`--nettoyer` + `--cron`) | 3 ménages et 3 séjours retirés, 0 restant |
+
+Avec le §13.19 : abonnement, fiche de l'hôte, « Proposer », « Retirer la
+proposition », annulation — **toutes les pièces de la spec §11 jouées sur
+Android**. Non joué : l'iPhone installé (pas d'iPhone à la recette).
+
+**Reste ouvert, à trancher par Thierry** : le texte « bloquées » de la page
+prestataire (`texteNotifBloquees`, `apps/menages/public.html`) ne cite que le
+réglage du SITE dans Chrome ; le jour de la recette, c'était le réglage du
+TÉLÉPHONE pour Chrome (Paramètres → Applications → Chrome → Notifications).
+Fichier sous `apps/` : son accord requis.
