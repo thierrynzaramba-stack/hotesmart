@@ -1000,3 +1000,154 @@ Pas de régression trouvée dans le diff des correctifs :
 | 1 | mineur | corrigé : l'échec d'un QR de logement se journalise (`[bon-public] QR du logement <i> <message>`, `sansSecrets`) ; le bon reste lisible | test « un QR de logement en échec… » (double de `qrcode` qui rejette un seul site) ; mutations « sans .catch » et « catch muet » : rouges |
 | 2 | mineur (test) | corrigé : le SVG de test porte `stroke="#1B2340"` comme le vrai, et l'`src` est comparée à l'URL `data:` **encodée** | mutation « data: non encodée » : rouge |
 | 3 | mineur (décision) | **tranché par Thierry** (1er décembre, 16 h 37), option 2 « laisser tel quel » : avant B1, l'e-mail dit de réserver sur le site du logement et d'entrer le code au paiement, ce qui n'est pas encore possible ; Thierry choisit de ne pas ajouter la phrase d'attente et de compter sur B1 **le plus vite possible**. Risque accepté, écrit en spec §15 bis | — |
+
+
+---
+
+## 6. Commit D23 — « carte cadeau » partout où on le lit (review 1 de ce commit)
+
+Décision de Thierry du 1er décembre 2026 (spec D23, §15 ter). Commit
+`920620bcaf11a4e8ee1a54dbc061077c823334bc`. Il touche l'envoi au voyageur
+(l'e-mail à l'acheteur). **Aucun constat de sécurité** : les correctifs
+suivent sans nouvelle review.
+
+### 6.1 Le brief, tel qu'envoyé
+
+```
+Tu fais la review de code d'un commit du dépôt HôteSmart. LECTURE SEULE : tu ne modifies aucun fichier du dépôt, tu ne commites rien, tu ne pousses rien, tu ne fais aucun checkout.
+
+ARBRE À LIRE, ET AUCUN AUTRE : /home/claude/hotesmart-lien-site (worktree git). Ne sors pas de cet arbre ; n'ouvre pas /home/claude/hotesmart (clone principal, autre branche).
+BRANCHE : bons-cadeaux-lien-site
+PLAGE EXACTE : acf718c637b9a80ff4017ac22e41f5ff09abf0ae..920620bcaf11a4e8ee1a54dbc061077c823334bc
+Commence par : cd /home/claude/hotesmart-lien-site && git rev-parse HEAD && git diff --name-only acf718c637b9a80ff4017ac22e41f5ff09abf0ae..920620bcaf11a4e8ee1a54dbc061077c823334bc
+Le HEAD doit être 920620bcaf11a4e8ee1a54dbc061077c823334bc ; sinon arrête-toi et dis-le.
+
+CE QUE FAIT LE COMMIT (spec : docs/specs/spec-bons-cadeaux.md D23 et §15 ter) : décision du product owner, tout texte FRANÇAIS montré à l'acheteur, au bénéficiaire ou à l'hôte dit « carte cadeau » au lieu de « bon cadeau », au féminin (« Cette carte a été annulée »). Fichiers : lib/bons-cadeaux/contenu.js (libellés, e-mail à l'acheteur et à l'hôte, nom du produit Stripe via bon_cadeau), pages/offrir.html, pages/bon.html, pages/utiliser.html (dictionnaires FR, titres), lib/founder-notify.js (libellés des alertes du module), tests. Ne changent volontairement pas : les URL /bon et /utiliser, les noms du code et de la base, les docs techniques, les détails techniques des alertes. Le commit touche l'ENVOI AU VOYAGEUR (l'e-mail à l'acheteur).
+
+CE QUE JE VEUX QUE TU CHERCHES, par ordre d'importance :
+1. Un texte visible par un humain (acheteur, bénéficiaire, hôte), en français, qui dit encore « bon » au sens de l'objet, dans les fichiers du diff ou dans un fichier HORS diff que ces écrans ou e-mails affichent (signale-le alors explicitement comme hors diff). Pense au nom du produit Stripe, aux messages d'erreur rendus par l'API et affichés, au texte de l'e-mail, aux alertes.
+2. Les accords au féminin : une phrase devenue fausse (« le carte », « il », « envoyé » pour la carte…) ; un sens changé.
+3. Une régression : une clé de dictionnaire renommée par erreur, un test qui passe pour une mauvaise raison, une URL ou un identifiant changé alors qu'il ne devait pas l'être, un échappement cassé (apostrophes, guillemets dans les chaînes JS).
+4. Le test qui balaie les textes (tests/bons-cadeaux-regles.test.js, dernier test) : couvre-t-il vraiment ce qu'il annonce ? Peut-il passer à vide ?
+
+Tu peux lancer : node --test tests/bons-cadeaux-pages.test.js tests/bons-cadeaux-regles.test.js tests/bons-cadeaux-public.test.js tests/bons-cadeaux-webhook.test.js (node_modules est un lien symbolique présent).
+
+FORMAT, en français :
+- Première ligne : « Arbre lu : <chemin> — HEAD : <sha complet> — plage : <base>..<sha> ».
+- Chaque constat : numéro, gravité (sécurité / important / mineur), fichier:ligne, ce qui ne va pas, scénario concret, correction proposée. Chaque fichier cité doit appartenir au git diff --name-only ci-dessus ; sinon dis-le explicitement.
+- Si tu ne trouves rien d'un type, dis-le.
+
+AVANT DE RÉPONDRE, écris ton rapport complet, tel quel, dans /home/claude/reviews-hors-arbre/review-cartes-cadeaux-d23.md (hors du dépôt). Ta réponse finale reprend le même texte.
+```
+
+### 6.2 Fichiers cités, contre `git diff --name-only acf718c6..920620bc` (10 fichiers)
+
+Le rapport dit avoir lu `/home/claude/hotesmart-lien-site` à
+`920620bcaf11a4e8ee1a54dbc061077c823334bc`. Ses constats citent
+`lib/founder-notify.js`, `lib/bons-cadeaux/contenu.js`, `pages/offrir.html`,
+`docs/specs/spec-bons-cadeaux.md` et `tests/bons-cadeaux-regles.test.js` —
+tous dans le diff. Hors diff, nommés et signalés comme tels par le rapport :
+`lib/bons-cadeaux/webhook.js` et `api/book-webhook.js` (constat 3),
+`api/bon-public.js` (constat 4 b) et `api/ecran/aujourdhui.js` (lu).
+
+### 6.3 Le rapport, tel que rendu
+
+Arbre lu : /home/claude/hotesmart-lien-site — HEAD : 920620bcaf11a4e8ee1a54dbc061077c823334bc — plage : acf718c637b9a80ff4017ac22e41f5ff09abf0ae..920620bcaf11a4e8ee1a54dbc061077c823334bc
+
+Fichiers du diff (git diff --name-only) : docs/kb/bons-cadeaux.md, docs/specs/spec-bons-cadeaux.md, lib/bons-cadeaux/contenu.js, lib/founder-notify.js, pages/bon.html, pages/offrir.html, pages/utiliser.html, tests/bons-cadeaux-pages.test.js, tests/bons-cadeaux-regles.test.js, tests/bons-cadeaux-webhook.test.js.
+
+Mesures faites :
+- 4 fichiers de tests demandés : 77 tests, 77 verts.
+- `node -c` sur lib/founder-notify.js et lib/bons-cadeaux/contenu.js : OK. `git diff --check` : rien.
+- Contre-épreuve du nouveau test de balayage : `git archive` de acf718c6 dans /tmp (hors de l'arbre, supprimé ensuite) + le nouveau fichier de test → le test ROUGIT, avec 36 textes fautifs (11 libellés de contenu.js, 3 titres d'onglet, 8 textes d'offrir, 1 de bon, 3 d'utiliser, 10 alertes). Il rougit donc pour la bonne raison.
+
+AUCUN CONSTAT DE SÉCURITÉ.
+
+## Constats
+
+### 1. mineur — lib/founder-notify.js:115 — sens changé : « paiement de carte »
+`bon_module_indisponible` dit maintenant « CARTES CADEAUX EN PANNE — paiement de carte non traité, Stripe rejouera ». En français, « paiement de carte » se lit « paiement par carte bancaire ».
+Scénario : le SMS de nuit arrive. Thierry lit « paiement de carte non traité » et pense à une panne générale des paiements par carte (Stripe, moteur de réservation). En réalité, c'est l'achat d'une carte cadeau qui attend que Stripe le rejoue.
+Correction : « CARTES CADEAUX EN PANNE — paiement d'une carte cadeau non traité, Stripe rejouera ».
+
+### 2. mineur — lib/bons-cadeaux/contenu.js:76 et :106, pages/offrir.html:159 — l'espagnol et l'anglais disent encore « bono » ou « voucher » ; la spec affirme le contraire
+Ce n'est pas du français, donc c'est hors du périmètre de D23. Mais le §15 ter de docs/specs/spec-bons-cadeaux.md (dans le diff) affirme : « l'espagnol et l'anglais disaient déjà « tarjeta regalo » et « gift card » ». C'est inexact pour trois textes :
+- ES `test` : « BONO DE PRUEBA — pagado en modo de prueba… »
+- EN `test` : « TEST VOUCHER — paid in test mode… »
+- EN `mode_test` d'offrir.html : « …a voucher bought here has no value. »
+
+Scénario : un acheteur anglophone sur une offre en mode test lit « Gift card » en en-tête, puis « TEST VOUCHER » sur la carte et « voucher » sur la page d'achat. Ces textes ne se voient qu'en mode test, donc l'impact est faible.
+Correction, au choix de Thierry (décision produit) :
+- aligner les trois textes : ES « TARJETA DE PRUEBA — pagada en modo de prueba, no tiene ningún valor. », EN « TEST GIFT CARD — paid in test mode, it has no value. » et « …a gift card bought here has no value. » ;
+- ou corriger la phrase du §15 ter.
+
+### 3. mineur, HORS DIFF (exclusion voulue par D23) — lib/bons-cadeaux/webhook.js:109-110, 126-127, 156-157, 165-166, 175, 239-240, 321, 328, 363, 411, 428, 529, 541 ; api/book-webhook.js:155, 174 — les détails des alertes disent encore « bon »
+Exemples : « Bon payé (…) mais offre introuvable… AUCUN bon créé : rembourser ou créer le bon à la main. »
+D23 exclut ces « détails techniques des alertes ». Ce constat ne demande donc pas de correction. Il signale seulement l'effet : le même SMS ou e-mail fondateur porte un objet « CARTE CADEAU PAYÉE SANS CARTE — … aucune carte créée » et un corps « AUCUN bon créé ».
+Destinataire vérifié : ces alertes partent au fondateur (FOUNDER_PHONE / FOUNDER_EMAIL de lib/founder-notify.js). Aucun type `bon_*` n'est affiché à l'hôte dans l'appli : `TYPES_ALARME` d'api/ecran/aujourdhui.js:429 n'en contient aucun.
+Le commentaire du test (« les alertes envoyées à l'hôte ») est donc inexact : il s'agit d'alertes fondateur.
+
+### 4. mineur — tests/bons-cadeaux-regles.test.js:233-261 — le balayage couvre moins que son titre (« aucun texte français visible »)
+Aujourd'hui, aucun de ces textes ne dit « bon » : je l'ai vérifié à la main. Il n'y a donc pas de défaut présent, mais la garde ne protège pas ces textes contre un ajout futur. Textes hors balayage :
+- a) les textes en dur de l'e-mail à l'hôte, `emailHote` (lib/bons-cadeaux/contenu.js:301-307) : « Offre », « Montant », « Acheteur », « Pour », « Valable », « Code », « se terminant par », « Aucun argent n'a été encaissé. » ;
+- b) le nom du produit Stripe, bâti dans api/bon-public.js:251-252 (HORS DIFF). Le test vérifie `libelles('fr').bon_cadeau`, mais rien ne vérifie que la Session Stripe l'utilise : tests/bons-cadeaux-public.test.js:134 ne contrôle que l'absence de « HoteSmart » ;
+- c) le HTML statique des trois pages (nœuds de texte, attributs `aria-label`, `alt`), en dehors du `<title>`.
+
+Correction :
+- ajouter au balayage `K.emailHote({ bon, offre })`, sujet et html débarrassé des balises ;
+- dans tests/bons-cadeaux-public.test.js, vérifier que `product_data.name` vaut `Carte cadeau « <titre> »`.
+
+### 5. mineur — tests/bons-cadeaux-regles.test.js:247-248 et 258 — le garde-fou anti-vide est global, donc une page peut sortir du balayage sans rougir
+Le test lit aujourd'hui 111 textes : 28 de contenu.js, 34 d'offrir, 6 de bon, 30 d'utiliser, 10 alertes, 3 titres. Le seuil `textes.length > 60` est un total.
+
+Le bloc `fr` est découpé par `/\bfr: \{[\s\S]*?\n\s*\}/`, qui s'arrête à la première ligne commençant par `}`. Scénario : demain, un objet imbriqué entre dans le dictionnaire FR d'offrir.html, avec son `}` seul sur sa ligne. La capture d'offrir tombe alors à quelques textes, le total reste au-dessus de 60, et le test passe vert sans lire le reste du dictionnaire. Je n'ai pas fait la mesure ; c'est la lecture de l'expression.
+
+Sans effet : dans bon.html et utiliser.html, le bloc `fr` tient sur une ligne, donc la capture va jusqu'au `};` et lit aussi `es` et `en`. L'étiquette « fr » des fautifs est alors inexacte, sans conséquence.
+
+Correction :
+- un minimum PAR source (par exemple offrir ≥ 30, utiliser ≥ 8, bon ≥ 2, contenu ≥ 25) ;
+- ou mieux : lire les dictionnaires évalués plutôt que le source. `var T` et `var ERREURS` sont des globales de script classique : le chargeur jsdom de tests/bons-cadeaux-pages.test.js les expose sur `window`, et `Object.values(window.T.fr)` donne la liste exacte.
+
+### 6. mineur, point à vérifier hors code — lib/bons-cadeaux/contenu.js:145-149 et :243 — les textes de l'offre en base ne sont couverts ni par le commit ni par le test
+`texteOffre` et `conditions: o.conditions || t.conditions(du, au)` affichent le texte de l'hôte (`gift_card_offers.content` : sous_titre, signature, conditions, descriptions des biens) sur la carte, dans l'e-mail et sur la page d'achat. Si l'offre de production « Rien que nous deux » porte un `content.fr.conditions` ou une description qui dit « bon », la carte imprimée dira encore « Bon valable du… ». D'après la KB §5, le texte documenté n'en contient pas et `conditions` est facultatif. Je n'ai pas accès à la base pour le confirmer.
+Vérification proposée, en lecture seule :
+```sql
+select id, name
+  from gift_card_offers
+ where content::text ~* '\mbons?\M';
+```
+Aucune ligne rendue : rien à faire.
+
+### 7. style — tests/bons-cadeaux-regles.test.js:236 — nom de constante en double, et mot interdit trop large
+- `const BON = /\bbons?\b/i` masque la constante `BON` du fichier, qui est la fixture déclarée ligne 119. C'est légal, mais trompeur à la lecture. Renommer en `MOT_BON`.
+- L'expression interdit aussi l'adjectif. Un texte légitime futur (« Bon séjour ! » dans l'e-mail) rougira. C'est acceptable si c'est voulu ; dans ce cas, l'écrire en commentaire.
+
+## Par type demandé
+
+1. Texte français visible qui dit encore « bon » au sens de l'objet : aucun dans les fichiers du diff. Hors diff, j'ai vérifié :
+   - api/bon-public.js : nom du produit Stripe = `${t.bon_cadeau} « ${titre} »`, soit « Carte cadeau « … » ». Description : « Valable du … au … ». Les erreurs de l'API sont des CODES traduits par les pages, et un code inconnu retombe sur `e_defaut` ;
+   - aucune page de l'appli hôte, aucun fichier `shared/i18n/*.json` et aucune page du guide ne parle de bons cadeaux ;
+   - seuls restent les détails d'alertes (constat 3, exclusion voulue) et, peut-être, le contenu de l'offre en base (constat 6, à vérifier).
+2. Accords au féminin : toutes les phrases modifiées sont justes (annulée, prête, Imprimez-la, la reçoit, vendue, payée, elle n'a, envoyée, proposée, achetée, si elle n'a pas servi, toujours active, la désactiver). Un sens a glissé : constat 1.
+3. Régression : aucune.
+   - Aucune clé de dictionnaire renommée : le diff ne touche que des valeurs.
+   - URL inchangées : `/bon#` (lib/bons-cadeaux/webhook.js:359), `/utiliser/` (contenu.js:206-207), vercel.json:83-84.
+   - Apostrophes : `\'` dans founder-notify.js, apostrophe typographique ’ dans les pages.
+   - L'échappement de l'e-mail (`esc`) est inchangé, et le test « l'e-mail échappe… » est vert.
+   - Le changement des conditions de la page d'achat (« un QR code pour réserver en ligne » → « un QR code par logement », en FR, ES et EN) dépasse le simple renommage. Il est annoncé au §15 ter (D22) : ce n'est pas une régression.
+   - Deux tests passent sur une donnée qu'ils injectent eux-mêmes (tests/bons-cadeaux-pages.test.js:145 et :172 : `entete` et `test` de la fixture). Ils vérifient que la page AFFICHE ce que l'API rend, pas le libellé. C'est leur rôle. Le vrai libellé est vérifié par tests/bons-cadeaux-webhook.test.js:168 (/CARTE DE TEST/ dans l'e-mail réel) et par le balayage.
+4. Le test de balayage : il rougit contre le code d'avant (36 fautifs). Il ne peut pas passer à vide de façon grossière : un `<title>` ou un bloc `fr` introuvable lève une `TypeError` ; il faut au moins 10 alertes et plus de 60 textes. Limites : constats 4 (couverture plus étroite que le titre) et 5 (garde-fou global, une page peut sortir du balayage sans rougir). Le test ne dépend d'aucune date : pas besoin de contre-épreuve à horloge décalée.
+
+Envoi au voyageur (e-mail à l'acheteur), relu ligne à ligne : objet, titre, remerciement, bouton, étape 1, conditions, bandeau de test et préfixe [TEST]. Tous conformes.
+
+### 6.4 Sort des 7 constats — corrigés sans nouvelle review
+
+| n° | gravité | sort | preuve |
+|---|---|---|---|
+| 1 | mineur | corrigé : « paiement d'une carte cadeau non traité » | balayage |
+| 2 | mineur | corrigé : « TARJETA DE PRUEBA », « TEST GIFT CARD », « a gift card bought here » ; phrase du §15 ter rectifiée | — |
+| 3 | mineur (hors diff) | **corrigé**, au-delà de l'exclusion écrite : j'avais annoncé à Thierry « les alertes qui vous sont envoyées », et le titre et le corps arrivent dans le même SMS. Les détails des alertes de `webhook.js` et `book-webhook.js` disent « carte », au féminin ; les journaux techniques restent. Le test de la devise attend « la carte reste ACTIVE » | balayage des appels à `alerter(` ; mutation « détail repassé en bon » : rouge |
+| 4 | mineur (test) | corrigé : le balayage lit les deux e-mails tels qu'envoyés et les détails d'alerte ; le nom du produit Stripe est vérifié (`^Carte cadeau « … »$`) | `tests/bons-cadeaux-public.test.js` |
+| 5 | mineur (test) | corrigé : un minimum de textes lus **par source** (contenu 25, e-mails 4, offrir 30, bon 2, utiliser 8, titres d'alerte 10, détails 15) | — |
+| 6 | à vérifier | vérifié : le texte de l'offre « Rien que nous deux » ne dit pas « bon » (SQL de création et des deux mises à jour, prod et staging) | lecture des SQL |
+| 7 | style | corrigé : `MOT_BON`, et l'interdiction de l'adjectif est écrite en commentaire | — |

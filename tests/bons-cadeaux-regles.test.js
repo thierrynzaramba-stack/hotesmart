@@ -228,34 +228,60 @@ test('D22 : les libelles des QR et la premiere etape de l e-mail, dans les trois
 })
 
 // ─── « Carte cadeau », plus jamais « bon cadeau » (Thierry, 1er decembre 2026) ─
-// Tout texte FRANCAIS montre a l'acheteur, au beneficiaire ou a l'hote. Les
-// adresses (/bon, /utiliser), les noms du code et de la base ne changent pas.
+// Tout texte FRANCAIS montre a l'acheteur, au beneficiaire, a l'hote ou au
+// fondateur (alertes). Les adresses (/bon, /utiliser), les noms du code et de
+// la base ne changent pas. ⚠ Le mot est interdit AUSSI comme adjectif
+// (« Bon sejour ! » rougirait) : voulu, pour qu'aucun « bon » ne se relise
+// comme l'ancien nom de l'objet.
 test('LE TEST QUI COMPTE : aucun texte francais visible ne dit « bon », il dit « carte »', () => {
   const fs = require('fs')
   const path = require('path')
-  const BON = /\bbons?\b/i
+  const MOT_BON = /(?<![\w.$-])bons?(?![\w.(:])/i
   const textes = []
+  const parSource = {}
+  const lire = (source, quoi, t) => { textes.push([`${source} ${quoi}`, t]); parSource[source] = (parSource[source] || 0) + 1 }
   for (const [cle, v] of Object.entries(K.libelles('fr'))) {
     const vals = typeof v === 'function' ? [v('X', 'Y')] : Array.isArray(v) ? v : [v]
-    for (const x of vals) textes.push([`contenu.${cle}`, String(x)])
+    for (const x of vals) lire('contenu', cle, String(x))
   }
+  // les deux e-mails tels qu'envoyes (balises retirees ; les textes de la fixture ne disent pas « bon »)
+  const sansBalises = h => h.replace(/<[^>]+>/g, ' ')
+  const acheteur = K.emailAcheteur({ bon: BON, offre: OFFRE, biens: BIENS, code: 'X', urlBon: 'https://hote.test/bon#x' })
+  lire('email', 'acheteur sujet', acheteur.sujet); lire('email', 'acheteur corps', sansBalises(acheteur.html))
+  const hote = K.emailHote({ bon: { ...BON, code_fin: 'X9HTA', buyer_name: 'Marie', buyer_email: 'm@x.fr' }, offre: OFFRE })
+  lire('email', 'hote sujet', hote.sujet); lire('email', 'hote corps', sansBalises(hote.html))
   // les dictionnaires FR des trois pages publiques, et leur titre d'onglet
   for (const page of ['offrir.html', 'bon.html', 'utiliser.html']) {
     const src = fs.readFileSync(path.join(__dirname, '..', 'pages', page), 'utf8')
-    const titre = src.match(/<title>([^<]*)<\/title>/)[1]
-    textes.push([`${page} <title>`, titre])
+    lire(page, '<title>', src.match(/<title>([^<]*)<\/title>/)[1])
     const fr = src.match(/\bfr: \{[\s\S]*?\n\s*\}/)[0]
-    for (const m of fr.matchAll(/'([^'\\]*(?:\\.[^'\\]*)*)'/g)) textes.push([`${page} fr`, m[1]])
+    for (const m of fr.matchAll(/'([^'\\]*(?:\\.[^'\\]*)*)'/g)) lire(page, 'fr', m[1])
   }
-  // les alertes envoyees a l'hote pour ce module (lues dans le source : le
-  // module charge un client Supabase a l'import)
-  const alertes = fs.readFileSync(path.join(__dirname, '..', 'lib', 'founder-notify.js'), 'utf8')
-  const lues = [...alertes.matchAll(/^\s*(bon_[a-z_]+):\s*'((?:[^'\\]|\\.)*)'/gm)]
-  assert.ok(lues.length >= 10, 'les alertes du module ont ete lues')
-  for (const [, cle, v] of lues) textes.push([`alerte ${cle}`, v])
-  const fautifs = textes.filter(([, t]) => BON.test(t))
+  // les alertes du module : leurs titres (founder-notify) et leurs details (les
+  // appels a `alerter(`), lus dans le source — le module charge un client a l'import
+  const titres = fs.readFileSync(path.join(__dirname, '..', 'lib', 'founder-notify.js'), 'utf8')
+  for (const [, cle, v] of titres.matchAll(/^\s*(bon_[a-z_]+):\s*'((?:[^'\\]|\\.)*)'/gm)) lire('alertes', cle, v)
+  for (const f of ['lib/bons-cadeaux/webhook.js', 'api/book-webhook.js']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8')
+    let i = 0
+    while ((i = src.indexOf('alerter(', i)) !== -1) {
+      let j = i + 8; let prof = 1
+      while (prof && j < src.length) { if (src[j] === '(') prof++; else if (src[j] === ')') prof--; j++ }
+      const appel = src.slice(i, j)
+      if (!/function|=>/.test(appel.slice(0, 40))) {
+        for (const m of appel.matchAll(/`(?:[^`\\]|\\.)*`|'(?:[^'\\\n]|\\.)*'/g)) {
+          const t = m[0].slice(1, -1).replace(/\$\{[^}]*\}/g, '')
+          if (!/^bon_[a-z_]+$/.test(t)) lire('details', f, t)
+        }
+      }
+      i = j
+    }
+  }
+  const fautifs = textes.filter(([, t]) => MOT_BON.test(t))
   assert.deepEqual(fautifs, [], 'un texte visible dit encore « bon »')
-  assert.ok(textes.length > 60, 'le balayage a bien lu les textes')
+  // (review D23, constat 5) un minimum PAR source : une page sortie du balayage rougit
+  const minimum = { contenu: 25, email: 4, 'offrir.html': 30, 'bon.html': 2, 'utiliser.html': 8, alertes: 10, details: 15 }
+  for (const [src, n] of Object.entries(minimum)) assert.ok((parSource[src] || 0) >= n, `${src} : ${parSource[src] || 0} textes lus, ${n} attendus`)
   assert.equal(K.libelles('fr').bon_cadeau, 'Carte cadeau')
   assert.equal(K.libelles('fr').annule, 'Cette carte a été annulée.')
 })

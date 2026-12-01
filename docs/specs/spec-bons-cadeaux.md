@@ -288,7 +288,7 @@ moteur §3.6).
 | D20 | Ordre : **tout livrer au mieux** — la vente et le PDF avant le 8 décembre, le code dans le moteur avant Noël (§11). |
 | D21 | **Lot futur (C)** : créer ses offres et ses bons et choisir leurs biens dans HôteSmart ; l'architecture du lot A le prépare (§8). |
 | D22 | *(1er décembre 2026, en recette du lot A1-bis ; amende D9 et D15)* **Un QR code PAR LOGEMENT sur le bon, vers le site du logement** — la réservation se fait sur le site, et le code se saisit dans une case « carte cadeau » avant le paiement (lot B1). La page « Utiliser mon bon » reste telle quelle, comme page d'**informations et de conditions**, atteinte par un **QR plus petit** que les deux autres. Détail : §15 bis. |
-| D23 | *(1er décembre 2026, 16 h 46)* **« Carte cadeau », plus « bon cadeau »**, dans tout texte montré à l'acheteur, au bénéficiaire ou à l'hôte (pages, e-mails, alertes, sites vitrines), au féminin (« Cette carte a été annulée »). **Ne changent pas** : les adresses (`/bon`, `/utiliser`, qui sont dans les e-mails déjà envoyés), les noms du code et de la base, et les documents techniques, où « bon » reste le nom interne de l'objet. Détail : §15 ter. |
+| D23 | *(1er décembre 2026, 16 h 46)* **« Carte cadeau », plus « bon cadeau »**, dans tout texte montré à l'acheteur, au bénéficiaire ou à l'hôte (pages, e-mails, alertes, sites vitrines), au féminin (« Cette carte a été annulée »). **Ne changent pas** : les adresses (`/bon`, `/utiliser`, qui sont dans les e-mails déjà envoyés), les noms du code et de la base, les journaux techniques, et les documents techniques, où « bon » reste le nom interne de l'objet. Détail : §15 ter. |
 
 ### 4.3 Vérifications
 
@@ -985,8 +985,10 @@ serveur). Les SVG sont dessinés en parallèle.
 **Demande de Thierry** : « change le terme bon cadeau par carte cadeau partout
 où tu le croises » ; périmètre validé le même jour (16 h 46).
 
-**Ce qui change, en français** (l'espagnol et l'anglais disaient déjà
-« tarjeta regalo » et « gift card ») :
+**Ce qui change, en français** — et, pour trois textes de mode test qui
+disaient encore « bono » et « voucher » (review D23, constat 2), en espagnol
+et en anglais : « TARJETA DE PRUEBA », « TEST GIFT CARD », « a gift card
+bought here » :
 - `lib/bons-cadeaux/contenu.js` : en-tête, conditions, carte annulée, e-mail
   à l'acheteur (objet, titre, remerciement, bouton, étape 1), e-mail à l'hôte,
   bandeau de test, et le nom du produit sur la page de paiement Stripe (il
@@ -994,16 +996,24 @@ où tu le croises » ; périmètre validé le même jour (16 h 46).
 - `pages/offrir.html`, `pages/bon.html`, `pages/utiliser.html` : titres
   d'onglet et textes français — « Utiliser ma carte » ; les conditions de la
   page d'achat disent « un QR code par logement » (D22), en ES et EN aussi ;
-- `lib/founder-notify.js` : les dix alertes du module ;
+- `lib/founder-notify.js` : les dix alertes du module ; et leurs **détails**
+  (`lib/bons-cadeaux/webhook.js`, `api/book-webhook.js`) — le titre d'une
+  alerte et son corps arrivent dans le même SMS ou e-mail (review D23,
+  constat 3) ;
 - sites vitrines (autre dépôt) : « Carte cadeau » dans le menu, « Offrir une
   carte cadeau » en pied de page.
 
 **Ce qui ne change pas, et pourquoi** : les adresses `/bon#…` et
 `/utiliser/…` sont dans les e-mails déjà envoyés — les renommer casserait des
 cartes vendues sans rien changer à ce qu'on lit. Les noms du code (`bon`,
-`lib/bons-cadeaux/`), de la base (`gift_cards`) et les détails techniques des
-alertes restent ; « bon » y est le nom interne de l'objet.
+`lib/bons-cadeaux/`), de la base (`gift_cards`), les journaux techniques
+(`console.error`) et les erreurs internes restent ; « bon » y est le nom
+interne de l'objet. Le texte de l'offre « Rien que nous deux » en base ne dit
+pas « bon » (vérifié sur les SQL de création et de mise à jour, prod et
+staging).
 
 **Garde** : `tests/bons-cadeaux-regles.test.js` balaie les libellés français,
-les dictionnaires français et les titres des trois pages, et les alertes du
-module ; un seul « bon » visible est un rouge.
+les deux e-mails tels qu'envoyés, les dictionnaires français et les titres des
+trois pages, les titres et les détails des alertes, avec un minimum de textes
+lus **par source** ; un seul « bon » visible est un rouge. Le nom du produit
+Stripe est vérifié à part (`tests/bons-cadeaux-public.test.js`).

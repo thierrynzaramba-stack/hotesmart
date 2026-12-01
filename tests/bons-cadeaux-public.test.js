@@ -132,6 +132,8 @@ test('LE TEST QUI COMPTE : la Session nait chez le PROPRIETAIRE, carte seule, UR
   assert.deepEqual(p.payment_intent_data.metadata, { source: 'hotesmart-bon', offer_id: 'offre-1' },
     'sans elles, un remboursement fait dans Stripe ne dirait pas qu il concerne un bon')
   assert.ok(!/Hôte|HoteSmart/i.test(p.line_items[0].price_data.product_data.name), 'marque blanche')
+  // D23 (review, constat 4) : le nom lu sur la page de paiement Stripe dit « Carte cadeau »
+  assert.match(p.line_items[0].price_data.product_data.name, /^Carte cadeau « .+ »$/)
   assert.match(o.idempotencyKey, /^bon_[0-9a-f]{48}$/)
   for (const v of Object.values(p.metadata)) assert.ok(String(v).length <= 500, 'limite Stripe des metadata')
 })
