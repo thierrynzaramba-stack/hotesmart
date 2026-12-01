@@ -8,13 +8,13 @@
    page charge theme.css et ui.css sans les modifier, puis celle-ci.
 
    ⚠ AUCUN HEXA (règle V5) : tout vient de shared/theme.css — y compris
-   l'échelle d'encre des cinq niveaux, copiée dans theme.css le 9 novembre
-   2026 sur décision de Thierry (tests/palette-niveaux.test.js garde les deux
-   copies identiques).
+   l'échelle des cinq niveaux, copiée dans theme.css le 9 novembre 2026 sur
+   décision de Thierry (tests/palette-niveaux.test.js garde les deux copies
+   identiques), en bleu acier depuis le 30 novembre 2026.
 
    ⚠ LE NIVEAU COLORE LA PASTILLE OU LA CASE, JAMAIS LA LIGNE NI LA PAGE
    (règle 1 de Thierry). L'encre du chiffre se prend DANS l'échelle : le 5 sur
-   les quatre premiers niveaux (contraste ≥ 4,7:1), le 1 sur le dernier.
+   les niveaux 1 à 3, le 1 sur le 4 et le 5 (contraste ≥ 4,68:1).
    ============================================================ */
 
 /* ---------- Les pastilles de niveau ---------- */
@@ -27,7 +27,10 @@
 .yfe-niv--1 { background: var(--niveau-1); color: var(--niveau-5); box-shadow: inset 0 0 0 1px var(--niveau-4); }
 .yfe-niv--2 { background: var(--niveau-2); color: var(--niveau-5); }
 .yfe-niv--3 { background: var(--niveau-3); color: var(--niveau-5); }
-.yfe-niv--4 { background: var(--niveau-4); color: var(--niveau-5); }
+/* ⚠ LE 4 PREND L'ENCRE CLAIRE depuis la palette bleue (30 novembre 2026) :
+   le --niveau-5 sur le --niveau-4 bleu n'est qu'à 1,71:1 ; le --niveau-1, à
+   5,35:1 (docs/specs/spec-palette-niveaux-bleue.md §2). */
+.yfe-niv--4 { background: var(--niveau-4); color: var(--niveau-1); }
 .yfe-niv--5 { background: var(--niveau-5); color: var(--niveau-1); }
 .yfe-niv--legende { font-size: var(--fs-caption); padding: 5px 10px; }
 .yfe-niv__prix { font-weight: var(--fw-medium); }

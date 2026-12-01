@@ -186,8 +186,8 @@
        les suivait les contredisait mot pour mot.
 
        ⚠ CE QUI RESTE VRAI DE L'INTENTION D'ORIGINE : la couleur ne porte
-       jamais seule. Elle le fait moins que jamais — au bas de l'echelle,
-       --niveau-1 est a ΔE 1,0 du fond « nuit passee ». Ce qui porte
+       jamais seule. Meme en bleu acier (30 novembre 2026), le --niveau-1
+       n'est qu'a 1,22:1 du fond « nuit passee ». Ce qui porte
        l'information, c'est le CHIFFRE ecrit sur la pastille (regle 2), et un
        hote daltonien le lit comme les autres. */
     /* ⚠ LES CINQ CLASSES DE NIVEAU (.n-base … .n-exceptionnel) SONT DANS
@@ -203,11 +203,16 @@
     .yp-table tr.e-vendue  { background: #E8F2EC; box-shadow: inset 3px 0 0 #2E7D52; }
     .yp-table tr.e-fermee  { background: #FBF1DA; box-shadow: inset 3px 0 0 #B8860B; }
     .yp-table tr.e-inconnue{ background: var(--bg); box-shadow: inset 3px 0 0 #C9C9C9; }
-    /* ⚠ « PAS ENCORE OUVERTE » A SA COULEUR (lot 4.6.0) : ni l'ambre de
-       « fermée » (l'hôte n'a rien fermé), ni le gris de « non renseignée »
-       (personne n'a rien oublié). La fenêtre glisse, la nuit s'ouvrira seule. */
-    .yp-table tr.e-attente { background: var(--bg); box-shadow: inset 3px 0 0 #B5C9DA; }
-    .yp-table tr.e-attente td:first-child { border-left: 2px dotted #B5C9DA; }
+    /* ⚠ « PAS ENCORE OUVERTE » A SA MARQUE (lot 4.6.0) : ni l'ambre de
+       « fermée » (l'hôte n'a rien fermé), ni le gris CLAIR à tirets de « non
+       renseignée » (personne n'a rien oublié). La fenêtre glisse, la nuit
+       s'ouvrira seule.
+       ⚠ PLUS DE BLEU DEPUIS LE 30 NOVEMBRE 2026 : #B5C9DA serait à côté du
+       niveau 2 en bleu acier (#AFC9DF), donc lu comme ce niveau. Décision de
+       Thierry : gris POINTILLÉ, plus foncé que celui de « non renseignée »
+       (docs/specs/spec-palette-niveaux-bleue.md §4). */
+    .yp-table tr.e-attente { background: var(--bg); box-shadow: inset 3px 0 0 var(--text3); }
+    .yp-table tr.e-attente td:first-child { border-left: 2px dotted var(--text3); }
     .yp-attente { font-size: 11.5px; color: var(--text3); }
     .yp-table tr.e-inconnue td:first-child { border-left: 2px dashed #D8D8D8; }
     /* ⚠ LE PASSÉ RESTE SOUS LES YEUX, ÉTEINT. C'est la base de réflexion de
@@ -247,25 +252,23 @@
     .yp-table td.yp-bar::before { content: ''; position: absolute; left: 7px;
                                   right: 7px; top: 0; bottom: 0;
                                   background: rgba(0,0,0,.045); }
-    /* ⚠ #4A7FA8 ICI N'EST PAS LA PALETTE, et c'est pourquoi il reste en dur.
-       C'est la couleur du SÉJOUR de cet écran. Elle valait la même chose que
-       l'accent du niveau Base de la palette d'octobre, par coïncidence et non
-       par intention : la passer en jeton de niveau aurait lié les barres de
-       séjour aux niveaux, et un changement de palette aurait repeint les
-       séjours.
-       ⚠ CE RAISONNEMENT A ÉTÉ VÉRIFIÉ PAR LES FAITS, deux fois en trois jours :
-       la palette est passée au prune le 2 novembre, puis à l'échelle d'encre
-       le 3. Les séjours n'ont pas bougé. La coïncidence, elle, n'existe plus —
-       les niveaux n'ont plus aucune teinte.
-       (Le nouvel écran, lui, prend --sejour : décision du 30 octobre 2026.) */
+    /* ⚠ LE SÉJOUR EST À L'ENCRE DEPUIS LE 30 NOVEMBRE 2026, et ce n'est PAS
+       un jeton de niveau. Il était bleu (#4A7FA8), entre les niveaux 3 et 4
+       de la palette bleue acier : une barre de la couleur d'un niveau se lit
+       comme ce niveau. Décision de Thierry, la même qu'au nouvel écran le
+       30 octobre (« une teinte, des transparences, aucune confusion avec un
+       niveau ») : le séjour de cette année à l'encre, l'an dernier et les
+       séjours non pleins en gris NEUTRES (docs/specs/spec-palette-niveaux-
+       bleue.md §4). Lier le séjour à un jeton de niveau aurait repeint les
+       séjours à chaque changement de palette ; le lier à l'encre, non. */
     .yp-seg { position: absolute; left: 3px; right: 3px; top: 0; bottom: 0;
-              background: #4A7FA8; cursor: help; }
-    .yp-seg.grise { background: #D2DAE2; }
+              background: var(--text); cursor: help; }
+    .yp-seg.grise { background: #DADADA; }
     .yp-seg.debut { top: 2px; border-radius: 4px 4px 0 0; }
     .yp-seg.fin { bottom: 2px; border-radius: 0 0 4px 4px; }
     .yp-seg.debut.fin { border-radius: 4px; }
-    .yp-seg.n1 { background: #7C8B9A; }
-    .yp-seg.n1.grise { background: #D5DBE1; }
+    .yp-seg.n1 { background: #8C8C8C; }
+    .yp-seg.n1.grise { background: #E6E6E6; }
     .yp-seg.chevauche { outline: 1.5px solid #B02A37; outline-offset: -1.5px; }
 
     /* ─── La grille du bien, une fois, en tête ───────────────────────────── */
@@ -297,15 +300,20 @@
                   border: 0.5px solid var(--border); }
     .yp-lg { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
     /* ⚠ LE CARRE DE LEGENDE A UNE BORDURE DEPUIS LE 3 NOVEMBRE 2026, et
-       c'est l'echelle d'encre qui l'impose : le carre « a vendre » prend
-       --niveau-2 (#EBEBEB), soit 1,19:1 contre le fond du bloc — un repere
-       qu'on ne voit plus. Avec la palette prune (#DED0ED) il se voyait. Un
-       carre de legende sans contour ne marche que pour des couleurs, pas pour
-       des densites. */
+       c'est l'echelle d'encre qui l'imposait : le carre « a vendre » prenait
+       --niveau-2 (#EBEBEB), soit 1,19:1 contre le fond du bloc. Depuis le
+       30 novembre 2026 il prend --bg2, un gris neutre : un ETAT n'emprunte
+       plus la couleur d'un niveau, devenue bleue. Le contour reste. */
     .yp-lg i { width: 12px; height: 12px; border-radius: 3px; display: inline-block;
                border: 1px solid var(--border2);
                flex: 0 0 auto; }
     .yp-lg.barre i { width: 6px; height: 14px; border-radius: 3px; }
+    /* « Pas encore ouverte » se dessine comme sa LIGNE : un carré blanc au
+       bord gauche pointillé — pas une barre grise. En barre --text3, elle
+       était à 1,21:1 de la barre « séjour N-1 » (#8C8C8C), même forme, même
+       teinte : un hôte la lisait comme un séjour de l'an dernier (review du
+       30 novembre 2026). */
+    .yp-lg.pointille i { background: var(--bg); border-left: 2px dotted var(--text3); }
     .yp-table tr.cliquable { cursor: pointer; }
     .yp-table tr.cliquable:hover td { filter: brightness(0.975); }
     .yp-table tr.ouverte-d td { box-shadow: inset 0 -1px 0 var(--border2); }
@@ -535,7 +543,8 @@
        7 px de haut qu'on ne voit pas. C'est le meme defaut que les pastilles
        et que les cases du calendrier AirROI, et c'est le meme remede : une
        autre densite de la MEME echelle, prise par --niveau-lisere. La bande
-       se voit alors a 3,36:1 au pire. */
+       se voyait alors a 3,36:1 au pire ; en bleu acier (30 novembre 2026),
+       a 6,82:1 au pire (le meilleur du fond ou du lisere contre le blanc). */
     .qpb-bande { height: 7px; border: 1px solid var(--niveau-lisere, var(--border2));
                  border-radius: 3px; padding: 0; cursor: pointer; width: 100%; }
     .qpb-bande:hover, .qpb-bande:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
@@ -546,8 +555,11 @@
        bande qu'on ne voit pas, pour une periode qui existe et qui est
        reglable. Mesure du 3 novembre, sur l'apercu. Le pointille passe a
        --niveau-4 (3,36:1) : il reste POINTILLE, donc il ne se confond pas
-       avec une bande de niveau, et il devient visible. */
-    .qpb-bande--auto { background: var(--bg); border: 1px dashed var(--niveau-4); }
+       avec une bande de niveau, et il devient visible.
+       ⚠ ET IL QUITTE LE JETON DE NIVEAU LE 30 NOVEMBRE 2026 : --niveau-4 est
+       devenu bleu, et une période SANS niveau ne prend aucune teinte. Gris
+       --text2, à 5,33:1 du blanc. */
+    .qpb-bande--auto { background: var(--bg); border: 1px dashed var(--text2); }
     /* La pastille de niveau de la ligne : la meme qu'ailleurs, au meme endroit
        dans la cascade — fond, encre et lisere viennent des classes .n-*. */
     .qpb-niveau { font-size: 11.5px; font-weight: 600; border-radius: 999px; padding: 2px 9px;
@@ -1443,24 +1455,26 @@
     // ⚠ NE PARLER DE LA FENETRE QUE SI ELLE EXISTE — releve en review. Un
     // hote en mode calendrier (tous les biens aujourd'hui) lisait une legende
     // sur une « fenetre de vente pilotee par YieldFlow » qu'il n'a pas, et
-    // cherchait la ligne bleue qui n'existe pas.
+    // cherchait une ligne « pas encore ouverte » qui n'existe pas.
     const a = (d.nuits || []).some(n => n.hors_fenetre)
 
     const c = (couleur, texte, titre = '') =>
       `<span class="yp-lg" title="${ech(titre)}"><i style="background:${couleur}"></i>${texte}</span>`
+    const pt = (texte, titre = '') =>
+      `<span class="yp-lg pointille" title="${ech(titre)}"><i></i>${texte}</span>`
     const b = (couleur, texte, titre = '') =>
       `<span class="yp-lg barre" title="${ech(titre)}"><i style="background:${couleur}"></i>${texte}</span>`
     return `<div class="yp-legende">
       ${c('#E8F2EC', 'vendue', 'Cette nuit est vendue : son prix ne se change plus.')}
-      ${c('var(--niveau-2)', 'à vendre', 'Ouverte à la vente : son niveau est écrit sur la pastille de la ligne, repris de votre grille ci-dessus.')}
+      ${c('var(--bg2)', 'à vendre', 'Ouverte à la vente : son niveau est écrit sur la pastille de la ligne, repris de votre grille ci-dessus.')}
       ${c('#FBF1DA', 'fermée', 'Fermée à la vente : aucun prix ne s’y vend. Le prix affiché est celui que YieldFlow proposerait si vous l’ouvriez — rien n’est envoyé.')}
       ${c('#FFFFFF', 'non renseignée', 'Votre calendrier ne va pas jusqu’à cette nuit.')}
-      ${a ? b('#B5C9DA', 'pas encore ouverte', 'Au-delà de la fenêtre de vente pilotée par YieldFlow. Ce n’est pas une fermeture : la fenêtre glisse chaque jour et la nuit s’ouvrira seule, avec son prix déjà prêt.') : ''}
+      ${a ? pt('pas encore ouverte', 'Au-delà de la fenêtre de vente pilotée par YieldFlow. Ce n’est pas une fermeture : la fenêtre glisse chaque jour et la nuit s’ouvrira seule, avec son prix déjà prêt.') : ''}
       ${p ? c('#FAFAFA', 'passée, restée vide', 'Nuit écoulée sans être vendue. Elle ne compte plus dans les actions, mais elle reste sous vos yeux.') : ''}
-      ${b('#4A7FA8', 'séjour', 'Un séjour confirmé, de l’arrivée au départ.')}
-      ${b('#D2DAE2', 'non confirmé', 'Une demande ou une option : elle n’occupe pas encore la nuit, mais elle est là.')}
-      ${b('#7C8B9A', 'séjour N-1 vendu à ce délai', 'L’an dernier, ce séjour était déjà vendu au nombre de jours où nous en sommes.')}
-      ${b('#D5DBE1', 'N-1 vendu plus tard', 'Il s’était vendu, mais plus tard que le délai actuel : rien à en conclure.')}
+      ${b('var(--text)', 'séjour', 'Un séjour confirmé, de l’arrivée au départ.')}
+      ${b('#DADADA', 'non confirmé', 'Une demande ou une option : elle n’occupe pas encore la nuit, mais elle est là.')}
+      ${b('#8C8C8C', 'séjour N-1 vendu à ce délai', 'L’an dernier, ce séjour était déjà vendu au nombre de jours où nous en sommes.')}
+      ${b('#E6E6E6', 'N-1 vendu plus tard', 'Il s’était vendu, mais plus tard que le délai actuel : rien à en conclure.')}
       <span class="yp-lg"><b style="color:var(--text)">128&nbsp;€</b> l’an dernier, déjà vendue à ce délai</span>
       <span class="yp-lg"><span style="color:var(--text3)">128&nbsp;€</span> l’an dernier, vendue plus tard</span>
     </div>`
@@ -1526,10 +1540,10 @@
   // légende ne portait pas les couleurs du tableau, ce ne serait pas une
   // légende.
   // ⚠ LE CHIFFRE EST TOUJOURS ECRIT, ET LA COULEUR N'EST QU'UN REPERE —
-  // regle 2 de Thierry, 3 novembre 2026. L'echelle d'encre n'a plus de teinte :
-  // au bas de l'echelle, --niveau-1 est a ΔE 1,0 du fond « nuit passee ». Le
-  // fond ne peut donc plus porter seul l'information, et c'est assume : ce qui
-  // la porte, c'est « 1 · Base ».
+  // regle 2 de Thierry, 3 novembre 2026. Au bas de l'echelle, meme en bleu
+  // acier (30 novembre), --niveau-1 n'est qu'a 1,22:1 du fond « nuit passee ».
+  // Le fond ne peut donc pas porter seul l'information, et c'est assume : ce
+  // qui la porte, c'est « 1 · Base ».
   //
   // ⚠ A L'AFFICHAGE SEULEMENT. Le nom interne — la cle du niveau dans la
   // grille, dans prix_hote, dans grille_hote — ne bouge pas d'un caractere.
