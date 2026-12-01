@@ -995,7 +995,8 @@ bought here » :
   reprend `bon_cadeau`) ;
 - `pages/offrir.html`, `pages/bon.html`, `pages/utiliser.html` : titres
   d'onglet et textes français — « Utiliser ma carte » ; les conditions de la
-  page d'achat disent « un QR code par logement » (D22), en ES et EN aussi ;
+  page d'achat ne parlent plus de QR code (Thierry, 1er décembre, 22 h 46 :
+  « enlève juste la partie QR code »), en FR, ES et EN ;
 - `lib/founder-notify.js` : les dix alertes du module ; et leurs **détails**
   (`lib/bons-cadeaux/webhook.js`, `api/book-webhook.js`) — le titre d'une
   alerte et son corps arrivent dans le même SMS ou e-mail (review D23,
