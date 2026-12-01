@@ -407,3 +407,30 @@ test('le panneau « Réponses de l IA » dit le VRAI plafond, dans les trois lan
     assert.deepStrictEqual((texte.match(/\d+/g) || []).map(Number).filter(x => x !== 24), [n], `${lang} : « ${texte} »`)
   }
 })
+
+// ─── Refus « trop de requetes » en envoi immediat (1er decembre 2026) ───────
+// Decision de Thierry : renvoyer 5 minutes plus tard. La reponse devient un
+// brouillon differe ; la passe `brouillons-dus` la renvoie et compte la suite.
+test('LE TEST QUI COMPTE : envoi immediat refuse en 429 — un brouillon DU dans 5 minutes, sans alerte ni « NON DÉLIVRÉE »', async () => {
+  const avant = Date.now()
+  const r = await deuxCycles({ messages: fil(), mode: 'auto',
+    envoi: { ok: false, canal: 'ota', status: 429, error: 'http_too_many_requests', retryAfter: '20' },
+    reponse: { type: 'sympathy', reason: 'merci', auto_reply: 'Avec plaisir !', sub_tasks: [] } })
+  assert.deepStrictEqual([r.premier, r.second], [1, 0], 'pas de reclassement : le brouillon ferme le lot')
+  const p = r.t.agent_tasks.find(x => x.status === 'pending_validation')
+  assert.ok(p, 'le brouillon existe')
+  assert.strictEqual(p.suggested_reply, 'Avec plaisir !')
+  assert.ok(!/NON DÉLIVRÉE/.test(p.summary), `pas d echec annonce : ${p.summary}`)
+  const due = Date.parse(p.send_after)
+  assert.ok(due >= avant + 5 * 60e3 - 1000 && due <= Date.now() + 5 * 60e3 + 1000,
+    `du dans 5 minutes : ${p.send_after}`)
+  assert.strictEqual(r.incidents.filter(i => i.type === 'send_failure').length, 0, 'personne n est reveille')
+})
+
+test('un refus qui n est PAS une limite de debit garde le chemin d avant (B1) : NON DÉLIVRÉE, sans echeance', async () => {
+  const r = await deuxCycles({ messages: fil(), mode: 'auto', envoi: { ok: false, status: 422, error: 'not_supported' },
+    reponse: { type: 'sympathy', reason: 'merci', auto_reply: 'Avec plaisir !', sub_tasks: [] } })
+  const p = r.t.agent_tasks.find(x => x.status === 'pending_validation')
+  assert.match(p.summary, /NON DÉLIVRÉE/)
+  assert.ok(!p.send_after, 'aucun nouvel essai automatique')
+})

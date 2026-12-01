@@ -61,6 +61,21 @@ moment et seulement si le logement est prêt.
   texte. Deux modèles de code actifs sur un logement donnent chacun leur alerte. Un canal
   e-mail pas encore branché (`differe`, qui n'existe plus en production) n'alerte pas pour le
   refus lui-même — mais l'alerte « information manquante » part s'il en manque une.
+- **Si le canal répond « trop de requêtes » (429)** : le code **repart au passage suivant**, 5 minutes
+  plus tard, et **rien n'est écrit** entre-temps — ni tâche, ni journal anti-doublon, ni ligne de fil,
+  ni alerte ; le code reste en attente d'envoi. Un 429 est un refus certain et passager : le canal n'a
+  rien pris, la limite se lève, donc renvoyer ne fait pas de doublon. Au bout de **6 refus** (environ
+  30 minutes), ou si le refus n'a pas pu être compté, on retombe sur le point précédent : tâche de
+  transmission manuelle et alerte. Les autres refus (réservation sans messagerie, refus du canal)
+  restent immédiatement à l'hôte : les rejouer ne ferait que retarder la tâche. Le compte vit dans
+  `automation_incidents` (type `message_ota_echec`, clé `OTAKEY:<réservation>:code:<modèle>;`,
+  `lib/envoi-ota.js` `reessaierApresLimite`), et chaque refus y note le **`Retry-After`** que le
+  canal a demandé, pour trouver la cause des 429. **Vécu le 1er décembre 2026** sur La bulle : un 429
+  à 15:00, traité comme définitif, a rangé le code en tâche manuelle ; la voyageuse l'a réclamé à
+  18:04 et l'hôte l'a envoyé à la main. Mesure du mois de novembre : 52 incidents 429, tous dans la
+  première minute d'une heure pleine. Décision de Thierry du 1er décembre 2026 : « renvoyer 5 min
+  plus tard ». Le fil OTA (`conversations`) s'écrit désormais **après** l'envoi, pour qu'un refus
+  rejoué n'en laisse aucune ligne ; il reste écrit sur un refus définitif, comme avant.
 - **Conditionné au ménage — seulement si un suivi ménage existe pour le bien.** « Suivi ménage
   existe » = **un prestataire est affecté au bien** OU **au moins un ménage a déjà été validé**.
   Dans ce cas, pour un **2ᵉ voyageur et suivants**, le code n'est envoyé qu'après **validation du

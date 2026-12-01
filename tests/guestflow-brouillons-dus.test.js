@@ -1089,3 +1089,87 @@ test('(2c-2) une notification qui lève n\'arrête pas la passe qui envoie', asy
   })
   assert.equal(bilan.envoyes, 2)
 })
+
+// ════════════════════════════════════════════════════════════════════════════
+// Le refus « trop de requetes » (1er decembre 2026)
+// ════════════════════════════════════════════════════════════════════════════
+// Vecu les 26 novembre et 1er decembre 2026 : Channex rend 429, la reponse
+// etait rendue a l'hote « NON DELIVREE », alerte comprise, alors que rien
+// n'etait parti et que la limite se levait. Decision de Thierry : renvoyer
+// 5 minutes plus tard.
+const REFUS_429 = { ok: false, canal: 'ota', status: 429, error: 'http_too_many_requests', retryAfter: '12' }
+const { REPRISE_LIMITE_MS } = require('../lib/guestflow/brouillons-dus')
+
+test('LE TEST QUI COMPTE : 429 dans le budget — le brouillon redevient du dans 5 minutes, sans alerte', async () => {
+  const b = bancNominal({ taches: [tache()] })
+  const rejeux = []
+  const notifs = []
+  const bilan = await lancer(b, {
+    envoyer: async () => REFUS_429,
+    reessaierApresLimite: async (ctx) => { rejeux.push(ctx); return { reessayer: true, refus: 1 } },
+    notifier: async (...a) => { notifs.push(a) }
+  })
+  const t = b.etat.taches[0]
+  assert.equal(t.status, 'pending_validation', 'il redevient un brouillon')
+  assert.equal(t.send_after, new Date(T0 + REPRISE_LIMITE_MS).toISOString(), 'du au passage suivant')
+  assert.equal(REPRISE_LIMITE_MS, 5 * 60 * 1000)
+  assert.ok(!/NON DÉLIVRÉE/.test(t.summary || ''), `le resume ne parle pas d echec : ${t.summary}`)
+  assert.equal(bilan.erreurs, 0, 'ce n est pas une erreur de la passe')
+  assert.equal(bilan.reportes, 1)
+  assert.equal(b.journal.length, 0, 'rien n est journalise : rien n est parti')
+  assert.equal(rejeux.length, 1)
+  assert.equal(rejeux[0].templateId, 'reponse-ia:tache-1', 'compteur propre a CETTE reponse')
+  assert.equal(rejeux[0].bookingId, 'BK1')
+  assert.equal(rejeux[0].sendRes, REFUS_429)
+})
+
+test('LE TEST QUI COMPTE : 429 au-dela du budget — chemin d avant, NON DELIVREE a l hote', async () => {
+  const b = bancNominal({ taches: [tache()] })
+  const results = { errors: [] }
+  const bilan = await envoyerBrouillonsDus(results, {
+    sb: b.client, maintenant: T0, envoyer: async () => REFUS_429,
+    reessaierApresLimite: async () => ({ reessayer: false, refus: 6, motif: 'plafond' })
+  })
+  const t = b.etat.taches[0]
+  assert.equal(t.status, 'pending_validation')
+  assert.equal(t.send_after, null, 'plus de nouvel essai automatique')
+  assert.match(t.summary, /NON DÉLIVRÉE/)
+  assert.equal(bilan.erreurs, 1)
+  assert.ok(results.errors.some(e => e.context === 'brouillon_envoi'))
+})
+
+test('un refus qui n est PAS une limite de debit ne consulte pas le compteur : NON DELIVREE tout de suite', async () => {
+  const b = bancNominal({ taches: [tache()] })
+  let consulte = 0
+  await lancer(b, {
+    envoyer: async () => ({ ok: false, canal: 'ota', status: 422, error: 'not_supported' }),
+    reessaierApresLimite: async () => { consulte++; return { reessayer: true, refus: 1 } }
+  })
+  assert.equal(consulte, 0)
+  assert.match(b.etat.taches[0].summary, /NON DÉLIVRÉE/)
+})
+
+test('un envoi INCERTAIN porteur d un 429 n est jamais rejoue', async () => {
+  const b = bancNominal({ taches: [tache()] })
+  let consulte = 0
+  await lancer(b, {
+    envoyer: async () => ({ ...REFUS_429, incertain: true }),
+    reessaierApresLimite: async () => { consulte++; return { reessayer: true, refus: 1 } }
+  })
+  assert.equal(consulte, 0)
+  assert.match(b.etat.taches[0].summary, /NON DÉLIVRÉE/)
+})
+
+test('le nouvel essai repasse par les gardes : en pause entre-temps, rien ne part', async () => {
+  // Premier passage : 429, le brouillon redevient du a T0 + 5 min.
+  const b = bancNominal({ taches: [tache()] })
+  await lancer(b, { envoyer: async () => REFUS_429,
+    reessaierApresLimite: async () => ({ reessayer: true, refus: 1 }) })
+  // L'hote met l'automatisation en pause avant le passage suivant.
+  b.etat.taches[0].suspendu_le = null
+  const pause = banc({ config: CONFIG_AUTO, taches: b.etat.taches,
+    biens: [{ ...bienOuvert, automation_paused: true }] })
+  let envois = 0
+  await lancerA(pause, T0 + REPRISE_LIMITE_MS + 1000, { envoyer: async () => { envois++; return { ok: true, canal: 'ota' } } })
+  assert.equal(envois, 0, 'la pause posee entre deux essais est respectee')
+})
