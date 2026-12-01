@@ -609,14 +609,20 @@ tard ». Vécu les 26 novembre et 1er décembre : la réponse différée de l'IA
 l'hôte « NON DÉLIVRÉE », SMS compris, pour un refus qui se levait dans les minutes suivantes.
 
 - **Réponse différée** (`lib/guestflow/brouillons-dus.js`) : sur un 429, le brouillon redevient
-  dû 5 minutes plus tard (`send_after`), sans alerte ni notification. Au passage suivant il
+  dû au passage suivant (`send_after` posé à 5 minutes moins une minute de marge, pour qu'un passage
+  en avance d'une seconde le trouve dû), sans alerte ni notification. Au passage suivant il
   repasse par le claim et `encoreLegitime` : pause, retour en validation manuelle, annulation et
   fin de séjour sont relus, et l'hôte peut toujours cliquer « Ne pas envoyer ». Au bout de
-  **6 refus** (clé `OTAKEY:<réservation>:reponse-ia:<tâche>;`), ou si le refus n'a pas pu être
-  compté, on retombe sur le chemin d'avant : « NON DÉLIVRÉE » et l'alerte.
+  **6 refus** (clé `OTAKEY:<réservation>:reponse-ia:<tâche>;`), une heure après le premier refus,
+  ou si le refus n'a pas pu être compté, on retombe sur le chemin d'avant : « NON DÉLIVRÉE » et
+  l'alerte.
 - **Réponse immédiate** (`lib/cron-classify.js`, délai 0) : sur un 429, elle devient un brouillon
-  différé, dû 5 minutes plus tard, que la passe ci-dessus renvoie et compte. Si le brouillon ne
-  peut pas être posé, chemin d'avant.
+  différé, dû au passage suivant, que la passe ci-dessus renvoie et compte. Son identifiant est posé
+  à l'insert : le premier refus est compté sous sa clé, et si l'insert rend une erreur, le brouillon
+  est relu avant de poser une « NON DÉLIVRÉE » (sinon deux réponses pouvaient partir). Si le
+  brouillon n'est vraiment pas posé, chemin d'avant.
+- **Seul le statut 429 compte** : un code texte « trop de requêtes » sur un 2xx (peut-être traité)
+  ou nos propres codes d'échec (`call_error`, `missing_params`, `network_error`) ne se rejouent pas.
 - **Les autres refus** ne bougent pas : une réservation sans messagerie ne se rejoue pas.
 - **Un envoi incertain** (coupure pendant l'envoi) n'est jamais rejoué, même porteur d'un 429.
 - **La mesure** : chaque 429 consigne le `Retry-After` du canal (`lib/channels/channex.js`

@@ -24,6 +24,7 @@ const racine = path.join(__dirname, '..')
 // ─── Le double de Supabase : `lireLignes` enchaine select/eq/ilike/gte/order/limit
 let LIGNES = {}
 let PANNE = null
+let LIMITE_DEMANDEE = null
 function requete () {
   const o = {
     _type: null,
@@ -32,7 +33,8 @@ function requete () {
     ilike () { return o },
     gte () { return o },
     order () { return o },
-    limit () {
+    limit (n) {
+      LIMITE_DEMANDEE = n
       if (PANNE) return Promise.resolve({ data: null, error: { message: PANNE } })
       return Promise.resolve({ data: LIGNES[o._type] || [], error: null })
     },
@@ -54,9 +56,10 @@ require.cache[require.resolve(path.join(racine, 'lib/founder-notify.js'))] = {
   exports: { reportIncident: async (type, opts) => { INCIDENTS.push({ type, ...opts }) } }
 }
 
-const { estLimiteDeDebit, raisonLimite, REPRISE_LIMITE_MS } = require(path.join(racine, 'lib/limite-debit.js'))
+const { estLimiteDeDebit, raisonLimite, REPRISE_LIMITE_MS, MARGE_PASSAGE_MS, echeanceApresLimite } =
+  require(path.join(racine, 'lib/limite-debit.js'))
 const ota = require(path.join(racine, 'lib/envoi-ota.js'))
-const { reessaierApresLimite, MAX_REFUS_LIMITE, TYPE_ECHEC_OTA, cleEchec } = ota
+const { reessaierApresLimite, MAX_REFUS_LIMITE, DUREE_MAX_LIMITE_MS, TYPE_ECHEC_OTA, cleEchec } = ota
 
 test.beforeEach(() => { LIGNES = {}; PANNE = null; INCIDENTS.length = 0 })
 
@@ -67,11 +70,23 @@ const ligne = (min) => ({ id: `l${min}`, created_at: new Date(Date.now() - min *
 
 // ─── Reconnaitre ────────────────────────────────────────────────────────────
 
-test('un 429 est une limite de debit — par le statut comme par le code du partenaire', () => {
+test('un 429 est une limite de debit', () => {
   assert.equal(estLimiteDeDebit(REFUS_429), true)
   assert.equal(estLimiteDeDebit({ ok: false, status: 429 }), true)
-  assert.equal(estLimiteDeDebit({ ok: false, error: 'http_too_many_requests' }), true,
-    'un 429 dont seul le code a survecu reste une limite')
+})
+
+test('review 1, constat 2 : le code texte SANS statut 429 n est pas une limite — un 2xx a peut-etre ete traite', () => {
+  assert.equal(estLimiteDeDebit({ ok: false, error: 'http_too_many_requests' }), false)
+  assert.equal(estLimiteDeDebit({ ok: false, status: 200, error: 'http_too_many_requests' }), false,
+    'un 200 portant le code a peut-etre ete pris : le rejouer pourrait doubler')
+  assert.equal(estLimiteDeDebit({ ok: false, status: 503, error: 'http_too_many_requests' }), false)
+})
+
+test('review 1, constat 2 : nos propres codes d echec ne sont jamais une limite, meme avec un 429', () => {
+  for (const error of ['call_error', 'missing_params', 'network_error']) {
+    assert.equal(estLimiteDeDebit({ ok: false, status: 429, error }), false, error)
+    assert.equal(estLimiteDeDebit({ ok: false, status: 429, reason: error }), false, `reason ${error}`)
+  }
 })
 
 test('ne sont PAS des limites de debit : un succes, un incertain, un permanent, un autre refus, rien', () => {
@@ -93,6 +108,14 @@ test('la raison porte le statut, et le Retry-After quand le partenaire l a donne
 
 test('le prochain essai est a 5 minutes : un passage de cron', () => {
   assert.equal(REPRISE_LIMITE_MS, 5 * 60 * 1000)
+})
+
+test('review 1, constat 4 : l echeance tombe UNE MINUTE avant les 5 minutes, pour etre due au passage suivant', () => {
+  assert.equal(MARGE_PASSAGE_MS, 60 * 1000)
+  const t0 = Date.parse('2026-12-01T14:00:29Z')
+  assert.equal(echeanceApresLimite(t0), '2026-12-01T14:04:29.000Z')
+  // Le passage suivant, une seconde d avance comprise, la trouve due.
+  assert.ok(Date.parse(echeanceApresLimite(t0)) <= t0 + REPRISE_LIMITE_MS - 1000)
 })
 
 test('envoi-ota re-exporte les memes fonctions, pas des copies', () => {
@@ -127,6 +150,30 @@ test('juste sous le budget, on rejoue encore', async () => {
   LIGNES[TYPE_ECHEC_OTA] = Array.from({ length: MAX_REFUS_LIMITE - 1 }, (_, k) => ligne(k * 5))
   const r = await reessaierApresLimite(CTX)
   assert.equal(r.reessayer, true)
+})
+
+test('LE TEST QUI COMPTE (review 1, constat 1) : le budget est aussi une DUREE — compte bloque a 1, une heure apres, on rend la main', async () => {
+  // Les ecritures du compteur echouent apres le premier refus : le compte reste
+  // a 1. Sans borne de duree, le rejeu durait toute la fenetre de 24 h.
+  const maintenant = Date.now()
+  LIGNES[TYPE_ECHEC_OTA] = [{ id: 'l1', created_at: new Date(maintenant - DUREE_MAX_LIMITE_MS).toISOString() }]
+  const r = await reessaierApresLimite({ ...CTX, maintenant })
+  assert.equal(r.reessayer, false)
+  assert.equal(r.motif, 'plafond')
+  assert.equal(r.refus, 1)
+})
+
+test('sous la duree, le compte seul decide (une minute avant l heure, on rejoue)', async () => {
+  const maintenant = Date.now()
+  LIGNES[TYPE_ECHEC_OTA] = [{ id: 'l1', created_at: new Date(maintenant - DUREE_MAX_LIMITE_MS + 60000).toISOString() }]
+  const r = await reessaierApresLimite({ ...CTX, maintenant })
+  assert.equal(r.reessayer, true)
+})
+
+test('review 1, constat 6 : la lecture du compteur peut atteindre le budget du rejeu', async () => {
+  LIGNES[TYPE_ECHEC_OTA] = [ligne(0)]
+  await reessaierApresLimite(CTX)
+  assert.ok(LIMITE_DEMANDEE > MAX_REFUS_LIMITE, `limite de lecture ${LIMITE_DEMANDEE} pour un budget de ${MAX_REFUS_LIMITE}`)
 })
 
 test('le budget tient environ une demi-heure de passages (decision : « 30 minutes »)', () => {

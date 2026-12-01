@@ -64,8 +64,10 @@ moment et seulement si le logement est prêt.
 - **Si le canal répond « trop de requêtes » (429)** : le code **repart au passage suivant**, 5 minutes
   plus tard, et **rien n'est écrit** entre-temps — ni tâche, ni journal anti-doublon, ni ligne de fil,
   ni alerte ; le code reste en attente d'envoi. Un 429 est un refus certain et passager : le canal n'a
-  rien pris, la limite se lève, donc renvoyer ne fait pas de doublon. Au bout de **6 refus** (environ
-  30 minutes), ou si le refus n'a pas pu être compté, on retombe sur le point précédent : tâche de
+  rien pris, la limite se lève, donc renvoyer ne fait pas de doublon. Seul le **statut 429** compte :
+  un code texte « trop de requêtes » sur un autre statut, ou un envoi incertain, ne se rejoue jamais.
+  Au bout de **6 refus** (environ 30 minutes), **une heure après le premier refus** quel que soit le
+  compte, ou si le refus n'a pas pu être compté, on retombe sur le point précédent : tâche de
   transmission manuelle et alerte. Les autres refus (réservation sans messagerie, refus du canal)
   restent immédiatement à l'hôte : les rejouer ne ferait que retarder la tâche. Le compte vit dans
   `automation_incidents` (type `message_ota_echec`, clé `OTAKEY:<réservation>:code:<modèle>;`,
