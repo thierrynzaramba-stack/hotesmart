@@ -113,6 +113,77 @@ test('chaque état a son texte et SON bouton', async () => {
   assert.equal(visible($('carte-notifications')), false, 'indisponible : pas de carte')
 })
 
+// Recette du lot 3 (Samsung, 24-25 novembre 2026, KB pwa.md §13.16) : le site
+// était autorisé dans Chrome, et c'était le réglage du TÉLÉPHONE qui coupait
+// Chrome. Le navigateur rend alors « refusée » pour chaque site : la page ne
+// peut pas distinguer les deux causes, donc le texte donne les deux chemins,
+// dans cet ordre — et cite l'application installée, qui peut porter le sien.
+test('bloquées sur Android : le chemin du navigateur PUIS celui du téléphone', async () => {
+  const cas = [
+    ['android', /Paramètres des sites → Notifications.*Paramètres du téléphone → Applications → Chrome → Notifications.*écran d’accueil/],
+    ['android-autre', /autorisations des sites → Notifications.*Paramètres du téléphone → Applications → ce navigateur → Notifications.*écran d’accueil/]
+  ]
+  for (const [plateforme, chemins] of cas) {
+    const { $ } = await monter({ mod: moduleFactice({ etat: 'bloquee', plateforme }) })
+    const t = $('notif-etat').textContent
+    assert.match(t, chemins, plateforme)
+    assert.match(t, /hotesmart\.test/, `${plateforme} : l’adresse du site ouvert`)
+    assert.match(t, /Revenez ensuite ici\.$/, `${plateforme} : la consigne de retour reste la dernière`)
+  }
+  // Contre-épreuve : l'iPhone et l'ordinateur n'ont pas ce réglage-là, leur
+  // texte ne parle pas des Applications du téléphone.
+  for (const plateforme of ['iphone', 'ordinateur']) {
+    const { $ } = await monter({ mod: moduleFactice({ etat: 'bloquee', plateforme }) })
+    const t = $('notif-etat').textContent
+    assert.match(t, /bloquées/, plateforme)
+    assert.doesNotMatch(t, /Applications →/, plateforme)
+  }
+})
+
+// Review du 1er décembre 2026, constat 2 (décision de Thierry) : le texte
+// « bloquées » l'envoie dans les réglages du téléphone, et elle revient sans
+// recharger. La carte se relit au retour — depuis « bloquée » seulement, sans
+// appel réseau, et sans effacer le message d'un autre état.
+test('LE TEST QUI COMPTE : au retour sur la page, une carte « bloquées » se relit', async () => {
+  const mod = moduleFactice({ etat: 'bloquee' })
+  const { w, $ } = await monter({ mod })
+  assert.match($('notif-etat').textContent, /bloquées/)
+  assert.equal(visible($('notif-activer')), false)
+
+  const reseau = []
+  const fetchPage = w.fetch
+  w.fetch = async (u, o) => { reseau.push(String(u)); return fetchPage(u, o) }
+  let vue = 'hidden'
+  Object.defineProperty(w.document, 'visibilityState', { get: () => vue, configurable: true })
+  const retour = async (etat) => {
+    vue = etat
+    w.document.dispatchEvent(new w.Event('visibilitychange'))
+    for (let i = 0; i < 50; i++) await new Promise(r => setImmediate(r))
+  }
+
+  // Elle autorise dans les réglages du téléphone. Page encore cachée : rien.
+  mod.etat = 'a_activer'
+  mod.appels.length = 0
+  await retour('hidden')
+  assert.deepEqual(mod.appels, [], 'page cachée : pas de relecture')
+
+  // Elle revient : la carte se relit, et le bouton « Recevoir » réapparaît.
+  await retour('visible')
+  assert.deepEqual(mod.appels, ['etat'])
+  assert.doesNotMatch($('notif-etat').textContent, /bloquées/)
+  assert.equal(visible($('notif-activer')), true, 'le bouton Recevoir est revenu')
+  assert.deepEqual(reseau, [], 'aucun appel réseau')
+
+  // Contre-épreuve : hors de « bloquée », un retour ne repeint rien — le
+  // message d'un refus reste en place.
+  $('notif-message').textContent = 'Réessayez.'
+  $('notif-message').hidden = false
+  mod.appels.length = 0
+  await retour('visible')
+  assert.deepEqual(mod.appels, [])
+  assert.equal($('notif-message').textContent, 'Réessayez.')
+})
+
 test('LE TEST QUI COMPTE : le clic appelle l’abonnement SANS AUCUNE ATTENTE avant (iPhone)', async () => {
   const mod = moduleFactice()
   const { $ } = await monter({ mod })

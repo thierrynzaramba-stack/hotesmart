@@ -3249,3 +3249,86 @@ prestataire (`texteNotifBloquees`, `apps/menages/public.html`) ne cite que le
 réglage du SITE dans Chrome ; le jour de la recette, c'était le réglage du
 TÉLÉPHONE pour Chrome (Paramètres → Applications → Chrome → Notifications).
 Fichier sous `apps/` : son accord requis.
+
+### 13.26 Texte « bloquées » de la page prestataire (1er décembre 2026)
+
+**Décision de Thierry (1er décembre 2026)** : corriger AVANT la mise en
+production. Le texte des Android (`android`, `android-autre`) cite désormais,
+après le réglage du site dans le navigateur, le réglage du TÉLÉPHONE pour le
+navigateur (Paramètres → Applications → Chrome → Notifications). iPhone et
+ordinateur inchangés. Test : `tests/pwa-presta-notifications-dom.test.js`
+(« bloquées sur Android : le chemin du navigateur PUIS celui du téléphone »),
+rouge contre le code d'avant (contre-épreuve `git archive`, 1 rouge).
+
+**Trace de la review (sous-agent, arbre `/home/claude/hs-l3`, branche
+`pwa-lot-3-prestataires`, diff non commité sur
+`1ee8cfc22865e7b05aa263946a31793c612ead7f`), copiée telle quelle :**
+
+> Arbre lu : /home/claude/hs-l3 ; HEAD : 1ee8cfc22865e7b05aa263946a31793c612ead7f ; fichiers du diff : apps/menages/public.html, tests/pwa-presta-notifications-dom.test.js
+>
+> Bilan : aucun constat de sécurité, rien de bloquant. Le diff règle bien le cas de la recette (Chrome ouvert dans un onglet). Deux points de texte sont à trancher avant de commiter (1 et 2).
+>
+> **1. Mineur, probable mais non vérifié sur un téléphone : le chemin est faux si l'appli est installée** — `apps/menages/public.html:1528` et `:1531`
+> - La page de la prestataire peut s'installer sur l'écran d'accueil. Le manifeste est injecté vers `:1628`, et `api/manifest.js` nomme l'appli « Clean — <libellé> », ou « Clean ».
+> - Pour une appli installée sous Android 13 ou plus récent, la doc Chromium indique que Chrome demande la permission de notifier à l'appli installée elle-même. Le réglage qui compte est alors celui de cette appli dans Android ([Chromium, Android Web App Architectures](https://chromium.googlesource.com/chromium/src/+/main/components/webapps/docs/android_architecture.md)).
+> - Le texte enverrait donc la prestataire sur « Applications → Chrome », qui ne débloque rien dans ce cas.
+> - La recette (KB `pwa.md` §13.16) a été faite dans Chrome, pas dans l'appli installée. Ce cas reste à jouer.
+> - Correctif possible : `shared/push-appareil.js:37-38` sait déjà détecter l'appli installée (`display-mode: standalone`). On peut nommer l'appli dans ce cas. Sinon, une formule simple : « → Applications → Chrome (ou l'appli « Clean » si vous l'avez installée) → Notifications ».
+>
+> **2. Mineur, défaut qui existait avant le diff mais qu'il rend plus fréquent : « Revenez ensuite ici. » ne suffit pas** — `:1528`, `:1531`
+> - La carte n'est repeinte qu'au démarrage (`:1651`) et après un clic (`:1590`, `:1606`). Les deux écouteurs `visibilitychange` (`:1712`, `:5530`) ne la repeignent pas.
+> - Conséquence : la prestataire corrige le réglage, revient, et lit toujours « bloquées », sans bouton, jusqu'à ce qu'elle recharge la page.
+> - La nouvelle consigne la fait sortir du navigateur vers les Paramètres du téléphone, donc ce retour sera plus courant.
+> - Le texte « ordinateur » (`:1536`) dit déjà « rechargez la page ». Il faut soit l'ajouter ici, soit repeindre la carte au retour sur la page. Le test (`/Revenez ensuite ici\.$/`) sera à ajuster.
+>
+> **3. Sans suite : le texte est juste et l'ordre est le bon**
+> - L'ordre est logique : le réglage du site d'abord (cas courant), le réglage du téléphone en repli.
+> - Le chemin est exact sur Samsung. Sur Pixel, l'écran s'appelle « Applis », avec « Afficher toutes les applis » en plus. Sur Xiaomi, c'est « Gérer les applications ». C'est assez proche pour qu'elle s'y retrouve.
+> - Suggestion facultative : écrire « Si l'adresse y est déjà autorisée, ou n'y figure pas », pour couvrir le cas où le site n'est pas dans la liste.
+> - « ce navigateur » reste vague, mais c'est le même niveau de précision que la première consigne de `android-autre`.
+>
+> **4. Mineur : la date semble fausse** — commentaire `:1523` et test `:116` (« 29 novembre 2026 »)
+> - La KB range ce constat Samsung au §13.16, la recette du 24-25 novembre (`pwa.md:2987`, lignes 3000-3006). Le §13.19 (29 novembre) n'en parle pas.
+> - À vérifier avant de commiter : une date dans ce dépôt se lit comme une mesure.
+>
+> **5. Sans suite : le diff ne casse rien**
+> - Le template literal ne contient ni backtick ni nouveau `${`. L'apostrophe typographique ’ est la même que dans les textes voisins.
+> - `texteNotifBloquees` n'a qu'un seul appel (`:1554`).
+> - Le seul autre test qui lit ce texte (`tests/pwa-presta-notifications-dom.test.js:102`) passe toujours : le début de la phrase n'a pas changé.
+> - `tests/notifications-ecran.test.js` vise `pages/settings.html`, que le diff ne touche pas.
+> - Les deux fichiers de test donnent 25 tests, 25 verts. `scripts/i18n-check.js` est vert (il ne couvre pas cette page).
+>
+> **6. Sans suite : le test prouve bien ce qu'il annonce**
+> - 'iphone' et 'ordinateur' sont bien des valeurs que rend `plateforme()` (`shared/push-appareil.js:53-63`). 'ordinateur' passe bien par le texte par défaut.
+> - L'ordre des deux consignes est vérifié par le `.*` de l'expression.
+> - J'ai refait la contre-épreuve (HEAD extrait par `git archive` dans /tmp, avec le test neuf) : 1 rouge, « bloquées sur Android : le chemin du navigateur PUIS celui du téléphone », et 7 verts. Ta mesure est confirmée.
+> - Seule la vérification des deux chemins fait rougir le test. Les vérifications de la fin de phrase et de iphone/ordinateur étaient déjà vertes avant : elles gardent contre une régression, c'est leur rôle.
+>
+> **7. Hors du diff, à signaler à Thierry**
+> - La page hôte (`pages/settings.html:760`, `:763`) et `pages/guide.html:483` ne citent que le réglage du site.
+> - Or la page prestataire suit « la même règle que l'hôte » (lot 2 Q21). Les deux textes ne disent donc plus la même chose.
+>
+> L'arbre n'a pas été modifié : `git status` montre les deux mêmes fichiers.
+
+Contrôle de l'arbre : les deux fichiers cités sont exactement ceux de
+`git diff --name-only`.
+
+### 13.27 Suites données à la review du texte « bloquées » (1er décembre 2026)
+
+Aucun constat de sécurité : pas de nouvelle review (règle « une review par
+commit »).
+
+| constat | suite |
+|---|---|
+| 1. page installée : son propre réglage Android | **corrigé** : les deux textes Android ajoutent « si vous avez installé cette page sur l'écran d'accueil, faites-le aussi pour son application ». Non éprouvé sur téléphone : à jouer à la recette prod si une prestataire a installé la page. |
+| 2. « Revenez ensuite ici » : la carte restait « bloquées » au retour | **corrigé sur décision de Thierry** : au retour sur la page (`visibilitychange` → `visible`), une carte dont le dernier état peint est « bloquée » se relit (`etatNotifications`, sans appel réseau). Les autres états ne se repeignent pas, pour garder leur message. Rien pendant un geste en cours. Test « au retour sur la page, une carte « bloquées » se relit », rouge contre le code d'avant. |
+| 3. « ou n'y figure pas » (facultatif) | **non repris** : une adresse absente de la liste peut venir du réglage général de Chrome, pas du téléphone. Le texte enverrait alors au mauvais endroit. |
+| 4. date du constat | **corrigé** : 24-25 novembre 2026 (§13.16), dans le commentaire et le test. |
+| 5, 6 | sans suite. |
+| 7. page hôte (`pages/settings.html`) et guide (`pages/guide.html`) : même manque | **non touché** (fichiers sous `pages/`, hors du lot). Question posée à Thierry. |
+
+**Tests** : `tests/pwa-presta-notifications-dom.test.js` 9/9 ; les deux tests
+neufs rougissent contre `1ee8cfc2` (contre-épreuve `git archive`, 2 rouges).
+Suite complète : **8798 tests, 0 rouge** (1 ignoré, d'avant le lot). À J+60 :
+1 rouge, `tests/marche-comparables-api.test.js` §22.11, **présent à l'identique
+sur `1ee8cfc2`** sans ce diff : c'est la dette 124 (calendrier), pas ce lot.
