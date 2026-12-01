@@ -1497,6 +1497,7 @@ if ("serviceWorker" in navigator && !APERCU) {
   let pushServeur = null
   let modPush = null          // le module, une fois chargé
   let gestePush = false       // un geste en cours : pas de double clic
+  let etatNotifPeint = null   // le dernier état peint sur la carte
 
   const TEXTES_NOTIF = {
     a_activer: 'Soyez prévenue sur ce téléphone dès qu’un ménage vous est confié, proposé ou annulé.',
@@ -1518,13 +1519,23 @@ if ("serviceWorker" in navigator && !APERCU) {
 
   // Le chemin EXACT de cet appareil pour rouvrir les notifications (même
   // décision que pour l'hôte, lot 2 Q21). L'adresse est celle du site ouvert.
+  //
+  // ⚠ Sur Android, « bloquées » a DEUX causes que la page ne sait pas
+  // distinguer : le réglage du site dans le navigateur, OU le réglage du
+  // TÉLÉPHONE qui coupe tout le navigateur — le navigateur rend alors
+  // « refusée » pour chaque site, même autorisé. Vécu en recette du lot 3
+  // (Samsung, 24-25 novembre 2026, KB pwa.md §13.16) : le site était autorisé
+  // dans Chrome, et seul le réglage du téléphone bloquait. Le texte donne donc
+  // les deux chemins. Et une page INSTALLÉE sur l'écran d'accueil peut porter
+  // son propre réglage Android (review du 1er décembre 2026, constat 1, non
+  // éprouvé sur téléphone) : le texte la cite aussi.
   function texteNotifBloquees (plateforme) {
     const site = location.host
     if (plateforme === 'android') {
-      return `Les notifications sont bloquées pour cette page dans Chrome. Pour les autoriser : ouvrez Chrome, touchez ⋮ puis Paramètres → Paramètres des sites → Notifications, choisissez ${site}, puis Autoriser. Revenez ensuite ici.`
+      return `Les notifications sont bloquées pour cette page dans Chrome. Pour les autoriser : ouvrez Chrome, touchez ⋮ puis Paramètres → Paramètres des sites → Notifications, choisissez ${site}, puis Autoriser. Si elles y sont déjà autorisées, c’est le téléphone qui bloque : ouvrez les Paramètres du téléphone → Applications → Chrome → Notifications, et activez-les (si vous avez installé cette page sur l’écran d’accueil, faites-le aussi pour son application). Revenez ensuite ici.`
     }
     if (plateforme === 'android-autre') {
-      return `Les notifications sont bloquées pour cette page dans ce navigateur. Pour les autoriser : ouvrez ses paramètres, puis les autorisations des sites → Notifications, choisissez ${site}, puis Autoriser. Revenez ensuite ici.`
+      return `Les notifications sont bloquées pour cette page dans ce navigateur. Pour les autoriser : ouvrez ses paramètres, puis les autorisations des sites → Notifications, choisissez ${site}, puis Autoriser. Si elles y sont déjà autorisées, c’est le téléphone qui bloque : ouvrez les Paramètres du téléphone → Applications → ce navigateur → Notifications, et activez-les (si vous avez installé cette page sur l’écran d’accueil, faites-le aussi pour son application). Revenez ensuite ici.`
     }
     if (plateforme === 'iphone') {
       return 'Les notifications sont bloquées. Pour les autoriser : ouvrez l’app Réglages → Notifications, choisissez cette application, puis Autoriser les notifications.'
@@ -1545,6 +1556,7 @@ if ("serviceWorker" in navigator && !APERCU) {
     }
     let etat = 'indisponible'
     try { ({ etat } = await modPush.etatNotifications(pushServeur)) } catch (e) { etat = 'indisponible' }
+    etatNotifPeint = etat
     if (etat === 'indisponible') { carte.hidden = true; return }
     document.getElementById('notif-etat').textContent =
       etat === 'bloquee' ? texteNotifBloquees(modPush.plateforme()) : (TEXTES_NOTIF[etat] || '')
@@ -1600,6 +1612,20 @@ if ("serviceWorker" in navigator && !APERCU) {
       gestePush = false
       desactiver.disabled = false
       await peindreNotifications(r.ok ? '' : messageDuRefus(r))
+    })
+    // ⚠ AU RETOUR SUR LA PAGE, UNE CARTE « BLOQUÉES » SE RELIT. Son texte
+    // envoie la prestataire dans les réglages du navigateur ou du TÉLÉPHONE :
+    // elle revient sans recharger (une application installée n'a même pas de
+    // bouton pour ça), et la carte disait encore « bloquées », sans bouton
+    // (review du 1er décembre 2026, constat 2 ; décision de Thierry). Lecture
+    // locale seule — `etatNotifications` ne fait aucun appel réseau — et
+    // seulement depuis « bloquée » : un autre état garde son message.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible' || gestePush || etatNotifPeint !== 'bloquee') return
+      // En deux temps : le banc de test repère l'appel du DÉMARRAGE par sa
+      // forme exacte (appel puis `.catch` sur la même ligne), et en exige un seul.
+      const relecture = peindreNotifications()
+      relecture.catch(e => console.warn('[notifications]', e))
     })
   }
   brancherNotifications()
