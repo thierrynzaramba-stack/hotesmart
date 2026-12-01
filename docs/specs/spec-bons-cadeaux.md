@@ -961,6 +961,13 @@ réservation par bon reste dite par la page « Infos et conditions ». Thierry
 veut B1 **le plus vite possible** : la date `redeem_opens_on` de l'offre
 (18 décembre) suivra sa mise en production.
 
+⚠ **Risque accepté par Thierry** (1er décembre, 16 h 37 ; review 2 de D22,
+constat 3) : jusqu'à B1, l'e-mail à l'acheteur dit de scanner le QR du
+logement et d'entrer le code au paiement, alors que la case carte cadeau
+n'existe pas encore. Option proposée et **non retenue** : la phrase d'attente
+de la page « Infos et conditions » dans l'e-mail tant que la réservation par
+bon est fermée. Choix : « laisser tel quel », B1 le plus vite possible.
+
 **À reprendre au lot A2 (PDF)** : la même mise en page — un QR par logement et
 le petit QR d'informations.
 

@@ -999,4 +999,4 @@ Pas de régression trouvée dans le diff des correctifs :
 |---|---|---|---|
 | 1 | mineur | corrigé : l'échec d'un QR de logement se journalise (`[bon-public] QR du logement <i> <message>`, `sansSecrets`) ; le bon reste lisible | test « un QR de logement en échec… » (double de `qrcode` qui rejette un seul site) ; mutations « sans .catch » et « catch muet » : rouges |
 | 2 | mineur (test) | corrigé : le SVG de test porte `stroke="#1B2340"` comme le vrai, et l'`src` est comparée à l'URL `data:` **encodée** | mutation « data: non encodée » : rouge |
-| 3 | mineur (décision) | **posé à Thierry** : avant B1, l'e-mail dit de réserver sur le site du logement et d'entrer le code au paiement, ce qui n'est pas encore possible. Sort à reporter ici |  |
+| 3 | mineur (décision) | **tranché par Thierry** (1er décembre, 16 h 37), option 2 « laisser tel quel » : avant B1, l'e-mail dit de réserver sur le site du logement et d'entrer le code au paiement, ce qui n'est pas encore possible ; Thierry choisit de ne pas ajouter la phrase d'attente et de compter sur B1 **le plus vite possible**. Risque accepté, écrit en spec §15 bis | — |
