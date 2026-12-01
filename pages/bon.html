@@ -55,16 +55,16 @@
   .biens { flex: 1 1 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
   .bien { background: #FBEFF3; border-radius: 16px; padding: 18px 22px; display: flex; align-items: center; gap: 16px; }
   .bien .texte { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
-  .qr-bien { flex: none; width: 96px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
-  .qr-bien svg { width: 84px; height: 84px; display: block; }
+  .qr-bien { flex: none; width: 96px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+  .qr-bien img { width: 84px; height: 84px; display: block; }
   .qr-bien .phrase { font-size: 11px; font-weight: 600; line-height: 1.25; }
   .bien .etiquette { font-size: 13px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #B23A64; }
   .bien .nom { font-family: Outfit, sans-serif; font-size: 21px; font-weight: 600; }
   .bien .desc { font-size: 14px; line-height: 1.45; color: #4A5068; }
   .bien .site { font-size: 14px; font-weight: 500; color: #B23A64; overflow-wrap: anywhere; }
   .bien a.site { text-decoration: underline; text-underline-offset: 2px; }
-  .qr { flex: 0 0 110px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; }
-  .qr svg { width: 68px; height: 68px; display: block; }
+  .qr { flex: 0 0 110px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; }
+  .qr img { width: 72px; height: 72px; display: block; }
   .qr .phrase { font-size: 11px; font-weight: 600; line-height: 1.25; color: #4A5068; }
   .test { position: relative; margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: #FDECEC; color: #9B1C1C; font-size: 14px; font-weight: 600; text-align: center; }
   .pied { position: relative; border-top: 1px solid #C9CDDA; padding-top: 12px; font-size: 12px; line-height: 1.5; color: #4A5068; }
@@ -124,6 +124,16 @@ var E = ERREURS[l0] || ERREURS.fr;
 function $ (id) { return document.getElementById(id); }
 function texte (id, v) { $(id).textContent = v || ''; }
 
+// Un QR s'affiche en IMAGE (data:image/svg+xml), jamais par innerHTML : un
+// SVG en <img> n'execute aucun script (review D22, constat 2). Le SVG vient de
+// notre serveur ; on n'accepte que ce qui en a la forme.
+function imageQr (svg) {
+  if (typeof svg !== 'string' || !/^<svg[\s>]/.test(svg)) return null;
+  var img = document.createElement('img');
+  img.alt = ''; img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  return img;
+}
+
 function rendre (b) {
   document.documentElement.lang = b.lang;
   document.title = b.titre;
@@ -163,19 +173,22 @@ function rendre (b) {
     // D22 (Thierry, 1er decembre 2026) : le QR du logement, vers son site. Le
     // SVG est dessine par NOTRE serveur depuis `site_url` (https sur) ; pas de
     // `site_url` https, pas de QR — meme si un SVG arrivait.
-    if (lien && typeof x.qr_svg === 'string' && /^<svg[\s>]/.test(x.qr_svg)) {
+    var imageBien = lien ? imageQr(x.qr_svg) : null;
+    if (imageBien) {
       var q = document.createElement('div'); q.className = 'qr-bien';
-      var img = document.createElement('div'); img.setAttribute('role', 'img'); img.setAttribute('aria-label', x.site_url);
-      img.innerHTML = x.qr_svg;
+      var cadre = document.createElement('div'); cadre.setAttribute('role', 'img'); cadre.setAttribute('aria-label', x.site_url);
+      cadre.appendChild(imageBien);
       var p = document.createElement('div'); p.className = 'phrase'; p.textContent = b.scanner_bien || '';
-      q.appendChild(img); q.appendChild(p); carte.appendChild(q);
+      q.appendChild(cadre); q.appendChild(p); carte.appendChild(q);
     }
     biens.appendChild(carte);
   });
   // Le petit QR « Infos et conditions » (D22) : la page « Utiliser mon bon ».
   // Le SVG est dessine par NOTRE serveur (bibliotheque qrcode), depuis une URL
   // que nous batissons : aucune donnee de l'acheteur n'y entre.
-  $('qr').innerHTML = b.qr_svg || '';
+  $('qr').textContent = '';
+  var imageInfos = imageQr(b.qr_svg);
+  if (imageInfos) $('qr').appendChild(imageInfos);
   $('qr').setAttribute('aria-label', b.url_utiliser);
   texte('scanner', b.scanner_infos);
   texte('conditions', b.conditions);

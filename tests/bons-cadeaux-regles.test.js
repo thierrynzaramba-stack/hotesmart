@@ -207,11 +207,12 @@ test('les cartes des biens portent le texte du site ET son lien, rien de plus po
 
 test('D22 : les libelles des QR et la premiere etape de l e-mail, dans les trois langues', () => {
   const attendus = {
-    fr: ['Réserver ce logement', 'Infos et conditions', 'Scannez sur le bon le QR code du logement choisi, ou ouvrez le lien ci-dessous.'],
-    es: ['Reservar este alojamiento', 'Información y condiciones', 'Escanee en la tarjeta el código QR del alojamiento elegido o abra el enlace de abajo.'],
-    en: ['Book this place', 'Information and terms', 'Scan the QR code of your chosen place on the gift card, or open the link below.']
+    // « Decouvrir », pas « Reserver » : vrai avant comme apres B1 (decision de Thierry, 1er dec.)
+    fr: ['Découvrir ce logement', 'Infos et conditions', 'Scannez sur le bon le QR code du logement choisi, ou ouvrez le lien ci-dessous.', 'Choisissez vos dates.'],
+    es: ['Descubrir este alojamiento', 'Información y condiciones', 'Escanee en la tarjeta el código QR del alojamiento elegido o abra el enlace de abajo.', 'Elija sus fechas.'],
+    en: ['Discover this place', 'Information and terms', 'Scan the QR code of your chosen place on the gift card, or open the link below.', 'Choose your dates.']
   }
-  for (const [lang, [bien, infos, etape]] of Object.entries(attendus)) {
+  for (const [lang, [bien, infos, etape, etape2]] of Object.entries(attendus)) {
     const c = K.contenuDuBon({ bon: { ...BON, lang }, offre: OFFRE, biens: BIENS, code: 'X' })
     assert.equal(c.scanner_bien, bien)
     assert.equal(c.scanner_infos, infos)
@@ -219,5 +220,9 @@ test('D22 : les libelles des QR et la premiere etape de l e-mail, dans les trois
     const { html } = K.emailAcheteur({ bon: { ...BON, lang }, offre: OFFRE, biens: BIENS, code: 'X', urlBon: 'https://hote.test/bon#x' })
     assert.ok(html.includes(K.libelles(lang).email_etapes[0]), 'l e-mail porte la premiere etape')
     assert.equal(K.libelles(lang).email_etapes[0], etape)
+    assert.equal(K.libelles(lang).email_etapes[1], etape2)
+    // le lien de l'e-mail porte le meme nom que le petit QR du bon : la meme page
+    assert.equal(K.libelles(lang).email_reserver_lien, infos)
+    assert.ok(html.includes(`>${infos}</a>`))
   }
 })

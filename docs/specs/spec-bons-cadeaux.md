@@ -933,16 +933,33 @@ réponses du même jour :
    logement sans `site_url` n'a pas de QR. Le QR « Infos et conditions »
    reste celui de `url_utiliser`.
 2. `pages/bon.html` : la carte de chaque logement porte son QR (84 px) et
-   « Réserver ce logement » ; le QR d'informations passe de 128 à 68 px, avec
-   « Infos et conditions ». La page n'affiche un QR de logement que si
-   `site_url` est https **et** que le SVG en est un. Le bon tient sur une page
-   A4 (mesuré en navigateur sans écran, à l'écran et à l'impression).
+   **« Découvrir ce logement »** ; le QR d'informations passe de 128 à 72 px,
+   avec « Infos et conditions ». La page n'affiche un QR de logement que si
+   `site_url` est https **et** que le SVG en est un, et l'affiche en **image**
+   (`data:image/svg+xml`), jamais par `innerHTML` : aucun script ne s'exécute
+   dans une image. Le serveur ne dessine que les deux QR que le bon montre ;
+   un QR qui échoue laisse le logement sans QR, le bon reste lisible. Le bon
+   tient sur une page A4 (mesuré en navigateur sans écran, à l'écran et à
+   l'impression).
 3. `lib/bons-cadeaux/contenu.js` : libellés `scanner_bien` et `scanner_infos`
-   (FR/ES/EN) à la place de `scanner` ; première étape « Comment réserver » de
-   l'e-mail : « Scannez sur le bon le QR code du logement choisi, ou ouvrez le
-   lien ci-dessous. » Le lien de l'e-mail mène toujours à « Utiliser mon bon ».
+   (FR/ES/EN) à la place de `scanner`. E-mail à l'acheteur, « Comment
+   réserver » (décision de Thierry, 1er décembre, 14 h 23 : « aligner ») :
+   1. « Scannez sur le bon le QR code du logement choisi, ou ouvrez le lien
+   ci-dessous. » 2. « Choisissez vos dates. » 3. inchangée ; le lien s'appelle
+   « Infos et conditions », comme le petit QR, et mène toujours à « Utiliser
+   mon bon ».
    ⚠ **Le lot touche donc l'envoi au voyageur** : droit à une review de plus,
    limitée aux correctifs (CLAUDE.md, « une review par commit »).
+
+⚠ **« Découvrir », pas « Réserver »** (review du commit D22, constat 1 ;
+décision de Thierry, 1er décembre, 14 h 23). Tant que B1 n'est pas en
+production, le site d'un logement n'a pas de case carte cadeau : un QR
+intitulé « Réserver ce logement » enverrait le bénéficiaire payer le plein
+prix, et le libellé resterait imprimé sur le bon pour toujours. « Découvrir
+ce logement » est vrai avant comme après B1 ; la date d'ouverture de la
+réservation par bon reste dite par la page « Infos et conditions ». Thierry
+veut B1 **le plus vite possible** : la date `redeem_opens_on` de l'offre
+(18 décembre) suivra sa mise en production.
 
 **À reprendre au lot A2 (PDF)** : la même mise en page — un QR par logement et
 le petit QR d'informations.

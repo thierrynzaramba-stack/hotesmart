@@ -725,3 +725,136 @@ laisse les tests verts — la comparaison du nom d'hôte refuse aussi tous les c
 Unicode du constat 1 de la review 1. La garde ASCII reste, en défense en
 profondeur (elle refuse aussi l'Unicode du chemin, sans enjeu de sécurité) ;
 c'est la comparaison qui porte la règle.
+
+
+---
+
+## 5. Commit D22 — un QR par logement (review 1 de ce commit)
+
+Décision de Thierry du 1er décembre 2026, en recette d'A1-bis (spec D22,
+§15 bis). Commit `b9e2aed231067a801e78975e396f4dedb3f6dc69` sur la branche
+`bons-cadeaux-lien-site`. **Il touche l'envoi au voyageur** (l'e-mail à
+l'acheteur) : droit à une review de plus, limitée aux correctifs, et c'est la
+dernière.
+
+### 5.1 Le brief, tel qu'envoyé
+
+```
+Tu fais la review de code d'un commit du dépôt HôteSmart. LECTURE SEULE : tu ne modifies aucun fichier du dépôt, tu ne commites rien, tu ne pousses rien, tu ne fais aucun checkout.
+
+ARBRE À LIRE, ET AUCUN AUTRE : /home/claude/hotesmart-lien-site (worktree git). Ne sors pas de cet arbre ; n'ouvre pas /home/claude/hotesmart (clone principal, autre branche).
+BRANCHE : bons-cadeaux-lien-site
+PLAGE EXACTE : 64ebe5ce24ebc8ad11e94fc2c9157241ef140b77..b9e2aed231067a801e78975e396f4dedb3f6dc69
+Commence par : cd /home/claude/hotesmart-lien-site && git rev-parse HEAD && git diff --name-only 64ebe5ce24ebc8ad11e94fc2c9157241ef140b77..b9e2aed231067a801e78975e396f4dedb3f6dc69
+Le HEAD doit être b9e2aed231067a801e78975e396f4dedb3f6dc69 ; sinon arrête-toi et dis-le.
+
+CE QUE FAIT LE COMMIT (spec : docs/specs/spec-bons-cadeaux.md D22 et §15 bis ; KB : docs/kb/bons-cadeaux.md) : sur le bon cadeau imprimable (pages/bon.html, page publique sans authentification, A4 paysage), le QR unique vers la page « Utiliser mon bon » devient : un QR PAR LOGEMENT, qui mène au site du logement (`site_url`, URL https sûre bâtie côté serveur par urlDuSite, déjà relue), et un petit QR « Infos et conditions » vers « Utiliser mon bon ». Les SVG sont dessinés par le serveur (api/bon-public.js, lecture du bon, bibliothèque qrcode). Les libellés et la première étape « Comment réserver » de l'e-mail à l'acheteur changent (lib/bons-cadeaux/contenu.js), en FR/ES/EN. Ce lot touche l'ENVOI AU VOYAGEUR (l'e-mail).
+
+CE QUE JE VEUX QUE TU CHERCHES, par ordre d'importance :
+1. Sécurité : un QR ou un SVG peut-il mener ailleurs que vers site_url https, ou injecter du HTML/du script dans la page (innerHTML d'un SVG) ? La page peut-elle afficher un QR pour un logement sans site_url https ? Le serveur peut-il dessiner un QR depuis autre chose que site_url ?
+2. Régressions : l'e-mail (texte, échappement, les trois langues), la lecture du bon (bon annulé, logement sans site, erreur de qrcode), la mise en page imprimée (une seule page A4 ; le bon a une hauteur fixe de 794 px et overflow hidden), le libellé `scanner` retiré : reste-t-il un consommateur ?
+3. Les tests : prouvent-ils ce qu'ils annoncent ? Un test neuf qui passerait contre le code d'avant (64ebe5ce), ou pour une mauvaise raison ?
+4. Le reste (mineur) en quelques lignes.
+
+Tu peux lancer : node --test tests/bons-cadeaux-pages.test.js tests/bons-cadeaux-regles.test.js tests/bons-cadeaux-public.test.js (node_modules est un lien symbolique présent). Google Chrome sans écran est disponible (/usr/bin/google-chrome, et playwright en Python) si tu veux mesurer la mise en page ; travaille alors hors de l'arbre (copie par git archive dans /tmp).
+
+FORMAT, en français :
+- Première ligne : « Arbre lu : <chemin> — HEAD : <sha complet> — plage : <base>..<sha> ».
+- Chaque constat : numéro, gravité (sécurité / important / mineur), fichier:ligne, ce qui ne va pas, scénario concret, correction proposée. Chaque fichier cité doit appartenir au git diff --name-only ci-dessus ; sinon dis-le explicitement.
+- Si tu ne trouves rien d'un type, dis-le.
+
+AVANT DE RÉPONDRE, écris ton rapport complet, tel quel, dans /home/claude/reviews-hors-arbre/review-bons-cadeaux-d22.md (hors du dépôt). Ta réponse finale reprend le même texte.
+```
+
+### 5.2 Fichiers cités, contre `git diff --name-only 64ebe5ce..b9e2aed2` (8 fichiers)
+
+Le rapport dit avoir lu `/home/claude/hotesmart-lien-site` à
+`b9e2aed231067a801e78975e396f4dedb3f6dc69`. Ses constats citent
+`pages/bon.html`, `lib/bons-cadeaux/contenu.js`, `api/bon-public.js`,
+`docs/specs/spec-bons-cadeaux.md` et `tests/bons-cadeaux-pages.test.js` — tous
+dans le diff. Hors diff, nommés par le rapport lui-même : `pages/utiliser.html`
+(constat 1, la phrase d'attente) et `docs/recette/recette-bons-cadeaux-a1.md`
+(§5 du rapport).
+
+### 5.3 Le rapport, tel que rendu
+
+Arbre lu : /home/claude/hotesmart-lien-site — HEAD : b9e2aed231067a801e78975e396f4dedb3f6dc69 — plage : 64ebe5ce24ebc8ad11e94fc2c9157241ef140b77..b9e2aed231067a801e78975e396f4dedb3f6dc69
+
+Fichiers du diff (git diff --name-only) : api/bon-public.js, docs/kb/bons-cadeaux.md, docs/specs/spec-bons-cadeaux.md, lib/bons-cadeaux/contenu.js, pages/bon.html, tests/bons-cadeaux-pages.test.js, tests/bons-cadeaux-public.test.js, tests/bons-cadeaux-regles.test.js. Lecture seule : rien n'a été modifié dans l'arbre. Mesures et mutations faites sur des copies `git archive` dans /tmp/review-d22.
+
+## 1. Sécurité
+
+Aucun constat.
+- Le serveur ne dessine un QR que depuis `contenu.url_utiliser` et `b.site_url` (api/bon-public.js:304-307). `site_url` sort uniquement de `urlDuSite` (contenu.js:201), et rien ne le réécrit entre `cartesDesBiens` et le dessin.
+- La page n'affiche un QR de logement que si `x.site` est présent, si `site_url` commence par `https://` et si `qr_svg` a la forme d'un SVG (bon.html:156 et 166). Un logement sans `site_url` https n'a donc jamais de QR, même si un SVG arrive.
+- Le SVG de `qrcode` ne contient aucune donnée d'entrée : seulement des `<path>` avec des coordonnées numériques (node_modules/qrcode/lib/renderer/svg-tag.js). L'`aria-label` est posé par `setAttribute`.
+- Mutations faites hors de l'arbre : sans la garde https (M1), sans la garde de forme SVG (M2), ou avec un QR dessiné depuis le texte `site` (M3), un test passe au rouge chaque fois.
+
+## 2. Constats
+
+**1. Important (argent du voyageur ; une décision produit est attendue) — pages/bon.html:170, lib/bons-cadeaux/contenu.js:37/71/101 (`scanner_bien`) et :51/85/115 (`email_etapes[0]`) ; garde concernée : api/bon-public.js:38 ; règle : docs/specs/spec-bons-cadeaux.md §4.4 (l. 308-313).**
+Le QR de chaque logement s'intitule « Réserver ce logement ». Il mène au site, puis au moteur. Or le moteur n'accepte pas encore le code : B1 n'est pas livré, `RESERVATION_PAR_BON_OUVERTE = false` et `redeem_opens_on` vaut 2026-12-18. Le §4.4 dit pourtant qu'on ne montre « **jamais** un lien de réservation tant que le moteur n'accepte pas le code : le bénéficiaire paierait le plein prix ». Avant ce commit, le seul QR menait à « Utiliser mon bon ». Cette page affiche « La réservation en ligne avec votre bon ouvre le … » (pages/utiliser.html:72 et 127-128 ; fichier **hors du diff**). Avec D22, le chemin principal du bon contourne ce filet, et l'étape 1 de l'e-mail aussi.
+Scénario : un bon acheté le 3 décembre, valable dès l'achat (D18), est offert aussitôt. Le 10 décembre, le bénéficiaire scanne « Réserver ce logement » et arrive sur coeurdevie65.com/la-bulle, puis dans le moteur. Il n'y a pas de case « carte cadeau » avant B1, donc il paie le plein prix et son code ne sert pas. De plus, un bon imprimé garde son libellé pour toujours.
+Le §15 bis ne parle pas de cette période entre la mise en production de D22 et celle de B1.
+Correction : c'est à Thierry de trancher (règle 7). Options :
+- (a) un libellé neutre sur le QR du logement (« Découvrir ce logement » / « Ver este alojamiento » / « Discover this place »), juste avant comme après B1 ;
+- (b) tant que la réservation par bon est fermée, porter sur le bon la phrase d'attente de « Utiliser mon bon », depuis contenu.js. `lire` devrait alors renvoyer `ouverte` et `ouvre_le` ;
+- (c) garder D22 hors production jusqu'à B1 ;
+- (d) accepter ce risque par écrit dans la spec.
+Pour l'e-mail, l'étape 1 devrait renvoyer d'abord au lien « Utiliser mon bon » tant que B1 n'est pas en production.
+
+**2. Mineur — pages/bon.html:166 (et :178, ligne d'avant ce lot).**
+`/^<svg[\s>]/` vérifie la forme du texte, mais ne le nettoie pas : `<svg onload=…>` passerait par `innerHTML`. Ce n'est pas exploitable, puisque le SVG vient de notre serveur. C'est la même confiance que la ligne 178, qui n'a aucun contrôle. Le message du test « aucun HTML injecté à la place du SVG » ne couvre que les chaînes qui ne commencent pas par `<svg`.
+Correction possible : afficher les deux QR par `<img src="data:image/svg+xml,…">`, où aucun script ne s'exécute. On peut aussi en rester là, en connaissance de cause.
+
+**3. Mineur (test) — tests/bons-cadeaux-pages.test.js:233-257.**
+Le test compte les QR, mais ne vérifie pas que chacun est dans la carte de SON logement. Deux mutations faites hors de l'arbre passent toute la suite :
+- M4 : le QR du 2e logement est placé dans la 1re carte ;
+- M5 : l'`aria-label` du 1er logement est mis sur tous les QR.
+Correction : pour chaque `.bien` qui a un `a.site`, vérifier que l'`aria-label` de son `.qr-bien [role=img]` est égal au `href` de son `a.site`. Le cas 1 a déjà deux sites différents.
+
+**4. Mineur — api/bon-public.js:304-309.**
+Le serveur dessine un QR pour TOUS les logements, alors que la page n'en montre que deux (bon.html:147, `slice(0, 2)`). Une offre de 3 logements ou plus paie donc des QR invisibles. De plus, avec `Promise.all`, l'échec d'un seul QR de logement rendrait le bon illisible (500) au lieu de l'afficher sans ce QR. Ce cas ne peut pas arriver aujourd'hui : `site_url` fait au plus ~210 caractères, et `qrcode` en accepte 2 331 au niveau M.
+Correction : rien d'obligatoire ; au plus un `slice(0, 2)` côté serveur.
+
+**5. Mineur (impression et scan) — pages/bon.html:59-60 et 66-68.**
+- QR « Infos et conditions » : version 6, 41 modules. Le jeton de l'offre est en hexadécimal minuscule, donc encodé en mode octet. À 68 px, il mesure 18 mm, soit 0,44 mm par module.
+- QR des logements : versions 2 et 3, à 84 px = 22 mm, soit 0,77 à 0,89 mm par module.
+- Avec `margin: 0`, la phrase sous chaque QR est à 6 px. C'est moins que la zone blanche de 4 modules (6,6 px pour le QR d'infos, 11,6 à 13,4 px pour ceux des logements).
+
+Le scan sera probablement bon, mais il faut le vérifier en recette : un bon imprimé chez soi, scanné au téléphone, les trois QR. En cas de doute, il y a de la place : `.bas` mesure 154 px contre 170 avant. On peut passer l'écart à 8 px et 14 px, ou le QR d'infos à 72-76 px.
+
+**6. Mineur (texte de l'e-mail) — lib/bons-cadeaux/contenu.js:51-52 (et ES/EN).**
+L'étape 1 (« Scannez … le QR code du logement choisi ») est suivie de l'étape 2 (« Choisissez votre logement et vos dates »), qui la répète en partie. Le lien de l'e-mail s'appelle toujours « Réserver avec ce bon » (`email_reserver_lien`, inchangé), alors que la page vers laquelle il mène s'appelle désormais « Infos et conditions » sur le bon. Un logement sans `site_url` n'a pas de QR ; le « ou ouvrez le lien ci-dessous » couvre ce cas. Ces textes sont à faire valider par Thierry dans les trois langues (§12.1), à trancher avec le constat 1.
+
+## 3. Régressions : rien trouvé
+
+- `scanner` : plus aucun consommateur dans tout l'arbre (grep). Les seules mentions sont les nouveaux tests, qui vérifient son absence.
+- E-mail : les étapes passent toujours par `esc()`. Les nouvelles clés existent en FR, ES et EN. Les trois langues ont les mêmes clés ; seuls `hote_*` sont en français seul, et c'est voulu.
+- Lecture du bon : un bon annulé répond avant tout dessin de QR (inchangé). Un logement sans site ou avec un site douteux reçoit `''` (testé).
+- Mise en page mesurée dans Chrome sans écran, à l'écran et en mode impression, PDF compris :
+  - FR, ES et EN, textes courts : 1 page, `scrollHeight` = `clientHeight` = 794. `.bas` mesure 154 px (151 en EN), contre 170 px avant.
+  - Textes de l'acheteur à leur longueur maximale, bon réel : 794 = 794.
+  - Seul le bon de TEST (bandeau) avec ces textes maximaux dépasse. Il dépassait déjà avant ce commit, et davantage : conditions coupées de 3 px maintenant, de 20 px avant. Ce n'est pas une régression.
+- Les tailles de SVG annoncées dans la spec (1 139 et 1 572 octets) sont exactes.
+
+## 4. Tests
+
+- `node --test` sur les trois fichiers : 42 verts, 0 rouge.
+- Contre-épreuve (code de 64ebe5ce, tests de la tête, copie `git archive` dans /tmp) : les **3 tests neufs rougissent**, et les 39 autres restent verts. Aucun test neuf ne passe donc contre le code d'avant.
+- Mutations M1, M2 et M3 : chacune est attrapée. M4 et M5 ne le sont pas (constat 3).
+
+## 5. Hors diff (signalé, non constaté dans le diff)
+
+- docs/recette/recette-bons-cadeaux-a1.md:132 (fichier **hors du diff**) dit encore « scanner le QR » au singulier. La recette de D22 doit scanner les trois QR.
+
+### 5.4 Sort des 6 constats
+
+| n° | gravité | sort | preuve |
+|---|---|---|---|
+| 1 | important (argent du voyageur) | **tranché par Thierry** (1er décembre, 14 h 23) : « Découvrir ce logement » / « Descubrir este alojamiento » / « Discover this place », vrai avant comme après B1. Il demande B1 **le plus vite possible** ; la date d'ouverture de l'offre suivra sa mise en production. Spec §15 bis | test « D22 : les libellés… » (trois langues) |
+| 2 | mineur | corrigé : les deux QR s'affichent en `<img src="data:image/svg+xml,…">`, plus aucun `innerHTML` ; un SVG porteur de script n'est qu'une image | test des QR par logement (cas « `<svg onload>` ») ; mutation « retour à innerHTML » : 2 rouges |
+| 3 | mineur (tests) | corrigé : chaque carte a SON QR, l'`aria-label` de SON site et l'image de SON SVG ; deux SVG différents dans le cas 1 | mutations M4 (QR dans la 1re carte) et M5 (même `aria-label`) : rouges |
+| 4 | mineur | corrigé : le serveur ne dessine que les deux QR que le bon montre, et un QR qui échoue laisse le logement sans QR (`.catch`), le bon reste lisible | test serveur (3e logement sans QR) ; mutation « sans limite » : rouge |
+| 5 | mineur (impression) | corrigé : QR d'informations à 72 px, écart QR / phrase à 12 px (logements) et 10 px (informations). Mesuré : une page A4, rien ne déborde. **Scan des trois QR sur un bon imprimé : à la recette** | rendu en navigateur sans écran |
+| 6 | mineur (texte) | **tranché par Thierry** (« aligner ») : étape 2 « Choisissez vos dates. », lien « Infos et conditions », en FR/ES/EN | test « D22 : les libellés… » |

@@ -299,11 +299,17 @@ async function lireBon (body, res) {
     // - D22 (Thierry, 1er decembre 2026) : un QR PAR LOGEMENT, vers son site —
     //   seulement depuis `site_url`, l'adresse https SURE de urlDuSite (spec
     //   §15) ; un logement sans `site_url` n'a pas de QR.
+    //   Le bon n'en montre que deux (sa mise en page) : on n'en dessine pas
+    //   plus. Un QR de logement qui echoue ne rend pas le bon illisible : le
+    //   logement s'affiche sans QR (review D22, constat 4).
     const qrcode = require('qrcode')
     const OPTIONS_QR = { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#1B2340', light: '#0000' } }
+    const QR_DE_LOGEMENT_MAX = 2
     const [infos, ...parBien] = await Promise.all([
       qrcode.toString(contenu.url_utiliser, OPTIONS_QR),
-      ...contenu.biens.map(b => b.site_url ? qrcode.toString(b.site_url, OPTIONS_QR) : '')
+      ...contenu.biens.map((b, i) => i < QR_DE_LOGEMENT_MAX && b.site_url
+        ? qrcode.toString(b.site_url, OPTIONS_QR).catch(() => '')
+        : '')
     ])
     contenu.qr_svg = infos
     contenu.biens.forEach((b, i) => { b.qr_svg = parBien[i] })

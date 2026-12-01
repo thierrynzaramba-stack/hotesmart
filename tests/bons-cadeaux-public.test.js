@@ -228,9 +228,10 @@ test('LE TEST QUI COMPTE : la lecture du bon dessine un QR par logement depuis s
   etat.offre = { ...OFFRE, content: { fr: { titre: 'Rien que nous deux', biens: {
     p1: { nom: 'La bulle', site: 'coeurdevie65.com/la-bulle' },
     p2: { nom: 'Ofuro', site: 'javascript:alert(1)' },
-    p3: { nom: 'Sans site' }
+    p3: { nom: 'Troisième', site: 'ofurofutari.fr' },
+    p4: { nom: 'Sans site' }
   } } } }
-  etat.biens = ['p1', 'p2', 'p3'].map(id => ({ property_id: id, user_id: A, properties: { name: id } }))
+  etat.biens = ['p1', 'p2', 'p3', 'p4'].map(id => ({ property_id: id, user_id: A, properties: { name: id } }))
   const jeton = 'k'.repeat(43)
   etat.bon = { id: 'b2', user_id: A, offer_id: 'offre-1', code_chiffre: chiffrer('RQND-7KQ2M-X9HTA'), initial_cents: 5000, currency: 'EUR',
     starts_on: '2027-01-05', expires_on: '2028-01-05', status: 'active', recipient_names: 'Léa', from_name: 'Marie', message: '', lang: 'fr',
@@ -240,8 +241,9 @@ test('LE TEST QUI COMPTE : la lecture du bon dessine un QR par logement depuis s
   const b = res.corps.bon
   assert.equal(b.biens[0].qr_svg, await qrcode.toString('https://coeurdevie65.com/la-bulle', O), 'le QR du logement mene a SON site')
   assert.equal(b.biens[1].qr_svg, '', 'un site douteux n a pas de QR')
-  assert.equal(b.biens[2].qr_svg, '', 'un logement sans site n a pas de QR')
+  assert.equal(b.biens[2].qr_svg, '', 'review D22, constat 4 : le bon en montre deux, on n en dessine pas plus')
+  assert.equal(b.biens[3].qr_svg, '', 'un logement sans site n a pas de QR')
   assert.equal(b.qr_svg, await qrcode.toString(b.url_utiliser, O), 'le petit QR mene a la page d informations et de conditions')
-  assert.equal(b.scanner_bien, 'Réserver ce logement')
+  assert.equal(b.scanner_bien, 'Découvrir ce logement')
   assert.equal(b.scanner_infos, 'Infos et conditions')
 })
