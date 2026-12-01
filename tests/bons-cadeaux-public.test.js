@@ -247,3 +247,32 @@ test('LE TEST QUI COMPTE : la lecture du bon dessine un QR par logement depuis s
   assert.equal(b.scanner_bien, 'Découvrir ce logement')
   assert.equal(b.scanner_infos, 'Infos et conditions')
 })
+
+test('review 2 de D22, constat 1 : un QR de logement en echec laisse le bon lisible, et l echec se journalise', async () => {
+  remise()
+  const qrcode = require('qrcode')
+  const vrai = qrcode.toString
+  const erreurs = []
+  const err = console.error
+  qrcode.toString = (texte, o) => texte.includes('ofurofutari') ? Promise.reject(new Error('Data too long')) : vrai.call(qrcode, texte, o)
+  console.error = (...a) => erreurs.push(a.join(' '))
+  try {
+    etat.offre = { ...OFFRE, content: { fr: { titre: 'Rien que nous deux', biens: {
+      p1: { nom: 'Ofuro', site: 'ofurofutari.fr' },
+      p2: { nom: 'La bulle', site: 'coeurdevie65.com/la-bulle' }
+    } } } }
+    etat.biens = ['p1', 'p2'].map(id => ({ property_id: id, user_id: A, properties: { name: id } }))
+    const jeton = 'q'.repeat(43)
+    etat.bon = { id: 'b3', user_id: A, offer_id: 'offre-1', code_chiffre: chiffrer('RQND-7KQ2M-X9HTA'), initial_cents: 5000, currency: 'EUR',
+      starts_on: '2027-01-05', expires_on: '2028-01-05', status: 'active', recipient_names: 'Léa', from_name: 'Marie', message: '', lang: 'fr',
+      print_token_hash: crypto.createHash('sha256').update(jeton).digest('hex') }
+    const res = await appeler({ method: 'POST', body: { action: 'lire', jeton } })
+    assert.equal(res.code, 200, 'le bon reste lisible')
+    assert.equal(res.corps.bon.biens[0].qr_svg, '', 'le logement en echec s affiche sans QR')
+    assert.match(res.corps.bon.biens[1].qr_svg, /^<svg /, 'l autre logement garde le sien')
+    assert.ok(erreurs.some(e => /\[bon-public\] QR du logement 0 Data too long/.test(e)), 'l echec est journalise')
+  } finally {
+    qrcode.toString = vrai
+    console.error = err
+  }
+})

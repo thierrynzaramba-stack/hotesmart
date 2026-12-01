@@ -231,7 +231,7 @@ test('LE TEST QUI COMPTE : le bon imprimable montre le site de chaque logement, 
 
 // ─── D22 (Thierry, 1er decembre 2026) : un QR par logement, vers son site ────
 test('LE TEST QUI COMPTE : le bon porte un QR par logement, seulement vers un site https bati par le serveur', async () => {
-  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" data-qr="x"></svg>'
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" data-qr="x"><path stroke="#1B2340" d="M0 0h1"/></svg>'
   const jeton = 'j'.repeat(43)
   const cas = [
     // [cartes, nombre de QR de logement attendus]
@@ -264,7 +264,9 @@ test('LE TEST QUI COMPTE : le bon porte un QR par logement, seulement vers un si
       if (!attendu) return
       assert.equal(carte.querySelector('.qr-bien [role=img]').getAttribute('aria-label'), c.site_url)
       const src = carte.querySelector('.qr-bien img').getAttribute('src')
-      assert.equal(decodeURIComponent(src.slice(src.indexOf(',') + 1)), c.qr_svg, 'l image est le SVG de CE logement')
+      // review 2 de D22, constat 2 : l'URL data: est ENCODEE — un `#` brut ouvrirait un fragment et casserait l'image
+      assert.equal(src, 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(c.qr_svg), 'l image est le SVG de CE logement, bien encode')
+      assert.ok(!src.includes('#'))
     })
     assert.equal(p.d.querySelectorAll('#biens svg, #biens script, #biens [onload], #biens [onerror]').length, 0, 'aucun SVG ni script dans le DOM')
     assert.equal(p.d.querySelectorAll('#biens img').length, attendus, 'une image par QR, rien d autre')

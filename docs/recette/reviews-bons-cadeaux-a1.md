@@ -858,3 +858,145 @@ L'étape 1 (« Scannez … le QR code du logement choisi ») est suivie de l'ét
 | 4 | mineur | corrigé : le serveur ne dessine que les deux QR que le bon montre, et un QR qui échoue laisse le logement sans QR (`.catch`), le bon reste lisible | test serveur (3e logement sans QR) ; mutation « sans limite » : rouge |
 | 5 | mineur (impression) | corrigé : QR d'informations à 72 px, écart QR / phrase à 12 px (logements) et 10 px (informations). Mesuré : une page A4, rien ne déborde. **Scan des trois QR sur un bon imprimé : à la recette** | rendu en navigateur sans écran |
 | 6 | mineur (texte) | **tranché par Thierry** (« aligner ») : étape 2 « Choisissez vos dates. », lien « Infos et conditions », en FR/ES/EN | test « D22 : les libellés… » |
+
+### 5.5 Review 2 de D22 — limitée aux correctifs, et dernière
+
+Review de plus au titre de l'envoi au voyageur (exception du 27 octobre
+2026), limitée à `b9e2aed2..1d5b5fd6`. C'est la dernière : ce qu'elle trouve
+se corrige sans nouvelle review.
+
+#### Le brief, tel qu'envoyé
+
+```
+Tu fais la DERNIÈRE review d'un commit du dépôt HôteSmart, LIMITÉE AU DIFF DES CORRECTIFS (le commit touche l'envoi au voyageur, qui a droit à cette review de plus, et c'est la dernière). LECTURE SEULE : tu ne modifies aucun fichier du dépôt, tu ne commites rien, tu ne pousses rien, tu ne fais aucun checkout.
+
+ARBRE À LIRE, ET AUCUN AUTRE : /home/claude/hotesmart-lien-site (worktree git). Ne sors pas de cet arbre ; n'ouvre pas /home/claude/hotesmart (clone principal, autre branche).
+BRANCHE : bons-cadeaux-lien-site
+PLAGE EXACTE À RELIRE : b9e2aed231067a801e78975e396f4dedb3f6dc69..1d5b5fd6ee6bab19d1b75c351de61571dc355f78
+Commence par : cd /home/claude/hotesmart-lien-site && git rev-parse HEAD && git diff --name-only b9e2aed231067a801e78975e396f4dedb3f6dc69..1d5b5fd6ee6bab19d1b75c351de61571dc355f78
+Le HEAD doit être 1d5b5fd6ee6bab19d1b75c351de61571dc355f78 ; sinon arrête-toi et dis-le.
+
+CONTEXTE : le commit b9e2aed2 met sur le bon cadeau imprimable (pages/bon.html) un QR par logement vers son site (`site_url`, https sûr, bâti côté serveur) et un petit QR « Infos et conditions » ; il change des libellés et l'e-mail à l'acheteur (lib/bons-cadeaux/contenu.js), et la lecture du bon dessine les SVG (api/bon-public.js). Une review a rendu 6 constats ; son rapport et le sort de chacun sont dans docs/recette/reviews-bons-cadeaux-a1.md §5. Le commit 1d5b5fd6 les corrige : libellé « Découvrir ce logement » et e-mail aligné (décisions du product owner), QR affichés en <img src="data:image/svg+xml,…"> au lieu d'innerHTML, test qui lie chaque QR à sa carte, deux QR de logement au plus côté serveur avec .catch, tailles et écarts des QR.
+
+CE QUE TU CHERCHES, dans CE DIFF SEULEMENT :
+1. Les correctifs ferment-ils ce qu'ils annoncent ? En particulier : reste-t-il un chemin où un SVG ou du HTML entre dans le DOM ; l'image data: s'affiche-t-elle et s'imprime-t-elle (tu peux mesurer avec Google Chrome sans écran, /usr/bin/google-chrome et playwright en Python, sur une copie git archive dans /tmp) ; le .catch peut-il masquer une erreur qui devrait sonner ?
+2. Un correctif a-t-il cassé autre chose (e-mail dans les trois langues, échappement, accessibilité du QR, mise en page sur une page A4) ?
+3. Les tests ajoutés ou modifiés prouvent-ils ce qu'ils disent ?
+Ne rouvre pas le reste du lot.
+
+Tu peux lancer : node --test tests/bons-cadeaux-pages.test.js tests/bons-cadeaux-regles.test.js tests/bons-cadeaux-public.test.js (node_modules est un lien symbolique présent).
+
+FORMAT, en français :
+- Première ligne : « Arbre lu : <chemin> — HEAD : <sha complet> — plage : <base>..<sha> ».
+- Chaque constat : numéro, gravité (sécurité / important / mineur), fichier:ligne, ce qui ne va pas, scénario concret, correction proposée. Chaque fichier cité doit appartenir au git diff --name-only ci-dessus ; sinon dis-le explicitement.
+- Si tu ne trouves rien, dis-le.
+
+AVANT DE RÉPONDRE, écris ton rapport complet, tel quel, dans /home/claude/reviews-hors-arbre/review2-bons-cadeaux-d22.md (hors du dépôt). Ta réponse finale reprend le même texte.
+```
+
+#### Fichiers cités, contre `git diff --name-only b9e2aed2..1d5b5fd6` (8 fichiers)
+
+Le rapport dit avoir lu `/home/claude/hotesmart-lien-site` à
+`1d5b5fd6ee6bab19d1b75c351de61571dc355f78`. Ses constats citent
+`api/bon-public.js`, `docs/recette/reviews-bons-cadeaux-a1.md`,
+`tests/bons-cadeaux-pages.test.js`, `lib/bons-cadeaux/contenu.js` et
+`docs/specs/spec-bons-cadeaux.md` — tous dans le diff. Hors diff, nommé par le
+rapport lui-même : `vercel.json` (lu pour la CSP, aucun constat).
+
+#### Le rapport, tel que rendu
+
+Arbre lu : /home/claude/hotesmart-lien-site — HEAD : 1d5b5fd6ee6bab19d1b75c351de61571dc355f78 — plage : b9e2aed231067a801e78975e396f4dedb3f6dc69..1d5b5fd6ee6bab19d1b75c351de61571dc355f78
+
+Fichiers du diff (git diff --name-only) : api/bon-public.js, docs/recette/reviews-bons-cadeaux-a1.md, docs/specs/spec-bons-cadeaux.md, lib/bons-cadeaux/contenu.js, pages/bon.html, tests/bons-cadeaux-pages.test.js, tests/bons-cadeaux-public.test.js, tests/bons-cadeaux-regles.test.js.
+Lecture seule : rien n'a été modifié dans l'arbre (`git status --short` vide). Mesures et mutations faites sur des copies `git archive` dans /tmp/rv2-d22. Le rendu vient du vrai handler `api/bon-public.js` (action `lire`, base double), affiché dans Google Chrome sans écran.
+
+## Sécurité : aucun constat
+
+- Plus aucun SVG ni HTML n'entre dans le DOM. Les deux QR passent par `imageQr` (pages/bon.html:130-135) : un `<img>` créé par `createElement`, avec un `src` en `data:` encodé par `encodeURIComponent`. Il ne reste aucun `innerHTML` dans la page.
+- Mesuré dans Chrome : `#bon svg:not(.deco)` = 0. Dans jsdom, le cas `<svg onload><script>` ne produit qu'une image. Un SVG affiché dans un `<img>` n'exécute aucun script.
+- Aucune CSP ne bloque `data:` sur `/bon` (vercel.json, hors du diff : aucun en-tête sur cette route).
+
+## Ce qui est vérifié et tient
+
+**Affichage et impression.** Le bon a été rendu en FR, ES et EN, ainsi qu'en bon de TEST, avec des sites de 187 caractères et avec un seul logement. Dans tous les cas :
+- les 3 images sont chargées (`naturalWidth` 150, `complete`) ;
+- la hauteur du bon reste 794 = 794 et rien ne déborde ;
+- le PDF fait **1 page A4** (`pdfinfo`).
+
+**Les QR se lisent et mènent au bon endroit.** Décodés par OpenCV, à l'écran puis sur le PDF rasterisé à 300 dpi, chacun dans sa carte :
+- carte Ofuro → `https://ofurofutari.fr/` ;
+- carte La bulle → `https://coeurdevie65.com/la-bulle` ;
+- petit QR → `url_utiliser`.
+
+**Accessibilité.** Dans l'arbre d'accessibilité de Chrome, chaque QR est un seul `img` nommé par son URL. Le `<img alt="">` interne n'apparaît pas en double.
+
+**E-mail dans les trois langues.** Les étapes 1, 2 et 3 sont correctes. Le lien « Infos et conditions » / « Información y condiciones » / « Information and terms » mène à `url_utiliser`. L'échappement tient (`Léa <b>` devient `Léa &lt;b&gt;`). Plus aucun consommateur de l'ancien libellé.
+
+**Limite côté serveur.** Les deux premiers logements, et eux seuls, reçoivent un QR. C'est le même ordre que le `slice(0, 2)` de la page.
+
+**Ce que le `.catch` ne masque pas.** Une panne générale de `qrcode` (bibliothèque cassée, mauvaises options) fait toujours échouer le petit QR, qui n'a pas de `.catch`. La lecture rend alors 500, et l'erreur est journalisée.
+
+**Tests.**
+- Les trois fichiers : 42 verts, 0 rouge.
+- Contre-épreuve (tests de la tête, code de b9e2aed2) : 4 rouges. Chaque test modifié rougit contre le code d'avant.
+- Mutations attrapées :
+  - petit QR repassé en `innerHTML` : 2 rouges ;
+  - QR de logement en `innerHTML` : 1 rouge ;
+  - QR placé dans la 1re carte : rouge ;
+  - même `aria-label` sur tous les QR : rouge ;
+  - même image sur tous les QR : rouge ;
+  - `role` retiré : rouge ;
+  - limite portée à 3 : rouge ;
+  - ancien libellé du lien en ES : rouge.
+
+## Constats
+
+**1. Mineur — api/bon-public.js:311 (`.catch(() => '')`) ; preuve annoncée : docs/recette/reviews-bons-cadeaux-a1.md:858.**
+Le `.catch` garde le bon lisible, comme annoncé, mais il avale l'échec **sans aucune trace**. Aucun test ne le prouve non plus.
+
+Mesuré en simulant `qrcode.toString` en échec pour le site d'Ofuro :
+- avec le `.catch` : réponse 200, Ofuro sans QR, journal **vide** ;
+- sans le `.catch` : 500, et `[bon-public] lecture du bon Data too long` est journalisé.
+
+Mutation « retirer le `.catch` » : **42/42 verts**. Or le §5.4 cite comme preuve « test serveur (3e logement sans QR) », qui ne prouve que la limite.
+
+Scénario, presque impossible aujourd'hui (`site_url` fait au plus ~210 caractères ; `qrcode` en accepte 2 331 au niveau M) : un QR échoue au moment où l'acheteur imprime. Le bon papier sort sans le QR de ce logement, et personne ne le sait.
+
+Correction :
+- `.catch(e => { console.error('[bon-public] QR du logement', i, sansSecrets(e.message)); return '' })` ;
+- un test avec un `qrcode` double qui rejette pour un seul site. Il attend : 200, `''` pour ce logement, le QR de l'autre logement présent, une ligne de journal.
+
+**2. Mineur (test) — tests/bons-cadeaux-pages.test.js:234 et :267.**
+Le test prouve que l'image est le SVG de CE logement. Il ne prouve pas que l'URL `data:` est bien formée : le SVG de test ne contient ni `#` ni `%`.
+
+Mutation : `'data:image/svg+xml;utf8,' + svg`, sans encodage :
+- la suite reste à **42/42 verts** ;
+- dans Chrome, **les trois QR sont des images cassées** (`naturalWidth` 0). Le vrai SVG du serveur contient `stroke="#1B2340"`, et ce `#` ouvre le fragment de l'URL.
+
+Le code de la tête est juste (mesuré) : seule la preuve manque.
+
+Correction :
+- un SVG de test qui porte `stroke="#1B2340"`, comme le vrai ;
+- à la ligne 267, vérifier `src === 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(c.qr_svg)`, ou au moins `!src.includes('#')`.
+
+**3. Mineur (traçabilité d'une décision) — docs/recette/reviews-bons-cadeaux-a1.md:855 ; texte en cause : lib/bons-cadeaux/contenu.js:51, :85, :115.**
+Le constat 1 de la review 1 portait aussi sur l'e-mail : « l'étape 1 devrait renvoyer d'abord au lien « Utiliser mon bon » tant que B1 n'est pas en production ». Le sort du §5.4 ne parle que du libellé du QR.
+
+Or l'étape 1 envoie toujours d'abord au QR du logement, donc au site. Avant B1, l'étape 3 (« Entrez votre code au moment de payer ») n'est pas possible.
+
+La spec (docs/specs/spec-bons-cadeaux.md:946) range ce texte sous la décision « aligner ». Si Thierry l'a validé en connaissant ce risque d'avant B1, il n'y a rien à coder : il suffit d'écrire ce sort en une ligne au §5.4. Sinon, la décision lui revient.
+
+## Rien d'autre
+
+Pas de régression trouvée dans le diff des correctifs :
+- e-mail dans les trois langues, échappement ;
+- accessibilité des QR ;
+- mise en page A4, à l'écran et à l'impression.
+
+#### Sort des 3 constats — corrigés sans nouvelle review
+
+| n° | gravité | sort | preuve |
+|---|---|---|---|
+| 1 | mineur | corrigé : l'échec d'un QR de logement se journalise (`[bon-public] QR du logement <i> <message>`, `sansSecrets`) ; le bon reste lisible | test « un QR de logement en échec… » (double de `qrcode` qui rejette un seul site) ; mutations « sans .catch » et « catch muet » : rouges |
+| 2 | mineur (test) | corrigé : le SVG de test porte `stroke="#1B2340"` comme le vrai, et l'`src` est comparée à l'URL `data:` **encodée** | mutation « data: non encodée » : rouge |
+| 3 | mineur (décision) | **posé à Thierry** : avant B1, l'e-mail dit de réserver sur le site du logement et d'entrer le code au paiement, ce qui n'est pas encore possible. Sort à reporter ici |  |

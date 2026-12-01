@@ -308,7 +308,11 @@ async function lireBon (body, res) {
     const [infos, ...parBien] = await Promise.all([
       qrcode.toString(contenu.url_utiliser, OPTIONS_QR),
       ...contenu.biens.map((b, i) => i < QR_DE_LOGEMENT_MAX && b.site_url
-        ? qrcode.toString(b.site_url, OPTIONS_QR).catch(() => '')
+        ? qrcode.toString(b.site_url, OPTIONS_QR).catch(e => {
+          // Le bon reste lisible, mais l'echec se voit (review 2 de D22, constat 1).
+          console.error('[bon-public] QR du logement', i, sansSecrets(e.message))
+          return ''
+        })
         : '')
     ])
     contenu.qr_svg = infos
