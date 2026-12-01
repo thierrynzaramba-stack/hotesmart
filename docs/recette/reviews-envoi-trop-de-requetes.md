@@ -35,3 +35,35 @@ concurrence (préexistante, non aggravée) ; clés du compteur sans chevauchemen
 brouillon remis en attente (claim, `suspendu_le`, sourdine, orphelines, « Ne pas
 envoyer ») ; lot fermé côté `cron-classify` ; `message_ota_echec` absent du
 bandeau de l'hôte.
+
+## Review 2 — 1er décembre 2026 (la dernière : diff des correctifs seulement)
+
+Plage relue : `37a066f685513fde2b65b7cbdf14bb038dc1871a..566e16a6129754ab00edf7ba2baac18d306271e6`
+(arbre et SHA confirmés ; 10 fichiers, tous dans le diff). Tests ciblés 163/163 ;
+contre-épreuves faites par le relecteur sur une copie jetable.
+
+**Verdict : rien de bloquant, rien de sécurité.** Six constats MINEURS, corrigés
+sans nouvelle review (règle « une review par commit », exception de l'envoi au
+voyageur épuisée).
+
+| # | Gravité | Où | Constat | Suite donnée |
+|---|---|---|---|---|
+| 1 | MINEUR | `lib/cron-classify.js` | Insert du brouillon entré mais réponse perdue, PUIS relecture en panne : brouillon armé ET « NON DÉLIVRÉE » (deux pannes de suite). | Corrigé : la « NON DÉLIVRÉE » de ce cas porte le MÊME identifiant ; un conflit de clé veut dire « le brouillon existe », et on s'arrête sans alerte. |
+| 2 | MINEUR (tests) | `tests/guestflow-boucle.test.js` | Le test du constat 5 ne prouvait pas la relecture ; la branche « insert vraiment refusé » n'était pas couverte. | Corrigé : tests « insert refusé, relecture vide → NON DÉLIVRÉE et compteur vide » et « deux pannes → une seule tâche, pas d'alerte ». |
+| 3 | MINEUR | `lib/limite-debit.js` | Le 429 à corps HTML (`reponse_non_json`, statut 429) est rejoué à raison, mais aucun test ne le protège et le commentaire invitait à l'exclure. | Corrigé : commentaire reformulé (codes d'un appel sans statut lu), test de bout en bout par `sendGuestMessage` avec un corps HTML. |
+| 4 | MINEUR | `lib/envoi-ota.js` | La borne d'une heure comptait depuis le plus ancien refus de 24 h : deux épisodes d'une même réponse (heures calmes) arrêtaient dès le 2ᵉ essai. | Corrigé : la durée se mesure depuis le début du DERNIER groupe de refus rapprochés (écart ≤ 15 min). |
+| 5 | MINEUR (tests) | `tests/envoi-trop-de-requetes.test.js` | Tests de durée à une seule ligne ; le faux `order()` ignore le sens du tri. | Corrigé : tests à plusieurs lignes, ordre indifférent (le code trie lui-même). |
+| 6 | MINEUR | `lib/envoi-ota.js` | L'arrêt à une heure disait `plafond` ; commentaire au mauvais numéro de constat. | Corrigé : motif `duree`, numéro corrigé. |
+
+**Ce que les correctifs font de plus que le constat, et pourquoi** (constat 4) : le
+COMPTE porte lui aussi sur l'épisode en cours — sinon le second épisode s'arrêtait au
+plafond de 6 sur la somme des deux. Et si la ligne la plus récente a plus de 15 minutes,
+le refus de ce passage n'a pas été écrit : motif `refus_non_consigne`, on rend la main
+(avant, un compte bloqué laissait le rejeu tourner jusqu'à la borne d'une heure).
+
+**Contre-épreuve** (`git archive 566e16a6` hors de l'arbre, tests neufs copiés dedans) :
+5 rouges — durée, compte bloqué, épisode antérieur, ordre indifférent, double panne.
+Deux tests neufs passent contre l'ancien code, et c'est attendu : ils GARDENT un
+comportement déjà juste (429 à corps HTML ; insert vraiment refusé). Le second est
+prouvé par mutation : erreur d'insert ignorée → rouge.
+Suite complète : 9695 / 9695. Fichiers touchés à J+60 et J+200 : 0 rouge.

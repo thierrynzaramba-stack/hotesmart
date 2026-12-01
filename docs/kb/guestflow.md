@@ -615,12 +615,16 @@ l'hôte « NON DÉLIVRÉE », SMS compris, pour un refus qui se levait dans les 
   fin de séjour sont relus, et l'hôte peut toujours cliquer « Ne pas envoyer ». Au bout de
   **6 refus** (clé `OTAKEY:<réservation>:reponse-ia:<tâche>;`), une heure après le premier refus,
   ou si le refus n'a pas pu être compté, on retombe sur le chemin d'avant : « NON DÉLIVRÉE » et
-  l'alerte.
+  l'alerte. Le compte et la durée portent sur l'**épisode** en cours — les refus séparés de moins
+  de 15 minutes — : une réponse refusée la veille au soir puis reportée par les heures calmes
+  repart avec un budget neuf le matin.
 - **Réponse immédiate** (`lib/cron-classify.js`, délai 0) : sur un 429, elle devient un brouillon
   différé, dû au passage suivant, que la passe ci-dessus renvoie et compte. Son identifiant est posé
   à l'insert : le premier refus est compté sous sa clé, et si l'insert rend une erreur, le brouillon
-  est relu avant de poser une « NON DÉLIVRÉE » (sinon deux réponses pouvaient partir). Si le
-  brouillon n'est vraiment pas posé, chemin d'avant.
+  est relu avant de poser une « NON DÉLIVRÉE » (sinon deux réponses pouvaient partir). Si la
+  relecture tombe aussi en panne, la « NON DÉLIVRÉE » porte le même identifiant : en base, les deux
+  lignes s'excluent, et un conflit de clé veut dire « le brouillon partira seul ». Si le brouillon
+  n'est vraiment pas posé, chemin d'avant.
 - **Seul le statut 429 compte** : un code texte « trop de requêtes » sur un 2xx (peut-être traité)
   ou nos propres codes d'échec (`call_error`, `missing_params`, `network_error`) ne se rejouent pas.
 - **Les autres refus** ne bougent pas : une réservation sans messagerie ne se rejoue pas.

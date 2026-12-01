@@ -13,7 +13,8 @@ process.env.CLAUDE_API_KEY = process.env.CLAUDE_API_KEY || 'cle-test'
 const test = require('node:test')
 const assert = require('node:assert')
 
-function fakeSupabase (tables, tablesEnPanne = [], insertsMenteurs = []) {
+function fakeSupabase (tables, tablesEnPanne = [], insertsMenteurs = [], { insertsRefuses = [], relecturesEnPanne = [] } = {}) {
+  const refusRestants = new Set(insertsRefuses)
   const filtre = (rows, f) => rows.filter(r => {
     switch (f.op) {
       case 'eq': return String(r[f.col]) === String(f.val)
@@ -43,6 +44,12 @@ function fakeSupabase (tables, tablesEnPanne = [], insertsMenteurs = []) {
           try {
             if (tablesEnPanne.includes(table)) return res({ data: null, error: { message: 'panne simulee' } })
             if (q.mode === 'insert') {
+              // Un insert REFUSE une fois, sans ligne (review 2 du correctif 429, constat 2).
+              if (refusRestants.has(table)) { refusRestants.delete(table); return res({ data: null, error: { message: 'insert refuse' } }) }
+              // La cle primaire, quand l'appelant la pose : Postgres refuse le doublon.
+              if (q.charge && q.charge.id && (tables[table] || []).some(r => r.id === q.charge.id)) {
+                return res({ data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint' } })
+              }
               (tables[table] = tables[table] || []).push({ created_at: new Date().toISOString(), ...q.charge })
               // Un insert ENTRE en base dont la reponse se perd : la ligne est
               // la, l'appelant lit une erreur (review 1 du correctif 429, constat 5).
@@ -52,6 +59,10 @@ function fakeSupabase (tables, tablesEnPanne = [], insertsMenteurs = []) {
             if (q.mode === 'update') {
               q.filtres.reduce(filtre, tables[table] || []).forEach(r => Object.assign(r, q.charge))
               return res({ data: null, error: null })
+            }
+            // Une relecture par identifiant en panne (review 2, constat 1).
+            if (relecturesEnPanne.includes(table) && q.filtres.some(f => f.col === 'id')) {
+              return res({ data: null, error: { message: 'relecture en panne' } })
             }
             let rows = q.filtres.reduce(filtre, (tables[table] || []).slice())
             if (q.ordre) rows.sort((a, c) => (a[q.ordre.col] < c[q.ordre.col] ? -1 : 1) * (q.ordre.asc ? 1 : -1))
@@ -68,7 +79,7 @@ function fakeSupabase (tables, tablesEnPanne = [], insertsMenteurs = []) {
 
 // `contenuIA` : le tableau `content` que rend l'API (permet un bloc thinking).
 
-function charger ({ tables, messages, reponse, mode = 'test', pause = false, envoi = { ok: true, canal: 'ota' }, insertsMenteurs = [], refusOta = [] }) {
+function charger ({ tables, messages, reponse, mode = 'test', pause = false, envoi = { ok: true, canal: 'ota' }, insertsMenteurs = [], refusOta = [], insertsRefuses = [], relecturesEnPanne = [] }) {
   const appelsIA = []; const incidents = []; const alertes = []
   const anthropic = { messages: { create: async (req) => {
     appelsIA.push(req)
@@ -76,7 +87,7 @@ function charger ({ tables, messages, reponse, mode = 'test', pause = false, env
     return { model: 'claude-sonnet-5-5', content: [{ type: 'text', text: JSON.stringify(reponse) }] }
   } } }
   const stubs = {
-    '../lib/cron-shared': { supabase: fakeSupabase(tables, [], insertsMenteurs), anthropic, getPropertyMode: async () => mode, lireReglagesDuBien: async () => ({ mode: mode, delais: null }),
+    '../lib/cron-shared': { supabase: fakeSupabase(tables, [], insertsMenteurs, { insertsRefuses, relecturesEnPanne }), anthropic, getPropertyMode: async () => mode, lireReglagesDuBien: async () => ({ mode: mode, delais: null }),
       isAutomationPaused: async () => pause, getSignatureForKey: () => '', SENDVIABEDS24_ENABLED: false },
     '../lib/cron-beds24': { fetchMessages: async () => [], fetchBookingsHistory: async () => [] },
     '../lib/alert-notify': { sendAlertNotifications: async (a) => { alertes.push(a) } },
@@ -457,4 +468,33 @@ test('un refus qui n est PAS une limite de debit garde le chemin d avant (B1) : 
   const p = r.t.agent_tasks.find(x => x.status === 'pending_validation')
   assert.match(p.summary, /NON DÉLIVRÉE/)
   assert.ok(!p.send_after, 'aucun nouvel essai automatique')
+})
+
+test('LE TEST QUI COMPTE (review 2, constat 2) : insert du brouillon VRAIMENT refuse, relecture vide — la « NON DÉLIVRÉE » est posee, et rien n est compte', async () => {
+  const t = tables()
+  const refusOta = []
+  const a = charger({ tables: t, refusOta, messages: fil(), mode: 'auto', insertsRefuses: ['agent_tasks'],
+    envoi: { ok: false, canal: 'ota', status: 429, error: 'http_too_many_requests' },
+    reponse: { type: 'sympathy', reason: 'merci', auto_reply: 'Avec plaisir !', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  const taches = t.agent_tasks.filter(x => x.status === 'pending_validation')
+  assert.strictEqual(taches.length, 1, 'la reponse ne disparait pas')
+  assert.match(taches[0].summary, /NON DÉLIVRÉE/)
+  assert.ok(!taches[0].send_after, 'pas de nouvel essai automatique : rien n est arme')
+  assert.strictEqual(refusOta.length, 0, 'aucun refus compte pour un brouillon qui n existe pas')
+  assert.ok(a.incidents.some(i => i.type === 'send_failure'), 'et le fondateur est prevenu, comme avant')
+})
+
+test('LE TEST QUI COMPTE (review 2, constat 1) : insert entre mais reponse perdue, PUIS relecture en panne — une seule tache, pas d alerte', async () => {
+  const t = tables()
+  const refusOta = []
+  const a = charger({ tables: t, refusOta, messages: fil(), mode: 'auto',
+    insertsMenteurs: ['agent_tasks'], relecturesEnPanne: ['agent_tasks'],
+    envoi: { ok: false, canal: 'ota', status: 429, error: 'http_too_many_requests' },
+    reponse: { type: 'sympathy', reason: 'merci', auto_reply: 'Avec plaisir !', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(t.agent_tasks.length, 1, `une seule ligne : ${t.agent_tasks.map(x => x.summary).join(' | ')}`)
+  assert.ok(t.agent_tasks[0].send_after, 'c est le brouillon arme, qui partira seul')
+  assert.ok(!/NON DÉLIVRÉE/.test(t.agent_tasks[0].summary || ''))
+  assert.ok(!a.incidents.some(i => i.type === 'send_failure'), 'personne n est reveille pour une reponse qui va partir')
 })

@@ -59,7 +59,7 @@ require.cache[require.resolve(path.join(racine, 'lib/founder-notify.js'))] = {
 const { estLimiteDeDebit, raisonLimite, REPRISE_LIMITE_MS, MARGE_PASSAGE_MS, echeanceApresLimite } =
   require(path.join(racine, 'lib/limite-debit.js'))
 const ota = require(path.join(racine, 'lib/envoi-ota.js'))
-const { reessaierApresLimite, MAX_REFUS_LIMITE, DUREE_MAX_LIMITE_MS, TYPE_ECHEC_OTA, cleEchec } = ota
+const { reessaierApresLimite, MAX_REFUS_LIMITE, DUREE_MAX_LIMITE_MS, ECART_EPISODE_MS, TYPE_ECHEC_OTA, cleEchec } = ota
 
 test.beforeEach(() => { LIGNES = {}; PANNE = null; INCIDENTS.length = 0 })
 
@@ -152,22 +152,52 @@ test('juste sous le budget, on rejoue encore', async () => {
   assert.equal(r.reessayer, true)
 })
 
-test('LE TEST QUI COMPTE (review 1, constat 1) : le budget est aussi une DUREE — compte bloque a 1, une heure apres, on rend la main', async () => {
-  // Les ecritures du compteur echouent apres le premier refus : le compte reste
-  // a 1. Sans borne de duree, le rejeu durait toute la fenetre de 24 h.
+test('LE TEST QUI COMPTE (review 1, constat 1) : le budget est aussi une DUREE — un episode de plus d une heure s arrete, quel que soit le compte', async () => {
+  // Cinq refus a 15 minutes d intervalle (passages sautes, ecritures perdues) :
+  // le compte reste sous le budget, mais l episode dure une heure.
   const maintenant = Date.now()
-  LIGNES[TYPE_ECHEC_OTA] = [{ id: 'l1', created_at: new Date(maintenant - DUREE_MAX_LIMITE_MS).toISOString() }]
+  LIGNES[TYPE_ECHEC_OTA] = [0, 15, 30, 45, 60].map(m => ({ id: `l${m}`, created_at: new Date(maintenant - m * 60000).toISOString() }))
   const r = await reessaierApresLimite({ ...CTX, maintenant })
   assert.equal(r.reessayer, false)
-  assert.equal(r.motif, 'plafond')
+  assert.equal(r.motif, 'duree', 'review 2, constat 6 : un motif qui dit la duree, pas le plafond')
+  assert.equal(r.refus, 5)
+})
+
+test('compte bloque (ecriture perdue) : la ligne la plus recente n est pas la notre — on ne rejoue pas', async () => {
+  // Le premier refus est en base, celui de ce passage ne l est pas : la plus
+  // recente date de 20 minutes. Avant, le rejeu continuait jusqu a 24 h.
+  const maintenant = Date.now()
+  LIGNES[TYPE_ECHEC_OTA] = [{ id: 'l1', created_at: new Date(maintenant - 20 * 60000).toISOString() }]
+  const r = await reessaierApresLimite({ ...CTX, maintenant })
+  assert.equal(r.reessayer, false)
+  assert.equal(r.motif, 'refus_non_consigne')
+})
+
+test('sous la duree, le compte seul decide (episode de 45 minutes, 4 refus : on rejoue)', async () => {
+  const maintenant = Date.now()
+  LIGNES[TYPE_ECHEC_OTA] = [0, 15, 30, 45].map(m => ({ id: `l${m}`, created_at: new Date(maintenant - m * 60000).toISOString() }))
+  const r = await reessaierApresLimite({ ...CTX, maintenant })
+  assert.equal(r.reessayer, true)
+  assert.equal(r.refus, 4)
+})
+
+test('LE TEST QUI COMPTE (review 2, constat 4) : un episode ANTERIEUR de la meme reponse ne compte pas — ni dans la duree, ni dans le compte', async () => {
+  // Refusee la veille au soir (3 fois), reportee par les heures calmes, refusee
+  // de nouveau ce matin : on est au premier refus du second episode.
+  const maintenant = Date.now()
+  LIGNES[TYPE_ECHEC_OTA] = [0, 600, 605, 610].map(m => ({ id: `l${m}`, created_at: new Date(maintenant - m * 60000).toISOString() }))
+  const r = await reessaierApresLimite({ ...CTX, maintenant })
+  assert.equal(r.reessayer, true)
   assert.equal(r.refus, 1)
 })
 
-test('sous la duree, le compte seul decide (une minute avant l heure, on rejoue)', async () => {
+test('review 2, constat 5 : l ordre rendu par la lecture est indifferent (le code trie lui-meme)', async () => {
   const maintenant = Date.now()
-  LIGNES[TYPE_ECHEC_OTA] = [{ id: 'l1', created_at: new Date(maintenant - DUREE_MAX_LIMITE_MS + 60000).toISOString() }]
+  const lignes = [0, 15, 30, 45, 60].map(m => ({ id: `l${m}`, created_at: new Date(maintenant - m * 60000).toISOString() }))
+  LIGNES[TYPE_ECHEC_OTA] = lignes.slice().reverse() // croissant
   const r = await reessaierApresLimite({ ...CTX, maintenant })
-  assert.equal(r.reessayer, true)
+  assert.equal(r.motif, 'duree')
+  assert.equal(ECART_EPISODE_MS, 15 * 60 * 1000)
 })
 
 test('review 1, constat 6 : la lecture du compteur peut atteindre le budget du rejeu', async () => {
@@ -235,6 +265,28 @@ test('sans 429, aucun champ retryAfter n apparait', async () => {
     const r = await channex.sendMessage({}, { bookingId: 'BK1', message: 'Bonjour' })
     assert.equal(r.success, true)
     assert.ok(!('retryAfter' in r))
+  } finally { global.fetch = fetchAvant }
+})
+
+test('LE TEST QUI COMPTE (review 2, constat 3) : un 429 dont le corps est une page HTML reste une limite, rejouee, avec son Retry-After', async () => {
+  const fetchAvant = global.fetch
+  global.fetch = async () => ({
+    ok: false, status: 429,
+    headers: { get: (h) => (String(h).toLowerCase() === 'retry-after' ? '13' : null) },
+    text: async () => '<html><body>Too Many Requests</body></html>'
+  })
+  try {
+    for (const m of ['lib/channels/channex.js', 'lib/cron-messages.js']) delete require.cache[require.resolve(path.join(racine, m))]
+    const { sendGuestMessage } = require(path.join(racine, 'lib/cron-messages.js'))
+    const r = await sendGuestMessage(null, { id: 'p1', provider: 'channex' },
+      { id: 'BK1', provider: 'channex', source: 'Airbnb' }, 'Bonjour', { userId: 'u1', eventType: 'test' })
+    assert.equal(r.ok, false)
+    assert.equal(r.status, 429)
+    assert.equal(r.error, 'reponse_non_json', 'le code pose par nous sur un statut LU')
+    assert.equal(r.retryAfter, '13')
+    assert.equal(estLimiteDeDebit(r), true, 'un refus certain : il doit etre rejoue')
+    assert.equal(ota.classerEnvoiOta(r), ota.ISSUE.REFUS, 'et le classement des messages programmes dit pareil')
+    assert.equal(raisonLimite(r), 'http_too_many_requests (HTTP 429), Retry-After 13 s')
   } finally { global.fetch = fetchAvant }
 })
 

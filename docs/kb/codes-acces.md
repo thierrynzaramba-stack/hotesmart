@@ -67,8 +67,9 @@ moment et seulement si le logement est prêt.
   rien pris, la limite se lève, donc renvoyer ne fait pas de doublon. Seul le **statut 429** compte :
   un code texte « trop de requêtes » sur un autre statut, ou un envoi incertain, ne se rejoue jamais.
   Au bout de **6 refus** (environ 30 minutes), **une heure après le premier refus** quel que soit le
-  compte, ou si le refus n'a pas pu être compté, on retombe sur le point précédent : tâche de
-  transmission manuelle et alerte. Les autres refus (réservation sans messagerie, refus du canal)
+  compte, ou si le refus n'a pas pu être compté (la ligne la plus récente n'est pas celle qu'on vient
+  de poser), on retombe sur le point précédent : tâche de transmission manuelle et alerte. Un 429 dont
+  le corps est une page HTML reste une limite, rejouée. Les autres refus (réservation sans messagerie, refus du canal)
   restent immédiatement à l'hôte : les rejouer ne ferait que retarder la tâche. Le compte vit dans
   `automation_incidents` (type `message_ota_echec`, clé `OTAKEY:<réservation>:code:<modèle>;`,
   `lib/envoi-ota.js` `reessaierApresLimite`), et chaque refus y note le **`Retry-After`** que le
