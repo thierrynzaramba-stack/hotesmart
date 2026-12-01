@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Bon cadeau</title>
+<title>Carte cadeau</title>
 <!--
   pages/offrir.html — la page d'ACHAT d'un bon cadeau, servie sur /offrir/<jeton>.
   DOC : docs/kb/bons-cadeaux.md — Spec : docs/specs/spec-bons-cadeaux.md §6.1
@@ -109,20 +109,20 @@
 'use strict';
 var T = {
   fr: {
-    _nom: 'FR', _loc: 'fr-FR', bon_cadeau: 'Bon cadeau',
-    chargement: 'Chargement…', introuvable: 'Ce bon cadeau n’est plus proposé.', panne: 'La page est momentanément indisponible. Merci de réessayer dans un instant.',
-    montant: 'Montant du bon', libre: 'Ou un autre montant (en euros)', aide_montant: 'De {min} à {max} €.',
-    debut: 'Valable à partir du', aide_debut: 'Le bon est valable {mois} mois à partir de cette date, jusqu’au {fin}.',
+    _nom: 'FR', _loc: 'fr-FR', bon_cadeau: 'Carte cadeau',
+    chargement: 'Chargement…', introuvable: 'Cette carte cadeau n’est plus proposée.', panne: 'La page est momentanément indisponible. Merci de réessayer dans un instant.',
+    montant: 'Montant de la carte', libre: 'Ou un autre montant (en euros)', aide_montant: 'De {min} à {max} €.',
+    debut: 'Valable à partir du', aide_debut: 'La carte est valable {mois} mois à partir de cette date, jusqu’au {fin}.',
     beneficiaires: 'Pour (prénom·s)', de_la_part: 'De la part de', message: 'Un mot doux (facultatif)',
-    nom: 'Votre nom', email: 'Votre e-mail (le bon y sera envoyé)',
-    conditions: 'Le bon est envoyé par e-mail dès le paiement, avec un QR code pour réserver en ligne. Sa valeur est déduite du prix du séjour au tarif du jour de la réservation ; le complément éventuel se règle en ligne. Réservation uniquement en ligne. Transmissible ; rétractation possible 14 jours après l’achat s’il n’a pas servi ; ensuite ni remboursable ni échangeable contre de l’argent.',
+    nom: 'Votre nom', email: 'Votre e-mail (la carte y sera envoyée)',
+    conditions: 'La carte est envoyée par e-mail dès le paiement, avec un QR code par logement. Sa valeur est déduite du prix du séjour au tarif du jour de la réservation ; le complément éventuel se règle en ligne. Réservation uniquement en ligne. Transmissible ; rétractation possible 14 jours après l’achat si elle n’a pas servi ; ensuite ni remboursable ni échangeable contre de l’argent.',
     payer: 'Payer {montant}', payer_vide: 'Choisissez un montant', redirection: 'Redirection vers le paiement sécurisé…',
-    ok: 'Merci ! Votre paiement a bien été reçu. Le bon cadeau arrive par e-mail dans quelques instants.',
+    ok: 'Merci ! Votre paiement a bien été reçu. La carte cadeau arrive par e-mail dans quelques instants.',
     annule: 'Le paiement a été annulé. Rien n’a été prélevé — vous pouvez recommencer.',
     e_montant_invalide: 'Choisissez un montant en euros entiers.', e_montant_trop_bas: 'Le montant minimum est de {min} €.', e_montant_trop_haut: 'Le montant maximum est de {max} €.',
     e_debut_invalide: 'Choisissez une date de début.', e_debut_passe: 'La date de début ne peut pas être passée.', e_debut_trop_loin: 'Cette date de début est trop lointaine.',
     e_nom_manquant: 'Indiquez votre nom.', e_email_invalide: 'Cette adresse e-mail ne semble pas valide.', e_beneficiaire_manquant: 'Indiquez le ou les prénoms des bénéficiaires.',
-    mode_test: 'Mode test : aucun paiement réel n’est pris, et un bon acheté ici n’a aucune valeur.',
+    mode_test: 'Mode test : aucun paiement réel n’est pris, et une carte achetée ici n’a aucune valeur.',
     e_paiement_non_configure: 'Le paiement en ligne n’est pas disponible pour le moment.', e_defaut: 'Le paiement n’a pas pu démarrer. Merci de réessayer.'
   },
   es: {
@@ -132,7 +132,7 @@ var T = {
     debut: 'Válida a partir del', aide_debut: 'La tarjeta es válida {mois} meses a partir de esta fecha, hasta el {fin}.',
     beneficiaires: 'Para (nombre·s)', de_la_part: 'De parte de', message: 'Unas palabras (opcional)',
     nom: 'Su nombre', email: 'Su correo (le enviaremos la tarjeta)',
-    conditions: 'La tarjeta se envía por correo tras el pago, con un código QR para reservar en línea. Su valor se descuenta del precio de la estancia a la tarifa del día de la reserva; la posible diferencia se paga en línea. Reserva únicamente en línea. Transferible; desistimiento posible durante 14 días tras la compra si no se ha usado; después, no reembolsable ni canjeable por dinero.',
+    conditions: 'La tarjeta se envía por correo tras el pago, con un código QR por alojamiento. Su valor se descuenta del precio de la estancia a la tarifa del día de la reserva; la posible diferencia se paga en línea. Reserva únicamente en línea. Transferible; desistimiento posible durante 14 días tras la compra si no se ha usado; después, no reembolsable ni canjeable por dinero.',
     payer: 'Pagar {montant}', payer_vide: 'Elija un importe', redirection: 'Redirigiendo al pago seguro…',
     ok: '¡Gracias! Hemos recibido su pago. La tarjeta regalo llegará por correo en unos instantes.',
     annule: 'El pago se ha cancelado. No se ha cobrado nada; puede volver a empezar.',
@@ -149,7 +149,7 @@ var T = {
     debut: 'Valid from', aide_debut: 'The gift card is valid for {mois} months from this date, until {fin}.',
     beneficiaires: 'For (first name·s)', de_la_part: 'From', message: 'A few words (optional)',
     nom: 'Your name', email: 'Your email (we will send the gift card there)',
-    conditions: 'The gift card is emailed as soon as payment is made, with a QR code to book online. Its value is deducted from the price of the stay at the rate on the day of booking; any difference is paid online. Online booking only. Transferable; may be cancelled within 14 days of purchase if unused; after that, non-refundable and not exchangeable for cash.',
+    conditions: 'The gift card is emailed as soon as payment is made, with a QR code for each place. Its value is deducted from the price of the stay at the rate on the day of booking; any difference is paid online. Online booking only. Transferable; may be cancelled within 14 days of purchase if unused; after that, non-refundable and not exchangeable for cash.',
     payer: 'Pay {montant}', payer_vide: 'Choose an amount', redirection: 'Redirecting to secure payment…',
     ok: 'Thank you! Your payment has been received. The gift card will arrive by email in a moment.',
     annule: 'The payment was cancelled. Nothing was charged — you can start again.',

@@ -9,7 +9,9 @@
 
 Un visiteur achète un bon d'un montant libre sur `/offrir/<jeton de l'offre>`,
 le paie **chez l'hôte** (Stripe Checkout, clé restreinte de l'hôte), et reçoit
-un e-mail avec le lien de son bon imprimable. Le bon porte **un QR code par
+un e-mail avec le lien de son bon imprimable. ⚠ **Le public lit « carte
+cadeau »** (décision D23, 1er décembre 2026) : « bon » reste le nom interne,
+dans le code, la base et ces documents. Le bon porte **un QR code par
 logement**, vers le site du logement, où se fait la réservation ; le
 bénéficiaire paiera avec son code, dans une case « carte cadeau », quand le
 moteur l'acceptera (lot B1). Un QR plus petit, « Infos et conditions », mène

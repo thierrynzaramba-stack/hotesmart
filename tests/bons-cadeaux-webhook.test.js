@@ -165,7 +165,7 @@ test('review 3.2 : un bon de TEST le dit, a l acheteur et a l hote', async () =>
   await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
   const [acheteur, hote] = m.envois.hote
   assert.match(acheteur.sujet, /^\[TEST\] /)
-  assert.match(acheteur.html, /BON DE TEST/)
+  assert.match(acheteur.html, /CARTE DE TEST/)
   assert.match(hote.sujet, /^\[TEST\] /)
   const vrai = monde()
   vrai.bon.livemode = true

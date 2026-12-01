@@ -60,7 +60,7 @@ test('page d achat : elle affiche l offre et ENVOIE la saisie, rien de calcule',
   })
   await attendre()
   assert.equal(p.d.getElementById('titre').textContent, 'Rien que nous deux')
-  assert.equal(p.d.getElementById('marque').textContent, 'Cœur de vie · Bon cadeau')
+  assert.equal(p.d.getElementById('marque').textContent, 'Cœur de vie · Carte cadeau')
   assert.equal(p.d.querySelectorAll('#montants button').length, 3)
   assert.match(p.d.getElementById('aide-debut').textContent, /1 décembre 2027/)
   p.d.getElementById('montant-libre').value = '120'
@@ -142,7 +142,7 @@ test('« Utiliser mon bon » : la reservation ouverte (lot B1) mene au moteur, c
 })
 
 const BON = {
-  lang: 'fr', marque: 'Cœur de vie', entete: 'Cœur de vie · Bon cadeau', titre: 'Rien que nous deux', sous_titre: '',
+  lang: 'fr', marque: 'Cœur de vie', entete: 'Cœur de vie · Carte cadeau', titre: 'Rien que nous deux', sous_titre: '',
   lignes: [{ libelle: 'Pour', valeur: 'Léa <img src=x onerror=alert(1)>' }], valeur_libelle: 'Valeur', valeur: '150 €',
   validite_libelle: 'Valable', validite: 'du 5 janvier 2027 au 5 janvier 2028', code_libelle: 'Votre code', code: 'RQND-7KQ2M-X9HTA',
   biens: [{ etiquette: '', nom: 'Ofuro Futari', description: '', site: '' }], scanner_bien: 'Découvrir ce logement', scanner_infos: 'Infos et conditions',
@@ -169,10 +169,10 @@ test('LE TEST QUI COMPTE : le bon imprimable lit son jeton dans le FRAGMENT et l
 
 test('review 3.2 : un bon paye en mode TEST le dit, imprime compris', async () => {
   const jeton = 'j'.repeat(43)
-  const essai = charger('bon.html', `https://hote.test/bon#${jeton}`, () => ({ status: 200, corps: { bon: { ...BON, test: 'BON DE TEST — payé en mode test, il n’a aucune valeur.' } } }))
+  const essai = charger('bon.html', `https://hote.test/bon#${jeton}`, () => ({ status: 200, corps: { bon: { ...BON, test: 'CARTE DE TEST — payée en mode test, elle n’a aucune valeur.' } } }))
   await attendre()
   assert.equal(essai.d.getElementById('test').hidden, false)
-  assert.match(essai.d.getElementById('test').textContent, /BON DE TEST/)
+  assert.match(essai.d.getElementById('test').textContent, /CARTE DE TEST/)
   const vrai = charger('bon.html', `https://hote.test/bon#${jeton}`, () => ({ status: 200, corps: { bon: BON } }))
   await attendre()
   assert.equal(vrai.d.getElementById('test').hidden, true)

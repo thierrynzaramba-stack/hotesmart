@@ -145,7 +145,7 @@ test('l e-mail echappe ce que l acheteur a tape, et reprend les textes du bon', 
   const { html, sujet, contenu } = K.emailAcheteur({ bon: BON, offre: OFFRE, biens: BIENS, code: 'RQND-7KQ2M-X9HTA', urlBon: 'https://hote.test/bon#j' })
   assert.ok(!html.includes('<b>et</b>'), 'aucune balise de l acheteur ne passe')
   assert.ok(html.includes('Léa &lt;b&gt;et&lt;/b&gt; Tom'))
-  assert.equal(sujet, 'Votre bon cadeau « Rien que nous deux »')
+  assert.equal(sujet, 'Votre carte cadeau « Rien que nous deux »')
   // Les memes textes que le bon imprimable : une seule source.
   for (const v of [contenu.valeur, contenu.validite, contenu.code, K.esc(contenu.conditions)]) {
     assert.ok(html.includes(v), `l e-mail doit reprendre « ${v} »`)
@@ -208,7 +208,7 @@ test('les cartes des biens portent le texte du site ET son lien, rien de plus po
 test('D22 : les libelles des QR et la premiere etape de l e-mail, dans les trois langues', () => {
   const attendus = {
     // « Decouvrir », pas « Reserver » : vrai avant comme apres B1 (decision de Thierry, 1er dec.)
-    fr: ['Découvrir ce logement', 'Infos et conditions', 'Scannez sur le bon le QR code du logement choisi, ou ouvrez le lien ci-dessous.', 'Choisissez vos dates.'],
+    fr: ['Découvrir ce logement', 'Infos et conditions', 'Scannez sur la carte le QR code du logement choisi, ou ouvrez le lien ci-dessous.', 'Choisissez vos dates.'],
     es: ['Descubrir este alojamiento', 'Información y condiciones', 'Escanee en la tarjeta el código QR del alojamiento elegido o abra el enlace de abajo.', 'Elija sus fechas.'],
     en: ['Discover this place', 'Information and terms', 'Scan the QR code of your chosen place on the gift card, or open the link below.', 'Choose your dates.']
   }
@@ -225,4 +225,37 @@ test('D22 : les libelles des QR et la premiere etape de l e-mail, dans les trois
     assert.equal(K.libelles(lang).email_reserver_lien, infos)
     assert.ok(html.includes(`>${infos}</a>`))
   }
+})
+
+// ─── « Carte cadeau », plus jamais « bon cadeau » (Thierry, 1er decembre 2026) ─
+// Tout texte FRANCAIS montre a l'acheteur, au beneficiaire ou a l'hote. Les
+// adresses (/bon, /utiliser), les noms du code et de la base ne changent pas.
+test('LE TEST QUI COMPTE : aucun texte francais visible ne dit « bon », il dit « carte »', () => {
+  const fs = require('fs')
+  const path = require('path')
+  const BON = /\bbons?\b/i
+  const textes = []
+  for (const [cle, v] of Object.entries(K.libelles('fr'))) {
+    const vals = typeof v === 'function' ? [v('X', 'Y')] : Array.isArray(v) ? v : [v]
+    for (const x of vals) textes.push([`contenu.${cle}`, String(x)])
+  }
+  // les dictionnaires FR des trois pages publiques, et leur titre d'onglet
+  for (const page of ['offrir.html', 'bon.html', 'utiliser.html']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'pages', page), 'utf8')
+    const titre = src.match(/<title>([^<]*)<\/title>/)[1]
+    textes.push([`${page} <title>`, titre])
+    const fr = src.match(/\bfr: \{[\s\S]*?\n\s*\}/)[0]
+    for (const m of fr.matchAll(/'([^'\\]*(?:\\.[^'\\]*)*)'/g)) textes.push([`${page} fr`, m[1]])
+  }
+  // les alertes envoyees a l'hote pour ce module (lues dans le source : le
+  // module charge un client Supabase a l'import)
+  const alertes = fs.readFileSync(path.join(__dirname, '..', 'lib', 'founder-notify.js'), 'utf8')
+  const lues = [...alertes.matchAll(/^\s*(bon_[a-z_]+):\s*'((?:[^'\\]|\\.)*)'/gm)]
+  assert.ok(lues.length >= 10, 'les alertes du module ont ete lues')
+  for (const [, cle, v] of lues) textes.push([`alerte ${cle}`, v])
+  const fautifs = textes.filter(([, t]) => BON.test(t))
+  assert.deepEqual(fautifs, [], 'un texte visible dit encore « bon »')
+  assert.ok(textes.length > 60, 'le balayage a bien lu les textes')
+  assert.equal(K.libelles('fr').bon_cadeau, 'Carte cadeau')
+  assert.equal(K.libelles('fr').annule, 'Cette carte a été annulée.')
 })
