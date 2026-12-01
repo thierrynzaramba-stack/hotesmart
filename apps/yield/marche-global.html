@@ -30,9 +30,17 @@
        l'adresse directe). PIPELINES ETANCHES : l'historique (sections 1 a 3) et
        AirROI (section 4) s'affichent cote a cote, sans jamais se croiser. */
     :root {
-      /* Les trois annees : N-2 la plus pale, N la plus soutenue. */
-      --mg-n2: #9DB9E3; --mg-n1: #5B87C9; --mg-n: #1E3F73;
-      --mg-barre: #9DB9E3; --mg-barre-partielle: #C9CED6;
+      /* Les trois annees : N-2 la plus pale, N la plus soutenue.
+         ⚠ EN GRIS DEPUIS LE 30 NOVEMBRE 2026 — decision de Thierry, sur un
+         constat de review du lot « palette bleue ». Les niveaux de prix,
+         montres sur cette page, sont passes en bleu acier ; ces trois annees
+         etaient des bleus de la meme famille (216-217°, 50-59 %) : la courbe N
+         a 1,12:1 du niveau 5, la barre N-2 a 1,17:1 du niveau 2. Une courbe de
+         la couleur d'un niveau se lit comme ce niveau. Meme remede que les
+         sejours : l'encre et ses densites (docs/specs/spec-palette-niveaux-
+         bleue.md §4). */
+      --mg-n2: #ABABAB; --mg-n1: var(--text2); --mg-n: var(--text);
+      --mg-barre: #ABABAB; --mg-barre-partielle: #D6D6D6;
     }
     /* ⚠ VARIANTE SOMBRE RETIREE — double validation de Thierry du 2 novembre
        2026 : « pas de mode sombre sur YieldFlow pour l'instant ». Ces barres
