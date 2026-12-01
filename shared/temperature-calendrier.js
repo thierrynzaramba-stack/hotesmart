@@ -7,8 +7,8 @@
 //
 // ⚠ PIPELINE AirROI SEUL : il rend les `jours` de /api/marche-temperature
 // (niveau, sens des composantes, evenement) et rien d'autre. AUCUN prix, ni
-// en euros ni en base 100. Sa palette : les quatre bleus de l'ancien calendrier
-// de l'historique (§17.1), une seule pour ce calendrier, ou qu'il s'affiche.
+// en euros ni en base 100. Sa palette : celle des niveaux, par renvois (voir
+// STYLES plus bas), une seule pour ce calendrier, ou qu'il s'affiche.
 // ⚠ Tout texte venu du serveur passe par ech().
 
 const JOURS_COURTS = ['L', 'M', 'M', 'J', 'V', 'S', 'D']
@@ -25,7 +25,7 @@ export const jourFr = iso => /^\d{4}-\d{2}-\d{2}$/.test(String(iso || '')) ? `${
 // ⚠ UN NIVEAU INCONNU N'ENTRE JAMAIS DANS UN STYLE (revue de 675ed3b) : seuls
 // les quatre niveaux connus sont interpoles.
 export const niv = n => (Object.prototype.hasOwnProperty.call(NIVEAUX, n) ? n : null)
-export const badge = n => niv(n) ? `<span class="tc-badge" style="background:var(--tc-${niv(n)});color:var(--tc-${niv(n)}-txt);--tc-bord:var(--tc-${niv(n)}-bord)">${NIVEAUX[niv(n)]}</span>` : '<span class="non-calc">—</span>'
+export const badge = n => niv(n) ? `<span class="tc-badge" style="background:var(--tc-${niv(n)});color:var(--tc-${niv(n)}-txt);--tc-bord:var(--tc-${niv(n)}-bord);--tc-repere:var(--tc-${niv(n)}-repere, none)">${NIVEAUX[niv(n)]}</span>` : '<span class="non-calc">—</span>'
 const sens = v => SENS[v] || '—'
 const joursValides = jours => (jours || []).filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(String(x.jour)))
 
@@ -55,8 +55,9 @@ function listeDuJour (x) {
 //
 // ⚠ QUATRE PALIERS POUR CINQ NIVEAUX, et le saut est VOULU : « Pic » couvre
 // Tres haut ET Exceptionnel, exactement comme la legende de marche-global le
-// dit depuis toujours (« Pic correspond a Tres haut ou Exceptionnel »). D'ou
-// creux=1, modere=2, favorable=3, pic=5 — pas de palier sur le 4.
+// dit depuis toujours (« Pic correspond a Tres haut ou Exceptionnel »). Les
+// renvois, mesures le 3 novembre 2026 : creux=1, modere=3, favorable=4, pic=5
+// — pas de palier sur le 2 (voir STYLES).
 //
 // ⚠ AUCUN HEXA ICI : les quatre valeurs sont des renvois. Les deux ecrans qui
 // chargent ce module — marche-temperature et marche-global — chargent aussi
@@ -81,7 +82,7 @@ const STYLES = `
        docs/specs/spec-palette-niveaux-bleue.md), donc le calendrier du marche
        redevient bleu par ses jetons. Les replis suivent les valeurs. Le
        palier « favorable » (niveau 4) prend l'encre CLAIRE : le noir sur
-       #335E85 tomberait a 2,99:1, le blanc y est a 6,82:1. */
+       #335E85 tomberait a 2,55:1, le blanc y est a 6,82:1. */
     --tc-creux: var(--niveau-1, #DCE5EE); --tc-modere: var(--niveau-3, #7DA9CE);
     --tc-favorable: var(--niveau-4, #335E85); --tc-pic: var(--niveau-5, #1C3A5A);
     --tc-creux-txt: var(--text, #1a1a1a); --tc-modere-txt: var(--text, #1a1a1a);
@@ -94,6 +95,13 @@ const STYLES = `
        --niveau-1 y est a 5,35:1 (30 novembre 2026). */
     --tc-creux-bord: var(--niveau-4, #335E85); --tc-modere-bord: var(--niveau-5, #1C3A5A);
     --tc-favorable-bord: var(--niveau-1, #DCE5EE); --tc-pic-bord: var(--niveau-3, #7DA9CE);
+    /* ⚠ « PIC » PORTE UN REPERE EN PLUS DE SA COULEUR — decision de Thierry du
+       30 novembre 2026, sur un constat de review. En bleu acier, « favorable »
+       et « pic » ne sont plus qu'a 1,71:1 l'un de l'autre (4,73:1 en gris), et
+       ces cases portent le numero du JOUR, pas celui du niveau : rien d'autre
+       ne les separait. Pic recoit donc un anneau CLAIR de 2 px a l'interieur,
+       sur ses cinq consommateurs (case, petite case, badge, deux legendes). */
+    --tc-pic-repere: inset 0 0 0 2px var(--niveau-1, #DCE5EE);
   }
   /* ⚠ VARIANTE SOMBRE RETIREE — double validation de Thierry du 2 novembre
      2026 : « pas de mode sombre sur YieldFlow pour l'instant ».
@@ -107,14 +115,14 @@ const STYLES = `
   .tc-niv { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 3px 10px 3px 3px;
             border: 0.5px solid var(--border); border-radius: 999px; }
   .tc-pastille { width: 18px; height: 18px; border-radius: 50%; display: inline-block;
-                 border: 1px solid var(--tc-bord, transparent); }
+                 border: 1px solid var(--tc-bord, transparent); box-shadow: var(--tc-repere, none); }
   /* ⚠ LE BADGE A UNE BORDURE DEPUIS LE 3 NOVEMBRE 2026, et son absence etait
      un constat de review : badge() emettait --tc-bord, mais .tc-badge n'avait
      aucune declaration border — le jeton etait MORT. Sur une carte blanche,
      « Creux » restait une pastille a 1,07:1, sans forme. C'etait le seul des
      quatre consommateurs a ne pas l'avoir, et le plus repete. */
   .tc-badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; white-space: nowrap;
-              border: 1px solid var(--tc-bord, transparent); }
+              border: 1px solid var(--tc-bord, transparent); box-shadow: var(--tc-repere, none); }
   .tc-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; max-width: 560px; }
   .tc-nav button { font: inherit; border: 0.5px solid var(--border2); background: var(--bg); color: var(--text);
                    border-radius: 8px; padding: 6px 12px; cursor: pointer; min-width: 44px; min-height: 44px; }
@@ -122,7 +130,7 @@ const STYLES = `
   .tc-nav h3 { margin: 0; font-size: 16px; text-transform: capitalize; }
   .tc-grille { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; max-width: 560px; }
   .tc-jsem { font-size: 11px; color: var(--text2); text-align: center; padding-bottom: 2px; }
-  .tc-jour { aspect-ratio: 1; border: 1px solid var(--tc-bord, transparent); border-radius: 8px; font: inherit; font-size: 13px; cursor: pointer;
+  .tc-jour { aspect-ratio: 1; border: 1px solid var(--tc-bord, transparent); box-shadow: var(--tc-repere, none); border-radius: 8px; font: inherit; font-size: 13px; cursor: pointer;
              display: flex; align-items: center; justify-content: center; position: relative; padding: 0; }
   .tc-jour.evt::after { content: ''; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
   .tc-jour[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 1px; }
@@ -139,7 +147,7 @@ const STYLES = `
   .tc-mois h3 { font-size: 13px; font-weight: 600; margin: 0 0 6px; text-transform: capitalize; }
   .tc-mini { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
   .tc-mjsem { font-size: 10.5px; color: var(--text2); text-align: center; }
-  .tc-case { font: inherit; font-size: 11px; line-height: normal; text-align: center; padding: 4px 0; border: 1px solid var(--tc-bord, transparent); border-radius: 3px; cursor: pointer; }
+  .tc-case { font: inherit; font-size: 11px; line-height: normal; text-align: center; padding: 4px 0; border: 1px solid var(--tc-bord, transparent); box-shadow: var(--tc-repere, none); border-radius: 3px; cursor: pointer; }
   .tc-case:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
   .tc-vide { font-size: 11px; text-align: center; padding: 4px 0; color: var(--text2); }
   /* Telephone (demandes de Thierry, 4 octobre 2026) : deux mois par ligne,
@@ -207,10 +215,10 @@ export function monterCalendrierTemperature (conteneur, jours) {
       const x = parJour.get(cle)
       const n = x && niv(x.niveau)
       cases += n
-        ? `<button type="button" class="tc-jour${x.evenement ? ' evt' : ''}" data-jour="${cle}" aria-pressed="${cle === jourChoisi}" style="background:var(--tc-${n});color:var(--tc-${n}-txt);--tc-bord:var(--tc-${n}-bord)" aria-label="${ech(jourFr(cle))} : ${NIVEAUX[n]}${x.evenement ? ', ' + ech(x.evenement) : ''}">${d}</button>`
+        ? `<button type="button" class="tc-jour${x.evenement ? ' evt' : ''}" data-jour="${cle}" aria-pressed="${cle === jourChoisi}" style="background:var(--tc-${n});color:var(--tc-${n}-txt);--tc-bord:var(--tc-${n}-bord);--tc-repere:var(--tc-${n}-repere, none)" aria-label="${ech(jourFr(cle))} : ${NIVEAUX[n]}${x.evenement ? ', ' + ech(x.evenement) : ''}">${d}</button>`
         : '<div></div>'
     }
-    const legende = Object.keys(NIVEAUX).map(n => `<span class="tc-niv"><span class="tc-pastille" style="background:var(--tc-${n});--tc-bord:var(--tc-${n}-bord)"></span><b>${NIVEAUX[n]}</b> ${DESCRIPTION[n]}</span>`).join('')
+    const legende = Object.keys(NIVEAUX).map(n => `<span class="tc-niv"><span class="tc-pastille" style="background:var(--tc-${n});--tc-bord:var(--tc-${n}-bord);--tc-repere:var(--tc-${n}-repere, none)"></span><b>${NIVEAUX[n]}</b> ${DESCRIPTION[n]}</span>`).join('')
     conteneur.innerHTML = `<div class="tc-legende">${legende}</div>`
       + `<div class="tc-nav"><button type="button" data-tc="prec" aria-label="Mois précédent"${moisCourant === 0 ? ' disabled' : ''}>‹</button>`
       + `<h3>${ech(moisFr(m))}</h3>`
@@ -284,7 +292,7 @@ export function monterAnneeTemperature (conteneur, jours, { premierMois = null, 
     const d = new Date(Date.UTC(a0, m0 - 1 + i, 1))
     return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
   })
-  const legende = `<div class="tc-legende-simple">${Object.keys(NIVEAUX).map(n => `<span><i style="background:var(--tc-${n});border:1px solid var(--tc-${n}-bord)"></i>${NIVEAUX[n]} (${DESCRIPTION[n]})</span>`).join('')}</div>`
+  const legende = `<div class="tc-legende-simple">${Object.keys(NIVEAUX).map(n => `<span><i style="background:var(--tc-${n});border:1px solid var(--tc-${n}-bord);box-shadow:var(--tc-${n}-repere, none)"></i>${NIVEAUX[n]} (${DESCRIPTION[n]})</span>`).join('')}</div>`
   const entete = JOURS_COURTS.map(j => `<span class="tc-mjsem">${j}</span>`).join('')
   const blocs = mois.map(m => {
     const [a, mm] = m.split('-').map(Number)
@@ -296,7 +304,7 @@ export function monterAnneeTemperature (conteneur, jours, { premierMois = null, 
       const x = parJour.get(cle)
       const n = x && niv(x.niveau)
       cases += n
-        ? `<button type="button" class="tc-case" data-jour="${cle}" style="background:var(--tc-${n});color:var(--tc-${n}-txt);--tc-bord:var(--tc-${n}-bord)" aria-label="${ech(jourFr(cle))} : ${NIVEAUX[n]}${x.evenement ? ', ' + ech(x.evenement) : ''}" title="${ech(jourFr(cle))} · ${NIVEAUX[n]}${x.evenement ? ' · ' + ech(x.evenement) : ''}">${d}</button>`
+        ? `<button type="button" class="tc-case" data-jour="${cle}" style="background:var(--tc-${n});color:var(--tc-${n}-txt);--tc-bord:var(--tc-${n}-bord);--tc-repere:var(--tc-${n}-repere, none)" aria-label="${ech(jourFr(cle))} : ${NIVEAUX[n]}${x.evenement ? ', ' + ech(x.evenement) : ''}" title="${ech(jourFr(cle))} · ${NIVEAUX[n]}${x.evenement ? ' · ' + ech(x.evenement) : ''}">${d}</button>`
         : `<span class="tc-vide">${d}</span>`
     }
     const absent = presents.has(m) ? '' : '<p class="non-calc" style="font-size:11.5px;margin:4px 0 0">Non couvert par le modèle AirROI.</p>'

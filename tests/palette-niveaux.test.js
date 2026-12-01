@@ -55,11 +55,11 @@ const COPIE_V5 = 'shared/theme.css'
 const SOURCES = [SOURCE, COPIE_V5]
 
 // ⚠ CINQ VALEURS, PAS DIX. Les palettes d'avant avaient un fond ET un accent
-// par niveau. L'echelle d'encre n'a que des densites : l'encre du texte est
-// --text ou --bg, le lisere est --niveau-4 ou --niveau-5. Aucun hexa neuf
-// n'entre nulle part, et c'est verifiable — voir le test des teintes.
+// par niveau. Ici, une valeur par niveau : l'encre du texte est --text ou
+// --bg, le lisere une autre valeur de la MEME echelle. Aucun hexa neuf
+// n'entre nulle part, et c'est verifiable — voir le test des valeurs.
 // ⚠ LE 30 NOVEMBRE 2026 : bleu acier, et le niveau 4 passe a l'encre CLAIRE
-// (le noir sur #335E85 tomberait a 2,99:1). Les niveaux 3 et 4 de l'apercu
+// (le noir sur #335E85 tomberait a 2,55:1). Les niveaux 3 et 4 de l'apercu
 // montre a Thierry (#6F9FC6, #3F6F99) ont ete retouches pour que le chiffre
 // tienne 4,5:1 avec l'encre de l'echelle en V5 — dit avant de coder.
 const ECHELLE = [
@@ -97,6 +97,19 @@ const saturation = (h) => {
   const L = (mx + mn) / 2
   return d ? d / (1 - Math.abs(2 * L - 1)) : 0
 }
+// CIELAB (D65), pour mesurer un ECART de couleur et une chroma, pas seulement
+// une saturation TSL : review du 30 novembre 2026 — #4470C4 (219°, 52 %)
+// passait la regle par la saturation, a 1,07:1 du bleu des actions.
+const lab = (h) => {
+  const c = [0, 1, 2].map(i => lin(canal(h, i)))
+  const X = (0.4124 * c[0] + 0.3576 * c[1] + 0.1805 * c[2]) / 0.95047
+  const Y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+  const Z = (0.0193 * c[0] + 0.1192 * c[1] + 0.9505 * c[2]) / 1.08883
+  const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116)
+  return [116 * f(Y) - 16, 500 * (f(X) - f(Y)), 200 * (f(Y) - f(Z))]
+}
+const ecartLab = (a, b) => Math.hypot(...lab(a).map((v, i) => v - lab(b)[i]))
+const chroma = (h) => Math.hypot(lab(h)[1], lab(h)[2])
 // La teinte en degres (TSL), pour la regle 3 du 30 novembre 2026.
 const teinte = (h) => {
   const [r, g, b] = [0, 1, 2].map(i => canal(h, i))
@@ -130,10 +143,27 @@ test('LE TEST QUI COMPTE (regle 3) : une seule teinte, bleu acier, jamais le ble
     if (t === null || t < 200 || t > 220) hors.push(`--${n.jeton} = ${n.valeur} : teinte ${t === null ? 'aucune' : t.toFixed(0) + '°'}, hors de 200-220°`)
     if (sat > 0.6) hors.push(`--${n.jeton} = ${n.valeur} : saturation ${(sat * 100).toFixed(0)} %, au-dela de 60 %`)
   }
-  // Le bleu des actions, lu dans la source et non recopie ici.
-  const bleu = (/--blue:\s*(#[0-9A-Fa-f]{6})/.exec(lire(SOURCE)) || [])[1]
-  assert.ok(bleu, 'public/style.css doit declarer --blue, le bleu des actions')
-  if (saturation(bleu) < 0.75) hors.push(`--blue = ${bleu} : saturation ${(saturation(bleu) * 100).toFixed(0)} %, il ne se distingue plus des niveaux`)
+  // Le bleu des actions — --blue (YieldFlow) et --info (V5) —, lu dans les
+  // feuilles et non recopie ici. ⚠ ON MESURE UN ECART, PAS DEUX SEUILS
+  // SEPARES (review du 30 novembre 2026) : chroma CIELAB des niveaux <= 35
+  // (26 au plus aujourd'hui, 80 pour le bleu des actions), et au moins 40
+  // d'ecart CIELAB entre chaque niveau et chacun des deux bleus (58,6 au plus
+  // proche aujourd'hui).
+  const bleus = [
+    ['--blue', (/--blue:\s*(#[0-9A-Fa-f]{6})/.exec(lire(SOURCE)) || [])[1]],
+    ['--info', (/--info:\s*(#[0-9A-Fa-f]{6})/.exec(lire(COPIE_V5)) || [])[1]]
+  ]
+  for (const [nom, v] of bleus) {
+    assert.ok(v, `${nom} doit etre declare (bleu des actions et des liens)`)
+    if (saturation(v) < 0.75) hors.push(`${nom} = ${v} : saturation ${(saturation(v) * 100).toFixed(0)} %, il ne se distingue plus des niveaux`)
+    for (const n of ECHELLE) {
+      const e = ecartLab(n.valeur, v)
+      if (e < 40) hors.push(`--${n.jeton} = ${n.valeur} a ${e.toFixed(1)} d ecart de ${nom} (${v}) : moins de 40`)
+    }
+  }
+  for (const n of ECHELLE) {
+    if (chroma(n.valeur) > 35) hors.push(`--${n.jeton} = ${n.valeur} : chroma ${chroma(n.valeur).toFixed(1)}, au-dela de 35`)
+  }
   assert.deepEqual(hors, [],
     'l echelle des niveaux sort de sa teinte, ou se confond avec le bleu des actions :\n'
     + hors.join('\n')
@@ -182,9 +212,25 @@ test('LE TEST QUI COMPTE (regle 5) : contraste texte/fond >= 4,5:1 sur les cinq'
   }).filter(Boolean)
   assert.deepEqual(faibles, [], 'un lisere ne se detache pas de son fond :\n' + faibles.join('\n'))
 
+  // ⚠ ET LA PASTILLE SE VOIT SUR LES VRAIS FONDS DE LIGNE — c'est le role ecrit
+  // du lisere (review du 30 novembre 2026 : on ne le mesurait que contre son
+  // propre fond). Le meilleur des deux, fond ou lisere, tient 3:1 contre la
+  // ligne ordinaire, la nuit passee, le week-end et la ligne de periode.
+  const FONDS = ['#FFFFFF', '#FAFAFA', '#F5F5F3', '#EFEFED']
+  const invisibles = []
+  ECHELLE.forEach((n, i) => {
+    const regle = (prix.match(new RegExp('\\.' + CLASSES[i] + '\\s*\\{[^}]*\\}')) || [])[0] || ''
+    const m = /--niveau-lisere:\s*var\(--(niveau-[1-5])\)/.exec(regle)
+    for (const f of FONDS) {
+      const mieux = Math.max(contraste(n.valeur, f), m ? contraste(valeurDe[m[1]], f) : 0)
+      if (mieux < 3) invisibles.push(`${CLASSES[i]} sur ${f} : ${mieux.toFixed(2)}:1`)
+    }
+  })
+  assert.deepEqual(invisibles, [], 'une pastille ne se detache pas du fond de sa ligne :\n' + invisibles.join('\n'))
+
   // ⚠ ET L'ENCRE DE LA COPIE V5 TIENT AUSSI LE SEUIL. En V5, l'encre du
   // chiffre se prend DANS l'echelle (jamais --ink, qui s'inverse) : le 4 bleu
-  // portait le --niveau-5 a 2,19:1 avant ce lot. Mesure sur la feuille meme.
+  // portait le --niveau-5 a 1,71:1 avant ce lot. Mesure sur la feuille meme.
   const v5 = lire('shared/yield-evenements.css')
   const sousV5 = ECHELLE.map((n, i) => {
     const r = (v5.match(new RegExp(`\\.yfe-niv--${i + 1}\\s*\\{[^}]*\\}`)) || [])[0] || ''

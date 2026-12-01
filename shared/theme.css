@@ -144,8 +144,8 @@
      la table qu'il nomme. Un élément de structure : il ne se modifie qu'avec
      Thierry (docs/kb/charte-ui.md §3). Pas de variante sombre ; l'encre du
      chiffre se prend DANS l'échelle (le 5 sur les niveaux 1 à 3, le 1 sur le
-     4 et le 5), jamais dans --ink qui s'inverse. Une teinte, bleu acier, à
-     moitié moins saturée que --info (le bleu des liens). */
+     4 et le 5), jamais dans --ink qui s'inverse. Une teinte, bleu acier,
+     saturée à 35-53 % contre 83 % pour --info (le bleu des liens). */
   --niveau-1: #DCE5EE;
   --niveau-2: #AFC9DF;
   --niveau-3: #7DA9CE;

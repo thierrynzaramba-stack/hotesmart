@@ -181,3 +181,35 @@ test('telephone : deux mois par ligne, des cases de 32 px de haut', () => {
   // 12 px : la taille qui laisse tenir « 28 » dans une case de ~17 px a 320 px.
   assert.match(media[1], /\.tc-case, \.tc-vide \{[^}]*font-size: 12px/)
 })
+
+test('LE TEST QUI COMPTE : « Pic » porte un repère en plus de sa couleur, sur ses cinq consommateurs — et lui seul', () => {
+  // Decision de Thierry du 30 novembre 2026, sur un constat de review : en bleu
+  // acier, « favorable » et « pic » ne sont plus qu'a 1,71:1 l'un de l'autre,
+  // et ces cases portent le numero du JOUR, pas celui du niveau. Pic recoit un
+  // anneau CLAIR de 2 px (docs/specs/spec-palette-niveaux-bleue.md §4).
+  assert.match(SOURCE, /--tc-pic-repere:\s*inset 0 0 0 2px var\(--niveau-1, #DCE5EE\)/)
+  for (const p of ['creux', 'modere', 'favorable']) {
+    assert.doesNotMatch(SOURCE, new RegExp(`--tc-${p}-repere:`), `« ${p} » ne doit pas porter de repère`)
+  }
+  // Les quatre classes appliquent le repere passe par la case.
+  for (const sel of ['.tc-pastille', '.tc-badge', '.tc-jour', '.tc-case']) {
+    const r = (SOURCE.match(new RegExp('\\' + sel + '\\s*\\{[^}]*\\}')) || [])[0] || ''
+    assert.match(r, /box-shadow:\s*var\(--tc-repere, none\)/, `${sel} n’applique pas le repère`)
+  }
+  // Et chaque case rendue le transmet pour SON palier.
+  const { tc, doc } = monter()
+  const a = doc.getElementById('a')
+  tc.monterCalendrierTemperature(a, jours())
+  const pic = [...a.querySelectorAll('.tc-jour')].find(x => /pic/i.test(x.getAttribute('aria-label')))
+  const fav = [...a.querySelectorAll('.tc-jour')].find(x => /favorable/i.test(x.getAttribute('aria-label')))
+  assert.ok(pic && fav, 'des jours « pic » et « favorable » sont rendus')
+  assert.match(pic.getAttribute('style'), /--tc-repere:var\(--tc-pic-repere, none\)/)
+  assert.match(fav.getAttribute('style'), /--tc-repere:var\(--tc-favorable-repere, none\)/)
+  // La legende montre le repere : c'est elle qui l'explique.
+  assert.ok(a.querySelector('.tc-legende .tc-pastille[style*="--tc-repere:var(--tc-pic-repere"]'), 'la légende ne montre pas le repère de Pic')
+  const b = doc.getElementById('b')
+  tc.monterAnneeTemperature(b, jours())
+  assert.ok([...b.querySelectorAll('.tc-case')].some(x => /--tc-repere:var\(--tc-pic-repere/.test(x.getAttribute('style'))), 'la vue 12 mois ne transmet pas le repère')
+  assert.match(b.querySelector('.tc-legende-simple').innerHTML, /box-shadow:var\(--tc-pic-repere, none\)/)
+  assert.match(tc.badge('pic'), /--tc-repere:var\(--tc-pic-repere, none\)/)
+})

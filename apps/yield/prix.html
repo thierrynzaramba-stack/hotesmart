@@ -308,6 +308,12 @@
                border: 1px solid var(--border2);
                flex: 0 0 auto; }
     .yp-lg.barre i { width: 6px; height: 14px; border-radius: 3px; }
+    /* « Pas encore ouverte » se dessine comme sa LIGNE : un carré blanc au
+       bord gauche pointillé — pas une barre grise. En barre --text3, elle
+       était à 1,21:1 de la barre « séjour N-1 » (#8C8C8C), même forme, même
+       teinte : un hôte la lisait comme un séjour de l'an dernier (review du
+       30 novembre 2026). */
+    .yp-lg.pointille i { background: var(--bg); border-left: 2px dotted var(--text3); }
     .yp-table tr.cliquable { cursor: pointer; }
     .yp-table tr.cliquable:hover td { filter: brightness(0.975); }
     .yp-table tr.ouverte-d td { box-shadow: inset 0 -1px 0 var(--border2); }
@@ -537,7 +543,8 @@
        7 px de haut qu'on ne voit pas. C'est le meme defaut que les pastilles
        et que les cases du calendrier AirROI, et c'est le meme remede : une
        autre densite de la MEME echelle, prise par --niveau-lisere. La bande
-       se voit alors a 3,36:1 au pire. */
+       se voyait alors a 3,36:1 au pire ; en bleu acier (30 novembre 2026),
+       a 6,82:1 au pire (le meilleur du fond ou du lisere contre le blanc). */
     .qpb-bande { height: 7px; border: 1px solid var(--niveau-lisere, var(--border2));
                  border-radius: 3px; padding: 0; cursor: pointer; width: 100%; }
     .qpb-bande:hover, .qpb-bande:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
@@ -1448,11 +1455,13 @@
     // ⚠ NE PARLER DE LA FENETRE QUE SI ELLE EXISTE — releve en review. Un
     // hote en mode calendrier (tous les biens aujourd'hui) lisait une legende
     // sur une « fenetre de vente pilotee par YieldFlow » qu'il n'a pas, et
-    // cherchait la ligne bleue qui n'existe pas.
+    // cherchait une ligne « pas encore ouverte » qui n'existe pas.
     const a = (d.nuits || []).some(n => n.hors_fenetre)
 
     const c = (couleur, texte, titre = '') =>
       `<span class="yp-lg" title="${ech(titre)}"><i style="background:${couleur}"></i>${texte}</span>`
+    const pt = (texte, titre = '') =>
+      `<span class="yp-lg pointille" title="${ech(titre)}"><i></i>${texte}</span>`
     const b = (couleur, texte, titre = '') =>
       `<span class="yp-lg barre" title="${ech(titre)}"><i style="background:${couleur}"></i>${texte}</span>`
     return `<div class="yp-legende">
@@ -1460,7 +1469,7 @@
       ${c('var(--bg2)', 'à vendre', 'Ouverte à la vente : son niveau est écrit sur la pastille de la ligne, repris de votre grille ci-dessus.')}
       ${c('#FBF1DA', 'fermée', 'Fermée à la vente : aucun prix ne s’y vend. Le prix affiché est celui que YieldFlow proposerait si vous l’ouvriez — rien n’est envoyé.')}
       ${c('#FFFFFF', 'non renseignée', 'Votre calendrier ne va pas jusqu’à cette nuit.')}
-      ${a ? b('var(--text3)', 'pas encore ouverte', 'Au-delà de la fenêtre de vente pilotée par YieldFlow. Ce n’est pas une fermeture : la fenêtre glisse chaque jour et la nuit s’ouvrira seule, avec son prix déjà prêt.') : ''}
+      ${a ? pt('pas encore ouverte', 'Au-delà de la fenêtre de vente pilotée par YieldFlow. Ce n’est pas une fermeture : la fenêtre glisse chaque jour et la nuit s’ouvrira seule, avec son prix déjà prêt.') : ''}
       ${p ? c('#FAFAFA', 'passée, restée vide', 'Nuit écoulée sans être vendue. Elle ne compte plus dans les actions, mais elle reste sous vos yeux.') : ''}
       ${b('var(--text)', 'séjour', 'Un séjour confirmé, de l’arrivée au départ.')}
       ${b('#DADADA', 'non confirmé', 'Une demande ou une option : elle n’occupe pas encore la nuit, mais elle est là.')}

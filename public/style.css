@@ -110,7 +110,7 @@
      tests/palette-niveaux.test.js les tient toutes les cinq.
 
      ⚠ LE NIVEAU 4 CHANGE D'ENCRE : noir sur le gris #8C8C8C (5,18:1), il
-     tomberait a 2,99:1 sur #335E85. Il passe au CLAIR (6,82:1), comme le 5.
+     tomberait a 2,55:1 sur #335E85. Il passe au CLAIR (6,82:1), comme le 5.
      Les niveaux 3 et 4 de l'apercu montre a Thierry (#6F9FC6, #3F6F99) ont
      ete retouches pour tenir 4,5:1 avec l'encre de l'echelle en V5 — dit
      avant de coder. */
@@ -154,8 +154,9 @@
    grille sont deja separees par le `gap: 1px` sur fond `--border` de
    .yp-niveaux : leur ajouter une bordure faisait un double filet, et le
    niveau 5 n'en ayant pas, la bande montrait quatre contours et un sans.
-   La pastille, elle, en a besoin : son fond est a 1,02-1,45:1 des quatre
-   fonds de ligne reels. Chaque lisere est pris dans la MEME echelle, a au
+   La pastille, elle, en a besoin : son fond etait a 1,02-1,45:1 des quatre
+   fonds de ligne reels en gris (1,11-1,72:1 pour les niveaux 1 et 2 en bleu
+   acier). Chaque lisere est pris dans la MEME echelle, a au
    moins 3:1 de son propre fond (5,35 / 6,79 / 4,68 / 5,35 / 4,68).
    ⚠ LE 4 PREND UN LISERE CLAIR depuis le 30 novembre : le --niveau-5 sur
    le --niveau-4 bleu n'est plus qu'a 1,71:1. */
