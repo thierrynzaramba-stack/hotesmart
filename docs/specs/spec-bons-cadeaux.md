@@ -287,6 +287,7 @@ moteur §3.6).
 | D19 | **Réservation uniquement en ligne** : aucun contact téléphonique ou e-mail pour réserver avec un bon. |
 | D20 | Ordre : **tout livrer au mieux** — la vente et le PDF avant le 8 décembre, le code dans le moteur avant Noël (§11). |
 | D21 | **Lot futur (C)** : créer ses offres et ses bons et choisir leurs biens dans HôteSmart ; l'architecture du lot A le prépare (§8). |
+| D22 | *(1er décembre 2026, en recette du lot A1-bis ; amende D9 et D15)* **Un QR code PAR LOGEMENT sur le bon, vers le site du logement** — la réservation se fait sur le site, et le code se saisit dans une case « carte cadeau » avant le paiement (lot B1). La page « Utiliser mon bon » reste telle quelle, comme page d'**informations et de conditions**, atteinte par un **QR plus petit** que les deux autres. Détail : §15 bis. |
 
 ### 4.3 Vérifications
 
@@ -802,8 +803,10 @@ restreinte et les événements du webhook suffisent déjà.
 Une page « Offrir » et une entrée de menu sur coeurdevie65.com et
 ofurofutari.fr, bouton vers `/offrir/<token>?utm_source=<site>&utm_campaign=c1-offrez-une-nuit`.
 La provenance est gardée sur chaque bon (`source`). Aucun lien de paiement de
-secours (D13). Le QR code du bon mène à une page HôteSmart, pas aux sites
-vitrines (D15).
+secours (D13). ~~Le QR code du bon mène à une page HôteSmart, pas aux sites
+vitrines (D15).~~ **Depuis D22 (1er décembre 2026)** : un QR par logement mène
+à son site vitrine ; le petit QR « Infos et conditions » mène à la page
+HôteSmart « Utiliser mon bon ».
 
 ---
 
@@ -908,3 +911,46 @@ lu avec l'offre, dans la même requête, sans calcul.
 **Mesure après** : sur staging, à la recette — mêmes appels et mêmes requêtes
 attendus ; la réponse grossit de `site_url` (une adresse par logement et par
 langue).
+
+## 15 bis. D22 — un QR par logement, vers son site (1er décembre 2026)
+
+**Décision de Thierry, en recette du lot A1-bis sur staging** : « au lieu d'un
+QR code pour réserver, un QR code par bien ; la réservation se fait sur le
+site ; avant le paiement on ajoute une case carte cadeau ». Précisée par ses
+réponses du même jour :
+- chaque QR mène au **site du logement** (`ofurofutari.fr`,
+  `coeurdevie65.com/la-bulle`) — pas à la réservation HôteSmart ;
+- la page « Utiliser mon bon » **reste telle quelle**, comme page
+  d'informations et de conditions, atteinte par un **QR plus petit** que les
+  deux autres ;
+- c'est corrigé **avant** la mise en production d'A1-bis (« on corrige
+  maintenant avant d'avancer »). La case carte cadeau au paiement reste le
+  lot B1 (§7.1), qui la prévoyait déjà.
+
+**Ce que le lot code** (sur la branche d'A1-bis, règle 8 du chef de file) :
+1. `api/bon-public.js` (lecture du bon) dessine un SVG **par logement**, depuis
+   `site_url` seulement — l'adresse `https` sûre de `urlDuSite` (§15). Un
+   logement sans `site_url` n'a pas de QR. Le QR « Infos et conditions »
+   reste celui de `url_utiliser`.
+2. `pages/bon.html` : la carte de chaque logement porte son QR (84 px) et
+   « Réserver ce logement » ; le QR d'informations passe de 128 à 68 px, avec
+   « Infos et conditions ». La page n'affiche un QR de logement que si
+   `site_url` est https **et** que le SVG en est un. Le bon tient sur une page
+   A4 (mesuré en navigateur sans écran, à l'écran et à l'impression).
+3. `lib/bons-cadeaux/contenu.js` : libellés `scanner_bien` et `scanner_infos`
+   (FR/ES/EN) à la place de `scanner` ; première étape « Comment réserver » de
+   l'e-mail : « Scannez sur le bon le QR code du logement choisi, ou ouvrez le
+   lien ci-dessous. » Le lien de l'e-mail mène toujours à « Utiliser mon bon ».
+   ⚠ **Le lot touche donc l'envoi au voyageur** : droit à une review de plus,
+   limitée aux correctifs (CLAUDE.md, « une review par commit »).
+
+**À reprendre au lot A2 (PDF)** : la même mise en page — un QR par logement et
+le petit QR d'informations.
+
+### 15 bis.1 Case performance
+
+Inchangée pour les appels et les requêtes (§15.1). La réponse de
+`POST /api/bon-public` `lire` grossit d'un SVG par logement : **1 139 et
+1 572 octets** pour `https://ofurofutari.fr/` et
+`https://coeurdevie65.com/la-bulle` (mesuré avec `qrcode`, options du
+serveur). Les SVG sont dessinés en parallèle.

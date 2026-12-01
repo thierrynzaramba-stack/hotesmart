@@ -145,7 +145,7 @@ const BON = {
   lang: 'fr', marque: 'Cœur de vie', entete: 'Cœur de vie · Bon cadeau', titre: 'Rien que nous deux', sous_titre: '',
   lignes: [{ libelle: 'Pour', valeur: 'Léa <img src=x onerror=alert(1)>' }], valeur_libelle: 'Valeur', valeur: '150 €',
   validite_libelle: 'Valable', validite: 'du 5 janvier 2027 au 5 janvier 2028', code_libelle: 'Votre code', code: 'RQND-7KQ2M-X9HTA',
-  biens: [{ etiquette: '', nom: 'Ofuro Futari', description: '', site: '' }], scanner: 'Scannez pour réserver en ligne avec votre code',
+  biens: [{ etiquette: '', nom: 'Ofuro Futari', description: '', site: '' }], scanner_bien: 'Réserver ce logement', scanner_infos: 'Infos et conditions',
   url_utiliser: 'https://hote.test/utiliser/x#RQND', conditions: 'Conditions.', imprimer: 'Imprimer / Enregistrer en PDF', qr_svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
 }
 
@@ -226,5 +226,33 @@ test('LE TEST QUI COMPTE : le bon imprimable montre le site de chaque logement, 
     verifierSites(p.d, cartes)
     assert.equal(p.d.querySelectorAll('#biens a.site').length, 1)
     assert.equal(p.appels.length, 1)
+  }
+})
+
+// ─── D22 (Thierry, 1er decembre 2026) : un QR par logement, vers son site ────
+test('LE TEST QUI COMPTE : le bon porte un QR par logement, seulement vers un site https bati par le serveur', async () => {
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" data-qr="x"></svg>'
+  const jeton = 'j'.repeat(43)
+  const cas = [
+    // [cartes, nombre de QR de logement attendus]
+    [[{ ...SITES[0], qr_svg: SVG }, { ...SITES[1], site_url: 'https://coeurdevie65.com/la-bulle', qr_svg: SVG }], 2],
+    // un site douteux ou sans site_url : pas de QR, meme si un SVG arrivait
+    [[{ ...SITES[2], qr_svg: SVG }, { ...SITES[1], qr_svg: SVG }], 0],
+    // un site_url https sans SVG : pas de QR vide
+    [[{ ...SITES[0], qr_svg: '' }, { ...SITES[0], qr_svg: '<img src=x onerror=alert(1)>' }], 0]
+  ]
+  for (const [cartes, attendus] of cas) {
+    const p = charger('bon.html', `https://hote.test/bon#${jeton}`, () => ({ status: 200, corps: { bon: { ...BON, biens: cartes } } }))
+    await attendre()
+    const qr = [...p.d.querySelectorAll('#biens .qr-bien')]
+    assert.equal(qr.length, attendus)
+    for (const q of qr) {
+      assert.ok(q.querySelector('svg[data-qr]'), 'le SVG du serveur')
+      assert.match(q.querySelector('[role=img]').getAttribute('aria-label'), /^https:\/\//)
+      assert.equal(q.querySelector('.phrase').textContent, 'Réserver ce logement')
+    }
+    assert.equal(p.d.querySelectorAll('#biens img').length, 0, 'aucun HTML injecte a la place du SVG')
+    assert.equal(p.d.getElementById('scanner').textContent, 'Infos et conditions', 'le petit QR : la page d informations et de conditions')
+    assert.ok(p.d.querySelector('#qr svg'), 'le petit QR reste')
   }
 })

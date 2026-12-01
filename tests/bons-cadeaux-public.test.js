@@ -26,7 +26,7 @@ const { chiffrer } = require('../lib/chiffrement')
 
 const A = '11111111-1111-4111-8111-111111111111'
 const JETON_OFFRE = 'o'.repeat(43)
-const etat = { offre: null, bon: null, sessions: [], cles: [], compte: null }
+const etat = { offre: null, bon: null, sessions: [], cles: [], compte: null, biens: null }
 
 const OFFRE = {
   id: 'offre-1', user_id: A, token: JETON_OFFRE, kind: 'montant', name: 'Rien que nous deux', code_prefix: 'RQND',
@@ -37,7 +37,7 @@ const OFFRE = {
 
 const base = baseEnregistreuse((r) => {
   if (r.table === 'gift_card_offers') return { data: etat.offre }
-  if (r.table === 'gift_card_offer_properties') return { data: [{ property_id: 'p1', user_id: A, properties: { name: 'La bulle' } }] }
+  if (r.table === 'gift_card_offer_properties') return { data: etat.biens || [{ property_id: 'p1', user_id: A, properties: { name: 'La bulle' } }] }
   if (r.table === 'gift_cards') return { data: etat.bon }
   if (r.table === 'stripe_accounts') return { data: etat.compte }
   return { data: null }
@@ -69,7 +69,7 @@ function reponse () {
   return r
 }
 const appeler = async (req) => { const res = reponse(); await handler({ query: {}, headers: {}, ...req }, res); return res }
-const remise = () => { etat.offre = { ...OFFRE }; etat.bon = null; etat.sessions = []; etat.cles = []; etat.compte = { user_id: A, mode: 'test', webhook_endpoint_id: 'we_1', webhook_secret_cipher: 'v1:x' }; base.requetes.length = 0 }
+const remise = () => { etat.offre = { ...OFFRE }; etat.bon = null; etat.biens = null; etat.sessions = []; etat.cles = []; etat.compte = { user_id: A, mode: 'test', webhook_endpoint_id: 'we_1', webhook_secret_cipher: 'v1:x' }; base.requetes.length = 0 }
 
 const achat = (extra = {}) => ({
   method: 'POST',
@@ -218,4 +218,30 @@ test('un jeton mal forme est refuse SANS requete ; un bon annule le dit', async 
   const r2 = await appeler({ method: 'POST', body: { action: 'lire', jeton: 'k'.repeat(43) } })
   assert.equal(r2.corps.annule, true)
   assert.ok(!('bon' in r2.corps), 'aucun code pour un bon annule')
+})
+
+// ─── D22 (Thierry, 1er decembre 2026) : un QR par logement, vers son site ────
+test('LE TEST QUI COMPTE : la lecture du bon dessine un QR par logement depuis site_url, et le petit QR des informations', async () => {
+  remise()
+  const qrcode = require('qrcode')
+  const O = { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#1B2340', light: '#0000' } }
+  etat.offre = { ...OFFRE, content: { fr: { titre: 'Rien que nous deux', biens: {
+    p1: { nom: 'La bulle', site: 'coeurdevie65.com/la-bulle' },
+    p2: { nom: 'Ofuro', site: 'javascript:alert(1)' },
+    p3: { nom: 'Sans site' }
+  } } } }
+  etat.biens = ['p1', 'p2', 'p3'].map(id => ({ property_id: id, user_id: A, properties: { name: id } }))
+  const jeton = 'k'.repeat(43)
+  etat.bon = { id: 'b2', user_id: A, offer_id: 'offre-1', code_chiffre: chiffrer('RQND-7KQ2M-X9HTA'), initial_cents: 5000, currency: 'EUR',
+    starts_on: '2027-01-05', expires_on: '2028-01-05', status: 'active', recipient_names: 'Léa', from_name: 'Marie', message: '', lang: 'fr',
+    print_token_hash: crypto.createHash('sha256').update(jeton).digest('hex') }
+  const res = await appeler({ method: 'POST', body: { action: 'lire', jeton } })
+  assert.equal(res.code, 200)
+  const b = res.corps.bon
+  assert.equal(b.biens[0].qr_svg, await qrcode.toString('https://coeurdevie65.com/la-bulle', O), 'le QR du logement mene a SON site')
+  assert.equal(b.biens[1].qr_svg, '', 'un site douteux n a pas de QR')
+  assert.equal(b.biens[2].qr_svg, '', 'un logement sans site n a pas de QR')
+  assert.equal(b.qr_svg, await qrcode.toString(b.url_utiliser, O), 'le petit QR mene a la page d informations et de conditions')
+  assert.equal(b.scanner_bien, 'Réserver ce logement')
+  assert.equal(b.scanner_infos, 'Infos et conditions')
 })
