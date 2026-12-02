@@ -38,6 +38,7 @@ const resoudre = (v) => {
   const m = /^var\(--([a-z0-9-]+)\)$/.exec(t)
   if (m) return jeton(m[1])
   if (/^#[0-9A-Fa-f]{6}$/.test(t)) return t.toUpperCase()
+  if (/^#[0-9A-Fa-f]{3}$/.test(t)) return ('#' + [...t.slice(1)].map(c => c + c).join('')).toUpperCase()
   return null
 }
 
@@ -104,6 +105,16 @@ test('LE TEST QUI COMPTE (dette 159) : deux états neutres de la légende ne se 
       if (forme(x) === forme(y) && r < 1.5) {
         confondus.push(`« ${x.libelle} » et « ${y.libelle} » : même forme (${forme(x)}), fonds à ${r.toFixed(2)}:1`)
       }
+      // ⚠ UN TRAIT NE SEPARE QUE S'IL SE VOIT (review du 2 decembre 2026). Si
+      // deux etats ne different QUE par la presence d'un trait, ce trait doit
+      // tenir au moins 1,2:1 contre son fond : c'est le trait pale de « passee,
+      // restee vide » (#E4E4E4 sur #FAFAFA, 1,22:1), voulu par Thierry, et le
+      // seul signe qui le separe de « a vendre ».
+      if (forme(x) !== forme(y) && x.bord === y.bord && Boolean(x.barre) !== Boolean(y.barre) && r < 1.5) {
+        const t = x.barre ? x : y
+        const rt = rapport(t.barre, t.fond)
+        if (rt < 1.2) confondus.push(`« ${x.libelle} » et « ${y.libelle} » : seul un trait les sépare, à ${rt.toFixed(2)}:1 de son fond — invisible`)
+      }
     }
   }
   assert.deepEqual(confondus, [],
@@ -133,6 +144,28 @@ test('dette 159 : chaque carré d’état porte la règle de SA ligne, dans le m
   }
 })
 
+test('dette 159 : aucune autre règle ne redessine un carré de la légende', () => {
+  // ⚠ LE TEST NE MODELISE PAS LA CASCADE (review du 2 decembre 2026) : une
+  // regle de meme specificite declaree plus bas — `.yp-legende .yp-lg i
+  // { box-shadow: none }` — ou un selecteur voisin — `.yp-legende i.e-vendue` —
+  // ferait mentir la legende sans que les deux tests du dessus le voient. On
+  // refuse donc TOUTE regle qui pose fond, ombre ou bord sur un `i` de la
+  // legende, hors des trois regles de base et des regles partagees avec une
+  // ligne du tableau.
+  const PERMIS = new Set(['.yp-lg i', '.yp-lg.barre i', '.yp-lg i.e-vide'])
+  const fautives = []
+  for (const r of REGLES) {
+    if (!/\b(?:background|box-shadow|border)[a-z-]*\s*:/.test(r.corps)) continue
+    const partagee = r.selecteurs.some(s => s.startsWith('.yp-table tr'))
+    for (const sel of r.selecteurs) {
+      if (!/\.yp-(?:legende|lg)\b.*(?:^|\s|>)i(?:[.:\[]|$)/.test(sel)) continue
+      if (PERMIS.has(sel) || partagee) continue
+      fautives.push(`${r.selecteurs.join(', ')} { ${r.corps.trim()} }`)
+    }
+  }
+  assert.deepEqual(fautives, [], 'ces règles redessinent un carré de légende hors de la règle de sa ligne :\n' + fautives.join('\n'))
+})
+
 test('LE TEST QUI COMPTE (dette 160) : une période coupée atténue son fond et son bord, jamais l’encre', () => {
   const regles = REGLES.filter(r => r.selecteurs.some(s => /\.qpb-l\.coupee\b/.test(s)))
   assert.ok(regles.length >= 1, 'aucune règle pour une période coupée : elle ne se distinguerait plus')
@@ -145,9 +178,21 @@ test('LE TEST QUI COMPTE (dette 160) : une période coupée atténue son fond et
   // Aucune regle de periode coupee ne touche la pastille.
   assert.ok(!regles.some(r => r.selecteurs.some(s => /\.qpb-niveau|\.qpb-pt/.test(s))),
     'la pastille d’une période coupée garde les couleurs de son niveau')
-  // Le nom, s'il passe en gris, reste lisible (4,5:1 sur le fond de la ligne).
+  // Le texte d'une periode coupee reste lisible (4,5:1 sur le fond de la ligne).
+  // ⚠ TOUTE COULEUR posee par une regle de periode coupee, pas la derniere
+  // lue : sur la ligne, elle passe a tout texte qui n'a pas la sienne ; sur
+  // le nom, elle est celle du nom. Et une couleur que le test ne sait pas lire
+  // ROUGIT au lieu d'etre sautee (review du 2 decembre 2026 : `#ddd`, ou un
+  // `color` pose sur la ligne elle-meme, passaient sans un mot).
   const fond = resoudre((/background:\s*([^;]+)/.exec(ligne) || [])[1]) || jeton('bg')
-  const nom = regles.filter(r => r.selecteurs.some(s => /\.qpb-l\.coupee .*\b(?:b|\.qpb-l-txt)\b/.test(s))).map(r => r.corps).join(';')
-  const encre = resoudre((/(?:^|;|\s)color:\s*([^;]+)/.exec(nom) || [])[1])
-  if (encre) assert.ok(rapport(encre, fond) >= 4.5, `le nom d’une période coupée est à ${rapport(encre, fond).toFixed(2)}:1 de son fond`)
+  const illisibles = []
+  for (const r of regles) {
+    for (const m of r.corps.matchAll(/(?:^|[;\s])color:\s*([^;]+)/g)) {
+      const brute = m[1].trim()
+      const encre = resoudre(brute)
+      if (!encre) illisibles.push(`${r.selecteurs.join(', ')} : « ${brute} » — écrire un hexa ou un jeton du thème`)
+      else if (rapport(encre, fond) < 4.5) illisibles.push(`${r.selecteurs.join(', ')} : ${brute} à ${rapport(encre, fond).toFixed(2)}:1 de son fond`)
+    }
+  }
+  assert.deepEqual(illisibles, [], 'texte d’une période coupée sous 4,5:1, ou couleur que le test ne sait pas mesurer :\n' + illisibles.join('\n'))
 })

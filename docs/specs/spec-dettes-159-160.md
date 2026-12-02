@@ -28,7 +28,7 @@ Domaine yield. Une seule page : `apps/yield/prix.html`.
   c'est voulu (le passé reste « éteint »).
 - **160 — on atténue le fond et le bord, jamais l'encre** (la règle de
   `shared/yield-evenements.css`) : fond `--bg2`, bord en tirets `--border2`, nom
-  en `--text2` (5,33:1). La pastille de niveau garde ses couleurs.
+  en `--text2` (4,88:1 sur `--bg2`). La pastille de niveau garde ses couleurs.
 
 ## 3. Inventaire
 
@@ -59,12 +59,22 @@ mêmes règles) : rien à reporter.
 
 ## 6. Tests
 
-- `tests/dettes-159-160.test.js` (neuf, 3 tests). Il lit les trois formes
+- `tests/dettes-159-160.test.js` (neuf, 4 tests). Il lit les trois formes
   d'entrée qu'a connues la légende (`c(couleur)`, `pt()`, `e(classe)`) pour
   rougir contre le code d'avant **pour sa propre raison**. Contre-épreuve par
-  `git archive origin/main` : 3 rouges — trois neutres de même forme à
-  1,04-1,09:1 ; des carrés dessinés par une couleur écrite ; `opacity: .55` sur
-  la période coupée.
+  `git archive origin/main` : 4 rouges — trois neutres de même forme à
+  1,04-1,09:1 ; des carrés dessinés par une couleur écrite ; une règle à part
+  (`.yp-lg.pointille i`) qui redessine un carré ; `opacity: .55` sur la période
+  coupée.
+- Durci après la review du 2 décembre 2026 (aucun constat de sécurité) : un
+  trait qui seul sépare deux états doit tenir 1,2:1 contre son fond ; aucune
+  règle hors de celle de la ligne ne redessine un carré ; toute couleur posée
+  par une règle de période coupée est lue et tient 4,5:1. Sept mutations
+  (texte à `#ddd`, couleur `rgb()`, trait invisible, règle de légende qui
+  efface, sélecteur voisin, « passée » en bleu) rougissent ; le témoin reste
+  vert.
+- Le balayage des couleurs de `tests/palette-bleue-prediction.test.js` couvre
+  désormais les carrés de légende (`.yp-lg i.e-…`) et le passé.
 - Gardes réécrits : `tests/palette-bleue-prediction.test.js` et
   `tests/pilote-fenetre.test.js` (la légende appelle désormais `e('e-…')`).
 

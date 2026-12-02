@@ -39,12 +39,14 @@ const bleute = (h) => { const { t, s } = tsl(h); return s > 0.08 && t >= 190 && 
 test('LE TEST QUI COMPTE : aucun séjour, aucun état de nuit, aucune entrée de légende dans la bande bleue des niveaux', () => {
   const regles = [
     ...(sansCommentaires.match(/\.yp-seg[^{]*\{[^}]*\}/g) || []),
-    ...(sansCommentaires.match(/\.yp-table tr\.e-[a-z]+[^{]*\{[^}]*\}/g) || []),
+    // Lignes ET carres de legende, passe compris (review du 2 decembre 2026 :
+    // `.yp-table tr.passe.e-vide` et `.yp-lg i.e-vide` echappaient au balayage).
+    ...(sansCommentaires.match(/\.yp-(?:table tr|lg i)(?:\.[a-z-]+)*\.e-[a-z-]+[^{]*\{[^}]*\}/g) || []),
     ...(sansCommentaires.match(/\.qpb-bande--auto\s*\{[^}]*\}/g) || [])
   ]
   assert.ok(regles.length >= 8, `${regles.length} règles de séjour et d'état trouvées`)
   // (`e('<etat>', …)` depuis la dette 159 : l'etat prend la regle de sa ligne,
-  // deja balayee ci-dessus par `regles`.)
+  // balayee ci-dessus par `regles` avec les carres de la legende.)
   const legende = sansCommentaires.match(/\$\{(?:a \? |p \? )?[bce]\('[^']*', '[^']*'/g) || []
   assert.ok(legende.length >= 8, `${legende.length} entrées de légende trouvées`)
   const fautifs = []
