@@ -66,7 +66,8 @@ mêmes règles) : rien à reporter.
   1,04-1,09:1 ; des carrés dessinés par une couleur écrite ; une règle à part
   (`.yp-lg.pointille i`) qui redessine un carré ; `opacity: .55` sur la période
   coupée.
-- Durci après la review du 2 décembre 2026 (aucun constat de sécurité) : un
+- Durci après la review du 2 décembre 2026 (aucun constat de sécurité ; trace
+  complète : `docs/recette/reviews-dettes-159-160.md`) : un
   trait qui seul sépare deux états doit tenir 1,2:1 contre son fond ; aucune
   règle hors de celle de la ligne ne redessine un carré ; toute couleur posée
   par une règle de période coupée est lue et tient 4,5:1. Sept mutations
