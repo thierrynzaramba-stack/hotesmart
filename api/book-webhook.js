@@ -262,9 +262,11 @@ async function traiter (evenement, hote) {
     // deja reservee ou remboursee (payee entre-temps par la carte cadeau, ou
     // par une autre Session) est de l'argent encaisse une seconde fois : il
     // SONNE, une fois par Session.
+    // ⚠ LE PAYMENTINTENT SEUL TRANCHE (review 3, constat 1) : la tentative a
+    // ete retrouvee PAR cette Session, donc comparer les identifiants de
+    // Session rendait l'alarme inerte.
     const autrePaiement = cible === ETAT.PAYE && evenement.type.startsWith('checkout.session.')
       && objet.payment_intent && objet.payment_intent !== tentative.payment_intent_id
-      && objet.id !== tentative.checkout_session_id
     if (autrePaiement) {
       console.error('[book-webhook] SECOND paiement', tentative.id, objet.id)
       await alerter('paiement_incoherent', hote.user_id, null,

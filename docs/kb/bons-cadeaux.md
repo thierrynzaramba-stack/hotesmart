@@ -265,7 +265,12 @@ page de réservation (avec `lien`) et les sites vitrines (sans). Contrat : spec
   qu'elle n'est pas `expired`.
 - **Le webhook vérifie ce qui a été encaissé** : part carte de la Session
   (`metadata.gift_card_cents`) et `amount_total` contre la tentative. Un écart
-  ne passe pas en `paid` et sonne (`paiement_incoherent`).
+  ne passe pas en `paid` et sonne (`paiement_incoherent`, une alarme par
+  Session). Un paiement sur une tentative déjà réservée par un autre moyen
+  (PaymentIntent différent) sonne aussi.
+- **Deux onglets** (reviews 2 et 3) : une Session n'est rattachée que si la
+  tentative l'attend encore (en attente, sans autre Session, même part, même
+  total), et la part carte ne se pose que sur une tentative sans Session.
 - **Séjour payé entièrement par carte** : `bon_debiter_tentative` (débit et
   `paid` dans une transaction), puis la création, sans Stripe.
 - **Sinon** : `bon_convertir_tenue` dans `creerDepuisTentative`, **avant** le

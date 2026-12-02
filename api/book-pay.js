@@ -468,12 +468,20 @@ module.exports = async function handler (req, res) {
         await leverTenueCarte(bien.user_id, ligne.id)
         return res.status(409).json({ error: 'carte_modifiee', carte_cents: partCarte, devise: bien.currency })
       }
+      // ⚠ SANS SESSION RATTACHEE (review 3, constat 1) : entre l'ecriture de
+      // la tentative (part 0, Session nulle) et celle-ci, un onglet SANS carte
+      // a pu y rattacher sa Session. On n'y pose pas une part carte : sa
+      // Session encaisserait le total pendant que la carte paie aussi.
       const { data: avecCarte, error: eC } = await supabase.from('booking_attempts')
         .update({ gift_card_id: carte.id, gift_card_cents: partCarte, updated_at: new Date().toISOString() })
-        .eq('id', ligne.id).eq('status', ETAT.EN_ATTENTE).select('*')
-      if (eC || !avecCarte || !avecCarte.length) {
+        .eq('id', ligne.id).eq('status', ETAT.EN_ATTENTE).is('checkout_session_id', null).select('*')
+      if (eC) {
         await leverTenueCarte(bien.user_id, ligne.id)
-        throw new Error(`part de la carte non ecrite : ${eC ? eC.message : 'statut modifie'}`)
+        throw new Error(`part de la carte non ecrite : ${eC.message}`)
+      }
+      if (!avecCarte || !avecCarte.length) {
+        await leverTenueCarte(bien.user_id, ligne.id)
+        return res.status(409).json({ error: 'reessayez', raison: 'statut_modifie' })
       }
       ligne = avecCarte[0]
     } else if (tentative && tentative.gift_card_id) {
@@ -616,9 +624,16 @@ module.exports = async function handler (req, res) {
       // Une soumission identique (meme cle Stripe, donc la MEME Session) l'a
       // peut-etre deja rattachee : ce n'est pas une tentative modifiee.
       const { data: lu, error: eLu } = await supabase.from('booking_attempts')
-        .select('checkout_session_id').eq('id', ligne.id).maybeSingle()
+        .select('status, checkout_session_id').eq('id', ligne.id).maybeSingle()
       if (eLu) throw new Error(eLu.message)
       if (lu && lu.checkout_session_id === session.id) rattachee = true
+      // ⚠ EN COURS DE REECRITURE par une soumission jumelle (review 3,
+      // constat 2) : en attente, sans Session. On n'expire PAS cette Session —
+      // la jumelle, de meme cle, la recoit de Stripe et va la rattacher ; ici,
+      // personne n'en recoit l'adresse.
+      else if (lu && lu.status === ETAT.EN_ATTENTE && !lu.checkout_session_id) {
+        return res.status(409).json({ error: 'reessayez', raison: 'statut_modifie' })
+      }
     }
   } catch (e) {
     // La Session existe mais nous ne savons plus laquelle : le webhook ne

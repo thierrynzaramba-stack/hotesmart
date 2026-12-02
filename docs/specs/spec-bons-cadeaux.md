@@ -1245,6 +1245,20 @@ nés des corrections pour la plupart, corrigés (10 mutations, 10 tuées) :
 | 5 | « Paiement illisible » s'affichait « une autre réservation est en cours » | message propre, en trois langues |
 | 6 | KB moteur contradictoire | corrigée |
 
+**Review 3** (la dernière, `ffc8298a..cbd2dc5c`) : **aucun constat de
+sécurité** ; constats 2 à 6 de la review 2 fermés. Deux constats, corrigés sans
+nouvelle review (règle « une review de plus pour l'envoi au voyageur, et c'est
+la dernière ») — 3 mutations, 3 tuées :
+
+| # | Constat | Correction |
+|---|---|---|
+| 1 | L'alarme « second paiement » ne pouvait pas sonner (le webhook retrouve la tentative PAR cette Session) ; le test passait grâce à un double qui ignorait le filtre ; restait une fenêtre où un onglet sans carte rattachait sa Session avant que l'autre pose la part carte | l'alarme compare le **PaymentIntent seul** ; la part carte ne se pose que sur une tentative **sans Session** (sinon 409, carte rendue) ; le double du webhook **applique** son filtre |
+| 2 | Deux soumissions identiques : l'une expirait la Session que l'autre allait rendre | pas d'expiration quand la tentative est en cours de réécriture (en attente, sans Session) |
+
+Constat préexistant hors du lot, noté au KB moteur §14 : le webhook ne lit pas
+`payment_status` (sans effet tant que seuls des moyens de paiement immédiats
+sont proposés).
+
 ### 16.10 Ce qui est livré, et ce qui attend Thierry
 
 Branche `bons-cadeaux-b1`, partie de `main` `57c96d62`, cinq commits

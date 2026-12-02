@@ -785,6 +785,16 @@ que le moteur doit savoir :
   carte, ils sont ceux d'avant, à l'identique.
 - **Une Session est rattachée à sa tentative sous condition** (en attente,
   sans autre Session, même part carte, même total) ; sinon elle est expirée
-  et le voyageur réessaie. Un `completed` d'une **autre** Session sur une
-  tentative déjà réservée ou remboursée sonne (`paiement_incoherent`, une
-  alarme par Session).
+  et le voyageur réessaie — sauf si la tentative est en cours de réécriture
+  par une soumission jumelle (même clé Stripe, donc même Session). La part
+  carte ne se pose que sur une tentative **sans** Session rattachée.
+- **Un `completed` sur une tentative déjà réservée ou remboursée** dont le
+  PaymentIntent n'est pas celui de la tentative est un **second encaissement** :
+  il sonne (`paiement_incoherent`, une alarme par Session). Un rejeu (même
+  PaymentIntent) reste ignoré.
+- ⚠ **Dette constatée hors du lot (review 3 du lot B1), préexistante** : le
+  webhook prend `checkout.session.completed` pour payé **sans lire
+  `payment_status`**, et ne traite pas `async_payment_failed`. Sans effet tant
+  que la Session n'offre que des moyens immédiats ; un moyen différé (SEPA)
+  activé chez l'hôte ferait créer la réservation avant l'encaissement. À
+  inscrire au registre des dettes.

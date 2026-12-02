@@ -502,3 +502,27 @@ test('LE TEST QUI COMPTE (review 2, constat 1) : la re-attache apres un echec d 
   assert.strictEqual(etat.tentative.checkout_session_id, null, 'payee, elle sonnera en orphelin au lieu d etre ignoree')
 })
 
+
+// ─── Review 3 du lot B1 ─────────────────────────────────────────────────────
+test('LE TEST QUI COMPTE (review 3, constat 1) : une Session rattachee entre-temps par un onglet sans carte — la part carte n est PAS posee', async () => {
+  remise()
+  etat.rpc.bon_tenir = () => {
+    // L'autre onglet (sans carte) rattache sa Session pendant que celui-ci tient la carte.
+    etat.tentative = { ...etat.tentative, checkout_session_id: 'cs_autre' }
+    return { data: { hold_id: 'h1', montant: 8000 }, error: null }
+  }
+  const res = await payer({ code: 'RQND-7KQ2M-X9HTA', carte_attendue_cents: 8000 })
+  assert.deepEqual([res.code, res.corps.error, res.corps.raison], [409, 'reessayez', 'statut_modifie'])
+  assert.equal(etat.tentative.gift_card_cents, 0, 'la Session de l autre onglet encaisse le total : aucune part carte par-dessus')
+  assert.deepEqual(appels('bon_lever_tenue').map(x => x.args), [{ p_user: A, p_tentative: 'tent-1' }], 'la carte est rendue')
+  assert.equal(appels('bon_debiter_tentative').length, 0)
+  assert.equal(etat.sessions.length, 0)
+})
+
+test('review 3, constat 2 : tentative en cours de reecriture par une soumission jumelle — la Session n est PAS expiree', async () => {
+  remise()
+  etat.pendantCreation = () => { etat.tentative = { ...etat.tentative, checkout_session_id: null, gift_card_cents: 999 } }
+  const res = await payer()
+  assert.deepEqual([res.code, res.corps.raison], [409, 'statut_modifie'])
+  assert.equal(etat.expirees.length, 0, 'la jumelle, de meme cle, va la recevoir et la rattacher')
+})
