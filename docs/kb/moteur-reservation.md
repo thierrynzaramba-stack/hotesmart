@@ -753,3 +753,48 @@ d'office une vente faite.
 
 Tests : `tests/moteur-creation.test.js` (fin du fichier) et
 `tests/founder-notify-sans-sms.test.js` (le type réveille et a un libellé).
+
+## 14. La carte cadeau dans le moteur (lot B1 des cartes cadeaux, 2 décembre 2026)
+
+Le moteur accepte une carte cadeau à l'étape du paiement. Règles et contrat :
+`docs/kb/bons-cadeaux.md` §3.12 à §3.15, spec `spec-bons-cadeaux.md` §16. Ce
+que le moteur doit savoir :
+
+- **La part bancaire seule va à Stripe** : `amount_cents` de la tentative reste
+  le total du séjour ; `gift_card_cents` est la part carte, figée sur la
+  tentative. `parts(t)` (`lib/moteur-creation.js`) est la seule règle de
+  découpe.
+- **Un séjour payé entièrement par carte n'a pas de Session** : `api/book-pay.js`
+  passe la tentative en `paid` par `bon_debiter_tentative` et appelle
+  `creerDepuisTentative` lui-même ; un échec de création sonne au fondateur.
+- **La tenue de la carte est convertie avant le POST au CRS**, comme les nuits
+  sont tenues avant lui ; `echecCertain` rend la carte (`bon_recrediter`) et ne
+  rembourse à Stripe que la part bancaire, si elle existe.
+- **Une Session expirée** lève la tenue de la carte (`api/book-webhook.js`).
+- **Une Session payée qui ne correspond plus à sa tentative** (part carte ou
+  montant) ne passe pas en `paid` : `paiement_incoherent` sonne, rien n'est
+  créé. Et `book-pay` **détache** toute Session qu'il ne rend pas, dans la même
+  écriture que la tentative ; une Session qu'il ne sait pas lire ne fait rien
+  bouger (le voyageur réessaie).
+- **Jamais un reste sous 0,50** à la carte bancaire : Stripe le refuserait.
+- **Les e-mails au voyageur** (`lib/email-voyageur.js`) disent le total, la
+  part carte cadeau et — si elle a payé — la part carte bancaire. Le
+  remboursement ne dit la carte « recréditée » que si elle l'a été
+  (`carte_rendue: false` venu d'`echecCertain` sinon) ; la page de retour lit
+  le journal de la carte (une utilisation sans re-crédit = non rendue). Sans
+  carte, ils sont ceux d'avant, à l'identique.
+- **Une Session est rattachée à sa tentative sous condition** (en attente,
+  sans autre Session, même part carte, même total) ; sinon elle est expirée
+  et le voyageur réessaie — sauf si la tentative est en cours de réécriture
+  par une soumission jumelle (même clé Stripe, donc même Session). La part
+  carte ne se pose que sur une tentative **sans** Session rattachée.
+- **Un `completed` sur une tentative déjà réservée ou remboursée** dont le
+  PaymentIntent n'est pas celui de la tentative est un **second encaissement** :
+  il sonne (`paiement_incoherent`, une alarme par Session). Un rejeu (même
+  PaymentIntent) reste ignoré.
+- ⚠ **Dette constatée hors du lot (review 3 du lot B1), préexistante** : le
+  webhook prend `checkout.session.completed` pour payé **sans lire
+  `payment_status`**, et ne traite pas `async_payment_failed`. Sans effet tant
+  que la Session n'offre que des moyens immédiats ; un moyen différé (SEPA)
+  activé chez l'hôte ferait créer la réservation avant l'encaissement. À
+  inscrire au registre des dettes.
