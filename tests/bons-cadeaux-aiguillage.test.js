@@ -242,3 +242,34 @@ test('B1 : une Session qui correspond a la tentative passe en paid, sans alarme 
     assert.ok(!etat.alertes.some(a => a.type === 'paiement_incoherent'))
   }
 })
+
+// ─── Lot B1, review 2 ───────────────────────────────────────────────────────
+test('LE TEST QUI COMPTE (review 2, constat 1) : une AUTRE Session payee sur une tentative deja reservee SONNE — un rejeu, non', async () => {
+  const T = () => ({ ...T_CARTE(), status: 'booked', checkout_session_id: 'cs_A', payment_intent_id: 'pi_A' })
+  remise()
+  etat.tentative = T()
+  await webhook.traiter(evt('checkout.session.completed', { id: 'cs_A', payment_intent: 'pi_A', metadata: { source: 'hotesmart-engine', gift_card_cents: '8000' }, amount_total: 16000 }), HOTE)
+  assert.equal(etat.alertes.length, 0, 'un completed rejoue est un retard, pas un second paiement')
+  // Le meme paiement reconnu par son PaymentIntent, meme si la Session n'est
+  // plus celle de la tentative : toujours un retard.
+  remise()
+  etat.tentative = { ...T(), checkout_session_id: null }
+  await webhook.traiter(evt('checkout.session.completed', { id: 'cs_A', payment_intent: 'pi_A', metadata: { source: 'hotesmart-engine', gift_card_cents: '8000' }, amount_total: 16000 }), HOTE)
+  assert.equal(etat.alertes.length, 0)
+  remise()
+  etat.tentative = { ...T(), payment_intent_id: null, checkout_session_id: null }   // payee par la carte seule
+  await webhook.traiter(evt('checkout.session.completed', { id: 'cs_B', payment_intent: 'pi_B', metadata: { source: 'hotesmart-engine' }, amount_total: 16000 }), HOTE)
+  assert.equal(etat.alertes.length, 1)
+  assert.equal(etat.alertes[0].type, 'paiement_incoherent')
+  assert.equal(etat.alertes[0].cle, 'incoherent:cs_B', 'une alarme par Session')
+  assert.match(etat.alertes[0].detail, /SECONDE fois/)
+  assert.ok(!etat.requetes.some(r => r.table === 'booking_attempts' && r.op === 'update'))
+})
+
+test('review 2, constat 3 : l alarme d incoherence porte une cle par Session (l anti-spam ne la tait pas)', async () => {
+  remise()
+  etat.tentative = T_CARTE()
+  await webhook.traiter(paye({ id: 'cs_Z', metadata: { source: 'hotesmart-engine', gift_card_cents: '0' }, amount_total: 24000 }), HOTE)
+  assert.equal(etat.alertes[0].cle, 'incoherent:cs_Z')
+})
+

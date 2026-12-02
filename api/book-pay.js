@@ -269,9 +269,15 @@ module.exports = async function handler (req, res) {
         let relue = null
         try { relue = await stripe.checkout.sessions.retrieve(sid) } catch (e2) { /* inconnue */ }
         if (!relue || relue.status !== 'expired') {
+          // ⚠ CONDITIONNELLE (review 2, constat 1) : seulement si la tentative
+          // est encore celle que cette Session devait payer — en attente, et la
+          // meme part carte. Sinon une soumission concurrente l'a fait avancer,
+          // et la Session doit rester detachee : payee, elle SONNE en orphelin.
           await supabase.from('booking_attempts')
             .update({ checkout_session_id: sid, updated_at: new Date().toISOString() })
-            .eq('id', tentative.id).is('checkout_session_id', null)
+            .eq('id', tentative.id).eq('status', ETAT.EN_ATTENTE)
+            .eq('gift_card_cents', Number(tentative.gift_card_cents) || 0)
+            .is('checkout_session_id', null)
           if (relue && relue.status === 'complete') return res.status(200).json({ deja_paye: true, statut: ETAT.PAYE })
           return res.status(409).json({ error: 'reessayez', raison: 'session_precedente' })
         }
@@ -590,14 +596,41 @@ module.exports = async function handler (req, res) {
     return res.status(502).json({ error: 'paiement_indisponible' })
   }
 
+  // ⚠ LE RATTACHEMENT EST CONDITIONNEL (review 2 du lot B1, constat 1). Entre
+  // la liberation du verrou et ici, une soumission concurrente sur la meme
+  // tentative (deux onglets) a pu la payer par la carte, ou en reecrire la
+  // part. On ne rattache la Session que si la tentative est TOUJOURS celle
+  // qu'elle paie : en attente, sans autre Session, meme part carte, meme
+  // total. Sinon la Session neuve est expiree et le voyageur reessaie —
+  // jamais une Session payable rattachee a une tentative qui ne l'attend plus.
+  let rattachee = null
   try {
-    await supabase.from('booking_attempts')
+    const { data, error } = await supabase.from('booking_attempts')
       .update({ checkout_session_id: session.id, updated_at: new Date().toISOString() })
-      .eq('id', ligne.id)
+      .eq('id', ligne.id).eq('status', ETAT.EN_ATTENTE).is('checkout_session_id', null)
+      .eq('gift_card_cents', partCarte).eq('amount_cents', montant)
+      .select('id')
+    if (error) throw new Error(error.message)
+    rattachee = !!(data && data.length)
+    if (!rattachee) {
+      // Une soumission identique (meme cle Stripe, donc la MEME Session) l'a
+      // peut-etre deja rattachee : ce n'est pas une tentative modifiee.
+      const { data: lu, error: eLu } = await supabase.from('booking_attempts')
+        .select('checkout_session_id').eq('id', ligne.id).maybeSingle()
+      if (eLu) throw new Error(eLu.message)
+      if (lu && lu.checkout_session_id === session.id) rattachee = true
+    }
   } catch (e) {
     // La Session existe mais nous ne savons plus laquelle : le webhook ne
     // pourra pas rattacher le paiement. On le dit fort.
     console.error('[book-pay] rattachement Session perdu', ligne.id, session.id, e.message)
+  }
+  if (rattachee === false) {
+    console.error('[book-pay] tentative modifiee pendant la creation de la Session', ligne.id, session.id)
+    try { await stripe.checkout.sessions.expire(session.id) } catch (e) {
+      console.error('[book-pay] Session neuve non expiree', session.id, sansSecrets(e.message))
+    }
+    return res.status(409).json({ error: 'reessayez', raison: 'statut_modifie' })
   }
 
   return res.status(200).json({

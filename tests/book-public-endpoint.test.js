@@ -29,7 +29,7 @@ function table (nom) {
     lte (col, val) { q.filtres[`${col}<=`] = val; return chaine },
     like (col, val) { q.filtres[`${col}~`] = val; return chaine },
     gt (col, val) { q.filtres[`${col}>`] = val; return chaine },
-    limit (n) { q.limite = n; return chaine },
+    in (col, val) { q.filtres[`${col} in`] = val; return chaine },
     async maybeSingle () {
       // Lot B1 : la tentative d'une confirmation (sinon, comme avant : aucune).
       if (nom === 'booking_attempts') {
@@ -47,7 +47,7 @@ function table (nom) {
       if (nom === 'calendar_inventory') return res({ data: etat.inventaire, error: null })
       if (nom === 'write_locks') return res({ data: etat.verrous, error: null })
       if (nom === 'gift_card_movements') {
-        return res({ data: (etat.mouvements || []).filter(m => m.booking_attempt_id === q.filtres.booking_attempt_id && m.kind === q.filtres.kind), error: null })
+        return res({ data: (etat.mouvements || []).filter(m => m.booking_attempt_id === q.filtres.booking_attempt_id && (q.filtres['kind in'] || []).includes(m.kind)), error: null })
       }
       if (etat.erreurSnap) return res({ data: null, error: { message: etat.erreurSnap } })
       return res({ data: etat.snapshots, error: null })
@@ -374,17 +374,24 @@ test('un debut dans le passe est ignore : la fenetre part d aujourd hui', async 
 const T_ID = '11111111-1111-1111-1111-111111111111'
 const TENTATIVE_CARTE = (o = {}) => ({ id: T_ID, status: 'refunded', arrival: '2027-01-10', departure: '2027-01-13', guests: 2, amount_cents: 24000, gift_card_cents: 8000, currency: 'EUR', cancellation_policy: 'j7', lang: 'fr', ...o })
 
-test('LE TEST QUI COMPTE (B1, review 1, constat 3) : « carte rendue » vient du JOURNAL de la carte, pas du statut', async () => {
+test('LE TEST QUI COMPTE (B1, reviews 1 et 2) : « carte rendue » vient du JOURNAL de la carte, pas du statut', async () => {
+  const conf = () => appeler({ token: JETON, action: 'confirmation', t: T_ID })
   reinit()
   etat.tentative = TENTATIVE_CARTE()
-  let r = await appeler({ token: JETON, action: 'confirmation', t: T_ID })
+  // Jamais debitee (echec AVANT la conversion) : rien a rendre, rien de faux a dire.
+  let r = await conf()
   assert.equal(r.code, 200)
   assert.equal(r.corps.carte_cadeau, 80)
-  assert.equal(r.corps.carte_rendue, false, 'aucun recredit au journal : la carte n est PAS rendue')
-  etat.mouvements = [{ booking_attempt_id: T_ID, kind: 'recredit' }]
-  r = await appeler({ token: JETON, action: 'confirmation', t: T_ID })
-  assert.equal(r.corps.carte_rendue, true)
-  assert.ok(!JSON.stringify(r.corps).includes('recredit'), 'le journal lui-meme ne sort pas')
+  assert.strictEqual(r.corps.carte_rendue, null, 'aucune utilisation : la carte n a jamais ete debitee')
+  // Debitee, pas recreditee : NON rendue.
+  etat.mouvements = [{ booking_attempt_id: T_ID, kind: 'utilisation' }]
+  r = await conf()
+  assert.strictEqual(r.corps.carte_rendue, false)
+  // Debitee puis recreditee : rendue.
+  etat.mouvements.push({ booking_attempt_id: T_ID, kind: 'recredit' })
+  r = await conf()
+  assert.strictEqual(r.corps.carte_rendue, true)
+  assert.ok(!/utilisation|recredit/.test(JSON.stringify(r.corps)), 'le journal lui-meme ne sort pas')
 })
 
 test('B1 : sans carte, ou une reservation confirmee, le journal n est pas lu', async () => {

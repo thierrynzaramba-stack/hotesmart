@@ -56,12 +56,26 @@ stub('lib/cleaning/sync-menages.js', { cle, syncMenageEvent: async () => ({}), l
 stub('lib/cron-access.js', { cancelAccessCode: async () => {}, refreshAccessCode: async () => {} })
 stub('lib/cron-messages.js', { triggerTemplates: async () => {} })
 stub('lib/price-log.js', { cloturerVente: async () => ({}), rouvrirApresAnnulation: async () => ({}) })
+// La VRAIE regle « reservation directe », lue sans charger ses dependances
+// d'envoi (meme procede que tests/booking-changes-dispatch.test.js).
+const VRAI_ESTDIRECTE = (() => {
+  const env = { url: process.env.SUPABASE_URL, cle: process.env.SUPABASE_SERVICE_KEY }
+  process.env.SUPABASE_URL = env.url || 'http://localhost:54321'
+  process.env.SUPABASE_SERVICE_KEY = env.cle || 'test-key'
+  const avant = new Set(Object.keys(require.cache))
+  const f = require('../lib/notif-hote-resa').estDirecte
+  for (const k of Object.keys(require.cache)) if (!avant.has(k)) delete require.cache[k]
+  if (env.url === undefined) delete process.env.SUPABASE_URL
+  if (env.cle === undefined) delete process.env.SUPABASE_SERVICE_KEY
+  return f
+})()
+stub('lib/notif-hote-resa.js', { estDirecte: VRAI_ESTDIRECTE })
 
 delete require.cache[require.resolve('../lib/booking-changes-dispatch')]
 const { consommateurCarteCadeau } = require('../lib/booking-changes-dispatch')
 
 const CTX = { propsByKey: { [cle('u1', 'p-ref')]: { id: 'uuid-1', name: 'La bulle' } } }
-const ANNULEE = { status: 'cancelled', provider: 'channex' }
+const ANNULEE = { status: 'cancelled', provider: 'channex', source: 'Offline' }
 // `created_at` a 22:30 UTC le 12 juillet = 13 juillet a Paris (heure d'ete).
 const ev = (o = {}) => ({
   id: 'e-1', type: 'cancelled', user_id: 'u1', property_id: 'p-ref', provider: 'channex',
@@ -160,3 +174,13 @@ test('les deux alarmes du lot B1 ont un libelle (sinon l objet porterait la cle 
   assert.ok(vrai.LABELS.carte_cadeau_non_recreditee)
   assert.ok(vrai.LABELS.paiement_incoherent)
 })
+
+test('LE TEST QUI COMPTE (review 2, constat 4) : une annulation Airbnb ou Booking ne lit rien et ne sonne jamais', async () => {
+  for (const source of ['Airbnb', 'BookingCom', null]) {
+    remise({ lectureErreur: { message: 'timeout' } })
+    await consommateurCarteCadeau(ev(), CTX, { ...ANNULEE, source })
+    assert.equal(etat.lectures.length, 0, `${source} : aucune lecture`)
+    assert.equal(etat.incidents.length, 0, `${source} : aucune alarme`)
+  }
+})
+

@@ -1232,6 +1232,19 @@ corrigés, chacun avec un test qui rougit contre le code d'avant (20 mutations,
 
 Les deux alarmes neuves ont leur libellé (`lib/founder-notify.js`).
 
+**Review 2** (diff des corrections, `99147e6f..ffc8298a`) : **aucun constat de
+sécurité** ; les neuf constats de la review 1 sont fermés ; six constats neufs,
+nés des corrections pour la plupart, corrigés (10 mutations, 10 tuées) :
+
+| # | Constat | Correction |
+|---|---|---|
+| 1 | Deux onglets : une Session pouvait finir rattachée à une tentative déjà réservée par la carte, et son paiement être ignoré en silence | rattachement **conditionnel** (en attente, sans autre Session, même part, même total), sinon la Session neuve est expirée ; la ré-attache après un échec d'expiration exige une tentative en attente ; le webhook **sonne** sur un `completed` d'une autre Session pour une tentative déjà réservée ou remboursée |
+| 2 | La page disait « carte non rendue » pour une carte jamais débitée (échec avant la conversion) | « non rendue » seulement pour une **utilisation sans re-crédit** au journal |
+| 3 | L'alarme d'incohérence pouvait être tue par l'anti-spam | une alarme **par Session** (`cle`) |
+| 4 | Une panne de lecture sur une annulation Airbnb ou Booking aurait sonné « carte non rendue » | le consommateur ne regarde que les réservations **directes** |
+| 5 | « Paiement illisible » s'affichait « une autre réservation est en cours » | message propre, en trois langues |
+| 6 | KB moteur contradictoire | corrigée |
+
 ### 16.10 Ce qui est livré, et ce qui attend Thierry
 
 Branche `bons-cadeaux-b1`, partie de `main` `57c96d62`, cinq commits

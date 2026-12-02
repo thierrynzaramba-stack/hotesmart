@@ -777,8 +777,14 @@ que le moteur doit savoir :
   écriture que la tentative ; une Session qu'il ne sait pas lire ne fait rien
   bouger (le voyageur réessaie).
 - **Jamais un reste sous 0,50** à la carte bancaire : Stripe le refuserait.
-- **Un e-mail de remboursement ne dit « carte recréditée » que si elle l'a
-  été** (`carte_rendue`).
 - **Les e-mails au voyageur** (`lib/email-voyageur.js`) disent le total, la
-  part carte cadeau et la part carte bancaire ; le remboursement dit la carte
-  recréditée. Sans carte, ils sont ceux d'avant, à l'identique.
+  part carte cadeau et — si elle a payé — la part carte bancaire. Le
+  remboursement ne dit la carte « recréditée » que si elle l'a été
+  (`carte_rendue: false` venu d'`echecCertain` sinon) ; la page de retour lit
+  le journal de la carte (une utilisation sans re-crédit = non rendue). Sans
+  carte, ils sont ceux d'avant, à l'identique.
+- **Une Session est rattachée à sa tentative sous condition** (en attente,
+  sans autre Session, même part carte, même total) ; sinon elle est expirée
+  et le voyageur réessaie. Un `completed` d'une **autre** Session sur une
+  tentative déjà réservée ou remboursée sonne (`paiement_incoherent`, une
+  alarme par Session).

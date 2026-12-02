@@ -230,3 +230,16 @@ test('constat 5 : une carte tenue par un autre paiement se dit « en cours », p
   assert.match(p.d.getElementById('resultat').textContent, /autre paiement en cours/)
   assert.doesNotMatch(p.d.getElementById('resultat').textContent, /entièrement utilisée/)
 })
+
+test('review 2, constat 5 : un paiement en cours illisible se dit tel quel, pas « une autre reservation »', async () => {
+  const p = ouvrir('', (u, corps) => {
+    if (u === '/api/book-pay') return { status: 409, corps: { error: 'reessayez', raison: 'paiement_illisible' } }
+    return defaut(CARTE_OK)(u, corps)
+  })
+  await choisirSejour(p)
+  p.d.getElementById('valider').click()
+  await attendre()
+  assert.match(p.d.getElementById('resultat').textContent, /pas pu vérifier votre paiement en cours/)
+  assert.doesNotMatch(p.d.getElementById('resultat').textContent, /autre réservation/)
+})
+

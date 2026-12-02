@@ -39,7 +39,8 @@ function remise () {
     sessions: [], expirees: [], ouverte: null,
     creations: [], reveils: [],
     total: 240,
-    lectures: 0, relue: null, retrievePanne: null, expirePanne: false, createPanne: false
+    lectures: 0, relue: null, retrievePanne: null, expirePanne: false, createPanne: false,
+    pendantCreation: null, pendantExpire: null
   })
 }
 remise()
@@ -58,6 +59,8 @@ function client () {
         if (r.op === 'select') {
           // La lecture par cle de la vente, ou le compte des tenues en cours.
           if (r.filtres.some(f => f[0] === 'idempotency_key')) return Promise.resolve({ data: etat.tentative, error: null })
+          // La relecture d'une tentative par son identifiant (rattachement).
+          if (r.filtres.some(f => f[0] === 'id')) return Promise.resolve({ data: etat.tentative, error: null })
           return Promise.resolve({ data: [], error: null })
         }
         etat.ecrites.push({ op: r.op, charge: r.charge, filtres: r.filtres })
@@ -93,6 +96,7 @@ class FauxStripe {
     this.checkout = { sessions: {
       create: async (p, o) => {
         if (etat.createPanne) throw new Error('stripe indisponible')
+        if (etat.pendantCreation) etat.pendantCreation()
         etat.sessions.push({ p, cle: o && o.idempotencyKey }); return { id: `cs_${etat.sessions.length}`, url: `https://checkout.test/${etat.sessions.length}` }
       },
       retrieve: async (id) => {
@@ -106,6 +110,7 @@ class FauxStripe {
       },
       expire: async (id) => {
         etat.expirees.push({ id, attacheeA: etat.tentative && etat.tentative.checkout_session_id })
+        if (etat.pendantExpire) etat.pendantExpire()
         if (etat.expirePanne) throw new Error('expire impossible')
         return { id, status: 'expired' }
       }
@@ -464,5 +469,36 @@ test('constat 5 : une carte TENUE par un autre paiement en cours se dit « en co
   etat.rpc.bon_tenir = () => ({ data: null, error: { message: 'bon_tenu' } })
   const res = await payer({ code: 'RQND-7KQ2M-X9HTA' })
   assert.deepEqual([res.code, res.corps.error], [409, 'carte_en_cours'])
+})
+
+// ─── Review 2 du lot B1 ─────────────────────────────────────────────────────
+test('LE TEST QUI COMPTE (review 2, constat 1) : la tentative a avance pendant la creation de la Session — elle n est PAS rattachee, elle est expiree', async () => {
+  remise()
+  // L'autre onglet paie le sejour par la carte pendant que Stripe cree cette Session.
+  etat.pendantCreation = () => { etat.tentative = { ...etat.tentative, status: 'booked' } }
+  const res = await payer()
+  assert.deepEqual([res.code, res.corps.error, res.corps.raison], [409, 'reessayez', 'statut_modifie'])
+  assert.deepEqual(etat.expirees.map(e => e.id), ['cs_1'], 'la Session neuve est expiree')
+  assert.strictEqual(etat.tentative.checkout_session_id, null, 'jamais rattachee a une tentative reservee')
+})
+
+test('review 2, constat 1 : la meme Session deja rattachee par une soumission identique n est pas expiree', async () => {
+  remise()
+  etat.pendantCreation = () => { etat.tentative = { ...etat.tentative, checkout_session_id: 'cs_1' } }
+  const res = await payer()
+  assert.equal(res.code, 200)
+  assert.equal(res.corps.url, 'https://checkout.test/1')
+  assert.equal(etat.expirees.length, 0)
+})
+
+test('LE TEST QUI COMPTE (review 2, constat 1) : la re-attache apres un echec d expiration exige une tentative toujours en attente', async () => {
+  remise()
+  etat.tentative = avecSession({ gift_card_id: null, gift_card_cents: 0 })
+  etat.ouverte = { id: 'cs_old', status: 'open', url: 'https://checkout.test/old' }
+  etat.pendantExpire = () => { etat.tentative = { ...etat.tentative, status: 'booked' } }
+  etat.expirePanne = true
+  etat.relue = { status: 'open' }
+  await payer({ code: 'RQND-7KQ2M-X9HTA' })
+  assert.strictEqual(etat.tentative.checkout_session_id, null, 'payee, elle sonnera en orphelin au lieu d etre ignoree')
 })
 

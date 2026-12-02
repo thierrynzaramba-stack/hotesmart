@@ -256,6 +256,22 @@ async function traiter (evenement, hote) {
   // Sans ce garde-fou, un `completed` rejoue apres l'etape 3 ferait reculer une
   // tentative de `booked` a `paid` — et la reservation serait recreee.
   if (!transitionPermise(tentative.status, cible)) {
+    // ⚠ SAUF UN SECOND ENCAISSEMENT (lot B1, review 2, constat 1). Un
+    // `completed` rejoue porte le PaymentIntent deja enregistre : c'est un
+    // retard, on l'ignore. Un `completed` d'une AUTRE Session sur une tentative
+    // deja reservee ou remboursee (payee entre-temps par la carte cadeau, ou
+    // par une autre Session) est de l'argent encaisse une seconde fois : il
+    // SONNE, une fois par Session.
+    const autrePaiement = cible === ETAT.PAYE && evenement.type.startsWith('checkout.session.')
+      && objet.payment_intent && objet.payment_intent !== tentative.payment_intent_id
+      && objet.id !== tentative.checkout_session_id
+    if (autrePaiement) {
+      console.error('[book-webhook] SECOND paiement', tentative.id, objet.id)
+      await alerter('paiement_incoherent', hote.user_id, null,
+        `Session ${objet.id} payee pour la tentative ${tentative.id}, deja ${tentative.status}. `
+        + 'Argent encaisse une SECONDE fois, rien de cree. A REMBOURSER A LA MAIN.', `incoherent:${objet.id}`)
+      return
+    }
     console.log(`[book-webhook] transition ignoree ${tentative.status} -> ${cible}`)
     return
   }
@@ -278,7 +294,10 @@ async function traiter (evenement, hote) {
       await alerter('paiement_incoherent', hote.user_id, null,
         `Session ${objet.id} payee pour la tentative ${tentative.id}, mais elle ne correspond plus a la tentative `
         + `(encaisse ${encaisse} centimes, attendu ${attendu} ; carte cadeau ${carteSession} sur la Session, `
-        + `${carteTentative} sur la tentative). Argent encaisse, AUCUNE reservation creee. A TRAITER A LA MAIN.`)
+        + `${carteTentative} sur la tentative). Argent encaisse, AUCUNE reservation creee. A TRAITER A LA MAIN.`,
+        // Une alarme PAR SESSION (review 2, constat 3) : sans cle, l'anti-spam
+        // taisait la seconde incoherence de l'heure, tous comptes confondus.
+        `incoherent:${objet.id}`)
       return
     }
   }
