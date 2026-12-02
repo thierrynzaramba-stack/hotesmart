@@ -5365,3 +5365,56 @@ Bagnères passent seconde rang 1, Régina rang 2), tests/proposition-par-rang.te
 tests/cleaning-garde.test.js, tests/cleaning-sync-menages-entite.test.js,
 tests/menages-public-offre.test.js, tests/menages-equipe.test.js,
 tests/menages-mode-rang-dom.test.js (les deux menus et l'avertissement, dans un vrai DOM).
+
+## Un ménage passé n'est plus proposé ; un refus ne réveille plus un ménage annulé (2 décembre 2026)
+
+Spec : docs/specs/spec-menages-passes-et-annules.md. Constats (a) et (b) remontés par la
+recette du lot 3 PWA, transmis par le chef de file le 30 novembre 2026.
+
+**Décision de Thierry (30 novembre 2026)** : « un ménage dont le jour de départ est passé, faut-il
+encore le proposer ? » — « moi-même ». Plus aucune proposition sur un départ passé ; l'hôte
+l'attribue avec « Assigner ». Le ménage du jour même reste proposé. Acceptées dans la foulée : la
+fiche n'offre plus que « Assigner » sur un ménage passé, et une proposition s'arrête au plus tard
+à minuit le jour du départ.
+
+**(a) La garde vit dans `deciderParGarde`, une seule fois** (`departPasse`, comparaison au jour de
+PARIS — `jourDeParis` — jamais au jour UTC). Tous les chemins qui proposent passent par elle :
+création, réassignation, résurrection, pose différée, élargissement, suite d'une expiration,
+relève d'un refus, rattrapage. Un départ passé : porteuse d'office gardée (rien à valider) ;
+sinon `unassigned`, motif « Depart passe : a attribuer par l'hote. », `passe: true`, ni
+`differee` (motif faux), ni bridée (alerte des jours), ni `orphaned`. Aucune alerte nouvelle :
+« À traiter » le montre en « Non terminé ». Une expiration ou un refus sur un ménage que
+personne ne porte garde son comportement (`orphaned` + alerte), puisqu'il ne reste personne.
+`dansLaFenetreDeProposition` garde sa borne J−1 : elle sert aussi aux alertes de trou de garde.
+- `echeanceOffre` est bornée à la **fin du jour de départ** (minuit à Paris, le lendemain) et
+  rend `null` quand elle est passée : « pas de proposition ». ⚠ Deux appelants ne le
+  traitaient pas (review, constat 2) — la relève d'un refus et le rattrapage — et écrivaient
+  un tour sans échéance (`menages_offre_datee`) : corrigés, et `remplacanteApresRefus` ne lit
+  plus l'horloge qu'une fois. Un test fige l'invariant « tour non vide ⟹ échéance, au même
+  instant ». `minuitParis` a été **déplacé** d'api/menages-public.js vers
+  lib/cleaning/menage-perdants.js.
+- **Décision de Thierry du 2 décembre 2026 (review, constat 1)** : dans la dernière heure du
+  jour de départ, une proposition peut ne durer que quelques minutes (la borne de minuit
+  l'emporte sur l'heure minimale). « Proposer quand même », plutôt que « Assigner » seul dès
+  23 h. Le guide le dit.
+- La fiche juge « passé » au **jour de Paris, relu à chaque rendu** (review, constat 3) : le
+  jour du navigateur, figé au chargement, se trompait hors de France et après minuit.
+- « Proposer » de l'hôte (`reassigner`, seul chemin hors `deciderParGarde`) : 409 sur un départ
+  passé ; une personne d'office reste assignée directement (ce n'est pas une proposition) ;
+  « Assigner » et « Personne » restent possibles.
+
+**(b) `repondreALOffre`** refuse un ménage `cancelled` dès la lecture (409), avant tout calcul
+de relève, toute écriture et toute notification — « Ce ménage a été annulé. » seulement à une
+personne du tour, le refus générique aux autres (review, constat 4) ; et le **refus
+final** porte enfin `.neq('status','cancelled')`, comme l'acceptation et le refus « le tour
+continue ». Non retenu : effacer la proposition à l'annulation (la résurrection Q47 s'en sert
+pour dire « de nouveau prévu »).
+
+**Tests** : tests/cleaning-assign.test.js (le test « une échéance n'est JAMAIS dans le passé »
+est retourné pour un jour passé : il n'y a plus d'échéance du tout), tests/cleaning-sync-menages-entite.test.js (le test Q52 « constat 4b », qui gravait
+une proposition née pour un départ d'hier, est retourné et le dit),
+tests/menages-reassignation.test.js, tests/menages-public-offre.test.js,
+tests/menages-liaisons.test.js (rattrapage, échéance nulle), tests/pwa-prendre-menage.test.js
+(`minuitParis` lu à sa nouvelle place), tests/menages-mode-rang-dom.test.js (« Proposer »
+absent sur un ménage passé, « Retirer la proposition » conservé, dans un vrai DOM). Review :
+docs/recette/reviews-menages-passes-et-annules.md.

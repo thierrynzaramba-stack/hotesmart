@@ -34,7 +34,10 @@ function preparer ({ profil = { id: MARIE, first_name: 'Marie', active: true },
                      erreurLiaisons = null,
                      // Ce que rend la relecture d'après une course perdue
                      // (`.eq('id', …)`) : la ligne telle qu'une collègue l'a laissée.
-                     relu = null } = {}) {
+                     relu = null,
+                     // Le jour de départ que le double reconnaît (lot
+                     // menages-passes-et-annules : un départ d'hier).
+                     depart = DEPART } = {}) {
   const etat = { majs: [], journal: [], incidents: [], requetes: [], notifs: [] }
   const client = {
     from (table) {
@@ -117,7 +120,7 @@ function preparer ({ profil = { id: MARIE, first_name: 'Marie', active: true },
             const bon = a.f.user_id === U &&
                         String(a.f.property_id) === '209413' &&
                         String(a.f.booking_id) === 'b1' &&
-                        a.f.departure_date === DEPART
+                        a.f.departure_date === depart
             return Promise.resolve({ data: bon ? menage : null, error: null })
           }
           return Promise.resolve({ data: null, error: null })
@@ -736,4 +739,104 @@ test('un refus partiel efface aussi l\'ancienne colonne : rien de périmé ne re
   await handler(post('refuserMenage'), reponse())
   const maj = etat.majs.find(m => m.table === 'menages')
   assert.strictEqual(maj.row.offered_to, null)
+})
+
+// ─── UN MÉNAGE ANNULÉ NE SE RÉPOND PLUS (constat (b), 30 novembre 2026) ───────
+// docs/specs/spec-menages-passes-et-annules.md §4. L'annulation pose `cancelled`
+// SANS effacer la proposition (la résurrection Q47 en a besoin). Le refus final
+// n'avait pas la condition « pas annulé » : une page restée ouverte réveillait le
+// ménage — statut réécrit, relève sollicitée pour un séjour qui n'existe plus.
+
+test('ANNULÉ : la DERNIÈRE du tour refuse un ménage annulé — 409, rien d’écrit, personne de sollicité, aucune alerte', async () => {
+  const etat = preparer({ menage: { id: 'm1', provider_id: null, proposee_a: [MARIE], status: 'cancelled' },
+                          liaisons: LIAISONS_TROIS })
+  const handler = require('../api/menages-public')
+  const res = reponse()
+  await handler(post('refuserMenage'), res)
+  assert.strictEqual(res.code, 409)
+  assert.match(res.body.error, /annulé/)
+  assert.strictEqual(etat.majs.length, 0, 'aucune écriture')
+  assert.strictEqual(etat.notifs.length, 0, 'la relève n’est pas sollicitée')
+  assert.strictEqual(etat.incidents.length, 0, 'l’hôte n’est pas alerté pour un séjour disparu')
+  assert.strictEqual(etat.journal.length, 0)
+  assert.ok(!etat.requetes.some(r => r.table === 'property_cleaning_providers'),
+    'la relève n’est même pas calculée')
+})
+
+test('ANNULÉ : le refus final porte la condition « pas annulé » — la course entre lecture et écriture', async () => {
+  // Lu vivant, annulé juste avant l'update : seule la condition posée sur
+  // l'écriture l'empêche de reprendre vie.
+  const etat = preparer({ menage: { id: 'm1', provider_id: null, proposee_a: [MARIE], status: 'offered' } })
+  const handler = require('../api/menages-public')
+  await handler(post('refuserMenage'), reponse())
+  const maj = etat.majs.find(m => m.table === 'menages')
+  assert.deepStrictEqual(maj.neq, { c: 'status', v: 'cancelled' })
+})
+
+test('ANNULÉ : accepter un ménage annulé est refusé DÈS LA LECTURE, sans tentative d’écriture', async () => {
+  const etat = preparer({ menage: { id: 'm1', provider_id: null, proposee_a: [MARIE], status: 'cancelled' } })
+  const handler = require('../api/menages-public')
+  const res = reponse()
+  await handler(post('accepterMenage'), res)
+  assert.strictEqual(res.code, 409)
+  assert.match(res.body.error, /annulé/, 'le mot juste, pas « plus disponible »')
+  assert.strictEqual(etat.majs.length, 0)
+})
+
+test('PASSÉ : la dernière du tour refuse un ménage d’HIER — la suite n’est pas sollicitée, l’hôte tranche', async () => {
+  // Décision de Thierry (30 novembre 2026) : un départ passé n'est plus proposé.
+  // La relève passe par `deciderParGarde`, qui rend un tour vide : personne ne
+  // porte, donc verrou et alerte, comme une file épuisée.
+  const auj = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })
+  const d = new Date(`${auj}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 1)
+  const hier = d.toISOString().slice(0, 10)
+  const etat = preparer({ menage: { id: 'm1', provider_id: null, proposee_a: [MARIE], status: 'offered' },
+                          liaisons: LIAISONS_TROIS.filter(l => l.provider_id !== REGINA), depart: hier })
+  const handler = require('../api/menages-public')
+  const res = reponse()
+  await handler(post('refuserMenage', { departure_date: hier }), res)
+  assert.strictEqual(res.code, null, 'pas de refus : le refus passe')
+  assert.strictEqual(res.body.escalade, false, 'la troisième (rang 2) n’est PAS sollicitée')
+  assert.strictEqual(etat.notifs.length, 0)
+  const maj = etat.majs.find(m => m.table === 'menages')
+  assert.strictEqual(maj.row.status, 'orphaned')
+  assert.strictEqual(etat.incidents.length, 1, 'l’hôte est alerté : c’est à lui d’assigner')
+})
+
+test('ANNULÉ : à qui n’est PAS dans le tour, on ne dit pas « annulé » — le refus générique, comme avant', async () => {
+  // Review du lot, constat 4 : ce chemin ne borne pas le périmètre du lien ;
+  // dire « annulé » à n'importe quelle prestataire du compte lui apprenait l'état
+  // d'un ménage d'un autre bien.
+  const etat = preparer({ menage: { id: 'm1', provider_id: null, proposee_a: ['p-lena'], status: 'cancelled' } })
+  const handler = require('../api/menages-public')
+  const res = reponse()
+  await handler(post('refuserMenage'), res)
+  assert.strictEqual(res.code, 409)
+  assert.strictEqual(res.body.error, 'Cette offre n\'est plus disponible')
+  assert.strictEqual(etat.majs.length, 0)
+})
+
+test('ÉCHÉANCE NULLE : la relève d’un refus ne pose JAMAIS un tour sans échéance', async () => {
+  // Review du lot, constat 2 : si `echeanceOffre` rend `null` (jour de départ
+  // fini) alors que le moteur a désigné un tour, écrire `proposee_a` sans
+  // `offer_expires_at` viole `menages_offre_datee` — le refus partait en 503.
+  // On force ce cas : `echeanceOffre` rend null, le reste est réel.
+  const etat = preparer({ menage: { id: 'm1', provider_id: null, proposee_a: [MARIE], status: 'offered' },
+                          liaisons: LIAISONS_TROIS.filter(l => l.provider_id !== REGINA) })
+  const assign = require('../lib/cleaning/assign')
+  const vraie = assign.echeanceOffre
+  assign.echeanceOffre = () => null
+  try {
+    const handler = require('../api/menages-public')
+    const res = reponse()
+    await handler(post('refuserMenage'), res)
+    const maj = etat.majs.find(m => m.table === 'menages')
+    assert.ok(maj, 'le refus est écrit')
+    assert.ok(!(maj.row.proposee_a && maj.row.proposee_a.length && !maj.row.offer_expires_at),
+      'jamais un tour sans échéance')
+    assert.strictEqual(res.body.escalade, false)
+    assert.strictEqual(etat.notifs.length, 0, 'personne n’est prévenu d’une proposition qui n’existe pas')
+  } finally {
+    assign.echeanceOffre = vraie
+  }
 })

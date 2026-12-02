@@ -586,3 +586,58 @@ test('Q45 : un avis de retrait qui ÉCHOUE ne défait pas le geste', async () =>
   assert.strictEqual(etat.majs[0].row.provider_id, null)
   assert.deepStrictEqual(res.body.retraits, { a_prevenir: 1, prevenues: 0 })
 })
+
+// ─── UN MÉNAGE PASSÉ NE SE PROPOSE PLUS (décision de Thierry, 30 novembre 2026) ──
+// docs/specs/spec-menages-passes-et-annules.md §3.6. « Proposer » est le seul
+// chemin qui propose sans passer par `deciderParGarde` : sa garde est ici.
+// ⚠ Le jour se juge À PARIS, comme le serveur (`aVenir`).
+const jourParis = (decalage) => {
+  const auj = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })
+  const d = new Date(`${auj}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + decalage)
+  return d.toISOString().slice(0, 10)
+}
+
+test('PASSÉ : « Proposer » sur un ménage d’hier est refusé en 409 — rien d’écrit, rien annoncé, rien au journal', async () => {
+  const hier = jourParis(-1)
+  const { handler, etat } = preparer({ liaison: { rang: 2, requires_ack: true }, dateAttendue: hier })
+  const res = reponse()
+  await handler(post({ ...CORPS, provider_id: NOUVELLE, departure_date: hier }), res)
+  assert.strictEqual(res.code, 409)
+  assert.match(res.body.error, /Assigner/, 'le refus dit quoi faire à la place')
+  assert.strictEqual(etat.majs.length, 0)
+  assert.strictEqual(etat.propositions.length, 0)
+  assert.strictEqual(etat.journal.length, 0)
+})
+
+test('PASSÉ : « Assigner » un ménage d’hier reste possible — c’est le geste que Thierry a choisi', async () => {
+  const hier = jourParis(-1)
+  const { handler, etat } = preparer({ liaison: { rang: 2, requires_ack: true }, dateAttendue: hier })
+  const res = reponse()
+  await handler(post({ ...CORPS, provider_id: NOUVELLE, departure_date: hier, mode: 'assigner' }), res)
+  assert.strictEqual(res.code, 200)
+  assert.strictEqual(etat.majs[0].row.status, 'accepted')
+  assert.strictEqual(etat.majs[0].row.provider_id, NOUVELLE)
+})
+
+test('PASSÉ : une personne D’OFFICE reste assignée directement, même en mode « proposer »', async () => {
+  // Ce n'est pas une proposition : elle n'a rien à valider.
+  const hier = jourParis(-1)
+  const { handler, etat } = preparer({ liaison: { rang: 1, requires_ack: false }, dateAttendue: hier })
+  const res = reponse()
+  await handler(post({ ...CORPS, departure_date: hier }), res)
+  assert.strictEqual(res.code, 200)
+  assert.strictEqual(etat.majs[0].row.status, 'accepted')
+})
+
+test('PASSÉ : le ménage DU JOUR se propose toujours', async () => {
+  const auj = jourParis(0)
+  const { handler, etat } = preparer({ liaison: { rang: 2, requires_ack: true }, dateAttendue: auj })
+  const res = reponse()
+  await handler(post({ ...CORPS, provider_id: NOUVELLE, departure_date: auj }), res)
+  // Le seul 409 possible le jour même : après minuit à Paris entre la garde et
+  // l'échéance — on ne l'éprouve pas ici, `echeanceOffre` est testée à part.
+  assert.strictEqual(res.code, 200)
+  assert.deepStrictEqual(etat.majs[0].row.proposee_a, [NOUVELLE])
+  assert.ok(Date.parse(etat.majs[0].row.offer_expires_at) > Date.now())
+})

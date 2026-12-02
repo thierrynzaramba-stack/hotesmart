@@ -16,6 +16,7 @@ const traductionAvis = require('../lib/avis/traduction')
 const { chargerLiaisons, chargerDisponibilites, chargerRefus,
         deciderParGarde, echeanceOffre, proposeesDe } = require('../lib/cleaning/assign')
 const { notifierProposition } = require('../lib/cleaning/notifier-prestataire')
+const { minuitParis } = require('../lib/cleaning/menage-perdants')
 const abosPresta = require('../lib/push/abonnements-prestataires')
 // Le module des clés, pas celui de l'envoi : celui-ci chargerait `web-push`
 // à chaque démarrage à froid, pour lire deux variables (review lot 3, constat 7).
@@ -1380,10 +1381,27 @@ async function repondreALOffre (req, res, token, { accepte, propertyId, bookingI
     return res.status(503).json({ error: 'Service temporairement indisponible' })
   }
   if (!menage) return res.status(404).json({ error: 'Ménage introuvable' })
+  // ⚠ UN MENAGE ANNULE NE SE REPOND PLUS, NI OUI NI NON (constat (b) de la
+  // recette du lot 3 PWA, 30 novembre 2026 ; spec-menages-passes-et-annules §4).
+  // L'annulation pose `cancelled` SANS effacer la proposition — la resurrection
+  // (Q47) en a besoin pour dire « de nouveau prevu ». Une page restee ouverte
+  // pouvait donc refuser un menage annule : le refus final reecrivait son statut
+  // (`offered`, `accepted`, `orphaned`) et la releve recevait une notification
+  // pour un sejour qui n'existe plus. On s'arrete ici, AVANT tout calcul de
+  // releve, toute ecriture et toute notification ; la condition posee sur
+  // chaque ecriture plus bas tient la course entre cette lecture et l'update.
   // Le tour en cours, tel qu'il etait a la lecture : c'est sur cette liste
   // EXACTE que portent les ecritures conditionnelles ci-dessous.
   const tourLu = proposeesDe(menage)
   const moi = String(profil.id)
+  // ⚠ LE MOT « ANNULE » N'EST DIT QU'A UNE PERSONNE DU TOUR (review du lot,
+  // constat 4) : ce chemin ne borne pas le perimetre du lien, et n'importe
+  // quelle prestataire du compte aurait appris, par lui, qu'un menage d'un
+  // autre bien etait annule. Les autres lisent le refus generique, comme avant.
+  if (menage.status === 'cancelled') {
+    return res.status(409).json({ error: tourLu.includes(moi) ? 'Ce ménage a été annulé.'
+                                                               : 'Cette offre n\'est plus disponible' })
+  }
 
   if (accepte) {
     // ⚠ C'EST ICI, ET SEULEMENT ICI, QUE LA RESPONSABILITE SE TRANSFERE.
@@ -1543,6 +1561,11 @@ async function repondreALOffre (req, res, token, { accepte, propertyId, bookingI
     })
     .eq('id', menage.id)
     .contains('proposee_a', tourLu).containedBy('proposee_a', tourLu)
+    // ⚠ LA MEME CONDITION QUE L'ACCEPTATION ET LE REFUS « LE TOUR CONTINUE »
+    // (constat (b), 30 novembre 2026). C'etait la seule ecriture de cette
+    // fonction sans elle : un menage annule entre la lecture et l'update
+    // reprenait vie avec un statut et une releve.
+    .neq('status', 'cancelled')
     .select('id')
   if (errMaj) {
     console.error('[menages-public] refus echec:', errMaj.message)
@@ -1667,7 +1690,12 @@ async function remplacanteApresRefus ({ userId, propertyId, departureDate, menag
         exclus.has(String(l.provider_id != null ? l.provider_id : l.providerId)))),
       regles: dispos.regles, exceptions: dispos.exceptions, conges: dispos.conges
     }
-    const choix = deciderParGarde(bien, departureDate, { exclus })
+    // ⚠ UN SEUL INSTANT pour la decision et l'echeance (review du lot
+    // menages-passes-et-annules, constat 2) : lire l'horloge deux fois laissait
+    // minuit passer entre les deux — un tour decide « du jour », une echeance
+    // « jour fini » (null), et un refus en 503 sur `menages_offre_datee`.
+    const maintenant = Date.now()
+    const choix = deciderParGarde(bien, departureDate, { exclus, maintenant })
 
     // ⚠ LA PORTEUSE D'OFFICE EST RENDUE MEME SANS PERSONNE A SOLLICITER.
     // Sortir des qu'il n'y a plus de proposition jetait ce repli — et depuis la
@@ -1697,13 +1725,18 @@ async function remplacanteApresRefus ({ userId, propertyId, departureDate, menag
     // personne qui porte deja. Son echeance partage le temps restant entre les
     // rangs qui restent (derniere minute).
     const dejaLa = porteurId || porteuse
-    const proposees = (choix.proposees || []).filter(id => !dejaLa || String(id) !== String(dejaLa))
+    const candidatesDuTour = (choix.proposees || []).filter(id => !dejaLa || String(id) !== String(dejaLa))
+    // ⚠ UNE ECHEANCE NULLE VEUT DIRE « PAS DE PROPOSITION » (jour de depart
+    // fini, `echeanceOffre`), comme dans `colonnesAssignation` : on ne rend
+    // jamais un tour sans echeance, que la base refuserait.
+    const echeance = candidatesDuTour.length ? echeanceOffre(departureDate, maintenant, choix.rangsRestants) : null
+    const proposees = echeance ? candidatesDuTour : []
 
     if (!proposees.length && !porteuse) return null
     return {
       proposees,
       rang: choix.rang,
-      echeance: proposees.length ? echeanceOffre(departureDate, Date.now(), choix.rangsRestants) : null,
+      echeance: proposees.length ? echeance : null,
       porteuse
     }
   } catch (e) {
@@ -2198,19 +2231,10 @@ async function validerMonMenage (req, res, token, { propertyId, bookingId, depar
 // l'ouest l'instant UTC est POSTERIEUR au debut local de la journee : le « 24 h
 // avant » de l'hote s'appliquait en realite avec ~28 h de marge. On calcule donc
 // le decalage de Paris a cet instant, et on le retire.
-function minuitParis (jour) {
-  const commeUTC = Date.parse(`${jour}T00:00:00Z`)
-  if (!Number.isFinite(commeUTC)) return NaN
-  const fmt = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Europe/Paris', hour12: false,
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit'
-  })
-  const p = {}
-  for (const part of fmt.formatToParts(new Date(commeUTC))) p[part.type] = part.value
-  const heureParis = Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour === '24' ? '00' : p.hour}:${p.minute}:${p.second}Z`)
-  return commeUTC - (heureParis - commeUTC)
-}
+// ⚠ `minuitParis` VIT DESORMAIS DANS lib/cleaning/menage-perdants.js (lot
+// menages-passes-et-annules, 2 decembre 2026) : le moteur s'en sert pour borner
+// une proposition a la fin du jour de depart. Une seule definition, importee
+// en tete de ce fichier.
 
 const RETRAIT_DELAI_DEFAUT = 24
 

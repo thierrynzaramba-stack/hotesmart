@@ -1038,6 +1038,12 @@ async function validerMenage (l) {
 // différents sur le même ménage — c'est le défaut que ce lot a déjà payé deux
 // fois (les cases de jours, puis le badge « Vu »).
 //
+// Le jour À PARIS, maintenant (`AAAA-MM-JJ`) : le référentiel du serveur
+// (`aVenir`, lib/cleaning/menage-perdants.js).
+function jourDeParisCourant () {
+  return new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })
+}
+
 // `cible` : { bienId, bookingId, date, qui, proposeesA, expireLe }.
 function htmlGestesAssignation (cible) {
   const dejaLa = cible.qui && cible.qui.id ? String(cible.qui.id) : null
@@ -1045,16 +1051,30 @@ function htmlGestesAssignation (cible) {
   // Une proposition court-elle ? Les deux surfaces ne nomment pas la même
   // chose : la bulle porte `expireLe`, la fiche `proposeesA`.
   const propose = !!((cible.proposeesA || []).length || cible.expireLe)
+  // ⚠ UN MÉNAGE PASSÉ NE SE PROPOSE PLUS (décision de Thierry, 30 novembre
+  // 2026 ; docs/specs/spec-menages-passes-et-annules.md) : l'hôte l'attribue
+  // avec « Assigner ». Le bouton disparaît, et le serveur refuse en 409 si on
+  // l'appelait quand même — le masquage est un confort, la garde est là-bas.
+  // ⚠ LE JOUR DE PARIS, RELU À CHAQUE RENDU, COMME LE SERVEUR (review du lot,
+  // constat 3). `AUJOURDHUI` est le jour du NAVIGATEUR, figé au chargement :
+  // aux Antilles, « Proposer » restait offert le soir sur un ménage que le
+  // serveur jugeait déjà passé ; à La Réunion, il disparaissait la nuit alors
+  // que le serveur l'acceptait ; et une page restée ouverte après minuit
+  // l'offrait sur le ménage de la veille.
+  const passe = !!cible.date && String(cible.date) < jourDeParisCourant()
   const ligne = (p) => `<div class="men-chx__p">
       <span class="men-chx__nom">${esc(p.prenom || '')}</span>
-      <button type="button" class="btn btn--secondary men-chx__b"
-              data-presta="${esc(p.id)}" data-mode="proposer">${esc(t('menages.proposer'))}</button>
+      ${passe ? '' : `<button type="button" class="btn btn--secondary men-chx__b"
+              data-presta="${esc(p.id)}" data-mode="proposer">${esc(t('menages.proposer'))}</button>`}
       <button type="button" class="btn btn--secondary men-chx__b"
               data-presta="${esc(p.id)}" data-mode="assigner">${esc(t('menages.assigner'))}</button>
     </div>`
+  const aide = passe
+    ? esc(t('menages.passe_assigner'))
+    : `${esc(t('menages.proposer'))} : ${esc(t('menages.proposer_aide'))} ·
+      ${esc(t('menages.assigner'))} : ${esc(t('menages.assigner_aide'))}`
   return `<p class="caption muted men-chx__t">${esc(t('menages.changer_qui'))}
-      <span class="men-chx__aide">${esc(t('menages.proposer'))} : ${esc(t('menages.proposer_aide'))} ·
-      ${esc(t('menages.assigner'))} : ${esc(t('menages.assigner_aide'))}</span></p>` +
+      <span class="men-chx__aide">${aide}</span></p>` +
     (offrables.length
       ? offrables.map(ligne).join('')
       : `<p class="caption muted men-chx__t">${esc(t('menages.changer_vide'))}</p>`) +
