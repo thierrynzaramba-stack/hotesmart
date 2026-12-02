@@ -19,7 +19,7 @@ const JETON = 'o'.repeat(43)
 const page = nom => fs.readFileSync(path.join(__dirname, '..', 'pages', nom), 'utf8')
 const attendre = () => new Promise(r => setTimeout(r, 30))
 
-function charger (nom, url, repondre) {
+function charger (nom, url, repondre, preparer) {
   const appels = []
   // jsdom ne navigue pas : une redirection se lit dans ses erreurs « Not
   // implemented: navigation », qu'on recueille au lieu de les afficher.
@@ -36,6 +36,7 @@ function charger (nom, url, repondre) {
       }
       Object.defineProperty(w.navigator, 'language', { value: 'fr-FR' })
       w.print = () => { appels.push({ u: 'print' }) }
+      if (preparer) preparer(w)
     }
   })
   return { dom, w: dom.window, d: dom.window.document, appels, navigations }
@@ -274,4 +275,67 @@ test('LE TEST QUI COMPTE : le bon porte un QR par logement, seulement vers un si
     assert.ok(p.d.querySelector('#qr img[src^="data:image/svg+xml"]'), 'le petit QR reste')
     assert.equal(p.d.querySelectorAll('#qr svg').length, 0)
   }
+})
+
+// ─── D24 (Thierry, 2 decembre 2026) : le petit QR en bas de la carte, au centre ─
+test('D24 : le petit QR « Infos et conditions » est SOUS les conditions, hors de la rangee des logements', async () => {
+  const p = charger('bon.html', `https://hote.test/bon#${'j'.repeat(43)}`, () => ({ status: 200, corps: { bon: { ...BON, biens: [{ ...SITES[0], qr_svg: '<svg></svg>' }] } } }))
+  await attendre()
+  const infos = p.d.getElementById('qr').closest('.qr')
+  const conditions = p.d.getElementById('conditions')
+  assert.equal(infos.parentElement, p.d.getElementById('bon'), 'le bloc est un enfant direct de la carte')
+  assert.equal(infos.closest('.bas'), null, 'il n est plus dans la rangee des logements')
+  assert.ok(conditions.compareDocumentPosition(infos) & p.w.Node.DOCUMENT_POSITION_FOLLOWING, 'il vient apres les conditions')
+  assert.equal(infos.nextElementSibling, null, 'il est le dernier element de la carte')
+  assert.equal(p.d.getElementById('scanner').textContent, 'Infos et conditions')
+})
+
+// jsdom ne calcule aucune mise en page : on lui donne celle du navigateur, en
+// fonction de la taille du texte des lignes et de la classe `serre`. `exces`
+// rend de combien de pixels le petit QR sortirait de la carte.
+function chargerMesure (exces) {
+  return charger('bon.html', `https://hote.test/bon#${'j'.repeat(43)}`, () => ({ status: 200, corps: { bon: BON } }), (w) => {
+    const vide = { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }
+    w.Element.prototype.getBoundingClientRect = function () {
+      const d = this.ownerDocument
+      const bon = d.getElementById('bon')
+      if (this === bon) return { ...vide, bottom: 870 }
+      if (this.classList.contains('qr') && this.parentElement === bon) {
+        const lignes = d.getElementById('lignes')
+        const taille = parseFloat(lignes.style.getPropertyValue('--taille-lignes'))
+        const limite = 870 - (parseFloat(w.getComputedStyle(bon).paddingBottom) || 0)
+        return { ...vide, bottom: limite + exces(taille, lignes.classList.contains('serre')) }
+      }
+      return vide
+    }
+  })
+}
+const tailleLue = p => p.d.getElementById('lignes').style.getPropertyValue('--taille-lignes')
+
+test('D24 : un message ordinaire garde ses 18 px', async () => {
+  const p = chargerMesure(() => -10)
+  await attendre()
+  assert.equal(tailleLue(p), '18px')
+  assert.equal(p.d.getElementById('lignes').classList.contains('serre'), false)
+})
+
+test('LE TEST QUI COMPTE (D24) : un long message reduit le texte des lignes jusqu a ce que le petit QR tienne', async () => {
+  const p = chargerMesure((t) => (t - 14) * 10)
+  await attendre()
+  assert.equal(tailleLue(p), '14px', 'la plus grande taille ou le QR tient')
+  assert.equal(p.d.getElementById('lignes').classList.contains('serre'), false, 'les retours a la ligne restent')
+})
+
+test('D24 : un message en nombreuses lignes courtes est fondu en un paragraphe en dernier recours', async () => {
+  const p = chargerMesure((t, serre) => serre ? (t - 16) * 10 : 100)
+  await attendre()
+  assert.equal(p.d.getElementById('lignes').classList.contains('serre'), true)
+  assert.equal(tailleLue(p), '16px', 'on recommence a 18 px une fois fondu')
+})
+
+test('D24 : jamais sous 12 px, meme si rien ne tient', async () => {
+  const p = chargerMesure(() => 100)
+  await attendre()
+  assert.equal(tailleLue(p), '12px')
+  assert.equal(p.d.getElementById('vue').hidden, false, 'la carte reste affichee')
 })

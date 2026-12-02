@@ -34,7 +34,7 @@
   .barre button { min-height: 44px; border: 0; border-radius: 10px; background: #B23A64; color: #fff; font: inherit; font-weight: 600; padding: 0 22px; cursor: pointer; }
   .etat { max-width: 560px; margin: 60px auto; background: #fff; border-radius: 14px; padding: 22px; font-size: 16px; text-align: center; }
   .cadre { overflow: auto; padding: 0 12px 32px; }
-  .bon { position: relative; width: 1123px; height: 794px; margin: 0 auto; padding: 40px 56px; background: #fff; overflow: hidden; display: flex; flex-direction: column; gap: 20px; box-shadow: 0 4px 24px rgba(27,35,64,.12); }
+  .bon { position: relative; width: 1123px; height: 794px; margin: 0 auto; padding: 40px 56px 28px; background: #fff; overflow: hidden; display: flex; flex-direction: column; gap: 20px; box-shadow: 0 4px 24px rgba(27,35,64,.12); }
   .deco { position: absolute; right: -90px; top: -110px; }
   .tete { position: relative; display: flex; justify-content: space-between; align-items: center; }
   .entete { font-family: Outfit, sans-serif; font-weight: 600; font-size: 14px; letter-spacing: .18em; text-transform: uppercase; color: #B23A64; }
@@ -45,7 +45,8 @@
   .lignes { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
   .ligne { display: flex; align-items: baseline; gap: 12px; border-bottom: 1px solid #C9CDDA; padding-bottom: 8px; }
   .ligne .l { font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #4A5068; width: 120px; flex: none; }
-  .ligne .v { font-size: 18px; white-space: pre-line; }
+  .ligne .v { font-size: var(--taille-lignes, 18px); white-space: pre-line; }
+  .lignes.serre .ligne .v { white-space: normal; }
   .droite { flex: 0 0 300px; display: flex; flex-direction: column; justify-content: center; gap: 16px; background: #1B2340; color: #fff; border-radius: 20px; padding: 28px; }
   .petit { font-size: 13px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #F3D3DE; }
   .valeur { font-family: Outfit, sans-serif; font-weight: 700; font-size: 60px; line-height: 1.1; }
@@ -63,10 +64,14 @@
   .bien .desc { font-size: 14px; line-height: 1.45; color: #4A5068; }
   .bien .site { font-size: 14px; font-weight: 500; color: #B23A64; overflow-wrap: anywhere; }
   .bien a.site { text-decoration: underline; text-underline-offset: 2px; }
-  .qr { flex: 0 0 110px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; }
+  /* D24 (Thierry, 2 decembre 2026) : le petit QR « Infos et conditions » en bas
+     de la carte, au centre, sous les conditions. */
+  .qr { position: relative; margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
   .qr img { width: 72px; height: 72px; display: block; }
   .qr .phrase { font-size: 11px; font-weight: 600; line-height: 1.25; color: #4A5068; }
-  .test { position: relative; margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: #FDECEC; color: #9B1C1C; font-size: 14px; font-weight: 600; text-align: center; }
+  /* D24 : le bandeau de test est pose dans la marge du haut, hors du flux — il
+     prenait 66 px de hauteur, et le petit QR du bas sortait de la page. */
+  .test { position: absolute; z-index: 1; top: 8px; left: 56px; right: 56px; margin: 0; padding: 4px 12px; border-radius: 8px; background: #FDECEC; color: #9B1C1C; font-size: 13px; font-weight: 600; text-align: center; }
   .pied { position: relative; border-top: 1px solid #C9CDDA; padding-top: 12px; font-size: 12px; line-height: 1.5; color: #4A5068; }
   @media print {
     body { background: #fff; }
@@ -105,9 +110,9 @@
       </div>
       <div class="bas">
         <div class="biens" id="biens"></div>
-        <div class="qr"><div id="qr" role="img"></div><div class="phrase" id="scanner"></div></div>
       </div>
       <div class="pied" id="conditions"></div>
+      <div class="qr"><div id="qr" role="img"></div><div class="phrase" id="scanner"></div></div>
     </article>
   </div>
 </div>
@@ -194,6 +199,38 @@ function rendre (b) {
   texte('conditions', b.conditions);
 }
 
+// D24 : la carte est une page A4 de hauteur FIXE, et le petit QR « Infos et
+// conditions » en occupe le bas. Un long message (300 caracteres, plus les
+// noms) pousserait ce QR hors de la page : coupe a l'impression, il ne se
+// scannerait plus. On reduit alors le texte des lignes « Pour / De la part de /
+// Message », un pixel a la fois, jusqu'a ce que le QR tienne — jamais sous
+// TAILLE_MIN. Un message ordinaire garde ses 18 px (mesure en navigateur).
+// Dernier recours, pour un message fait de nombreuses lignes courtes (un
+// poeme) : ses retours a la ligne sont fondus en un paragraphe (classe
+// `serre`), et on recommence. Aux bornes de saisie (150, 100 et 300
+// caracteres), un paragraphe tient a 12 px.
+var TAILLE_LIGNES = 18, TAILLE_MIN = 12;
+function ajuster () {
+  var bon = $('bon'), infos = bon.querySelector('.qr'), lignes = $('lignes');
+  function deborde () {
+    var marge = parseFloat(getComputedStyle(bon).paddingBottom) || 0;
+    return infos.getBoundingClientRect().bottom > bon.getBoundingClientRect().bottom - marge + 0.5;
+  }
+  function tenir () {
+    var taille = TAILLE_LIGNES;
+    lignes.style.setProperty('--taille-lignes', taille + 'px');
+    while (taille > TAILLE_MIN && deborde()) {
+      taille -= 1;
+      lignes.style.setProperty('--taille-lignes', taille + 'px');
+    }
+    return !deborde();
+  }
+  lignes.classList.remove('serre');
+  if (tenir()) return;
+  lignes.classList.add('serre');
+  tenir();
+}
+
 async function charger () {
   var jeton = location.hash.replace(/^#/, '');
   if (!/^[A-Za-z0-9_-]{43}$/.test(jeton)) { texte('etat', E.introuvable); return; }
@@ -206,6 +243,10 @@ async function charger () {
     rendre(j.bon);
     $('etat').hidden = true;
     $('vue').hidden = false;
+    // Mesure une fois la vue affichee, puis de nouveau quand les polices sont
+    // la : elles changent la hauteur du texte.
+    ajuster();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(ajuster);
   } catch (e) {
     texte('etat', E.panne);
   }

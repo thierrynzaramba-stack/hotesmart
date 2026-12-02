@@ -16,7 +16,9 @@ logement**, vers le site du logement, où se fait la réservation ; le
 bénéficiaire paiera avec son code, dans une case « carte cadeau », quand le
 moteur l'acceptera (lot B1). Un QR plus petit, « Infos et conditions », mène
 à `/utiliser/<jeton de l'offre>#<code>` (décision D22, 1er décembre 2026 ;
-spec §15 bis).
+spec §15 bis) ; il est en bas de la carte, au centre, et la carte réduit le
+texte d'un long message pour qu'il y tienne (D24, 2 décembre 2026 ; spec
+§15 quater).
 
 **Lot A1 livré (cette KB)** : migration, achat, création du bon au webhook,
 e-mails à l'acheteur et à l'hôte, page imprimable avec QR, page « Utiliser mon
@@ -227,6 +229,9 @@ n'affiche aucun solde : ce serait une seconde porte d'essai des codes.
   Enregistrer en PDF », QR en SVG dessinés par le serveur (`qrcode`, MIT) :
   un par logement depuis `site_url` (D22), et le petit QR « Infos et
   conditions » vers « Utiliser mon bon ». Pas de `site_url` https, pas de QR.
+  Le petit QR est le dernier élément de la carte, centré (D24) ; `ajuster`
+  réduit le texte « Pour / De la part de / Message » de 18 à 12 px au plus,
+  puis fond les retours à la ligne, pour qu'il ne sorte jamais de la page.
 
 ## 5. Le contenu d'une offre (`gift_card_offers.content`)
 

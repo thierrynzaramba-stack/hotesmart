@@ -971,6 +971,8 @@ bon est fermée. Choix : « laisser tel quel », B1 le plus vite possible.
 
 **À reprendre au lot A2 (PDF)** : la même mise en page — un QR par logement et
 le petit QR d'informations.
+⚠ **Déplacé depuis par D24** (§15 quater) : le petit QR est désormais en bas
+de la carte, au centre, sous les conditions.
 
 ### 15 bis.1 Case performance
 
@@ -1018,3 +1020,57 @@ les deux e-mails tels qu'envoyés, les dictionnaires français et les titres des
 trois pages, les titres et les détails des alertes, avec un minimum de textes
 lus **par source** ; un seul « bon » visible est un rouge. Le nom du produit
 Stripe est vérifié à part (`tests/bons-cadeaux-public.test.js`).
+
+## 15 quater. D24 — le petit QR en bas de la carte, au centre (2 décembre 2026)
+
+**Demande de Thierry**, à la vérification d'A1-bis en production : « petite
+modification esthétique de la carte : le QR code Infos et conditions en bas de
+la page, au centre ». Mesuré avant de coder : posé sous les conditions, le
+petit QR ne tient pas sur la page A4 avec un long message (300 caractères,
+plus les noms) — coupé à l'impression, il ne se scannerait plus. Deux options
+lui ont été présentées : entre les deux logements (tient toujours), ou tout en
+bas en réduisant le texte du message quand il est long. **Choix de Thierry
+(2 décembre) : tout en bas, sous les conditions.**
+
+**Ce que le lot code** (le code : `pages/bon.html` seul ; branche
+`bons-cadeaux-qr-infos-bas`, partie de `main`) :
+1. Le bloc « Infos et conditions » quitte la rangée des logements : il est le
+   dernier élément de la carte, centré, sous les conditions (`margin-top:
+   auto` le pose en bas). Les deux cartes de logement prennent toute la
+   largeur. Le QR garde sa taille (72 px), toujours plus petit que ceux des
+   logements (84 px).
+2. La marge du bas de la carte passe de 40 à 28 px : sans elle, une carte
+   ordinaire débordait déjà de 2 px.
+3. **La carte se règle à son texte** (`ajuster`) : si le petit QR sort de la
+   carte, le texte des lignes « Pour / De la part de / Message » descend d'un
+   pixel à la fois, de 18 jusqu'à 12 px au plus bas. En dernier recours (un
+   message en nombreuses lignes courtes, un poème), ses retours à la ligne
+   sont fondus en un paragraphe et on recommence. La mesure est refaite quand
+   les polices sont chargées.
+4. Le bandeau « CARTE DE TEST » passe dans la marge du haut, hors du flux : il
+   prenait 66 px et faisait sortir le petit QR des cartes de test — celles de
+   la recette.
+
+**Mesuré en navigateur sans écran** (Chrome, polices du dépôt), à l'écran et à
+l'impression, sept cas : la carte de la recette, un message moyen, les trois
+champs à leurs bornes (150, 100 et 300 caractères), la carte de la recette et
+celle aux bornes en carte de test, un message de 11 lignes et un de 22. Chaque fois : le petit QR dans la
+carte et centré, une seule page au PDF. Un message ordinaire garde ses 18 px ;
+les bornes passent à 12 px ; les messages en lignes courtes sont fondus, à
+14 px. Le bandeau de test finit 8 px au-dessus de l'en-tête.
+
+**Garde** : `tests/bons-cadeaux-pages.test.js`, cinq tests D24 — la place du
+bloc dans la carte, et la règle de réduction sur une mise en page simulée
+(18 px gardés, réduction jusqu'au premier palier qui tient, paragraphe en
+dernier recours, jamais sous 12 px). Les cinq rougissent contre `main`
+(`57c96d62`), et trois mutations de `ajuster` sont toutes tuées.
+
+**À reprendre au lot A2 (PDF)** : la même mise en page, et la même règle de
+réduction du texte.
+
+### 15 quater.1 Case performance
+
+Sans objet pour les appels, les requêtes et les octets : aucun appel de plus,
+la réponse de `lire` est inchangée. La réduction se fait dans le navigateur,
+au plus 14 passages de mesure (7 tailles, deux passes), une fois à
+l'affichage et une fois les polices chargées.
