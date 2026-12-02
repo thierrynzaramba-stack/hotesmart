@@ -753,3 +753,24 @@ d'office une vente faite.
 
 Tests : `tests/moteur-creation.test.js` (fin du fichier) et
 `tests/founder-notify-sans-sms.test.js` (le type réveille et a un libellé).
+
+## 14. La carte cadeau dans le moteur (lot B1 des cartes cadeaux, 2 décembre 2026)
+
+Le moteur accepte une carte cadeau à l'étape du paiement. Règles et contrat :
+`docs/kb/bons-cadeaux.md` §3.12 à §3.15, spec `spec-bons-cadeaux.md` §16. Ce
+que le moteur doit savoir :
+
+- **La part bancaire seule va à Stripe** : `amount_cents` de la tentative reste
+  le total du séjour ; `gift_card_cents` est la part carte, figée sur la
+  tentative. `parts(t)` (`lib/moteur-creation.js`) est la seule règle de
+  découpe.
+- **Un séjour payé entièrement par carte n'a pas de Session** : `api/book-pay.js`
+  passe la tentative en `paid` par `bon_debiter_tentative` et appelle
+  `creerDepuisTentative` lui-même ; un échec de création sonne au fondateur.
+- **La tenue de la carte est convertie avant le POST au CRS**, comme les nuits
+  sont tenues avant lui ; `echecCertain` rend la carte (`bon_recrediter`) et ne
+  rembourse à Stripe que la part bancaire, si elle existe.
+- **Une Session expirée** lève la tenue de la carte (`api/book-webhook.js`).
+- **Les e-mails au voyageur** (`lib/email-voyageur.js`) disent le total, la
+  part carte cadeau et la part carte bancaire ; le remboursement dit la carte
+  recréditée. Sans carte, ils sont ceux d'avant, à l'identique.

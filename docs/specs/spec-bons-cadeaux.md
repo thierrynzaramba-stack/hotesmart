@@ -292,6 +292,7 @@ moteur §3.6).
 | D24 | *(2 décembre 2026)* Le petit QR « Infos et conditions » **en bas de la carte, au centre**, sous les conditions ; la carte réduit le texte d'un long message pour qu'il tienne. Détail : §15 quater. |
 | D25 | *(2 décembre 2026, réponse revue par Thierry)* **B2 aussi avant Noël** : le ré-crédit automatique d'une carte après annulation dans le délai de la politique part **avec** B1, dès la mise en production. Détail : §16.8. |
 | D26 | *(2 décembre 2026, réponse revue par Thierry)* La case « Carte cadeau » **s'affiche sur tous les logements** ; un code sur un logement hors offre est refusé. Détail : §16.8. |
+| D27 | *(2 décembre 2026)* **Une API pour les sites vitrines** : coeurdevie65.com et ofurofutari.fr vérifient eux-mêmes un code et affichent solde, dates et un bouton « Réserver » par logement, code pré-rempli. La déduction reste sur la page de réservation d'HôteSmart. Un seul compteur d'essais faux : 5 par quart d'heure et par adresse IP. Détail : §16.9. |
 
 ### 4.3 Vérifications
 
@@ -1027,7 +1028,8 @@ Stripe est vérifié à part (`tests/bons-cadeaux-public.test.js`).
 **Go de Thierry** (2 décembre, « lot B ») : B1 passe **avant A2**. Le §7.1 a été
 relu contre `main` `57c96d62` ; ce chapitre dit ce qui tient, ce que D22 change,
 ce que le lot A n'a pas créé, l'ordre des commits et ce qui attend Thierry.
-**Rien n'est codé avant sa réponse.**
+Codé le 2 décembre, sur son go (« go ») après D25 à D27 : ce qui est livré, et
+ce qui reste à faire de son côté, est au §16.10.
 
 ### 16.1 Ce qui tient
 
@@ -1071,49 +1073,78 @@ refus qu'un code inconnu).
 
 ### 16.4 L'ordre des commits
 
-1. migration, testée sous PGlite (les fonctions, leurs refus, la concurrence de
-   deux tenues sur la même carte) ;
-2. `lib/bons-cadeaux/utilisation.js` : résoudre un code, appliquer D1, D3 et le
-   mode, calculer la part carte cadeau — un seul module, appelé par la
-   vérification et par le paiement ;
-3. `api/book-pay.js` : `action: 'verifier-code'` (essais limités, §7.1
-   point 2), puis le paiement avec code (points 3 à 6) ;
-4. `lib/moteur-creation.js` et `api/book-webhook.js` : conversion de la tenue,
-   `echecCertain` (point 7), expiration (point 9) ;
-5. `pages/book.html` : la case (sur tous les logements, D26), la déduction dans le récapitulatif
-   (« Carte cadeau − 80 € · À payer 70 € »), les refus traduits ;
-6. `lib/email-voyageur.js` : confirmation et remboursement disent les deux
-   montants séparément ;
-7. ouverture de « Utiliser ma carte » et date `redeem_opens_on` ramenée au
-   jour de la mise en production ;
-8. le ré-crédit automatique à l'annulation (D25, §16.5).
+Prévu en huit, livré en cinq (les points 5 à 7 du plan sont partis ensemble) :
+
+1. **migration** (`migrations/2026-12-02-bons-cadeaux-b1.sql`, avec son
+   contrôle), testée sous PGlite : les fonctions, leurs refus, deux tenues
+   concurrentes sur la même carte ;
+2. **vérifier un code** : `lib/bons-cadeaux/utilisation.js` (résoudre, D1, D3,
+   le mode, la part carte — un seul module pour la vérification et le
+   paiement) et `action: 'verifier'` sur `api/bon-public.js` — **pas** sur
+   `api/book-pay.js` comme prévu : depuis D27 la même vérification sert aussi
+   les sites vitrines, et `bon-public` est l'endpoint public des cartes ;
+3. **payer** : `api/book-pay.js` (tenue sous le verrou des nuits, part
+   bancaire seule à Stripe, séjour payé entièrement par carte sans Stripe),
+   `lib/moteur-creation.js` (conversion de la tenue avant le CRS,
+   `echecCertain` qui rend la carte) et `api/book-webhook.js` (tenue levée à
+   l'expiration de la Session) ;
+4. **la page, les e-mails, l'ouverture** : la case sur tous les logements
+   (D26), la déduction (« Carte cadeau − 80 € · À payer 70 € »), les refus
+   traduits, le code du fragment `#code=` ; les e-mails disent les deux parts ;
+   `RESERVATION_PAR_BON_OUVERTE = true` ;
+5. **le ré-crédit automatique à l'annulation** (D25, §16.5).
 
 ### 16.5 B2 avant Noël aussi (D25)
 
-Le ré-crédit **automatique** à l'annulation (D6) part avec B1 : un commit 8,
-après le 7, sur la même branche — un consommateur du dispatcher compare la date
-d'annulation à la politique figée sur la tentative et appelle `bon_recrediter`
-(`reason = annulation_politique`), une fois par tentative. Il touche le
-dispatcher du cœur : il se code seul. La fiche de réservation (« payé par carte
-cadeau : 80 € ») et le bloc Revenus (D14) suivent sur une branche à part,
-avant Noël.
+Le ré-crédit **automatique** à l'annulation (D6) part avec B1 (commit 5) : le
+consommateur 5 du dispatcher (`consommateurCarteCadeau`,
+`lib/booking-changes-dispatch.js`) appelle `bon_recrediter`
+(`reason = annulation_politique`), une fois par tentative, quand :
+
+- l'évènement est un `cancelled` et le cœur dit **vraiment** annulée (un
+  blocage, une demande ou une modification ne rendent rien) ;
+- la tentative du moteur est retrouvée **sur le compte** par
+  `provider_booking_id` (aucun appel provider), et elle porte une part carte ;
+- le jour où le cœur a appris l'annulation (`created_at` de l'évènement, **à
+  Paris**) tombe **au plus tard** N jours avant l'arrivée, ce jour compris :
+  `j14` = 14, `j7` = 7, `flexible_j2` = 2 ; `non_remboursable` ou une politique
+  inconnue : jamais. Règle unique : `annulationDansLeDelai`
+  (`lib/bons-cadeaux/regles.js`).
+
+Hors délai, la carte reste débitée. La part carte bancaire reste le geste
+manuel de l'hôte dans Stripe (§3.6). Un échec sonne au fondateur (seuil 1) —
+l'évènement n'est jamais rejoué, une carte non rendue ne se rattrape pas
+seule — et une carte annulée entre-temps sonne aussi.
+
+**Lecture de D12 retenue** : un ré-crédit (échec du CRS ou annulation) porte
+la date de fin à **la plus tardive** de la date actuelle et d'aujourd'hui
++ 3 mois (Paris) — jamais plus tôt qu'avant.
+
+Il touche le dispatcher du cœur : à dire au chef de file à la remise. La fiche
+de réservation (« payé par carte cadeau : 80 € ») et le bloc Revenus (D14)
+suivent sur une branche à part, avant Noël.
 
 ### 16.6 Case performance (le lot touche `pages/book.html`)
 
 1. Un écran = un endpoint : inchangé — la page garde sa lecture
    (`GET /api/book-public`) ; la vérification d'un code est un `POST` **à la
-   demande**, jamais au chargement.
+   demande**. Une seule exception : la page ouverte avec `#code=` (lien de
+   « Utiliser ma carte » ou d'un site vitrine) vérifie ce code au chargement,
+   puis le retire de l'adresse.
 2. Donnée non urgente : sans objet.
 3. Cache navigateur : sans objet — et le disponible d'une carte n'est **jamais**
    mis en cache (c'est de l'argent).
-4. `private, no-store` sur la réponse de `verifier-code`, posé avant le premier
-   refus (405 compris).
+4. `private, no-store` sur toute réponse de `api/bon-public.js`, `verifier`
+   compris, posé en tête du handler, avant le premier refus (405 compris).
 5. Fichiers statiques : aucun ajouté.
 6. Lectures de plus de 1000 lignes : aucune (lectures par clé).
-7. Budget : **aucun appel de plus au premier affichage** ; un test compte les
-   appels de la page au chargement.
-8. Mesure avant / après au commit 5 : appels au chargement (4 `fetch` dans la
-   page aujourd'hui), octets de `pages/book.html` (44 245 aujourd'hui).
+7. Budget : **aucun appel de plus au premier affichage** sans `#code=` ; un
+   test compte les appels de la page au chargement (`tests/book-page-carte.test.js`).
+8. Mesure avant / après (commit 4) : `pages/book.html` **44 245 → 54 001
+   octets** (+ 9 756 : la case, ses états, les refus en trois langues) ;
+   `fetch` dans la page **4 → 5**, le cinquième à la demande (ou au chargement
+   avec `#code=` seulement) ; requêtes Supabase par vérification : un compte
+   des essais, une lecture de la carte, une de ses logements — par clé.
 
 ### 16.7 Reviews et recette
 
@@ -1141,3 +1172,53 @@ réponses** qui valent.
 - **D26 — la case « Carte cadeau » s'affiche sur tous les logements.** Un code
   saisi sur un logement qui n'est dans aucune offre de la carte est refusé,
   avec le même message qu'un code inconnu (§7.1 point 2).
+- **D27 — une API pour les sites vitrines** (« fait un api sur otsmart qui
+  gère ça »). Détail au §16.9.
+
+### 16.9 L'API des sites vitrines (D27)
+
+`POST /api/bon-public`, corps `{ action: 'verifier', code, lang }` — et
+`lien` quand c'est la page de réservation qui demande. Réponses :
+
+- **200** `{ etat, solde_cents, devise, valable_du, valable_au, code, titre,
+  logements: [{ nom, etiquette, site, site_url, reservation_url }] }` —
+  `etat` : `actif`, `pas_encore`, `expire`, `epuise`, `annule`.
+  `reservation_url` = `https://<hôte>/book/<lien>#code=<code>` : le code dans
+  le **fragment**, jamais en paramètre (il ne part à aucun serveur) ; `null`
+  pour un logement sans lien de réservation actif.
+- **404** `code_invalide` — code inconnu, carte d'un autre mode, et, quand
+  la page de réservation demande, carte d'un autre hôte ou logement hors de
+  ses offres (D26) : un seul message, compté comme un essai faux ;
+  `lien_inconnu` pour un lien de réservation inexistant ;
+  **429** `trop_d_essais`.
+
+Règles :
+- **un seul compteur d'essais faux** pour les sites et la page de réservation :
+  5 par quart d'heure et par adresse IP, l'adresse **hachée**
+  (`gift_card_code_checks`, purgé au-delà d'un jour) ; l'adresse vient de
+  `x-vercel-forwarded-for`, que Vercel écrit lui-même ;
+- **CORS** pour `verifier` seulement, et seulement vers les origines déclarées
+  par les offres (`site` de chaque logement : https, avec et sans `www`,
+  relues toutes les 5 minutes) ;
+- le solde affiché est le **solde**, pas le disponible : une tenue d'un autre
+  paiement en cours ne se voit qu'au paiement, qui refuse alors avec
+  `carte_modifiee` et la part réelle ;
+- la vérification **ne déduit rien** : la déduction ne se fait qu'à l'étape du
+  paiement de la page de réservation.
+
+Le widget « Vous avez une carte cadeau ? » des deux sites vit dans le dépôt
+`sites-vitrines`, après B1.
+
+### 16.10 Ce qui est livré, et ce qui attend Thierry
+
+Branche `bons-cadeaux-b1`, partie de `main` `57c96d62`, cinq commits
+(§16.4). Reste, dans l'ordre :
+
+1. **la migration, appliquée avant le code** : staging, puis prod, chacune
+   prouvée par `migrations/2026-12-02-controle-bons-cadeaux-b1.sql` (sept
+   lignes, toutes `true` une fois appliquée) ;
+2. le merge par le chef de file, la **recette** du §16.7 sur staging avec
+   Thierry, puis son go prod ;
+3. la date `redeem_opens_on` des offres **n'a plus à bouger** : elle ne sert
+   qu'au bandeau « ouvre le … » de « Utiliser ma carte », que la page masque
+   dès que la réservation par carte est ouverte.
