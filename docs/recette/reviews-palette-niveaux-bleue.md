@@ -30,10 +30,10 @@ comparables ; aucun mode sombre actif.
 
 | constat | gravité | suite |
 |---|---|---|
-| 1 — légende : « pas encore ouverte » (barre `--text3`) à 1,21:1 de « séjour N-1 » (barre `#8C8C8C`), même forme ; « à vendre » contre « passée » à 1,04:1 | défaut | **corrigé** : la légende dessine l'état comme sa ligne (carré blanc à bord gauche pointillé, `pt()`), test Prédiction 3. « À vendre » / « passée » : défaut d'avant (1,13:1), **noté** au §4 de la spec |
+| 1 — légende : « pas encore ouverte » (barre `--text3`) à 1,21:1 de « séjour N-1 » (barre `#8C8C8C`), même forme ; « à vendre » contre « passée » à 1,04:1 | défaut | **corrigé** : la légende dessine l'état comme sa ligne (carré blanc à bord gauche pointillé, `pt()`), test Prédiction 3. « À vendre » / « passée » : défaut d'avant (1,13:1), **dette 159** du registre (§4 de la spec) |
 | 2 — calendrier du marché : favorable / pic à 1,71:1, encre blanche sur les deux, pas de chiffre de niveau dans la case | défaut | **décision de Thierry (30 novembre) : « bleu + repère sur Pic »** — anneau clair de 2 px sur les cinq consommateurs ; phrase de la spec corrigée ; test dédié |
 | 3 — `apps/yield/marche-global.html` : années en bleus de la même famille que les niveaux (courbe N à 1,12:1 du niveau 5) ; « ++ » de `prix.html` à ΔE 6,1 du niveau 4 | défaut (inventaire) | **décision de Thierry (30 novembre) : « années en gris »** — `#ABABAB` / `--text2` / `--text`, test dédié. Le « ++ » est un texte, pas un fond : laissé |
 | 4 — chiffres faux et commentaires périmés (2,99 → 2,55 ; 2,19 → 1,71 ; en-têtes de `yield-evenements.css` et du module ; « la ligne bleue » ; « 3,36:1 au pire » ; « 1,02-1,45:1 » ; liseré « 4 ou 5 » ; « moitié moins saturée ») | mineur | **corrigés** |
 | 5 — la règle 3 ne mesurait pas la distance au bleu des actions (#4470C4 passait) | mineur | **corrigé** : écart CIELAB ≥ 40 à `--blue` et `--info`, chroma ≤ 35 ; prouvé par mutation |
 | 6 — liseré mesuré contre son seul fond ; `var(--blue)` / `rgb()` non vus ; « distinct de non renseignée » vérifié par les seuls tirets | mineur | **corrigés** : meilleur du fond ou du liseré ≥ 3:1 sur les quatre fonds de ligne ; `var(--blue|--info)` et `rgb()/hsl()` refusés ; écart de couleur ≥ 1,3:1 exigé |
-| 7 — `.qpb-l.coupee { opacity: .55 }` atténue l'encre (pastille 3 à 2,45:1) | mineur, préexistant | **noté en dette** au §4 de la spec |
+| 7 — `.qpb-l.coupee { opacity: .55 }` atténue l'encre (pastille 3 à 2,45:1) | mineur, préexistant | **dette 160** du registre (§4 de la spec) |

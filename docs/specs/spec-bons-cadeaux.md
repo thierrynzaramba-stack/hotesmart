@@ -971,6 +971,8 @@ bon est fermée. Choix : « laisser tel quel », B1 le plus vite possible.
 
 **À reprendre au lot A2 (PDF)** : la même mise en page — un QR par logement et
 le petit QR d'informations.
+⚠ **Déplacé depuis par D24** (§15 quater) : le petit QR est désormais en bas
+de la carte, au centre, sous les conditions.
 
 ### 15 bis.1 Case performance
 
@@ -1018,3 +1020,83 @@ les deux e-mails tels qu'envoyés, les dictionnaires français et les titres des
 trois pages, les titres et les détails des alertes, avec un minimum de textes
 lus **par source** ; un seul « bon » visible est un rouge. Le nom du produit
 Stripe est vérifié à part (`tests/bons-cadeaux-public.test.js`).
+
+## 15 quater. D24 — le petit QR en bas de la carte, au centre (2 décembre 2026)
+
+**Demande de Thierry**, à la vérification d'A1-bis en production : « petite
+modification esthétique de la carte : le QR code Infos et conditions en bas de
+la page, au centre ». Mesuré avant de coder : posé sous les conditions, le
+petit QR ne tient pas sur la page A4 avec un long message (300 caractères,
+plus les noms) — coupé à l'impression, il ne se scannerait plus. Deux options
+lui ont été présentées : entre les deux logements (tient toujours), ou tout en
+bas en réduisant le texte du message quand il est long. **Choix de Thierry
+(2 décembre) : tout en bas, sous les conditions.**
+
+**Ce que le lot code** (le code : `pages/bon.html` seul ; branche
+`bons-cadeaux-qr-infos-bas`, partie de `main`) :
+1. Le bloc « Infos et conditions » quitte la rangée des logements : il est le
+   dernier élément de la carte, centré, sous les conditions (`margin-top:
+   auto` le pose en bas). Les deux cartes de logement prennent toute la
+   largeur. Le QR garde sa taille (72 px), toujours plus petit que ceux des
+   logements (84 px).
+2. La marge du bas de la carte passe de 40 à 28 px : sans elle, une carte
+   ordinaire débordait déjà de 2 px.
+3. **La carte se règle à son texte** (`ajuster`) : dès que le petit QR entre
+   dans la marge du bas, le texte des lignes « Pour / De la part de /
+   Message » descend d'un pixel à la fois, de 18 jusqu'à 12 px au plus bas.
+   Si ça ne suffit pas, deux paliers, chacun en repartant de 18 px :
+   (a) `serre` — les retours à la ligne du texte fondus en un paragraphe
+   (un message en nombreuses lignes courtes, un poème) ; (b) `compacte` — les
+   espacements verticaux de la carte resserrés (environ 40 px ; review D24,
+   constat 1 : les bornes tapées en majuscules dépassaient de 1 px au PDF
+   sans lui). La mesure est refaite quand les polices sont chargées, et
+   repart de zéro ; une carte masquée ne se mesure pas.
+4. Le bandeau « CARTE DE TEST » passe dans la marge du haut, hors du flux : il
+   prenait 66 px et faisait sortir le petit QR des cartes de test — celles de
+   la recette.
+5. Un mot très long dans les lignes revient à la ligne (`overflow-wrap:
+   anywhere`) au lieu de passer sous le bloc de la valeur (review D24,
+   constat 5 ; défaut d'avant le lot).
+
+**Mesuré en navigateur sans écran** (Chrome, polices du dépôt), à l'écran et à
+l'impression, douze cas : la carte de la recette ; un message moyen ; les trois
+champs à leurs bornes (150, 100 et 300 caractères), en minuscules, en
+majuscules et en lettres larges (« MAXIMILIEN WOLFGANG ») ; la carte de la
+recette, les bornes et les bornes en majuscules en carte de test ; un message
+de 11 lignes, de 22 lignes, et de 27 lignes en lettres larges ; un mot de
+90 lettres. Chaque fois : le petit QR dans la carte et centré, une seule page
+au PDF, le texte dans sa colonne. Un message ordinaire garde ses 18 px ; les
+bornes passent à 12 px ; les lignes courtes sont fondues, à 14 px ; les
+lettres larges passent par les deux paliers (14 et 12 px). Le bandeau de test
+finit 8 px au-dessus de l'en-tête.
+
+⚠ **Ce que `ajuster` ne règle pas : les textes de l'HÔTE.** Le titre et le
+sous-titre de l'offre ne sont pas réduits ; mesuré par la review, un
+sous-titre sur deux lignes dépasse de 27 px, un titre sur deux lignes de
+18 px. Aujourd'hui une seule offre existe et tient. **Le lot C (l'hôte crée
+ses offres) devra borner ces textes**, ou les faire entrer dans la réduction.
+
+**Garde** : `tests/bons-cadeaux-pages.test.js`, neuf tests D24 — la place du
+bloc dans la carte, les réglages mesurés en navigateur (marge, `margin-top`,
+bandeau hors du flux, retour à la ligne des mots longs), et la règle de
+réduction sur une mise en page simulée qui lit ce que la page APPLIQUE (le
+`white-space` et le `gap` calculés, aucune boîte sous `[hidden]`, polices qui
+arrivent après) : 18 px gardés, réduction au premier palier qui tient,
+paragraphe, resserrement, jamais sous 12 px, seconde passe aux polices qui
+repart de zéro, carte masquée non mesurée. Les neuf rougissent contre `main`
+(`57c96d62`) ; seize mutations de la page sont toutes tuées.
+
+**À reprendre au lot A2 (PDF)** : la même mise en page, et la même règle de
+réduction du texte.
+
+### 15 quater.1 Case performance
+
+- **Appels et requêtes** : sans objet — aucun appel de plus, la réponse de
+  `lire` est inchangée.
+- **Octets** : `pages/bon.html` passe de 13 164 à 16 068 octets (+2 904),
+  mesurés sur `main` et sur la branche.
+- **Navigateur** : la réduction lit la mise en page au plus 22 fois par appel
+  (7 tailles par palier, 3 paliers, plus la vérification que la carte est
+  affichée), et `ajuster` est appelé deux fois — à l'affichage et quand les
+  polices sont chargées : 44 lectures au plus. Une carte ordinaire n'en fait
+  que 3 par appel.

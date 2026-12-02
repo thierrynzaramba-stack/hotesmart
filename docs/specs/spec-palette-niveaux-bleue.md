@@ -101,11 +101,12 @@ confirmé par Thierry le 30 novembre (« bleu + repère sur Pic »).
   le même écran ;
 - les légendes « à vendre » (`--bg2`) et « passée, restée vide » (`#FAFAFA`)
   restent presque identiques (1,04:1 ; 1,13:1 avant le lot) — défaut d'avant,
-  à reprendre avec la légende entière ;
+  à reprendre avec la légende entière : **dette 159** (`docs/kb/dettes-v1.md`) ;
 - `.qpb-l.coupee { opacity: .55 }` (période coupée) atténue aussi l'encre : la
   pastille 3 y tombe à 2,45:1 (3,18 avant). Défaut d'avant, un peu aggravé ;
   la règle du dépôt est « on atténue le fond et le bord, jamais l'encre » —
-  **dette**, à reprendre avec la grille des périodes.
+  **dette 160** (`docs/kb/dettes-v1.md`), à reprendre avec la grille des
+  périodes.
 
 ## 5. Le téléphone
 
