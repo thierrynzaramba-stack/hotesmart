@@ -1819,5 +1819,7 @@
   "yfe.couper_fait": "“{nom}” no longer applies to this listing.",
   "yfe.reprendre_fait": "“{nom}” applies to this listing again.",
   "yfe.suppr_fait": "“{nom}” has been deleted.",
-  "yfe.suppr_deja": "“{nom}” had already been deleted."
+  "yfe.suppr_deja": "“{nom}” had already been deleted.",
+  "yfe.ajout_fait_non_relu": "“{nom}” has been added, but the list could not be reloaded: reload the page to see it.",
+  "yfe.suppr_reste": "“{nom}” has been deleted on these dates, but another entry with the same name, very close by, remains in the list."
 }

@@ -1819,5 +1819,7 @@
   "yfe.couper_fait": "« {nom} » ne s’applique plus à ce logement.",
   "yfe.reprendre_fait": "« {nom} » s’applique de nouveau à ce logement.",
   "yfe.suppr_fait": "« {nom} » est supprimé.",
-  "yfe.suppr_deja": "« {nom} » était déjà supprimé."
+  "yfe.suppr_deja": "« {nom} » était déjà supprimé.",
+  "yfe.ajout_fait_non_relu": "« {nom} » est ajouté, mais la liste n’a pas pu être relue : rechargez la page pour le voir.",
+  "yfe.suppr_reste": "« {nom} » est supprimé à ces dates, mais une autre saisie du même nom, toute proche, reste dans la liste."
 }

@@ -82,7 +82,7 @@
   </div>
   <div id="yfe-nouvel" data-bind="nouvel"></div>
   <!-- Ce qui arrive à un événement qui sort de la liste (supprimé) se dit ici. -->
-  <p class="yfe-annonce" data-bind="annonce" role="status" aria-live="polite" hidden></p>
+  <p class="yfe-annonce" data-bind="annonce" role="status" aria-live="polite"></p>
 
   <div class="yfe-liste" data-bind="liste"><p class="muted" data-i18n="common.loading"></p></div>
   <!-- 4b : l'échec d'enregistrement des années s'annonce ICI, une fois ; la
@@ -115,9 +115,10 @@ const t = (k, v) => I18n.t(k, v)
 const $ = (sel) => document.querySelector(sel)
 
 // ⚠ DEUX ENDPOINTS, ET UN SEUL AU CHARGEMENT (tests/budget-ecran.test.js) :
-// l'écran se lit en un appel ; les gestes (étape 3) écrivent sur
-// `PUT` / `PATCH /api/yield-evenements`, avec ses gardes d'écriture
-// (`reglages: write`) — masquer les gestes ne protège rien, le 403 si.
+// l'écran se lit en un appel ; les gestes écrivent sur `/api/yield-evenements`
+// — `PUT` (niveaux, étape 3), `PATCH` (largeur, crans d'avant, couper une date
+// commerciale), `POST` et `DELETE` (ajouter, supprimer : 4d) —, avec ses gardes
+// d'écriture (`reglages: write`) : masquer les gestes ne protège rien, le 403 si.
 const ECRAN = '/api/ecran/evenements'
 const ECRITURE = '/api/yield-evenements'
 const CACHE = 'yield-evenements'
@@ -240,8 +241,8 @@ function peindreSelecteur () {
 }
 
 function viderEcran (message) {
-  for (const z of ['frise-zone', 'filtres', 'ajouter', 'annonce']) $(`[data-bind="${z}"]`).hidden = true
-  for (const z of ['legende', 'frise', 'alertes', 'nouvel']) $(`[data-bind="${z}"]`).innerHTML = ''
+  for (const z of ['frise-zone', 'filtres', 'ajouter']) $(`[data-bind="${z}"]`).hidden = true
+  for (const z of ['legende', 'frise', 'alertes', 'nouvel', 'annonce']) $(`[data-bind="${z}"]`).innerHTML = ''
   $('[data-bind="sous-titre"]').textContent = ''
   $('[data-bind="age"]').hidden = true
   $('[data-bind="liste"]').innerHTML = `<p class="yfe-alerte">${esc(message)}</p>`
@@ -269,8 +270,8 @@ function peindre () {
   if (changementEnCours()) {
     $('[data-bind="sous-titre"]').textContent = (etat.biens.find(b => b.id === etat.bienVoulu) || {}).nom || ''
     $('[data-bind="age"]').hidden = true
-    for (const z of ['frise-zone', 'filtres', 'ajouter', 'annonce']) $(`[data-bind="${z}"]`).hidden = true
-    for (const z of ['legende', 'frise', 'alertes', 'nouvel']) $(`[data-bind="${z}"]`).innerHTML = ''
+    for (const z of ['frise-zone', 'filtres', 'ajouter']) $(`[data-bind="${z}"]`).hidden = true
+    for (const z of ['legende', 'frise', 'alertes', 'nouvel', 'annonce']) $(`[data-bind="${z}"]`).innerHTML = ''
     $('[data-bind="liste"]').innerHTML = `<p class="muted">${esc(t('common.loading'))}</p>`
     return
   }
@@ -300,9 +301,10 @@ function peindre () {
   ajouter.setAttribute('aria-expanded', String(!!(peutAjouter && etat.ajout.ouvert)))
   $('[data-bind="nouvel"]').innerHTML = peutAjouter && etat.ajout.ouvert
     ? rendreNouvelEvenement(etat.ajout, d.limites, { occupe: etat.occupe }, fmt) : ''
-  const annonce = $('[data-bind="annonce"]')
-  annonce.textContent = etat.annonce || ''
-  annonce.hidden = !etat.annonce
+  // ⚠ JAMAIS `hidden` : une région vivante qui paraît en même temps que son
+  // texte n'est pas toujours lue (review du 2 décembre 2026). Vide, elle ne
+  // prend aucune place.
+  $('[data-bind="annonce"]').textContent = etat.annonce || ''
   if (!calcule) {
     $('[data-bind="legende"]').innerHTML = ''
     $('[data-bind="frise"]').innerHTML = ''
@@ -458,6 +460,7 @@ async function charger () {
       etat.ouvert = null
       etat.nuit = null
       oublierGestes()
+      etat.ajout = { ...BROUILLON_VIDE }
       // ⚠ L'ÉCRAN DU LOGEMENT REFUSÉ S'EFFACE AVANT LA RELECTURE (re-review de
       // l'étape 2) : sinon, si la relecture échoue, il restait affiché comme
       // « dernières données connues » — celles d'un logement que le serveur
@@ -530,6 +533,7 @@ async function lancerGeste (ev, source, libelle, operations, { retrait = false, 
   if (etat.occupe || !peutRegler()) return
   const bien = etat.data.bien
   etat.message = null
+  etat.pied = null
   if (!operations.length) { etat.geste = { ev, source, etat: 'rien', libelle, bien, message: rien, ligne }; peindre(); focusSur('[data-geste-annuler]'); return }
   if (operations.length > POSITIONS_PAR_GESTE) {
     etat.geste = { ev, source, etat: 'erreur', libelle, bien, ligne, message: t('yfe.err_trop', { max: POSITIONS_PAR_GESTE }) }
@@ -597,27 +601,51 @@ async function appliquerGeste () {
   if (r && (r.status === 409 || (r.data && Array.isArray(r.data.ecrites) && r.data.ecrites.length))) { etat.perime = true; await charger() }
 }
 
+// ⚠ UN GESTE NE VAUT QUE POUR LE LOGEMENT QUI L'A VU NAÎTRE — y compris
+// quand l'hôte en a choisi un autre pendant que l'écriture était en route :
+// l'écran affiché est alors encore l'ancien, mais le logement VOULU a changé
+// (review de 4d, 2 décembre 2026 : « ajouté » s'affichait sur le nouveau).
+const memeLogement = (bien) => !!etat.data && etat.data.bien === bien && (!etat.bienVoulu || etat.bienVoulu === bien)
+
+// Après une relecture, l'événement ouvert retrouvé par sa clé si son
+// identifiant (`cle|debut`) a changé ; `etat.ouvert` suit. Rend l'identifiant.
+function retrouverLOuvert (avant) {
+  if (evenementOuvert()) return etat.ouvert
+  if (!avant || !etat.data) return null
+  const x = (etat.data.evenements || []).find(e => e.cle === avant.cle && e.debut <= avant.fin && e.fin >= avant.debut)
+  etat.ouvert = x ? idEvenement(x) : null
+  return etat.ouvert
+}
+
 // La zone affichée (+ / −) et le retrait des crans d'avant : `PATCH`, sans
 // simulation — la largeur ne change aucun prix ; le retrait des crans se
 // confirme dans la carte avant de partir.
 async function reglerSegment (ev, corps, { dire = false, focus = null, texte = null } = {}) {
   if (etat.occupe || !peutRegler()) return
   const bien = etat.data.bien
+  const avant = evenementOuvert()
   etat.occupe = true
   etat.message = null
   etat.geste = null
   peindre()
   let r = null
   try { r = await ecrire('PATCH', { bien, ...corps }) } catch (e) { logger.error('Événements', e && e.message, e) }
-  if (!etat.data || etat.data.bien !== bien) { etat.occupe = false; peindre(); return }
+  if (!memeLogement(bien)) { etat.occupe = false; peindre(); return }
   etat.cransConfirmer = null
   if (r && r.ok) {
-    if (dire) etat.message = { ev, texte: texte || t('yfe.enregistre') }
     etat.perime = true
     await charger()
     etat.occupe = false
+    if (!memeLogement(bien)) { peindre(); return }
+    // ⚠ L'ÉVÉNEMENT PEUT CHANGER D'IDENTIFIANT EN CHANGEANT D'ÉTAT (review du
+    // 2 décembre 2026) : une date commerciale coupée n'a plus son samedi
+    // rattaché — la Saint-Valentin 2028 va du 12 au 14 février active, et
+    // seulement le 14 coupée. On la retrouve par sa clé, sinon la carte se
+    // fermait sans un mot et le focus tombait sur la page.
+    const id = retrouverLOuvert(avant) || ev
+    if (dire) etat.message = { ev: id, texte: texte || t('yfe.enregistre') }
     peindre()
-    redonnerLeFocus(focus, ev)
+    redonnerLeFocus(focus, id)
     return
   }
   etat.occupe = false
@@ -639,31 +667,47 @@ async function creerEvenement () {
   const v = corpsDeLAjout(etat.ajout, d.limites)
   if (v.erreur) {
     etat.ajout.message = t(v.erreur, v.valeurs)
+    etat.ajout.invalide = v.champ || null
     peindre()
-    focusSur(v.erreur === 'yfe.ajout_err_nom' || v.erreur === 'yfe.ajout_err_nom_long' ? '[data-nouvel-champ="nom"]' : '[data-nouvel-champ="debut"]')
+    focusSur(v.champ === 'nom' ? '[data-nouvel-champ="nom"]' : '[data-nouvel-champ="debut"]')
     return
   }
   const bien = d.bien
   etat.occupe = true
   etat.ajout.message = null
+  etat.ajout.invalide = null
   peindre()
   let r = null
   try { r = await ecrire('POST', { bien, ...v.corps }) } catch (e) { logger.error('Événements', e && e.message, e) }
-  // ⚠ UN GESTE NE VAUT QUE POUR LE LOGEMENT QUI L'A VU NAÎTRE.
-  if (!etat.data || etat.data.bien !== bien) { etat.occupe = false; peindre(); return }
+  // ⚠ UN GESTE NE VAUT QUE POUR LE LOGEMENT QUI L'A VU NAÎTRE : un autre
+  // choisi pendant l'envoi a déjà oublié ce brouillon, et rien ne s'y dit.
+  if (!memeLogement(bien)) { etat.occupe = false; peindre(); return }
   if (r && r.ok) {
-    const cree = r.data && r.data.evenement
+    const cree = (r.data && r.data.evenement) || {}
     // ⚠ LE BROUILLON NE SE VIDE QU'APRÈS UN AJOUT RÉUSSI.
     etat.ajout = { ...BROUILLON_VIDE }
     etat.perime = true
     // ⚠ OCCUPÉ JUSQU'À LA RELECTURE : aucun geste ne part sur l'écran d'avant.
     await charger()
     etat.occupe = false
-    // L'événement créé s'ouvre, s'il tombe dans les mois affichés ; sinon,
-    // l'annonce le dit — sans cela, rien ne bougerait à l'écran.
-    const e = cree && cree.id && etat.data ? (etat.data.evenements || []).find(x => x.id === cree.id) : null
+    if (!memeLogement(bien)) { peindre(); return }
     oublierGestes()
     etat.nuit = null
+    // ⚠ UNE RELECTURE RATÉE NE SE TAIT PAS : l'ajout est fait, la liste est
+    // celle d'avant (review du 2 décembre 2026 : « hors des mois affichés »
+    // se disait alors à tort).
+    if (etat.perime) {
+      etat.annonce = t('yfe.ajout_fait_non_relu', { nom: v.corps.nom })
+      peindre()
+      return
+    }
+    // L'événement créé s'ouvre, s'il tombe dans les mois affichés ; sinon,
+    // l'annonce le dit. Par son identifiant, et à défaut par son nom et ses
+    // dates : deux saisies du même nom à quelques jours forment UNE occurrence
+    // à l'écran, qui ne porte que l'identifiant de la première.
+    const evs = (etat.data && etat.data.evenements) || []
+    const e = (cree.id && evs.find(x => x.id === cree.id)) ||
+      evs.find(x => x.famille === 'mien' && x.nom === v.corps.nom && x.debut <= v.corps.fin && x.fin >= v.corps.debut) || null
     if (e) {
       etat.ouvert = idEvenement(e)
       etat.filtre = 'tous'
@@ -675,8 +719,18 @@ async function creerEvenement () {
     if (e) rendreLeFocus('data-ouvrir', etat.ouvert, false); else focusSur('[data-bind="ajouter"]')
     return
   }
+  // ⚠ SANS RÉPONSE, OU « EXISTE DÉJÀ », L'ÉCRAN SE RELIT : l'événement a pu
+  // être créé malgré le délai, ou l'être déjà — la liste doit le montrer.
+  const code = r && r.data && r.data.error
+  if (!r || code === 'evenement_en_double') {
+    etat.perime = true
+    await charger()
+    if (!memeLogement(bien)) { etat.occupe = false; peindre(); return }
+  }
   etat.occupe = false
   etat.ajout.message = erreurDAjout(r, t, d.limites)
+  etat.ajout.invalide = r && r.data && /^nom/.test(String(code || '')) ? 'nom'
+    : r && r.data && /^periode/.test(String(code || '')) ? 'dates' : null
   peindre()
   focusSur('[data-nouvel-creer]')
 }
@@ -694,16 +748,23 @@ async function supprimerEvenementOuvert () {
   try {
     r = await ecrire('DELETE', { bien, id: e.id }, ECRITURE + '?' + new URLSearchParams({ bien, id: e.id }))
   } catch (err) { logger.error('Événements', err && err.message, err) }
-  if (!etat.data || etat.data.bien !== bien) { etat.occupe = false; peindre(); return }
-  // 404 : déjà supprimé ailleurs (un autre onglet) — l'écran se relit pareil.
-  if (r && (r.ok || r.status === 404)) {
+  if (!memeLogement(bien)) { etat.occupe = false; peindre(); return }
+  // Seul `evenement_introuvable` veut dire « déjà supprimé » (un autre onglet) ;
+  // un autre 404 — le logement lui-même — est un refus comme un autre.
+  const deja = !!(r && r.status === 404 && r.data && r.data.error === 'evenement_introuvable')
+  if (r && (r.ok || deja)) {
     etat.ouvert = null
     etat.nuit = null
     oublierGestes()
-    etat.annonce = t(r.ok ? 'yfe.suppr_fait' : 'yfe.suppr_deja', { nom })
     etat.perime = true
     await charger()
     etat.occupe = false
+    if (!memeLogement(bien)) { peindre(); return }
+    // Deux saisies du même nom à quelques jours ne font qu'UNE carte : en
+    // supprimer une laisse l'autre. On dit ce qui reste, plutôt qu'un
+    // « supprimé » démenti par la liste.
+    const reste = !etat.perime && (etat.data.evenements || []).some(x => x.cle === e.cle && x.debut <= e.fin && x.fin >= e.debut)
+    etat.annonce = t(reste ? 'yfe.suppr_reste' : (deja ? 'yfe.suppr_deja' : 'yfe.suppr_fait'), { nom })
     peindre()
     focusSur('[data-bind="ajouter"]')
     return
@@ -763,11 +824,16 @@ function surGestion (cible) {
     if (quoi === 'reprendre') {
       // Reprendre ne retire rien : pas de confirmation (comme l'ancienne fenêtre).
       reglerSegment(etat.ouvert, { segment: e.cle, actif: true },
-        { dire: true, texte: t('yfe.reprendre_fait', { nom: nomEvenement(e, t, fmt.francais) }), focus: '[data-pied="couper"]' })
+        { dire: true, texte: t('yfe.reprendre_fait', { nom: nomEvenement(e, t, fmt.francais) }), focus: ['[data-pied="couper"]', '[data-pied="reprendre"]'] })
       return true
     }
     if (quoi === 'couper' || quoi === 'supprimer') {
+      // ⚠ UNE SEULE CONFIRMATION À LA FOIS : celle d'un niveau ou des crans
+      // d'avant s'efface (review du 2 décembre 2026).
       etat.pied = { ev: etat.ouvert, quoi }
+      etat.geste = null
+      etat.choix = new Set()
+      etat.cransConfirmer = null
       peindre()
       focusSur('[data-pied-confirmer]')
     }
@@ -788,7 +854,7 @@ function surGestion (cible) {
     if (quoi === 'supprimer') { supprimerEvenementOuvert(); return true }
     etat.pied = null
     reglerSegment(etat.ouvert, { segment: e.cle, actif: false },
-      { dire: true, texte: t('yfe.couper_fait', { nom: nomEvenement(e, t, fmt.francais) }), focus: '[data-pied="reprendre"]' })
+      { dire: true, texte: t('yfe.couper_fait', { nom: nomEvenement(e, t, fmt.francais) }), focus: ['[data-pied="reprendre"]', '[data-pied="couper"]'] })
     return true
   }
   return false
@@ -881,7 +947,7 @@ function surGeste (cible) {
     return true
   }
   if (cible.closest('[data-crans-retirer]')) {
-    if (!etat.occupe) { etat.cransConfirmer = etat.ouvert; peindre(); focusSur('[data-crans-confirmer]') }
+    if (!etat.occupe) { etat.cransConfirmer = etat.ouvert; etat.pied = null; peindre(); focusSur('[data-crans-confirmer]') }
     return true
   }
   if (cible.closest('[data-crans-annuler]')) {
@@ -1011,6 +1077,10 @@ $('[data-bind="bien"]').addEventListener('change', (ev) => {
   etat.ouvert = null
   etat.nuit = null
   oublierGestes()
+  // ⚠ LE BROUILLON S'OUBLIE AU CHOIX D'UN AUTRE LOGEMENT, pas seulement à la
+  // réception de son écran : une lecture ratée entre deux laissait passer le
+  // brouillon de La bulle sur un troisième logement (review du 2 décembre 2026).
+  etat.ajout = { ...BROUILLON_VIDE }
   const u = new URL(location.href)
   if (etat.bienVoulu) u.searchParams.set('bien', etat.bienVoulu); else u.searchParams.delete('bien')
   try { history.replaceState(null, '', u.pathname + u.search) } catch { /* sans historique */ }

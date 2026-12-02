@@ -1182,8 +1182,11 @@ Partie de `main` `dfa0a4cab5b1c8851cbc755eda2db023c1b2a8f6`. Domaine yield.
 un événement **déclaré** se supprime (il ne se « coupe » pas) ; une **date
 commerciale** se coupe et se reprend (elle ne se supprime pas) ; un événement
 **officiel** (vacances, fériés) ne se coupe ni ne se supprime. La page ne
-montre que les gestes permis, et le serveur refuse les autres (403 sans
-`reglages: write`).
+montre que les gestes permis. Le serveur, lui, refuse tout geste sans
+`reglages: write` sur le logement (403) ; et depuis la review de l'étape 1, il
+refuse aussi de couper (`actif`) autre chose qu'une date commerciale (400
+`actif_reserve_aux_dates_commerciales`). Supprimer ne vise que la table des
+événements déclarés, filtrée sur le logement : un officiel n'y est pas.
 
 ### 19.3 Les quatre étapes
 
@@ -1303,3 +1306,28 @@ l'événement ouvert restent atteignables au pouce (44 px).
 3. Ouvrir la Saint-Valentin : « Ne pas appliquer à ce logement », confirmer ;
    puis « Appliquer à ce logement ».
 4. Ouvrir « Festival de test » : « Supprimer », confirmer ; il sort de la liste.
+
+**Review de l'étape 1** (`dfa0a4cab5b1c8851cbc755eda2db023c1b2a8f6..05e44360a5ec245505ae6b30d79e4cd22c775d20`,
+arbre `/home/claude/hotesmart-4d`) : **aucun constat de sécurité** ; trois « à
+corriger » et huit mineurs, tous corrigés sans nouvelle review — trace :
+`docs/recette/reviews-yf-evenements-gerer.md`. Ce que les correctifs ajoutent :
+- une date commerciale qui perd son samedi rattaché en étant coupée reste
+  ouverte (retrouvée par sa clé), avec son message et le focus ;
+- le brouillon s'oublie dès qu'un autre logement est choisi (et sur un 404) ;
+- un geste qui revient pendant un changement de logement ne dit rien sur le
+  nouveau (`memeLogement`) ; une relecture ratée après un ajout le dit ;
+- « déjà supprimé » seulement sur `evenement_introuvable` ; une saisie qui en
+  cache une autre du même nom, toute proche, dit ce qui reste ; un ajout sans
+  réponse ou en doublon relit l'écran ;
+- une seule confirmation à la fois (pied, niveau, crans d'avant) ; le focus
+  suit le succès ou l'échec ; champ fautif en `aria-invalid`, confirmation
+  reliée à son avertissement ; l'annonce n'est plus jamais `hidden` ;
+- **serveur** : `PATCH` refuse `actif` hors des dates commerciales
+  (`api/yield-evenements.js`, test dans `tests/yf-reglages-position.test.js`).
+
+Tests : `tests/yf-evenements-gerer.test.js` passe à **21** ; contre-épreuve sur
+`05e44360` : **8 rouges** sur les tests ajoutés ou changés, plus le test
+serveur ; le test « l'ajout part sur le logement choisi » (protection reprise
+de l'ancien test du lien) est prouvé par mutation. Suite complète :
+**9 899 / 9 899** ; horloge décalée (J+60, J+200) : 90/90 sur les fichiers
+touchés.

@@ -113,7 +113,9 @@ test('LE TEST QUI COMPTE : un refus du serveur garde tout ce que l’hôte a tap
   assert.equal(champ(b, 'debut').value, '2027-03-19')
   assert.equal(champ(b, 'fin').value, '2027-03-21')
   assert.equal(champ(b, 'recurrent').checked, true, 'l’interrupteur aussi')
-  assert.equal(lectures(b).length, 1, 'rien d’écrit, rien à relire')
+  // « Existe déjà » : l'écran se RELIT, pour montrer l'événement qui existe
+  // (review du 2 décembre 2026, constat 9) — le brouillon, lui, reste.
+  assert.equal(lectures(b).length, 2, 'relu après « existe déjà »')
 })
 
 test('sans nom ou sans dates, rien ne part ; un 403 se dit sans rien perdre', async () => {
@@ -240,6 +242,18 @@ test('LE TEST QUI COMPTE : un événement déclaré se supprime après confirmat
   assert.match(b.$('[data-bind="annonce"]').textContent, /« Salon du chocolat » est supprimé\./)
 })
 
+test('review 8 : supprimer une saisie qui en cache une autre du même nom, toute proche, dit ce qui reste', async () => {
+  const d = await reponseEcran()
+  const CLE = 'evenement:salon_du_chocolat'
+  // La relecture rend toujours la carte : une seconde saisie du même nom la porte.
+  const b = await monter({ ecran: async () => d, ecriture: async () => ({ status: 200, corps: { supprimees: 1 } }) })
+  await b.cliquer(entete(b, CLE))
+  await b.cliquer(pied(b, 'supprimer'))
+  await b.cliquer(b.$('[data-pied-confirmer]'))
+  await b.attendre(6)
+  assert.match(b.$('[data-bind="annonce"]').textContent, /une autre saisie du même nom, toute proche, reste dans la liste/)
+})
+
 test('annuler une confirmation n’écrit rien ; un refus de suppression se dit dans la carte, qui reste ouverte', async () => {
   const d = await reponseEcran()
   const CLE = 'evenement:salon_du_chocolat'
@@ -292,4 +306,142 @@ test('l’écran rend les limites de saisie du writer, sans les recopier', async
   const d = await reponseEcran()
   const { NOM_MAX, DUREE_MAX_JOURS } = require('../lib/yield/evenements')
   assert.deepEqual(d.limites, { nom_max: NOM_MAX, duree_max_jours: DUREE_MAX_JOURS })
+})
+
+// ─── Correctifs de la review du 2 décembre 2026 ─────────────────────────────
+
+const AUTRE = '33333333-3333-4333-8333-333333333333'
+const TROISIEME = '44444444-4444-4444-8444-444444444444'
+
+test('LE TEST QUI COMPTE (review 1) : couper une date qui perd son samedi rattaché garde la carte ouverte, son message et le focus', async () => {
+  // Active, une date commerciale porte parfois son samedi (Saint-Valentin
+  // 2028 : du 12 au 14 février) ; coupée, le serveur ne la rend plus que sur
+  // sa date — son identifiant `cle|debut` change. La seconde réponse est la
+  // FORME RÉELLE du serveur pour une date coupée.
+  const CLE = 'commercial:saint_valentin'
+  const d0 = await reponseEcran()
+  const avecSamedi = { ...d0, evenements: d0.evenements.map(e => (e.cle === CLE ? { ...e, debut: '2027-02-13', nuits: ['2027-02-13', '2027-02-14'] } : e)) }
+  const coupee = await reponseEcran({ reglages: new Map([[CLE, { segment: CLE, actif: false, crans: null }]]) })
+  assert.equal(coupee.evenements.find(e => e.cle === CLE).debut, '2027-02-14', 'le banc rend bien une date coupée sans son samedi')
+  let lu = 0
+  const b = await monter({ ecran: async () => (++lu === 1 ? avecSamedi : coupee), ecriture: async () => ({ status: 200, corps: {} }) })
+  await b.cliquer(entete(b, CLE))
+  await b.cliquer(pied(b, 'couper'))
+  await b.cliquer(b.$('[data-pied-confirmer]'))
+  await b.attendre(6)
+  assert.equal(entete(b, CLE).getAttribute('aria-expanded'), 'true', 'la carte reste ouverte, retrouvée par sa clé')
+  assert.match(carte(b, CLE).textContent, /ne s’applique plus à ce logement/)
+  assert.equal(b.d.activeElement, pied(b, 'reprendre'), 'le focus va à « Appliquer à ce logement »')
+})
+
+test('LE TEST QUI COMPTE (review 11) : après un changement de logement, l’ajout part sur le logement CHOISI', async () => {
+  const d = await reponseEcran()
+  const b = await monter({
+    ecran: async (url) => (/bien=33333333/.test(url) ? { ...d, bien: AUTRE } : d),
+    ecriture: async () => ({ status: 201, corps: { evenement: { id: 'ev-x' } } })
+  })
+  await b.choisir(b.$('[data-bind="bien"]'), AUTRE)
+  await b.attendre(6)
+  await b.cliquer(ajouter(b))
+  taper(b, 'nom', 'Festival')
+  taper(b, 'debut', '2027-07-02')
+  taper(b, 'fin', '2027-07-04')
+  await b.cliquer(b.$('[data-nouvel-creer]'))
+  await b.attendre(4)
+  assert.equal(ecritures(b)[0].corps.bien, AUTRE)
+})
+
+test('LE TEST QUI COMPTE (review 2) : un brouillon ne passe pas d’un logement à un autre, même par une lecture ratée', async () => {
+  const d = await reponseEcran()
+  const biens = [...d.biens, { id: TROISIEME, nom: 'Ofuro Futari' }]
+  const b = await monter({
+    ecran: async (url) => {
+      if (/bien=33333333/.test(url)) throw Object.assign(new Error('lecture_impossible'), { status: 503 })
+      if (/bien=44444444/.test(url)) return { ...d, biens, bien: TROISIEME }
+      return { ...d, biens }
+    }
+  })
+  await b.cliquer(ajouter(b))
+  taper(b, 'nom', 'Brouillon de La bulle')
+  await b.choisir(b.$('[data-bind="bien"]'), AUTRE)
+  await b.attendre(6)
+  await b.choisir(b.$('[data-bind="bien"]'), TROISIEME)
+  await b.attendre(6)
+  assert.equal(champ(b, 'nom'), null, 'le panneau ne se rouvre pas tout seul')
+  await b.cliquer(ajouter(b))
+  assert.equal(champ(b, 'nom').value, '', 'le brouillon de La bulle ne vit pas sur un autre logement')
+})
+
+test('LE TEST QUI COMPTE (review 3) : un ajout qui revient pendant un changement de logement ne dit rien sur le nouveau', async () => {
+  const d = await reponseEcran()
+  let liberer
+  const attente = new Promise(r => { liberer = r })
+  const b = await monter({
+    ecran: async (url) => (/bien=33333333/.test(url) ? { ...d, bien: AUTRE } : d),
+    ecriture: async () => { await attente; return { status: 201, corps: { evenement: { id: 'ev-a' } } } }
+  })
+  await b.cliquer(ajouter(b))
+  taper(b, 'nom', 'Festival A')
+  taper(b, 'debut', '2027-07-02')
+  taper(b, 'fin', '2027-07-04')
+  await b.cliquer(b.$('[data-nouvel-creer]'))
+  // L'hôte choisit un autre logement PENDANT l'envoi.
+  b.$('[data-bind="bien"]').value = AUTRE
+  b.$('[data-bind="bien"]').dispatchEvent(new b.w.Event('change', { bubbles: true }))
+  liberer()
+  await b.attendre(10)
+  assert.equal(b.$('[data-bind="annonce"]').textContent, '', 'aucune annonce sur le nouveau logement')
+  assert.doesNotMatch(b.$('[data-bind="liste"]').textContent, /Festival A/)
+  assert.equal(ecritures(b)[0].corps.bien, d.bien, 'l’ajout, lui, est parti sur le logement de départ')
+})
+
+test('review 4 : seul « evenement_introuvable » veut dire « déjà supprimé » ; un autre 404 est un refus', async () => {
+  const d = await reponseEcran()
+  const CLE = 'evenement:salon_du_chocolat'
+  for (const [corps, attendu, carteOuverte] of [
+    [{ error: 'evenement_introuvable' }, /était déjà supprimé/, false],
+    [{ error: 'bien_introuvable' }, /refusé/, true]
+  ]) {
+    // Après la relecture, l'événement n'est plus dans la liste (déjà supprimé).
+    let lu = 0
+    const b = await monter({ ecran: async () => (++lu === 1 ? d : { ...d, evenements: d.evenements.filter(e => e.cle !== CLE) }), ecriture: async () => ({ status: 404, corps }) })
+    await b.cliquer(entete(b, CLE))
+    await b.cliquer(pied(b, 'supprimer'))
+    await b.cliquer(b.$('[data-pied-confirmer]'))
+    await b.attendre(6)
+    const ou = carteOuverte ? carte(b, CLE).textContent : b.$('[data-bind="annonce"]').textContent
+    assert.match(ou, attendu, corps.error)
+  }
+})
+
+test('review 5 : une seule confirmation à la fois — celle du pied efface le niveau en cours, et l’inverse', async () => {
+  const d = await reponseEcran()
+  const CLE = 'commercial:saint_valentin'
+  const b = await monter({ ecran: async () => d, ecriture: async () => ({ status: 200, corps: { confirmation: { nuits: 1 }, simulation: true } }) })
+  await b.cliquer(entete(b, CLE))
+  await b.cliquer(b.$('[data-tout="evenement"]'))
+  await b.cliquer(b.$('[data-niveau]'))
+  await b.attendre(4)
+  assert.ok(b.$('[data-geste-appliquer]'), 'la confirmation d’un niveau est là')
+  await b.cliquer(pied(b, 'couper'))
+  assert.equal(b.$('[data-geste-appliquer]'), null, 'elle s’efface devant celle du pied')
+  assert.ok(b.$('[data-pied-confirmer]'))
+  await b.cliquer(b.$('[data-tout="evenement"]'))
+  await b.cliquer(b.$('[data-niveau]'))
+  await b.attendre(4)
+  assert.equal(b.$('[data-pied-confirmer]'), null, 'et l’inverse')
+})
+
+test('review 7 : le champ fautif est marqué, la confirmation renvoie à son avertissement', async () => {
+  const d = await reponseEcran()
+  const b = await monter({ ecran: async () => d })
+  await b.cliquer(ajouter(b))
+  await b.cliquer(b.$('[data-nouvel-creer]'))
+  assert.equal(champ(b, 'nom').getAttribute('aria-invalid'), 'true')
+  assert.equal(champ(b, 'nom').getAttribute('aria-describedby'), 'yfe-nouvel-message')
+  assert.equal(champ(b, 'debut').getAttribute('aria-invalid'), null)
+  await b.cliquer(entete(b, 'evenement:salon_du_chocolat'))
+  await b.cliquer(pied(b, 'supprimer'))
+  assert.equal(b.$('[data-pied-confirmer]').getAttribute('aria-describedby'), 'yfe-pied-avertir')
+  assert.match(b.$('#yfe-pied-avertir').textContent, /prix vont changer/)
 })
