@@ -63,11 +63,14 @@ test('LE TEST QUI COMPTE (dette 159) : la Prédiction de prix n’a plus de lég
 
 test('dette 159 : les lignes du tableau gardent chacune leur marque', () => {
   // Retirer la legende ne retire pas les couleurs des lignes : chaque etat
-  // garde sa regle, et seulement la sienne (plus aucun selecteur de legende).
+  // garde sa regle, et aucun selecteur de legende ne la partage plus. (Un
+  // regroupement avec un autre selecteur reste permis : seule la legende est
+  // refusee — review du 2 decembre 2026.)
   for (const sel of ['.yp-table tr.e-vendue', '.yp-table tr.e-fermee', '.yp-table tr.e-inconnue', '.yp-table tr.e-attente', '.yp-table tr.passe.e-vide']) {
     const r = REGLES.filter(x => x.selecteurs.includes(sel))
     assert.ok(r.length >= 1, `${sel} n’a plus de style`)
-    assert.ok(r.every(x => x.selecteurs.length === 1), `${sel} partage encore sa règle : ${r.map(x => x.selecteurs.join(', ')).join(' | ')}`)
+    const legende = r.filter(x => x.selecteurs.some(s => /\.yp-lg\b|\.yp-legende\b/.test(s)))
+    assert.deepEqual(legende.map(x => x.selecteurs.join(', ')), [], `${sel} partage encore sa règle avec la légende`)
     assert.match(r.map(x => x.corps).join(';'), /background:|box-shadow:/, `${sel} n’a plus de fond ni de trait`)
   }
 })

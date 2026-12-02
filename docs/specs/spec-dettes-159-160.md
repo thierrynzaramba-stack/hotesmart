@@ -35,6 +35,9 @@ légende est SUPPRIMÉE (§8).** Le texte ci-dessous reste comme histoire.
 
 ## 3. Inventaire
 
+⚠ **Remplacé par le §8 : la légende est supprimée.** Le texte ci-dessous
+décrit l'état d'avant la recette et reste comme histoire.
+
 Rien n'est retiré. Les six entrées d'état de la légende restent, dans le même
 ordre, avec les mêmes textes et les mêmes infobulles ; les quatre barres de
 séjour et les deux exemples « 128 € » sont inchangés. Le style des LIGNES du
@@ -50,17 +53,22 @@ pastille.
 4. `private, no-store` : **sans objet**, aucun endpoint touché.
 5. Fichiers statiques versionnés : **sans objet**, styles en ligne dans la page.
 6. Lecture tronquée à 1000 lignes : **sans objet**, aucune lecture.
-7. Budget par écran : **inchangé**, le lot ne change que des règles CSS et
-   l'écriture de six balises de légende.
-8. Mesure avant / après : **0 appel, 0 requête de plus** ; quelques
-   centaines d'octets de CSS de plus dans la page, sans requête supplémentaire.
+7. Budget par écran : **inchangé**, le lot ne change que des règles CSS
+   (après le §8 : il retire la légende, ses balises et ses styles).
+8. Mesure avant / après : **0 appel, 0 requête de plus** ; après le §8, la
+   page s'allège de la légende et de ses styles, sans requête de plus ni de
+   moins.
 
 ## 5. Mobile
 
-La légende et la liste des périodes sont les mêmes au téléphone (même page,
-mêmes règles) : rien à reporter.
+Même page, mêmes règles au téléphone : la légende y disparaît aussi (§8), et
+la période coupée y a le même rendu. Rien à reporter.
 
 ## 6. Tests
+
+⚠ **État final au §8** (`tests/dettes-159-160.test.js` : « plus de légende »,
+« les lignes gardent chacune leur marque », période coupée). Ce qui suit
+décrit les tests de la première réponse à la 159, retirés avec la légende.
 
 - `tests/dettes-159-160.test.js` (neuf, 4 tests). Il lit les trois formes
   d'entrée qu'a connues la légende (`c(couleur)`, `pt()`, `e(classe)`) pour

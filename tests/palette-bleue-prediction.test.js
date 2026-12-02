@@ -63,7 +63,7 @@ test('LE TEST QUI COMPTE : aucun séjour, aucun état de nuit dans la bande bleu
     + '\nDécision de Thierry du 30 novembre 2026 : séjour à l’encre, états en neutres.')
 })
 
-test('le séjour de cette année est à l’encre, et les séjours non confirmés et N-1 ont chacun leur gris', () => {
+test('le séjour de cette année est à l’encre, et les séjours non confirmés et N-1 ont chacun leur règle', () => {
   assert.match(sansCommentaires, /\.yp-seg \{[^}]*background: var\(--text\)/)
   // (La legende qui les reprenait a ete supprimee le 2 decembre 2026.)
   for (const re of [/\.yp-seg\.grise \{ background: (#[0-9A-F]{6}); \}/i, /\.yp-seg\.n1 \{ background: (#[0-9A-F]{6}); \}/i, /\.yp-seg\.n1\.grise \{ background: (#[0-9A-F]{6}); \}/i]) {

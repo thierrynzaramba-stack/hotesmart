@@ -68,3 +68,58 @@ mutation vert ; suite 9 700/9 700 ; tests touchés verts à J+60 et J+200.
 - À 12 px, « non renseignée » et « pas encore ouverte » se séparent surtout par
   la teinte du trait (`#C9C9C9` contre `#9B9B9B`, 1,67:1) : tirets et
   pointillés se lisent peu à cette taille.
+
+---
+
+# Seconde review — correctif de recette « supprime la légende »
+
+- **Arbre** : `/home/claude/hotesmart-dettes159`
+- **Branche** : `dettes-159-160`
+- **Plage relue** : `f8b3e8bddd90133eba90c44cb4a1173117b7f1ee..89117928793c064e664c5b398c8f879313c892e1`
+  (un commit : la suppression de la légende, décision de Thierry en recette du
+  2 décembre 2026 sur staging `62034378cab8aad06f90bd92e5401184fe95997f`, spec §8).
+- **Le rapport nomme lui-même l'arbre et le SHA lus** : `/home/claude/hotesmart-dettes159`,
+  `HEAD` = `89117928793c064e664c5b398c8f879313c892e1`, conformes au brief.
+- **Seconde et dernière review du lot** (le lot ne touche pas l'envoi au
+  voyageur : deux au plus). Aucun constat de sécurité, rien de bloquant : les
+  correctifs partent sans nouvelle review.
+
+## Fichiers cités par le rapport
+
+| fichier cité | dans `git diff --name-only` de la plage |
+|---|---|
+| `apps/yield/prix.html` | oui |
+| `docs/specs/spec-dettes-159-160.md` | oui |
+| `docs/specs/inventaire-calendrier-yieldflow.md` | oui |
+| `docs/kb/dettes-v1.md` | oui (lu, cohérent, sans constat) |
+| `tests/dettes-159-160.test.js` | oui |
+| `tests/palette-bleue-prediction.test.js` | oui |
+| `tests/pilote-fenetre.test.js` | oui (lancé, sans constat) |
+| `tests/prix-hote.test.js` | oui (lancé, sans constat) |
+| « les 28 fichiers de test qui lisent prix.html » | **hors plage** — lancés seulement (653/653), aucun constat ne les vise |
+
+## Ce que la review a re-mesuré, sans constat
+
+- plus aucune référence vivante à `legende`, `yp-legende`, `yp-lg`,
+  `pointille` dans la page (commentaires seulement) ; rendu radar →
+  tendanceDuMois → grilleDuBien → tableau → pied → blocMarche ; script inline
+  valide (`node --check`) ; aucune autre page ni feuille ne référence
+  `.yp-legende` ;
+- règles des lignes `.yp-table tr.…` **identiques à `449411dc`** (diff,
+  tirets, pointillés, passé compris) ; par rapport à `main`, le diff de la page
+  ne porte plus que le retrait de la légende, la dette 160 et des
+  commentaires ; `.qpb-l.coupee` intact ;
+- 34/34 sur les quatre fichiers ; « plus de légende » rouge contre `449411dc`
+  et `f8b3e8bd` ; « les lignes gardent leur marque » vert contre `main`, rouge
+  contre `f8b3e8bd` ; seules les protections propres à la légende sont
+  parties.
+
+## Suite donnée
+
+| constat | gravité | suite |
+|---|---|---|
+| 1 — la spec décrit encore la légende hors du §8 : §3 Inventaire (« Rien n'est retiré »), §4 points 7-8, §5, §6 | à corriger | **corrigé** : bannière « remplacé par le §8 » en tête du §3 et du §6, §4 points 7-8 et §5 réécrits |
+| 2 — trois commentaires de la page parlent encore d'« une légende » (l'un d'elle-même, deux de la grille) | mineur | **corrigé** : « plus aucune légende ne l'explique depuis le 2 décembre 2026 » ; « la grille » ailleurs |
+| 3 — l'inventaire V5 dit « pas encore ouverte » **bleu** pointillé | mineur, préexistant | **corrigé** : gris pointillé depuis le 30 novembre 2026 |
+| 4 — le test « les lignes gardent leur marque » interdisait tout regroupement de sélecteurs, au-delà de son but | mineur | **corrigé** : seul un sélecteur `.yp-lg` / `.yp-legende` dans la règle est refusé. Contre-épreuves inchangées (rouge contre `f8b3e8bd`, vert contre `main`) |
+| 5 — titre de test « ont chacun leur gris » alors que seule l'existence des règles est vérifiée | mineur | **corrigé** : « ont chacun leur règle » |
