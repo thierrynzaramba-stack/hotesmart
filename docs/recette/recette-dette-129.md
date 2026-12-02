@@ -62,5 +62,46 @@ En résumé :
 ### Production — en cours
 
 - 23 novembre 2026, 22h : Thierry a collé la migration dans l'éditeur SQL de
-  production, qui a rendu « Success. No rows returned ». Le contrôle
-  (8 lignes) est à relever.
+  production, qui a rendu « Success. No rows returned ». Contrôle relevé :
+  8 lignes sur 8 `ok = true`.
+- Lot 1 mergé dans `main` (`528b458b`) par le chef de file, déploiement de
+  production réussi à 22:55:20, heure de Paris (21:55:20 UTC). Cycle observé
+  après le déploiement : `cron_logs` agent-ai à 22:10:33 UTC, 0 erreur.
+
+#### Vérification préalable — 2 décembre 2026, 13:25 (heure de Paris)
+
+Requête `preuve-dette-129-lot1.sql`, date de départ `2026-11-23 21:55:20+00`,
+collée par Thierry en production. Elle tient lieu de passage 2 sur l'historique ;
+elle ne remplace pas le passage 1, qui ne se fait qu'en direct.
+
+- VERDICT : **154 lus, 4 biens_base, 2 fautives.**
+- Tous les messages des voyageurs : `copies = 1`, aucun non réconcilié, fil
+  présent et fil au cœur. Aucune ligne « webhook seul » restante.
+- Entrée par l'import prouvée : des lignes « import seul » (réponses de l'hôte
+  tapées dans l'application Airbnb).
+- Trois lignes à écart, toutes expliquées, aucune ne vient du lot 1 :
+  - **Les 2 fautives** (`copies = 2`), La bulle, réservation Booking.com,
+    28/11 : un seul message chez le canal (un seul `provider_msg_id`), deux
+    lignes au cœur. Le modèle part par le cron à 13:00:31 UTC ; l'import ramène
+    l'écho à 13:00:36 (sender `host`, `sent_at` du canal à la microseconde) ;
+    `cron-messages` écrit sa trace `auto` à 13:00:43, après l'écho, et la
+    déduplication du cas 2 de `record-message` (même sender, même texte) ne le
+    voit pas. Le voyageur a reçu le message une fois. Course antérieure au lot 1
+    — le webhook n'écrit que les messages des voyageurs. **Dette 163.**
+  - **Une ligne `fil = AUCUN`**, 01/12 14:00:29 UTC : le code d'accès refusé par
+    le canal (incident `code_acces_non_envoye` à la même seconde, refus 429),
+    écrit quand même dans `messages` par `cron-arrival-code`. **Dette 164.**
+- Hors lot : incident `api_credit` le 01/12 à 14:00:30 UTC, SMS Brevo coupé faute
+  de crédits — l'alerte du code non envoyé n'est pas partie par SMS. Transmis à
+  Thierry.
+
+**Décision du chef de file, 2 décembre 2026, 15:10** : ces trois lignes sont
+expliquées. **Les critères du passage 2 ne s'appliquent qu'aux lignes
+postérieures au passage 1.**
+
+#### Passages 1 et 2 — à faire
+
+Au prochain vrai message de voyageur, Thierry présent : passage 1 dans les
+10 minutes, passage 2 au moins 15 minutes après. Le go de
+`fix-envoi-trop-de-requetes`, puis celui de `logement-heures`, attendent ces deux
+verdicts (décision du chef de file du 2 décembre 2026).
