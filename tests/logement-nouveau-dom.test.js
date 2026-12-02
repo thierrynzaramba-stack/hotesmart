@@ -50,6 +50,7 @@ function chargerModule () {
   return m.exports
 }
 const M = chargerModule()
+const { normaliserHeure } = require('../lib/heures-logement')
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 1. L'INVENTAIRE — rien du fond ne se perd
@@ -68,7 +69,28 @@ test('LE TEST QUI COMPTE : les DIX champs de l ancien ecran sont tous repris', (
   for (const n of attendus) {
     assert.ok(dansLaV5.includes(n), `le champ \`${n}\` de l ancien ecran a disparu de la V5`)
   }
-  assert.equal(M.CHAMPS.length, 10, 'dix champs, ni plus ni moins')
+  // ⚠ DOUZE DEPUIS L ETAPE 2 DES HEURES DU LOGEMENT (2 decembre 2026) : les dix
+  // de l ancien ecran, plus les deux heures, obligatoires (spec-heures-logement
+  // §8). Le compte reste exact : un treizieme champ doit se justifier ici.
+  assert.equal(M.CHAMPS.length, 12, 'les dix de l ancien ecran et les deux heures, ni plus ni moins')
+  for (const api of ['checkin_time', 'checkout_time']) {
+    const c = M.CHAMPS.find(x => x.api === api)
+    assert.ok(c && c.requis && c.type === 'heure', `\`${api}\` doit etre une heure obligatoire`)
+  }
+})
+
+test('LE TEST QUI COMPTE : les deux heures s ouvrent VIDES, obligatoires, au format heure', () => {
+  // Decision 7 de Thierry (2 decembre 2026) : pas de valeur proposee — une
+  // heure pre-remplie partirait chez le voyageur sans avoir ete choisie.
+  const d = doc(page)
+  for (const id of ['checkin', 'checkout']) {
+    const el = d.querySelector('#' + id)
+    assert.ok(el, `#${id} manque`)
+    assert.equal(el.getAttribute('type'), 'time')
+    assert.ok(el.hasAttribute('required'), `#${id} doit etre obligatoire`)
+    assert.equal(el.getAttribute('value'), null, `#${id} ne doit porter AUCUNE valeur proposee`)
+    assert.equal(el.getAttribute('step'), '60', 'au pas d une minute : la valeur reste « HH:MM »')
+  }
 })
 
 test('chaque champ du module existe VRAIMENT dans la page', () => {
@@ -99,7 +121,9 @@ test('les trois champs obligatoires le restent, et le prix de base en fait parti
 
 const saisie = { name: 'Studio Centre', capacity: 2, base_price: 80,
   included_guests: null, extra_guest_fee: null, currency: 'EUR', country: 'FR',
-  address: null, zip_code: null, city: null }
+  address: null, zip_code: null, city: null,
+  // Les deux heures, obligatoires depuis l etape 2 des heures du logement.
+  checkin_time: '16:00', checkout_time: '11:00' }
 
 test('une saisie correcte ne produit aucun refus', () => {
   assert.equal(M.refusDeSaisie(saisie), null)
@@ -162,6 +186,11 @@ test('LE TEST QUI COMPTE : l ecran n est JAMAIS plus permissif que le serveur', 
     if (inc < 1 || inc > cap) return 'voyageurs_inclus'
     const sup = v.extra_guest_fee != null && v.extra_guest_fee !== '' ? parseFloat(v.extra_guest_fee) : null
     if (sup != null && (sup < 0 || sup > 100000)) return 'supplement'
+    // Les deux heures : la forme est celle du serveur, son propre module.
+    for (const h of [v.checkin_time, v.checkout_time]) {
+      if (h == null || String(h).trim() === '') return 'heure'
+      if (!normaliserHeure(h)) return 'heure'
+    }
     return null
   }
 
@@ -171,7 +200,9 @@ test('LE TEST QUI COMPTE : l ecran n est JAMAIS plus permissif que le serveur', 
       for (const base_price of [80, 0, 0.5, 100001, 'abc']) {
         for (const included_guests of [null, 1, 10, 0, '2.5']) {
           for (const extra_guest_fee of [null, 0, -1, 'abc']) {
-            cas.push({ ...saisie, name, capacity, base_price, included_guests, extra_guest_fee })
+            for (const checkin_time of ['16:00', null, '', '24:00', '16h', '16:00:00']) {
+              cas.push({ ...saisie, name, capacity, base_price, included_guests, extra_guest_fee, checkin_time })
+            }
           }
         }
       }
@@ -198,6 +229,8 @@ test('la recopie des bornes du serveur est encore fidele', () => {
   assert.match(endpoint, /cap < 1 \|\| cap > 20/)
   assert.match(endpoint, /basePrice <= 0 \|\| basePrice > 100000/)
   assert.match(endpoint, /extraFee < 0 \|\| extraFee > 100000/)
+  assert.match(endpoint, /code: 'heure_obligatoire'/)
+  assert.match(endpoint, /const heure = normaliserHeure\(brut\)\s*\n\s*if \(!heure\)/)
   assert.match(endpoint, /name\.length < 1 \|\| name\.length > 100/)
   assert.match(endpoint, /incGuests < 1 \|\| incGuests > cap/)
 })
@@ -266,10 +299,11 @@ test('les nombres partent en nombres, et les espaces sont retires', () => {
 test('la charge porte les noms attendus par l endpoint, pas ceux de l ecran', () => {
   const v = M.valeursDuFormulaire(formulaireRempli({ nom: 'Studio', capacite: '2', prix_base: '80' }))
   const attendus = ['name', 'capacity', 'currency', 'address', 'city', 'country',
-    'zip_code', 'base_price', 'included_guests', 'extra_guest_fee']
+    'zip_code', 'base_price', 'included_guests', 'extra_guest_fee', 'checkin_time', 'checkout_time']
   assert.deepEqual(Object.keys(v).sort(), [...attendus].sort())
   // Et l endpoint destructure bien ces noms-la.
   assert.match(endpoint, /const \{ name, capacity, currency, address, city, country, zip_code, base_price, included_guests, extra_guest_fee/)
+  assert.match(endpoint, /checkin_time, checkout_time \} = req\.body/)
 })
 
 // ═══════════════════════════════════════════════════════════════════════════

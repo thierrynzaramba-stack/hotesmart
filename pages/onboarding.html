@@ -1450,8 +1450,12 @@ import { markOnboardingCompleted } from '/components/auth-guard.js';
     const COUNTRIES = [['FR', 'France'], ['BE', 'Belgique'], ['CH', 'Suisse'], ['ES', 'Espagne'], ['IT', 'Italie'], ['PT', 'Portugal']];
     // Un objet par bien. created=true => provisionne, ne pas recreer au retry.
     function newBien() {
+      // ⚠ LES DEUX HEURES S'OUVRENT VIDES (décisions de Thierry du 2 décembre
+      // 2026) : le serveur les exige à toute création de logement, et une heure
+      // pré-remplie partirait chez le voyageur sans avoir été choisie.
       return { name: '', capacity: 2, city: '', base_price: '', currency: 'EUR',
         address: '', zip_code: '', country: 'FR', included_guests: '', extra_guest_fee: '',
+        checkin_time: '', checkout_time: '',
         created: false, error: '' };
     }
     let biens = [newBien()];
@@ -1462,6 +1466,7 @@ import { markOnboardingCompleted } from '/components/auth-guard.js';
         return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
       });
     }
+    const HEURE_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
     function validBien(b) {
       const cap = Number(b.capacity);
       if (!(b.name.trim().length > 0)) return false;
@@ -1478,6 +1483,10 @@ import { markOnboardingCompleted } from '/components/auth-guard.js';
         const ef = Number(b.extra_guest_fee);
         if (!(ef >= 0 && ef <= 100000)) return false;
       }
+      // Les deux heures, obligatoires : même forme que l'écran de création
+      // (shared/logement-nouveau.js), jamais plus permissive que le serveur.
+      if (!HEURE_RE.test(String(b.checkin_time || ''))) return false;
+      if (!HEURE_RE.test(String(b.checkout_time || ''))) return false;
       return true;
     }
     function allDone() { return biens.every(function (b) { return b.created; }); }
@@ -1530,6 +1539,12 @@ import { markOnboardingCompleted } from '/components/auth-guard.js';
           '<div class="ob-field" style="flex:1; min-width:140px;"><label>Prix / pers. sup. <span style="font-weight:400;color:var(--text-muted)">(facultatif)</span></label>',
           '<input type="number" class="b-extra" data-idx="' + i + '" min="0" max="100000" step="1" placeholder="0" value="' + escAttr(b.extra_guest_fee) + '"' + dis + '></div>',
           '</div>',
+          '<div style="display:flex; gap:12px; flex-wrap:wrap; margin-top:10px;">',
+          '<div class="ob-field" style="flex:1; min-width:140px;"><label>Heure d’arrivée</label>',
+          '<input type="time" class="b-in" data-idx="' + i + '" required step="60" value="' + escAttr(b.checkin_time) + '"' + dis + '></div>',
+          '<div class="ob-field" style="flex:1; min-width:140px;"><label>Heure de départ</label>',
+          '<input type="time" class="b-out" data-idx="' + i + '" required step="60" value="' + escAttr(b.checkout_time) + '"' + dis + '></div>',
+          '</div>',
           err,
           '</div>'
         ].join('');
@@ -1573,6 +1588,8 @@ import { markOnboardingCompleted } from '/components/auth-guard.js';
       c.querySelectorAll('.b-cnt').forEach(function (el) { el.onchange = function () { biens[+el.dataset.idx].country = el.value; refreshNext(); }; });
       c.querySelectorAll('.b-inc').forEach(function (el) { el.oninput = function () { biens[+el.dataset.idx].included_guests = el.value; refreshNext(); }; });
       c.querySelectorAll('.b-extra').forEach(function (el) { el.oninput = function () { biens[+el.dataset.idx].extra_guest_fee = el.value; refreshNext(); }; });
+      c.querySelectorAll('.b-in').forEach(function (el) { el.oninput = function () { biens[+el.dataset.idx].checkin_time = el.value; refreshNext(); }; });
+      c.querySelectorAll('.b-out').forEach(function (el) { el.oninput = function () { biens[+el.dataset.idx].checkout_time = el.value; refreshNext(); }; });
 
       document.getElementById('btn-back').onclick = function () {
         const p = getPath();
@@ -1624,7 +1641,9 @@ import { markOnboardingCompleted } from '/components/auth-guard.js';
               zip_code: b.zip_code.trim() || null,
               country: b.country,
               included_guests: b.included_guests !== '' ? Number(b.included_guests) : null,
-              extra_guest_fee: b.extra_guest_fee !== '' ? Number(b.extra_guest_fee) : null
+              extra_guest_fee: b.extra_guest_fee !== '' ? Number(b.extra_guest_fee) : null,
+              checkin_time: b.checkin_time,
+              checkout_time: b.checkout_time
             })
           });
           const d = await r.json().catch(function () { return {}; });

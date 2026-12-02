@@ -45,7 +45,10 @@ const NON_DELEGABLES = [
   'pages/logement-nouveau.html',    // création d'un logement (V5, étape 4) :
                                     // geste de TITULAIRE, refusé en 403 à un
                                     // membre par api/channel-property.js
-  'pages/biens-nouveau.html',       // la création de bien n'est pas déléguée
+  'pages/biens-nouveau.html',       // ancienne création, REDIRIGÉE vers
+                                    // /logements/nouveau depuis l'étape 2 des
+                                    // heures (2 décembre 2026) ; le fichier
+                                    // reste, sa garde aussi
   'pages/biens-detail.html',        // connexion des annonces — `reglages`
   'apps/serrures/index.html',       // clé Seam
   'apps/sms/index.html',            // clé Brevo

@@ -202,6 +202,25 @@
       </div>
     </div>
 
+    <!-- ⚠ LES DEUX HEURES, OBLIGATOIRES ET VIDES (décisions de Thierry du
+         22 novembre et du 2 décembre 2026) : pas de valeur proposée, une heure
+         pré-remplie partirait chez le voyageur sans avoir été choisie. -->
+    <div class="nou-duo">
+      <div class="nou-champ">
+        <label for="checkin" data-i18n="nouveau.checkin"></label>
+        <input type="time" id="checkin" name="checkin" required step="60"
+               aria-describedby="heures-aide checkin-faute">
+        <span class="nou-erreur-champ" id="checkin-faute" data-erreur="checkin" hidden></span>
+      </div>
+      <div class="nou-champ">
+        <label for="checkout" data-i18n="nouveau.checkout"></label>
+        <input type="time" id="checkout" name="checkout" required step="60"
+               aria-describedby="heures-aide checkout-faute">
+        <span class="nou-erreur-champ" id="checkout-faute" data-erreur="checkout" hidden></span>
+      </div>
+    </div>
+    <span class="nou-aide" id="heures-aide" data-i18n="nouveau.heures_aide"></span>
+
     <div class="nou-champ">
       <label for="adresse" data-i18n="nouveau.adresse"></label>
       <input type="text" id="adresse" name="adresse" maxlength="200" autocomplete="street-address" aria-describedby="adresse-faute"

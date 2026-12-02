@@ -568,6 +568,16 @@ test('LE TEST QUI COMPTE : l ancienne liste REDIRIGE vers la V5, et la création
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'pages', 'logement-nouveau.html')))
   const versAncien = [...rewrites, ...redirects].filter(r => String(r.destination).includes('biens-nouveau'))
   assert.deepEqual(versAncien, [], 'plus aucune route ne doit servir l ancien formulaire')
+
+  // ⚠ ET SON URL DIRECTE NON PLUS (décision 8 de Thierry, 2 décembre 2026) :
+  // `/pages/biens-nouveau` créait un logement sans ses deux heures, devenues
+  // obligatoires. C'est une REDIRECTION — pas une réécriture —, et Vercel
+  // applique les redirections avant de servir un fichier : celui-ci peut rester
+  // dans le dépôt, il n'est plus atteint.
+  const versNouveau = redirects.filter(r => r.source === '/pages/biens-nouveau')
+  assert.equal(versNouveau.length, 1, 'l ancienne page de création doit être redirigée')
+  assert.equal(versNouveau[0].destination, '/logements/nouveau')
+  assert.ok(!rewrites.some(r => r.source === '/pages/biens-nouveau'), 'une réécriture la servirait encore')
 })
 
 // ═══════════════════════════════════════════════════════════════════════════

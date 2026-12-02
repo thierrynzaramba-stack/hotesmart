@@ -1789,5 +1789,8 @@
   "charges.factures_sans_entite": "Factures sans entité juridique",
   "charges.refus_bien_requis": "Choisissez le logement : une facture sans entité juridique est celle d'un logement.",
   "yfe.ajouter": "Ajouter un événement",
-  "yfe.ajouter_titre": "Ouvre la fenêtre des événements de ce logement : y ajouter un événement, en supprimer un, ou ne plus en tenir compte."
+  "yfe.ajouter_titre": "Ouvre la fenêtre des événements de ce logement : y ajouter un événement, en supprimer un, ou ne plus en tenir compte.",
+  "nouveau.checkin": "Heure d’arrivée",
+  "nouveau.checkout": "Heure de départ",
+  "nouveau.heures_aide": "Envoyées aux voyageurs dans vos messages. Vous pourrez les changer sur la fiche du logement."
 }

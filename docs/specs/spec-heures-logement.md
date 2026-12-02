@@ -287,11 +287,93 @@ message par refus), `scripts/rejouer-message-offline.js` (heures de la fiche),
   donc une ligne `checkin` restée dans la base, jusqu'à la reprise. Après le
   `--go` de la reprise, il n'en reste aucune et le writer n'en crée plus.
 
-## 8. Étape 2 (après `fix-garde-suppression-bien`)
+## 8. Étape 2 — les heures exigées à la création
 
-`api/channel-property.js` (création) et `shared/logement-nouveau.js` : les deux
-heures sont demandées à la création, et le serveur refuse en 400 une création
-sans elles. Spec complétée à ce moment-là.
+Branche `logement-heures-creation`, partie de `logement-heures` (62a5e8af) puis
+fusionnée avec `main` 57c96d62 sans code (consigne du chef de file du
+2 décembre 2026). Elle se merge APRÈS `logement-heures`, jamais avant ni seule.
+
+### 8.1 Décisions de Thierry (2 décembre 2026)
+
+7. **Les deux champs s'ouvrent VIDES, à choisir** : impossible d'enregistrer
+   un logement sans ses deux heures. Pas de valeur proposée — une heure
+   pré-remplie partirait chez le voyageur sans avoir été choisie.
+8. **L'ancienne page de création (`pages/biens-nouveau.html`) est redirigée**
+   vers `/logements/nouveau`, comme `/biens/nouveau` l'est déjà : une seule
+   page de création.
+9. **L'inscription demande aussi les deux heures** (question posée pendant le
+   codage, tranchée le 2 décembre 2026). L'étape « Vos biens » de
+   `pages/onboarding.html` crée de vrais logements par le même `POST` : sans
+   ses heures, toute inscription d'un hôte sans Beds24 aurait été refusée en
+   400. Mêmes règles : champs vides, obligatoires.
+
+### 8.2 Ce qui change
+
+- **S7 — le serveur exige les heures.** `POST /api/channel-property`
+  (création) lit `checkin_time` et `checkout_time`, les passe par
+  `normaliserHeure` (le module de l'étape 1, aucune copie) et refuse en 400 :
+  `heure_obligatoire` si l'une manque ou est vide, `heure_illisible` si elle
+  n'a pas la forme d'une heure. Ce contrôle a lieu **avec les autres
+  validations, AVANT tout appel au partenaire** : un refus ne provisionne
+  rien chez lui. Les deux heures, normalisées (« 16h » → « 16:00 »), sont
+  écrites dans l'`INSERT` de `properties`.
+- **S8 — l'écran les demande.** `pages/logement-nouveau.html` et
+  `shared/logement-nouveau.js` : deux champs `type="time"`, `required`, vides
+  (décision 7), dans la même carte que la capacité ; le refus de saisie de
+  l'écran dit « L'heure est obligatoire. » ou « Heure attendue au format
+  HH:MM. » (clés `acc.hour_required` et `acc.hour_invalid`, déjà traduites) ;
+  libellés et aide en clés neuves `nouveau.checkin`, `nouveau.checkout`,
+  `nouveau.heures_aide` (fr, en, es).
+- **S9 — une seule page de création.** Redirection déclarative
+  `/pages/biens-nouveau` → `/logements/nouveau` dans `vercel.json`
+  (décision 8). Les tests qui tenaient l'ancienne page vivante
+  (`tests/bascule-logements-v5.test.js`, `tests/pages-non-delegables.test.js`,
+  `tests/logements-liste-dom.test.js`) suivent, chacun disant pourquoi.
+- **S10 — l'inscription aussi** (décision 9). Chaque logement saisi à
+  l'étape « Vos biens » porte deux champs `type="time"`, `required`, vides ;
+  le bouton « Créer mes biens » reste désactivé tant qu'ils ne sont pas
+  remplis (même forme `HH:MM` que l'écran de création), et le `POST` envoie
+  `checkin_time` et `checkout_time`. La page reste en français, comme le reste
+  de l'inscription.
+- **Hors de ce lot, et pourquoi** : un logement Beds24 n'est pas créé ici —
+  il naît de la synchronisation, qui remplit ses heures vides (S3) ; un
+  logement existant sans heures reste « À compléter » (décision 4).
+
+### 8.3 Inventaire de l'écran de création
+
+Tous les champs existants sont conservés à l'identique ; deux champs sont
+ajoutés (heures), sur l'écran de création et à l'étape « Vos biens » de
+l'inscription. L'ancienne page de création est **retirée par redirection**
+(décision 8) : elle ne portait aucune fonction que la nouvelle n'a pas.
+
+### 8.4 Case performance
+
+1. Un écran = un endpoint : sans objet, la création reste UN `POST`.
+2. Donnée non urgente : sans objet.
+3. Cache : sans objet (formulaire de saisie).
+4. `private, no-store` : inchangé, l'endpoint le pose déjà.
+5. Fichiers statiques versionnés : les fichiers touchés gardent leur
+   empreinte `?v=`.
+6. Lecture tronquée : sans objet, aucune lecture ajoutée.
+7. Budget : inchangé — aucun appel ni aucune requête en plus (validation en
+   mémoire, deux colonnes de plus dans le même `INSERT`).
+8. Mesure avant / après : 1 appel, mêmes requêtes Supabase et mêmes appels
+   partenaire, des deux côtés ; seul le refus `heure_*` en a **moins** (zéro
+   appel partenaire au lieu de trois).
+
+### 8.5 Tests
+
+- Serveur : sans heure, heure vide, heure illisible → 400 avec le bon code,
+  **et aucun appel au partenaire** ; « 16h » et « 16:00:00 » écrits « 16:00 »
+  dans l'`INSERT` ; un membre non titulaire reste refusé en 403 avant.
+- Écran : deux champs `time` requis et vides ; refus de saisie sans heure ;
+  le `POST` porte `checkin_time` et `checkout_time`.
+- Redirection de l'ancienne page.
+- Inscription : un bien neuf s'ouvre sans heure et ne peut pas partir ainsi ;
+  heures exigées à la forme `HH:MM`, jamais plus permissive que le serveur ;
+  le `POST` les envoie (`tests/onboarding-heures.test.js`, qui exécute la
+  règle de validation de la page).
+- Chaque test neuf rougit contre `f8d5d2af` (contre-épreuve hors de l'arbre).
 
 ## 9. Relecture 1 (23 novembre 2026) — rapport recopié tel quel
 

@@ -1789,5 +1789,8 @@
   "charges.factures_sans_entite": "Invoices without a legal entity",
   "charges.refus_bien_requis": "Choose the property: an invoice without a legal entity belongs to a property.",
   "yfe.ajouter": "Add an event",
-  "yfe.ajouter_titre": "Opens this listing's events window: add an event there, delete one, or stop taking one into account."
+  "yfe.ajouter_titre": "Opens this listing's events window: add an event there, delete one, or stop taking one into account.",
+  "nouveau.checkin": "Check-in time",
+  "nouveau.checkout": "Check-out time",
+  "nouveau.heures_aide": "Sent to your guests in your messages. You can change them later on the listing page."
 }

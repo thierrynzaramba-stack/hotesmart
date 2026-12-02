@@ -251,6 +251,11 @@
       "permanent": false
     },
     {
+      "source": "/pages/biens-nouveau",
+      "destination": "/logements/nouveau",
+      "permanent": false
+    },
+    {
       "source": "/biens/:id",
       "destination": "/logements/:id",
       "permanent": false
