@@ -45,8 +45,11 @@
   .lignes { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
   .ligne { display: flex; align-items: baseline; gap: 12px; border-bottom: 1px solid #C9CDDA; padding-bottom: 8px; }
   .ligne .l { font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #4A5068; width: 120px; flex: none; }
-  .ligne .v { font-size: var(--taille-lignes, 18px); white-space: pre-line; }
+  .ligne .v { min-width: 0; font-size: var(--taille-lignes, 18px); white-space: pre-line; overflow-wrap: anywhere; }
   .lignes.serre .ligne .v { white-space: normal; }
+  /* D24, dernier palier de `ajuster` : les espacements verticaux resserres. */
+  .bon.compacte { gap: 10px; }
+  .bon.compacte .lignes { gap: 8px; margin-top: 0; }
   .droite { flex: 0 0 300px; display: flex; flex-direction: column; justify-content: center; gap: 16px; background: #1B2340; color: #fff; border-radius: 20px; padding: 28px; }
   .petit { font-size: 13px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #F3D3DE; }
   .valeur { font-family: Outfit, sans-serif; font-weight: 700; font-size: 60px; line-height: 1.1; }
@@ -205,13 +208,21 @@ function rendre (b) {
 // scannerait plus. On reduit alors le texte des lignes « Pour / De la part de /
 // Message », un pixel a la fois, jusqu'a ce que le QR tienne — jamais sous
 // TAILLE_MIN. Un message ordinaire garde ses 18 px (mesure en navigateur).
-// Dernier recours, pour un message fait de nombreuses lignes courtes (un
-// poeme) : ses retours a la ligne sont fondus en un paragraphe (classe
-// `serre`), et on recommence. Aux bornes de saisie (150, 100 et 300
-// caracteres), un paragraphe tient a 12 px.
+// Le QR « deborde » des qu'il entre dans la marge du bas de la carte.
+// Si ca ne suffit pas, deux paliers, chacun en recommencant a 18 px :
+//   1. `serre` : les retours a la ligne fondus en un paragraphe (un message
+//      fait de nombreuses lignes courtes, un poeme) ;
+//   2. `compacte` : les espacements verticaux de la carte resserres (environ
+//      40 px) — pour les bornes de saisie tapees en majuscules (review D24,
+//      constat 1 : 1 px de trop au PDF sans ce palier).
+// Les textes de l'HOTE (titre, sous-titre) ne sont pas reduits : le lot C devra
+// les borner (spec §15 quater).
 var TAILLE_LIGNES = 18, TAILLE_MIN = 12;
 function ajuster () {
   var bon = $('bon'), infos = bon.querySelector('.qr'), lignes = $('lignes');
+  // Carte masquee : rien a mesurer (tous les rectangles valent 0, et le QR
+  // paraitrait deborder ; review D24, constat 3).
+  if (!bon.getBoundingClientRect().height) return;
   function deborde () {
     var marge = parseFloat(getComputedStyle(bon).paddingBottom) || 0;
     return infos.getBoundingClientRect().bottom > bon.getBoundingClientRect().bottom - marge + 0.5;
@@ -226,8 +237,11 @@ function ajuster () {
     return !deborde();
   }
   lignes.classList.remove('serre');
+  bon.classList.remove('compacte');
   if (tenir()) return;
   lignes.classList.add('serre');
+  if (tenir()) return;
+  bon.classList.add('compacte');
   tenir();
 }
 

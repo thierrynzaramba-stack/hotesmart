@@ -231,7 +231,10 @@ n'affiche aucun solde : ce serait une seconde porte d'essai des codes.
   conditions » vers « Utiliser mon bon ». Pas de `site_url` https, pas de QR.
   Le petit QR est le dernier élément de la carte, centré (D24) ; `ajuster`
   réduit le texte « Pour / De la part de / Message » de 18 à 12 px au plus,
-  puis fond les retours à la ligne, pour qu'il ne sorte jamais de la page.
+  puis fond ses retours à la ligne, puis resserre les espacements, pour que
+  le QR tienne dans la page — mesuré jusqu'aux bornes de saisie de
+  l'acheteur. Les textes de l'hôte (titre, sous-titre) ne sont pas réduits :
+  le lot C devra les borner (spec §15 quater).
 
 ## 5. Le contenu d'une offre (`gift_card_offers.content`)
 

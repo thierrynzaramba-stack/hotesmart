@@ -1041,36 +1041,62 @@ bas en réduisant le texte du message quand il est long. **Choix de Thierry
    logements (84 px).
 2. La marge du bas de la carte passe de 40 à 28 px : sans elle, une carte
    ordinaire débordait déjà de 2 px.
-3. **La carte se règle à son texte** (`ajuster`) : si le petit QR sort de la
-   carte, le texte des lignes « Pour / De la part de / Message » descend d'un
-   pixel à la fois, de 18 jusqu'à 12 px au plus bas. En dernier recours (un
-   message en nombreuses lignes courtes, un poème), ses retours à la ligne
-   sont fondus en un paragraphe et on recommence. La mesure est refaite quand
-   les polices sont chargées.
+3. **La carte se règle à son texte** (`ajuster`) : dès que le petit QR entre
+   dans la marge du bas, le texte des lignes « Pour / De la part de /
+   Message » descend d'un pixel à la fois, de 18 jusqu'à 12 px au plus bas.
+   Si ça ne suffit pas, deux paliers, chacun en repartant de 18 px :
+   (a) `serre` — les retours à la ligne du texte fondus en un paragraphe
+   (un message en nombreuses lignes courtes, un poème) ; (b) `compacte` — les
+   espacements verticaux de la carte resserrés (environ 40 px ; review D24,
+   constat 1 : les bornes tapées en majuscules dépassaient de 1 px au PDF
+   sans lui). La mesure est refaite quand les polices sont chargées, et
+   repart de zéro ; une carte masquée ne se mesure pas.
 4. Le bandeau « CARTE DE TEST » passe dans la marge du haut, hors du flux : il
    prenait 66 px et faisait sortir le petit QR des cartes de test — celles de
    la recette.
+5. Un mot très long dans les lignes revient à la ligne (`overflow-wrap:
+   anywhere`) au lieu de passer sous le bloc de la valeur (review D24,
+   constat 5 ; défaut d'avant le lot).
 
 **Mesuré en navigateur sans écran** (Chrome, polices du dépôt), à l'écran et à
-l'impression, sept cas : la carte de la recette, un message moyen, les trois
-champs à leurs bornes (150, 100 et 300 caractères), la carte de la recette et
-celle aux bornes en carte de test, un message de 11 lignes et un de 22. Chaque fois : le petit QR dans la
-carte et centré, une seule page au PDF. Un message ordinaire garde ses 18 px ;
-les bornes passent à 12 px ; les messages en lignes courtes sont fondus, à
-14 px. Le bandeau de test finit 8 px au-dessus de l'en-tête.
+l'impression, douze cas : la carte de la recette ; un message moyen ; les trois
+champs à leurs bornes (150, 100 et 300 caractères), en minuscules, en
+majuscules et en lettres larges (« MAXIMILIEN WOLFGANG ») ; la carte de la
+recette, les bornes et les bornes en majuscules en carte de test ; un message
+de 11 lignes, de 22 lignes, et de 27 lignes en lettres larges ; un mot de
+90 lettres. Chaque fois : le petit QR dans la carte et centré, une seule page
+au PDF, le texte dans sa colonne. Un message ordinaire garde ses 18 px ; les
+bornes passent à 12 px ; les lignes courtes sont fondues, à 14 px ; les
+lettres larges passent par les deux paliers (14 et 12 px). Le bandeau de test
+finit 8 px au-dessus de l'en-tête.
 
-**Garde** : `tests/bons-cadeaux-pages.test.js`, cinq tests D24 — la place du
-bloc dans la carte, et la règle de réduction sur une mise en page simulée
-(18 px gardés, réduction jusqu'au premier palier qui tient, paragraphe en
-dernier recours, jamais sous 12 px). Les cinq rougissent contre `main`
-(`57c96d62`), et trois mutations de `ajuster` sont toutes tuées.
+⚠ **Ce que `ajuster` ne règle pas : les textes de l'HÔTE.** Le titre et le
+sous-titre de l'offre ne sont pas réduits ; mesuré par la review, un
+sous-titre sur deux lignes dépasse de 27 px, un titre sur deux lignes de
+18 px. Aujourd'hui une seule offre existe et tient. **Le lot C (l'hôte crée
+ses offres) devra borner ces textes**, ou les faire entrer dans la réduction.
+
+**Garde** : `tests/bons-cadeaux-pages.test.js`, neuf tests D24 — la place du
+bloc dans la carte, les réglages mesurés en navigateur (marge, `margin-top`,
+bandeau hors du flux, retour à la ligne des mots longs), et la règle de
+réduction sur une mise en page simulée qui lit ce que la page APPLIQUE (le
+`white-space` et le `gap` calculés, aucune boîte sous `[hidden]`, polices qui
+arrivent après) : 18 px gardés, réduction au premier palier qui tient,
+paragraphe, resserrement, jamais sous 12 px, seconde passe aux polices qui
+repart de zéro, carte masquée non mesurée. Les neuf rougissent contre `main`
+(`57c96d62`) ; seize mutations de la page sont toutes tuées.
 
 **À reprendre au lot A2 (PDF)** : la même mise en page, et la même règle de
 réduction du texte.
 
 ### 15 quater.1 Case performance
 
-Sans objet pour les appels, les requêtes et les octets : aucun appel de plus,
-la réponse de `lire` est inchangée. La réduction se fait dans le navigateur,
-au plus 14 passages de mesure (7 tailles, deux passes), une fois à
-l'affichage et une fois les polices chargées.
+- **Appels et requêtes** : sans objet — aucun appel de plus, la réponse de
+  `lire` est inchangée.
+- **Octets** : `pages/bon.html` passe de 13 164 à 16 068 octets (+2 904),
+  mesurés sur `main` et sur la branche.
+- **Navigateur** : la réduction lit la mise en page au plus 22 fois par appel
+  (7 tailles par palier, 3 paliers, plus la vérification que la carte est
+  affichée), et `ajuster` est appelé deux fois — à l'affichage et quand les
+  polices sont chargées : 44 lectures au plus. Une carte ordinaire n'en fait
+  que 3 par appel.
