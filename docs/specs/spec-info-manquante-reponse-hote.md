@@ -167,6 +167,23 @@ main ». Désormais, il la clôt.
 - Beds24 n'est pas concerné : sa synchronisation des messages rapporte déjà
   les deux sens.
 
+#### B — réalisation (dette 169, branche `dette-169-relecture-fil`)
+
+- `relireFil` et `versLeCoeur` dans `lib/channels/channex.js` : la traduction
+  vers le cœur est celle de l'import, appelée par les deux ; la lecture va
+  jusqu'à la page vide (une page courte n'est pas une fin), dédoublonne, et ne
+  réécrit pas ce qui précède le lot.
+- `relecteurDuFil` et la relecture dans `classifyAndHandle`
+  (`lib/cron-classify.js`). **Écart assumé avec « un appel par lot »** : la
+  relecture se place APRÈS le garde-fou des appels, pas avant — un fil retenu
+  (délai après un échec, jusqu'à 6 h) ne relit pas à chaque cycle. Au plafond,
+  la tâche d'arrêt est posée sans relecture ; l'import y apporte la réponse de
+  l'hôte ensuite.
+- Le lot qui change après relecture est reclassé une seule fois, sans seconde
+  relecture.
+- Tests : `tests/relecture-fil.test.js` (connecteur), `tests/guestflow-boucle.test.js`
+  (branchement, dont le test de la spec). KB : `docs/kb/guestflow.md`.
+
 ### C. Une heure fixée par la base répond à « quand ? » (prompt de classification)
 
 - Dans `classifierLot`, section ARRIVÉE ANTICIPÉE et EXACTITUDE : quand la

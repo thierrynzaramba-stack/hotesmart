@@ -1474,3 +1474,37 @@ jamais une tâche `pending` quand l'hôte répond à la main »).
   l'hôte qui écrit a pris le fil en main.
 - Limite connue : l'écho d'un de nos envois importé avant notre propre trace est
   écrit `host` (dette 163) et compterait comme une réponse de l'hôte.
+
+## Le fil est relu chez Channex avant d'être classé (dette 169, 3 décembre 2026)
+
+Spec : `docs/specs/spec-info-manquante-reponse-hote.md` §2 B. La réponse que
+l'hôte écrit depuis l'appli Airbnb n'arrive au cœur qu'à l'import suivant
+(jusqu'à 10 minutes) : sans relecture, le modèle lisait encore la question
+comme « en attente ».
+
+- **Où** : dans `classifyAndHandle`, APRÈS l'anti-rejeu et APRÈS le garde-fou
+  des appels, AVANT d'écarter les propositions périmées. Seul le chemin Channex
+  passe une relecture (`relecteurDuFil`, `lib/cron-classify.js`) ; Beds24 et les
+  fils sans réservation (`'unknown'`) gardent le comportement d'avant.
+- **Quoi** : `relireFil` (`lib/channels/channex.js`) lit
+  `/message_threads/:id/messages` page par page jusqu'à la page VIDE, et écrit
+  par `recordMessage` les messages postérieurs au premier message en attente
+  (moins 2 minutes), avec la traduction de l'import (`versLeCoeur`, une seule
+  copie). Le fil du cœur est ensuite relu pour CETTE réservation
+  (`getPropertyMessages` avec `bookingId`).
+- **Trois issues** : l'hôte a répondu au dernier message — aucun appel, et
+  `fermerApresReponseHote` tout de suite ; le lot a changé — reclassé sur le fil
+  relu, une fois, sans seconde relecture ; le lot est le même — classement
+  normal.
+- **Relecture impossible** (refus du partenaire, pagination ignorée, échéance de
+  5 secondes, fil inconnu) : aucun classement ni trace pendant ce passage, le
+  lot sera repris ; au-delà de **10 minutes** après le dernier message du
+  voyageur (`ATTENTE_RELECTURE_MS`), on classe quand même. Les deux cas sont
+  journalisés `relecture_fil` dans le rapport du cycle (`suite` :
+  `reporte` ou `classe_quand_meme`).
+- **Coût** : une relecture par lot à classer, et aucune quand rien n'attend,
+  quand le lot est déjà traité, ou quand le fil est retenu par le garde-fou
+  (délai après un échec, plafond) — la limite de débit Channex est ce qui a
+  coûté un code d'accès le 1er décembre (dette 162). Compteur :
+  `results.relecturesFil`.
+
