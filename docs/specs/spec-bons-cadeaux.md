@@ -1213,7 +1213,10 @@ Le widget « Vous avez une carte cadeau ? » des deux sites vit dans le dépôt
 
 ### 16.10 bis Ce que la review 1 a changé (2 décembre 2026)
 
-Review 1 sur `57c96d62..99147e6f` : **aucun constat de sécurité**, quatre
+Traces des trois reviews (brief, arbre, plage en SHA complets, fichiers cités
+contre la plage, rapport tel que rendu) : `docs/recette/reviews-bons-cadeaux-b1.md`.
+
+Review 1 sur `57c96d62876913b29c5b010f15cbb3bfd918d86e..99147e6f9ddc47a0af13aec1eda70deb9bcc0b87` : **aucun constat de sécurité**, quatre
 défauts réels (argent et envoi au voyageur), cinq de moindre portée. Tous
 corrigés, chacun avec un test qui rougit contre le code d'avant (20 mutations,
 20 tuées).
@@ -1232,7 +1235,7 @@ corrigés, chacun avec un test qui rougit contre le code d'avant (20 mutations,
 
 Les deux alarmes neuves ont leur libellé (`lib/founder-notify.js`).
 
-**Review 2** (diff des corrections, `99147e6f..ffc8298a`) : **aucun constat de
+**Review 2** (diff des corrections, `99147e6f9ddc47a0af13aec1eda70deb9bcc0b87..ffc8298a4ea033cd7558eb6fbd114040ce7f20cb`) : **aucun constat de
 sécurité** ; les neuf constats de la review 1 sont fermés ; six constats neufs,
 nés des corrections pour la plupart, corrigés (10 mutations, 10 tuées) :
 
@@ -1245,7 +1248,7 @@ nés des corrections pour la plupart, corrigés (10 mutations, 10 tuées) :
 | 5 | « Paiement illisible » s'affichait « une autre réservation est en cours » | message propre, en trois langues |
 | 6 | KB moteur contradictoire | corrigée |
 
-**Review 3** (la dernière, `ffc8298a..cbd2dc5c`) : **aucun constat de
+**Review 3** (la dernière, `ffc8298a4ea033cd7558eb6fbd114040ce7f20cb..cbd2dc5cf6838ba0e616c1abd460e4b9b8d7c60e`) : **aucun constat de
 sécurité** ; constats 2 à 6 de la review 2 fermés. Deux constats, corrigés sans
 nouvelle review (règle « une review de plus pour l'envoi au voyageur, et c'est
 la dernière ») — 3 mutations, 3 tuées :
