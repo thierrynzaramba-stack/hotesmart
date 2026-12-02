@@ -15,6 +15,9 @@ Domaine yield. Une seule page : `apps/yield/prix.html`.
 
 ## 2. Décision de Thierry (2 décembre 2026, sur une proposition dessinée)
 
+⚠ **Pour la 159, cette décision a été remplacée le même jour en recette : la
+légende est SUPPRIMÉE (§8).** Le texte ci-dessous reste comme histoire.
+
 « OK comme dessiné » :
 
 - **159 — chaque état de la légende se dessine comme sa ligne** : même fond, même
@@ -81,10 +84,59 @@ mêmes règles) : rien à reporter.
 
 ## 7. Recette (staging, Cœur de vie 23 et La bulle)
 
-1. Prédiction de prix : la légende montre « vendue » et « fermée » avec leur
+1. ~~Prédiction de prix : la légende montre « vendue » et « fermée » avec leur
    trait de couleur, « à vendre » blanc sans trait, « non renseignée » en
    tirets, « pas encore ouverte » en pointillés (mois de juin 2027 sur Cœur de
-   vie 23), « passée, restée vide » au trait pâle (mois en cours).
+   vie 23), « passée, restée vide » au trait pâle (mois en cours).~~ Remplacé
+   par §8 : plus de légende sous la grille, sur ordinateur comme au téléphone ;
+   les lignes du tableau gardent leurs couleurs.
 2. Liste des périodes : une période « Ne plus en tenir compte » a un fond gris
    et un bord en tirets, et son chiffre de niveau reste aussi lisible que celui
    des autres lignes.
+
+## 8. Recette du 2 décembre 2026 : la légende est supprimée
+
+**Décision de Thierry, en recette sur staging** (lot mergé à
+`62034378cab8aad06f90bd92e5401184fe95997f`) : « supprime la légende ». La
+dette 159 est donc soldée par la suppression, pas par le dessin du §2.
+
+**Inventaire — ce qui est retiré, et avec quelle raison.** Le bloc
+`.yp-legende` entier, sous la grille des niveaux, sur ordinateur et au
+téléphone : les six états de nuit (vendue, à vendre, fermée, non renseignée,
+pas encore ouverte, passée restée vide), les quatre barres de séjour (séjour,
+non confirmé, N-1 vendu à ce délai, N-1 vendu plus tard), les deux exemples
+« 128 € l'an dernier » et leurs infobulles. Raison : la décision de Thierry.
+**Conséquence assumée** : les couleurs des lignes ne sont plus expliquées
+nulle part à l'écran — c'est la seule fonction que la légende portait. Ce qui
+reste lisible sans elle : « pas encore ouverte » est écrit en toutes lettres
+sur sa ligne, avec la date d'ouverture ; le N-1 garde son gras ou son gris.
+
+**Ce qui ne bouge pas.** Les styles des lignes du tableau (fonds, traits,
+pointillés, tirets) restent ceux d'avant le lot, à la virgule près : ils ne
+partagent plus leur règle avec aucun carré. La dette 160 (période coupée) est
+inchangée.
+
+**Code.** `apps/yield/prix.html` : fonction `legende`, son appel dans le
+rendu et ses styles (`.yp-legende`, `.yp-lg`, `.yp-lg i`, `.yp-lg.barre i`, et
+les sélecteurs `.yp-lg i.e-…` ajoutés au §2) retirés ; un commentaire à la
+place de la fonction et un au-dessus des états disent la décision, pour qu'un
+futur lot ne la recrée pas sans elle. `docs/specs/inventaire-calendrier-yieldflow.md`
+(ligne « Tableau du mois ») le dit aussi.
+
+**Tests.** `tests/dettes-159-160.test.js` : les trois tests de légende sont
+remplacés par deux — « plus de légende » (ni fonction, ni appel, ni bloc, ni
+style, et la décision écrite dans la page ; rougit contre `main` et contre la
+tête d'avant `f8b3e8bd`) et « les lignes gardent chacune leur marque » (une
+règle à elles seules, avec fond ou trait). Gardes réécrits :
+`tests/palette-bleue-prediction.test.js` (balayage des couleurs sur les
+seules règles de la page ; séjours N-1 et non confirmés vérifiés par leur
+règle), `tests/pilote-fenetre.test.js` (« pas encore ouverte » dit par la
+ligne), `tests/prix-hote.test.js` (la tranche du radar se borne à
+`tendanceDuMois`, la fonction qui suit désormais).
+
+**Performance.** Inchangée : 0 appel, 0 requête ; la page s'allège de la
+légende et de ses styles.
+
+**Recette.** Prédiction de prix, sur ordinateur et au téléphone : plus de
+légende entre la grille des niveaux et le tableau ; les lignes ont gardé leurs
+couleurs ; le point 2 du §7 (période coupée) reste à regarder.

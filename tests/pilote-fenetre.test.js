@@ -237,16 +237,12 @@ test('LE TEST QUI COMPTE : l ecran dit « pas encore ouverte », jamais « ferme
   // plus rien.
   assert.ok(!/const attente = aVenir\.filter\(n => n\.hors_fenetre && !n\.vendue\)/.test(src),
     'aucun compte recopie dans la page')
-  // La legende l'explique une fois pour le mois — et SEULEMENT si l'etat peut
-  // apparaitre : un hote en mode calendrier n'a pas de fenetre a lire.
-  // (Carre a bord pointille depuis le 30 novembre 2026 : le bleu #B5C9DA se
-  // lisait comme le niveau 2 de la palette bleue — spec-palette-niveaux-bleue.md §4.
-  // Dessine par la classe de sa ligne depuis la dette 159, 2 decembre 2026.)
-  assert.ok(/\$\{a \? e\('e-attente', 'pas encore ouverte'/.test(src), 'legende conditionnelle')
-  assert.ok(/const a = \(d\.nuits \|\| \[\]\)\.some\(n => n\.hors_fenetre\)/.test(src))
+  // (La legende qui l'expliquait une fois pour le mois a ete supprimee le
+  // 2 decembre 2026, decision de Thierry — docs/specs/spec-dettes-159-160.md §8.
+  // La ligne, elle, le dit en toutes lettres, avec la date ci-dessus.)
   // Et son style existe : un etat sans style est invisible (lecon des trois
   // defauts de mise en page du chantier prestataires).
-  assert.ok(/\.yp-table tr\.e-attente(?:, \.yp-lg i\.e-attente)? \{/.test(src), 'la classe a un style')
+  assert.ok(/\.yp-table tr\.e-attente \{/.test(src), 'la classe a un style')
 })
 
 // ─── 5. La migration ────────────────────────────────────────────────────────
