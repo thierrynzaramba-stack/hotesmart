@@ -7,7 +7,8 @@ et D touchent l'**envoi au voyageur** : trois reviews au plus par lot, et
 Thierry présent juste après le merge.
 Prolonge `docs/specs/spec-info-manquante-choix.md` (validée le 10 novembre
 2026) : ce qui n'est pas dit ici y reste vrai.
-Numéros de dette : à donner par le chef de file.
+Numéros de dette (chef de file, 2 décembre 2026) : **A = 166, D = 167, C = 168,
+B = 169**. B ne démarre qu'après la preuve du lot 1 de la dette 129 close.
 
 ## 0. Le cas mesuré (production, 23 novembre 2026, La bulle)
 
@@ -100,6 +101,36 @@ main ». Désormais, il la clôt.
   automatique**. Le lot est marqué traité, comme une proposition sans réponse.
   La règle est écrite dans le code, après la classification, et pas dans le
   prompt : elle se teste sans modèle. Après un message de l'IA, rien ne change.
+
+#### A — réalisation (dette 166, branche `dette-166-reponse-hote`)
+
+- Règles pures dans `lib/guestflow/reponse-hote.js` (qui vaut réponse, à quel
+  message du voyageur une proposition répond) ; appelées par le cron et par la
+  passe d'envoi différé, et recopiées nulle part.
+- **A1 et A2 au même endroit** : `fermerApresReponseHote` (`lib/cron-classify.js`),
+  à côté de `fermerTachesPause`, sur les deux chemins (Channex et Beds24). Les
+  propositions Mode Test et les brouillons différés en attente passent en
+  `expired` dès le passage qui voit la réponse de l'hôte ; la passe d'envoi
+  relit la même règle à l'échéance (`encoreLegitime`, motif `hote_a_repondu`),
+  pour la réponse arrivée entre les deux. Les modèles à valider
+  (`auto_message`) ne sont pas touchés : ce ne sont pas des réponses de l'IA.
+- **Écarts assumés avec le texte ci-dessus, et pourquoi :**
+  - A1 n'est pas un `update` seul : une lecture du fil (plafonnée à 50 tâches)
+    puis un `update` par identifiants, conditionné au statut. Les tâches système
+    se reconnaissent à leur résumé, ce qu'un filtre PostgREST sur un texte
+    accentué rend fragile.
+  - A1 et A2 ne tournent que si la réponse de l'hôte a **moins de deux heures**.
+    Sans borne, chaque fil où l'hôte a répondu un jour paierait une lecture à
+    chaque passage, pour toujours. Au-delà, l'écran garde son filet (A3).
+  - A4 s'applique **hors pause**. En pause, la décision du 9 octobre 2026 tient :
+    tout message reçu devient une tâche visible, et aucune réponse ne part de
+    toute façon.
+  - Une lecture des réponses de l'hôte en panne, ou au plafond de 1000 lignes,
+    **empêche l'envoi** différé (`reponses_hote_illisibles`) : le brouillon
+    revient à l'hôte, comme pour les autres pannes de lecture.
+- **Limite connue** : l'écho d'un de nos envois importé AVANT notre propre trace
+  est écrit `host` (dette 163). Il compterait alors comme une réponse de l'hôte.
+  1 cas sur 154 messages mesurés ; la dette 163 le ferme à la source.
 
 ### B. L'IA ne classe pas un fil où manque une réponse de l'hôte (cœur & sync)
 

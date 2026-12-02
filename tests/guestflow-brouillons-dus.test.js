@@ -63,7 +63,7 @@ const snapshotOta = { status: 'confirmed', provider: 'channex', source: 'Airbnb'
 // deplacer le sol sous lui.
 function banc ({ taches = [], biens = [bienOuvert], config = null,
   snapshots = null, panneBiens = false, panneConfig = false, panneSnapshots = false,
-  avantUpdate = null } = {}) {
+  avantUpdate = null, messages = [], panneMessages = false } = {}) {
   const etat = { taches: taches.map(t => ({ ...t })), updates: [] }
   // Par defaut, chaque tache a sa reservation au cœur : c'est le cas normal.
   const resas = snapshots !== null ? snapshots
@@ -104,18 +104,29 @@ function banc ({ taches = [], biens = [bienOuvert], config = null,
         && (!comptes || comptes.map(String).includes(String(r.user_id))))
     }
     if (table === 'api_keys') return [{ api_key: 'cle-test' }]
+    // Les messages du cœur : les réponses de l'hôte relues à l'échéance (dette 166).
+    if (table === 'messages') {
+      if (panneMessages) throw new Error('panne messages')
+      return messages.filter(m => {
+        for (const [c, v] of Object.entries(f.in || {})) if (!v.map(String).includes(String(m[c]))) return false
+        for (const [c, v] of Object.entries(f.eq || {})) if (String(m[c]) !== String(v)) return false
+        for (const [c, v] of Object.entries(f.gte || {})) if (!(m[c] && Date.parse(m[c]) >= Date.parse(v))) return false
+        return true
+      })
+    }
     return []
   }
 
   const client = {
     from (table) {
-      const f = { eq: {}, lte: {}, lt: {}, in: {}, notNull: [], isNull: [] }
+      const f = { eq: {}, lte: {}, lt: {}, gte: {}, in: {}, notNull: [], isNull: [] }
       let maj = null
       const q = {
         select () { return q },
         eq (c, v) { f.eq[c] = v; return q },
         lte (c, v) { f.lte[c] = v; return q },
         lt (c, v) { f.lt[c] = v; return q },
+        gte (c, v) { f.gte[c] = v; return q },
         in (c, v) { f.in[c] = v; return q },
         not (c, _op, _v) { f.notNull.push(c); return q },
         is (c, _v) { f.isNull.push(c); return q },
@@ -1217,4 +1228,80 @@ test('review 1, constat 8 : un brouillon ne d un envoi IMMEDIAT passe les gardes
     await lancer(b, { envoyer: async (bien, t, texte) => { envois.push(texte); return { ok: true, canal: 'ota' } } })
     assert.equal(envois.length, 1, `reglage ${JSON.stringify(config[REF])} : le brouillon part`)
   }
+})
+
+// ─── Dette 166, A2 : l'hôte a répondu depuis — le brouillon EXPIRE à l'échéance ─
+
+const msgHote = (minAvantT0, x = {}) => ({ user_id: COMPTE, booking_id: 'BK1', direction: 'outbound', sender: 'host',
+  sent_at: new Date(T0 - minAvantT0 * 60000).toISOString(), ...x })
+const filDu = (minAvantT0) => [{ source: 'guest', message: 'Bonjour ?', time: new Date(T0 - minAvantT0 * 60000).toISOString() }]
+
+test('LE TEST QUI COMPTE (dette 166, A2) : l hote a repondu apres le message du voyageur — RIEN ne part, le brouillon EXPIRE (pas rendu a valider)', async () => {
+  const notifs = []
+  const b = bancNominal({ taches: [tache({ source_thread: filDu(20) })], messages: [msgHote(5)] })
+  const envois = []
+  const bilan = await lancer(b, { envoyer: async (...a) => { envois.push(a); return { ok: true, canal: 'ota' } },
+    notifications: { notifierBrouillon: async (o) => { notifs.push(o) } } })
+  assert.strictEqual(envois.length, 0, 'aucun envoi au voyageur')
+  const t = b.etat.taches[0]
+  assert.strictEqual(t.status, 'expired')
+  assert.strictEqual(t.send_after, null)
+  assert.match(t.summary, /vous avez répondu/)
+  assert.strictEqual(notifs.length, 0, 'personne n est sonne pour un fil deja traite')
+  assert.strictEqual(bilan.expirees, 1)
+})
+
+test('dette 166, A2 : une reponse de l hote ANTERIEURE au message du voyageur ne retire rien — le brouillon part', async () => {
+  const b = bancNominal({ taches: [tache({ source_thread: filDu(20) })], messages: [msgHote(40)] })
+  const envois = []
+  await lancer(b, { envoyer: async (...a) => { envois.push(a); return { ok: true, canal: 'ota' } } })
+  assert.strictEqual(envois.length, 1)
+})
+
+test('LE TEST QUI COMPTE (dette 166) : une reponse de l IA ou un modele ne valent pas reponse de l hote — le brouillon part', async () => {
+  const b = bancNominal({ taches: [tache({ source_thread: filDu(20) })],
+    messages: [msgHote(5, { sender: 'ai' }), msgHote(4, { sender: 'auto' }), msgHote(3, { direction: 'inbound' })] })
+  const envois = []
+  await lancer(b, { envoyer: async (...a) => { envois.push(a); return { ok: true, canal: 'ota' } } })
+  assert.strictEqual(envois.length, 1)
+})
+
+test('dette 166, A2 : la reponse d une AUTRE reservation, ou d un AUTRE compte, ne retire rien', async () => {
+  const b = bancNominal({ taches: [tache({ source_thread: filDu(20) })],
+    messages: [msgHote(5, { booking_id: 'BK2' }), msgHote(5, { user_id: 'compte-2' })] })
+  const envois = []
+  await lancer(b, { envoyer: async (...a) => { envois.push(a); return { ok: true, canal: 'ota' } } })
+  assert.strictEqual(envois.length, 1)
+})
+
+test('dette 166, A2 : la lecture des reponses en PANNE empeche l envoi — le brouillon revient a l hote, comme les autres pannes', async () => {
+  const b = bancNominal({ taches: [tache({ source_thread: filDu(20) })], panneMessages: true })
+  const envois = []
+  await lancer(b, { envoyer: async (...a) => { envois.push(a); return { ok: true, canal: 'ota' } },
+    notifications: { notifierBrouillon: async () => {} } })
+  assert.strictEqual(envois.length, 0)
+  assert.strictEqual(b.etat.taches[0].status, 'pending_validation')
+  assert.match(b.etat.taches[0].summary, /reponses_hote_illisibles/)
+})
+
+test('dette 166, A2 : sans fil d origine lisible, la date de la tache fait foi', async () => {
+  const b = bancNominal({ taches: [tache({ source_thread: [], created_at: new Date(T0 - 20 * 60000).toISOString() })], messages: [msgHote(5)] })
+  const envois = []
+  await lancer(b, { envoyer: async (...a) => { envois.push(a); return { ok: true, canal: 'ota' } } })
+  assert.strictEqual(envois.length, 0)
+  assert.strictEqual(b.etat.taches[0].status, 'expired')
+})
+
+test('dette 166, A2 : au plafond de lecture (1000 lignes), on ne sait pas — on n envoie pas', async () => {
+  const { PLAFOND_REPONSES_HOTE } = require('../lib/guestflow/brouillons-dus')
+  const beaucoup = Array.from({ length: PLAFOND_REPONSES_HOTE }, (_, i) => msgHote(30 - (i % 9)))
+  const b = bancNominal({ taches: [tache({ source_thread: filDu(40) })], messages: beaucoup })
+  const envois = []
+  await lancer(b, { envoyer: async (...a) => { envois.push(a); return { ok: true, canal: 'ota' } },
+    notifications: { notifierBrouillon: async () => {} } })
+  assert.strictEqual(envois.length, 0)
+  // Refus de LECTURE (rendu a l hote), pas une expiration : au plafond, on ne
+  // sait pas ce qui manque.
+  assert.strictEqual(b.etat.taches[0].status, 'pending_validation')
+  assert.match(b.etat.taches[0].summary, /reponses_hote_illisibles/)
 })

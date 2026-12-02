@@ -232,21 +232,52 @@ test('infoAAfficher : la plus recente des taches servies', () => {
   assert.equal(F.infoAAfficher([info({ questions: [] })], []), null)
 })
 
-test('LE TEST QUI COMPTE : l hote a deja repondu depuis la tache -> pas de carte (le cron ne la clot jamais)', () => {
+test('LE TEST QUI COMPTE : l hote a deja repondu depuis la tache -> pas de carte', () => {
   const messages = [
-    { direction: 'inbound', kind: 'message', sent_at: il(25 * MIN) },
-    { direction: 'outbound', kind: 'message', sent_at: il(5 * MIN) }
+    { direction: 'inbound', sender: 'guest', kind: 'message', sent_at: il(25 * MIN) },
+    { direction: 'outbound', sender: 'host', kind: 'message', sent_at: il(5 * MIN) }
   ]
   assert.equal(F.infoAAfficher([info()], messages), null)
 })
 
 test('un message AUTOMATIQUE (modele) apres la tache ne vaut pas reponse ; un message d avant non plus', () => {
   const messages = [
-    { direction: 'outbound', kind: 'message', sent_at: il(40 * MIN) },
-    { direction: 'outbound', kind: 'auto', sent_at: il(5 * MIN) },
-    { direction: 'inbound', kind: 'message', sent_at: il(2 * MIN) }
+    { direction: 'outbound', sender: 'host', kind: 'message', sent_at: il(40 * MIN) },
+    { direction: 'outbound', sender: 'auto', kind: 'auto', sent_at: il(5 * MIN) },
+    { direction: 'inbound', sender: 'guest', kind: 'message', sent_at: il(2 * MIN) }
   ]
   assert.equal(F.infoAAfficher([info()], messages).id, 'ti1')
+})
+
+// ─── Dette 166, A3 : la carte se compare à la QUESTION, et seule la réponse de l'HÔTE compte ─
+
+test('LE TEST QUI COMPTE (dette 166, vecu du 23/11 sur La bulle) : l hote repond AVANT que le cron complete la tache -> pas de carte', () => {
+  // Question apparue a 16:50 (created_at), reponse de l'hote depuis l'appli
+  // Airbnb a 16:57, tache completee par le cron a 17:00 (maj). Avant : la
+  // reponse etait « avant » `maj`, et la carte se remontrait.
+  const t0 = Date.now() - 60 * MIN
+  const at = (min) => new Date(t0 + min * MIN).toISOString()
+  const i = info({ created_at: at(0), maj: at(10) })
+  const messages = [
+    { direction: 'inbound', sender: 'guest', kind: 'message', sent_at: at(-3) },
+    { direction: 'outbound', sender: 'host', kind: 'message', sent_at: at(7) },
+    { direction: 'inbound', sender: 'guest', kind: 'message', sent_at: at(8) }
+  ]
+  assert.equal(F.infoAAfficher([i], messages), null)
+})
+
+test('LE TEST QUI COMPTE (dette 166) : une reponse de l IA (« 👍 ») apres la question ne cache PAS la carte', () => {
+  const messages = [{ direction: 'outbound', sender: 'ai', kind: 'message', sent_at: il(5 * MIN) }]
+  assert.equal(F.infoAAfficher([info()], messages).id, 'ti1')
+})
+
+test('dette 166 : estReponseHote — host oui, ai et auto non, entrant non, message local de la page oui', () => {
+  assert.equal(F.estReponseHote({ direction: 'outbound', sender: 'host' }), true)
+  assert.equal(F.estReponseHote({ direction: 'outbound', sender: 'ai' }), false)
+  assert.equal(F.estReponseHote({ direction: 'outbound', sender: 'auto', kind: 'auto' }), false)
+  assert.equal(F.estReponseHote({ direction: 'inbound', sender: 'host' }), false)
+  assert.equal(F.estReponseHote({ direction: 'outbound', kind: 'message', _local: true }), true)
+  assert.equal(F.estReponseHote(null), false)
 })
 
 test('la reponse affichee localement (envoi depuis la carte) retire la carte aussitot', () => {

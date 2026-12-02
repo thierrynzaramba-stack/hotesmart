@@ -1,0 +1,50 @@
+// tests/reponse-hote.test.js — les règles pures de la dette 166 (« la réponse
+// de l'hôte ferme tout », spec info-manquante-reponse-hote §2 A).
+// Dates figées : le module ne lit jamais l'horloge.
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const R = require('../lib/guestflow/reponse-hote')
+
+const T = (min) => new Date(Date.parse('2026-11-23T16:00:00Z') + min * 60000).toISOString()
+
+test('derniereReponseHote : seul « host » compte, dans les deux formes du depot', () => {
+  // Le fil du cron : { source, time }.
+  assert.equal(R.derniereReponseHote([
+    { source: 'guest', time: T(0) }, { source: 'host', time: T(5) }, { source: 'ai', time: T(9) }, { source: 'auto', time: T(10) }
+  ]), Date.parse(T(5)))
+  // Les lignes de `messages` : { sender, direction, sent_at }.
+  assert.equal(R.derniereReponseHote([
+    { sender: 'host', direction: 'outbound', sent_at: T(3) },
+    { sender: 'host', direction: 'outbound', sent_at: T(7) },
+    { sender: 'host', direction: 'inbound', sent_at: T(9) }
+  ]), Date.parse(T(7)))
+  assert.equal(R.derniereReponseHote([{ source: 'ai', time: T(1) }]), null)
+  assert.equal(R.derniereReponseHote(null), null)
+  assert.equal(R.derniereReponseHote([{ source: 'host', time: 'pas une date' }]), null)
+})
+
+test('dernierMessageVoyageur : le plus recent message « guest » du fil d origine, sinon la date de la tache', () => {
+  assert.equal(R.dernierMessageVoyageur({ source_thread: [
+    { source: 'guest', time: T(0) }, { source: 'host', time: T(5) }, { source: 'guest', time: T(8) }
+  ], created_at: T(20) }), Date.parse(T(8)))
+  assert.equal(R.dernierMessageVoyageur({ source_thread: [], created_at: T(20) }), Date.parse(T(20)))
+  assert.equal(R.dernierMessageVoyageur({ created_at: T(20) }), Date.parse(T(20)))
+  assert.equal(R.dernierMessageVoyageur({}), null)
+})
+
+test('propositionDepassee : seulement si l hote a repondu APRES le dernier message du voyageur', () => {
+  const t = { source_thread: [{ source: 'guest', time: T(10) }], created_at: T(12) }
+  assert.equal(R.propositionDepassee(t, Date.parse(T(11))), true)
+  assert.equal(R.propositionDepassee(t, Date.parse(T(10))), false, 'au meme instant : pas apres')
+  assert.equal(R.propositionDepassee(t, Date.parse(T(9))), false)
+  assert.equal(R.propositionDepassee(t, null), false)
+  assert.equal(R.propositionDepassee(t, undefined), false)
+})
+
+test('questionRepondue : une tache creee AVANT la reponse de l hote (spec A1 : `created_at`)', () => {
+  assert.equal(R.questionRepondue({ created_at: T(0) }, Date.parse(T(5))), true)
+  assert.equal(R.questionRepondue({ created_at: T(5) }, Date.parse(T(5))), false)
+  assert.equal(R.questionRepondue({ created_at: T(6) }, Date.parse(T(5))), false)
+  assert.equal(R.questionRepondue({}, Date.parse(T(5))), false)
+})

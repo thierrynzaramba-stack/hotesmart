@@ -24,21 +24,39 @@ export const DELAI_REDACTION_MS = 30000
 const momentInfo = (x) => { const t = new Date(x).getTime(); return Number.isFinite(t) ? t : null }
 
 /**
+ * Vaut réponse de l'hôte (dette 166, spec info-manquante-reponse-hote §2 A) :
+ * un message SORTANT de l'HÔTE (`sender: 'host'`), quel que soit son chemin. Ni
+ * une réponse de l'IA (`ai`) ni un modèle (`auto`) : un « 👍 » de l'agent ne
+ * répond pas à une question — c'est lui qui cachait la carte le 23 novembre.
+ * Un message affiché localement après un envoi depuis la page (`_local`) est
+ * un message de l'hôte : c'est lui qui l'a écrit, et le serveur l'écrira
+ * `host` (`api/channel-message.js`).
+ */
+export function estReponseHote (m) {
+  return !!m && m.direction === 'outbound' && (m.sender === 'host' || m._local === true)
+}
+
+/**
  * La carte à montrer sous le fil, ou `null`.
  * La plus RÉCENTE des tâches servies, et seulement si l'hôte n'a pas répondu
- * depuis : le cron ne clôt jamais une tâche `pending` quand l'hôte répond à la
- * main, donc une tâche ouverte n'est pas forcément une question en attente.
- * Vaut réponse : un message SORTANT qui n'est pas un message automatique
- * (modèle) — la même règle que la proposition (`api/guestflow-proposer.js`).
+ * depuis que la QUESTION est apparue (`created_at`).
+ * ⚠ `created_at`, PLUS `maj` (dette 166, A3). Vécu le 23 novembre 2026 sur La
+ * bulle : l'hôte répond à 16:57 depuis l'appli Airbnb, le cron complète la
+ * tâche à 17:00 (`maj`), et la carte se remontre — sa réponse était « avant »
+ * la tâche. Le cron ferme désormais la tâche quand l'hôte répond
+ * (`fermerApresReponseHote`, lib/cron-classify.js) ; cette règle est le filet
+ * de la fenêtre qui précède son passage.
+ * L'ordre entre les tâches suit toujours `maj` : la plus récemment mise à jour
+ * est celle que l'hôte doit voir.
  */
 export function infoAAfficher (infos, messages) {
   const liste = (Array.isArray(infos) ? infos : [])
     .filter(x => x && x.id != null && Array.isArray(x.questions) && x.questions.length && momentInfo(x.maj || x.created_at) != null)
   if (!liste.length) return null
   const plusRecente = liste.reduce((a, b) => momentInfo(b.maj || b.created_at) > momentInfo(a.maj || a.created_at) ? b : a)
-  const depuis = momentInfo(plusRecente.maj || plusRecente.created_at)
+  const depuis = momentInfo(plusRecente.created_at || plusRecente.maj)
   const repondu = (Array.isArray(messages) ? messages : []).some(m =>
-    m && m.direction === 'outbound' && m.kind !== 'auto' && momentInfo(m.sent_at) != null && momentInfo(m.sent_at) > depuis)
+    estReponseHote(m) && momentInfo(m.sent_at) != null && momentInfo(m.sent_at) > depuis)
   return repondu ? null : plusRecente
 }
 

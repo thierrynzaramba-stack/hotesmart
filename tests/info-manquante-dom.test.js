@@ -1007,7 +1007,12 @@ test('review 1, constat 6 : le texte de l IA ne suit pas l hôte — changement 
     assert.equal(v.propositionsBase().length, 1)
     // Le voyageur repose une question : une NOUVELLE carte est ouverte. Le
     // texte de l'IA déjà parti ne compte plus pour elle.
-    v.msg.etat.conversations[0].infos = [{ ...INFO, id: 'ti2', maj: new Date(Date.now() + 60000).toISOString(), questions: ['Et le parking ?'] }]
+    // ⚠ Une NOUVELLE tâche naît APRÈS l'envoi : `created_at` compris. La carte
+    // se compare désormais à la création de la question, plus à `maj`
+    // (dette 166, A3) — une fixture qui ne décalait que `maj` décrivait une
+    // tâche neuve née avant la réponse, ce qui n'existe pas.
+    const apres = new Date(Date.now() + 60000).toISOString()
+    v.msg.etat.conversations[0].infos = [{ ...INFO, id: 'ti2', created_at: apres, maj: apres, questions: ['Et le parking ?'] }]
     v.msg.renderFil()
     assert.ok(v.carte(), 'la nouvelle carte est là')
     taperSaisie(v, 'Et bon séjour !')

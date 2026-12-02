@@ -498,3 +498,135 @@ test('LE TEST QUI COMPTE (review 2, constat 1) : insert entre mais reponse perdu
   assert.ok(!/NON DÉLIVRÉE/.test(t.agent_tasks[0].summary || ''))
   assert.ok(!a.incidents.some(i => i.type === 'send_failure'), 'personne n est reveille pour une reponse qui va partir')
 })
+
+// ─── Dette 166 : la réponse de l'HÔTE ferme tout (spec info-manquante-reponse-hote §2 A) ─
+
+const tacheIA = (x) => ({ id: x.id, user_id: U, property_id: P, book_id: B, sub_tasks: [], ...x })
+
+test('LE TEST QUI COMPTE (dette 166, A1) : l hote repond — la question ouverte avant sa reponse se FERME, sans appel IA', async () => {
+  const t = tables()
+  t.agent_tasks.push(tacheIA({ id: 'q-avant', task_type: 'info_unknown', status: 'pending', summary: 'Heure d arrivee ?', created_at: recent(50) }))
+  t.agent_tasks.push(tacheIA({ id: 'q-apres', task_type: 'info_unknown', status: 'pending', summary: 'Parking ?', created_at: recent(5) }))
+  t.agent_tasks.push(tacheIA({ id: 'interv', task_type: 'intervention', status: 'pending', summary: 'Fuite', created_at: recent(50) }))
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Le logement sera pret quand ?', time: recent(60) },
+    { bookingId: B, sender: 'host', message: 'Le menage est en cours, je vous dis.', time: recent(20) }
+  ]
+  const a = charger({ tables: t, messages, mode: 'test', reponse: { type: 'sympathy', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  const par = (id) => t.agent_tasks.find(x => x.id === id)
+  assert.strictEqual(par('q-avant').status, 'done', 'la question a laquelle l hote a repondu est fermee')
+  assert.strictEqual(par('q-apres').status, 'pending', 'une question posee APRES la reponse reste ouverte')
+  assert.strictEqual(par('interv').status, 'pending', 'une intervention, l hote la solde lui-meme')
+  assert.strictEqual(a.appelsIA.length, 0)
+})
+
+test('dette 166, A1 : les taches SYSTEME (pause, arret de l agent) ne sont pas fermees par cette regle', async () => {
+  const t = tables()
+  const { MOTIF_ARRET } = require('../lib/guestflow/rediger')
+  t.agent_tasks.push(tacheIA({ id: 'arret', task_type: 'info_unknown', status: 'pending', summary: MOTIF_ARRET, created_at: recent(50) }))
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Bonjour ?', time: recent(60) },
+    { bookingId: B, sender: 'host', message: 'Bonjour !', time: recent(20) }
+  ]
+  const a = charger({ tables: t, messages, mode: 'test', reponse: { type: 'sympathy', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(t.agent_tasks.find(x => x.id === 'arret').status, 'pending')
+})
+
+test('LE TEST QUI COMPTE (dette 166) : une reponse de l IA (« 👍 ») ne ferme PAS la question — seul l hote repond', async () => {
+  const t = tables()
+  t.agent_tasks.push(tacheIA({ id: 'q', task_type: 'info_unknown', status: 'pending', summary: 'Heure ?', created_at: recent(50) }))
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Le logement sera pret quand ?', time: recent(60) },
+    { bookingId: B, sender: 'ai', message: '👍', time: recent(20) }
+  ]
+  const a = charger({ tables: t, messages, mode: 'test', reponse: { type: 'sympathy', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(t.agent_tasks.find(x => x.id === 'q').status, 'pending')
+})
+
+test('LE TEST QUI COMPTE (dette 166, A2) : la reponse de l IA en attente est RETIREE (expired), pas rendue a valider', async () => {
+  const t = tables()
+  // Proposition Mode Test et brouillon differe, tous deux pour le message de -60 min.
+  const filAvant = [{ source: 'guest', message: 'Le logement sera pret quand ?', time: recent(60) }]
+  t.agent_tasks.push(tacheIA({ id: 'prop', task_type: 'info_known', status: 'pending_validation', summary: 's', suggested_reply: 'A 18h', source_thread: filAvant, created_at: recent(55) }))
+  t.agent_tasks.push(tacheIA({ id: 'diff', task_type: 'sympathy', status: 'pending_validation', summary: 's', suggested_reply: '👍', source_thread: filAvant, created_at: recent(55), send_after: recent(-10) }))
+  // Une proposition pour un message ECRIT APRES la reponse de l hote reste.
+  const filApres = [...filAvant, { source: 'host', message: 'En cours', time: recent(20) }, { source: 'guest', message: 'Et le parking ?', time: recent(10) }]
+  t.agent_tasks.push(tacheIA({ id: 'neuve', task_type: 'info_known', status: 'pending_validation', summary: 's', suggested_reply: 'Devant', source_thread: filApres, created_at: recent(8) }))
+  // Un modele a valider (Mode Test) n'est pas une reponse de l IA : intact.
+  t.agent_tasks.push(tacheIA({ id: 'modele', task_type: 'auto_message', status: 'pending_validation', summary: 's', suggested_reply: 'Bienvenue', created_at: recent(55) }))
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Le logement sera pret quand ?', time: recent(60) },
+    { bookingId: B, sender: 'host', message: 'En cours', time: recent(20) }
+  ]
+  const a = charger({ tables: t, messages, mode: 'test', reponse: { type: 'sympathy', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  const par = (id) => t.agent_tasks.find(x => x.id === id)
+  for (const id of ['prop', 'diff']) {
+    assert.strictEqual(par(id).status, 'expired', `${id} : retiree`)
+    assert.strictEqual(par(id).send_after, null, `${id} : plus d echeance`)
+    assert.match(par(id).summary, /vous avez répondu/)
+  }
+  assert.strictEqual(par('neuve').status, 'pending_validation')
+  assert.strictEqual(par('modele').status, 'pending_validation')
+})
+
+test('dette 166 : une reponse de l hote VIEILLE de plus de deux heures ne declenche plus rien (cout borne)', async () => {
+  const t = tables()
+  t.agent_tasks.push(tacheIA({ id: 'q', task_type: 'info_unknown', status: 'pending', summary: 'Heure ?', created_at: recent(200) }))
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Le logement sera pret quand ?', time: recent(210) },
+    { bookingId: B, sender: 'host', message: 'En cours', time: recent(130) }
+  ]
+  const a = charger({ tables: t, messages, mode: 'test', reponse: { type: 'sympathy', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(t.agent_tasks.find(x => x.id === 'q').status, 'pending', 'hors fenetre : le filet de l ecran prend le relais')
+  assert.strictEqual(a.mod.FENETRE_REPONSE_HOTE_MS, 2 * 60 * 60 * 1000)
+})
+
+test('LE TEST QUI COMPTE (dette 166, A4, vecu du 23/11) : « d accord, merci » APRES la reponse de l hote — aucune reponse automatique, le lot est marque', async () => {
+  const t = tables()
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Le logement sera pret quand ?', time: recent(60) },
+    { bookingId: B, sender: 'host', message: 'Le menage est en cours, je vous dis.', time: recent(40) },
+    { bookingId: B, sender: 'guest', message: 'D accord nous attendons, merci beaucoup.', time: recent(30) }
+  ]
+  const a = charger({ tables: t, messages, mode: 'auto', reponse: { type: 'sympathy', reason: 'remerciement', auto_reply: '👍', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(a.appelsIA.length, 1, 'le lot est classe : il pourrait contenir une question')
+  assert.strictEqual(t.conversations.length, 0, 'aucun « 👍 » envoye sous la reponse de l hote')
+  assert.strictEqual(t.agent_tasks.filter(x => x.status === 'pending_validation').length, 0, 'ni proposition a valider')
+  const trace = t.agent_tasks.filter(x => x.status === 'ignored')
+  assert.strictEqual(trace.length, 1, 'le lot est marque traite')
+  assert.match(trace[0].summary, /Remerciement après votre réponse/)
+  // Au passage suivant, rien n est reclasse.
+  const b = charger({ tables: t, messages, mode: 'auto', reponse: { type: 'sympathy', reason: 'x', auto_reply: '👍', sub_tasks: [] } })
+  await b.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(b.appelsIA.length, 0)
+})
+
+test('dette 166, A4 : apres un message de l IA, rien ne change — le remerciement recoit sa reponse', async () => {
+  const t = tables()
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Le wifi ?', time: recent(60) },
+    { bookingId: B, sender: 'ai', message: 'Le wifi : Bulle-5G.', time: recent(40) },
+    { bookingId: B, sender: 'guest', message: 'Merci beaucoup !', time: recent(30) }
+  ]
+  const a = charger({ tables: t, messages, mode: 'auto', reponse: { type: 'sympathy', reason: 'merci', auto_reply: 'Avec plaisir !', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(t.conversations.length, 1, 'la reponse est partie')
+})
+
+test('dette 166, A4 : une QUESTION apres la reponse de l hote est traitee normalement', async () => {
+  const t = tables()
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Bonjour', time: recent(60) },
+    { bookingId: B, sender: 'host', message: 'Bonjour !', time: recent(40) },
+    { bookingId: B, sender: 'guest', message: 'Le wifi ?', time: recent(30) }
+  ]
+  const a = charger({ tables: t, messages, mode: 'auto', reponse: { type: 'info_known', reason: 'wifi', auto_reply: 'Le wifi : Bulle-5G.', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(t.conversations.length, 1)
+})
