@@ -3420,3 +3420,33 @@ Aucun constat de sécurité : pas de nouvelle review.
 `720d90e6`, 2 rouges (le texte Android a changé). Suite complète : **8798
 tests, 0 rouge**. À J+60 : 1 rouge, `tests/marche-comparables-api.test.js`
 §22.11, la dette 124 déjà mesurée sur `1ee8cfc2` (§13.27).
+
+### 13.31 Recette du texte général (2 décembre 2026, staging `bb8d0f44`)
+
+`57f8ed5d` mergé dans staging à `bb8d0f4477bda2589f9c349f52dacbf5c1b3e8bb`.
+Joué par Thierry sur son Samsung, Chrome, page de « Berthe Recette » abonnée.
+
+**Constat, et il contredit la veille** : notifications de Chrome coupées dans
+le TÉLÉPHONE (appui long sur l'icône → ⓘ → Notifications, interrupteur
+éteint, vérifié par Thierry), page rechargée par ⋮ → Actualiser : la carte
+disait **« Ce téléphone reçoit les notifications. »**. Même résultat après
+avoir coupé les notifications du SITE (icône à gauche de l'adresse) et
+rechargé. Le 1er décembre au soir, le même geste sur le téléphone avait donné
+« bloquées » (§13.28). Le code ne laisse qu'une lecture : `bloquee()` rend
+`Notification.permission === 'denied'`, donc Chrome rapportait encore
+« autorisé » à la page. Cause non établie (réglage effectivement changé,
+délai de prise en compte par Chrome, ou comportement de Chrome) : on ne voit
+pas le téléphone.
+
+**Ce que ça veut dire pour le produit** : la page ne sait que ce que le
+navigateur lui dit. Quand Chrome ne rapporte pas la coupure du téléphone, la
+carte peut dire « reçoit » alors que rien n'arrive — limite du navigateur, pas
+du code. Le seul témoin fiable reste la réception réelle (le journal d'envoi
+côté serveur dit qu'on a envoyé, pas que le téléphone a affiché).
+
+**Décision de Thierry (2 décembre 2026)** : arrêter la recette téléphone ici.
+Le texte est garanti par le test d'égalité stricte
+(`tests/pwa-presta-notifications-dom.test.js`) et par le contrôle du chef de
+file (staging sert `apps/menages/public` identique à l'arbre) ; la relecture
+de la carte au retour sur la page a été validée le 1er décembre (§13.28).
+Notifications de Chrome et du site à réactiver sur le Samsung.
