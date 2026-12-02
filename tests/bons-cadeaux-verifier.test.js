@@ -163,7 +163,9 @@ test('la page de reservation : une carte d un autre compte, hors de l offre du l
   for (const piege of [
     () => { etat.carte.user_id = B },
     () => { etat.biens = etat.biens.filter(b => b.property_id !== 'p1') },
-    () => { etat.carte.livemode = true }
+    () => { etat.carte.livemode = true },
+    // Review 1, constat 9 : une carte en EUR sur un logement en CHF.
+    () => { etat.bien.currency = 'CHF' }
   ]) {
     remise()
     piege()

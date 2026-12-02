@@ -205,3 +205,40 @@ test('B1 : sans carte, une expiration n appelle aucune fonction des cartes', asy
   await webhook.traiter(evt('checkout.session.expired', { id: 'cs_moteur', metadata: { source: 'hotesmart-engine' } }), HOTE)
   assert.deepEqual(etat.rpcs, [])
 })
+
+// ─── Lot B1, review 1, constat 1 : ce que la Session a encaisse ─────────────
+const T_CARTE = () => ({ id: 't1', user_id: A, status: 'pending', property_id: 'u1', arrival: '2027-01-10', departure: '2027-01-12', amount_cents: 24000, gift_card_id: 'g1', gift_card_cents: 8000 })
+const paye = (objet) => evt('checkout.session.completed', { id: 'cs_m', payment_status: 'paid', payment_intent: 'pi_1', ...objet })
+
+test('LE TEST QUI COMPTE (review 1, constat 1) : une Session dont la part carte n est plus celle de la tentative ne passe PAS en paid — elle SONNE', async () => {
+  for (const objet of [
+    { metadata: { source: 'hotesmart-engine', gift_card_cents: '0' }, amount_total: 24000 },      // ancienne Session, sans carte
+    { metadata: { source: 'hotesmart-engine', gift_card_cents: '5000' }, amount_total: 19000 },   // ancienne part
+    { metadata: { source: 'hotesmart-engine', gift_card_cents: '8000' }, amount_total: 24000 },   // montant encaisse faux
+    { metadata: { source: 'hotesmart-engine', gift_card_cents: '0' } }                            // montant absent, part fausse
+  ]) {
+    remise()
+    etat.tentative = T_CARTE()
+    await webhook.traiter(paye(objet), HOTE)
+    assert.ok(!etat.requetes.some(r => r.table === 'booking_attempts' && r.op === 'update'), JSON.stringify(objet))
+    assert.equal(etat.alertes.length, 1)
+    assert.equal(etat.alertes[0].type, 'paiement_incoherent')
+    assert.equal(etat.alertes[0].threshold, 1)
+    assert.match(etat.alertes[0].detail, /AUCUNE reservation creee/)
+  }
+})
+
+test('B1 : une Session qui correspond a la tentative passe en paid, sans alarme d incoherence', async () => {
+  for (const [t, objet] of [
+    [T_CARTE(), { metadata: { source: 'hotesmart-engine', gift_card_cents: '8000' }, amount_total: 16000 }],
+    // Avant le lot : ni carte sur la tentative, ni marque sur la Session.
+    [{ ...T_CARTE(), gift_card_id: null, gift_card_cents: 0 }, { metadata: { source: 'hotesmart-engine' }, amount_total: 24000 }]
+  ]) {
+    remise()
+    etat.tentative = t
+    await webhook.traiter(paye(objet), HOTE)
+    const maj = etat.requetes.find(r => r.table === 'booking_attempts' && r.op === 'update')
+    assert.equal(maj && maj.charge.status, 'paid')
+    assert.ok(!etat.alertes.some(a => a.type === 'paiement_incoherent'))
+  }
+})

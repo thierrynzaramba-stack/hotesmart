@@ -1077,7 +1077,8 @@ Prévu en huit, livré en cinq (les points 5 à 7 du plan sont partis ensemble) 
 
 1. **migration** (`migrations/2026-12-02-bons-cadeaux-b1.sql`, avec son
    contrôle), testée sous PGlite : les fonctions, leurs refus, deux tenues
-   concurrentes sur la même carte ;
+   **successives** sur la même carte (PGlite n'a qu'une connexion : le calcul
+   du disponible est prouvé, le `for update` n'est exercé par aucun test) ;
 2. **vérifier un code** : `lib/bons-cadeaux/utilisation.js` (résoudre, D1, D3,
    le mode, la part carte — un seul module pour la vérification et le
    paiement) et `action: 'verifier'` sur `api/bon-public.js` — **pas** sur
@@ -1187,8 +1188,9 @@ réponses** qui valent.
   le **fragment**, jamais en paramètre (il ne part à aucun serveur) ; `null`
   pour un logement sans lien de réservation actif.
 - **404** `code_invalide` — code inconnu, carte d'un autre mode, et, quand
-  la page de réservation demande, carte d'un autre hôte ou logement hors de
-  ses offres (D26) : un seul message, compté comme un essai faux ;
+  la page de réservation demande, carte d'un autre hôte, logement hors de
+  ses offres (D26) ou d'une autre devise : un seul message, compté comme un
+  essai faux ;
   `lien_inconnu` pour un lien de réservation inexistant ;
   **429** `trop_d_essais`.
 
@@ -1208,6 +1210,27 @@ Règles :
 
 Le widget « Vous avez une carte cadeau ? » des deux sites vit dans le dépôt
 `sites-vitrines`, après B1.
+
+### 16.10 bis Ce que la review 1 a changé (2 décembre 2026)
+
+Review 1 sur `57c96d62..99147e6f` : **aucun constat de sécurité**, quatre
+défauts réels (argent et envoi au voyageur), cinq de moindre portée. Tous
+corrigés, chacun avec un test qui rougit contre le code d'avant (20 mutations,
+20 tuées).
+
+| # | Constat | Correction |
+|---|---|---|
+| 1 | Une ancienne Session restait rattachée à une tentative dont la part carte était réécrite : l'hôte perdait la part carte, ou le voyageur payait deux fois, sans alarme | une Session non rendue est **détachée** par l'écriture de la tentative (sous verrou) ; une Session **illisible** (panne, 429) ne fait rien bouger — le voyageur réessaie ; une Session **déjà payée** ne fait rien recréer ; le webhook refuse de passer en `paid` une Session dont la part carte ou le montant ne correspond plus à la tentative (`paiement_incoherent`, seuil 1) |
+| 2 | Un reste à payer de 1 à 49 centimes : Stripe refuse la Session à chaque essai | **la carte paie tout, ou laisse au moins 0,50** à la carte bancaire (`partPayable`, la même règle dans la page) |
+| 3 | « Carte recréditée » dit au voyageur quand elle ne l'était pas ; « REMBOURSÉ par carte bancaire » sur un séjour payé entièrement par carte | l'e-mail et la page ne disent « recréditée » que si le **journal de la carte** porte le re-crédit ; sinon « pas encore rendu, nous nous en occupons » ; l'alarme ne parle de carte bancaire que si elle a payé |
+| 4 | Dispatcher : une tentative illisible perdait la carte sans alarme | l'alarme `carte_cadeau_non_recreditee` sonne (seuil 1) **avant** de remonter l'erreur |
+| 5 | Une carte seulement tenue par un paiement en cours était dite « entièrement utilisée » | `bon_tenir` lève `bon_tenu` ; la page dit « utilisée par un autre paiement en cours ; disponible d'ici une heure s'il a été abandonné » |
+| 6 | Code mis, retiré, remis : Stripe rejouait une Session déjà expirée | une Session abandonnée **renouvelle la tenue** : la clé Stripe change |
+| 7 | L'expiration de l'ancienne Session échoue : une Session payée à l'instant devenait orpheline | relue : tant qu'elle n'est pas `expired`, elle est **ré-attachée** (et « déjà payé » si elle l'est) |
+| 8 | Même carte, autre part que celle montrée : la Session ouverte était rendue | la Session n'est rendue que pour la même carte **et** la même part |
+| 9 | La devise de la carte n'était pas comparée à celle du logement | refus `code_invalide` |
+
+Les deux alarmes neuves ont leur libellé (`lib/founder-notify.js`).
 
 ### 16.10 Ce qui est livré, et ce qui attend Thierry
 

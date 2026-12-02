@@ -235,8 +235,9 @@ page de réservation (avec `lien`) et les sites vitrines (sans). Contrat : spec
   toutes les portes (`gift_card_code_checks`, adresse **hachée** par HKDF,
   info `hotesmart:bons-cadeaux:ip:v1` ; purge au-delà d'un jour). L'adresse
   vient de `x-vercel-forwarded-for`, écrit par Vercel ;
-- un code inconnu, d'un autre mode, d'un autre hôte, ou sur un logement hors
-  de ses offres (D26) : **le même** `code_invalide`, compté ;
+- un code inconnu, d'un autre mode, d'un autre hôte, d'une autre devise que
+  le logement, ou sur un logement hors de ses offres (D26) : **le même**
+  `code_invalide`, compté ;
 - **CORS** pour `verifier` seulement, vers les origines tirées des `site` des
   offres (https, avec et sans `www`, cache 5 minutes) ;
 - la vérification affiche le **solde** et ne déduit rien.
@@ -250,8 +251,21 @@ page de réservation (avec `lien`) et les sites vitrines (sans). Contrat : spec
   `bon_tenir` en trouve une autre, refus `carte_modifiee` avec la part réelle,
   et rien n'est tenu.
 - **Part bancaire = total − part carte**, et c'est elle seule qui part à
-  Stripe ; la clé d'idempotence porte la carte. Une Session ouverte n'est
-  réutilisée que pour la **même** carte ; sinon elle est détachée puis expirée.
+  Stripe ; la clé d'idempotence porte la carte. ⚠ **Jamais un reste sous
+  0,50** (minimum de Stripe) : la carte paie tout, ou laisse au moins 0,50
+  à la carte bancaire (`partPayable`, la même règle dans la page).
+- **Une carte tenue par un autre paiement en cours** n'est pas « utilisée » :
+  `bon_tenu` → `carte_en_cours`.
+- **La Session déjà créée** (review 1, constats 1, 6, 7, 8) : rendue telle
+  quelle seulement pour la **même carte et la même part** ; illisible (panne,
+  429) → on ne touche à rien, le voyageur réessaie ; déjà payée → « déjà
+  payé », rien de recréé ; sinon **détachée** (par l'écriture de la tentative,
+  sous verrou) et la tenue renouvelée, ce qui change la clé Stripe. Une
+  expiration qui échoue fait relire la Session et la **ré-attacher** tant
+  qu'elle n'est pas `expired`.
+- **Le webhook vérifie ce qui a été encaissé** : part carte de la Session
+  (`metadata.gift_card_cents`) et `amount_total` contre la tentative. Un écart
+  ne passe pas en `paid` et sonne (`paiement_incoherent`).
 - **Séjour payé entièrement par carte** : `bon_debiter_tentative` (débit et
   `paid` dans une transaction), puis la création, sans Stripe.
 - **Sinon** : `bon_convertir_tenue` dans `creerDepuisTentative`, **avant** le
@@ -260,7 +274,11 @@ page de réservation (avec `lien`) et les sites vitrines (sans). Contrat : spec
 - **Session expirée** : `bon_lever_tenue`.
 - La tentative porte `gift_card_id` et `gift_card_cents` (contrainte : les
   deux nuls, ou une part > 0 et ≤ total). Les e-mails au voyageur disent le
-  total, la part carte cadeau et la part carte bancaire.
+  total, la part carte cadeau et — si elle a payé — la part carte bancaire.
+  ⚠ Un remboursement ne dit la carte « recréditée » que si elle l'a été : la
+  page lit le **journal de la carte** (`carte_rendue`, `api/book-public.js`),
+  l'e-mail reçoit `carte_rendue: false` d'`echecCertain` ; sinon « pas encore
+  rendu, nous nous en occupons ».
 
 ### 3.15 La carte rendue à l'annulation (B1, D25)
 
@@ -270,7 +288,7 @@ au plus tard N jours avant l'arrivée (`j14`, `j7`, `flexible_j2` ;
 `non_remboursable` jamais), `bon_recrediter('annulation_politique')`, une fois
 par tentative. Un ré-crédit porte la fin de validité à la plus tardive de
 l'actuelle et d'aujourd'hui + 3 mois (D12). Un échec sonne au fondateur
-(seuil 1). Détail : spec §16.5.
+(seuil 1), une tentative **illisible** aussi. Détail : spec §16.5.
 
 ## 4. Les pages
 

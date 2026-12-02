@@ -771,6 +771,14 @@ que le moteur doit savoir :
   sont tenues avant lui ; `echecCertain` rend la carte (`bon_recrediter`) et ne
   rembourse à Stripe que la part bancaire, si elle existe.
 - **Une Session expirée** lève la tenue de la carte (`api/book-webhook.js`).
+- **Une Session payée qui ne correspond plus à sa tentative** (part carte ou
+  montant) ne passe pas en `paid` : `paiement_incoherent` sonne, rien n'est
+  créé. Et `book-pay` **détache** toute Session qu'il ne rend pas, dans la même
+  écriture que la tentative ; une Session qu'il ne sait pas lire ne fait rien
+  bouger (le voyageur réessaie).
+- **Jamais un reste sous 0,50** à la carte bancaire : Stripe le refuserait.
+- **Un e-mail de remboursement ne dit « carte recréditée » que si elle l'a
+  été** (`carte_rendue`).
 - **Les e-mails au voyageur** (`lib/email-voyageur.js`) disent le total, la
   part carte cadeau et la part carte bancaire ; le remboursement dit la carte
   recréditée. Sans carte, ils sont ceux d'avant, à l'identique.

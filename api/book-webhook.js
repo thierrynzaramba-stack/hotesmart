@@ -261,6 +261,28 @@ async function traiter (evenement, hote) {
   }
   if (tentative.status === cible) return
 
+  // ⚠ CE QUE LA SESSION A ENCAISSE DOIT ETRE CE QUE LA TENTATIVE ATTEND (lot B1
+  // des cartes cadeaux, review 1, constat 1 — defense en profondeur). La part
+  // carte cadeau de la tentative peut avoir ete reecrite par une soumission
+  // plus recente ; une Session restee rattachee par accident encaisserait
+  // alors l'ancien montant, et la creation passerait avec une carte jamais
+  // debitee. On ne passe pas en `paid` : l'argent est encaisse, rien n'est
+  // cree, et ca SONNE pour etre traite a la main.
+  if (cible === ETAT.PAYE && evenement.type.startsWith('checkout.session.')) {
+    const carteTentative = Number(tentative.gift_card_cents) || 0
+    const carteSession = Number((objet.metadata && objet.metadata.gift_card_cents) || 0)
+    const attendu = (Number(tentative.amount_cents) || 0) - carteTentative
+    const encaisse = objet.amount_total
+    if (carteSession !== carteTentative || (encaisse !== undefined && encaisse !== null && Number(encaisse) !== attendu)) {
+      console.error('[book-webhook] paiement INCOHERENT', tentative.id, objet.id)
+      await alerter('paiement_incoherent', hote.user_id, null,
+        `Session ${objet.id} payee pour la tentative ${tentative.id}, mais elle ne correspond plus a la tentative `
+        + `(encaisse ${encaisse} centimes, attendu ${attendu} ; carte cadeau ${carteSession} sur la Session, `
+        + `${carteTentative} sur la tentative). Argent encaisse, AUCUNE reservation creee. A TRAITER A LA MAIN.`)
+      return
+    }
+  }
+
   const maj = { status: cible, updated_at: new Date().toISOString() }
   if (cible === ETAT.PAYE) {
     if (objet.payment_intent) maj.payment_intent_id = objet.payment_intent

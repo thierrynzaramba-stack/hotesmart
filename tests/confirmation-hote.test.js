@@ -227,13 +227,37 @@ test('LE TEST QUI COMPTE (B1) : la confirmation dit le total du sejour, la part 
   assert.ok(!/Total payé/.test(t), 'plus de « total paye » trompeur : la carte bancaire n a pas paye 450')
 })
 
-test('B1 : le remboursement dit que la carte cadeau est recreditee, et ne parle plus de remboursement integral', async () => {
+test('B1 : le remboursement d un sejour paye entierement par carte dit la carte recreditee, et ne parle ni de remboursement integral ni de carte bancaire', async () => {
   remise()
-  await envoyerRemboursement({ ...AVEC_CARTE, carte_bancaire: '0.00 EUR' })
+  await envoyerRemboursement({ ...AVEC_CARTE, carte_bancaire: null })
   const t = texte(etat.hote.html)
   assert.match(t, /carte cadeau a été recréditée/)
   assert.ok(!/intégralement remboursé/.test(t))
+  assert.ok(!/carte bancaire/i.test(t), 'rien n a ete paye par carte bancaire')
   assert.match(t, /Payé par carte cadeau 80\.00 EUR/)
+})
+
+test('B1 : carte ET carte bancaire, les deux rendues : l e-mail dit les deux', async () => {
+  remise()
+  await envoyerRemboursement(AVEC_CARTE)
+  const t = texte(etat.hote.html)
+  assert.match(t, /carte cadeau a été recréditée/)
+  assert.match(t, /paiement par carte bancaire vous a été remboursé/)
+  assert.match(t, /Payé par carte bancaire 370\.00 EUR/)
+})
+
+test('LE TEST QUI COMPTE (review 1, constat 3) : une carte NON rendue n est jamais dite « recreditee »', async () => {
+  for (const [lang, interdit, attendu] of [
+    ['fr', /recréditée/, /pas encore été rendu/],
+    ['es', /Hemos repuesto/, /aún no se le ha devuelto/],
+    ['en', /has been restored/, /has not been returned to you yet/]
+  ]) {
+    remise()
+    await envoyerRemboursement({ ...AVEC_CARTE, lang, carte_rendue: false })
+    const t = texte(etat.hote.html)
+    assert.doesNotMatch(t, interdit, lang)
+    assert.match(t, attendu, lang)
+  }
 })
 
 test('B1 : en espagnol et en anglais aussi', async () => {

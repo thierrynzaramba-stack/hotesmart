@@ -97,7 +97,8 @@ test('LE TEST QUI COMPTE : la tenue prend min(disponible, sejour), et une autre 
   const j2 = await tenir(bon, t2, 20000)
   assert.equal(j2.montant, 5000, 'il ne reste que 50 EUR pour la seconde vente')
   assert.equal(j2.disponible, 5000)
-  await leve('select bon_tenir($1, $2, $3, $4, $5, true)', [A, bon, t3, 5000, dansUneHeure()], /bon_epuise/)
+  // Review 1, constat 5 : une carte TENUE ailleurs n'est pas une carte epuisee.
+  await leve('select bon_tenir($1, $2, $3, $4, $5, true)', [A, bon, t3, 5000, dansUneHeure()], /\bbon_tenu\b/)
   assert.deepEqual(await etat(bon), { balance_cents: 15000, status: 'active', fin: (await etat(bon)).fin }, 'une tenue ne debite RIEN')
 })
 
@@ -125,7 +126,7 @@ test('une tenue expiree depuis plus d une heure ne retient plus rien ; avant, si
   const t1 = await tentative(10000)
   const t2 = await tentative(10000)
   await tenir(bon, t1, 10000, { expire: new Date(Date.now() - 30 * 60000).toISOString() })
-  await leve('select bon_tenir($1, $2, $3, $4, $5, true)', [A, bon, t2, 10000, dansUneHeure()], /bon_epuise/)
+  await leve('select bon_tenir($1, $2, $3, $4, $5, true)', [A, bon, t2, 10000, dansUneHeure()], /\bbon_tenu\b/)
   await db.query(`update gift_card_holds set expires_at = now() - interval '61 minutes' where booking_attempt_id = $1`, [t1])
   assert.equal((await tenir(bon, t2, 10000)).montant, 10000)
 })

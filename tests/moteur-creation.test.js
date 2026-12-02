@@ -665,7 +665,8 @@ test('LE TEST QUI COMPTE (B1) : sejour paye ENTIEREMENT par la carte, refus du p
   assert.ok(etat.incidents.some(i => i.type === 'reservation_remboursee'))
   assert.equal(etat.emails[0].sorte, 'remboursement')
   assert.equal(etat.emails[0].carte_cadeau, '240.00 EUR')
-  assert.equal(etat.emails[0].carte_bancaire, '0.00 EUR')
+  assert.equal(etat.emails[0].carte_bancaire, null, 'aucune part bancaire : aucune ligne « payé par carte bancaire »')
+  assert.notEqual(etat.emails[0].carte_rendue, false, 'la carte A ete rendue')
 })
 
 test('B1 : une carte qu on n a pas su re-crediter REVEILLE, meme si la carte bancaire est rendue', async () => {
@@ -678,6 +679,23 @@ test('B1 : une carte qu on n a pas su re-crediter REVEILLE, meme si la carte ban
   assert.equal(etat.alarmes.length, 1)
   assert.match(etat.alarmes[0].detail, /CARTE CADEAU NON RE-CREDITEE/)
   assert.match(etat.alarmes[0].detail, /dont carte cadeau 80\.00/, 'les faits disent la part carte')
+  assert.match(etat.alarmes[0].detail, /Part carte bancaire REMBOURSEE/)
+  // Review 1, constat 3 : le voyageur ne lit PAS « votre carte a ete recreditee ».
+  assert.equal(etat.emails[0].sorte, 'remboursement')
+  assert.equal(etat.emails[0].carte_rendue, false)
+})
+
+test('LE TEST QUI COMPTE (review 1, constat 3) : tout par carte, carte non rendue — ni « REMBOURSE par carte bancaire », ni « recreditee » au voyageur', async () => {
+  reinit({ gift_card_id: 'uuid-carte', gift_card_cents: 24000, payment_intent_id: null })
+  etat.reponseCRS = { ok: false, status: 422, erreurs: {} }
+  etat.rpcReponses.bon_recrediter = () => ({ data: null, error: { message: 'panne' } })
+  await C.creerDepuisTentative(supabase, TENTATIVE.id)
+  assert.equal(etat.remboursements.length, 0)
+  assert.equal(etat.alarmes.length, 1)
+  assert.doesNotMatch(etat.alarmes[0].detail, /REMBOURSE par carte bancaire|Part carte bancaire REMBOURSEE/)
+  assert.match(etat.alarmes[0].detail, /ENTIEREMENT par carte cadeau/)
+  assert.equal(etat.emails[0].carte_rendue, false)
+  assert.equal(etat.emails[0].carte_bancaire, null)
 })
 
 test('B1 : une carte annulee entre-temps n est pas re-creditee, et ca se dit', async () => {
@@ -688,6 +706,7 @@ test('B1 : une carte annulee entre-temps n est pas re-creditee, et ca se dit', a
   await C.creerDepuisTentative(supabase, TENTATIVE.id)
   assert.equal(etat.alarmes.length, 1)
   assert.match(etat.alarmes[0].detail, /annulee entre-temps/)
+  assert.equal(etat.emails[0].carte_rendue, false, 'le voyageur ne lit pas « recreditee »')
 })
 
 test('B1 : une conversion en panne leve — le webhook sonne, la tentative reste payee', async () => {

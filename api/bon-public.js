@@ -246,7 +246,7 @@ async function verifierCarte (req, body, res) {
     if (erreur) return res.status(erreur === 'indisponible' ? 500 : 404).json({ error: erreur === 'indisponible' ? 'indisponible' : 'lien_inconnu' })
     scope = 'moteur'
     try {
-      ici = { userId: bien.user_id, propertyId: bien.id, livemode: (await U.modeDeLHote(supabase, bien.user_id)) === 'live' }
+      ici = { userId: bien.user_id, propertyId: bien.id, devise: bien.currency || 'EUR', livemode: (await U.modeDeLHote(supabase, bien.user_id)) === 'live' }
     } catch (e) {
       console.error('[bon-public] mode de l hote', sansSecrets(e.message))
       return res.status(500).json({ error: 'indisponible' })

@@ -290,6 +290,11 @@ begin
   v_dispo := v.balance_cents
     - public.bon_tenu_ailleurs(v.id,
         p_tentative);
+  -- Tenue par un autre paiement en cours :
+  -- ce n'est pas une carte epuisee.
+  if v_dispo <= 0 and v.balance_cents > 0 then
+    raise exception 'bon_tenu';
+  end if;
   if v_dispo <= 0 then
     raise exception 'bon_epuise';
   end if;

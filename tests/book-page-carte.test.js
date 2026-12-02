@@ -177,3 +177,56 @@ test('la confirmation dit la part carte cadeau, et un remboursement dit que la c
     assert.match(plat(txt), /Cartecadeau−80,00€/)
   }
 })
+
+// ─── Review 1 du lot B1 ─────────────────────────────────────────────────────
+test('LE TEST QUI COMPTE (constat 2) : la page garde 0,50 a payer par carte bancaire, comme le serveur', async () => {
+  const DEVIS_30 = { ...DEVIS, total: 240.3 }
+  const p = ouvrir('#code=RQND-7KQ2M-X9HTA', (u, corps) => {
+    if (u.startsWith('/api/book-public?') && u.includes('action=devis')) return { status: 200, corps: DEVIS_30 }
+    return defaut(() => ({ status: 200, corps: { etat: 'actif', solde_cents: 24000, devise: 'EUR' } }))(u, corps)
+  })
+  await choisirSejour(p)
+  assert.match(recap(p), /Cartecadeau−239,80€/)
+  assert.match(recap(p), /Àpayer0,50€/)
+  assert.equal(p.d.getElementById('valider').textContent, 'Payer et réserver')
+  p.d.getElementById('valider').click()
+  await attendre()
+  assert.equal(p.appels.find(a => a.u === '/api/book-pay').corps.carte_attendue_cents, 23980)
+})
+
+test('la regle du reste minimum est la MEME dans la page et dans le module', () => {
+  const U = require('../lib/bons-cadeaux/utilisation')
+  const m = PAGE.match(/var RESTE_MINIMUM_CENTS = (\d+);/)
+  assert.ok(m, 'la page porte la constante')
+  assert.equal(Number(m[1]), U.RESTE_MINIMUM_CENTS)
+  for (const [dispo, total, attendu] of [[24000, 24030, 23980], [24000, 24000, 24000], [30000, 24000, 24000], [8000, 24000, 8000], [23970, 24000, 23950]]) {
+    assert.equal(U.partPayable(dispo, total), attendu, `${dispo}/${total}`)
+  }
+})
+
+test('LE TEST QUI COMPTE (constat 3) : une carte NON rendue n est pas dite « recreditee » sur la page de retour', async () => {
+  for (const [rendue, attendu, interdit] of [[true, /carte cadeau a été recréditée/, /pas encore été rendu/], [false, /pas encore été rendu/, /recréditée/]]) {
+    const p = ouvrir('', (u) => {
+      if (u.includes('action=confirmation')) return { status: 200, corps: { statut: 'refunded', arrivee: '2027-01-10', depart: '2027-01-13', nuits: 3, voyageurs: 2, total: 240, carte_cadeau: 80, carte_rendue: rendue, devise: 'EUR', politique_annulation: 'j7' } }
+      return defaut(CARTE_OK)(u, {})
+    })
+    p.w.history.replaceState({}, '', `/book/${JETON}?paiement=ok&t=11111111-1111-4111-8111-111111111111`)
+    p.w.chargerConfirmation('11111111-1111-4111-8111-111111111111')
+    await attendre()
+    const txt = p.d.getElementById('resultat').textContent
+    assert.match(txt, attendu)
+    assert.doesNotMatch(txt, interdit)
+  }
+})
+
+test('constat 5 : une carte tenue par un autre paiement se dit « en cours », pas « utilisee »', async () => {
+  const p = ouvrir('#code=RQND-7KQ2M-X9HTA', (u, corps) => {
+    if (u === '/api/book-pay') return { status: 409, corps: { error: 'carte_en_cours' } }
+    return defaut(CARTE_OK)(u, corps)
+  })
+  await choisirSejour(p)
+  p.d.getElementById('valider').click()
+  await attendre()
+  assert.match(p.d.getElementById('resultat').textContent, /autre paiement en cours/)
+  assert.doesNotMatch(p.d.getElementById('resultat').textContent, /entièrement utilisée/)
+})

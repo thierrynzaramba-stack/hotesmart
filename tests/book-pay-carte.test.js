@@ -38,7 +38,8 @@ function remise () {
     verifs: [],
     sessions: [], expirees: [], ouverte: null,
     creations: [], reveils: [],
-    total: 240
+    total: 240,
+    lectures: 0, relue: null, retrievePanne: null, expirePanne: false, createPanne: false
   })
 }
 remise()
@@ -77,6 +78,7 @@ function client () {
         insert (c) { r.op = 'insert'; r.charge = c; return q },
         update (c) { r.op = 'update'; r.charge = c; return q },
         eq (c, v) { r.filtres.push([c, v]); return q },
+        is (c, v) { r.filtres.push([c, v]); return q },
         gt () { return q },
         maybeSingle () { return fin() },
         then (a, b) { return fin().then(a, b) }
@@ -89,9 +91,24 @@ function client () {
 class FauxStripe {
   constructor () {
     this.checkout = { sessions: {
-      create: async (p, o) => { etat.sessions.push({ p, cle: o && o.idempotencyKey }); return { id: `cs_${etat.sessions.length}`, url: `https://checkout.test/${etat.sessions.length}` } },
-      retrieve: async (id) => etat.ouverte && etat.ouverte.id === id ? etat.ouverte : { id, status: 'expired' },
-      expire: async (id) => { etat.expirees.push({ id, attacheeA: etat.tentative && etat.tentative.checkout_session_id }); return { id, status: 'expired' } }
+      create: async (p, o) => {
+        if (etat.createPanne) throw new Error('stripe indisponible')
+        etat.sessions.push({ p, cle: o && o.idempotencyKey }); return { id: `cs_${etat.sessions.length}`, url: `https://checkout.test/${etat.sessions.length}` }
+      },
+      retrieve: async (id) => {
+        etat.lectures = (etat.lectures || 0) + 1
+        // Review 1, constats 1 et 7 : une lecture qui echoue, ou une Session
+        // qui change d'etat entre deux lectures.
+        const panne = etat.retrievePanne && etat.retrievePanne(etat.lectures)
+        if (panne) throw panne
+        if (etat.relue && etat.lectures > 1) return { id, ...etat.relue }
+        return etat.ouverte && etat.ouverte.id === id ? etat.ouverte : { id, status: 'expired' }
+      },
+      expire: async (id) => {
+        etat.expirees.push({ id, attacheeA: etat.tentative && etat.tentative.checkout_session_id })
+        if (etat.expirePanne) throw new Error('expire impossible')
+        return { id, status: 'expired' }
+      }
     } }
   }
 }
@@ -125,7 +142,9 @@ Module._load = function (d) {
   if (d === '../lib/bons-cadeaux/utilisation') {
     return {
       empreinteIp: () => 'ip-hachee',
-      verifier: async (sb, o) => { etat.verifs.push(o); return etat.verif }
+      verifier: async (sb, o) => { etat.verifs.push(o); return etat.verif },
+      // La VRAIE regle du reste minimum, pas une copie (lue a l'appel).
+      partPayable: (...a) => require('../lib/bons-cadeaux/utilisation').partPayable(...a)
     }
   }
   return origine.apply(this, arguments)
@@ -171,7 +190,7 @@ test('LE TEST QUI COMPTE : la part de la carte est TENUE sous verrou, ecrite sur
   etat.rpc.bon_tenir = () => ({ data: { hold_id: 'h1', montant: 8000, disponible: 8000 }, error: null })
   const res = await payer({ code: 'rqnd 7kq2m x9hta', carte_attendue_cents: 8000 })
   assert.equal(res.code, 200)
-  assert.deepEqual(etat.verifs[0].ici, { userId: A, propertyId: 'bien-1', livemode: false }, 'la carte doit valoir pour CE logement, ce compte, ce mode')
+  assert.deepEqual(etat.verifs[0].ici, { userId: A, propertyId: 'bien-1', livemode: false, devise: 'EUR' }, 'la carte doit valoir pour CE logement, ce compte, ce mode, cette devise')
   assert.equal(etat.verifs[0].saisie, 'rqnd 7kq2m x9hta')
   assert.equal(etat.verifs[0].scope, 'paiement')
   const tenir = appels('bon_tenir')[0].args
@@ -320,3 +339,130 @@ test('la tenue de la carte prend l echeance de la tenue des nuits deja posee, pa
   assert.equal(res.code, 200)
   assert.equal(appels('bon_tenir')[0].args.p_expire, tenue)
 })
+
+// ─── Review 1 du lot B1 ─────────────────────────────────────────────────────
+const TENUE_40 = () => new Date(Date.now() + 40 * 60000).toISOString()
+const avecSession = (o = {}) => ({ id: 'tent-1', status: 'pending', arrival: '2027-01-10', departure: '2027-01-13', hold_expires_at: TENUE_40(), checkout_session_id: 'cs_old', gift_card_id: 'carte-1', gift_card_cents: 8000, amount_cents: 24000, currency: 'EUR', ...o })
+
+test('LE TEST QUI COMPTE (constat 1) : une Session qu on ne sait pas LIRE n est ni detachee ni remplacee — rien ne bouge', async () => {
+  remise()
+  etat.tentative = avecSession()
+  etat.retrievePanne = () => Object.assign(new Error('rate limit'), { statusCode: 429 })
+  const res = await payer()
+  assert.deepEqual([res.code, res.corps.error, res.corps.raison], [409, 'reessayez', 'paiement_illisible'])
+  assert.equal(etat.ecrites.length, 0, 'aucune ecriture : la part carte et la Session restent ce qu elles etaient')
+  assert.equal(etat.rpcs.length, 0)
+  assert.equal(etat.sessions.length, 0)
+})
+
+test('LE TEST QUI COMPTE (constat 1) : une Session deja PAYEE (webhook pas encore passe) : on ne recree rien', async () => {
+  remise()
+  etat.tentative = avecSession()
+  etat.ouverte = { id: 'cs_old', status: 'complete' }
+  const res = await payer({ code: 'AUTRE-CARTE' })
+  assert.deepEqual(res.corps, { deja_paye: true, statut: 'paid' })
+  assert.equal(etat.ecrites.length, 0)
+  assert.equal(etat.rpcs.length, 0)
+  assert.equal(etat.sessions.length, 0)
+})
+
+test('LE TEST QUI COMPTE (constat 1) : une Session qu on ne rend pas est DETACHEE avec l ecriture de la tentative', async () => {
+  remise()
+  // Inconnue de ce compte Stripe (l hote a change de cle) : on peut recreer.
+  etat.tentative = avecSession()
+  etat.retrievePanne = () => Object.assign(new Error('No such checkout session'), { statusCode: 404, code: 'resource_missing' })
+  const res = await payer()
+  assert.equal(res.code, 200)
+  const ecriture = etat.ecrites.find(e => e.op === 'update' && 'gift_card_cents' in e.charge)
+  assert.ok('checkout_session_id' in ecriture.charge, 'l ecriture de la tentative porte la Session')
+  assert.strictEqual(ecriture.charge.checkout_session_id, null, 'detachee sous verrou, AVANT que la part carte ne change')
+  assert.equal(etat.tentative.checkout_session_id, 'cs_1')
+})
+
+test('LE TEST QUI COMPTE (constat 1, scenario A) : la nouvelle Session echoue — l ancienne n est PLUS rattachee a une tentative sans carte', async () => {
+  remise()
+  etat.tentative = avecSession()
+  etat.retrievePanne = () => Object.assign(new Error('No such checkout session'), { statusCode: 404 })
+  etat.createPanne = true
+  const res = await payer()   // code retire, puis Stripe en panne
+  assert.equal(res.code, 502)
+  assert.strictEqual(etat.tentative.checkout_session_id, null, 'payer cs_old ne creerait pas une reservation avec une carte jamais debitee')
+  assert.equal(etat.tentative.gift_card_cents, 0)
+})
+
+test('LE TEST QUI COMPTE (constat 6) : une Session abandonnee renouvelle la tenue — la cle Stripe ne rejoue pas l ancienne', async () => {
+  remise()
+  const t = avecSession()
+  etat.tentative = t
+  etat.ouverte = { id: 'cs_old', status: 'open', url: 'https://checkout.test/old' }
+  const res = await payer()   // code retire : detachee, expiree
+  assert.equal(res.code, 200)
+  assert.notEqual(etat.tentative.hold_expires_at, t.hold_expires_at, 'tenue neuve')
+  assert.ok(etat.sessions[0].cle.endsWith('_24000_' + Date.parse(etat.tentative.hold_expires_at)))
+})
+
+test('LE TEST QUI COMPTE (constat 8) : meme carte, mais une autre part que celle montree : la Session n est PAS rendue', async () => {
+  remise()
+  etat.tentative = avecSession({ gift_card_cents: 5000 })
+  etat.ouverte = { id: 'cs_old', status: 'open', url: 'https://checkout.test/old' }
+  etat.rpc.bon_tenir = () => ({ data: { hold_id: 'h2', montant: 8000 }, error: null })
+  const res = await payer({ code: 'RQND-7KQ2M-X9HTA', carte_attendue_cents: 8000 })
+  assert.equal(res.code, 200)
+  assert.deepEqual(etat.expirees.map(e => e.id), ['cs_old'])
+  assert.equal(etat.sessions[0].p.line_items[0].price_data.unit_amount, 16000, 'Stripe demande ce que la page a montre')
+})
+
+test('LE TEST QUI COMPTE (constat 7) : l expiration echoue et la Session a ete PAYEE entre-temps : elle est RE-ATTACHEE', async () => {
+  remise()
+  etat.tentative = avecSession({ gift_card_id: null, gift_card_cents: 0 })
+  etat.ouverte = { id: 'cs_old', status: 'open', url: 'https://checkout.test/old' }
+  etat.expirePanne = true
+  etat.relue = { status: 'complete' }
+  const res = await payer({ code: 'RQND-7KQ2M-X9HTA' })
+  assert.deepEqual(res.corps, { deja_paye: true, statut: 'paid' })
+  assert.equal(etat.tentative.checkout_session_id, 'cs_old', 'son webhook retrouvera la tentative')
+  assert.equal(etat.rpcs.length, 0)
+  assert.equal(etat.sessions.length, 0)
+})
+
+test('constat 7 : l expiration echoue et on ne sait pas lire la Session : elle est re-attachee, le voyageur reessaie', async () => {
+  remise()
+  etat.tentative = avecSession({ gift_card_id: null, gift_card_cents: 0 })
+  etat.ouverte = { id: 'cs_old', status: 'open', url: 'https://checkout.test/old' }
+  etat.expirePanne = true
+  etat.retrievePanne = n => n > 1 ? new Error('reseau') : null
+  const res = await payer({ code: 'RQND-7KQ2M-X9HTA' })
+  assert.deepEqual([res.code, res.corps.raison], [409, 'session_precedente'])
+  assert.equal(etat.tentative.checkout_session_id, 'cs_old')
+})
+
+test('LE TEST QUI COMPTE (constat 2) : jamais un reste sous le minimum de Stripe — la carte laisse 0,50 a la carte bancaire', async () => {
+  remise()
+  etat.total = 240.3
+  const tenus = []
+  etat.rpc.bon_tenir = (a) => { tenus.push(a.p_total); return { data: { hold_id: 'h', montant: Math.min(24000, a.p_total) }, error: null } }
+  const res = await payer({ code: 'RQND-7KQ2M-X9HTA', carte_attendue_cents: 23980 })
+  assert.equal(res.code, 200)
+  assert.deepEqual(tenus, [24030, 23980], 'tenue reprise a total - 50')
+  assert.equal(etat.tentative.gift_card_cents, 23980)
+  assert.equal(etat.sessions[0].p.line_items[0].price_data.unit_amount, 50)
+})
+
+test('la carte couvre tout : aucun reste, aucune Session (la regle du minimum ne s applique pas)', async () => {
+  remise()
+  etat.total = 60
+  etat.rpc.bon_tenir = () => ({ data: { hold_id: 'h1', montant: 6000 }, error: null })
+  etat.rpc.bon_debiter_tentative = () => ({ data: { ok: true }, error: null })
+  const res = await payer({ code: 'RQND-7KQ2M-X9HTA', carte_attendue_cents: 6000 })
+  assert.equal(res.code, 200)
+  assert.equal(appels('bon_tenir').length, 1)
+  assert.equal(etat.sessions.length, 0)
+})
+
+test('constat 5 : une carte TENUE par un autre paiement en cours se dit « en cours », pas « utilisee »', async () => {
+  remise()
+  etat.rpc.bon_tenir = () => ({ data: null, error: { message: 'bon_tenu' } })
+  const res = await payer({ code: 'RQND-7KQ2M-X9HTA' })
+  assert.deepEqual([res.code, res.corps.error], [409, 'carte_en_cours'])
+})
+

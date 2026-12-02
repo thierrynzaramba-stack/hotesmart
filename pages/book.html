@@ -243,6 +243,7 @@ var T = {
     conf_paid: "Paiement reçu. Votre réservation est en cours de confirmation — vous recevrez un e-mail dans quelques instants.",
     conf_refunded: "Cette réservation n’a pas pu être confirmée et vous avez été intégralement remboursé.",
     conf_refunded_carte: "Cette réservation n’a pas pu être confirmée : votre carte cadeau a été recréditée, et tout paiement par carte bancaire vous est remboursé.",
+    conf_refunded_carte_attente: "Cette réservation n’a pas pu être confirmée. Le montant payé par carte cadeau ne vous a pas encore été rendu : nous nous en occupons et revenons vers vous.",
     carte_label: "Carte cadeau (facultatif)",
     carte_appliquer: "Appliquer",
     carte_ok: "Carte cadeau acceptée : {m} disponibles.",
@@ -254,6 +255,7 @@ var T = {
     r_carte_pas_encore: "Cette carte cadeau n’est pas encore valable.",
     r_carte_expire: "Cette carte cadeau a expiré.",
     r_carte_epuise: "Cette carte cadeau a déjà été entièrement utilisée.",
+    r_carte_en_cours: "Cette carte cadeau est utilisée par un autre paiement en cours. S’il a été abandonné, elle sera de nouveau disponible d’ici une heure.",
     r_carte_annule: "Cette carte cadeau a été annulée.",
     r_carte_indisponible: "Cette carte cadeau ne peut pas être utilisée.",
     r_carte_modifiee: "Le montant disponible sur votre carte cadeau vient de changer. Vérifiez le nouveau montant à payer.",
@@ -304,6 +306,7 @@ var T = {
     conf_paid: "Pago recibido. Su reserva se está confirmando — recibirá un correo en unos instantes.",
     conf_refunded: "Esta reserva no ha podido confirmarse y se le ha reembolsado íntegramente.",
     conf_refunded_carte: "Esta reserva no ha podido confirmarse: se ha repuesto el saldo de su tarjeta regalo y se le reembolsa cualquier pago con tarjeta bancaria.",
+    conf_refunded_carte_attente: "Esta reserva no ha podido confirmarse. El importe pagado con tarjeta regalo aún no se le ha devuelto: nos estamos ocupando y volveremos a contactarle.",
     carte_label: "Tarjeta regalo (opcional)",
     carte_appliquer: "Aplicar",
     carte_ok: "Tarjeta regalo aceptada: {m} disponibles.",
@@ -315,6 +318,7 @@ var T = {
     r_carte_pas_encore: "Esta tarjeta regalo aún no es válida.",
     r_carte_expire: "Esta tarjeta regalo ha caducado.",
     r_carte_epuise: "Esta tarjeta regalo ya se ha utilizado por completo.",
+    r_carte_en_cours: "Esta tarjeta regalo está siendo utilizada por otro pago en curso. Si se ha abandonado, volverá a estar disponible en el plazo de una hora.",
     r_carte_annule: "Esta tarjeta regalo ha sido anulada.",
     r_carte_indisponible: "Esta tarjeta regalo no se puede utilizar.",
     r_carte_modifiee: "El saldo disponible de su tarjeta regalo acaba de cambiar. Compruebe el nuevo importe a pagar.",
@@ -365,6 +369,7 @@ var T = {
     conf_paid: "Payment received. Your booking is being confirmed — you will receive an email shortly.",
     conf_refunded: "This booking could not be confirmed and you have been refunded in full.",
     conf_refunded_carte: "This booking could not be confirmed: your gift card balance has been restored, and any card payment is being refunded.",
+    conf_refunded_carte_attente: "This booking could not be confirmed. The amount paid by gift card has not been returned to you yet: we are taking care of it and will get back to you.",
     carte_label: "Gift card (optional)",
     carte_appliquer: "Apply",
     carte_ok: "Gift card accepted: {m} available.",
@@ -376,6 +381,7 @@ var T = {
     r_carte_pas_encore: "This gift card is not valid yet.",
     r_carte_expire: "This gift card has expired.",
     r_carte_epuise: "This gift card has already been fully used.",
+    r_carte_en_cours: "This gift card is being used by another payment in progress. If that payment was abandoned, the card will be available again within an hour.",
     r_carte_annule: "This gift card has been cancelled.",
     r_carte_indisponible: "This gift card cannot be used.",
     r_carte_modifiee: "The balance available on your gift card has just changed. Please check the new amount to pay.",
@@ -534,7 +540,10 @@ function rendreConfirmation() {
     if (!d) return;
     var el = $('resultat');
     var avecCarte = Number(d.carte_cadeau) > 0;
-    var mot = { booked: t.conf_booked, paid: t.conf_paid, refunded: avecCarte ? t.conf_refunded_carte : t.conf_refunded }[d.statut];
+    // Review 1 du lot B1, constat 3 : « recreditee » seulement si le journal
+    // de la carte le dit (`carte_rendue`).
+    var rembCarte = d.carte_rendue === false ? t.conf_refunded_carte_attente : t.conf_refunded_carte;
+    var mot = { booked: t.conf_booked, paid: t.conf_paid, refunded: avecCarte ? rembCarte : t.conf_refunded }[d.statut];
     if (!mot) return;
     el.hidden = false;
     el.className = 'resultat ' + (d.statut === 'refunded' ? 'ko' : 'ok');
@@ -841,9 +850,17 @@ function ligne(lib, val) {
 // (`carte_attendue_cents`) : si une autre vente tient deja une part de la
 // carte, le serveur refuse au lieu d'encaisser un autre montant.
 function totalCentimes() { return devis && devis.ok ? Math.round(Number(devis.total) * 100) : 0; }
+// ⚠ LA MEME REGLE QUE `partPayable` (lib/bons-cadeaux/utilisation.js) : la
+// carte paie tout, ou laisse au moins 0,50 a la carte bancaire — Stripe refuse
+// un paiement plus petit (review 1 du lot B1, constat 2). Page autonome : la
+// regle est recopiee, et un test les compare.
+var RESTE_MINIMUM_CENTS = 50;
 function partCarteCentimes() {
   if (!carte) return 0;
-  return Math.min(Math.max(0, Number(carte.solde_cents) || 0), totalCentimes());
+  var total = totalCentimes();
+  var part = Math.min(Math.max(0, Number(carte.solde_cents) || 0), total);
+  if (part < total && total - part < RESTE_MINIMUM_CENTS) part = Math.max(0, total - RESTE_MINIMUM_CENTS);
+  return part;
 }
 // `cle` : une cle de traduction ; `m` : le montant a inserer.
 function montrerEtatCarte(cle, ok, m) {

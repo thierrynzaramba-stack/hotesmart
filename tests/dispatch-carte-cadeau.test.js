@@ -130,10 +130,14 @@ test('LE TEST QUI COMPTE : un echec de la base SONNE (seuil 1) et remonte au dis
   assert.equal(etat.incidents[0].propertyName, 'La bulle')
 })
 
-test('une tentative illisible remonte au dispatcher (jamais une carte perdue en silence)', async () => {
+test('LE TEST QUI COMPTE (review 1, constat 4) : une tentative illisible SONNE au seuil 1, puis remonte au dispatcher', async () => {
   remise({ lectureErreur: { message: 'timeout' } })
   await assert.rejects(consommateurCarteCadeau(ev(), CTX, ANNULEE), /tentative de la reservation : timeout/)
   assert.equal(etat.rpcs.length, 0)
+  assert.equal(etat.incidents.length, 1, 'jamais une carte perdue en silence')
+  assert.equal(etat.incidents[0].type, 'carte_cadeau_non_recreditee')
+  assert.equal(etat.incidents[0].threshold, 1)
+  assert.match(etat.incidents[0].detail, /bk-42.*ILLISIBLE.*A VERIFIER A LA MAIN/)
 })
 
 test('une carte annulee entre-temps : rien n est rendu, et l hote est prevenu', async () => {
@@ -148,4 +152,11 @@ test('deja rendue (l echec du CRS l a fait, ou un second evenement) : ni erreur,
   await consommateurCarteCadeau(ev(), CTX, ANNULEE)
   assert.equal(etat.rpcs.length, 1)
   assert.equal(etat.incidents.length, 0)
+})
+
+test('les deux alarmes du lot B1 ont un libelle (sinon l objet porterait la cle brute)', () => {
+  delete require.cache[require.resolve('../lib/founder-notify')]
+  const vrai = require('../lib/founder-notify')
+  assert.ok(vrai.LABELS.carte_cadeau_non_recreditee)
+  assert.ok(vrai.LABELS.paiement_incoherent)
 })

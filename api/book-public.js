@@ -104,6 +104,17 @@ module.exports = async function handler (req, res) {
         .eq('id', t).eq('link_id', lien.id).maybeSingle()
       if (error) throw new Error(error.message)
       if (!data) return res.status(404).json({ error: 'introuvable' })
+      // ⚠ UNE CARTE CADEAU N'EST DITE « RECREDITEE » QUE SI ELLE L'A ETE (lot B1,
+      // review 1, constat 3) : c'est le JOURNAL de la carte qui le dit, pas le
+      // statut de la tentative. Lu seulement pour une tentative remboursee qui
+      // portait une carte.
+      let carteRendue = null
+      if (data.status === 'refunded' && Number(data.gift_card_cents) > 0) {
+        const { data: mvt, error: eM } = await supabase.from('gift_card_movements')
+          .select('id').eq('booking_attempt_id', t).eq('kind', 'recredit').limit(1)
+        if (eM) throw new Error(eM.message)
+        carteRendue = !!(mvt && mvt.length)
+      }
       return res.status(200).json({
         statut: data.status,
         arrivee: data.arrival, depart: data.departure,
@@ -112,6 +123,7 @@ module.exports = async function handler (req, res) {
         total: Math.round(Number(data.amount_cents)) / 100,
         // Lot B1 : la part payee par carte cadeau, que le voyageur a deja vue.
         carte_cadeau: Math.round(Number(data.gift_card_cents) || 0) / 100,
+        carte_rendue: carteRendue,
         devise: data.currency,
         politique_annulation: data.cancellation_policy || 'non_remboursable',
         bien: bienPublic(bien)
