@@ -129,6 +129,108 @@ test('confirmer : un vrai PDF passe `a_lire` avec son empreinte ; un même fichi
   sansFuite(requetes)
 })
 
+// ─── Une photo HEIC, convertie par le serveur (§14.19) ─────────────────────
+// Les octets d'un HEIC tels que `typeReel` les reconnaît : une boîte `ftyp`
+// de marque `heic`. Le décodage, lui, est un double (`deps.convertir`) : le
+// vrai décodeur est éprouvé par tests/charges-heic.test.js.
+const HEIC = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypheic\0\0\0\0mif1heic'), Buffer.alloc(64)])
+const JPEG = Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0]), Buffer.from('jpeg converti')])
+const { ConversionImpossible, PanneConversion } = require('../lib/charges/heic')
+// `envoiPasse` : la ligne n'est plus `envoi` quand on veut l'effacer (une
+// autre confirmation l'a passée `a_lire` entre-temps) — le delete ne touche rien.
+const envoiHeic = (stockage = {}, { octets = HEIC, envoiPasse = false } = {}) => baseEnregistreuse((r) => {
+  if (r.op === 'select' && r.unique) return { data: { id: ID, statut: 'envoi', justificatif_chemin: `${COMPTE}/${ID}` } }
+  if (r.op === 'update' && r.unique) return { data: { id: ID, statut: 'a_lire' } }
+  if (r.op === 'delete') return { data: envoiPasse ? [] : [{ id: ID }] }
+  if (r.op === 'select') return { data: [] }
+  return { data: null }
+}, { download: () => ({ data: blob(octets), error: null }), ...stockage })
+
+test('LE TEST QUI COMPTE (§14.19) : un HEIC est converti AVANT l\'empreinte — le JPEG REMPLACE la photo au même chemin, et la suite ne voit qu\'un JPEG', async () => {
+  const { client, requetes, gestes } = envoiHeic()
+  const recus = []
+  const r = await charges.confirmerEnvoi(client, { compte: COMPTE, id: ID },
+    { convertir: async (o, opts) => { recus.push([Buffer.compare(o, HEIC), opts.max, opts.cle]); return JPEG } })
+  assert.equal(r.ok, true)
+  assert.deepEqual(recus, [[0, 7 * 1024 * 1024, COMPTE]], 'les octets relus du bucket, bornés comme une image lue par l\'IA ; la clé de file est le compte (troisième review, S1)')
+  const envoi = gestes.find(g => g.nom === 'upload')
+  assert.deepEqual([envoi.args[0], envoi.args[2]], [`${COMPTE}/${ID}`, { contentType: 'image/jpeg', upsert: true }])
+  assert.equal(Buffer.compare(envoi.args[1], JPEG), 0)
+  const maj = requetes.find(x => x.op === 'update' && x.charge.statut === 'a_lire')
+  assert.equal(maj.charge.justificatif_type, 'image/jpeg')
+  assert.equal(maj.charge.justificatif_octets, JPEG.length)
+  assert.equal(maj.charge.justificatif_empreinte, crypto.createHash('sha256').update(JPEG).digest('hex'))
+  assert.deepEqual([r.type, Buffer.compare(r.octets, JPEG)], ['image/jpeg', 0], 'la lecture immédiate reçoit le JPEG')
+  assert.equal(gestes.filter(g => g.nom === 'remove').length, 0)
+  sansFuite(requetes)
+})
+
+test('un HEIC qu\'on ne sait pas convertir est effacé, ligne et fichier, et le refus le dit (422) — rien ne reste `a_lire`', async () => {
+  const { client, requetes, gestes } = envoiHeic()
+  const r = await charges.confirmerEnvoi(client, { compte: COMPTE, id: ID },
+    { convertir: async () => { throw new ConversionImpossible('decodage') } })
+  assert.deepEqual([r.statut, r.code], [422, 'conversion_impossible'])
+  assert.ok(gestes.some(g => g.nom === 'remove'))
+  assert.ok(requetes.some(x => x.op === 'delete' && filtre(x, 'statut') === 'envoi' && filtre(x, 'user_id') === COMPTE))
+  assert.equal(requetes.filter(x => x.op === 'update').length, 0)
+  assert.equal(gestes.filter(g => g.nom === 'upload').length, 0)
+})
+
+test('le stockage qui refuse le JPEG converti : panne, RIEN n\'est effacé ni écrit — la ligne reste `envoi`', async () => {
+  const { client, requetes, gestes } = envoiHeic({ upload: () => ({ data: null, error: { message: 'panne' } }) })
+  const r = await charges.confirmerEnvoi(client, { compte: COMPTE, id: ID }, { convertir: async () => JPEG })
+  assert.equal(r.statut, 503)
+  assert.equal(gestes.filter(g => g.nom === 'remove').length, 0)
+  assert.equal(requetes.filter(x => x.op === 'update' || x.op === 'delete').length, 0)
+})
+
+test('LE TEST QUI COMPTE (review HEIC, constat 2) : une PANNE du convertisseur (délai, fil planté, convertisseur pris) n\'est pas une photo illisible — 503, RIEN n\'est effacé ; « pris » se dit à part', async () => {
+  for (const [erreur, code] of [[new PanneConversion('delai'), 'conversion'], [new PanneConversion('fil_sorti_1'), 'conversion'], [new TypeError('inattendu'), 'conversion'], [new PanneConversion('occupe'), 'conversion_occupee']]) {
+    const { client, requetes, gestes } = envoiHeic()
+    const r = await charges.confirmerEnvoi(client, { compte: COMPTE, id: ID }, { convertir: async () => { throw erreur } })
+    assert.deepEqual([r.statut, r.code], [503, code], erreur.message)
+    assert.equal(gestes.filter(g => g.nom === 'remove' || g.nom === 'upload').length, 0, erreur.message)
+    assert.equal(requetes.filter(x => x.op === 'update' || x.op === 'delete').length, 0, erreur.message)
+  }
+})
+
+test('LE TEST QUI COMPTE (review HEIC, constat 3) : une confirmation qui échoue n\'efface PAS le fichier d\'une charge qu\'une autre confirmation a déjà passée `a_lire`', async () => {
+  const { client, requetes, gestes } = envoiHeic({}, { envoiPasse: true })
+  const r = await charges.confirmerEnvoi(client, { compte: COMPTE, id: ID }, { convertir: async () => { throw new ConversionImpossible('decodage') } })
+  assert.equal(r.statut, 422)
+  const del = requetes.find(x => x.op === 'delete')
+  assert.ok(del && filtre(del, 'statut') === 'envoi' && del.retour === 'id', 'la ligne d\'abord, en rendant ce qu\'elle a effacé')
+  assert.equal(gestes.filter(g => g.nom === 'remove').length, 0, 'aucune ligne effacée : le fichier reste')
+})
+
+test('un HEIF (marque `mif1`) est converti aussi, et la suite ne voit qu\'un JPEG (review HEIC, constat 4)', async () => {
+  const HEIF = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmif1\0\0\0\0mif1heic'), Buffer.alloc(64)])
+  const { client, requetes } = envoiHeic({}, { octets: HEIF })
+  let appels = 0
+  const r = await charges.confirmerEnvoi(client, { compte: COMPTE, id: ID }, { convertir: async () => { appels++; return JPEG } })
+  assert.equal(appels, 1)
+  assert.equal(r.type, 'image/jpeg')
+  assert.equal(requetes.find(x => x.op === 'update' && x.charge.statut === 'a_lire').charge.justificatif_type, 'image/jpeg')
+})
+
+test('un stockage qui ne répond pas à temps au remplacement : panne, rien n\'est effacé ni écrit (review HEIC, constat 4)', async () => {
+  const { client, requetes, gestes } = envoiHeic({ upload: () => new Promise(() => {}) })
+  const r = await charges.confirmerEnvoi(client, { compte: COMPTE, id: ID }, { convertir: async () => JPEG, delaiStockageMs: 20 })
+  assert.equal(r.statut, 503)
+  assert.equal(gestes.filter(g => g.nom === 'remove').length, 0)
+  assert.equal(requetes.filter(x => x.op === 'update' || x.op === 'delete').length, 0)
+})
+
+test('un HEIC de plus de 10 Mo est refusé sans être décodé', async () => {
+  const gros = Buffer.concat([HEIC, Buffer.alloc(10 * 1024 * 1024)])
+  const { client, gestes } = envoiHeic({ download: () => ({ data: blob(gros), error: null }) })
+  let decode = 0
+  const r = await charges.confirmerEnvoi(client, { compte: COMPTE, id: ID }, { convertir: async () => { decode++; return JPEG } })
+  assert.equal(r.statut, 413)
+  assert.equal(decode, 0)
+  assert.ok(gestes.some(g => g.nom === 'remove'))
+})
+
 test('confirmer une charge d’un AUTRE compte : 404, rien n’est relu ni écrit', async () => {
   const { client, requetes, gestes } = baseEnregistreuse(() => ({ data: null }))
   const r = await charges.confirmerEnvoi(client, { compte: AUTRE, id: ID })
@@ -474,7 +576,7 @@ test('⚠ garde de coût : la lecture se compte dans `ia_appels`, par compte, su
     assert.deepEqual(q.filtres.find(f => f[0] === 'gte'), ['gte', 'created_at', '2026-11-08T12:00:00.000Z'])
     assert.equal(q.optionsSelect.count, 'exact')
   }
-  assert.equal(charges.PLAFOND_LECTURES_JOUR, 50)
+  assert.equal(charges.PLAFOND_LECTURES_JOUR, 100, 'décision de Thierry du 22 novembre 2026 (lot 8c)')
 })
 
 test('⚠ lire en attente : un compte AU PLAFOND n’est pas lu, rien n’est compté, et les autres comptes passent', async () => {
@@ -661,4 +763,220 @@ test('⚠ purger les envois : page après page jusqu’à l’échéance (le pas
 test('avecDelai : rend `{ delai: true }` passé le délai, la valeur sinon', async () => {
   assert.deepEqual(await charges.avecDelai(new Promise(() => {}), 10), { delai: true })
   assert.equal(await charges.avecDelai(Promise.resolve(7), 1000), 7)
+})
+
+// ─── Lot 7a : type de document, période, avoir (spec §14.2, Q25, Q26) ───────
+
+test('LE TEST QUI COMPTE (Q26) : valider un AVOIR écrit des montants NÉGATIFS, à partir de la saisie sans signe', async () => {
+  const { client, requetes } = baseEnregistreuse(chargeAVerifier())
+  const r = await charges.valider(client, { compte: COMPTE, valideur: COMPTE, id: ID,
+    champs: { ...CHAMPS_OK, type_document: 'avoir', montant_ttc_cents: 6000, montant_ht_cents: 5000, montant_tva_cents: null } },
+  { entites: entitesDouble({ entites: [E1] }) })
+  assert.equal(r.ok, true)
+  const maj = requetes.find(x => x.op === 'update')
+  assert.equal(maj.charge.type_document, 'avoir')
+  assert.equal(maj.charge.montant_ttc_cents, -6000)
+  assert.equal(maj.charge.montant_ht_cents, -5000)
+  assert.equal(maj.charge.montant_tva_cents, null, 'un montant absent reste absent')
+  // Et toute autre facture reste positive.
+  const f = baseEnregistreuse(chargeAVerifier())
+  await charges.valider(f.client, { compte: COMPTE, valideur: COMPTE, id: ID, champs: { ...CHAMPS_OK, type_document: 'facture' } },
+    { entites: entitesDouble({ entites: [E1] }) })
+  assert.equal(f.requetes.find(x => x.op === 'update').charge.montant_ttc_cents, 12000)
+})
+
+test('valider : la période (les deux bornes ou aucune, trois ans au plus) et le type sont contrôlés AVANT toute écriture', async () => {
+  for (const [champs, code] of [
+    [{ periode_debut: '2026-01-01' }, 'periode_invalide'],
+    [{ periode_debut: '2026-03-01', periode_fin: '2026-02-01' }, 'periode_invalide'],
+    [{ periode_debut: '2026-01-01', periode_fin: '2029-01-02' }, 'periode_trop_longue'],
+    [{ type_document: 'devis' }, 'type_invalide']
+  ]) {
+    const { client, requetes } = baseEnregistreuse(chargeAVerifier())
+    const r = await charges.valider(client, { compte: COMPTE, valideur: COMPTE, id: ID, champs: { ...CHAMPS_OK, ...champs } },
+      { entites: entitesDouble({ entites: [E1] }) })
+    assert.equal(r.code, code, JSON.stringify(champs))
+    assert.equal(requetes.filter(x => x.op === 'update').length, 0)
+  }
+  const { client, requetes } = baseEnregistreuse(chargeAVerifier())
+  await charges.valider(client, { compte: COMPTE, valideur: COMPTE, id: ID,
+    champs: { ...CHAMPS_OK, type_document: 'avis_impot', periode_debut: '2026-01-01', periode_fin: '2026-12-31' } },
+  { entites: entitesDouble({ entites: [E1] }) })
+  const maj = requetes.find(x => x.op === 'update')
+  assert.deepEqual([maj.charge.type_document, maj.charge.periode_debut, maj.charge.periode_fin], ['avis_impot', '2026-01-01', '2026-12-31'])
+})
+
+test('valider ÉCRIT une période de trois ans d\'anniversaire à anniversaire (1 097 jours, décision du 19 novembre 2026) — et pas un jour de plus', async () => {
+  const { client, requetes } = baseEnregistreuse(chargeAVerifier())
+  const r = await charges.valider(client, { compte: COMPTE, valideur: COMPTE, id: ID,
+    champs: { ...CHAMPS_OK, type_document: 'echeancier', periode_debut: '2026-01-01', periode_fin: '2029-01-01' } },
+  { entites: entitesDouble({ entites: [E1] }) })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  const maj = requetes.find(x => x.op === 'update').charge
+  assert.deepEqual([maj.periode_debut, maj.periode_fin], ['2026-01-01', '2029-01-01'])
+  const refus = baseEnregistreuse(chargeAVerifier())
+  const r2 = await charges.valider(refus.client, { compte: COMPTE, valideur: COMPTE, id: ID,
+    champs: { ...CHAMPS_OK, periode_debut: '2026-01-01', periode_fin: '2029-01-02' } },
+  { entites: entitesDouble({ entites: [E1] }) })
+  assert.equal(r2.code, 'periode_trop_longue')
+  assert.equal(refus.requetes.filter(x => x.op === 'update').length, 0)
+})
+
+test('LE TEST QUI COMPTE (recette du 17 novembre 2026) : valider un AVIS D\'IMPÔT écrit HT = TTC et TVA = 0, quoi que l\'écran envoie', async () => {
+  const { client, requetes } = baseEnregistreuse(chargeAVerifier())
+  const r = await charges.valider(client, { compte: COMPTE, valideur: COMPTE, id: ID,
+    champs: { ...CHAMPS_OK, type_document: 'avis_impot', montant_ttc_cents: 370000, montant_ht_cents: 1, montant_tva_cents: null } },
+  { entites: entitesDouble({ entites: [E1] }) })
+  assert.equal(r.ok, true)
+  const maj = requetes.find(x => x.op === 'update').charge
+  assert.deepEqual([maj.montant_ttc_cents, maj.montant_ht_cents, maj.montant_tva_cents], [370000, 370000, 0])
+})
+
+test('une lecture d\'avis d\'impôt sans HT ni TVA s\'écrit HT = TTC et TVA = 0 ; la lecture, elle, reste telle quelle', async () => {
+  const lu = { type_document: 'avis_impot', periode_debut: '2026-01-01', periode_fin: '2026-12-31', solde_ttc_cents: null,
+    fournisseur_nom: 'DGFIP', montant_ttc_cents: 370000, montant_ht_cents: null, montant_tva_cents: null }
+  const { client, requetes } = baseEnregistreuse((r) => (r.op === 'select'
+    ? { data: { id: ID, statut: 'a_lire', tentatives_lecture: 0, cree_le: '2026-11-09T10:00:00Z' } } : { data: { id: ID } }))
+  await charges.appliquerLecture(client, { compte: COMPTE, id: ID, resultat: { ok: true, lu } }, { entites: entitesDouble({ entites: [E1] }) })
+  const maj = requetes.find(x => x.op === 'update').charge
+  assert.deepEqual([maj.montant_ttc_cents, maj.montant_ht_cents, maj.montant_tva_cents], [370000, 370000, 0])
+  assert.deepEqual([maj.lecture_ia.montant_ht_cents, maj.lecture_ia.montant_tva_cents], [null, null], 'l\'écart lu / écrit reste mesurable')
+})
+
+test('valider sans type envoyé garde celui que la charge porte (un écran resté ouvert ne le remet pas à « facture »)', async () => {
+  const { client, requetes } = baseEnregistreuse(chargeAVerifier({ type_document: 'regularisation' }))
+  await charges.valider(client, { compte: COMPTE, valideur: COMPTE, id: ID, champs: { ...CHAMPS_OK } },
+    { entites: entitesDouble({ entites: [E1] }) })
+  assert.equal(requetes.find(x => x.op === 'update').charge.type_document, 'regularisation')
+})
+
+test('une lecture d\'avoir s\'écrit NÉGATIVE ; le type et la période lus sont écrits ; le solde reste dans la lecture', async () => {
+  const lu = { type_document: 'avoir', periode_debut: '2026-01-01', periode_fin: '2026-03-31', solde_ttc_cents: null,
+    fournisseur_nom: 'EDF', montant_ttc_cents: 3000, montant_ht_cents: 2500, montant_tva_cents: 500 }
+  const { client, requetes } = baseEnregistreuse((r) => (r.op === 'select'
+    ? { data: { id: ID, statut: 'a_lire', tentatives_lecture: 0, cree_le: '2026-11-09T10:00:00Z' } } : { data: { id: ID } }))
+  await charges.appliquerLecture(client, { compte: COMPTE, id: ID, resultat: { ok: true, lu } }, { entites: entitesDouble({ entites: [E1] }) })
+  const maj = requetes.find(x => x.op === 'update').charge
+  assert.deepEqual([maj.montant_ttc_cents, maj.montant_ht_cents, maj.montant_tva_cents], [-3000, -2500, -500])
+  assert.deepEqual([maj.type_document, maj.periode_debut, maj.periode_fin], ['avoir', '2026-01-01', '2026-03-31'])
+  assert.equal(maj.lecture_ia.montant_ttc_cents, 3000, 'la lecture est gardée telle quelle, sans signe')
+})
+
+test('valider SANS période envoyée garde celle que la charge porte ; envoyée vide, elle s\'efface (review du lot 7a, constat 6)', async () => {
+  const porte = { type_document: 'avis_impot', periode_debut: '2026-01-01', periode_fin: '2026-12-31' }
+  const a = baseEnregistreuse(chargeAVerifier(porte))
+  await charges.valider(a.client, { compte: COMPTE, valideur: COMPTE, id: ID, champs: { ...CHAMPS_OK } }, { entites: entitesDouble({ entites: [E1] }) })
+  const m = a.requetes.find(x => x.op === 'update').charge
+  assert.deepEqual([m.periode_debut, m.periode_fin], ['2026-01-01', '2026-12-31'])
+  const b = baseEnregistreuse(chargeAVerifier(porte))
+  await charges.valider(b.client, { compte: COMPTE, valideur: COMPTE, id: ID, champs: { ...CHAMPS_OK, periode_debut: null, periode_fin: null } }, { entites: entitesDouble({ entites: [E1] }) })
+  const n = b.requetes.find(x => x.op === 'update').charge
+  assert.deepEqual([n.periode_debut, n.periode_fin], [null, null])
+})
+
+// ─── Lot 5 bis (§14.25) : la facture d'un logement SANS entité ──────────────
+// Thierry, 23 novembre 2026 : « Oui, valider sans entité ». Une facture sans
+// entité est celle d'un logement qui n'en a pas — et ne l'est que tant qu'il
+// n'en a pas. Une charge générale (sans logement) garde son entité.
+
+// Le double d'entités compte ses lectures : « sans entité » n'a aucune entité
+// à relire, seulement le lien du logement.
+const entitesComptees = (o = {}) => {
+  const lu = { entites: 0, biens: [] }
+  const d = entitesDouble(o)
+  return {
+    lu,
+    entitesDuCompte: async (...a) => { lu.entites++; return d.entitesDuCompte(...a) },
+    entiteDuBien: async (compte, bien) => { lu.biens.push([compte, bien]); return d.entiteDuBien(compte, bien) }
+  }
+}
+const SANS = { ...CHAMPS_OK, entite_juridique_id: '', bien_id: BIEN }
+
+test('LE TEST QUI COMPTE : entité vide + logement SANS entité → validée SANS entité, le lien du logement relu dans le compte', async () => {
+  const { client, requetes } = baseEnregistreuse(chargeAVerifier({ bien_id: BIEN }))
+  const ent = entitesComptees({ entites: [E1] })
+  const r = await charges.valider(client, { compte: COMPTE, valideur: COMPTE, id: ID, champs: SANS }, { entites: ent })
+  assert.equal(r.ok, true)
+  const maj = requetes.find(x => x.table === 'charges' && x.op === 'update')
+  assert.equal(maj.charge.statut, 'validee')
+  assert.equal(maj.charge.entite_juridique_id, null, 'NULL, jamais une chaîne vide')
+  assert.equal(maj.charge.bien_id, BIEN)
+  assert.deepEqual(ent.lu.biens, [[COMPTE, BIEN]])
+  assert.equal(ent.lu.entites, 0, 'aucune entité à relire')
+  sansFuite(requetes)
+})
+
+test('LE TEST QUI COMPTE : entité vide + logement AVEC entité → 409 entite_requise, rien d\'écrit — même archivée', async () => {
+  for (const entite of [E1, EARCH]) {
+    const { client, requetes } = baseEnregistreuse(chargeAVerifier({ bien_id: BIEN }))
+    const r = await charges.valider(client, { compte: COMPTE, id: ID, champs: SANS },
+      { entites: entitesDouble({ entites: [E1, EARCH], parBien: { [BIEN]: entite } }) })
+    assert.deepEqual([r.statut, r.code], [409, 'entite_requise'], entite.nom)
+    assert.ok(!requetes.some(x => x.op === 'update'))
+  }
+})
+
+test('entité vide SANS logement : 409 entite_requise, avant toute lecture (une charge générale a son entité)', async () => {
+  const { client, requetes } = baseEnregistreuse(chargeAVerifier())
+  const ent = entitesComptees({ entites: [E1] })
+  const r = await charges.valider(client, { compte: COMPTE, id: ID, champs: { ...SANS, bien_id: '' } }, { entites: ent })
+  assert.deepEqual([r.statut, r.code], [409, 'entite_requise'])
+  assert.deepEqual([ent.lu.entites, ent.lu.biens.length], [0, 0])
+  assert.ok(!requetes.some(x => x.table === 'properties'))
+})
+
+test('LE TEST QUI COMPTE : une facture DÉJÀ validée sans entité se corrige… et son lien se RELIT — le logement rattaché depuis, elle est refusée', async () => {
+  const deja = chargeAVerifier({ statut: 'validee', entite_juridique_id: null, bien_id: BIEN })
+  // Toujours sans entité : la correction passe.
+  let b = baseEnregistreuse(deja)
+  let ent = entitesComptees({ entites: [E1] })
+  assert.equal((await charges.valider(b.client, { compte: COMPTE, id: ID, champs: SANS }, { entites: ent })).ok, true)
+  assert.equal(ent.lu.biens.length, 1, 'le lien est relu, même pour une correction')
+  // Rattaché depuis (la base l'aurait déplacée ; une course la laisserait) : refus.
+  b = baseEnregistreuse(deja)
+  ent = entitesComptees({ entites: [E1], parBien: { [BIEN]: E1 } })
+  const r = await charges.valider(b.client, { compte: COMPTE, id: ID, champs: SANS }, { entites: ent })
+  assert.equal(r.code, 'entite_requise')
+  assert.ok(!b.requetes.some(x => x.op === 'update'))
+})
+
+test('entité vide + logement d\'un AUTRE compte → 403, avant toute lecture de son lien', async () => {
+  const AILLEURS = '66666666-6666-4666-8666-666666666666'
+  const { client, requetes } = baseEnregistreuse(chargeAVerifier())
+  const ent = entitesComptees({ entites: [E1] })
+  const r = await charges.valider(client, { compte: COMPTE, id: ID, champs: { ...SANS, bien_id: AILLEURS } }, { entites: ent })
+  assert.equal(r.code, 'bien_hors_compte')
+  assert.equal(ent.lu.biens.length, 0)
+  // Review 1, M6 : le cloisonnement, pas seulement l'ordre — le logement se
+  // cherche DANS le compte.
+  const p = requetes.find(x => x.table === 'properties')
+  assert.deepEqual([filtre(p, 'id'), filtre(p, 'user_id')], [AILLEURS, COMPTE])
+})
+
+test('LE TEST QUI COMPTE (review 1, M2) : la garde de la base refuse — le logement rattaché entre-temps — et c\'est un REFUS 409, pas une panne', async () => {
+  const garde = (r) => (r.table === 'charges' && r.op === 'update'
+    ? { data: null, error: { code: '23514', message: 'charges: ce logement a une entite' } }
+    : chargeAVerifier()(r))
+  const { client } = baseEnregistreuse(garde)
+  const r = await charges.valider(client, { compte: COMPTE, id: ID, champs: SANS }, { entites: entitesDouble({ entites: [E1] }) })
+  assert.deepEqual([r.statut, r.code], [409, 'entite_requise'])
+  // Une AUTRE contrainte de la base reste une panne : elle ne dit rien de l'entité.
+  const autre = (r) => (r.table === 'charges' && r.op === 'update'
+    ? { data: null, error: { code: '23514', message: 'new row violates check constraint "charges_impot_ck"' } }
+    : chargeAVerifier()(r))
+  const b = baseEnregistreuse(autre)
+  assert.equal((await charges.valider(b.client, { compte: COMPTE, id: ID, champs: SANS }, { entites: entitesDouble({ entites: [E1] }) })).statut, 503)
+})
+
+test('entité vide : le lien du logement en panne → 503, jamais « sans entité »', async () => {
+  const { client, requetes } = baseEnregistreuse(chargeAVerifier())
+  const r = await charges.valider(client, { compte: COMPTE, id: ID, champs: SANS }, { entites: entitesDouble({ panne: true }) })
+  assert.equal(r.statut, 503)
+  assert.ok(!requetes.some(x => x.op === 'update'))
+})
+
+test('Q18 tient pour tout le reste : une entité choisie + un logement sans entité reste refusé (bien_sans_entite)', async () => {
+  const { client } = baseEnregistreuse(chargeAVerifier())
+  const r = await charges.valider(client, { compte: COMPTE, id: ID, champs: { ...CHAMPS_OK, bien_id: BIEN } }, { entites: entitesDouble({ entites: [E1] }) })
+  assert.equal(r.code, 'bien_sans_entite')
 })

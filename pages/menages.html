@@ -161,6 +161,7 @@ import { toISO } from '/shared/calendar-core.js'
 import { couleurDe } from '/shared/presta-couleur.js'
 import { bandeJoursHtml, classesWE as classesWEDuJour } from '/shared/bande-jours.js'
 import { lignesATraiter, nonVuPar, limiteDeLImminence } from '/shared/menages-a-traiter.js'
+import { paire, mention, installer as installerBascules } from '/shared/avis-traduction.js'
 import { etatDeLaPrestataire, defautDeLaLiaison, joursAffiches, joursApresClic, gesteDuJour } from '/shared/presta-etat.js'
 import { hsBus } from '/shared/hs-bus.js'
 import { brancherReordonnancement } from '/shared/reordonner-biens.js'
@@ -190,6 +191,9 @@ const MOIS = [1, 3, 6, 12]
 const JOURS_PAR_MOIS = { 1: 30, 3: 91, 6: 182, 12: 364 }
 const TRANCHE_MAX = 92
 const langue = () => (window.I18n && I18n.lang) || document.documentElement.lang || 'fr'
+// La langue des extraits d'avis traduits (spec avis-v5 spec-traduction-avis.md
+// §3.4) : fr, en ou es ; le serveur ramène toute autre valeur au français.
+const langueDesAvis = () => { const l = String(langue()).slice(0, 2); return ['fr', 'en', 'es'].includes(l) ? l : 'fr' }
 
 const etat = {
   biens: [],            // réponse /api/garde : [{id(ref provider), name, photo}]
@@ -313,7 +317,7 @@ async function chargerATraiter () {
   d.setUTCDate(d.getUTCDate() + 60)
   const au = d.toISOString().slice(0, 10)
   try {
-    const r = await appel(`/api/garde?du=${du}&au=${au}`)
+    const r = await appel(`/api/garde?du=${du}&au=${au}&langue=${langueDesAvis()}`)
     if (jeton !== jetonBulle) return
     etat.aTraiter = lignesATraiter({
       biens: r.biens || [], garde: r.garde || [], menages: r.menages || [],
@@ -375,7 +379,7 @@ async function charger () {
       const bloc = jours.slice(i, i + TRANCHE_MAX)
       tranches.push([bloc[0], bloc[bloc.length - 1]])
     }
-    const reponses = await Promise.all(tranches.map(([du, au]) => appel(`/api/garde?du=${du}&au=${au}`)))
+    const reponses = await Promise.all(tranches.map(([du, au]) => appel(`/api/garde?du=${du}&au=${au}&langue=${langueDesAvis()}`)))
     if (jeton !== jetonLecture) return   // réponse en retard : on ne repeint pas
     const d0 = reponses[0]
     const gardeParBien = new Map()
@@ -746,6 +750,18 @@ function fermerFiche () {
   etat.fiche = null
 }
 
+// ⚠ L'EXTRAIT ÉCRIT DANS UNE AUTRE LANGUE S'AFFICHE TRADUIT, l'original à un
+// clic (décision de Thierry du 11 novembre 2026, Q4 = A). La traduction arrive
+// toute faite de /api/garde ; le rendu est celui de la page Avis
+// (shared/avis-traduction.js), jamais recopié.
+function extraitDuRetour (r) {
+  const tr = r.extrait_traduit ? { extrait: { source: r.extrait_langue, texte: r.extrait_traduit } } : null
+  return `<div data-trad-zone="fiche-extrait">`
+    + paire(r.extrait, tr && tr.extrait, (x) => `<p class="caption men-fiche__extrait">« ${esc(x)} »</p>`)
+    + mention(tr, 'fiche-extrait', t, langueDesAvis())
+    + '</div>'
+}
+
 function renderFiche () {
   const m = etat.fiche
   if (!m) return
@@ -757,7 +773,7 @@ function renderFiche () {
          ${icone(m.retour.verdict === 'remarque' ? 'i-thumb-down' : 'i-thumb-up')}
          <span>${esc(t(m.retour.verdict === 'remarque' ? 'menages.retour_mauvais' : 'menages.retour_bon'))}${
            m.retour.prive ? ' · ' + esc(t('menages.retour_prive')) : ''}</span>
-       </p>${m.retour.extrait ? `<p class="caption men-fiche__extrait">« ${esc(m.retour.extrait)} »</p>` : ''}`
+       </p>${m.retour.extrait ? extraitDuRetour(m.retour) : ''}`
     : ''
 
   // Deux ménages le même jour : on passe de l'un à l'autre.
@@ -855,10 +871,15 @@ async function enregistrerNote (corps) {
 // couvre, et ce que les voyageurs ont dit d'elle.
 // `null` = jamais lu ou panne, `[]` = équipe vide (le serveur distingue).
 let equipeChargee = false
-let equipeEnCours = false
-async function chargerEquipe () {
-  if (equipeEnCours) return          // deux clics rapides, un seul appel
-  equipeEnCours = true
+let equipeEnCours = null
+// ⚠ DEUX APPELS RAPPROCHÉS, UN SEUL CHARGEMENT — et le second ATTEND le premier
+// au lieu de rendre tout de suite : la fiche, qui repeint quand l'équipe est là,
+// repeignait sinon avant qu'elle n'arrive (revue du lot mode-et-rang).
+function chargerEquipe () {
+  if (!equipeEnCours) equipeEnCours = chargerEquipeUneFois().finally(() => { equipeEnCours = null })
+  return equipeEnCours
+}
+async function chargerEquipeUneFois () {
   try {
     const r = await appel('/api/menages?equipe=1')
     etat.equipe = r.prestataires || []
@@ -873,8 +894,6 @@ async function chargerEquipe () {
     // ⚠ Une panne ne se déguise pas en équipe vide : `null` fait dire « non
     // lisible », jamais « personne dans l'équipe ».
     etat.equipe = null
-  } finally {
-    equipeEnCours = false
   }
   renderEquipe()
 }
@@ -1362,6 +1381,14 @@ async function ouvrirConfig (profilId) {
   document.body.classList.add('men-cfg-ouvert')
   renderConfig()
   $('[data-bind="cfg-fermer"]').focus()
+  // ⚠ L'ÉQUIPE SERT À LA FICHE (l'avertissement du renfort, spec
+  // mode-et-rang) : ouverte par le lien direct `?presta=` — celui des
+  // notifications —, la fiche arrivait avant le volet et ne disait rien. On la
+  // charge si besoin, et on repeint si la MÊME fiche est encore ouverte.
+  if (!equipeChargee) {
+    chargerEquipe().then(() => { if (cfg.profilId === String(profilId) && cfg.fiche) renderConfig() })
+      .catch(() => {})
+  }
   await chargerConfig()
 }
 
@@ -1627,33 +1654,29 @@ function htmlOngletCal () {
     if (l && l.active) confies.push({ b, l }); else libres.push({ b, l: l || null })
   }
 
-  // ⚠ UN SEUL MENU PAR BIEN (décision de Thierry, recette du 14 octobre).
-  // « D'office / Elle confirme » et le rang étaient DEUX réglages pour une
-  // seule question — « qu'est-ce que je lui confie sur ce bien ? » — et leur
-  // combinaison se lisait mal : rien, à l'écran, ne disait que le rang ne sert
-  // qu'à celles qui confirment. Les quatre choix recouvrent exactement ce qui
-  // existe en base (relevé du 14 octobre 2026 : 0 combinaison hors de ces
-  // quatre sur les 15 liaisons de production).
-  //
-  // ⚠ ET LA CINQUIÈME OPTION N'EST PAS DÉCORATIVE : une liaison « d'office en
-  // rang 2 », ou un rang 3, reste possible en base. Elle s'affiche TELLE
-  // QUELLE plutôt que d'être silencieusement réécrite par le premier
-  // enregistrement — un écran qui ne sait pas montrer un état ne doit pas
-  // l'effacer.
-  const choixDuBien = (l) => {
-    if (!l || !l.active) return 'non'
-    if (l.requires_ack === false) return l.rang === 1 ? 'office' : 'autre'
-    if (l.rang === 1) return 'p1'
-    if (l.rang === 2) return 'p2'
-    return 'autre'
-  }
+  // ⚠ DEUX MENUS PAR BIEN : LE MODE, PUIS LE RANG (décision de Thierry du
+  // 29 novembre 2026, docs/specs/spec-menages-mode-et-rang.md). Ils avaient été
+  // fondus en un seul le 14 octobre, parce que leur combinaison se lisait mal :
+  // rien ne disait que le rang ne servait qu'à celles qui confirment. Depuis le
+  // 29 novembre, le rang compte pour TOUTES — une personne « avec validation »
+  // n'est sollicitée que si elle est classée AVANT la personne d'office, et à
+  // rang égal, d'office gagne. Le rang a donc un sens dans les deux modes, et
+  // toutes les combinaisons se règlent ici : il n'y a plus d'état que cet écran
+  // ne sait pas montrer (l'ancienne option « Tel quel » disparaît).
+  // Vécu : réglée en « Proposé en 1er » sur La bulle, Ana recevait chaque
+  // ménage de Régina (d'office, rang 1) ; Thierry la voulait en renfort, et
+  // seul l'ancien écran Prestataires savait faire « d'office, rang 2 ».
+  const modeDuBien = (l) => (!l || !l.active) ? 'non' : (l.requires_ack === false ? 'office' : 'valid')
+  // Un rang hors de 1-3 (le serveur accepte jusqu'à 9) s'affiche tel quel
+  // plutôt que d'être réécrit en silence au premier geste.
+  const RANGS = [1, 2, 3]
 
   const ligneBien = ({ b, l }) => {
     // ⚠ UN BIEN PEUT N'AVOIR AUCUNE LIAISON : il n'a jamais été confié à cette
     // personne. Le menu existe quand même — c'est par lui qu'on le lui confie —
     // mais il n'y a ni jours, ni avertissement à lire.
     const confie = !!(l && l.active)
-    const choix = choixDuBien(l)
+    const mode = modeDuBien(l)
     // ⚠ LA MEME SOURCE QUE LE CLIC (`shared/presta-etat.js`) : c'est leur
     // divergence qui avait inverse le geste sur une liaison vierge.
     const jours = joursAffiches(l)
@@ -1674,21 +1697,21 @@ function htmlOngletCal () {
         vierge ? ' is-vierge' : ''}" aria-pressed="${on && !vierge}" ${peut ? '' : 'disabled'}
         data-cfg-jour="${b.id}:${j.n}" aria-label="${esc(t('menages.jour_' + j.n))}"></button>`
     }).join('')
-    const options = ['office', 'p1', 'p2', 'non'].map(v =>
-      `<option value="${v}"${choix === v ? ' selected' : ''}>${esc(t('menages.equipe.config.choix_' + v))}</option>`)
-    if (choix === 'autre' && l) {
-      options.unshift(`<option value="autre" selected>${esc(t('menages.equipe.config.choix_autre', {
-        mode: t(l.requires_ack === false ? 'menages.equipe.config.doffice' : 'menages.equipe.config.confirme'),
-        rang: l.rang }))}</option>`)
-    }
+    const modes = ['non', 'office', 'valid'].map(v =>
+      `<option value="${v}"${mode === v ? ' selected' : ''}>${esc(t('menages.equipe.config.mode_' + v))}</option>`)
+    const rang = confie && Number.isInteger(l.rang) ? l.rang : 1
+    const rangs = (RANGS.includes(rang) ? RANGS : RANGS.concat(rang)).map(n =>
+      `<option value="${n}"${rang === n ? ' selected' : ''}>${esc(t('menages.equipe.config.rang_n', { n }))}</option>`)
     return `<div class="men-cfg__bien${confie ? '' : ' men-cfg__bien--off'}">
       <div class="men-cfg__bienTete">
         <span class="men-cfg__bienNom">${esc(b.nom)}</span>
-        <select class="men-cfg__choix" ${peut ? '' : 'disabled'} data-cfg-choix="${b.id}"
-                aria-label="${esc(t('menages.equipe.config.confier', { bien: b.nom }))}">${options.join('')}</select>
+        <select class="men-cfg__choix" ${peut ? '' : 'disabled'} data-cfg-mode="${b.id}"
+                aria-label="${esc(t('menages.equipe.config.mode_aria', { bien: b.nom }))}">${modes.join('')}</select>
+        ${confie ? `<select class="men-cfg__choix men-cfg__rang" ${peut ? '' : 'disabled'} data-cfg-rang="${b.id}"
+                aria-label="${esc(t('menages.equipe.config.rang_aria', { bien: b.nom }))}">${rangs.join('')}</select>` : ''}
       </div>
       ${confie ? `<div class="men-cfg__cells">${cases}</div>` : ''}
-      ${confie ? avertissementBien(l) : ''}
+      ${confie ? avertissementBien(l) + avertissementRenfort(b, l) : ''}
     </div>`
   }
 
@@ -1733,6 +1756,40 @@ function avertissementBien (l) {
     ? (l.requires_ack ? 'menages.equipe.config.av_aucun_jour' : 'menages.equipe.config.av_aucun_jour_office')
     : 'menages.equipe.config.av_a_regler'
   return `<p class="men-cfg__av" data-i18n="${cle}"></p>`
+}
+
+// ⚠ LE RENFORT, DIT LÀ OÙ IL SE RÈGLE (Q1 de spec-menages-mode-et-rang). Une
+// personne « avec validation » classée APRÈS — ou au même rang que — une
+// personne d'office du même bien n'y est sollicitée que les jours où celle-ci
+// est absente. C'est exactement le piège qui a fait naître la règle : sans ce
+// texte, l'hôte croit l'avoir mise « en plus » et attend des propositions qui
+// ne partiront pas. Lu dans le volet Équipe (`confies`) : sans lui — panne, ou
+// volet pas encore chargé — on ne dit rien plutôt que d'inventer.
+// ⚠ TROIS PRÉCISIONS DE LA REVUE DU LOT :
+//   - un avertissement de jours (« jamais sollicitée ») passe AVANT : afficher
+//     les deux ferait dire à la fiche deux choses contraires ;
+//   - une personne d'office DÉSACTIVÉE compte quand même : le moteur ne lit pas
+//     `profiles.active`, elle continue de porter (le corriger est un autre lot) ;
+//   - la personne d'office doit couvrir TOUS les jours de celle-ci : Régina du
+//     lundi au vendredi ne tait pas Ana le week-end.
+function avertissementRenfort (b, l) {
+  if (!l || !l.active || l.requires_ack === false || !Array.isArray(etat.equipe)) return ''
+  if (avertissementBien(l)) return ''
+  const rang = Number.isInteger(l.rang) ? l.rang : 1
+  const siens = Array.isArray(l.weekdays) ? l.weekdays : [0, 1, 2, 3, 4, 5, 6]
+  const couvre = (c) => {
+    const jours = Array.isArray(c.jours) ? c.jours : [0, 1, 2, 3, 4, 5, 6]
+    return siens.every(j => jours.includes(j))
+  }
+  const avant = etat.equipe.filter(x => String(x.id) !== String(cfg.profilId) &&
+    (x.confies || []).some(c => String(c.bien) === String(b.id) && c.office && c.rang <= rang && couvre(c)))
+  if (!avant.length) return ''
+  const noms = avant.map(x => x.prenom || x.nom || '').filter(Boolean)
+  if (!noms.length) return ''
+  const cle = noms.length === 1 ? 'menages.equipe.config.av_renfort_1' : 'menages.equipe.config.av_renfort_n'
+  const vars = { noms: noms.join(t('menages.equipe.config.noms_et')) }
+  return `<p class="men-cfg__av" data-i18n="${cle}" data-i18n-vars="${esc(JSON.stringify(vars))}">${
+    esc(t(cle, vars))}</p>`
 }
 
 // ⚠ LA TRACE NE S'AFFICHE QUE SI C'EST ELLE. « Modifié par vous » n'apprend
@@ -2507,14 +2564,11 @@ function brancherConfig () {
       return
     }
 
-    // ── Le menu d'un bien : UN geste, quatre choix ──
-    const menu = ev.target.closest('[data-cfg-choix]')
+    // ── Le mode d'un bien : ne pas lui confier, d'office, avec validation ──
+    const menu = ev.target.closest('[data-cfg-mode]')
     if (menu && !menu.disabled) {
-      const id = menu.dataset.cfgChoix
+      const id = menu.dataset.cfgMode
       const v = menu.value
-      // ⚠ « Tel quel » N'EST PAS UN CHOIX : c'est l'état lu en base, affiché
-      // pour ne pas l'effacer. Le sélectionner ne doit rien écrire.
-      if (v === 'autre') return
       const l = (cfg.fiche.liaisons || []).find(x => String(x.property_id) === String(id))
       const actifAvant = !!(l && l.active)
       // ⚠ RETIRER LE DERNIER BIEN EST REFUSÉ, et le message dit quoi faire : un
@@ -2525,11 +2579,23 @@ function brancherConfig () {
       if (v === 'non' && actifAvant && actifsApres === 0 && (cfg.fiche.droits || {}).perimetre_complet) {
         toast(t('menages.equipe.config.dernier_bien')); renderConfig(); return
       }
-      const vers = { office: { active: true, requires_ack: false, rang: 1 },
-                     p1: { active: true, requires_ack: true, rang: 1 },
-                     p2: { active: true, requires_ack: true, rang: 2 },
+      // ⚠ CHANGER DE MODE GARDE LE RANG : ce sont deux réglages. Un bien qu'on
+      // confie à l'instant part en rang 1, comme avant.
+      const rang = actifAvant && Number.isInteger(l.rang) ? l.rang : 1
+      const vers = { office: { active: true, requires_ack: false, rang },
+                     valid: { active: true, requires_ack: true, rang },
                      non: { active: false } }[v]
+      if (!vers) return
       envoyerLiaisons(b => (String(b.property_id) === String(id) ? { ...b, ...vers } : b))
+      return
+    }
+    // ── Le rang d'un bien : 1, 2 ou 3, quel que soit le mode ──
+    const menuRang = ev.target.closest('[data-cfg-rang]')
+    if (menuRang && !menuRang.disabled) {
+      const id = menuRang.dataset.cfgRang
+      const rang = Number(menuRang.value)
+      if (!Number.isInteger(rang) || rang < 1) return
+      envoyerLiaisons(b => (String(b.property_id) === String(id) ? { ...b, rang } : b))
       return
     }
     const el = ev.target.closest('[data-cfg-champ]')
@@ -2895,6 +2961,8 @@ async function init () {
   if (!session) return
   await I18n.init()
   document.addEventListener('i18n:changed', () => location.reload())
+  // Les bascules « Voir l'original » des extraits traduits (déléguées).
+  installerBascules(document.body, t)
   const user = await getUser()
   $('[data-bind="initials"]').textContent = (user?.email || '').slice(0, 2).toUpperCase()
   HSNav.renderMenu({

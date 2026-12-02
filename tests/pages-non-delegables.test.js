@@ -55,6 +55,9 @@ const NON_DELEGABLES = [
   'pages/charges.html',             // compte de charges (lot 3) : TITULAIRE seul,
                                     // lecture comprise (Q9) — /api/ecran/charges
                                     // et /api/charges refusent un membre en 403
+  'pages/labo-ia.html',             // labo IA (20 novembre 2026) : FONDATEUR seul,
+                                    // sur son compte propre — /api/labo-ia refuse
+                                    // tout autre compte et un compte basculé en 403
   'apps/agent-ai/analyze.html',     // conversations + clé Beds24
   'apps/menages/prestataires.html', // public_tokens — réservé au titulaire
     'apps/reservation-directe/index.html',     // liens de réservation et
@@ -208,9 +211,15 @@ test('RECENSEMENT : toute page authentifiée est classée', () => {
                                  // jeton dans l'URL, aucune session, aucune
                                  // donnee de compte. Marque blanche : elle ne
                                  // doit meme pas savoir que HoteSmart existe.
-    'pages/facture.html'         // facture du voyageur (etape 2) : page
+    'pages/facture.html',        // facture du voyageur (etape 2) : page
                                  // VOYAGEUR, jeton dans le fragment, aucune
                                  // session ; elle ne recoit que SA demande.
+    // Bons cadeaux, lot A1 (30 novembre 2026) : trois pages ACHETEUR ou
+    // BENEFICIAIRE, aucune session, marque blanche comme book.html.
+    'pages/offrir.html',         // achat : jeton de l'offre dans l'URL
+    'pages/bon.html',            // bon imprimable : jeton dans le fragment
+    'pages/utiliser.html'        // « Utiliser mon bon » : jeton de l'offre,
+                                 // code dans le fragment, aucun solde lu
   ]
 
   const classees = new Set([...NON_DELEGABLES, ...DELEGABLES, ...HORS_PERIMETRE])

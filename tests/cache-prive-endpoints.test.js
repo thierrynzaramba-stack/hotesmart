@@ -226,7 +226,13 @@ test('RECENSEMENT : tout endpoint a donnee de compte passe par une des deux gard
   // nature, sans session : le jeton de 64 caracteres porte par chaque e-mail du
   // contact est la seule cle, et il ne vaut que pour la personne de ce contact.
   // Elle pose `private, no-store` avant tout refus, comme une garde.
-  assert.ok(SANS_GARDE_ATTENDU.length <= 14,
+  // Leve a 15 le 30 novembre 2026, et NOMME : `api/bon-public.js` (bons cadeaux,
+  // lot A1) — les pages publiques d'ACHAT d'un bon, de « Utiliser mon bon » et
+  // du bon imprimable. Publique par nature, comme `book-public` : l'offre se
+  // lit par son jeton de 43 caracteres, le bon par un jeton de 256 bits stocke
+  // HACHE et porte dans le corps. Elle pose `private, no-store` avant tout
+  // refus — garde par tests/bons-cadeaux-public.test.js.
+  assert.ok(SANS_GARDE_ATTENDU.length <= 15,
     `${SANS_GARDE_ATTENDU.length} endpoints sans garde :\n  ` + SANS_GARDE_ATTENDU.join('\n  ') +
     '\nUn de plus qu attendu : soit il est public par nature (webhook, cron, manifest,\n' +
     'page publique), soit il lui manque sa garde. Nommez-le avant de lever le plafond.')

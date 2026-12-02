@@ -46,6 +46,7 @@ function baseEnregistreuse (repondre = () => ({ data: null, error: null }), stoc
       neq (c, v) { r.filtres.push(['neq', c, v]); return q },
       lt (c, v) { r.filtres.push(['lt', c, v]); return q },
       gte (c, v) { r.filtres.push(['gte', c, v]); return q },
+      lte (c, v) { r.filtres.push(['lte', c, v]); return q },
       in (c, v) { r.filtres.push(['in', c, v]); return q },
       not (c, o, v) { r.filtres.push(['not', c, o, v]); return q },
       is (c, v) { r.filtres.push(['is', c, v]); return q },
@@ -75,7 +76,11 @@ function baseEnregistreuse (repondre = () => ({ data: null, error: null }), stoc
           { data: { signedUrl: `https://stockage.test/envoi/${chemin}`, token: 'jeton', path: chemin }, error: null }),
         createSignedUrl: (chemin, s) => geste('createSignedUrl', [chemin, s],
           { data: { signedUrl: `https://stockage.test/lire/${chemin}` }, error: null }),
+        // Lot 8d : plusieurs adresses d'un coup, chacune avec son chemin.
+        createSignedUrls: (chemins, s) => geste('createSignedUrls', [chemins, s],
+          { data: chemins.map(c => ({ path: c, signedUrl: `https://stockage.test/lire/${c}`, error: null })), error: null }),
         download: (chemin) => geste('download', [chemin], { data: null, error: { message: 'absent' } }),
+        upload: (chemin, corps, o) => geste('upload', [chemin, corps, o], { data: { path: chemin }, error: null }),
         remove: (chemins) => geste('remove', [chemins], { data: [], error: null })
       }
     }

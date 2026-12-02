@@ -459,7 +459,7 @@ async function equipeMenage (req, res, garde, userId) {
   // Les biens couverts : liaisons ACTIVES, bornees au perimetre de l'appelant.
   const refs = refsDuPerimetre(garde.contexte)
   let qL = supabase.from('property_cleaning_providers')
-    .select('provider_id, property_id, requires_ack, weekdays')
+    .select('provider_id, property_id, requires_ack, weekdays, rang')
     .eq('user_id', userId).eq('active', true)
   if (Array.isArray(refs)) {
     if (!refs.length) return res.status(200).json({ prestataires: [], avec_avis: avecAvis, avec_personnes: true })
@@ -563,6 +563,20 @@ async function equipeMenage (req, res, garde, userId) {
       aRegler: siennes.some(l => l.requires_ack === true &&
                                  !(Array.isArray(l.weekdays) && l.weekdays.length)),
       biens: siennes.map(l => bienPar.get(String(l.property_id))).filter(Boolean),
+      // ⚠ LE MODE ET LE RANG DE CHAQUE BIEN CONFIÉ (spec-menages-mode-et-rang,
+      // 29 novembre 2026). La fiche d'une prestataire en a besoin pour dire,
+      // sous un bien « avec validation », qu'elle n'y sera sollicitée que les
+      // jours où la personne d'office classée avant elle est absente. Aucune
+      // requête de plus : ce sont les liaisons déjà lues pour `biens`.
+      // ⚠ ET SES JOURS : une personne d'office qui ne couvre pas tous les jours
+      // de l'autre ne la tait que ces jours-là (`null` = tous les jours, comme
+      // pour le moteur).
+      confies: siennes.map(l => ({
+        bien: String(l.property_id),
+        office: l.requires_ack === false,
+        rang: Number.isInteger(l.rang) ? l.rang : 1,
+        jours: Array.isArray(l.weekdays) ? l.weekdays : null
+      })),
       // ⚠ LE NUMERO SORT ICI, et nulle part ailleurs. `api/garde.js` le refuse
       // (« qui est de garde » n'est pas « comment la joindre ») ; cette branche
       // a les PERSONNES pour objet, et l'ecran propose de les appeler — un
@@ -1414,8 +1428,20 @@ async function ecrireLiaisons (req, res) {
     //     ce qui est en base. C'est ce qui protege un reglage existant contre un
     //     ecran plus ancien qui n'enverrait pas ce champ ;
     //   - `weekdays: []` = « aucun jour attitre », un choix explicite de l'hote.
+    //   - `weekdays: null` = ABSENT, et c'est la fiche V5 qui l'envoie : pour une
+    //     liaison dont les jours ne sont pas regles, ou un bien qu'on lui confie
+    //     a l'instant, elle recopie l'etat relu, qui est `null` (§12.1).
+    //     ⚠ Vecu le 24 novembre 2026 : `null` etait refuse en 400 « Jours
+    //     attitres invalides », donc TOUT geste de « Ce que vous lui confiez »
+    //     (menu d'un bien, case d'un jour) echouait des qu'UN de ses biens
+    //     n'avait pas de jours regles — confier La bulle a une prestataire
+    //     etait impossible. Lu comme absent plutot qu'ecrit tel quel : une
+    //     fiche ouverte avant qu'un autre ecran regle les jours ne les efface
+    //     pas en enregistrant un autre bien. Consequence : aucun appel ne peut
+    //     plus REMETTRE `null` sur une liaison existante — un futur geste
+    //     « jours non regles » devra envoyer autre chose qu'un `null`.
     let jours
-    if (l && l.weekdays !== undefined) {
+    if (l && l.weekdays !== undefined && l.weekdays !== null) {
       if (!Array.isArray(l.weekdays)) {
         return res.status(400).json({ error: 'Jours attitrés invalides' })
       }

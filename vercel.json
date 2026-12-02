@@ -20,6 +20,15 @@
     "api/charges.js": {
       "maxDuration": 60
     },
+    "api/inbound-email.js": {
+      "maxDuration": 60
+    },
+    "api/labo-ia.js": {
+      "maxDuration": 120
+    },
+    "api/diagnostic.js": {
+      "maxDuration": 60
+    },
     "api/pwa.js": {
       "includeFiles": "shared/{theme.css,pwa/service-worker.js}"
     },
@@ -61,6 +70,18 @@
     {
       "source": "/facture",
       "destination": "/pages/facture"
+    },
+    {
+      "source": "/offrir/:token",
+      "destination": "/pages/offrir"
+    },
+    {
+      "source": "/utiliser/:token",
+      "destination": "/pages/utiliser"
+    },
+    {
+      "source": "/bon",
+      "destination": "/pages/bon"
     },
     {
       "source": "/api/book-webhook/:jeton",
@@ -186,6 +207,15 @@
         {
           "key": "Service-Worker-Allowed",
           "value": "/"
+        }
+      ]
+    },
+    {
+      "source": "/public/polices/(.*\\.woff2)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
         }
       ]
     },

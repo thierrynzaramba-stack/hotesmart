@@ -576,3 +576,575 @@ relecture 1,1 s — environ 4,5 s. **Décision de Thierry, 10 novembre 2026 :
 le résumé quotidien pré-calculé (Q4) fait l'objet d'un lot à part** (dette 143) ; l'écran
 garde le calcul à l'ouverture d'ici là. Sur un compte réel, avec un historique
 de ventes, le calcul est probablement plus long : à mesurer en production.
+
+## 16. Sous-lot 4b — les séjours (conception, 11 novembre 2026)
+
+4a est en production depuis le 10 novembre 2026 (`main` `69d849bb`). Branche
+`yf-ecran-sejours`, partie de `main` (`669d081f`), worktree
+`/home/claude/hotesmart-sejours`.
+
+### 16.1 Décisions de Thierry — 11 novembre 2026
+
+| # | question | réponse |
+|---|---|---|
+| S1 | Quelle nuit de l'année passée mettre en face | **Calé sur l'événement** : l'occurrence de l'événement en N-k est mise en face de celle de cette année (Pâques sous Pâques, vacances sous vacances). Si l'événement n'existait pas cette année-là, recul de 52 semaines par année, et l'écran le dit |
+| S2 | Le choix des couches (N-1, N-2, N-3, puis comparables en 4c) | **Chacun le sien** : gardé par personne ET par compte, sur tous ses appareils. Un membre qui éteint 2023 ne l'éteint pas pour le titulaire |
+| S3 | Le calcul des séjours passés | **Sur les réservations déjà lues** par l'écran (aucune lecture de plus). Leur calcul de nuit entre dans le lot de la **dette 143**, qui supprime cette lecture |
+| S4 | Une date fixe (réveillons, Noël, 14 juillet, Saint-Valentin…), décidée après la review de l'étape 1 | **Même date exacte** : le réveillon 2026 sous le réveillon 2025. Contrepartie acceptée : les week-ends autour de la date ne tombent plus sur les mêmes jours de semaine les années passées. Pâques, les vacances, les ponts et les événements de l'hôte restent calés à la semaine |
+
+⚠ **S3 est une exception datée à la règle « non urgent = résumé ».** Elle tient
+parce que l'écran lit déjà toutes les réservations du compte à chaque
+ouverture (`preparerContexte` → `grilleDuBien` → `lireReservations`, paginé)
+pour le niveau de chaque nuit (Q4, A). Le jour où le lot de la dette 143 fait
+passer ce calcul la nuit, cette lecture disparaît, et les séjours passés
+partent avec lui dans le résumé. **Ce lot n'ajoute donc aucune lecture de
+`bookings_snapshot`** — un test le garde (§16.6).
+
+### 16.2 Ce que montre chaque nuit (registre §1, décision 4 ; maquette)
+
+Sous la pastille de niveau et le prix (4a), une **pile de lignes toujours dans
+le même ordre et toujours présentes**, pour que les cases d'une semaine
+s'alignent :
+
+1. **cette année** : le séjour réservé, sinon « — » (« pas encore réservée ») ;
+   une nuit prise sans séjour vendu (un blocage de l'hôte, que `vendue`
+   compte) a une ligne **vide et muette** : la marque « vendue » l'a dit, la
+   ligne ne la contredit pas. **Son année est celle de l'occurrence**
+   (`evenements[].annee`, servie par le serveur), jamais l'année civile de la
+   nuit : sous les vacances de Noël 2026, le 2 janvier 2027 dit « 2026 » ;
+2. **N-1, N-2, N-3** : le séjour de cette nuit-là cette année-là, sinon « — »
+   (« restée vide »), chaque ligne seulement si sa couche est allumée et si
+   l'historique existe (aucun séjour sur les quatre ans = pas de ligne) ;
+3. **comparables** : 4c (la place est réservée, rien n'est dessiné en 4b).
+
+- **Barres continues** qui traversent les cases d'un même séjour, arrondies
+  seulement à leurs vraies extrémités (un séjour qui déborde de la semaine se
+  voit couper, pas finir — `lib/yield/sejours.js`, `debute_ici` / `finit_ici`).
+- **Sur chaque nuit : le prix de la nuit** ; **en bout de barre : la pastille
+  du délai** avant l'arrivée (« −42 j », « J0 » le jour même) ; **le canal au
+  survol seulement** (« Direct » traduit, quelle que soit la source).
+- **Étiquette d'année** (« 26 », « 25 »…) **sur le lundi seulement**.
+- **Couleur** : jeton `--sejour` (alias de `--ink`) à **100 / 60 / 40 / 25 %**
+  pour cette année, N-1, N-2, N-3, **texte blanc sur les deux premières**
+  (décision 4 du registre). Jamais une couleur de niveau, jamais le
+  `#3F6F99` de la maquette. ⚠ **Mélangé à `--surface`, pas à `transparent`**
+  (review de l'étape 2) : opaque, la barre ne laisse pas voir le bord de la
+  case et son contraste ne dépend pas du fond. La pile est **ancrée au bas de
+  la case** : les barres s'alignent d'une case à l'autre, quel que soit ce qui
+  est écrit au-dessus.
+- **« Afficher dans chaque nuit »** : une pastille par année passée,
+  « 2025 · 1 840 € · 12 nuits » — le CA et les nuits vendues **sur la zone
+  affichée**, cette année-là, après alignement. Sous les pastilles : « Votre
+  choix est gardé d'un événement à l'autre et d'une saison à l'autre. »
+
+**Ce qu'est un séjour vendu** : une réservation au statut **confirmé**
+(`STATUS.CONFIRMED`). Une annulation n'occupe rien ; un blocage (`BLOCKED`)
+n'est pas une vente (dettes 63-64) ; une demande ou une option de cette année
+n'a pas de prix acquis. Aucun des trois n'a de barre. Une nuit de cette année
+déjà vendue reste signalée par `vendue` (4a), sans changement.
+
+**Le prix d'une nuit** = `prix_par_nuit` d'`eclater` (prix payé par le
+voyageur, réparti uniformément) — **le même chiffre que les barres de
+Prédiction de prix**, pris à la même source (§16.4). Prix inconnu : la barre
+existe, la nuit dit « prix inconnu » au survol, jamais 0 ; la pastille de
+l'année compte ces nuits à part (`prix_inconnus`), jamais au CA.
+
+**Une nuit passée de l'année N-k qui tombe après aujourd'hui** (fin du 13e
+mois, reculée d'un an) **n'est pas encore jouée** : ni vendue, ni « restée
+vide ». Elle ne compte pas au bilan, et la page ne l'écrit pas « — ».
+
+**Le délai** = jours entre la **date de vente** et l'arrivée, en comparant des
+JOURS, pas des instants (`docs/kb/prix-voyageur.md`). **Seulement si la date
+de vente est fiable** (`date_vente_fiable`) ; sinon pas de pastille, et le
+survol dit « délai inconnu » (dates de vente perdues à la migration).
+
+### 16.3 L'alignement des années (S1, S4)
+
+Pour un événement ouvert (occurrence de clé `K`) et une année `N-k`
+(k = 1, 2, 3) — `alignerAnnee`, `lib/yield/sejours.js` :
+
+1. on cherche l'occurrence de **la même clé** `K` l'année `N-k`, par le même
+   résolveur que les réglages (`occurrences()` de `lib/yield/positions.js`),
+   à **45 jours au plus** du même jour calendaire ; s'il y en a plusieurs, la
+   plus proche ;
+2. **une date fixe** (clé `ferie:` ou `commercial:`, désignée par SA nuit) :
+   sa nuit `date` est mise en face de la nuit `date` de l'occurrence trouvée,
+   **exactement** (S4) — le réveillon sous le réveillon, la Saint-Valentin
+   sous la Saint-Valentin (jamais sous son samedi rattaché). Pour une date
+   mobile (lundi de Pâques, Ascension), l'écart exact est déjà un multiple de
+   7. `alignement: 'date'` ;
+3. **tout le reste** (vacances, ponts, week-ends prolongés, événements de
+   l'hôte) : **écart entre les premières nuits, arrondi à la semaine** — le
+   jour de semaine tient. `alignement: 'evenement'` ;
+4. **sans occurrence** cette année-là (événement de l'hôte créé depuis,
+   vacances absentes de la source, date commerciale coupée) : **recul de
+   52 semaines × k** (`DECALAGE_N1 × k`), `alignement: 'semaines'`, et
+   l'écran le dit sur la pastille de l'année.
+
+**L'année affichée** est celle de l'occurrence trouvée (en repli : l'année de
+l'événement moins k), jamais celle d'une date reculée : autour du 1er janvier,
+l'arrondi faisait sauter ou répéter une année (constat 3 de la review).
+
+Toute la zone affichée (événement + rayonnement) recule du même décalage : une
+seule barre continue par séjour, jamais un séjour découpé. ⚠ Conséquence de
+S4 : autour d'une date fixe, les week-ends de la zone tombent les années
+passées sur d'autres jours de semaine (au plus 3 jours d'écart).
+
+**Coût** : les occurrences des trois années passées sont calculées **une
+fois** pour tout l'écran (constat 4 : un appel au résolveur par événement et
+par année coûtait 180 à 410 ms) ; un test prouve que les décalages sont les
+mêmes qu'un calcul événement par événement.
+
+**Ce que le calcul lit** : la matière du résolveur que l'écran lit déjà
+(`ctx.materiauxPositions`), qui commence **aujourd'hui moins trois ans**. Elle
+n'est **pas élargie** (ce serait changer les bornes du moteur). **Mesuré le
+11 novembre 2026** (constat 5) : les occurrences de l'année dont l'année N-3
+frôle cette borne sont l'Armistice, le réveillon de Noël, Noël et le week-end
+prolongé de Noël — fériés et week-ends prolongés **calculés**, dates
+commerciales **calculées depuis la borne** : aucun ne manque. Seules des
+vacances ou un événement de l'hôte **entièrement antérieurs** à la borne
+manqueraient ; leur occurrence de cette année serait alors déjà passée, donc
+absente de l'écran. Si cela arrivait quand même, le repli est dit.
+
+### 16.4 Où vit chaque règle
+
+- **Le séjour vendu** : `sejoursVendus` (`lib/yield/sejours.js`), lu sur
+  `eclater` — **la même source que les barres de Prédiction de prix**
+  (`prix_par_nuit`, `date_vente`, `canal`). ⚠ **Corrigé à l'étape 1** : la
+  conception prévoyait de déplacer l'assemblée de `api/yield-prix.js` ; c'était
+  inutile, les deux écrans lisent déjà le même `eclater`. `api/yield-prix.js`
+  **n'est pas touché**.
+- **L'alignement** (§16.3) : `alignerAnnee`, fonction pure, même fichier.
+- **Ce que l'écran reçoit** (`GET /api/ecran/evenements`) :
+  - `sejours: { liste, premiere_nuit }` — **une seule liste**, en dates
+    réelles : `{ debut, fin (dernière nuit), nuits, prix_nuit, canal, delai }`.
+    Rendre les barres par événement répéterait les mêmes séjours une trentaine
+    de fois ;
+  - `evenements[].annee` — l'année de l'occurrence (nuit principale pour une
+    date fixe, première nuit sinon : `anneeDeLOccurrence`, la même règle
+    qu'`alignerAnnee`), écrite sur la ligne « cette année » ;
+  - `evenements[].annees` — une entrée par année passée **présente** :
+    `{ recul, annee, decalage, alignement, ca, nuits, prix_inconnus? }`. La page
+    met en face de chaque nuit affichée la nuit `date − decalage` ; elle ne
+    calcule ni prix, ni délai, ni décalage, ni CA ;
+  - `couches: { eteintes, lisibles }`.
+- **La zone affichée** sur laquelle le CA se compte (l'événement et les
+  week-ends de sa largeur posée) : `nuitsDeLaZoneAffichee`, la même règle que
+  `largeurAffichee` / `weekEndsAffiches` de la page — un test compare les deux
+  sur tous les événements de l'année.
+
+### 16.5 Le choix des couches (S2)
+
+- **Table `preferences_ecran`** : `user_id`, `compte_id`, `ecran` (texte),
+  `valeur` (jsonb), `mis_a_jour_le` ; clé `(user_id, compte_id, ecran)` ; **RLS
+  active, aucune policy, `revoke all`** : tout passe par l'endpoint (clé de
+  service), qui n'écrit que la ligne de l'appelant. Migration
+  `2026-11-11-preferences-ecran`, appliquée staging puis prod sur go, prouvée
+  par `scripts/verifier-migration-preferences-ecran.js`.
+- **On stocke ce qui est ÉTEINT** (`{ "eteintes": ["n3"] }`), en clés
+  **relatives** (`n1`, `n2`, `n3`, puis `comparables`) : une couche nouvelle
+  (4c) est allumée par défaut, et le choix tient d'une saison à l'autre.
+- **Lecture** : dans `GET /api/ecran/evenements`, en parallèle des autres
+  lectures. **Écriture** : `PUT /api/ecran/evenements` `{ couches }` — **pas de
+  nouvelle fonction Vercel**, et tout l'écran reste derrière un seul endpoint.
+  Le PUT écrit **la ligne de l'appelant, jamais une autre** ; un membre en
+  lecture seule peut l'écrire (c'est son affichage, pas un réglage du bien) ;
+  `private, no-store` posé avant le premier refus, 405 compris.
+- Une préférence illisible ou une table absente : **toutes les couches
+  allumées**, et l'écran reste. Une écriture refusée : le choix vaut pour la
+  session, et la page le dit.
+- ⚠ **Un seul `PUT` en vol** (review de l'étape 2) : deux envois concurrents
+  n'arrivent pas forcément dans l'ordre, et la base pouvait garder le plus
+  ancien. Un clic pendant le vol ne part pas ; au retour, la page renvoie
+  l'état **courant**, et seul le dernier envoi parle. Le cache garde ce que
+  le serveur a **accepté** — jamais un échec, jamais la réponse d'une
+  relecture lue avant l'enregistrement.
+
+### 16.6 INVENTAIRE
+
+| élément | devient |
+|---|---|
+| l'ancienne pop-up « Quand vos prix bougent » | **sans objet** : elle ne montrait aucun séjour |
+| les barres « cette année » et « N-1 » de Prédiction de prix | **conservées, inchangées** — `api/yield-prix.js` n'est pas touché ; elles lisent le même `eclater`, et leur recul reste 52 semaines (S1 et S4 valent pour cet écran) |
+| la mention « vendue » d'une nuit (4a) | **conservée** |
+| libellé « YieldFlow les enverra » pour **une** nuit | **corrigé** (singulier), promis au chef de file le 10 novembre 2026 |
+
+### 16.7 PERFORMANCE (case obligatoire)
+
+1. **Un écran = un endpoint** : inchangé. Le PUT des couches est sur le même
+   endpoint ; aucun appel ajouté au chargement.
+2. **Non urgent** : séjours N-1 à N-3 calculés à la lecture **sur les
+   réservations déjà lues** (S3, exception datée → dette 143). L'heure du
+   calcul est celle que l'écran affiche déjà (`calcule_a`).
+3. **Cache navigateur** : aucun ajouté, et le cache de la page (4a) **ne garde
+   pas les séjours** : `pourLeCache` les retire (constat 1 de la review). Ce
+   sont des réservations : **jamais** servies depuis un cache. Le bilan des
+   années (`evenements[].annees`) y reste.
+4. **`private, no-store`** avant le premier refus, sur GET comme sur PUT, 405
+   compris.
+5. **Statiques versionnés** : inchangé (`?v=<empreinte>`).
+6. **Lectures tronquées** : `lireReservations` pagine déjà ; la préférence est
+   une ligne.
+7. **Budget** : le test qui compte les appels de la page reste à 1 au
+   chargement. **Requêtes Supabase : +1 au plus** (la préférence), en
+   parallèle ; `bookings_snapshot` n'est pas relu — un test le garde.
+   `Server-Timing` porte le nombre.
+8. **Mesure AVANT** (production, 10 novembre 2026, 4a, Cœur de vie l 23,
+   La bulle, Ofuro Futari) : 1 appel au chargement, **15-16 requêtes**,
+   **~120 Ko**, **1,2 à 2,6 s** dans le navigateur, **0,95 à 2,0 s** côté
+   serveur. **APRÈS** : mesuré à la recette de 4b, mêmes trois logements ; les
+   octets augmentent (les séjours de quatre années) et la mesure dira de
+   combien.
+
+### 16.8 Téléphone
+
+Même pile, même ordre, dans les 7 colonnes de 150 px à défilement horizontal ;
+l'étiquette d'année reste sur la colonne du lundi ; les pastilles de couches
+passent à la ligne. Aperçu desktop ET mobile à la recette.
+
+### 16.9 Étapes
+
+1. **Serveur** : séjours vendus lus sur `eclater`, alignement (S1, S4), bilan
+   par année dans l'appel d'écran, table et PUT des couches. Tests, dont :
+   Pâques en face de Pâques, le réveillon sous le réveillon, repli à
+   52 semaines dit, parité du prix d'une nuit avec Prédiction de prix, aucune
+   relecture de `bookings_snapshot`, la ligne d'un autre utilisateur jamais
+   touchée. Review. **Fait** (§16.10).
+2. **Page** : la pile, les barres, les pastilles de couches, le libellé
+   singulier ; téléphone. Review. ⚠ **À tenir, relevé par la review de
+   l'étape 1** : la page n'écrit **pas** « — » sur une nuit dont la nuit
+   passée est antérieure à `sejours.premiere_nuit` (le bien ne vendait pas
+   encore) ni sur une nuit passée qui tombe à partir d'aujourd'hui (pas encore
+   jouée) ; elle dit le repli `alignement: 'semaines'` sur la pastille.
+3. **Recette sur staging** (desktop et mobile), puis mesure APRÈS.
+
+### 16.10 Réalisé — étape 1, le serveur (11 novembre 2026)
+
+Branche `yf-ecran-sejours`, worktree `/home/claude/hotesmart-sejours`. Commit
+relu : `ad4a6576faab022c54edbb356e746a6efa2092c2` (plage
+`3ffcfeb55d721f1b88360ac2ce2c873cea188d52..ad4a6576faab022c54edbb356e746a6efa2092c2`).
+Rapport complet : `docs/specs/revues/review-yf-ecran-sejours-etape1-2026-11-11.md`.
+
+**Review : aucun constat de sécurité** (le PUT n'écrit que la ligne de
+l'appelant, refus avant toute écriture, en-tête privé avant le premier refus,
+table fermée au navigateur). Neuf constats, corrigés sans nouvelle review
+(règle « une review par commit ») :
+
+| # | constat | correction |
+|---|---|---|
+| 1 | les séjours partaient dans le cache du navigateur de la page (`pourLeCache`) | `pourLeCache` les retire ; test |
+| 2 | un événement commencé avant la borne de la liste perdait ses séjours et son CA | l'index du CA porte sur tous les séjours ; la liste est bornée par les événements montrés ; test (saison d'avril à octobre) |
+| 3 | l'année de la pastille sautait ou se répétait autour du 1er janvier | l'année de l'occurrence trouvée ; test (réveillon, jour de l'an) |
+| 4 | 114 appels au résolveur, 180 à 410 ms | occurrences passées calculées une fois ; test de parité |
+| 5 | matière non élargie, non mesurée | mesuré et écrit au §16.3 |
+| 6 | parité du prix avec Prédiction de prix non testée | test sur de vraies réservations passées par `eclater`, et la nuit disputée |
+| 7 | le test de la zone ne gardait pas le CA | test : le week-end affiché compte, le même sans largeur non |
+| 8 | spec contradictoire (§16.6, §16.9) | corrigée |
+| 9 | le script de preuve lisait toute erreur comme un refus | seul `42501` prouve le cloisonnement |
+
+Et une décision de produit portée à Thierry depuis la review : **S4** (§16.1).
+
+
+### 16.11 Étape 2, la page (12 novembre 2026)
+
+- **La pile** (`pileDeLaNuit`, `shared/yield-evenements-rendu.js`) : cette
+  année, puis chaque année passée allumée ; états `vendue`, `vide` (« — »),
+  `avant` (le bien ne vendait pas encore) et `a_venir` (pas encore jouée),
+  ces deux derniers **sans « — »**. Sans `sejours.liste` (écran peint depuis
+  le cache) : **pas de pile du tout**.
+- **Les barres** : continues d'une case à l'autre (elles traversent l'espace
+  entre deux cases, au-dessus du bord de la voisine, sous l'éditeur collé),
+  arrondies à leurs vraies extrémités, **coupées au bord d'une semaine** ;
+  prix sur chaque nuit, délai au bout, année sur le lundi. La pile est muette
+  pour un lecteur d'écran : le nom de la case dit chaque ligne en mots, et le
+  **détail de la nuit** aussi (le téléphone n'a pas de survol).
+- **Les pastilles** (`rendreCouches`) : bilan de l'année, repli à 52 semaines
+  dit, prix inconnus comptés à part. Un clic redessine tout de suite, puis
+  `PUT /api/ecran/evenements` ; un échec le dit et la visite garde son choix,
+  même après une relecture ; le cache garde le choix, jamais les séjours.
+- **Libellé** : `yfe.effet_envoi` au singulier pour une nuit.
+- ⚠ **À regarder à la recette** : le texte blanc sur la barre de l'an dernier
+  (60 %) mesure **4,3:1** sur fond blanc, sous le 4,5:1 du texte courant. La
+  décision 4 du registre fixe 60 % et le texte blanc ; si la recette le juge
+  trop pâle, 65 % passe à 4,6:1.
+- **Correctifs de la review (17 novembre 2026)**, rapport
+  `docs/specs/revues/review-yf-ecran-sejours-etape2-2026-11-12.md`, aucun
+  constat de sécurité : un seul `PUT` en vol (§16.5) ; pile ancrée au bas de
+  la case et barres opaques (§16.2) ; année de l'occurrence servie
+  (`evenements[].annee`) ; nuit bloquée sans « pas encore réservée » ;
+  « illisible » effacé dès le clic ; « J0 » ; « Direct » traduit ; libellés
+  en/fr ; pastilles à la hauteur `--control` ; l'échec s'annonce une fois,
+  dans une région de la page hors de la liste ; un recul inconnu n'entre
+  dans aucune classe ; une règle de mise en cache commune (`cachable`). Le
+  test du décalage prend 357 et 365 jours, plus seulement des multiples de
+  364. Chaque test neuf rougit contre le code d'avant ou contre la mutation
+  de la garde qu'il tient (12 mutations, 12 rouges).
+- **Recette sur staging, 18 novembre 2026** (fusion `66c2e4d4`, Chrome sur
+  l'ordinateur de Thierry, logement « Recette — Loft Pilotable », deux ans
+  d'historique) :
+  - migration `2026-11-11-preferences-ecran` appliquée sur staging, prouvée
+    par lecture du catalogue (5 colonnes, RLS, aucune policy, aucun droit
+    pour `anon` ni `authenticated`, 3 contraintes) et par le comportement
+    (clé anonyme et session connectée refusées en 42501 depuis le site) ;
+    le script de vérification ne tourne pas dans l'espace de la session
+    (pas de `.env.staging`) ;
+  - conformes : la pile sous chaque nuit (26 / 25 / 24 le lundi, année de
+    l'occurrence en janvier 2027) ; une seule position de pile par rangée,
+    sur les quatre semaines de Noël ; phrases des nuits ; pastille éteinte
+    enregistrée (PUT 200) et gardée après rechargement ; trois clics le
+    même instant = deux PUT qui se suivent sans se chevaucher, et l'état
+    final se retrouve sur un autre événement (Vacances d'hiver) ; « prix inconnu » d'une nuit sans prix ;
+    téléphone (7 colonnes de 150 px qui défilent, pastilles à la ligne) ;
+  - **constat 14 confirmé, corrigé** : sous Chrome, la barre de 2025
+    rayait l'anneau de la nuit choisie des deux côtés. La case choisie ou
+    focalisée monte à `z-index: 2` (au-dessus des barres, sous l'éditeur
+    collé) ; vérifié à l'écran, et un test garde l'ordre des couches. Safari
+    et Firefox ne sont pas éprouvés d'ici ;
+  - **mesure APRÈS (staging)**, trois logements, page rechargée : 1 appel
+    `/api` au chargement, **15 requêtes** côté serveur, **7 à 9 Ko
+    transférés** (140 Ko décodés), **0,9 à 1,4 s** côté serveur, écran
+    complet **1,2 à 2,1 s**. Staging n'a pas les logements de la mesure
+    AVANT : la comparaison sur les mêmes trois logements se fait en
+    production, après le merge.
+
+## 17. La page reliée au site — 25 novembre 2026 (branche `lien-calendrier-evenements`)
+
+**Constat de Thierry.** La page « Ce qui fait bouger vos prix » (4a et 4b en
+production) n'était atteignable que par son adresse : « Quand vos prix
+bougent » du menu YieldFlow du calendrier, et « Vos événements » du menu
+YieldFlow (`components/sidebar.js`), ouvraient encore l'ancienne pop-up de la
+Prédiction de prix.
+
+**Décision de Thierry (25 novembre 2026) : relier maintenant**, sans attendre
+4d.
+
+- Le calendrier (`ENTREES_YF`, `pages/calendrier.html`) et le menu YieldFlow
+  ouvrent `/apps/yield/evenements` ; le calendrier passe le logement
+  (`?bien=`), comme ses autres entrées.
+- **L'ancienne pop-up reste en service jusqu'à 4d**, parce qu'elle seule sait
+  encore ajouter, supprimer et « ne plus tenir compte » d'un événement (§7) :
+  - la page porte **« + Ajouter un événement »**, à la place de la maquette
+    (à droite des filtres), qui ouvre la pop-up **sur le logement affiché**
+    (`/apps/yield/prix?bien=…&evenements=1`) ; son infobulle dit qu'on y
+    ajoute, supprime ou cesse de tenir compte d'un événement ;
+  - le bouton est **masqué** à qui n'a pas `droits_ecriture`, sans écran
+    calculé, pendant un changement de logement et après un refus du serveur ;
+    le serveur de la pop-up refuse de toute façon (`/api/yield-evenements`,
+    `requirePermission` « reglages: write » sur le logement) ;
+  - **revenu par le bouton retour**, la page se relit si le navigateur l'a
+    restaurée depuis son cache de pages (`pageshow`, `persisted`) : sinon
+    l'événement ajouté dans la pop-up n'y serait pas, sans un mot ;
+  - la Prédiction de prix garde son bouton « Quand vos prix bougent ».
+- Au sous-lot 4d, le bouton ouvrira le geste d'ajout **dans la page**, et la
+  pop-up redirigera vers elle (sur go de Thierry, §1).
+
+**Case performance** : sans objet sur les huit points — aucun appel, aucune
+donnée, aucun cache ajouté ; un lien et deux adresses changent.
+
+**Preuves.** `tests/yf-evenements-lien.test.js` (6 tests) ; deux garde-fous
+d'avant réécrits à la nouvelle adresse (`tests/yf-bouton-calendrier.test.js`,
+`tests/prix-hote.test.js`), en gardant ce qu'ils protégeaient — la pop-up
+reste atteignable. Contre-épreuve : les tests rougissent contre `main`
+(`0428e0ad`) ; ceux qui y rougiraient faute de bouton sont prouvés par
+mutation, chacune rougissant sur son assertion :
+
+| mutation | rouge |
+|---|---|
+| droit d'écriture ignoré ; écran non calculé ignoré ; refus qui laisse le bouton | 3 |
+| bouton sans le logement | 1 et 2 |
+| bouton non masqué pendant un changement de logement | 2 |
+| classe `btn-primary` (absente des feuilles V5) | 1 |
+| la Prédiction de prix n'ouvre plus la fenêtre sur `?evenements=1` | 5 |
+| pas de relecture au retour arrière | 6 |
+
+**Review** : une, sans constat de sécurité ; cinq constats, tous corrigés
+sans nouvelle review. Trace : docs/recette/reviews-lien-calendrier-evenements.md.
+
+**Recette** (Thierry, sur staging puis en production) :
+1. Calendrier, menu YieldFlow d'un logement, « Quand vos prix bougent » :
+   la page « Ce qui fait bouger vos prix » s'ouvre, sur ce logement.
+2. Sur la page, « + Ajouter un événement » à droite des filtres, avec l'allure
+   d'un bouton : il ouvre la fenêtre des événements de la Prédiction de prix,
+   sur le même logement.
+3. Revenir par le bouton retour du navigateur : la page se recharge.
+
+## 18. La frise lisible — 29 novembre 2026 (branche `yf-frise-lisible`)
+
+**Constat, mesuré en production le 29 novembre 2026 (La bulle, frise de
+1 066 px).** Trois défauts :
+- **les noms sont coupés à une ou deux lettres** : 27 barres sur 34 font une
+  nuit, soit 13 px (le minimum de 1,2 %) ; même deux semaines de vacances
+  (47 px) n'écrivent que « Vacanc » ;
+- **cinq couloirs empilés en mai** : le férié, son pont et son week-end
+  prolongé sont trois barres (§13, « une barre par OCCURRENCE », signalé
+  « à regarder en recette ») ;
+- **« nov. 2026 » chevauche « déc. »** : le premier mois, partiel, fait un
+  jour (2 px), et son nom s'écrit par-dessus celui du mois suivant.
+
+**Décision de Thierry (29 novembre 2026) : « regrouper + pastilles ».**
+
+### 18.1 Ce qui change
+
+1. **Une barre par OCCASION de férié.** Le férié, son pont et son week-end
+   prolongé (types `ferie`, `pont`, `week_end_prolonge`) qui portent le même
+   férié — la clé après « : », `pont_` retiré — et se suivent à **au plus
+   sept jours** font **une seule barre**, du premier au dernier jour.
+   Tout le reste garde sa barre : vacances, dates commerciales, dates de
+   l'hôte, et le « pont » du calendrier scolaire (`vacances_zone`), qui est un
+   autre objet.
+   - Couleur = **le niveau le plus haut** de l'occasion (la règle des barres
+     d'avant, étendue au groupe).
+   - Un clic ouvre **le férié** dans la liste (à défaut, le premier membre
+     présent dans la fenêtre). La barre se dit **ouverte** (`aria-expanded`)
+     quand le férié l'est ; quand un **autre** membre est ouvert depuis sa
+     carte (le week-end), elle porte le même trait d'encre sans se dire
+     ouverte — l'activer ouvre le férié, ce qu'elle annonce (review du
+     29 novembre 2026). Le trait d'encre d'une barre ouverte ne s'affichait
+     d'ailleurs jamais : la feuille visait `aria-pressed`.
+   - **La liste ne change pas** : une carte par date (§12), donc le pont et le
+     week-end s'ouvrent toujours depuis leur carte.
+   - Infobulle et nom accessible : les noms des membres, puis le niveau
+     (« 8 mai, Week-end du 8 mai · 5 · Exceptionnel »).
+2. **Le nom s'il tient, sinon le chiffre du niveau.** La frise connaît sa
+   largeur en pixels ; un nom qui ne tient pas dans sa barre n'est plus coupé :
+   la barre garde sa longueur et porte **le chiffre de son niveau**. Une barre
+   qui écrit son nom (« Noël ») ne montre pas son chiffre : il est dans
+   l'infobulle et le nom accessible, comme avant ce lot (règle 2) — **à
+   regarder en recette** : « Noël 3 » quand les deux tiennent est possible.
+   Le nom écrit figure toujours dans le nom accessible (WCAG 2.5.3 : « Hiver —
+   autre zone », même tiret que le nom complet). Une barre de quelques nuits devient une
+   **pastille** de 16 px au moins (le minimum d'avant était 13 px) ; une
+   pastille élargie ne déborde jamais du bord droit.
+3. **Les vacances ont un nom court**, comme la maquette : « Noël », « Hiver »,
+   « Printemps » (« Vacances de/d'/du » retiré du nom brut). Il ne s'écrit que
+   s'il tient. Mesuré à 1 066 px : « Noël » et « Hiver » tiennent dans deux
+   semaines, « Printemps » non → chiffre. Le nom complet reste dans
+   l'infobulle et le nom accessible.
+4. **Les couloirs se calculent en pixels** : une pastille occupe sa largeur
+   dessinée plus 2 px, et c'est elle qui tient le couloir. Mesuré sur le banc
+   (mêmes fériés que la production) : **trois couloirs dès 1 000 px**, mai
+   compris. C'est décembre qui en demande le plus — vacances, deux
+   réveillons, Noël et 1er janvier en quinze jours : à 20 px de pastille, il
+   en fallait quatre à 1 066 px, d'où les 16 px.
+5. **Le nom des mois** : un mois s'affiche de gauche à droite tant qu'il ne
+   chevauche pas le précédent ; un mois **partiel** (premier ou dernier) ne
+   s'affiche que si son nom tient dans sa propre largeur **et laisse la place
+   au mois suivant** (review du 29 novembre 2026 : un premier mois de 21 à
+   26 nuits faisait taire décembre, trois jours par mois). L'année s'écrit sur
+   le premier mois affiché, sur le premier mois affiché de chaque année, et sur
+   le 13e mois quand il est affiché (il porte le même nom que le premier). Cette
+   règle remplace, au téléphone, le « un mois sur deux » de la feuille (§13) :
+   la frise en affiche autant qu'il en tient.
+6. **Toucher une pastille ouvre son événement**, et sa carte, qui porte le nom
+   en clair, défile à l'écran (geste d'avant, §13). Au survol : l'infobulle.
+
+### 18.2 Inventaire (règle « la forme ne supprime jamais le fond »)
+
+| ce que porte la frise d'avant | devient |
+|---|---|
+| une barre par date prise en compte | **conservée**, sauf férié + pont + week-end prolongé, regroupés en une barre ; chaque date garde sa carte dans la liste |
+| nom écrit dans la barre (coupé) | écrit **s'il tient**, sinon le chiffre du niveau ; le nom complet reste en infobulle et en nom accessible |
+| couleur = niveau le plus haut | **conservée** (au groupe : le plus haut de ses membres) |
+| chiffre du niveau dans le nom accessible | **conservé**, et désormais **écrit** dans la barre quand le nom n'y tient pas |
+| clic → ouvre la carte, filtre remis à « Tous », défilement | **conservé** ; le groupe ouvre le férié |
+| une date coupée (« ne plus en tenir compte ») n'a pas de barre | **conservé** |
+| année sur le premier mois, janvier, le dernier | **conservé**, sur les mois **affichés** : le premier, le premier de chaque année, le 13e quand il est écrit (au téléphone, « oct. » peut finir la frise sans année) |
+| téléphone : un mois sur deux | **remplacé** par la règle de place (18.1, point 5) |
+
+Rien n'est retiré.
+
+### 18.3 Le téléphone
+
+Même module (`shared/yield-evenements-rendu.js`), même règle : à 320 px,
+deux semaines de vacances portent leur chiffre, deux mois (l'été) écrivent
+encore « Été », et les noms de mois s'espacent d'eux-mêmes
+(« déc. 2026 · mars 2027 · juin · août · oct. »). Rien n'est recopié dans la
+page. **Limite assumée**, mesurée sur le banc à 320 px : une pastille y couvre
+18 jours, donc les dates proches s'empilent — **cinq couloirs en décembre,
+quatre en mai**, deux ailleurs. Avant ce lot, la frise du téléphone écrivait
+des noms coupés sur des barres de 4 px. **À regarder en recette** : une
+pastille fait 16 × 18 px, sous la cible tactile de 24 px (WCAG 2.2, 2.5.8) ;
+une zone de toucher élargie sans changer le dessin est possible si le doigt
+la manque.
+
+### 18.4 Case performance (règle des lots qui touchent le front)
+
+1. Un écran = un endpoint : **inchangé** (`/api/ecran/evenements`).
+2. Donnée non urgente pré-calculée : **sans objet**, aucune donnée nouvelle ;
+   la frise range ce que l'appel rend déjà.
+3. Cache navigateur : **inchangé** ; la frise se peint depuis le cache comme
+   avant, sans état de nuit.
+4. `private, no-store` : **inchangé** (vérifié en production le 29 novembre).
+5. Fichiers statiques : **inchangé** dans leur mode de service (pages V5 sans
+   `?v=`, §13). Leur poids change (compressé gzip -9, mesuré sur les
+   fichiers) : `shared/yield-evenements-rendu.js` 18 979 → 21 862 octets,
+   `shared/yield-evenements.css` 4 902 → 5 496, `apps/yield/evenements.html`
+   13 125 → 14 390 — **+4,7 Ko** au premier chargement.
+6. Lecture tronquée à 1000 lignes : **sans objet**, aucune lecture.
+7. Budget : **aucun appel ajouté** ; la frise se repeint seule (pas la liste)
+   quand **sa** largeur change (`ResizeObserver` sur la frise, à défaut
+   `resize`), au plus une fois par 150 ms, et quand une police arrive
+   (`loadingdone`). Chaque nom n'est mesuré qu'une fois (cache vidé à
+   l'arrivée d'une police). Un test compte les appels de l'écran.
+8. Mesure AVANT, production, 29 novembre 2026 21:53, La bulle : **1 appel
+   d'écran** (plus `/api/membres`, commun), **17 requêtes** (`Server-Timing`),
+   **15,2 Ko transférés** (203 Ko décodés). APRÈS : l'appel n'est pas
+   touché (aucun changement serveur) — les trois nombres sont **à mesurer
+   sur staging** à la recette, avec les fichiers statiques du point 5.
+
+### 18.5 Recette (Thierry, sur staging puis en production)
+
+1. Ordinateur : la frise n'a plus de nom coupé ; chaque barre porte un nom
+   entier ou un chiffre de 1 à 5.
+2. En mai : le 1er mai, l'Ascension et le 8 mai sont chacun **une** barre ;
+   trois couloirs au plus.
+3. Plus de « nov. 2026 » collé à « déc. ».
+4. Cliquer la barre du 8 mai : la carte « 8 mai » s'ouvre ; le « Week-end du
+   8 mai » reste dans la liste, et s'ouvre depuis sa carte.
+5. Téléphone : même frise, noms des mois lisibles, pastilles touchables.
+
+### 18.6 Preuves
+
+`tests/yf-frise-lisible.test.js` (11 tests) ; trois garde-fous d'avant
+réécrits à la règle de l'occasion, en gardant ce qu'ils protégeaient :
+- le chiffre du niveau dans chaque barre (`tests/yf-ecran-evenements-page.test.js`,
+  la classe `yfe-barre--chiffre` admise) ;
+- chaque date prise en compte couverte par une barre, et une seule (au lieu
+  de « une barre par date ») ;
+- le réglage commun des week-ends prolongés, ouvert depuis la carte du
+  week-end (`tests/yf-ecran-evenements-gestes.test.js`), puisqu'il n'a plus de
+  barre à lui.
+
+Contre-épreuve : les neuf premiers tests rougissent contre `main` (`eebf6e88`). Ceux
+qui y rougiraient faute de fonction sont prouvés par mutation, chacune
+rougissant sur son assertion :
+
+| mutation | rouge |
+|---|---|
+| le nom s'écrit toujours, même s'il ne tient pas | 1, 8 |
+| aucun regroupement | 2, 3, 4, 5, 9 |
+| regroupement sans limite de jours (11 novembre 2026 et 2027 réunis) | 3 |
+| la barre ouvre le premier membre au lieu du férié | 2 |
+| couleur du premier membre au lieu du plus haut | 2 |
+| minimum de 1,2 % au lieu de la pastille | 5 |
+| pas de butée au bord droit | 5 |
+| mois partiel traité comme un mois plein | 6 |
+| année sur le premier mois seulement | 6 |
+| la barre ne se dit ouverte que pour l'ancre | 4, 9 |
+| un changement de largeur repeint toute la page | 8 |
+| pas d'écoute du changement de largeur ; largeur non transmise | 8 |
+| chiffre non centré | 7 |
+| *après review :* mois partiel qui ne laisse pas la place au suivant | 6 |
+| *après review :* `aria-expanded` pour tout membre ; pas de marque du membre ouvert | 4, 9 |
+| *après review :* sonde non vidée ; focus non rendu après repeint | 8 |
+| *après review :* mesure de la sonde non transmise au rendu | 8, 10 |
+| *après review :* règle visant `aria-pressed` | 7 |
+| *après review :* « Hiver, autre zone » (virgule) | 11 |
+
+**Review** : une, sans constat de sécurité ; neuf constats, tous corrigés
+sans nouvelle review (dont deux défauts : le mois partiel qui faisait taire
+le suivant, `aria-expanded` sur un membre). Trace :
+docs/recette/reviews-frise-lisible.md.
+
+Suite complète : **9 529 / 9 529**. Horloge décalée (J+60, J+200) : 67/67 sur
+les fichiers touchés.

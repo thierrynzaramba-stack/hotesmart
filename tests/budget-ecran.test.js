@@ -123,7 +123,19 @@ const ATTENDU = {
     // n'en lancent pas deux. Revenir sur une pastille deja vue ne coute rien.
     // ⚠ NI L'UN NI L'AUTRE N'EST DANS LE BUDGET DU PREMIER AFFICHAGE : il
     // reste a DEUX appels, et c'est ce que le test du chargement garde.
-    '/api/ecran/revenus-annee': 2,
+    // ⚠ UN TROISIEME SITE LE 25 NOVEMBRE 2026, et voici les deux reponses que
+    // ce test exige avant de l'inscrire (spec-revenus-comparables §7) :
+    //   A QUOI IL SERT : `chargerDetailComparables` — le DETAIL de chaque
+    //   comparable d'UN logement (decisions D1-D3 de Thierry : un tableau,
+    //   une ligne par comparable, les 12 derniers mois et les 3 prochains),
+    //   au clic sur « Afficher » dans la legende.
+    //   POURQUOI IL N'ENTRE PAS DANS LA BANDE : la bande part au clic sur la
+    //   pastille, et la plupart des regards s'arretent a elle. Y joindre le
+    //   detail ferait payer a chaque pastille quinze mois par comparable que
+    //   personne n'a demandes. Et il ne depend pas de l'annee affichee (il
+    //   glisse avec le jour) : une fois par logement et par session.
+    // ⚠ IL N'EST PAS NON PLUS DANS LE PREMIER AFFICHAGE : deux appels.
+    '/api/ecran/revenus-annee': 3,
     // ⚠ UN DE PLUS, LE 29 OCTOBRE 2026, ET VOICI LES DEUX REPONSES QUE CE TEST
     // EXIGE AVANT DE L'INSCRIRE.
     //   A QUOI IL SERT : la SUITE du bloc « Derniers avis », trois par trois,
@@ -163,7 +175,18 @@ const ATTENDU = {
     // partirait avec la page, ce serait le defaut mesure le 22 octobre sur
     // l'accueil — un appel par bien, 72 requetes, 586 Ko. Un test d'execution
     // le garde en plus de celui-ci : tests/yf-bouton-calendrier.test.js.
-    '/api/yield-menu': 1
+    '/api/yield-menu': 1,
+    // ⚠ LA FACTURE DU VOYAGEUR, ET ELLE NE PART QU'AU CLIC (11 novembre 2026,
+    // etape 2b du lot facture). Les deux reponses que ce test exige :
+    //   A QUOI IL SERT : les GESTES de l'hote sur la facture, depuis la fiche
+    //   d'une reservation — envoyer le lien, copier un lien, remplir a la place
+    //   du voyageur. UN site d'appel (`posterFacture`) pour les trois.
+    //   POURQUOI IL N'ENTRE PAS DANS L'APPEL D'ECRAN : ce sont des ECRITURES,
+    //   declenchees par un geste. L'ETAT de la facture, lui, arrive dans la
+    //   reponse que la fiche lit deja (`/api/calendar?booking=`) : aucun appel
+    //   de plus a l'ouverture de la fiche (mesure AVANT/APRES dans
+    //   docs/specs/spec-facture-voyageur.md §9).
+    '/api/factures-voyageur': 1
   },
   // ⚠ LA PAGE AVIS ENTRE DANS CE TEST LE 8 NOVEMBRE 2026, avec sa refonte V5
   // (docs/specs/avis-v5). Mesure AVANT en production le meme jour : 3 appels

@@ -260,12 +260,22 @@ test('LE TEST QUI COMPTE : le cache long est declare, et il ne vise QUE l i18n',
   const vercel = JSON.parse(fs.readFileSync(path.join(racine, 'vercel.json'), 'utf8'))
   const regles = (vercel.headers || []).filter(h =>
     (h.headers || []).some(k => String(k.key).toLowerCase() === 'cache-control'))
-  assert.equal(regles.length, 1, 'une seule regle de cache declaree dans vercel.json')
-  assert.equal(regles[0].source, '/shared/i18n/(.*\\.json)',
-    'la seule regle `Cache-Control` de vercel.json doit viser les DICTIONNAIRES, ' +
-    'et eux seuls : un `public` pose sur /api/ ou /pages/ ouvrirait un cache ' +
-    'partage sur une donnee de compte')
-  const v = regles[0].headers.find(k => String(k.key).toLowerCase() === 'cache-control').value
+  // ⚠ DEUX REGLES, ET ELLES SONT NOMMEES. Depuis le 30 novembre 2026, les
+  // polices des pages publiques des bons cadeaux (`/public/polices/*.woff2`,
+  // licence OFL) ont aussi leur cache long : des fichiers statiques, sans
+  // aucune donnee de compte, identiques pour tout le monde. Toute AUTRE regle
+  // reste refusee — un `public` sur /api/ ou /pages/ ouvrirait un cache
+  // partage sur une donnee de compte.
+  assert.deepEqual(regles.map(r => r.source).sort(),
+    ['/public/polices/(.*\\.woff2)', '/shared/i18n/(.*\\.json)'].sort(),
+    'les regles `Cache-Control` de vercel.json visent les DICTIONNAIRES et les ' +
+    'POLICES, et eux seuls : un `public` pose sur /api/ ou /pages/ ouvrirait un ' +
+    'cache partage sur une donnee de compte')
+  const polices = regles.find(r => r.source.startsWith('/public/polices/'))
+  assert.ok(new RegExp('^' + polices.source + '$').test('/public/polices/inter-latin-400-normal.woff2'))
+  assert.ok(!new RegExp('^' + polices.source + '$').test('/public/style.css'), 'les polices seules, pas la feuille')
+  const i18n = regles.find(r => r.source === '/shared/i18n/(.*\\.json)')
+  const v = i18n.headers.find(k => String(k.key).toLowerCase() === 'cache-control').value
   assert.match(v, /public/, 'un dictionnaire se partage : il ne porte aucune donnee de compte')
   assert.match(v, /max-age=31536000/, 'un an')
   assert.match(v, /immutable/, 'immutable : l URL porte la version, le contenu ne change jamais')
@@ -283,7 +293,7 @@ test('LE TEST QUI COMPTE : la regle d un an ne couvre PAS i18n.js lui-meme', () 
   // dit fermer, et IRREPARABLE sans renommer le fichier : on n'invalide pas une
   // reponse `immutable`.
   const vercel = JSON.parse(fs.readFileSync(path.join(racine, 'vercel.json'), 'utf8'))
-  const regle = (vercel.headers || []).find(h =>
+  const regle = (vercel.headers || []).find(h => String(h.source).startsWith('/shared/i18n/') &&
     (h.headers || []).some(k => String(k.key).toLowerCase() === 'cache-control'))
   assert.ok(regle, 'la regle existe')
   // On EPROUVE le motif sur les chemins reels, au lieu de relire la chaine.

@@ -357,6 +357,12 @@ h1, h2, h3, p { margin: 0; }
 .info-carte__q input { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); color: var(--ink); padding: 9px 12px; font-size: var(--fs-small); font-family: inherit; outline: none; }
 .info-carte__q input:focus { border-color: var(--ink); }
 .info-carte .bulle__actions { margin-top: 0; }
+.info-carte__q textarea { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); color: var(--ink); padding: 9px 12px; font-size: var(--fs-small); font-family: inherit; outline: none; resize: vertical; min-height: 96px; }
+.info-carte__q textarea:focus { border-color: var(--ink); }
+.info-carte__sujet { font-weight: var(--fw-semibold); }
+.info-carte__texte, .info-carte__avant { white-space: pre-wrap; }
+.info-carte__avant { text-decoration: line-through; }
+.info-carte__erreur { color: var(--danger); }
 .bulle-menu { position: relative; }
 .bulle-menu summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--surface); color: var(--ink); }
 .bulle-menu summary::-webkit-details-marker { display: none; }
@@ -821,8 +827,12 @@ a.menu__item:hover, button.menu__item:hover { background: var(--surface-2); }
    bas, fond blanc, bord discret. */
 /* `user-select: none` : le glisser de selection a la souris, en vue etroite,
    ne doit pas selectionner le numero du jour (la ligne Prix de l'ordinateur
-   l'a depuis toujours, les cases du mois ne l'avaient pas). */
-.cal-case { user-select: none; position: relative; aspect-ratio: 1 / 1.7; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); display: flex; flex-direction: column; justify-content: flex-start; align-items: center; padding: 4px 3px 5px; cursor: pointer; font-family: inherit; overflow: hidden; }
+   l'a depuis toujours, les cases du mois ne l'avaient pas).
+   `-webkit-user-select` et `-webkit-touch-callout` : sur iPhone, l'appui long
+   (fiche du jour, 23 novembre 2026) selectionnait sinon le numero du jour,
+   avec sa loupe, et Safari annulait le geste. Memes proprietes que les cases
+   de l'app menage. */
+.cal-case { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; position: relative; aspect-ratio: 1 / 1.7; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); display: flex; flex-direction: column; justify-content: flex-start; align-items: center; padding: 4px 3px 5px; cursor: pointer; font-family: inherit; overflow: hidden; }
 .cal-case--vide { background: transparent; border: 0; cursor: default; }
 .cal-case__num { font-size: var(--fs-small); font-weight: var(--fw-semibold); line-height: 1.1; }
 .cal-case .cal-case__valeur { font-size: var(--fs-caption); font-weight: var(--fw-semibold); margin-top: auto; color: var(--muted); }
@@ -848,10 +858,42 @@ a.menu__item:hover, button.menu__item:hover { background: var(--surface-2); }
 .cal-toast--erreur { background: var(--danger); }
 .cal-toast .link { color: var(--on-ink); text-decoration: underline; background: none; border: 0; cursor: pointer; font-weight: var(--fw-bold); }
 
+.cal-flottante__actions { gap: 8px; flex-wrap: wrap; }
+
 @media (max-width: 899px) {
   .cal-periode { display: none; }
   .cal-nav [data-nav] { display: none; }
   .cal-flottante { bottom: calc(86px + env(safe-area-inset-bottom)); width: calc(100vw - 20px); }
+}
+
+/* ⚠ AU DOIGT, LA BARRE TIENT SUR UNE LIGNE DE BOUTONS (recette de Thierry,
+   23 novembre 2026). Ses cinq boutons passaient sur trois lignes : 238px de
+   haut, plus les 86px de la navigation — 40 % de l'ecran. Les semaines qui
+   suivent la date choisie etaient DERRIERE la barre, et un appui dessus
+   touchait la barre : la selection ne s'etendait pas. Mesure sur un ecran de
+   387 x 797 : 238px avant, 112px apres sur un bien non pilote (la note
+   YieldFlow d'un bien pilote ajoute deux a trois lignes). Le compte et
+   « Annuler » en tete, les boutons sur une rangee, la note en dessous.
+   ⚠ `pointer: coarse` SEULEMENT (review du correctif) : a la souris, dans une
+   fenetre etroite, la barre garde ses boutons pleins qui passent a la
+   ligne. */
+@media (max-width: 899px) and (pointer: coarse) {
+  .cal-flottante { gap: 6px 10px; padding: 8px 10px; justify-content: space-between; }
+  .cal-flottante > [data-bind="flottante-compte"] { order: 0; }
+  .cal-flottante > [data-bind="flottante-annuler"] { order: 1; }
+  /* ⚠ ET AUCUN BOUTON N'EST CACHE (recette du 24 novembre 2026, Android) :
+     une ligne qu'on fait defiler du doigt ne defilait pas, et « Reservation »
+     et « Plus… » restaient hors d'atteinte. Les boutons se partagent donc la
+     largeur en colonnes egales, l'icone au-dessus d'un libelle court, comme
+     une barre d'onglets. Mesure a 360, 387 et 412px de large : les cinq
+     boutons sur une rangee, rien ne deborde, barre de 112px. Un bouton masque
+     par droit (`[hidden]`) sort de la grille, et les autres s'elargissent. */
+  .cal-flottante > .cal-flottante__actions { order: 2; flex: 1 0 100%; display: grid;
+    grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+  .cal-flottante__actions > .btn { flex-direction: column; justify-content: center; gap: 3px;
+    padding: 6px 2px; min-height: 54px; height: auto; font-size: 11px; line-height: 1.15;
+    white-space: normal; text-align: center; border-radius: 12px; }
+  .cal-flottante > [data-bind="flottante-note"] { order: 3; flex: 1 0 100%; }
 }
 
 /* ─── Accès YieldFlow depuis le calendrier (lot du 28 octobre 2026) ────────
@@ -1855,6 +1897,51 @@ body.men-cfg-ouvert { overflow: hidden; }
    tableaux du bloc (decision de Thierry du 28 octobre 2026). */
 .rev-tbl__ecart--nul { color: var(--muted); font-weight: var(--fw-semibold); }
 
+/* ─── Le detail de chaque comparable (spec-revenus-comparables §7) ────────
+   Decisions de Thierry du 25 novembre 2026 : un tableau sous la courbe, son
+   logement en premiere ligne, les 12 derniers mois et les 3 prochains. */
+/* Le bouton de la legende. ⚠ 44 px DE HAUT, comme toute cible de cette page
+   (`--control`) : la recette se fait au telephone. Un lien souligne plutot
+   qu'une pilule : il ouvre un detail, il n'agit sur rien. */
+.rev-an-detail {
+  min-height: var(--control); padding: 0 6px;
+  border: 0; background: none; color: var(--ink);
+  font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer;
+}
+.rev-an-detail:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.rev-cmp { margin-top: 12px; }
+.rev-cmp__tete { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
+/* Quinze colonnes ne tiennent pas : le tableau glisse dans son conteneur
+   (`.rev-tbl-wrap`), et la colonne des noms RESTE en place — une ligne qu'on
+   fait glisser doit garder son nom. */
+.rev-tbl--cmp { width: auto; min-width: 100%; }
+.rev-tbl--cmp th, .rev-tbl--cmp td { padding: 6px 8px; font-size: .8125rem; }
+.rev-tbl--cmp .rev-cmp__nom {
+  position: sticky; inset-inline-start: 0; z-index: 1;
+  background: var(--surface); min-width: 10em; max-width: 16em; white-space: normal;
+}
+/* Les mois en cours et a venir : l'« occupe » chez les comparables, le « deja
+   reserve » chez l'hote. ⚠ LA COULEUR N'EST PAS SEULE : le trait pointille
+   marque l'entree dans le mois courant, comme le pointille de la courbe. */
+.rev-tbl--cmp .rev-cmp--avenir { color: var(--muted); }
+.rev-tbl--cmp .rev-cmp--courant { border-inline-start: 1px dashed var(--border); }
+.rev-cmp__moi > th, .rev-cmp__moi > td { font-weight: 600; }
+.rev-cmp__nuits { display: block; font-size: .7rem; color: var(--muted); }
+/* « n. c. », « inactif », « aucun » : des mots, pas des montants. Gris, et le
+   motif au survol (`title`). */
+.rev-cmp abbr { text-decoration: none; color: var(--muted); cursor: help; }
+/* La forme TELEPHONE : une carte par logement, ses quinze mois en grille de
+   trois. Elle ne s'affiche que sous 560 px (`.rev-liste`). */
+.rev-cmp-grille {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 12px; margin: 0;
+}
+.rev-cmp-grille > div { min-width: 0; }
+.rev-cmp-grille dt { font-size: .7rem; color: var(--muted); }
+.rev-cmp-grille dd { margin: 0; font-size: .8125rem; }
+.rev-cmp-grille .rev-cmp--avenir dd { color: var(--muted); }
+.rev-cmp-grille .rev-cmp--courant { border-inline-start: 1px dashed var(--border); padding-inline-start: 6px; }
+
 /* ⚠ ET LE NEGATIF, LUI, DIFFERE ENTRE LES DEUX TABLEAUX, EXPRES : `--bas`
    (encre) dans le tableau des biens, `--retard` (rouge) dans « Reserve a
    date ». Un bien qui a moins vendu que l'an dernier est un FAIT, pas une
@@ -2203,6 +2290,10 @@ select.avp-prop { padding-inline-end: 10px; cursor: pointer; }
 .avp-notre { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 12px; font-size: var(--fs-caption); }
 .avp-notre .avp-texte { flex: 1 0 100%; color: var(--muted); font-size: var(--fs-caption); }
 .avp-notre .avp-plus { flex: 0 0 auto; }
+/* La traduction d'un avis (spec avis-v5 spec-traduction-avis.md) : la mention
+   et sa bascule « Voir l'original », sur la page Avis et la fiche ménage. */
+.avt-mention { margin: 0; font-size: var(--fs-caption); color: var(--muted); }
+.avt-bascule { background: none; border: 0; padding: 0; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); text-decoration: underline; cursor: pointer; }
 .avp-lib { font-weight: var(--fw-bold); }
 .avp-etat, .avp-origine { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
 .avp-etat .icon, .avp-origine .icon { width: 14px; height: 14px; }
@@ -2269,10 +2360,8 @@ select.avp-prop { padding-inline-end: 10px; cursor: pointer; }
    fiche s'ouvre en plein écran (§13.9). */
 .chg { gap: var(--gap-l); }
 .chg-tete { display: flex; align-items: center; gap: var(--gap-s); }
-.chg-tete .h1 { flex: 1; margin: 0; }
 .chg-envoi { margin: 0; font-size: var(--fs-caption); color: var(--muted); }
 .chg-envoi:empty { display: none; }
-.chg-haut { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap-l); align-items: start; }
 .chg-bloc { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .chg-bloc__tete { display: flex; align-items: baseline; gap: 10px; }
 .chg-h2 { margin: 0; font-size: 20px; font-weight: var(--fw-black); letter-spacing: -0.02em; }
@@ -2305,22 +2394,10 @@ select.avp-prop { padding-inline-end: 10px; cursor: pointer; }
   font: inherit; font-size: var(--fs-small); color: var(--ink); background: var(--surface);
   border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; min-height: var(--control);
 }
-/* TTC sur toute la largeur, HT et TVA côte à côte : trois colonnes coupaient
-   un montant au milieu au téléphone (« 1761,9 / 0 € », recette du 11 novembre). */
-.chg-chiffres { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-s); }
-.chg-chiffre--fort { grid-column: 1 / -1; }
-.chg-chiffre { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); border-radius: var(--radius-tile); padding: 12px; min-width: 0; }
-.chg-chiffre > span { font-size: var(--fs-caption); color: var(--muted); font-weight: var(--fw-semibold); }
-.chg-chiffre b { font-size: 20px; font-weight: var(--fw-black); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.chg-chiffre--fort b { font-size: 24px; }
 .chg-chiffre__sans { font-size: 12px; color: var(--muted); }
 .chg-mentions { margin: 0; font-size: var(--fs-caption); color: var(--muted); }
 .chg-mentions--estimation { color: var(--amber-text); font-weight: var(--fw-semibold); }
-.chg-reps { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--gap-m); }
 .chg-rep ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.chg-rep li { display: flex; justify-content: space-between; gap: 10px; font-size: var(--fs-small); }
-.chg-rep li span { min-width: 0; overflow-wrap: anywhere; }
-.chg-rep li b { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* La fiche : un volet à droite à l'ordinateur. */
 .chg-fiche { border: 0; padding: 0; background: var(--surface); color: var(--ink); position: fixed; inset-block: 0; inset-inline: auto 0; margin: 0; width: 480px; max-width: 100%; height: 100%; max-height: 100%; border-inline-start: 1px solid var(--line); box-shadow: -12px 0 32px rgba(0, 0, 0, .12); }
@@ -2351,7 +2428,6 @@ select.avp-prop { padding-inline-end: 10px; cursor: pointer; }
   .chg { gap: var(--gap-m); }
   .chg-ajouter { width: var(--control); padding: 0; }
   .chg-ajouter__mot { display: none; }
-  .chg-haut { grid-template-columns: minmax(0, 1fr); }
   .chg-ligne { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "qui ttc" "jour etat" "action action"; row-gap: 4px; }
   .chg-ligne__qui { grid-area: qui; }
   .chg-ligne__ttc { grid-area: ttc; }
@@ -2359,9 +2435,166 @@ select.avp-prop { padding-inline-end: 10px; cursor: pointer; }
   .chg-ligne .chg-etat { grid-area: etat; justify-self: end; }
   .chg-ligne > span:empty { display: none; }
   .chg-ligne__action { grid-area: action; }
-  .chg-chiffre b { font-size: 17px; }
-  .chg-chiffre--fort b { font-size: 19px; }
   /* `100%` et pas `100vw` : `vw` compte la barre de défilement, et la fiche
      débordait de sa largeur à gauche (recette du 11 novembre). */
   .chg-fiche { width: 100%; }
+}
+
+/* ── Lot 8c : charger en masse, parcourir pour valider ─────────────────── */
+.chg-a-traiter__gestes { display: flex; flex-wrap: wrap; gap: var(--gap-s); margin-inline-start: auto; }
+/* L'en-tête de « À traiter » passe à la ligne au téléphone (review du lot 8c,
+   M5) : sinon les deux boutons faisaient défiler la page en largeur. */
+[data-bind="a-traiter"] > .chg-bloc__tete { flex-wrap: wrap; }
+@media (max-width: 720px) {
+  .chg-a-traiter__gestes { flex-basis: 100%; margin-inline-start: 0; }
+  .chg-a-traiter__gestes .btn { white-space: normal; text-align: start; }
+}
+/* À l'ordinateur, la facture À DROITE de ses champs (décision de Thierry). */
+.chg-fiche.chg-fiche--double { width: min(1280px, 100%); }
+.chg-fiche--double[open] { display: grid; grid-template-columns: 480px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "tete doc" "corps doc" "pied doc"; }
+.chg-fiche--double .chg-fiche__tete { grid-area: tete; }
+.chg-fiche--double .chg-fiche__corps { grid-area: corps; }
+.chg-fiche--double .chg-fiche__pied { grid-area: pied; }
+.chg-fiche__doc { grid-area: doc; display: flex; align-items: center; justify-content: center; min-height: 0; background: var(--surface-2); border-inline-start: 1px solid var(--line); }
+.chg-fiche__cadre { width: 100%; height: 100%; border: 0; background: var(--surface); }
+@media (max-width: 1099px) {
+  .chg-fiche.chg-fiche--double { width: min(480px, 100%); }
+  .chg-fiche--double[open] { display: flex; }
+  .chg-fiche__doc { display: none; }
+}
+/* La fenêtre de chargement d'un dépôt (recette du lot 8c, décision de
+   Thierry) : au centre, à l'ordinateur comme au téléphone ; une roue qui
+   tourne et une barre qui avance. */
+.chg-chargement { border: 0; border-radius: var(--radius-card); padding: 24px; width: min(400px, calc(100% - 32px)); background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px rgba(0, 0, 0, .16); }
+.chg-chargement::backdrop { background: var(--scrim); }
+.chg-chargement[open] { display: flex; flex-direction: column; gap: var(--gap-s); }
+.chg-chargement .chg-h2 { margin: 0; }
+.chg-chargement__compte { margin: 0; font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.chg-chargement__compte:empty { display: none; }
+.chg-chargement__etape { display: flex; align-items: center; gap: var(--gap-s); margin: 0; }
+.chg-chargement__nom { margin: 0; font-size: var(--fs-caption); color: var(--muted); overflow-wrap: anywhere; }
+.chg-chargement__roue { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--ink); animation: chg-tourne .8s linear infinite; }
+@keyframes chg-tourne { to { transform: rotate(360deg); } }
+.chg-chargement__barre { width: 100%; height: 8px; accent-color: var(--ink); }
+.chg-chargement__fin p { margin: 0; }
+.chg-chargement__gestes { display: flex; justify-content: flex-end; margin-top: var(--gap-s); }
+/* Lot 5 (§14.24) : « Envoyer par e-mail » sous le bouton d'ajout, et la
+   fenêtre des adresses de factures, au centre comme celle du chargement. */
+.chg-email { border: 0; border-radius: var(--radius-card); padding: 24px; width: min(480px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow: auto; background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px rgba(0, 0, 0, .16); }
+.chg-email::backdrop { background: var(--scrim); }
+.chg-email[open] { display: flex; flex-direction: column; gap: var(--gap-s); }
+.chg-email__tete { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-s); }
+.chg-email__tete .chg-h2 { margin: 0; }
+.chg-email__groupe { margin: var(--gap-s) 0 0; font-size: var(--fs-caption); color: var(--muted); }
+.chg-email__liste { list-style: none; margin: 0; padding: 0; }
+.chg-email__ligne { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
+.chg-email__nom { margin: 0; font-weight: var(--fw-semibold); }
+.chg-email__adresse { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--fs-caption); overflow-wrap: anywhere; user-select: all; }
+.chg-email__rappel { margin: 0; font-size: var(--fs-caption); color: var(--muted); }
+.chg-email__gestes { display: flex; flex-wrap: wrap; gap: var(--gap-s); }
+.chg-email-recu { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.chg-email-recu__info { display: flex; gap: var(--gap-s); font-size: var(--fs-small); }
+.chg-email-recu__info dt { flex: none; width: 80px; color: var(--muted); }
+.chg-email-recu__info dd { margin: 0; overflow-wrap: anywhere; }
+.chg-email-recu__texte { margin: 0; padding: 10px 12px; border-inline-start: 3px solid var(--line); font-size: var(--fs-small); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 899px) {
+  .chg-email { width: 100%; max-width: 100%; height: 100%; max-height: 100%; border-radius: 0; }
+}
+/* Lot 8d : « Télécharger l'exercice », à côté du choix de l'exercice. */
+.chg-exporter { margin-inline-start: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .chg-chargement__roue { animation: none; border-top-color: var(--line); }
+}
+
+/* ── Lot 7a : la période d'une facture, dans la fiche ───────────────────── */
+.chg-periode { border: 0; margin: 0; padding: 0; min-width: 0; }
+.chg-periode legend { padding: 0; margin-bottom: 4px; font-size: var(--fs-caption); font-weight: var(--fw-semibold); }
+.chg-periode__dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-s); }
+/* Les crédits (spec compte de charges §14.20) : la mensualité payée d'un mois,
+   sous le mois, et la liste des crédits avec leur formulaire d'import. */
+.chg-credit-mois { display: inline-flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 2px 8px; }
+.chg-credit-mois small { font-size: var(--fs-caption); }
+.chg-credits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.chg-credit { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.chg-credit:first-child { border-top: 0; }
+.chg-credit__qui { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.chg-credit-form { margin-bottom: 12px; }
+
+/* ── Lot 8a, retours de recette du 19 novembre 2026 ───────────────────────
+   Le bouton d'ajout seul en haut ; l'entité à côté du titre ; « À traiter »
+   et la liste en lignes fines sur toute la largeur ; le total de l'exercice
+   en TTC ; les mois en BLOCS, deux colonnes sous une seule ligne de titres
+   (« Prorata temporis », « Date de facture ») ; le détail d'un mois en deux
+   parties (« Factures du mois », « Charges mensuelles »). */
+.chg-barre { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.chg-tete { flex-wrap: wrap; gap: 8px 16px; }
+.chg-tete .h1 { margin: 0; }
+.chg-tete__entite .chg-select { min-width: min(100%, 240px); }
+.chg-choix { align-items: center; }
+.chg-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 24px; padding: 12px 14px; border-radius: var(--radius-tile); background: var(--surface-2); }
+.chg-total__fort { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.chg-total__fort > span { font-size: var(--fs-caption); color: var(--muted); font-weight: var(--fw-semibold); }
+.chg-total__fort b { font-size: 24px; font-weight: var(--fw-black); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chg-total__date { margin: 0; font-size: var(--fs-caption); color: var(--muted); }
+.chg-total__date b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chg-reps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--gap-m); }
+.chg-rep--mois { grid-column: 1 / -1; }
+.chg-cols { display: grid; grid-template-columns: minmax(0, 1fr) 130px 120px 18px; align-items: center; gap: 8px; }
+.chg-cols--titres { padding: 0 12px 6px; font-size: var(--fs-caption); color: var(--muted); }
+.chg-col { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chg-col--prorata { font-weight: var(--fw-bold); }
+.chg-col--date { color: var(--muted); }
+.chg-rep__nom { min-width: 0; overflow-wrap: anywhere; }
+.chg-rep li.chg-cols { padding: 6px 12px; font-size: var(--fs-small); border-top: 1px solid var(--line); }
+.chg-rep .chg-ms { gap: 6px; }
+.chg-m { border: 1px solid var(--line); border-radius: var(--radius-tile); background: var(--surface); overflow: hidden; }
+.chg-m--ouvert { border-color: var(--muted); margin-block: 8px; }
+.chg-mois { width: 100%; padding: 9px 12px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-small); text-align: start; cursor: pointer; }
+.chg-mois:hover, .chg-m--ouvert .chg-mois { background: var(--surface-2); }
+.chg-m--ouvert .chg-mois .chg-rep__nom { font-weight: var(--fw-bold); }
+.chg-m__chevron { width: 16px; height: 16px; color: var(--muted); transform: rotate(90deg); }
+.chg-m--ouvert .chg-m__chevron { transform: rotate(-90deg); }
+.chg-rep__credit { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; padding: 4px 12px 6px 24px; font-size: var(--fs-small); color: var(--muted); }
+.chg-detail { padding: 2px 0 10px 24px; }
+.chg-detail > p { padding-inline-end: 12px; }
+/* La MÊME grille que l'en-tête du mois (`.chg-cols`) : « Charge du mois » tombe
+   sous « Prorata temporis », « Montant facturé » sous « Date de facture ». */
+.chg-dl { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 130px 120px 18px; align-items: start; gap: 8px; padding: 7px 12px 7px 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-small); text-align: start; }
+button.chg-dl { cursor: pointer; }
+button.chg-dl:hover { background: var(--surface-2); }
+.chg-dl--titres { margin-top: 8px; padding-bottom: 4px; font-size: var(--fs-caption); color: var(--muted); border-bottom: 1px solid var(--border); }
+.chg-dls { list-style: none; margin: 0; padding: 0; }
+.chg-rep .chg-dls { gap: 0; }
+.chg-dls > li + li { border-top: 1px solid var(--line); }
+.chg-dl__qui { min-width: 0; overflow-wrap: anywhere; }
+.chg-dl__qui b { font-weight: var(--fw-bold); }
+.chg-dl__qui .chg-ligne__infos { display: block; }
+.chg-etat--hors { background: var(--surface-2); color: var(--muted); }
+/* Lot 8b : un tableau d'amortissement reconnu, et le lien « ce n'en est pas un ». */
+.chg-etat--tableau { background: var(--ok-soft); color: var(--ink); }
+.chg-lien { align-self: flex-start; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-caption); text-decoration: underline; text-align: start; cursor: pointer; }
+.chg-lien:disabled { opacity: 1; cursor: default; text-decoration: none; }
+/* Lot 5 : « Envoyer par e-mail » SOUS le bouton d'ajout, à droite comme lui.
+   ⚠ `.chg-lien` ci-dessus pose `align-self: flex-start` : la règle du lien
+   vient APRÈS elle ET avec un sélecteur composé — la première version, plus
+   haut dans la feuille et à même spécificité, perdait, et le lien partait à
+   gauche (recette de Thierry, 23 novembre 2026). */
+.chg-barre .chg-lien-email { align-self: flex-end; }
+@media (min-width: 900px) {
+  .chg-lignes--fines .chg-ligne { padding-block: 7px; }
+  .chg-lignes--fines .chg-ligne__qui { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+}
+@media (max-width: 899px) {
+  .chg-tete__entite, .chg-tete__entite .chg-select { width: 100%; }
+  /* Recette du 20 novembre 2026, à 390 px de large : les titres de colonnes
+     (« Prorata temporis », 95 px) débordaient de leurs 88 px et se touchaient,
+     et le nom d'une facture n'avait plus que 80 px. Les titres passent à la
+     ligne, les colonnes de montants se resserrent, le détail perd son retrait. */
+  .chg-cols { grid-template-columns: minmax(0, 1fr) 78px 78px 14px; gap: 6px; }
+  .chg-cols--titres, .chg-dl--titres { font-size: 12px; line-height: 1.2; align-items: end; }
+  .chg-cols--titres .chg-col, .chg-dl--titres .chg-col { white-space: normal; }
+  .chg-detail { padding-left: 12px; }
+  .chg-dl { grid-template-columns: minmax(0, 1fr) 78px 78px 14px; gap: 6px; }
+  .chg-rep__credit { padding-left: 12px; }
+  .chg-total__fort b { font-size: 20px; }
 }

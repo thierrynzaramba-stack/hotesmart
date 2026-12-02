@@ -15,6 +15,7 @@
 // le CHIFFRE du niveau est toujours écrit (règle 2) : « 3 · Haut ».
 
 import { titreFerie, titrePont, titreWeekEnd } from './yield-libelles-feries.js'
+import { familleSource, estOffline, LIBELLE_CANAL } from './calendrier-resa.js'
 
 // ⚠ LES NOMS DU MOTEUR (lib/yield/suggestion.js, `NIVEAUX`), recopiés parce
 // qu'un module du navigateur ne lit pas le serveur — et un test exige l'égalité.
@@ -113,29 +114,106 @@ export function moisDeLaFenetre (fenetre) {
   return out
 }
 
+// ─── LA FRISE (spec §18, décision de Thierry du 29 novembre 2026) ───────────
+//
+// ⚠ ELLE SE DESSINE EN PIXELS, PAS EN POURCENTS : mesuré en production le
+// 29 novembre 2026 (La bulle, 1 066 px), 27 barres sur 34 faisaient 13 px et
+// n'écrivaient qu'une ou deux lettres de leur nom. La largeur de la frise
+// décide donc de ce qui s'écrit : le nom s'il tient, sinon le chiffre du niveau.
+// Sans largeur connue (premier rendu, jsdom), on suppose `LARGEUR_PAR_DEFAUT`.
+export const LARGEUR_PAR_DEFAUT = 1000
+// Une barre d'une ou deux nuits devient une pastille : assez large pour un
+// chiffre (le minimum d'avant était 13 px). 16 et pas 20 : décembre porte
+// cinq dates en quinze jours (vacances, deux réveillons, Noël, 1er janvier),
+// et à 20 px elles s'empilaient sur quatre couloirs dès 1 066 px — mesuré sur
+// le banc : 16 px → trois couloirs à partir de 1 000 px.
+export const PASTILLE_PX = 16
+const ECART_PX = 2
+// Ce que la barre prend autour de son texte (feuille : `padding: 0 6px`).
+const MARGE_BARRE_PX = 12
+// Entre deux noms de mois, et le retrait du nom dans son mois (feuille).
+const ECART_MOIS_PX = 8
+const RETRAIT_MOIS_PX = 6
+
 /**
- * LA FRISE : une barre par événement pris en compte, placée au jour près, sur
- * des couloirs qui ne se chevauchent pas. Couleur = le niveau le plus haut de
- * ses nuits (la maquette).
+ * La largeur ESTIMÉE d'un texte, quand la page ne peut pas la mesurer (jsdom,
+ * ou un appel sans page). La page mesure les vrais caractères avec une sonde.
+ * `genre` : 'barre' (11 px, demi-gras) ou 'mois' (12 px, medium).
  */
-export function barresDeLaFrise (evenements, idx, fenetre) {
+export function estimerLargeur (texte, genre = 'barre') {
+  return String(texte == null ? '' : texte).length * (genre === 'mois' ? 7 : 6.6)
+}
+
+// ⚠ UNE OCCASION = UN FÉRIÉ, SON PONT, SON WEEK-END PROLONGÉ (§18.1, point 1).
+// Ils portent le même férié dans leur clé (`ferie:victoire_1945`,
+// `pont:pont_victoire_1945`, `week_end_prolonge:victoire_1945`) et se suivent
+// à quelques jours. Le « pont » du calendrier SCOLAIRE (`vacances_zone`) est un
+// autre objet : il garde sa barre.
+const TYPES_OCCASION = new Set(['ferie', 'pont', 'week_end_prolonge'])
+const ferieDe = e => String(e.cle || '').split(':').slice(1).join(':').replace(/^pont_/, '')
+// Une fenêtre de treize mois peut porter deux fois le même férié (11 novembre
+// 2026 et 2027) : seuls des membres à moins d'une semaine se regroupent.
+const JOURS_MAX_ENTRE_MEMBRES = 7
+
+/**
+ * Les OCCASIONS de la frise : les événements pris en compte, le férié, son
+ * pont et son week-end prolongé réunis. `ancre` = ce qu'ouvre un clic : le
+ * férié, à défaut le premier membre.
+ */
+export function occasionsDeLaFrise (evenements) {
+  const actifs = [...(evenements || [])].filter(x => x.actif).sort((a, b) => a.debut.localeCompare(b.debut) || a.fin.localeCompare(b.fin))
+  const out = []
+  const ouvertes = new Map()
+  for (const e of actifs) {
+    const cle = TYPES_OCCASION.has(e.type) ? ferieDe(e) : null
+    const o = cle ? ouvertes.get(cle) : null
+    if (o && enMs(e.debut) <= enMs(o.fin) + JOURS_MAX_ENTRE_MEMBRES * JOUR_MS) {
+      o.membres.push(e)
+      if (e.fin > o.fin) o.fin = e.fin
+      if (e.type === 'ferie' && o.ancre.type !== 'ferie') o.ancre = e
+      continue
+    }
+    const neuve = { membres: [e], debut: e.debut, fin: e.fin, ancre: e }
+    out.push(neuve)
+    if (cle) ouvertes.set(cle, neuve)
+  }
+  return out
+}
+
+/**
+ * LA FRISE : une barre par OCCASION prise en compte, placée au jour près, sur
+ * des couloirs qui ne se chevauchent pas. Couleur = le niveau le plus haut de
+ * ses nuits (la maquette), et d'une occasion, le plus haut de ses membres.
+ * `largeur` : celle de la frise en pixels.
+ * `b.e` est l'événement qu'ouvre la barre (l'ancre) ; `b.membres`, ce qu'elle
+ * couvre.
+ */
+export function barresDeLaFrise (evenements, idx, fenetre, { largeur } = {}) {
+  const L = largeur > 0 ? largeur : LARGEUR_PAR_DEFAUT
   const total = (enMs(fenetre.fin) - enMs(fenetre.debut)) / JOUR_MS + 1
   const couloirs = []
   const out = []
-  for (const e of [...evenements].filter(x => x.actif).sort((a, b) => a.debut.localeCompare(b.debut))) {
-    const a = Math.max(0, (enMs(e.debut) - enMs(fenetre.debut)) / JOUR_MS)
-    const b = Math.min(total, (enMs(e.fin) - enMs(fenetre.debut)) / JOUR_MS + 1)
+  for (const o of occasionsDeLaFrise(evenements)) {
+    const a = Math.max(0, (enMs(o.debut) - enMs(fenetre.debut)) / JOUR_MS)
+    const b = Math.min(total, (enMs(o.fin) - enMs(fenetre.debut)) / JOUR_MS + 1)
     if (b <= 0 || a >= total) continue
     // ⚠ LA FIN D'UNE BARRE EST CELLE QU'ON DESSINE, PAS CELLE DES NUITS : une
-    // date d'une nuit s'élargit à 1,2 % pour rester cliquable, et c'est cette
-    // largeur qui doit tenir le couloir (sinon l'Ascension et la Victoire 1945,
-    // à deux jours l'une de l'autre, se recouvraient).
-    const largeur = Math.max(1.2, (b - a) / total * 100)
-    const finDessinee = a + largeur / 100 * total
-    let c = couloirs.findIndex(fin => fin <= a - 1)
+    // date d'une nuit s'élargit en pastille pour rester lisible et touchable,
+    // et c'est cette largeur qui doit tenir le couloir (sinon l'Ascension et la
+    // Victoire 1945, à deux jours l'une de l'autre, se recouvraient).
+    const largeurPx = Math.min(L, Math.max(PASTILLE_PX, (b - a) / total * L))
+    // ⚠ UNE PASTILLE ÉLARGIE NE DÉBORDE PAS À DROITE : la Toussaint, dernière
+    // date de la fenêtre, sortait de la frise au téléphone (310 + 20 > 320 px).
+    const gauchePx = Math.max(0, Math.min(a / total * L, L - largeurPx))
+    let c = couloirs.findIndex(fin => fin <= gauchePx)
     if (c < 0) { c = couloirs.length; couloirs.push(0) }
-    couloirs[c] = finDessinee
-    out.push({ e, couloir: c, gauche: a / total * 100, largeur, niveau: resumeEvenement(e, idx).max })
+    couloirs[c] = gauchePx + largeurPx + ECART_PX
+    let niveau = null
+    for (const m of o.membres) {
+      const n = resumeEvenement(m, idx).max
+      if (n && (niveau === null || rangNiveau(n) > rangNiveau(niveau))) niveau = n
+    }
+    out.push({ e: o.ancre, membres: o.membres, couloir: c, gauche: gauchePx / L * 100, largeur: largeurPx / L * 100, largeurPx, niveau })
   }
   return { barres: out, couloirs: couloirs.length }
 }
@@ -393,7 +471,8 @@ export function effetDuGeste (apercu, fmt, { retrait = false } = {}) {
     out.push(c.du && c.du === c.au
       ? fmt.t('yfe.effet_une_nuit', { du: fmt.date(dateLocale(c.du), opts), prix })
       : fmt.t('yfe.effet_nuits', { n: c.nuits, du: fmt.date(dateLocale(c.du), opts), au: fmt.date(dateLocale(c.au), opts), prix }))
-    out.push(fmt.t('yfe.effet_envoi'))
+    // Singulier pour une nuit (promis au chef de file le 10 novembre 2026).
+    out.push(fmt.t('yfe.effet_envoi', { n: c.nuits }))
   } else out.push(fmt.t(retrait ? 'yfe.effet_aucune_retrait' : 'yfe.effet_aucune'))
   const sansNuit = ((apercu && apercu.sans_nuit) || []).length
   if (sansNuit) out.push(fmt.t('yfe.effet_sans_nuit', { n: sansNuit }))
@@ -428,28 +507,102 @@ export function rendreLegende (niveaux, motif, fmt) {
   return niveaux.map(n => `<span class="${classeNiveau(n.nom)} yfe-niv--legende">${esc(etiquetteNiveau(n.nom, fmt.t))} <span class="yfe-niv__prix num">${esc(fmt.money(n.prix))}</span></span>`).join('')
 }
 
-export function rendreFrise (data, idx, ouvert, fmt) {
+/**
+ * LES NOMS DES MOIS QUI TIENNENT (§18.1, point 5). De gauche à droite, un mois
+ * s'écrit s'il ne chevauche pas le précédent ; un mois PARTIEL (premier ou
+ * dernier) seulement si son nom tient dans sa propre largeur — mesuré le
+ * 29 novembre 2026 : le premier mois faisait un jour, et « nov. 2026 »
+ * s'écrivait sur « déc. ».
+ * ⚠ L'ANNÉE SUR LE PREMIER MOIS ÉCRIT, SUR LE PREMIER ÉCRIT DE CHAQUE ANNÉE ET
+ * SUR LE DERNIER : treize mois portent deux fois « nov. », et sans l'année on
+ * ne sait pas lequel est lequel. Au téléphone, la même règle espace les noms
+ * d'elle-même (elle remplace le « un mois sur deux » de la feuille).
+ */
+export function etiquettesDesMois (fenetre, fmt, { largeur, mesure } = {}) {
+  const L = largeur > 0 ? largeur : LARGEUR_PAR_DEFAUT
+  const mesurer = typeof mesure === 'function' ? mesure : estimerLargeur
+  const mois = moisDeLaFenetre(fenetre)
+  const debutPartiel = fenetre.debut.slice(8) !== '01'
+  const finPartiel = decaler(fenetre.fin, 1).slice(8) !== '01'
+  const out = []
+  let finPrecedente = -Infinity
+  let anneePrecedente = null
+  mois.forEach((m, i) => {
+    const x = m.gauche / 100 * L
+    const xSuivant = i < mois.length - 1 ? mois[i + 1].gauche / 100 * L : L
+    const dernier = i === mois.length - 1
+    const annee = m.cle.slice(0, 4)
+    const avecAnnee = anneePrecedente === null || annee !== anneePrecedente || dernier
+    const texte = fmt.date(m.date, avecAnnee ? { month: 'short', year: 'numeric' } : { month: 'short' })
+    const fin = x + RETRAIT_MOIS_PX + mesurer(texte, 'mois')
+    const partiel = (i === 0 && debutPartiel) || (dernier && finPartiel)
+    // ⚠ UN MOIS PARTIEL LAISSE LA PLACE AU SUIVANT (review du 29 novembre
+    // 2026) : un premier mois de 21 à 26 nuits dont le nom tenait tout juste
+    // faisait taire le mois plein d'après — « nov. 2026 | janv. 2027 », sans
+    // décembre, environ trois jours par mois puisque la fenêtre glisse.
+    const chevauche = x < finPrecedente + ECART_MOIS_PX
+    const tient = partiel ? (!chevauche && fin + ECART_MOIS_PX <= xSuivant && fin <= L) : (!chevauche && fin <= L)
+    if (!tient) return
+    out.push({ cle: m.cle, gauche: m.gauche, texte })
+    finPrecedente = fin
+    anneePrecedente = annee
+  })
+  return out
+}
+
+// ⚠ LE NOM D'UNE BARRE EST COURT, PARCE QU'IL DOIT TENIR DANS QUELQUES PIXELS.
+// Les vacances perdent « Vacances de » (la maquette : « Noël », « Hiver ») ;
+// le nom complet reste dans l'infobulle et le nom accessible. Le nom brut des
+// vacances est celui du calendrier officiel, en français dans toutes les
+// langues (`nomEvenement` le compose déjà ainsi).
+const PREFIXE_VACANCES = /^vacances\s+(?:de\s+la\s+|de\s+l['’]\s*|des\s+|de\s+|d['’]\s*|du\s+)/i
+function nomDeLaBarre (e, fmt) {
+  if (e.type === 'vacances_zone' || e.type === 'vacances_autre') {
+    const brut = String(e.nom || '')
+    const court = brut.replace(PREFIXE_VACANCES, '')
+    if (court && court !== brut) {
+      const nom = court.charAt(0).toUpperCase() + court.slice(1)
+      return e.type === 'vacances_autre' ? fmt.t('yfe.frise_autre_zone', { nom }) : nom
+    }
+  }
+  return nomDe(e, fmt)
+}
+
+/**
+ * `opts.largeur` : la largeur de la frise en pixels ; `opts.mesure(texte,
+ * genre)` : la largeur d'un texte (la page la mesure ; à défaut, estimée).
+ */
+export function rendreFrise (data, idx, ouvert, fmt, { largeur, mesure } = {}) {
+  const L = largeur > 0 ? largeur : LARGEUR_PAR_DEFAUT
+  const mesurer = typeof mesure === 'function' ? mesure : estimerLargeur
   const mois = moisDeLaFenetre(data.fenetre)
-  const { barres, couloirs } = barresDeLaFrise(data.evenements || [], idx, data.fenetre)
-  // ⚠ L'ANNÉE SUR LE PREMIER MOIS, SUR JANVIER ET SUR LE DERNIER : treize mois
-  // portent deux fois « nov. », et sans l'année on ne sait pas lequel est lequel.
-  const etiquettes = mois.map((m, i) => {
-    const annee = i === 0 || i === mois.length - 1 || m.cle.endsWith('-01')
-    // Le 13e mois, partiel, commence près du bord : son nom s'aligne à droite
-    // plutôt que d'être coupé.
-    const place = m.gauche > 90 ? 'inset-inline-end:0' : `inset-inline-start:${m.gauche.toFixed(3)}%`
-    return `<span class="yfe-frise__mois" style="${place}">${esc(fmt.date(m.date, annee ? { month: 'short', year: 'numeric' } : { month: 'short' }))}</span>`
-  }).join('')
+  const { barres, couloirs } = barresDeLaFrise(data.evenements || [], idx, data.fenetre, { largeur: L })
+  const etiquettes = etiquettesDesMois(data.fenetre, fmt, { largeur: L, mesure: mesurer })
+    .map(m => `<span class="yfe-frise__mois" style="inset-inline-start:${m.gauche.toFixed(3)}%">${esc(m.texte)}</span>`).join('')
   const traits = mois.map(m => `<span class="yfe-frise__trait" style="inset-inline-start:${m.gauche.toFixed(3)}%"></span>`).join('')
   const lignes = barres.map(b => {
-    const nom = nomDe(b.e, fmt)
     const id = idEvenement(b.e)
-    // ⚠ LE CHIFFRE DU NIVEAU EST DIT (règle 2) : la barre n'a pas la place de
-    // l'écrire, son nom et son accessibilité le portent.
-    const etiquette = b.niveau ? `${nom} · ${etiquetteNiveau(b.niveau, fmt.t)}` : nom
-    return `<button type="button" class="${classeNiveau(b.niveau)} yfe-barre" data-ouvrir="${esc(id)}" aria-expanded="${ouvert === id}"`
+    // L'infobulle et le nom accessible disent TOUT : chaque membre d'une
+    // occasion, puis le niveau, chiffre compris (règle 2).
+    const noms = b.membres.map(m => nomDe(m, fmt)).join(', ')
+    const etiquette = b.niveau ? `${noms} · ${etiquetteNiveau(b.niveau, fmt.t)}` : noms
+    // ⚠ LE NOM S'IL TIENT, SINON LE CHIFFRE DU NIVEAU — jamais un nom coupé
+    // (§18.1, point 2). Une barre sans niveau calculable n'écrit rien : son
+    // nom est dans l'infobulle, et un tiret dirait un fait qui n'existe pas.
+    const court = nomDeLaBarre(b.e, fmt)
+    const tient = mesurer(court, 'barre') + MARGE_BARRE_PX <= b.largeurPx
+    const rang = rangNiveau(b.niveau)
+    const texte = tient ? court : (rang >= 0 ? String(rang + 1) : '')
+    // ⚠ `aria-expanded` DIT CE QUE LE BOUTON OUVRE — le férié — et rien
+    // d'autre (review du 29 novembre 2026) : allumé pour le week-end ouvert
+    // depuis sa carte, il annonçait « développé » à un lecteur d'écran, et
+    // l'activer pour replier OUVRAIT le férié. Qu'un AUTRE membre soit ouvert
+    // se voit par la classe `yfe-barre--membre-ouvert`, le même trait.
+    const ouverte = ouvert === id
+    const membreOuvert = !ouverte && b.membres.some(m => idEvenement(m) === ouvert)
+    return `<button type="button" class="${classeNiveau(b.niveau)} yfe-barre${tient ? '' : ' yfe-barre--chiffre'}${membreOuvert ? ' yfe-barre--membre-ouvert' : ''}" data-ouvrir="${esc(id)}" aria-expanded="${ouverte}"`
       + ` style="inset-inline-start:${b.gauche.toFixed(3)}%;width:${b.largeur.toFixed(3)}%;top:${b.couloir * 22 + 4}px"`
-      + ` title="${esc(etiquette)}" aria-label="${esc(fmt.t('yfe.ouvrir_aria', { nom: etiquette }))}">${esc(nom)}</button>`
+      + ` title="${esc(etiquette)}" aria-label="${esc(fmt.t('yfe.ouvrir_aria', { nom: etiquette }))}">${esc(texte)}</button>`
   }).join('')
   return `<div class="yfe-frise__mois-ligne">${etiquettes}</div>`
     + `<div class="yfe-frise__piste" style="height:${Math.max(1, couloirs) * 22 + 8}px">${traits}${lignes}</div>`
@@ -484,10 +637,10 @@ function crans (n, fmt) {
  * ⚠ PAS DANS UN `title` SEULEMENT (review de l'étape 2) : un `title` n'existe
  * ni au toucher ni au clavier, et c'est sur le téléphone que l'hôte regarde.
  */
-export function phrasesDeLaNuit (j, e, data, fmt) {
+export function phrasesDeLaNuit (j, e, data, fmt, eteintes = []) {
   const n = j.nuit
   const out = []
-  if (!n) return [fmt.t('yfe.hors_periode')]
+  if (!n) return [fmt.t('yfe.hors_periode'), ...phrasesDeLaPile(pileDeLaNuit(j.date, e, data, eteintes), fmt)]
   if (rangNiveau(n.niveau) < 0) {
     const m = motifDe((n.non_calculable || [])[0], fmt)
     out.push(m ? `${fmt.t('yfe.non_calculable')} — ${m.quoi}` : fmt.t('yfe.non_calculable'))
@@ -516,7 +669,184 @@ export function phrasesDeLaNuit (j, e, data, fmt) {
   }
   if (n.prix_hote != null) out.push(fmt.t('yfe.prix_main_titre', { prix: fmt.money(n.prix_hote) }))
   if (n.vendue) out.push(fmt.t('yfe.vendue'))
+  // 4b : les séjours de la pile, en mots — au toucher (le téléphone n'a pas
+  // de survol) comme au lecteur d'écran.
+  out.push(...phrasesDeLaPile(pileDeLaNuit(j.date, e, data, eteintes, { occupee: !!n.vendue }), fmt))
   return out
+}
+
+// ─── 4b : LES SÉJOURS DE QUATRE ANNÉES (spec §16.2) ─────────────────────────
+// ⚠ LE SERVEUR A TOUT CALCULÉ : le séjour, son prix par nuit, son délai, le
+// DÉCALAGE de chaque année (calé sur l'événement, S1 ; date exacte pour une
+// date fixe, S4) et le bilan de chaque pastille. La page met en face de chaque
+// nuit affichée la nuit `date − décalage`, et RIEN d'autre.
+
+/** Les couches, en clés relatives (« l'an dernier », pas « 2025 ») — les mêmes que le serveur. */
+export const COUCHE_DU_RECUL = { 1: 'n1', 2: 'n2', 3: 'n3' }
+
+// L'index nuit → séjour, une fois par réponse (une case le demande sept fois
+// par semaine, sur quatre lignes).
+const indexDesReponses = new WeakMap()
+function indexDesSejours (data) {
+  const s = data && data.sejours
+  if (!s || !Array.isArray(s.liste)) return null
+  let m = indexDesReponses.get(s)
+  if (!m) {
+    m = new Map()
+    // Premier arrivé, premier servi : la même règle que le serveur.
+    for (const x of s.liste) {
+      if (!x || typeof x.debut !== 'string' || typeof x.fin !== 'string') continue
+      for (let d = x.debut; d <= x.fin; d = decaler(d, 1)) if (!m.has(d)) m.set(d, x)
+    }
+    indexDesReponses.set(s, m)
+  }
+  return m
+}
+
+/**
+ * Les années passées d'un événement que la page sait dessiner : un recul de 1,
+ * 2 ou 3, rien d'autre. ⚠ C'EST LA SEULE PORTE (review de l'étape 2, constat
+ * 12) : le recul entre dans une classe et dans `data-couche` ; une valeur
+ * inconnue (cache d'une autre version, réponse altérée) n'y entre pas.
+ */
+function anneesValides (e) {
+  return (e && Array.isArray(e.annees) ? e.annees : []).filter(a => a && [1, 2, 3].includes(a.recul))
+}
+
+/** Les années passées allumées d'un événement, dans l'ordre (N-1 d'abord). */
+export function anneesAllumees (e, eteintes = []) {
+  return anneesValides(e).filter(a => !eteintes.includes(COUCHE_DU_RECUL[a.recul]))
+}
+
+/**
+ * LES LIGNES DE LA PILE D'UNE NUIT : cette année d'abord, toujours ; puis
+ * chaque année passée allumée. Toujours dans le même ordre, et toujours
+ * présentes, pour que les cases d'une semaine s'alignent.
+ * ⚠ SANS LA LISTE DES SÉJOURS, PAS DE PILE (null) : un écran peint depuis le
+ * cache n'en a pas (§16.7, point 3), et une ligne de « — » y dirait « pas
+ * encore réservée » d'une nuit peut-être vendue.
+ * ⚠ L'ANNÉE DE LA LIGNE DU HAUT EST CELLE DE L'OCCURRENCE (`e.annee`, servie
+ * par le serveur), jamais l'année civile de la nuit (review de l'étape 2,
+ * constat 3) : sous les vacances de Noël 2026, le lundi 4 janvier 2027 dit
+ * « 26 / 25 / 24 », comme le lundi d'avant.
+ * @param o.occupee la nuit est prise sans séjour vendu (un blocage de l'hôte
+ *   compte comme vendue dans `nuitsOccupees`) : la ligne du haut ne dit alors
+ *   ni « vendue » ni « pas encore réservée » (constat 4).
+ * @returns null | [{ recul, annee, etat, sejour?, debut?, fin? }] — etat :
+ *   'vendue' | 'vide' | 'occupee' | 'avant' (le bien ne vendait pas encore) |
+ *   'a_venir' (la nuit passée n'est pas encore jouée)
+ */
+export function pileDeLaNuit (date, e, data, eteintes = [], o = {}) {
+  const index = indexDesSejours(data)
+  if (!index) return null
+  const auj = data.aujourdhui || (data.fenetre && data.fenetre.debut) || null
+  const premiere = data.sejours.premiere_nuit || null
+  const ligne = (recul, annee, decalage) => {
+    const p = decaler(date, -decalage)
+    const base = { recul, annee }
+    if (recul > 0) {
+      if (auj && p >= auj) return { ...base, etat: 'a_venir' }
+      if (!premiere || p < premiere) return { ...base, etat: 'avant' }
+    }
+    const s = index.get(p)
+    if (!s && recul === 0 && o.occupee) return { ...base, etat: 'occupee' }
+    if (!s) return { ...base, etat: 'vide', passee: !!(auj && p < auj) }
+    return { ...base, etat: 'vendue', sejour: s, debut: p === s.debut, fin: p === s.fin }
+  }
+  const anneeOcc = Number(e && e.annee)
+  return [ligne(0, Number.isInteger(anneeOcc) && anneeOcc > 0 ? anneeOcc : Number(date.slice(0, 4)), 0),
+    ...anneesAllumees(e, eteintes).map(a => ligne(a.recul, a.annee, a.decalage))]
+}
+
+function libelleCanalDe (source, fmt) {
+  if (!source) return null
+  const fam = familleSource(source)
+  // ⚠ « DIRECT » EST UN MOT, PAS UNE MARQUE : il se traduit, quelle que soit la
+  // source qui le porte (`Offline` ou `direct` — review de l'étape 2, constat
+  // 8). `LIBELLE_CANAL` ne sert qu'aux marques (Airbnb, Booking.com).
+  if (estOffline(source) || (fam === 'direct' && String(source).toLowerCase().includes('direct'))) return fmt.t('yfe.canal_direct')
+  // Une source inconnue s'affiche telle quelle plutôt que d'être rangée en « Direct ».
+  return fam !== 'direct' ? LIBELLE_CANAL[fam] : String(source)
+}
+
+/** La phrase d'une ligne : au survol, dans le détail de la nuit, et pour un lecteur d'écran. */
+export function phraseDeLigne (l, fmt) {
+  // Une nuit prise sans séjour : la marque « vendue » de la case l'a déjà dit.
+  if (l.etat === 'occupee') return null
+  const an = String(l.annee)
+  if (l.etat === 'a_venir') return fmt.t('yfe.sejour_a_venir', { annee: an })
+  if (l.etat === 'avant') return fmt.t('yfe.sejour_avant', { annee: an })
+  if (l.etat === 'vide') return fmt.t(l.recul === 0 && !l.passee ? 'yfe.sejour_libre' : 'yfe.sejour_vide', { annee: an })
+  const s = l.sejour
+  const morceaux = [an, fmt.t('yfe.sejour_nuits', { n: s.nuits }),
+    s.prix_nuit != null ? fmt.t('yfe.sejour_prix', { prix: fmt.money(s.prix_nuit) }) : fmt.t('yfe.sejour_prix_inconnu')]
+  const canal = libelleCanalDe(s.canal, fmt)
+  if (canal) morceaux.push(canal)
+  morceaux.push(s.delai != null ? fmt.t('yfe.sejour_delai_long', { n: s.delai }) : fmt.t('yfe.sejour_delai_inconnu'))
+  return morceaux.join(' · ')
+}
+
+/** Les phrases d'une pile, sans les lignes qui n'ont rien à dire. */
+function phrasesDeLaPile (pile, fmt) {
+  return (pile || []).map(l => phraseDeLigne(l, fmt)).filter(Boolean)
+}
+
+function rendreLigne (l, date, fmt) {
+  const js = jourSemaine(date)
+  const classes = ['yfe-sejour', 'yfe-sejour--a' + Number(l.recul), 'yfe-sejour--' + l.etat]
+  // L'année sur le LUNDI seulement (registre §1) : la ligne se lit sur la semaine.
+  const an = js === 0 ? `<span class="yfe-sejour__an" aria-hidden="true">${esc(String(l.annee).slice(-2))}</span>` : ''
+  let corps = ''
+  if (l.etat === 'vendue') {
+    const s = l.sejour
+    // Une barre CONTINUE d'une case à l'autre ; arrondie à ses vraies
+    // extrémités seulement, et coupée — pas finie — au bord d'une semaine.
+    if (!l.debut && js !== 0) classes.push('yfe-sejour--suite-avant')
+    if (!l.fin && js !== 6) classes.push('yfe-sejour--suite-apres')
+    if (l.debut) classes.push('yfe-sejour--debut')
+    if (l.fin) classes.push('yfe-sejour--fin')
+    corps = `<span class="yfe-sejour__prix num">${esc(s.prix_nuit != null ? fmt.money(s.prix_nuit) : fmt.t('yfe.sejour_prix_court_inconnu'))}</span>`
+      + (l.fin && s.delai != null ? `<span class="yfe-sejour__delai num">${esc(fmt.t('yfe.sejour_delai', { n: s.delai }))}</span>` : '')
+  } else if (l.etat === 'vide') {
+    corps = `<span class="yfe-sejour__prix">${esc(fmt.t('yfe.sejour_vide_court'))}</span>`
+  }
+  const titre = phraseDeLigne(l, fmt)
+  return `<span class="${classes.join(' ')}"${titre ? ` title="${esc(titre)}"` : ''}>${an}${corps}</span>`
+}
+
+/**
+ * LES PASTILLES DES ANNÉES (« Afficher dans chaque nuit ») : une par année
+ * passée présente, avec son bilan sur la zone affichée. Le choix est gardé
+ * par personne et par compte (S2) ; la page l'écrit, le serveur ne le devine
+ * pas.
+ */
+export function rendreCouches (e, ui, fmt) {
+  const annees = anneesValides(e)
+  if (!annees.length) return ''
+  const eteintes = (ui.couches && ui.couches.eteintes) || []
+  const boutons = annees.map(a => {
+    const cle = COUCHE_DU_RECUL[a.recul]
+    const on = !eteintes.includes(cle)
+    const label = [String(a.annee), fmt.money(a.ca), fmt.t('yfe.couche_nuits', { n: a.nuits })].join(' · ')
+    return `<button type="button" class="yfe-couche yfe-couche--a${a.recul}" data-couche="${esc(cle)}" aria-pressed="${on}">`
+      + `<span class="yfe-couche__pastille" aria-hidden="true"></span>${esc(label)}</button>`
+  }).join('')
+  const notes = []
+  for (const a of annees) {
+    if (a.prix_inconnus) notes.push(fmt.t('yfe.couche_prix_inconnus', { annee: String(a.annee), n: a.prix_inconnus }))
+    // ⚠ LE REPLI SE DIT (S1) : sans l'événement cette année-là, la ligne
+    // compare à 52 semaines avant — pas « au même événement ».
+    if (a.alignement === 'semaines') notes.push(fmt.t('yfe.couche_repli', { annee: String(a.annee), n: a.recul * 52 }))
+  }
+  const garde = ui.couches && ui.couches.lisibles === false ? 'yfe.couches_illisibles' : 'yfe.couches_garde'
+  // ⚠ SANS RÔLE (review de l'étape 2, constat 11) : la liste se repeint à
+  // chaque toucher, et une région vivante déjà remplie y était réannoncée.
+  // L'annonce se fait UNE fois, par la région de la page (`couches-annonce`).
+  const echec = ui.couchesMessage ? `<p class="yfe-message">${esc(ui.couchesMessage)}</p>` : ''
+  return `<div class="yfe-couches" role="group" aria-label="${esc(fmt.t('yfe.couches_aria'))}">`
+    + `<span class="small muted">${esc(fmt.t('yfe.couches_titre'))}</span>${boutons}`
+    + `<p class="caption muted yfe-couches__garde">${esc(fmt.t(garde))}</p>`
+    + notes.map(n => `<p class="caption muted">${esc(n)}</p>`).join('') + echec + `</div>`
 }
 
 // ⚠ DEUX MODES POUR UNE CASE. En lecture, toucher une nuit ouvre son détail
@@ -550,11 +880,16 @@ function rendreJour (j, e, data, sel, fmt) {
   if (n && n.regle && n.regle.cle === e.cle) { classes.push('yfe-jour--regle'); marques.push(fmt.t('yfe.regle_court')) }
   if (n && n.prix_hote != null) marques.push(fmt.t('yfe.prix_main', { prix: fmt.money(n.prix_hote) }))
   if (n && n.vendue) marques.push(fmt.t('yfe.vendue'))
-  const nomAccessible = [fmt.date(d, { weekday: 'long', day: 'numeric', month: 'long' }), ...phrasesDeLaNuit(j, e, data, fmt)].join(' · ')
+  const eteintes = sel.eteintes || []
+  const nomAccessible = [fmt.date(d, { weekday: 'long', day: 'numeric', month: 'long' }), ...phrasesDeLaNuit(j, e, data, fmt, eteintes)].join(' · ')
+  const pile = pileDeLaNuit(j.date, e, data, eteintes, { occupee: !!(n && n.vendue) })
   return `<button type="button" class="${classes.join(' ')}" data-nuit="${esc(j.date)}"${etatDeLaCase(j, sel)} aria-label="${esc(nomAccessible)}">`
     + `<span class="yfe-jour__tete"><span class="yfe-jour__num num">${num}</span><span class="yfe-jour__mois">${esc(mois)}</span></span>`
     + `<span class="yfe-jour__corps">${corps}</span>`
     + (marques.length ? `<span class="yfe-jour__marques">${marques.map(m => `<span>${esc(m)}</span>`).join('')}</span>` : '')
+    // ⚠ LA PILE EST DANS LE BOUTON MAIS MUETTE : le nom accessible de la case
+    // dit déjà chaque ligne en mots ; la lire deux fois noierait la nuit.
+    + (pile ? `<span class="yfe-pile" aria-hidden="true">${pile.map(l => rendreLigne(l, j.date, fmt)).join('')}</span>` : '')
     + `</button>`
 }
 
@@ -574,7 +909,7 @@ function rendreCalendrier (e, idx, data, sel, fmt) {
   const jour = choisie ? semaines.flatMap(s => s.jours).find(j => j.date === choisie) : null
   const detail = jour
     ? `<div class="yfe-detail" role="status"><p class="yfe-detail__date">${esc(fmt.date(dateLocale(jour.date), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</p>`
-      + phrasesDeLaNuit(jour, e, data, fmt).map(x => `<p>${esc(x)}</p>`).join('') + `</div>`
+      + phrasesDeLaNuit(jour, e, data, fmt, sel.eteintes || []).map(x => `<p>${esc(x)}</p>`).join('') + `</div>`
     : `<p class="caption muted">${esc(fmt.t(sel.ecrire ? 'yfe.toucher_pour_choisir' : 'yfe.toucher_une_nuit'))}</p>`
   return `<div class="yfe-cal"><div class="yfe-cal__tete">${tete}</div>${corps}</div>${detail}`
 }
@@ -794,14 +1129,18 @@ export function rendreListe (data, idx, ui, fmt, jourLong) {
         // événement que son origine dirait non ajustable non plus.
         const reglable = ecrire && e.actif && !(e.droits && e.droits.ajustable === false)
         const g2 = ui.geste && ui.geste.ev === id ? ui.geste : null
-        const sel = { ecrire: reglable, nuit: ui.nuit || null, choix, positions: reglable ? positionsParDate(e) : new Map() }
+        const eteintes = (ui.couches && ui.couches.eteintes) || []
+        const sel = { ecrire: reglable, nuit: ui.nuit || null, choix, positions: reglable ? positionsParDate(e) : new Map(), eteintes }
         const uiCarte = { ...ui, ecrire: reglable, choix, geste: g2 }
         const legende = `<p class="yfe-legende-zones caption"><span class="yfe-lz yfe-lz--evenement"></span>${esc(fmt.t('yfe.legende_evenement'))}`
           + `<span class="yfe-lz yfe-lz--rayonnement"></span>${esc(fmt.t('yfe.legende_rayonnement'))}`
           + `<span class="yfe-lz yfe-lz--regle"></span>${esc(fmt.t('yfe.legende_regle'))}</p>`
         const message = ui.message && ui.message.ev === id ? `<p class="yfe-message" role="status">${esc(ui.message.texte)}</p>` : ''
         detail = `<div class="yfe-ev__detail">`
-          + (e.actif ? legende + rendreCalendrier(e, idx, data, sel, fmt) : `<p class="muted small">${esc(fmt.t('yfe.coupe_detail'))}</p>`)
+          // 4b : les pastilles des années, au-dessus du calendrier qu'elles
+          // remplissent (maquette) — pour tous, réglage ou non : c'est un
+          // affichage.
+          + (e.actif ? rendreCouches(e, ui, fmt) + legende + rendreCalendrier(e, idx, data, sel, fmt) : `<p class="muted small">${esc(fmt.t('yfe.coupe_detail'))}</p>`)
           + message
           + (reglable ? rendreGestes(e, data, uiCarte, fmt) : '')
           + rendreCransDAvant(e, { ...uiCarte, ecrire: ecrire && e.actif }, fmt)
@@ -829,8 +1168,16 @@ export function jourLongPar (date) {
   }
 }
 
-/** Ce qu'on garde dans le cache du navigateur : jamais l'état d'une nuit (vendue, ouverte, ✎). */
+/**
+ * Ce qu'on garde dans le cache du navigateur : jamais l'état d'une nuit
+ * (vendue, ouverte, ✎), et jamais les SÉJOURS (4b) — ce sont des
+ * réservations : elles se relisent, elles ne s'affichent pas depuis un cache
+ * (spec §16.7, point 3). Le cache garde le reste de l'écran, dont le bilan des
+ * années passées (`evenements[].annees`).
+ */
 export function pourLeCache (data) {
-  if (!data || !Array.isArray(data.nuits)) return data
-  return { ...data, nuits: data.nuits.map(({ vendue, ouverte, prix_hote, prix_calendrier, ...reste }) => reste) }
+  if (!data || typeof data !== 'object') return data
+  const { sejours, ...reste } = data
+  if (!Array.isArray(reste.nuits)) return reste
+  return { ...reste, nuits: reste.nuits.map(({ vendue, ouverte, prix_hote, prix_calendrier, ...r }) => r) }
 }
