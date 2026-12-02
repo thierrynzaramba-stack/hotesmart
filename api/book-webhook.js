@@ -302,6 +302,15 @@ async function traiter (evenement, hote) {
   // Le claim `resa-crs:<id>` dit exactement « une creation est en cours ». Tant
   // qu'il existe, on ne touche pas aux tenues : le chemin de creation les rendra
   // lui-meme, ou elles expireront.
+  // ─── La carte cadeau d'un paiement abandonne (spec bons cadeaux §7.1 pt 9) ─
+  // Sa part tenue est rendue en meme temps que les nuits. Sans effet sur une
+  // tenue deja convertie. Une erreur ne fait pas echouer le webhook : la tenue
+  // cesse de compter une heure apres son echeance, sans cron.
+  if (cible === ETAT.EXPIRE && tentative.gift_card_id) {
+    const { error: eL } = await supabase.rpc('bon_lever_tenue', { p_user: tentative.user_id, p_tentative: tentative.id })
+    if (eL) console.error('[book-webhook] tenue de carte non levee', tentative.id, eL.message)
+  }
+
   const creationEnVol = cible === ETAT.REMBOURSE && await claimActif(tentative.id)
   if ((cible === ETAT.EXPIRE || cible === ETAT.REMBOURSE) && !creationEnVol) {
     const bien = await bienDe(tentative.property_id)

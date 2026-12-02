@@ -16,7 +16,7 @@ process.env.SUPABASE_URL = 'http://localhost'
 process.env.SUPABASE_SERVICE_KEY = 'test'
 
 const A = '11111111-1111-4111-8111-111111111111'
-const etat = { tentative: null, requetes: [], alertes: [] }
+const etat = { tentative: null, requetes: [], alertes: [], rpcs: [] }
 
 function constructeur (table) {
   const r = { table, op: 'select', filtres: [], charge: null }
@@ -38,7 +38,7 @@ function constructeur (table) {
 
 const origine = Module._load
 Module._load = function (d) {
-  if (d === '@supabase/supabase-js') return { createClient: () => ({ from: constructeur }) }
+  if (d === '@supabase/supabase-js') return { createClient: () => ({ from: constructeur, rpc: async (nom, args) => { etat.rpcs.push({ nom, args }); return { data: 1, error: null } } }) }
   if (d === 'stripe') return class { }
   if (d === '../lib/founder-notify') {
     return { reportIncident: async (type, o) => { etat.alertes.push({ type, ...o }) } }
@@ -50,7 +50,7 @@ Module._load = origine
 
 const HOTE = { user_id: A }
 const evt = (type, objet) => ({ type, data: { object: objet } })
-function remise () { etat.tentative = null; etat.requetes = []; etat.alertes = [] }
+function remise () { etat.tentative = null; etat.requetes = []; etat.alertes = []; etat.rpcs = [] }
 
 test('LE TEST QUI COMPTE : le moteur passe quand le module des bons ne se CHARGE PAS', async () => {
   remise()
@@ -188,4 +188,20 @@ test('un VRAI orphelin sonne toujours', async () => {
   remise()
   await webhook.traiter(evt('checkout.session.completed', { id: 'cs_x', metadata: {} }), HOTE)
   assert.equal(etat.alertes[0] && etat.alertes[0].type, 'paiement_orphelin')
+})
+
+// ─── Lot B1 : la carte cadeau d'un paiement abandonne (spec bons cadeaux §7.1 point 9) ─
+test('B1 : une Session du moteur expiree rend la part tenue de la carte, en meme temps que les nuits', async () => {
+  remise()
+  etat.tentative = { id: 't1', user_id: A, status: 'pending', property_id: 'u1', arrival: '2027-01-10', departure: '2027-01-12', gift_card_id: 'g1', gift_card_cents: 8000 }
+  await webhook.traiter(evt('checkout.session.expired', { id: 'cs_moteur', metadata: { source: 'hotesmart-engine' } }), HOTE)
+  assert.deepEqual(etat.rpcs, [{ nom: 'bon_lever_tenue', args: { p_user: A, p_tentative: 't1' } }])
+  assert.ok(etat.requetes.find(r => r.table === 'write_locks' && r.op === 'delete'), 'les nuits aussi')
+})
+
+test('B1 : sans carte, une expiration n appelle aucune fonction des cartes', async () => {
+  remise()
+  etat.tentative = { id: 't1', user_id: A, status: 'pending', property_id: 'u1', arrival: '2027-01-10', departure: '2027-01-12', gift_card_id: null }
+  await webhook.traiter(evt('checkout.session.expired', { id: 'cs_moteur', metadata: { source: 'hotesmart-engine' } }), HOTE)
+  assert.deepEqual(etat.rpcs, [])
 })

@@ -20,6 +20,15 @@
 // CE QUI N'EST JAMAIS CRU DU NAVIGATEUR : le montant. Il est recalcule ici par
 // le meme `validerSejour` qui a servi a l'afficher. Un client qui poste
 // `total: 1` paie le vrai prix ou ne paie pas.
+//
+// ⚠ LA CARTE CADEAU (lot B1, spec bons cadeaux §7.1 et §16). Un `code` saisi
+// est re-verifie ICI (lib/bons-cadeaux/utilisation.js : meme porte, meme
+// compteur d'essais faux que la page). Sa part est TENUE sous verrou par
+// `bon_tenir` — min(disponible, total), calcule en base — avec la meme echeance
+// que les nuits ; la Checkout Session ne porte que le reste. Si la carte paie
+// TOUT, aucune Session : `bon_debiter_tentative` debite et passe la tentative
+// en `paid` dans la meme transaction, et la creation s'enchaine ici, comme le
+// webhook le fait apres un paiement Stripe.
 
 const { createClient } = require('@supabase/supabase-js')
 const Stripe = require('stripe')
@@ -32,6 +41,8 @@ const {
   ETAT, montantStripe, cleIdempotence, cleStripe, tenueExpireA, tenueExpiree,
   sessionExpireDepuisTenue, TENUE_MS, nettoyerVoyageur, langueValide, paiementAutorise
 } = require('../lib/moteur-paiement')
+const U = require('../lib/bons-cadeaux/utilisation')
+const { creerDepuisTentative, alerterReveil } = require('../lib/moteur-creation')
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 
@@ -57,6 +68,24 @@ function corps (req) {
   if (!req.body) return {}
   if (typeof req.body === 'object') return req.body
   try { return JSON.parse(req.body) } catch (e) { return null }
+}
+
+// Le refus d'une fonction SQL des cartes, en code que la page sait dire.
+// `null` : ce n'est pas un refus de carte, mais une panne.
+function refusDeCarte (message) {
+  const m = String(message || '')
+  if (/bon_epuise/.test(m)) return 'carte_epuise'
+  if (/bon_expire/.test(m)) return 'carte_expire'
+  if (/bon_pas_encore/.test(m)) return 'carte_pas_encore'
+  if (/bon_inactif/.test(m)) return 'carte_indisponible'
+  if (/bon_insuffisant/.test(m)) return 'carte_modifiee'
+  if (/bon_introuvable|bon_autre_mode/.test(m)) return 'code_invalide'
+  return null
+}
+
+async function leverTenueCarte (userId, tentativeId) {
+  const { error } = await supabase.rpc('bon_lever_tenue', { p_user: userId, p_tentative: tentativeId })
+  if (error) console.error('[book-pay] tenue de carte non levee', tentativeId, error.message)
 }
 
 module.exports = async function handler (req, res) {
@@ -97,6 +126,29 @@ module.exports = async function handler (req, res) {
   const arrivee = String(body.arrivee || '')
   const depart = String(body.depart || '')
   const personnes = Number(body.personnes)
+
+  // ─── La carte cadeau, re-verifiee AVANT toute tenue ────────────────────────
+  // Ce que la page a affiche ne prouve rien : la carte doit valoir pour CE
+  // logement, ce compte et ce mode, et le compteur d'essais faux est le meme.
+  const livemode = cleHote.mode === 'live'
+  const saisie = String(body.code || '').trim()
+  let carte = null
+  if (saisie) {
+    let r
+    try {
+      r = await U.verifier(supabase, {
+        saisie, ipHash: U.empreinteIp(req), scope: 'paiement',
+        ici: { userId: bien.user_id, propertyId: bien.id, livemode }
+      })
+    } catch (e) {
+      console.error('[book-pay] verification de carte', sansSecrets(e.message))
+      return res.status(500).json({ error: 'indisponible' })
+    }
+    if (r.erreur === 'trop_d_essais') return res.status(429).json({ error: 'trop_d_essais' })
+    if (r.erreur) return res.status(409).json({ error: r.erreur === 'code_invalide' ? 'code_invalide' : `carte_${r.erreur}` })
+    carte = r.carte
+  }
+  const carteId = carte ? carte.id : null
 
   // ─── L'identite de la vente, AVANT tout calcul de prix ─────────────────────
   // ⚠ L'ORDRE COMPTE, et la cle NE PORTE PAS LE MONTANT. Constat de review :
@@ -145,19 +197,41 @@ module.exports = async function handler (req, res) {
   const nuitsVoulues = nuits(arrivee, depart)
   const tenuePropre = tenueVivante ? nuits(tentative.arrival, tentative.departure) : []
 
-  // Une Session encore ouverte : on la rend telle quelle.
+  // Une Session encore ouverte : on la rend telle quelle — SI ELLE PORTE LA
+  // MEME CARTE. Ajouter, changer ou retirer un code change la part a payer par
+  // carte bancaire (spec bons cadeaux §7.1 point 4).
   if (tenueVivante && tentative.checkout_session_id) {
+    let ouverte = null
     try {
-      const ouverte = await stripe.checkout.sessions.retrieve(tentative.checkout_session_id)
-      if (ouverte && ouverte.url && ouverte.status === 'open') {
-        return res.status(200).json({
-          url: ouverte.url, tentative: tentative.id,
-          montant: tentative.amount_cents, devise: tentative.currency, mode: cleHote.mode
-        })
-      }
+      ouverte = await stripe.checkout.sessions.retrieve(tentative.checkout_session_id)
     } catch (e) {
       console.error('[book-pay] Session introuvable', sansSecrets(e.message))
       // On recree : mieux vaut une nouvelle Session qu'une URL de paiement morte.
+    }
+    if (ouverte && ouverte.url && ouverte.status === 'open') {
+      if (String(tentative.gift_card_id || '') === String(carteId || '')) {
+        const partCarte = Number(tentative.gift_card_cents) || 0
+        return res.status(200).json({
+          url: ouverte.url, tentative: tentative.id,
+          montant: tentative.amount_cents - partCarte, carte_cents: partCarte,
+          devise: tentative.currency, mode: cleHote.mode
+        })
+      }
+      // ⚠ L'ANCIENNE SESSION EST DETACHEE AVANT D'ETRE EXPIREE. Sinon son
+      // `checkout.session.expired` retrouverait la tentative par son identifiant
+      // — peut-etre apres que nous l'avons remise en attente pour la nouvelle —
+      // et la ferait expirer pendant que le voyageur paie la nouvelle Session.
+      // Detachee, une Session payee malgre tout sonne comme un paiement orphelin.
+      const { data: det, error: eDet } = await supabase.from('booking_attempts')
+        .update({ checkout_session_id: null, updated_at: new Date().toISOString() })
+        .eq('id', tentative.id).eq('checkout_session_id', tentative.checkout_session_id).select('id')
+      if (eDet || !det || !det.length) return res.status(409).json({ error: 'reessayez', raison: 'statut_modifie' })
+      try {
+        await stripe.checkout.sessions.expire(tentative.checkout_session_id)
+      } catch (e) {
+        console.error('[book-pay] ancienne Session non expiree', tentative.id, sansSecrets(e.message))
+        return res.status(409).json({ error: 'reessayez', raison: 'session_precedente' })
+      }
     }
   }
 
@@ -194,6 +268,8 @@ module.exports = async function handler (req, res) {
   if (!verrou.ok) return res.status(409).json({ error: 'reessayez', raison: verrou.raison })
 
   let ligne
+  let partCarte = 0
+  let payeParCarte = false
   try {
     // ⚠ GARDE ANTI-ACCAPAREMENT. Cet endpoint est public et non authentifie :
     // quelques POST valides suffiraient a tenir toutes les nuits d'un bien
@@ -250,6 +326,10 @@ module.exports = async function handler (req, res) {
       status: ETAT.EN_ATTENTE,
       idempotency_key: cle,
       hold_expires_at: tenue,
+      // La part carte cadeau est posee plus bas, une fois TENUE en base : la
+      // tentative ne la porte jamais avant que la carte la garantisse.
+      gift_card_id: null,
+      gift_card_cents: 0,
       updated_at: new Date().toISOString()
     }
 
@@ -290,6 +370,55 @@ module.exports = async function handler (req, res) {
       nuits: nuitsVoulues, ttlMs: TENUE_MS, token: ligne.id
     })
     if (pose && pose.ok === false) throw new Error(`tenue non posee : ${pose.raison}`)
+
+    // ─── La part de la carte cadeau, TENUE sous le meme verrou ───────────────
+    if (carte) {
+      const { data: t, error: eT } = await supabase.rpc('bon_tenir', {
+        p_user: bien.user_id, p_bon: carte.id, p_tentative: ligne.id, p_total: montant,
+        p_expire: ligne.hold_expires_at, p_livemode: livemode
+      })
+      if (eT) {
+        const refus = refusDeCarte(eT.message)
+        if (refus) return res.status(409).json({ error: refus })
+        throw new Error(`tenue de la carte : ${eT.message}`)
+      }
+      partCarte = Number(t && t.montant) || 0
+      // La page a montre une deduction ; si une autre vente tient deja une part
+      // de la carte, elle est plus petite. On le DIT avant tout paiement, comme
+      // un prix modifie : jamais un montant que le voyageur n'a pas vu.
+      const attendue = body.carte_attendue_cents
+      if (attendue !== undefined && attendue !== null && Number(attendue) !== partCarte) {
+        await leverTenueCarte(bien.user_id, ligne.id)
+        return res.status(409).json({ error: 'carte_modifiee', carte_cents: partCarte, devise: bien.currency })
+      }
+      const { data: avecCarte, error: eC } = await supabase.from('booking_attempts')
+        .update({ gift_card_id: carte.id, gift_card_cents: partCarte, updated_at: new Date().toISOString() })
+        .eq('id', ligne.id).eq('status', ETAT.EN_ATTENTE).select('*')
+      if (eC || !avecCarte || !avecCarte.length) {
+        await leverTenueCarte(bien.user_id, ligne.id)
+        throw new Error(`part de la carte non ecrite : ${eC ? eC.message : 'statut modifie'}`)
+      }
+      ligne = avecCarte[0]
+    } else if (tentative && tentative.gift_card_id) {
+      // Le code a ete retire : la part tenue est rendue a la carte.
+      await leverTenueCarte(bien.user_id, ligne.id)
+    }
+
+    // ─── La carte paie TOUT : aucune Session ─────────────────────────────────
+    // Debit et passage en `paid` dans la MEME transaction (§5.6) : un arret
+    // entre les deux laisserait une carte debitee et des nuits qui se relachent.
+    if (carte && partCarte === montant) {
+      const { error: eD } = await supabase.rpc('bon_debiter_tentative', {
+        p_user: bien.user_id, p_bon: carte.id, p_tentative: ligne.id, p_total: montant, p_livemode: livemode
+      })
+      if (eD) {
+        await leverTenueCarte(bien.user_id, ligne.id)
+        const refus = refusDeCarte(eD.message)
+        if (refus) return res.status(409).json({ error: refus })
+        throw new Error(`debit de la carte : ${eD.message}`)
+      }
+      payeParCarte = true
+    }
   } catch (e) {
     console.error('[book-pay] tentative', e.message)
     return res.status(500).json({ error: 'indisponible' })
@@ -297,6 +426,30 @@ module.exports = async function handler (req, res) {
     // Toujours libere : la Session se cree hors verrou, l'appel Stripe etant
     // beaucoup plus lent que le TTL de 60 s.
     await libererVerrou(supabase, verrou.cle, verrou.jeton)
+  }
+
+  const retour = `${base()}/book/${encodeURIComponent(lien.token)}`
+
+  // ─── Payee par la carte : la creation s'enchaine ICI ───────────────────────
+  // Comme le webhook apres un paiement Stripe (api/book-webhook.js) : `paid`
+  // est l'etat dangereux et doit durer le moins possible. `creerDepuisTentative`
+  // se reclame lui-meme et gere ses trois issues ; une exception n'annule rien
+  // — la carte est debitee — et SONNE, comme dans le webhook.
+  if (payeParCarte) {
+    try {
+      const creation = await creerDepuisTentative(supabase, ligne.id)
+      if (!creation.ok && creation.raison !== 'deja_en_cours') console.error('[book-pay] creation non aboutie', ligne.id, creation.raison)
+    } catch (e) {
+      console.error('[book-pay] creation', ligne.id, e.message)
+      await alerterReveil({ ...ligne, status: ETAT.PAYE, paid_at: new Date().toISOString() }, bien,
+        `Creation interrompue par une erreur (${e.message}). Sejour paye ENTIEREMENT par carte cadeau. Verifier chez le provider AVANT tout geste.`)
+    }
+    // La page de retour lit la VRAIE tentative (§6.3) : reservee, remboursee
+    // ou en cours, elle dit ce qu'il en est.
+    return res.status(200).json({
+      url: `${retour}?paiement=ok&t=${ligne.id}`, tentative: ligne.id,
+      montant: 0, carte_cents: partCarte, devise: bien.currency || 'EUR', mode: cleHote.mode
+    })
   }
 
   // ─── Point 2 : la Checkout Session, sur le compte de l'HOTE ────────────────
@@ -312,7 +465,11 @@ module.exports = async function handler (req, res) {
     return res.status(500).json({ error: 'indisponible' })
   }
 
-  const retour = `${base()}/book/${encodeURIComponent(lien.token)}`
+  // Ce que la carte bancaire paie : le sejour moins la part carte cadeau.
+  const partBanque = montant - partCarte
+  const deduction = partCarte > 0
+    ? ` · carte cadeau −${(partCarte / 100).toFixed(2)} ${String(bien.currency || 'EUR').toUpperCase()}`
+    : ''
   let session
   try {
     session = await stripe.checkout.sessions.create({
@@ -321,13 +478,13 @@ module.exports = async function handler (req, res) {
         quantity: 1,
         price_data: {
           currency: String(bien.currency || 'EUR').toLowerCase(),
-          unit_amount: montant,
+          unit_amount: partBanque,
           product_data: {
             // ⚠ MARQUE BLANCHE : ce libelle est ce que le voyageur lit sur la
             // page Stripe et sur son releve bancaire. Le nom du BIEN, jamais le
             // notre.
             name: bien.name,
-            description: `${devis.nuits.length} nuit(s) · ${arrivee} → ${depart} · ${personnes} voyageur(s)`
+            description: `${devis.nuits.length} nuit(s) · ${arrivee} → ${depart} · ${personnes} voyageur(s)${deduction}`
           }
         }
       }],
@@ -346,13 +503,14 @@ module.exports = async function handler (req, res) {
         // La PROVENANCE (§3 ter, ajout 4) : elle voyage jusqu'a la reservation.
         link_label: String(lien.label || '').slice(0, 200),
         property: String(bien.provider_property_id || ''),
-        arrival: arrivee, departure: depart, guests: String(personnes)
+        arrival: arrivee, departure: depart, guests: String(personnes),
+        gift_card_cents: String(partCarte)
       }
       // ⚠ CLE D'IDEMPOTENCE DISTINCTE DE CELLE DE LA VENTE. Stripe REFUSE (400)
       // une cle rejouee avec des parametres differents pendant 24 h : reutiliser
       // la cle de vente bloquait le voyageur sur ces dates une journee entiere
       // des que le montant ou l'expiration changeait. Constat de review.
-    }, { idempotencyKey: cleStripe(ligne.id, montant, ligne.hold_expires_at) })
+    }, { idempotencyKey: cleStripe(ligne.id, partBanque, ligne.hold_expires_at, carteId) })
   } catch (e) {
     console.error('[book-pay] Checkout Session', sansSecrets(e.message))
     // La tentative reste `pending`, ses nuits tenues : elles se libereront a
@@ -374,7 +532,8 @@ module.exports = async function handler (req, res) {
   return res.status(200).json({
     url: session.url,
     tentative: ligne.id,
-    montant,
+    montant: partBanque,
+    carte_cents: partCarte,
     devise: bien.currency || 'EUR',
     // Le voyageur doit savoir qu'il est sur une page de test — sinon il croit
     // avoir paye.

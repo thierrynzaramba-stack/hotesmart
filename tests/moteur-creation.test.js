@@ -151,7 +151,16 @@ function table (nom) {
   }
   return chaine
 }
-const supabase = { from: table }
+// Lot B1 : les fonctions SQL des cartes cadeaux, enregistrees. Chaque test
+// dit ce qu'elles rendent (`etat.rpcReponses`) ; par defaut, rien d'anormal.
+const supabase = {
+  from: table,
+  rpc: async (nom, args) => {
+    etat.rpcs.push({ nom, args })
+    const f = etat.rpcReponses[nom]
+    return f ? f(args) : { data: null, error: null }
+  }
+}
 
 function reinit (surT, surB) {
   base = { tentative: { ...TENTATIVE, ...(surT || {}) }, bien: surB === null ? null : { ...BIEN, ...(surB || {}) }, requetes: [] }
@@ -161,6 +170,7 @@ function reinit (surT, surB) {
   etat.incidents = []; etat.alarmes = []; etat.emails = []
   etat.liberations = []; etat.verrous = new Set(); etat.majEchoue = false
   etat.lectureArchiveEchoue = false
+  etat.rpcs = []; etat.rpcReponses = {}
 }
 
 // ─── Le succes ──────────────────────────────────────────────────────────────
@@ -601,4 +611,108 @@ test('un echec CERTAIN sur un bien archive garde son chemin : remboursement, pas
   const r = await C.creerDepuisTentative(supabase, TENTATIVE.id)
   assert.equal(r.ok, false)
   assert.equal(alertesArchive().length, 0, 'aucune reservation n existe : l alerte mentirait')
+})
+
+// ─── Lot B1 : la carte cadeau (spec bons cadeaux §7.1, points 5 a 8 et 10) ───
+const CARTE = { gift_card_id: 'uuid-carte', gift_card_cents: 8000 }   // 80 EUR sur 240
+const appelsRpc = nom => etat.rpcs.filter(r => r.nom === nom)
+
+test('LE TEST QUI COMPTE (B1) : la tenue de la carte devient une utilisation AVANT le POST, et le provider recoit le TOTAL', async () => {
+  reinit(CARTE)
+  let postsAvant = null
+  etat.rpcReponses.bon_convertir_tenue = () => {
+    postsAvant = etat.appelsCRS.length
+    return { data: { ok: true, deja: false, montant: 8000, solde: 0 }, error: null }
+  }
+  const r = await C.creerDepuisTentative(supabase, TENTATIVE.id)
+  assert.equal(r.ok, true)
+  assert.deepEqual(appelsRpc('bon_convertir_tenue').map(x => x.args), [{ p_user: 'uuid-hote', p_tentative: 'uuid-tentative', p_actor: 'webhook' }])
+  assert.equal(postsAvant, 0, 'la conversion a lieu AVANT le POST CRS')
+  assert.equal(etat.appelsCRS.length, 1)
+  assert.equal(etat.appelsCRS[0].resa.amount, 240, 'le TOTAL du sejour, pas la part carte bancaire')
+  assert.equal(etat.appelsCRS[0].resa.meta.gift_card_cents, '8000', 'le meta porte la part carte cadeau')
+  const mail = etat.emails[0]
+  assert.equal(mail.carte_cadeau, '80.00 EUR')
+  assert.equal(mail.carte_bancaire, '160.00 EUR')
+  assert.equal(mail.total, '240.00 EUR')
+})
+
+test('B1 : une carte qui ne couvre plus sa part est un echec CERTAIN — rien n est poste, la carte bancaire est remboursee', async () => {
+  reinit(CARTE)
+  etat.rpcReponses.bon_convertir_tenue = () => ({ data: { ok: false, raison: 'bon_insuffisant' }, error: null })
+  etat.rpcReponses.bon_recrediter = () => ({ data: { applique: 0, raison: 'aucune_utilisation' }, error: null })
+  const r = await C.creerDepuisTentative(supabase, TENTATIVE.id)
+  assert.equal(r.ok, false)
+  assert.equal(r.raison, 'carte_cadeau')
+  assert.equal(etat.appelsCRS.length, 0, 'rien ne part chez le provider')
+  assert.equal(etat.remboursements.length, 1)
+  assert.equal(etat.remboursements[0].payment_intent, 'pi_1')
+  assert.equal(base.tentative.status, 'refunded')
+  assert.equal(appelsRpc('bon_lever_tenue').length, 1, 'la tenue est levee')
+})
+
+test('LE TEST QUI COMPTE (B1) : sejour paye ENTIEREMENT par la carte, refus du provider — la carte est re-creditee, AUCUN remboursement Stripe, aucune fausse alarme', async () => {
+  reinit({ gift_card_id: 'uuid-carte', gift_card_cents: 24000, payment_intent_id: null })
+  etat.reponseCRS = { ok: false, status: 422, erreurs: { arrival: 'invalide' } }
+  etat.rpcReponses.bon_recrediter = () => ({ data: { applique: 24000, solde: 24000 }, error: null })
+  const r = await C.creerDepuisTentative(supabase, TENTATIVE.id)
+  assert.equal(r.rembourse, true)
+  assert.equal(appelsRpc('bon_convertir_tenue').length, 0, 'la carte a deja ete debitee au paiement')
+  assert.equal(etat.remboursements.length, 0, 'aucun PaymentIntent : rien a rembourser chez Stripe')
+  assert.deepEqual(appelsRpc('bon_recrediter').map(x => x.args), [{ p_user: 'uuid-hote', p_tentative: 'uuid-tentative', p_reason: 'echec_crs', p_actor: 'moteur' }])
+  assert.equal(base.tentative.status, 'refunded')
+  assert.equal(etat.alarmes.length, 0, 'pas de « REMBOURSEMENT ECHOUE » a tort')
+  assert.ok(etat.incidents.some(i => i.type === 'reservation_remboursee'))
+  assert.equal(etat.emails[0].sorte, 'remboursement')
+  assert.equal(etat.emails[0].carte_cadeau, '240.00 EUR')
+  assert.equal(etat.emails[0].carte_bancaire, '0.00 EUR')
+})
+
+test('B1 : une carte qu on n a pas su re-crediter REVEILLE, meme si la carte bancaire est rendue', async () => {
+  reinit(CARTE)
+  etat.reponseCRS = { ok: false, status: 422, erreurs: {} }
+  etat.rpcReponses.bon_convertir_tenue = () => ({ data: { ok: true, montant: 8000 }, error: null })
+  etat.rpcReponses.bon_recrediter = () => ({ data: null, error: { message: 'panne' } })
+  await C.creerDepuisTentative(supabase, TENTATIVE.id)
+  assert.equal(etat.remboursements.length, 1)
+  assert.equal(etat.alarmes.length, 1)
+  assert.match(etat.alarmes[0].detail, /CARTE CADEAU NON RE-CREDITEE/)
+  assert.match(etat.alarmes[0].detail, /dont carte cadeau 80\.00/, 'les faits disent la part carte')
+})
+
+test('B1 : une carte annulee entre-temps n est pas re-creditee, et ca se dit', async () => {
+  reinit(CARTE)
+  etat.reponseCRS = { ok: false, status: 422, erreurs: {} }
+  etat.rpcReponses.bon_convertir_tenue = () => ({ data: { ok: true, montant: 8000 }, error: null })
+  etat.rpcReponses.bon_recrediter = () => ({ data: { applique: 0, alarme: true, raison: 'bon_annule' }, error: null })
+  await C.creerDepuisTentative(supabase, TENTATIVE.id)
+  assert.equal(etat.alarmes.length, 1)
+  assert.match(etat.alarmes[0].detail, /annulee entre-temps/)
+})
+
+test('B1 : une conversion en panne leve — le webhook sonne, la tentative reste payee', async () => {
+  reinit(CARTE)
+  etat.rpcReponses.bon_convertir_tenue = () => ({ data: null, error: { message: 'reseau' } })
+  await assert.rejects(C.creerDepuisTentative(supabase, TENTATIVE.id), /conversion de la carte cadeau/)
+  assert.equal(etat.appelsCRS.length, 0)
+  assert.equal(base.tentative.status, 'paid')
+})
+
+test('B1 : ISSUE INCERTAINE avec une carte — la carte reste debitee, rien n est rendu', async () => {
+  reinit(CARTE)
+  etat.reponseCRS = { ok: false, status: 0 }
+  etat.rpcReponses.bon_convertir_tenue = () => ({ data: { ok: true, montant: 8000 }, error: null })
+  await C.creerDepuisTentative(supabase, TENTATIVE.id)
+  assert.equal(appelsRpc('bon_recrediter').length, 0)
+  assert.equal(etat.remboursements.length, 0)
+  assert.equal(etat.alarmes.length, 1)
+})
+
+test('B1 : sans carte cadeau, aucun appel aux fonctions des cartes et le meme e-mail qu avant', async () => {
+  reinit()
+  await C.creerDepuisTentative(supabase, TENTATIVE.id)
+  assert.equal(etat.rpcs.length, 0)
+  assert.equal(etat.emails[0].carte_cadeau, null)
+  assert.ok(!('gift_card_cents' in etat.appelsCRS[0].resa.meta))
+  assert.ok(!/carte cadeau/.test(C.faits(base.tentative)))
 })
