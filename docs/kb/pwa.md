@@ -3502,6 +3502,5 @@ de la recopier (la page prestataire et /settings portent aujourd'hui chacune
 leur `texteNotifBloquees`). `tests/notifications-ecran.test.js` fige
 aujourd'hui « Paramètres des sites » côté hôte : il changera avec le lot.
 
-**À reporter au registre** `docs/kb/dettes-v1.md` sous le prochain numéro
-libre (la branche de ce lot est en retard sur `main` : numéroter ici risquerait
-un doublon).
+**Inscrite au registre : dette 165** (`docs/kb/dettes-v1.md`, numéro donné
+par le chef de file le 2 décembre 2026).
