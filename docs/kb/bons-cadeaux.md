@@ -9,9 +9,14 @@
 
 Un visiteur achète un bon d'un montant libre sur `/offrir/<jeton de l'offre>`,
 le paie **chez l'hôte** (Stripe Checkout, clé restreinte de l'hôte), et reçoit
-un e-mail avec le lien de son bon imprimable. Le bon porte un QR code vers
-`/utiliser/<jeton de l'offre>#<code>`, où le bénéficiaire choisit sa bulle ;
-il paiera en ligne avec son code quand le moteur l'acceptera (lot B1).
+un e-mail avec le lien de son bon imprimable. ⚠ **Le public lit « carte
+cadeau »** (décision D23, 1er décembre 2026) : « bon » reste le nom interne,
+dans le code, la base et ces documents. Le bon porte **un QR code par
+logement**, vers le site du logement, où se fait la réservation ; le
+bénéficiaire paiera avec son code, dans une case « carte cadeau », quand le
+moteur l'acceptera (lot B1). Un QR plus petit, « Infos et conditions », mène
+à `/utiliser/<jeton de l'offre>#<code>` (décision D22, 1er décembre 2026 ;
+spec §15 bis).
 
 **Lot A1 livré (cette KB)** : migration, achat, création du bon au webhook,
 e-mails à l'acheteur et à l'hôte, page imprimable avec QR, page « Utiliser mon
@@ -219,7 +224,9 @@ n'affiche aucun solde : ce serait une seconde porte d'essai des codes.
   `gift_card_offers.content[langue]`, avec repli sur le français champ par
   champ.
 - Le bon imprimable : A4 paysage, `@page` sans marge, bouton « Imprimer /
-  Enregistrer en PDF », QR en SVG dessiné par le serveur (`qrcode`, MIT).
+  Enregistrer en PDF », QR en SVG dessinés par le serveur (`qrcode`, MIT) :
+  un par logement depuis `site_url` (D22), et le petit QR « Infos et
+  conditions » vers « Utiliser mon bon ». Pas de `site_url` https, pas de QR.
 
 ## 5. Le contenu d'une offre (`gift_card_offers.content`)
 
@@ -232,6 +239,19 @@ n'affiche aucun solde : ce serait une seconde porte d'essai des codes.
             "nom": "Ofuro Futari · Toulouse", "description": "…", "site": "ofurofutari.fr" } } },
   "es": { … }, "en": { … } }
 ```
+
+**Le site d'un logement (lot A1-bis, spec §15, 30 novembre 2026).** `site`
+est un texte (« ofurofutari.fr », « coeurdevie65.com/la-bulle »), montré sous
+chaque logement sur la page d'achat et sur le bon. Il devient un **lien**
+seulement si `urlDuSite` (`contenu.js`) en tire une adresse `https` sûre —
+domaine à point, en ASCII seulement, nom de domaine saisi **identique** à
+celui de la destination (aucun `%` qui se décode), sans identifiant ni port,
+sans espace ni guillemet — rendue
+par le serveur en `site_url`. Les pages ne bâtissent jamais un `href` depuis
+`site`, et refusent un `site_url` qui ne commence pas par `https://`. Tout
+autre schéma (`javascript:`, `data:`, `http:`, `//…`) reste du texte. Le
+lien s'ouvre dans un nouvel onglet : l'achat en cours reste ouvert. L'e-mail à
+l'acheteur ne montre pas le site (il mène au bon, qui le porte).
 
 Sans texte, une carte de bien prend le nom du bien. Les conditions par défaut
 (`contenu.js`) disent la réservation uniquement en ligne, la rétractation de
@@ -253,3 +273,9 @@ voyageurs (D2).
    transfert entier échoue sur un 23505 brut, **sans rien corrompre** (tout est
    annulé). D'ici une correction : **retirer la fiche neuve de l'offre avant le
    transfert**. **Dette 158** du registre (`docs/kb/dettes-v1.md`).
+5. **Le texte d'un bien se remplace en entier d'une langue à l'autre**
+   (`texteOffre`, `contenu.js`) : une fiche espagnole sans `site` fait
+   disparaître le site et son lien en espagnol, au lieu de reprendre celui du
+   français. Sans effet aujourd'hui (l'offre « Rien que nous deux » porte
+   `site` dans les trois langues). À traiter avec l'écran des offres (lot C) —
+   review du lot A1-bis, constat 5.

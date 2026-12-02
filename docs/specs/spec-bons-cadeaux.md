@@ -287,6 +287,8 @@ moteur §3.6).
 | D19 | **Réservation uniquement en ligne** : aucun contact téléphonique ou e-mail pour réserver avec un bon. |
 | D20 | Ordre : **tout livrer au mieux** — la vente et le PDF avant le 8 décembre, le code dans le moteur avant Noël (§11). |
 | D21 | **Lot futur (C)** : créer ses offres et ses bons et choisir leurs biens dans HôteSmart ; l'architecture du lot A le prépare (§8). |
+| D22 | *(1er décembre 2026, en recette du lot A1-bis ; amende D9 et D15)* **Un QR code PAR LOGEMENT sur le bon, vers le site du logement** — la réservation se fait sur le site, et le code se saisit dans une case « carte cadeau » avant le paiement (lot B1). La page « Utiliser mon bon » reste telle quelle, comme page d'**informations et de conditions**, atteinte par un **QR plus petit** que les deux autres. Détail : §15 bis. |
+| D23 | *(1er décembre 2026, 16 h 46)* **« Carte cadeau », plus « bon cadeau »**, dans tout texte montré à l'acheteur, au bénéficiaire ou à l'hôte (pages, e-mails, alertes, sites vitrines), au féminin (« Cette carte a été annulée »). **Ne changent pas** : les adresses (`/bon`, `/utiliser`, qui sont dans les e-mails déjà envoyés), les noms du code et de la base, les journaux techniques, et les documents techniques, où « bon » reste le nom interne de l'objet. Détail : §15 ter. |
 
 ### 4.3 Vérifications
 
@@ -802,8 +804,10 @@ restreinte et les événements du webhook suffisent déjà.
 Une page « Offrir » et une entrée de menu sur coeurdevie65.com et
 ofurofutari.fr, bouton vers `/offrir/<token>?utm_source=<site>&utm_campaign=c1-offrez-une-nuit`.
 La provenance est gardée sur chaque bon (`source`). Aucun lien de paiement de
-secours (D13). Le QR code du bon mène à une page HôteSmart, pas aux sites
-vitrines (D15).
+secours (D13). ~~Le QR code du bon mène à une page HôteSmart, pas aux sites
+vitrines (D15).~~ **Depuis D22 (1er décembre 2026)** : un QR par logement mène
+à son site vitrine ; le petit QR « Infos et conditions » mène à la page
+HôteSmart « Utiliser mon bon ».
 
 ---
 
@@ -835,3 +839,182 @@ Les décisions de Thierry du 29 novembre (§4) sont postérieures à la relectur
 Ce qu'elles ajoutent — date de début, QR code et page « Utiliser mon bon »,
 ré-crédit selon la politique par le dispatcher, page V5, lot C — **n'a pas été
 relu** : la review du premier lot de code le couvrira.
+
+---
+
+## 15. Lot A1-bis — le lien vers le site de chaque logement (30 novembre 2026)
+
+**Demande de Thierry (30 novembre, 23 h 11)** : « ajoute le lien des sites pour
+que la personne puisse voir l'autre proposition ». Quelqu'un qui arrive depuis
+ofurofutari.fr doit pouvoir aller voir La bulle, et l'inverse.
+
+**Ce qui est déjà fait, sans code** (go de Thierry, 23 h 14) :
+- le texte de l'offre « Rien que nous deux » en production, FR/ES/EN :
+  « En centre-ville… » / « … ou à la montagne », « Cocon avec jacuzzi dans un
+  village des Pyrénées. », et le champ `site` de chaque logement —
+  `ofurofutari.fr` et `coeurdevie65.com/la-bulle`. Commande SQL collée par
+  Thierry à 23 h 17, relue sur `GET /api/bon-public?page=offrir` dans les trois
+  langues ;
+- l'adresse courte `coeurdevie65.com/la-bulle` : redirection 302 vers
+  `/room/appartement-jacuzzi` (dépôt sites-vitrines, `4b1f431d`).
+
+**Ce que le lot code** :
+1. `lib/bons-cadeaux/contenu.js` — `urlDuSite(site)` bâtit **côté serveur**
+   l'URL du lien, et `cartesDesBiens` la rend en `site_url` à côté de `site`.
+   ⚠ **Un lien n'existe que pour une adresse web `https` sûre** : nom de domaine
+   à point, en ASCII seulement (review 1, constat 1 : l'Unicode du nom d'hôte
+   change la destination), nom de domaine saisi identique à celui de la
+   destination (review 2, constat 1 : un `%XX` dans le nom d'hôte se décode),
+   sans identifiant, sans port, sans espace ni guillemet ;
+   `ofurofutari.fr` devient `https://ofurofutari.fr/`. Tout autre schéma
+   (`javascript:`, `data:`, `http:`, `//…`) ne produit **aucun** lien — l'adresse
+   reste affichée en texte. Le texte vient de l'hôte (aujourd'hui par SQL,
+   demain par l'écran des offres du lot C) : c'est ce futur écran que la règle
+   protège.
+2. `pages/offrir.html` — l'adresse s'affiche sous chaque logement (elle n'y
+   était pas), en lien quand `site_url` existe, nouvel onglet,
+   `rel="noopener"`.
+3. `pages/bon.html` — l'adresse, déjà affichée en texte, devient un lien à
+   l'écran ; l'impression n'y change rien.
+4. La page ne fabrique jamais un `href` depuis `site` : seulement depuis
+   `site_url`, rendu par le serveur.
+
+**Hors lot, et pourquoi** : l'e-mail à l'acheteur ne montre pas l'adresse
+(c'était déjà le cas) — y toucher fait entrer le lot dans l'envoi, pour un gain
+faible : l'e-mail mène au bon, qui la porte. La page « Utiliser mon bon » ne
+montre que les liens de réservation (B1).
+
+**Catégorie de la donnée** : texte de l'offre, ni urgent ni non urgent — il est
+lu avec l'offre, dans la même requête, sans calcul.
+
+### 15.1 Case performance
+
+| Point | Réponse |
+|---|---|
+| 1. Un endpoint | inchangé : `api/bon-public.js`, une lecture au chargement de chaque page |
+| 2. Non urgent | sans objet : aucun chiffre, du texte de l'offre |
+| 3. Cache navigateur | sans objet : aucun cache ajouté |
+| 4. `private, no-store` | inchangé |
+| 5. Statiques | sans objet : aucun fichier neuf |
+| 6. Pas de troncature | inchangé : lectures unitaires |
+| 7. Budget | inchangé : 1 appel par page ; les tests de pages comptent les appels |
+| 8. Avant / après | ci-dessous |
+
+**Mesure avant** (production, 30 novembre 2026, 23 h 20, offre réelle) :
+
+| Surface | Appels | Requêtes Supabase | Octets |
+|---|---|---|---|
+| `/offrir/<token>` (HTML) | 1 | 0 | 20 829 |
+| `GET /api/bon-public?page=offrir` | 1 | 3 (offre, biens, paiement) | 1 608 |
+| `/bon` (HTML) | 1 | 0 | 10 719 |
+| `POST /api/bon-public` `lire` | 1 | 3 (bon, offre, biens) | non mesuré : demande un bon réel |
+
+**Mesure après** : sur staging, à la recette — mêmes appels et mêmes requêtes
+attendus ; la réponse grossit de `site_url` (une adresse par logement et par
+langue).
+
+## 15 bis. D22 — un QR par logement, vers son site (1er décembre 2026)
+
+**Décision de Thierry, en recette du lot A1-bis sur staging** : « au lieu d'un
+QR code pour réserver, un QR code par bien ; la réservation se fait sur le
+site ; avant le paiement on ajoute une case carte cadeau ». Précisée par ses
+réponses du même jour :
+- chaque QR mène au **site du logement** (`ofurofutari.fr`,
+  `coeurdevie65.com/la-bulle`) — pas à la réservation HôteSmart ;
+- la page « Utiliser mon bon » **reste telle quelle**, comme page
+  d'informations et de conditions, atteinte par un **QR plus petit** que les
+  deux autres ;
+- c'est corrigé **avant** la mise en production d'A1-bis (« on corrige
+  maintenant avant d'avancer »). La case carte cadeau au paiement reste le
+  lot B1 (§7.1), qui la prévoyait déjà.
+
+**Ce que le lot code** (sur la branche d'A1-bis, règle 8 du chef de file) :
+1. `api/bon-public.js` (lecture du bon) dessine un SVG **par logement**, depuis
+   `site_url` seulement — l'adresse `https` sûre de `urlDuSite` (§15). Un
+   logement sans `site_url` n'a pas de QR. Le QR « Infos et conditions »
+   reste celui de `url_utiliser`.
+2. `pages/bon.html` : la carte de chaque logement porte son QR (84 px) et
+   **« Découvrir ce logement »** ; le QR d'informations passe de 128 à 72 px,
+   avec « Infos et conditions ». La page n'affiche un QR de logement que si
+   `site_url` est https **et** que le SVG en est un, et l'affiche en **image**
+   (`data:image/svg+xml`), jamais par `innerHTML` : aucun script ne s'exécute
+   dans une image. Le serveur ne dessine que les deux QR que le bon montre ;
+   un QR qui échoue laisse le logement sans QR, le bon reste lisible. Le bon
+   tient sur une page A4 (mesuré en navigateur sans écran, à l'écran et à
+   l'impression).
+3. `lib/bons-cadeaux/contenu.js` : libellés `scanner_bien` et `scanner_infos`
+   (FR/ES/EN) à la place de `scanner`. E-mail à l'acheteur, « Comment
+   réserver » (décision de Thierry, 1er décembre, 14 h 23 : « aligner ») :
+   1. « Scannez sur le bon le QR code du logement choisi, ou ouvrez le lien
+   ci-dessous. » 2. « Choisissez vos dates. » 3. inchangée ; le lien s'appelle
+   « Infos et conditions », comme le petit QR, et mène toujours à « Utiliser
+   mon bon ».
+   ⚠ **Le lot touche donc l'envoi au voyageur** : droit à une review de plus,
+   limitée aux correctifs (CLAUDE.md, « une review par commit »).
+
+⚠ **« Découvrir », pas « Réserver »** (review du commit D22, constat 1 ;
+décision de Thierry, 1er décembre, 14 h 23). Tant que B1 n'est pas en
+production, le site d'un logement n'a pas de case carte cadeau : un QR
+intitulé « Réserver ce logement » enverrait le bénéficiaire payer le plein
+prix, et le libellé resterait imprimé sur le bon pour toujours. « Découvrir
+ce logement » est vrai avant comme après B1 ; la date d'ouverture de la
+réservation par bon reste dite par la page « Infos et conditions ». Thierry
+veut B1 **le plus vite possible** : la date `redeem_opens_on` de l'offre
+(18 décembre) suivra sa mise en production.
+
+⚠ **Risque accepté par Thierry** (1er décembre, 16 h 37 ; review 2 de D22,
+constat 3) : jusqu'à B1, l'e-mail à l'acheteur dit de scanner le QR du
+logement et d'entrer le code au paiement, alors que la case carte cadeau
+n'existe pas encore. Option proposée et **non retenue** : la phrase d'attente
+de la page « Infos et conditions » dans l'e-mail tant que la réservation par
+bon est fermée. Choix : « laisser tel quel », B1 le plus vite possible.
+
+**À reprendre au lot A2 (PDF)** : la même mise en page — un QR par logement et
+le petit QR d'informations.
+
+### 15 bis.1 Case performance
+
+Inchangée pour les appels et les requêtes (§15.1). La réponse de
+`POST /api/bon-public` `lire` grossit d'un SVG par logement : **1 139 et
+1 572 octets** pour `https://ofurofutari.fr/` et
+`https://coeurdevie65.com/la-bulle` (mesuré avec `qrcode`, options du
+serveur). Les SVG sont dessinés en parallèle.
+
+## 15 ter. D23 — « carte cadeau » partout où on le lit (1er décembre 2026)
+
+**Demande de Thierry** : « change le terme bon cadeau par carte cadeau partout
+où tu le croises » ; périmètre validé le même jour (16 h 46).
+
+**Ce qui change, en français** — et, pour trois textes de mode test qui
+disaient encore « bono » et « voucher » (review D23, constat 2), en espagnol
+et en anglais : « TARJETA DE PRUEBA », « TEST GIFT CARD », « a gift card
+bought here » :
+- `lib/bons-cadeaux/contenu.js` : en-tête, conditions, carte annulée, e-mail
+  à l'acheteur (objet, titre, remerciement, bouton, étape 1), e-mail à l'hôte,
+  bandeau de test, et le nom du produit sur la page de paiement Stripe (il
+  reprend `bon_cadeau`) ;
+- `pages/offrir.html`, `pages/bon.html`, `pages/utiliser.html` : titres
+  d'onglet et textes français — « Utiliser ma carte » ; les conditions de la
+  page d'achat ne parlent plus de QR code (Thierry, 1er décembre, 22 h 46 :
+  « enlève juste la partie QR code »), en FR, ES et EN ;
+- `lib/founder-notify.js` : les dix alertes du module ; et leurs **détails**
+  (`lib/bons-cadeaux/webhook.js`, `api/book-webhook.js`) — le titre d'une
+  alerte et son corps arrivent dans le même SMS ou e-mail (review D23,
+  constat 3) ;
+- sites vitrines (autre dépôt) : « Carte cadeau » dans le menu, « Offrir une
+  carte cadeau » en pied de page.
+
+**Ce qui ne change pas, et pourquoi** : les adresses `/bon#…` et
+`/utiliser/…` sont dans les e-mails déjà envoyés — les renommer casserait des
+cartes vendues sans rien changer à ce qu'on lit. Les noms du code (`bon`,
+`lib/bons-cadeaux/`), de la base (`gift_cards`), les journaux techniques
+(`console.error`) et les erreurs internes restent ; « bon » y est le nom
+interne de l'objet. Le texte de l'offre « Rien que nous deux » en base ne dit
+pas « bon » (vérifié sur les SQL de création et de mise à jour, prod et
+staging).
+
+**Garde** : `tests/bons-cadeaux-regles.test.js` balaie les libellés français,
+les deux e-mails tels qu'envoyés, les dictionnaires français et les titres des
+trois pages, les titres et les détails des alertes, avec un minimum de textes
+lus **par source** ; un seul « bon » visible est un rouge. Le nom du produit
+Stripe est vérifié à part (`tests/bons-cadeaux-public.test.js`).

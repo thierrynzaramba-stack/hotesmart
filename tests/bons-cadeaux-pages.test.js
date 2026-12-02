@@ -60,7 +60,7 @@ test('page d achat : elle affiche l offre et ENVOIE la saisie, rien de calcule',
   })
   await attendre()
   assert.equal(p.d.getElementById('titre').textContent, 'Rien que nous deux')
-  assert.equal(p.d.getElementById('marque').textContent, 'Cœur de vie · Bon cadeau')
+  assert.equal(p.d.getElementById('marque').textContent, 'Cœur de vie · Carte cadeau')
   assert.equal(p.d.querySelectorAll('#montants button').length, 3)
   assert.match(p.d.getElementById('aide-debut').textContent, /1 décembre 2027/)
   p.d.getElementById('montant-libre').value = '120'
@@ -142,10 +142,10 @@ test('« Utiliser mon bon » : la reservation ouverte (lot B1) mene au moteur, c
 })
 
 const BON = {
-  lang: 'fr', marque: 'Cœur de vie', entete: 'Cœur de vie · Bon cadeau', titre: 'Rien que nous deux', sous_titre: '',
+  lang: 'fr', marque: 'Cœur de vie', entete: 'Cœur de vie · Carte cadeau', titre: 'Rien que nous deux', sous_titre: '',
   lignes: [{ libelle: 'Pour', valeur: 'Léa <img src=x onerror=alert(1)>' }], valeur_libelle: 'Valeur', valeur: '150 €',
   validite_libelle: 'Valable', validite: 'du 5 janvier 2027 au 5 janvier 2028', code_libelle: 'Votre code', code: 'RQND-7KQ2M-X9HTA',
-  biens: [{ etiquette: '', nom: 'Ofuro Futari', description: '', site: '' }], scanner: 'Scannez pour réserver en ligne avec votre code',
+  biens: [{ etiquette: '', nom: 'Ofuro Futari', description: '', site: '' }], scanner_bien: 'Découvrir ce logement', scanner_infos: 'Infos et conditions',
   url_utiliser: 'https://hote.test/utiliser/x#RQND', conditions: 'Conditions.', imprimer: 'Imprimer / Enregistrer en PDF', qr_svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
 }
 
@@ -161,7 +161,7 @@ test('LE TEST QUI COMPTE : le bon imprimable lit son jeton dans le FRAGMENT et l
   assert.equal(p.d.getElementById('code').textContent, 'RQND-7KQ2M-X9HTA')
   assert.equal(p.d.getElementById('validite').textContent, 'du 5 janvier 2027 au 5 janvier 2028')
   assert.equal(p.d.querySelector('#lignes img'), null, 'ce que l acheteur a tape reste du TEXTE')
-  assert.ok(p.d.querySelector('#qr svg'))
+  assert.ok(p.d.querySelector('#qr img[src^="data:image/svg+xml"]'))
   assert.equal(p.d.getElementById('vue').hidden, false)
   p.d.getElementById('imprimer').click()
   assert.ok(p.appels.some(a => a.u === 'print'))
@@ -169,10 +169,10 @@ test('LE TEST QUI COMPTE : le bon imprimable lit son jeton dans le FRAGMENT et l
 
 test('review 3.2 : un bon paye en mode TEST le dit, imprime compris', async () => {
   const jeton = 'j'.repeat(43)
-  const essai = charger('bon.html', `https://hote.test/bon#${jeton}`, () => ({ status: 200, corps: { bon: { ...BON, test: 'BON DE TEST — payé en mode test, il n’a aucune valeur.' } } }))
+  const essai = charger('bon.html', `https://hote.test/bon#${jeton}`, () => ({ status: 200, corps: { bon: { ...BON, test: 'CARTE DE TEST — payée en mode test, elle n’a aucune valeur.' } } }))
   await attendre()
   assert.equal(essai.d.getElementById('test').hidden, false)
-  assert.match(essai.d.getElementById('test').textContent, /BON DE TEST/)
+  assert.match(essai.d.getElementById('test').textContent, /CARTE DE TEST/)
   const vrai = charger('bon.html', `https://hote.test/bon#${jeton}`, () => ({ status: 200, corps: { bon: BON } }))
   await attendre()
   assert.equal(vrai.d.getElementById('test').hidden, true)
@@ -183,4 +183,95 @@ test('le bon imprimable : un fragment mal forme ne coute aucune requete', async 
   await attendre()
   assert.equal(p.appels.length, 0)
   assert.match(p.d.getElementById('etat').textContent, /n’est plus valable/)
+})
+
+// ─── Lot A1-bis (spec §15) : le site de chaque logement ──────────────────────
+const SITES = [
+  { etiquette: 'En centre-ville…', nom: 'Ofuro Futari', description: '', site: 'ofurofutari.fr', site_url: 'https://ofurofutari.fr/' },
+  { etiquette: '… ou à la montagne', nom: 'La bulle', description: '', site: 'coeurdevie65.com/la-bulle', site_url: '' },
+  // Un serveur d'avant le lot, ou un site douteux : la page ne fabrique JAMAIS
+  // un href depuis le texte, ni depuis un site_url qui ne serait pas https.
+  { etiquette: '', nom: 'Piège', description: '', site: 'javascript:alert(1)', site_url: 'javascript:alert(1)' }
+]
+
+function verifierSites (d, cartes) {
+  const attendus = cartes.filter(b => /^https:\/\//.test(b.site_url))
+  const a = [...d.querySelectorAll('#biens a.site')]
+  assert.deepEqual(a.map(e => e.getAttribute('href')), attendus.map(b => b.site_url), 'un lien seulement depuis un site_url https')
+  assert.deepEqual(a.map(e => e.textContent), attendus.map(b => b.site))
+  for (const e of a) {
+    assert.equal(e.getAttribute('target'), '_blank')
+    assert.match(e.getAttribute('rel'), /noopener/)
+    assert.match(e.getAttribute('rel'), /noreferrer/, 'review A1-bis, constat 3 : le site de l hote ne recoit pas l URL de la page')
+  }
+  assert.deepEqual([...d.querySelectorAll('#biens .site')].map(e => e.textContent), cartes.map(b => b.site), 'l adresse reste lisible, en texte')
+  assert.ok(![...d.querySelectorAll('#biens [href]')].some(e => /^javascript:/i.test(e.getAttribute('href'))))
+}
+
+test('LE TEST QUI COMPTE : la page d achat montre le site de chaque logement, en lien https seulement', async () => {
+  const offre = { ...OFFRE, contenu: { ...OFFRE.contenu, fr: { ...OFFRE.contenu.fr, biens: SITES } } }
+  const p = charger('offrir.html', `https://hote.test/offrir/${JETON}`, (u) => u.startsWith('/api/bon-public?') ? { status: 200, corps: offre } : null)
+  await attendre()
+  verifierSites(p.d, SITES)
+  assert.equal(p.d.querySelectorAll('#biens a.site').length, 1)
+  assert.equal(p.appels.length, 1, 'aucun appel de plus pour afficher les sites')
+})
+
+test('LE TEST QUI COMPTE : le bon imprimable montre le site de chaque logement, en lien https seulement', async () => {
+  // Le bon montre deux logements au plus (sa mise en page) : deux rendus.
+  const jeton = 'j'.repeat(43)
+  for (const cartes of [[SITES[0], SITES[2]], [SITES[1], SITES[0]]]) {
+    const p = charger('bon.html', `https://hote.test/bon#${jeton}`, () => ({ status: 200, corps: { bon: { ...BON, biens: cartes } } }))
+    await attendre()
+    verifierSites(p.d, cartes)
+    assert.equal(p.d.querySelectorAll('#biens a.site').length, 1)
+    assert.equal(p.appels.length, 1)
+  }
+})
+
+// ─── D22 (Thierry, 1er decembre 2026) : un QR par logement, vers son site ────
+test('LE TEST QUI COMPTE : le bon porte un QR par logement, seulement vers un site https bati par le serveur', async () => {
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" data-qr="x"><path stroke="#1B2340" d="M0 0h1"/></svg>'
+  const jeton = 'j'.repeat(43)
+  const cas = [
+    // [cartes, nombre de QR de logement attendus]
+    [[{ ...SITES[0], qr_svg: SVG }, { ...SITES[1], site_url: 'https://coeurdevie65.com/la-bulle', qr_svg: SVG.replace('"x"', '"y"') }], 2],
+    // un site douteux ou sans site_url : pas de QR, meme si un SVG arrivait
+    [[{ ...SITES[2], qr_svg: SVG }, { ...SITES[1], qr_svg: SVG }], 0],
+    // un site_url https sans SVG : pas de QR vide
+    [[{ ...SITES[0], qr_svg: '' }, { ...SITES[0], qr_svg: '<img src=x onerror=alert(1)>' }], 0],
+    // review D22, constat 2 : un SVG porteur de script n'est qu'une IMAGE, jamais du DOM
+    [[{ ...SITES[0], qr_svg: '<svg onload="alert(1)"><script>alert(2)</script></svg>' }], 1]
+  ]
+  for (const [cartes, attendus] of cas) {
+    const p = charger('bon.html', `https://hote.test/bon#${jeton}`, () => ({ status: 200, corps: { bon: { ...BON, biens: cartes } } }))
+    await attendre()
+    const qr = [...p.d.querySelectorAll('#biens .qr-bien')]
+    assert.equal(qr.length, attendus)
+    for (const q of qr) {
+      const img = q.querySelector('[role=img] > img')
+      assert.ok(img && img.getAttribute('src').startsWith('data:image/svg+xml'), 'le QR est une IMAGE du SVG du serveur')
+      assert.match(q.querySelector('[role=img]').getAttribute('aria-label'), /^https:\/\//)
+      assert.equal(q.querySelector('.phrase').textContent, 'Découvrir ce logement')
+    }
+    // review D22, constat 3 : chaque QR est dans la carte de SON logement, et porte SON site
+    const dom = [...p.d.querySelectorAll('#biens .bien')]
+    assert.equal(dom.length, cartes.length)
+    dom.forEach((carte, i) => {
+      const c = cartes[i]
+      const attendu = /^https:\/\//.test(c.site_url) && /^<svg[\s>]/.test(c.qr_svg) ? 1 : 0
+      assert.equal(carte.querySelectorAll('.qr-bien').length, attendu, `carte ${i} : son QR, et pas celui d une autre`)
+      if (!attendu) return
+      assert.equal(carte.querySelector('.qr-bien [role=img]').getAttribute('aria-label'), c.site_url)
+      const src = carte.querySelector('.qr-bien img').getAttribute('src')
+      // review 2 de D22, constat 2 : l'URL data: est ENCODEE — un `#` brut ouvrirait un fragment et casserait l'image
+      assert.equal(src, 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(c.qr_svg), 'l image est le SVG de CE logement, bien encode')
+      assert.ok(!src.includes('#'))
+    })
+    assert.equal(p.d.querySelectorAll('#biens svg, #biens script, #biens [onload], #biens [onerror]').length, 0, 'aucun SVG ni script dans le DOM')
+    assert.equal(p.d.querySelectorAll('#biens img').length, attendus, 'une image par QR, rien d autre')
+    assert.equal(p.d.getElementById('scanner').textContent, 'Infos et conditions', 'le petit QR : la page d informations et de conditions')
+    assert.ok(p.d.querySelector('#qr img[src^="data:image/svg+xml"]'), 'le petit QR reste')
+    assert.equal(p.d.querySelectorAll('#qr svg').length, 0)
+  }
 })

@@ -153,7 +153,7 @@ async function traiterBon (evenement, hote) {
   } catch (e) {
     console.error('[book-webhook] module des bons indisponible', sansSecrets(e.message))
     await alerter('bon_module_indisponible', hote.user_id, null,
-      `Module des bons indisponible (${e.message}) : ${evenement.type} non traite, Stripe le rejouera.`)
+      `Module des cartes cadeaux indisponible (${e.message}) : ${evenement.type} non traite, Stripe le rejouera.`)
     // 500 : Stripe rejouera l'evenement une fois le module repare.
     throw e
   }
@@ -171,7 +171,7 @@ async function traiterBon (evenement, hote) {
       console.error('[book-webhook] evenement de bon en echec', evenement.type, sansSecrets(e && e.message))
       await alerter('bon_evenement_en_echec', hote.user_id, null,
         `${evenement.type} (${objet.id || '?'}) non traite : ${e && e.message}. Stripe le rejoue ; `
-        + 'si l alerte revient, verifier le bon dans Stripe et dans la base.', `bon:${objet.id || evenement.id || ''}`)
+        + 'si l alerte revient, verifier la carte dans Stripe et dans la base.', `bon:${objet.id || evenement.id || ''}`)
     }
     throw e
   }

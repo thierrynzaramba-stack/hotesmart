@@ -293,10 +293,30 @@ async function lireBon (body, res) {
     // Le code n'est dechiffre QUE pour son porteur, et ne sort que vers lui.
     const code = dechiffrer(bon.code_chiffre)
     const contenu = contenuDuBon({ bon, offre, biens, code })
-    // Le QR (D9) : dessine ICI, en SVG, depuis une URL que nous batissons.
-    // Charge a la demande : seule la lecture d'un bon le paie.
-    contenu.qr_svg = await require('qrcode').toString(contenu.url_utiliser,
-      { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#1B2340', light: '#0000' } })
+    // Les QR : dessines ICI, en SVG, depuis des URL que nous batissons.
+    // Charges a la demande : seule la lecture d'un bon les paie.
+    // - le petit QR « Infos et conditions » (D9, D15) : « Utiliser mon bon » ;
+    // - D22 (Thierry, 1er decembre 2026) : un QR PAR LOGEMENT, vers son site —
+    //   seulement depuis `site_url`, l'adresse https SURE de urlDuSite (spec
+    //   §15) ; un logement sans `site_url` n'a pas de QR.
+    //   Le bon n'en montre que deux (sa mise en page) : on n'en dessine pas
+    //   plus. Un QR de logement qui echoue ne rend pas le bon illisible : le
+    //   logement s'affiche sans QR (review D22, constat 4).
+    const qrcode = require('qrcode')
+    const OPTIONS_QR = { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#1B2340', light: '#0000' } }
+    const QR_DE_LOGEMENT_MAX = 2
+    const [infos, ...parBien] = await Promise.all([
+      qrcode.toString(contenu.url_utiliser, OPTIONS_QR),
+      ...contenu.biens.map((b, i) => i < QR_DE_LOGEMENT_MAX && b.site_url
+        ? qrcode.toString(b.site_url, OPTIONS_QR).catch(e => {
+          // Le bon reste lisible, mais l'echec se voit (review 2 de D22, constat 1).
+          console.error('[bon-public] QR du logement', i, sansSecrets(e.message))
+          return ''
+        })
+        : '')
+    ])
+    contenu.qr_svg = infos
+    contenu.biens.forEach((b, i) => { b.qr_svg = parBien[i] })
     return res.status(200).json({ bon: contenu })
   } catch (e) {
     console.error('[bon-public] lecture du bon', sansSecrets(e.message))

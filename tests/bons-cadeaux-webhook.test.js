@@ -165,7 +165,7 @@ test('review 3.2 : un bon de TEST le dit, a l acheteur et a l hote', async () =>
   await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
   const [acheteur, hote] = m.envois.hote
   assert.match(acheteur.sujet, /^\[TEST\] /)
-  assert.match(acheteur.html, /BON DE TEST/)
+  assert.match(acheteur.html, /CARTE DE TEST/)
   assert.match(hote.sujet, /^\[TEST\] /)
   const vrai = monde()
   vrai.bon.livemode = true
@@ -389,8 +389,8 @@ test('review 8 : un remboursement dans une AUTRE devise n est pas applique', asy
   m.client.from = ((orig) => (t) => t === 'gift_cards' ? { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: 'bon-1', currency: 'EUR' }, error: null }) }) }) }) } : orig(t))(m.client.from)
   await traiter(evt('charge.refunded', { payment_intent: 'pi_1', amount_refunded: 3000, currency: 'usd' }), HOTE_A, m.deps)
   assert.equal(m.rpcs.filter(r => r.nom === 'bon_appliquer_remboursement').length, 0)
-  // Review 2, constat 3 : pas « reste gele » — le bon reste ACTIF, l'alerte le dit.
-  assert.ok(m.envois.alertes.some(a => a.type === 'bon_remboursement_non_applique' && /ACTIF/.test(a.detail)))
+  // Review 2, constat 3 : pas « reste gele » — la carte reste ACTIVE, l'alerte le dit (D23 : « carte », au feminin).
+  assert.ok(m.envois.alertes.some(a => a.type === 'bon_remboursement_non_applique' && /la carte reste ACTIVE/.test(a.detail)))
   assert.ok(!require('../lib/founder-notify').SANS_SMS.has('bon_remboursement_non_applique'))
 })
 
