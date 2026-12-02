@@ -1262,20 +1262,26 @@ async function reassigner (req, res) {
       reponse = { status: 'accepted', provider_id: choisi.id, prenom: choisi.first_name,
                   assignee: true }
     } else {
-      // ⚠ UNE PROPOSITION DOIT LAISSER UN VRAI DELAI DE REPONSE. Passe la veille
-      // du depart a 18 h, elle serait morte-nee : on refuse, et l'hote assigne
-      // directement s'il le souhaite.
-      // ⚠ `echeanceOffre` NE REND PLUS JAMAIS NULL depuis le retrait du plancher
-      // (8568741) : on propose a tout moment, et une veille deja passee retombe
-      // sur une heure. Le 409 « trop tard pour proposer » qui vivait ici etait
-      // donc devenu inatteignable — retire plutot que laisse en garde-fou d'un
-      // plancher qui n'existe plus. La garde reste cote base : une proposition
-      // sans echeance viole `menages_offre_datee`.
+      // ⚠ L'ECHEANCE (`echeanceOffre`) : 48 h au plus, une heure au moins — sauf
+      // dans la derniere heure du jour de depart, ou elle s'arrete a minuit et
+      // peut ne durer que quelques minutes (decision de Thierry du 2 decembre
+      // 2026 : proposer quand meme).
+      // ⚠ UN MENAGE PASSE NE SE PROPOSE PLUS (decision de Thierry, 30 novembre
+      // 2026 ; docs/specs/spec-menages-passes-et-annules.md) : l'hote l'attribue
+      // lui-meme avec « Assigner ». C'est le seul chemin qui propose SANS passer
+      // par `deciderParGarde`, donc sa garde est ici. La fiche n'offre plus le
+      // bouton sur un menage passe ; ce refus est ce qui tient si elle l'offrait.
+      // Une personne d'office, elle, est assignee plus haut : ce n'est pas une
+      // proposition.
+      const tropTard = 'Le départ est passé : attribuez ce ménage avec « Assigner ».'
+      if (!aVenir(departure_date)) return res.status(409).json({ error: tropTard })
+      // ⚠ `echeanceOffre` REND `null` QUAND LE JOUR DE DEPART EST FINI (minuit a
+      // Paris) : une proposition ne court jamais au-dela. Entre la garde
+      // ci-dessus et ce calcul, seul le passage de minuit peut le produire — le
+      // meme refus, donc. La garde reste aussi cote base : une proposition sans
+      // echeance viole `menages_offre_datee`.
       const echeance = echeanceOffre(departure_date)
-      if (!echeance) {
-        console.error('[menages] echeance introuvable — proposition refusee')
-        return res.status(500).json({ error: 'Proposition impossible' })
-      }
+      if (!echeance) return res.status(409).json({ error: tropTard })
       // ⚠ LA PROPOSITION DE L'HOTE RESTE A UNE PERSONNE (spec
       // proposition-par-rang) : elle s'ecrit dans le tour, comme une liste d'un.
       maj = { ...maj, proposee_a: [String(choisi.id)], offered_to: null, offered_at: new Date().toISOString(),
@@ -1776,11 +1782,18 @@ async function rattraperMenagesSansPersonne (userId, refs) {
       // ⚠ LE TOUR ENTIER (spec proposition-par-rang) : toutes les candidates du
       // plus petit rang, avec une echeance qui partage le temps restant entre
       // les rangs a venir.
-      const tour = choix.proposees || []
+      // ⚠ UNE ECHEANCE NULLE VEUT DIRE « PAS DE PROPOSITION » (jour de depart
+      // fini, `echeanceOffre`) : le tour tombe, comme dans `colonnesAssignation`.
+      // Garde l'invariant « tour non vide => echeance » (`menages_offre_datee`).
+      const echeanceBrute = (choix.proposees || []).length
+        ? echeanceOffre(m.departure_date, maintenant, choix.rangsRestants) : null
+      const tour = echeanceBrute ? (choix.proposees || []) : []
       if (!choix.providerId && !tour.length) continue
-      const echeance = tour.length ? echeanceOffre(m.departure_date, maintenant, choix.rangsRestants) : null
+      const echeance = tour.length ? echeanceBrute : null
       const k = `${choix.providerId}|${JSON.stringify(tour)}|${echeance}`
-      if (!groupes.has(k)) groupes.set(k, { choix, echeance, menages: [] })
+      // Le choix garde le tour EFFECTIF : c'est lui que l'ecriture et l'avis
+      // relisent plus bas, jamais le tour brut du moteur.
+      if (!groupes.has(k)) groupes.set(k, { choix: { ...choix, proposees: tour }, echeance, menages: [] })
       groupes.get(k).menages.push(m)
     }
 
