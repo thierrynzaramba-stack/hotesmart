@@ -290,8 +290,8 @@ moteur §3.6).
 | D22 | *(1er décembre 2026, en recette du lot A1-bis ; amende D9 et D15)* **Un QR code PAR LOGEMENT sur le bon, vers le site du logement** — la réservation se fait sur le site, et le code se saisit dans une case « carte cadeau » avant le paiement (lot B1). La page « Utiliser mon bon » reste telle quelle, comme page d'**informations et de conditions**, atteinte par un **QR plus petit** que les deux autres. Détail : §15 bis. |
 | D23 | *(1er décembre 2026, 16 h 46)* **« Carte cadeau », plus « bon cadeau »**, dans tout texte montré à l'acheteur, au bénéficiaire ou à l'hôte (pages, e-mails, alertes, sites vitrines), au féminin (« Cette carte a été annulée »). **Ne changent pas** : les adresses (`/bon`, `/utiliser`, qui sont dans les e-mails déjà envoyés), les noms du code et de la base, les journaux techniques, et les documents techniques, où « bon » reste le nom interne de l'objet. Détail : §15 ter. |
 | D24 | *(2 décembre 2026)* Le petit QR « Infos et conditions » **en bas de la carte, au centre**, sous les conditions ; la carte réduit le texte d'un long message pour qu'il tienne. Détail : §15 quater. |
-| D25 | *(2 décembre 2026)* **D'ici B2, le ré-crédit d'une carte après annulation se fait à la main**, sur signalement de Thierry. Détail : §16.8. |
-| D26 | *(2 décembre 2026)* La case « Carte cadeau » **ne s'affiche que sur les logements d'une offre**. Détail : §16.8. |
+| D25 | *(2 décembre 2026, réponse revue par Thierry)* **B2 aussi avant Noël** : le ré-crédit automatique d'une carte après annulation dans le délai de la politique part **avec** B1, dès la mise en production. Détail : §16.8. |
+| D26 | *(2 décembre 2026, réponse revue par Thierry)* La case « Carte cadeau » **s'affiche sur tous les logements** ; un code sur un logement hors offre est refusé. Détail : §16.8. |
 
 ### 4.3 Vérifications
 
@@ -1080,19 +1080,23 @@ refus qu'un code inconnu).
    point 2), puis le paiement avec code (points 3 à 6) ;
 4. `lib/moteur-creation.js` et `api/book-webhook.js` : conversion de la tenue,
    `echecCertain` (point 7), expiration (point 9) ;
-5. `pages/book.html` : la case, la déduction dans le récapitulatif
+5. `pages/book.html` : la case (sur tous les logements, D26), la déduction dans le récapitulatif
    (« Carte cadeau − 80 € · À payer 70 € »), les refus traduits ;
 6. `lib/email-voyageur.js` : confirmation et remboursement disent les deux
    montants séparément ;
 7. ouverture de « Utiliser ma carte » et date `redeem_opens_on` ramenée au
-   jour de la mise en production.
+   jour de la mise en production ;
+8. le ré-crédit automatique à l'annulation (D25, §16.5).
 
-### 16.5 Ce qui reste au lot B2 (janvier)
+### 16.5 B2 avant Noël aussi (D25)
 
-Le ré-crédit **automatique** d'une carte quand une réservation est annulée
-dans le délai de sa politique (D6) — il touche le dispatcher du cœur, et se
-code seul —, la fiche de réservation (« payé par carte cadeau : 80 € ») et le
-bloc Revenus (D14). **Question 1 à Thierry**, plus bas.
+Le ré-crédit **automatique** à l'annulation (D6) part avec B1 : un commit 8,
+après le 7, sur la même branche — un consommateur du dispatcher compare la date
+d'annulation à la politique figée sur la tentative et appelle `bon_recrediter`
+(`reason = annulation_politique`), une fois par tentative. Il touche le
+dispatcher du cœur : il se code seul. La fiche de réservation (« payé par carte
+cadeau : 80 € ») et le bloc Revenus (D14) suivent sur une branche à part,
+avant Noël.
 
 ### 16.6 Case performance (le lot touche `pages/book.html`)
 
@@ -1122,12 +1126,18 @@ juste après le merge (règle 5 du chef de file).
 
 ### 16.8 Décisions de Thierry (2 décembre 2026)
 
-- **D25 — d'ici B2, le ré-crédit après annulation se fait à la main** : une
-  annulation dans le délai de remboursement ne re-crédite pas la carte toute
-  seule ; Thierry le signale, le ré-crédit passe par `bon_recrediter`
-  (`reason = manuel`). B1 reste avant Noël, B2 en janvier.
-- **D26 — la case « Carte cadeau » ne s'affiche que sur les logements d'une
-  offre** (Ofuro Futari et La bulle aujourd'hui). La page le sait par la
-  lecture qu'elle fait déjà (`GET /api/book-public` rend un drapeau, aucun
-  appel de plus) ; le serveur refuse de toute façon un code sur un logement
-  hors offre.
+Deux questions posées, puis reposées à sa demande ; ce sont les **secondes
+réponses** qui valent.
+
+- **D25 — B2 aussi avant Noël.** Le ré-crédit **automatique** d'une carte
+  quand une réservation payée avec elle est annulée dans le délai de sa
+  politique (D6, §7.2 premier point) part **avec B1**, dès la mise en
+  production : aucune période où il se ferait à la main. La fiche de
+  réservation et le bloc Revenus (§7.2, points 2 à 4) suivent juste après,
+  avant Noël. Coût annoncé à Thierry : B1 sort environ deux jours plus tard.
+  ⚠ Le ré-crédit touche le **dispatcher du cœur**
+  (`lib/booking-changes-dispatch.js`) : il se code seul, jamais en parallèle
+  d'un chantier cœur et sync — à dire au chef de file à la remise.
+- **D26 — la case « Carte cadeau » s'affiche sur tous les logements.** Un code
+  saisi sur un logement qui n'est dans aucune offre de la carte est refusé,
+  avec le même message qu'un code inconnu (§7.1 point 2).
