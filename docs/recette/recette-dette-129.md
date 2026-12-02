@@ -99,9 +99,49 @@ elle ne remplace pas le passage 1, qui ne se fait qu'en direct.
 expliquées. **Les critères du passage 2 ne s'appliquent qu'aux lignes
 postérieures au passage 1.**
 
-#### Passages 1 et 2 — à faire
+#### Preuve close — 2 décembre 2026, 23:01 (décision du chef de file)
 
-Au prochain vrai message de voyageur, Thierry présent : passage 1 dans les
-10 minutes, passage 2 au moins 15 minutes après. Le go de
-`fix-envoi-trop-de-requetes`, puis celui de `logement-heures`, attendent ces deux
-verdicts (décision du chef de file du 2 décembre 2026).
+**Le message réel.** Bien `1655ab32` (Booking), message du voyageur
+`sent_at` 21:18:25 UTC, ligne créée à 21:18:48 — 23 secondes après, donc par le
+webhook. À 21:35, la ligne était déjà réconciliée par l'import (fil
+`cf540a34`, `provider_msg_id` posé, `copies = 1`). Réponse de l'hôte depuis le
+canal à 21:28:27, entrée par l'import seul, `copies = 1`.
+
+**Passage 1 — impraticable tel qu'écrit, remplacé.** L'état « webhook seul » ne
+dure que jusqu'au passage suivant de l'import (`*/10`) : ici, environ une
+minute, pas dix. Une requête collée à la main ne le saisit pas de façon fiable.
+⚠ **La consigne « dans les 10 minutes » de l'en-tête de la requête est fausse
+pour cette raison** : la fenêtre se termine au prochain import, pas dix minutes
+après le message.
+
+**Preuve de remplacement, acceptée par le chef de file : le webhook pose le
+fil.** Elle est logique, pas statistique. Quatre messages de DEMANDES — sans
+réservation —, tous créés par le webhook (`created_at` 2 à 3 secondes après
+`sent_at`) :
+
+| `sent_at` (UTC) | fil |
+|---|---|
+| 24/11 05:44:30 | `38171d62` |
+| 24/11 16:01:40 | `688291db` |
+| 24/11 16:16:57 | `688291db` |
+| 02/12 14:31:29 | `90d93464` |
+
+Tous sont aujourd'hui réconciliés (`provider_msg_id` posé), `copies = 1`. Or
+`lignesDuMemeFil` (`lib/record-message.js`) ne retrouve une copie entrante que
+par la réservation OU par le fil. Sans réservation, seul le fil a pu rattacher
+la ligne du webhook à celle de l'import : **la ligne du webhook portait donc le
+fil.** Sans lui, l'import aurait inséré une seconde ligne, et `copies` vaudrait 2.
+
+**Passage 2 — la requête collée à 21:35 UTC, 17 minutes après le message :
+conforme.** VERDICT : 177 lus, 4 biens, 2 fautives — les deux lignes du 28/11,
+antérieures et expliquées (dette 163). Aucune ligne « webhook seul ». Les lignes
+postérieures au message (21:18:25 et 21:28:27) : fil présent, fil au cœur,
+`copies = 1`, non réconciliée `false`. Seule ligne « fil = AUCUN » : le 01/12,
+antérieure et expliquée (dette 164).
+
+**Pas de surveillance en direct** : jugée inutile par le chef de file.
+
+**Conséquences (chef de file)** : le créneau cœur & sync se libère ;
+`fix-envoi-trop-de-requetes` n'attend plus que le go de Thierry, puis
+`logement-heures` dans l'ordre de leurs go ; le lot B de l'information
+manquante (dette 169) peut démarrer.

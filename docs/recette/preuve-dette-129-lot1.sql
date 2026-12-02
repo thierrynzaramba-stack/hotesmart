@@ -12,7 +12,10 @@
 -- L'IMPORT PASSE TOUTES LES 10 MINUTES.
 --
 -- PASSAGE 1, TOUT DE SUITE apres un message
--- d'un voyageur (moins de 10 minutes) :
+-- d'un voyageur, AVANT le prochain import
+-- (il passe a :00, :10, :20... — la fenetre
+-- peut ne durer qu'une minute ; mesure du
+-- 2 decembre 2026, voir recette-dette-129.md) :
 --   sa ligne doit dire « webhook seul » ET
 --   porter un fil (preuve de l'entree webhook).
 --   Si elle n'apparait pas encore, ou dit deja
