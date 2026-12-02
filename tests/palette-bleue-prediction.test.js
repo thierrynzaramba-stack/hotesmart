@@ -36,17 +36,19 @@ const tsl = (h) => {
 }
 const bleute = (h) => { const { t, s } = tsl(h); return s > 0.08 && t >= 190 && t <= 230 }
 
-test('LE TEST QUI COMPTE : aucun séjour, aucun état de nuit, aucune entrée de légende dans la bande bleue des niveaux', () => {
+test('LE TEST QUI COMPTE : aucun séjour, aucun état de nuit dans la bande bleue des niveaux', () => {
   const regles = [
     ...(sansCommentaires.match(/\.yp-seg[^{]*\{[^}]*\}/g) || []),
-    ...(sansCommentaires.match(/\.yp-table tr\.e-[a-z]+[^{]*\{[^}]*\}/g) || []),
+    // Toutes les lignes d'etat, passe compris (review du 2 decembre 2026 :
+    // `.yp-table tr.passe.e-vide` echappait au balayage).
+    ...(sansCommentaires.match(/\.yp-table tr(?:\.[a-z-]+)*\.e-[a-z-]+[^{]*\{[^}]*\}/g) || []),
     ...(sansCommentaires.match(/\.qpb-bande--auto\s*\{[^}]*\}/g) || [])
   ]
   assert.ok(regles.length >= 8, `${regles.length} règles de séjour et d'état trouvées`)
-  const legende = sansCommentaires.match(/\$\{(?:a \? |p \? )?[bc]\('[^']*', '[^']*'/g) || []
-  assert.ok(legende.length >= 8, `${legende.length} entrées de légende trouvées`)
+  // (Plus de legende depuis le 2 decembre 2026 — decision de Thierry,
+  // docs/specs/spec-dettes-159-160.md §8 : seules les regles de la page restent.)
   const fautifs = []
-  for (const bloc of [...regles, ...legende]) {
+  for (const bloc of regles) {
     for (const h of bloc.match(/#[0-9A-Fa-f]{6}\b/g) || []) {
       if (bleute(h)) fautifs.push(`${h} dans « ${bloc.replace(/\s+/g, ' ').slice(0, 60)} »`)
     }
@@ -61,23 +63,15 @@ test('LE TEST QUI COMPTE : aucun séjour, aucun état de nuit, aucune entrée de
     + '\nDécision de Thierry du 30 novembre 2026 : séjour à l’encre, états en neutres.')
 })
 
-test('le séjour de cette année est à l’encre, et la légende porte les couleurs du tableau', () => {
+test('le séjour de cette année est à l’encre, et les séjours non confirmés et N-1 ont chacun leur règle', () => {
   assert.match(sansCommentaires, /\.yp-seg \{[^}]*background: var\(--text\)/)
-  assert.match(sansCommentaires, /\$\{b\('var\(--text\)', 'séjour'/)
-  // La légende n'est une légende que si elle porte les couleurs du tableau.
-  const PAIRES = [
-    [/\.yp-seg\.grise \{ background: (#[0-9A-F]{6}); \}/i, 'non confirmé'],
-    [/\.yp-seg\.n1 \{ background: (#[0-9A-F]{6}); \}/i, 'séjour N-1 vendu à ce délai'],
-    [/\.yp-seg\.n1\.grise \{ background: (#[0-9A-F]{6}); \}/i, 'N-1 vendu plus tard']
-  ]
-  for (const [re, libelle] of PAIRES) {
-    const css = (re.exec(sansCommentaires) || [])[1]
-    assert.ok(css, `règle introuvable pour « ${libelle} »`)
-    assert.ok(sansCommentaires.includes(`\${b('${css}', '${libelle}'`), `la légende « ${libelle} » ne porte pas ${css}`)
+  // (La legende qui les reprenait a ete supprimee le 2 decembre 2026.)
+  for (const re of [/\.yp-seg\.grise \{ background: (#[0-9A-F]{6}); \}/i, /\.yp-seg\.n1 \{ background: (#[0-9A-F]{6}); \}/i, /\.yp-seg\.n1\.grise \{ background: (#[0-9A-F]{6}); \}/i]) {
+    assert.ok(re.exec(sansCommentaires), `règle introuvable : ${re}`)
   }
 })
 
-test('« pas encore ouverte » : gris pointillé, distinct de « non renseignée » ; « à vendre » en neutre', () => {
+test('« pas encore ouverte » : gris pointillé, distinct de « non renseignée »', () => {
   const attente = (sansCommentaires.match(/\.yp-table tr\.e-attente td:first-child \{[^}]*\}/) || [])[0]
   assert.match(attente, /dotted var\(--text3\)/)
   const inconnue = (sansCommentaires.match(/\.yp-table tr\.e-inconnue td:first-child \{[^}]*\}/) || [])[0]
@@ -93,14 +87,6 @@ test('« pas encore ouverte » : gris pointillé, distinct de « non renseignée
   for (const h of inconnue.match(/#[0-9A-Fa-f]{6}/g) || []) {
     assert.ok(rapport(text3, h) >= 1.3, `« pas encore ouverte » (${text3}) et « non renseignée » (${h}) se confondent`)
   }
-  // ⚠ LA LEGENDE DESSINE L'ETAT COMME SA LIGNE — carre blanc a bord gauche
-  // pointille —, PAS UNE BARRE (review du 30 novembre 2026) : en barre
-  // --text3 elle etait a 1,21:1 de la barre « sejour N-1 », meme forme.
-  assert.match(sansCommentaires, /\$\{a \? pt\('pas encore ouverte'/)
-  assert.doesNotMatch(sansCommentaires, /b\([^)]*'pas encore ouverte'/, '« pas encore ouverte » ne doit pas être une barre de légende')
-  assert.match(sansCommentaires, /\.yp-lg\.pointille i \{[^}]*border-left: 2px dotted var\(--text3\)/)
-  assert.match(sansCommentaires, /const pt = \(texte, titre = ''\) =>\s*`<span class="yp-lg pointille"/)
-  assert.match(sansCommentaires, /\$\{c\('var\(--bg2\)', 'à vendre'/)
   assert.match(sansCommentaires, /\.qpb-bande--auto \{[^}]*dashed var\(--text2\)/)
 })
 
