@@ -13,7 +13,7 @@
 // refuse en 400 avec un message ecrit pour l'hote, et en 403 un membre non
 // titulaire.
 
-// Les dix champs de l'ecran, dans l'ordre ou l'hote les rencontre. `id` est
+// Les douze champs de l'ecran, dans l'ordre ou l'hote les rencontre. `id` est
 // l'identifiant DANS LE FORMULAIRE (donc ce qui porte le focus et le message),
 // `api` le nom attendu par l'endpoint. Les deux diffèrent : l'ecran est en
 // francais, l'API en anglais, et melanger les deux a deja coute un champ muet.
@@ -24,6 +24,12 @@ const CHAMPS = [
   { id: 'prix_base', api: 'base_price', type: 'nombre', requis: true, min: 1, max: 100000 },
   { id: 'voyageurs_inclus', api: 'included_guests', type: 'entier', min: 1, max: 20 },
   { id: 'supplement', api: 'extra_guest_fee', type: 'nombre', min: 0, max: 100000 },
+  // ⚠ LES DEUX HEURES, OBLIGATOIRES ET VIDES A L'OUVERTURE (decisions de
+  // Thierry du 22 novembre et du 2 decembre 2026) : une heure pre-remplie
+  // partirait chez le voyageur sans avoir ete choisie. Le serveur les exige
+  // aussi, et les met en forme avec le module de l'etape 1.
+  { id: 'checkin', api: 'checkin_time', type: 'heure', requis: true },
+  { id: 'checkout', api: 'checkout_time', type: 'heure', requis: true },
   { id: 'adresse', api: 'address', type: 'texte', max: 200 },
   { id: 'code_postal', api: 'zip_code', type: 'texte', max: 20 },
   { id: 'ville', api: 'city', type: 'texte', max: 100 },
@@ -55,7 +61,15 @@ function valeursDuFormulaire (form) {
   return out
 }
 
-// Le premier refus seulement : on ne montre pas dix messages a la fois, et le
+// Une heure telle que la donne un champ `type="time"` au pas d'une minute.
+// ⚠ UNE SEULE FORME POUR LES DEUX ECRANS QUI CREENT UN LOGEMENT : celui-ci et
+// l'etape « Vos biens » de l'inscription (pages/onboarding.html) l'importent.
+// ⚠ L'ECRAN N'EST PAS PLUS PERMISSIF QUE LE SERVEUR : tout ce qui passe ici
+// passe `normaliserHeure` (lib/heures-logement.js). L'inverse n'est pas vrai —
+// le serveur accepte aussi « 16h » —, et c'est le sens sur.
+const HEURE_RE = /^([01]\d|2[0-3]):[0-5]\d$/
+
+// Le premier refus seulement : on ne montre pas douze messages a la fois, et le
 // focus va sur le champ nomme. Rend `null` quand la saisie est acceptable.
 //
 // ⚠ LES BORNES SONT LUES DANS `CHAMPS`, PAS RECOPIEES. Avant, `CHAMPS.min` et
@@ -75,7 +89,13 @@ function refusDeSaisie (valeurs) {
   for (const champ of CHAMPS) {
     const brut = v[champ.api]
     if (brut == null || brut === '') {
-      if (champ.requis) return { champ: champ.id, cle: 'nouveau.faute_' + champ.id }
+      if (champ.requis) {
+        return { champ: champ.id, cle: champ.type === 'heure' ? 'acc.hour_required' : 'nouveau.faute_' + champ.id }
+      }
+      continue
+    }
+    if (champ.type === 'heure') {
+      if (!HEURE_RE.test(String(brut))) return { champ: champ.id, cle: 'acc.hour_invalid' }
       continue
     }
     if (champ.type === 'texte') {
@@ -118,4 +138,4 @@ function refusDeSaisie (valeurs) {
   return null
 }
 
-export { CHAMPS, valeursDuFormulaire, refusDeSaisie, valeurDuChamp }
+export { CHAMPS, valeursDuFormulaire, refusDeSaisie, valeurDuChamp, HEURE_RE }

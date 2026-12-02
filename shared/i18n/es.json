@@ -1795,5 +1795,8 @@
   "charges.factures_sans_entite": "Facturas sin entidad jurídica",
   "charges.refus_bien_requis": "Elija el alojamiento: una factura sin entidad jurídica es la de un alojamiento.",
   "yfe.ajouter": "Añadir un evento",
-  "yfe.ajouter_titre": "Abre la ventana de eventos de este alojamiento: añadir un evento, eliminar uno o dejar de tenerlo en cuenta."
+  "yfe.ajouter_titre": "Abre la ventana de eventos de este alojamiento: añadir un evento, eliminar uno o dejar de tenerlo en cuenta.",
+  "nouveau.checkin": "Hora de llegada",
+  "nouveau.checkout": "Hora de salida",
+  "nouveau.heures_aide": "Se envían a sus huéspedes en sus mensajes. Podrá cambiarlas en la ficha del alojamiento."
 }

@@ -21,7 +21,9 @@
      nom, capacité, prix de base — et le prix de base l'est pour deux raisons
      que l'hôte ne voit pas : il sert de plancher au plan tarifaire provisionné
      et il autorise l'activation d'un canal (`lib/garde-activation.js`). Rien
-     n'est retiré, rien n'est ajouté.
+     n'est retiré. DEUX CHAMPS AJOUTÉS depuis l'étape 2 des heures du logement
+     (décisions de Thierry du 2 décembre 2026) : l'heure d'arrivée et l'heure
+     de départ, obligatoires et vides à l'ouverture — douze champs en tout.
 
      CE QUE L'ANCIEN ÉCRAN N'AVAIT PAS :
      · l'i18n (il était en texte dur, en français seulement) ;
@@ -139,7 +141,7 @@
     <h1 class="h2" data-i18n="nouveau.title"></h1>
   </div>
 
-  <!-- ⚠ LE REFUS SE DIT AVANT LE FORMULAIRE, pas après dix champs remplis. Un
+  <!-- ⚠ LE REFUS SE DIT AVANT LE FORMULAIRE, pas après douze champs remplis. Un
        membre délégué recevra 403 à l'envoi : on ne montre jamais ce qui mène à
        un refus (décision de Thierry, 20 octobre 2026). -->
   <section class="card nou-message" data-bind="refus" hidden role="status">
@@ -201,6 +203,25 @@
         <span class="nou-erreur-champ" id="supplement-faute" data-erreur="supplement" hidden></span>
       </div>
     </div>
+
+    <!-- ⚠ LES DEUX HEURES, OBLIGATOIRES ET VIDES (décisions de Thierry du
+         22 novembre et du 2 décembre 2026) : pas de valeur proposée, une heure
+         pré-remplie partirait chez le voyageur sans avoir été choisie. -->
+    <div class="nou-duo">
+      <div class="nou-champ">
+        <label for="checkin" data-i18n="nouveau.checkin"></label>
+        <input type="time" id="checkin" name="checkin" required step="60"
+               aria-describedby="heures-aide checkin-faute">
+        <span class="nou-erreur-champ" id="checkin-faute" data-erreur="checkin" hidden></span>
+      </div>
+      <div class="nou-champ">
+        <label for="checkout" data-i18n="nouveau.checkout"></label>
+        <input type="time" id="checkout" name="checkout" required step="60"
+               aria-describedby="heures-aide checkout-faute">
+        <span class="nou-erreur-champ" id="checkout-faute" data-erreur="checkout" hidden></span>
+      </div>
+    </div>
+    <span class="nou-aide" id="heures-aide" data-i18n="nouveau.heures_aide"></span>
 
     <div class="nou-champ">
       <label for="adresse" data-i18n="nouveau.adresse"></label>
@@ -364,7 +385,7 @@ function direMessage (texte, fautif) {
 
 function montrerRefus (refus) {
   // Les messages de champ d'abord, puis le focus sur le premier fautif : sans
-  // lui, l'hôte doit chercher lui-même lequel des dix champs est en cause.
+  // lui, l'hôte doit chercher lui-même lequel des douze champs est en cause.
   for (const el of form.querySelectorAll('[data-erreur]')) {
     el.hidden = true
     el.textContent = ''
