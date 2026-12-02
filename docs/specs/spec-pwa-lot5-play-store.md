@@ -32,13 +32,11 @@ le site en direct.
 | Q3 | **Application « consultation seule »** : l'application Android ne vend rien. L'abonnement se prend sur le site, avec Stripe, sans commission Google. Dans l'application, la page Abonnement dit seulement que l'abonnement se gère sur le site, sans lien (§4, point 2). Écarté : le paiement Google (10 % sur les abonnements, plus 5 % de frais de paiement). | 2 déc. 2026 |
 | Q4 | **Nom affiché sur le Play Store : « HôteSmart »**, le même nom que l'application installée (manifeste). Il peut changer plus tard. | 2 déc. 2026 |
 | Q5 | **Identifiant de l'application (nom de paquet) : `com.hotesmart.app`.** Définitif : il ne change plus après la première publication. Laisse la place à une seconde application plus tard (par exemple `com.hotesmart.menages` pour les prestataires). | 2 déc. 2026 |
+| Q6 | **Périmètre : l'application de l'hôte seule.** Les prestataires gardent leur lien web (`/apps/menages/public`, installable avec son propre manifeste « Ménages »). Une seconde application pour elles pourra venir plus tard. | 2 déc. 2026 |
 | — | Compte créé le 2 décembre 2026. Déclarations faites à la création : une application prévue ; revenus par **abonnements** ; aucune catégorie sensible ; site déclaré `https://hotesmart.vercel.app` (non public). Vérification d'identité et du téléphone : prévue le 3 décembre. | 2 déc. 2026 |
 
 ## 3. Questions ouvertes (posées à Thierry une par une)
 
-- **Q6 — Le périmètre** : l'application de l'hôte seule. La page de la
-  prestataire (`/apps/menages/public`) reste un lien web, avec son propre
-  manifeste « Ménages », et peut devenir une seconde application plus tard.
 - **Q7 — L'adresse et le téléphone publics** (statut de commerçant) : lesquels ?
 - **Q8 — La politique de confidentialité** : le Play Store exige une page
   publique. **Il n'en existe aucune aujourd'hui** dans `pages/` ni `public/`.
