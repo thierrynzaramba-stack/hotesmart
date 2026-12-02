@@ -200,9 +200,20 @@
        13 septembre 2026. « Vendue », « Fermée », « Non renseignée » répétés
        trente fois occupaient une colonne entière pour dire ce qu'une teinte
        dit sans être lue. La légende l'explique une fois, en tête. */
-    .yp-table tr.e-vendue  { background: #E8F2EC; box-shadow: inset 3px 0 0 #2E7D52; }
-    .yp-table tr.e-fermee  { background: #FBF1DA; box-shadow: inset 3px 0 0 #B8860B; }
-    .yp-table tr.e-inconnue{ background: var(--bg); box-shadow: inset 3px 0 0 #C9C9C9; }
+    /* ⚠ LA LÉGENDE DESSINE CHAQUE ÉTAT COMME SA LIGNE, AVEC LA MÊME RÈGLE (dette 159,
+       décision de Thierry du 2 décembre 2026, sur une proposition dessinée). Le
+       carré `.yp-lg i.<état>` est déclaré dans le MÊME sélecteur que la ligne
+       `.yp-table tr.<état>` : fond et trait gauche ne peuvent pas diverger. Trois
+       carrés presque blancs (« à vendre », « non renseignée », « passée, restée
+       vide », 1,04 à 1,09:1 entre eux) se distinguent désormais par la FORME de
+       leur bord gauche, comme les lignes. */
+    .yp-table tr.e-vendue,  .yp-lg i.e-vendue  { background: #E8F2EC; box-shadow: inset 3px 0 0 #2E7D52; }
+    .yp-table tr.e-fermee,  .yp-lg i.e-fermee  { background: #FBF1DA; box-shadow: inset 3px 0 0 #B8860B; }
+    .yp-table tr.e-inconnue, .yp-lg i.e-inconnue { background: var(--bg); box-shadow: inset 3px 0 0 #C9C9C9; }
+    /* « À vendre » n'a pas de style de ligne : sa marque est la pastille de
+       niveau. Son carré est blanc et sans trait — c'est l'absence de bord qui
+       le distingue des trois autres états neutres. */
+    .yp-lg i.e-vide { background: var(--bg); }
     /* ⚠ « PAS ENCORE OUVERTE » A SA MARQUE (lot 4.6.0) : ni l'ambre de
        « fermée » (l'hôte n'a rien fermé), ni le gris CLAIR à tirets de « non
        renseignée » (personne n'a rien oublié). La fenêtre glisse, la nuit
@@ -211,16 +222,16 @@
        niveau 2 en bleu acier (#AFC9DF), donc lu comme ce niveau. Décision de
        Thierry : gris POINTILLÉ, plus foncé que celui de « non renseignée »
        (docs/specs/spec-palette-niveaux-bleue.md §4). */
-    .yp-table tr.e-attente { background: var(--bg); box-shadow: inset 3px 0 0 var(--text3); }
-    .yp-table tr.e-attente td:first-child { border-left: 2px dotted var(--text3); }
+    .yp-table tr.e-attente, .yp-lg i.e-attente { background: var(--bg); box-shadow: inset 3px 0 0 var(--text3); }
+    .yp-table tr.e-attente td:first-child, .yp-lg i.e-attente { border-left: 2px dotted var(--text3); }
     .yp-attente { font-size: 11.5px; color: var(--text3); }
-    .yp-table tr.e-inconnue td:first-child { border-left: 2px dashed #D8D8D8; }
+    .yp-table tr.e-inconnue td:first-child, .yp-lg i.e-inconnue { border-left: 2px dashed #D8D8D8; }
     /* ⚠ LE PASSÉ RESTE SOUS LES YEUX, ÉTEINT. C'est la base de réflexion de
        l'hôte : le masquer lui retirerait le seul mois dont il connaît déjà la
        réponse. Une nuit passée VENDUE garde sa couleur pleine et son prix ;
        restée vide, elle s'éteint — sans un mot. */
     .yp-table tr.passe td { color: var(--text3); }
-    .yp-table tr.passe.e-vide { background: #FAFAFA; box-shadow: inset 3px 0 0 #E4E4E4; }
+    .yp-table tr.passe.e-vide, .yp-lg i.passe.e-vide { background: #FAFAFA; box-shadow: inset 3px 0 0 #E4E4E4; }
     .yp-table tr.passe.e-vendue { background: #EFF5F1; box-shadow: inset 3px 0 0 #9DC4AE; }
     .yp-table tr.passe.e-vendue td { color: var(--text2); }
     .yp-table tr.we.e-vide:not(.passe) { background: var(--bg2); }
@@ -312,8 +323,8 @@
        bord gauche pointillé — pas une barre grise. En barre --text3, elle
        était à 1,21:1 de la barre « séjour N-1 » (#8C8C8C), même forme, même
        teinte : un hôte la lisait comme un séjour de l'an dernier (review du
-       30 novembre 2026). */
-    .yp-lg.pointille i { background: var(--bg); border-left: 2px dotted var(--text3); }
+       30 novembre 2026). Depuis la dette 159, sa règle est celle de la ligne
+       (`.yp-lg i.e-attente`, plus haut), comme pour tous les états. */
     .yp-table tr.cliquable { cursor: pointer; }
     .yp-table tr.cliquable:hover td { filter: brightness(0.975); }
     .yp-table tr.ouverte-d td { box-shadow: inset 0 -1px 0 var(--border2); }
@@ -582,7 +593,14 @@
     .qpb-mois h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text3); margin-bottom: 6px; }
     .qpb-l { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 6px; background: var(--bg); }
     .qpb-l.vise { outline: 2px solid var(--text); outline-offset: 2px; }
-    .qpb-l.coupee { opacity: .55; }
+    /* ⚠ ON ATTÉNUE LE FOND ET LE BORD, JAMAIS L'ENCRE (dette 160, même règle
+       que shared/yield-evenements.css). L'opacité .55 portait sur toute la
+       ligne, pastille comprise : en bleu acier, le chiffre du niveau 3 tombait
+       à 2,45:1, celui du 2 à 2,92:1 — alors que le niveau est précisément ce
+       qui reste à lire quand la période ne compte plus. Le nom passe en
+       --text2 (4,88:1 sur --bg2) ; la pastille garde ses couleurs. */
+    .qpb-l.coupee { background: var(--bg2); border-style: dashed; border-color: var(--border2); }
+    .qpb-l.coupee .qpb-l-txt b { color: var(--text2); }
     .qpb-l-txt { display: flex; flex-direction: column; min-width: 0; flex: 1 1 200px; }
     .qpb-l-txt b { font-size: 13.5px; }
     .qpb-quand { font-size: 11.5px; color: var(--text2); }
@@ -1458,19 +1476,21 @@
     // cherchait une ligne « pas encore ouverte » qui n'existe pas.
     const a = (d.nuits || []).some(n => n.hors_fenetre)
 
-    const c = (couleur, texte, titre = '') =>
-      `<span class="yp-lg" title="${ech(titre)}"><i style="background:${couleur}"></i>${texte}</span>`
-    const pt = (texte, titre = '') =>
-      `<span class="yp-lg pointille" title="${ech(titre)}"><i></i>${texte}</span>`
+    // ⚠ UN ÉTAT DE NUIT SE DESSINE PAR SA CLASSE DE LIGNE, JAMAIS PAR UNE
+    // COULEUR ÉCRITE ICI (dette 159) : le carré prend la règle de la ligne
+    // (`.yp-lg i.e-…`, dans la feuille), donc la légende ne peut pas mentir
+    // sur le tableau. Les barres (séjours) gardent leur couleur en argument.
+    const e = (etat, texte, titre = '') =>
+      `<span class="yp-lg" title="${ech(titre)}"><i class="${etat}"></i>${texte}</span>`
     const b = (couleur, texte, titre = '') =>
       `<span class="yp-lg barre" title="${ech(titre)}"><i style="background:${couleur}"></i>${texte}</span>`
     return `<div class="yp-legende">
-      ${c('#E8F2EC', 'vendue', 'Cette nuit est vendue : son prix ne se change plus.')}
-      ${c('var(--bg2)', 'à vendre', 'Ouverte à la vente : son niveau est écrit sur la pastille de la ligne, repris de votre grille ci-dessus.')}
-      ${c('#FBF1DA', 'fermée', 'Fermée à la vente : aucun prix ne s’y vend. Le prix affiché est celui que YieldFlow proposerait si vous l’ouvriez — rien n’est envoyé.')}
-      ${c('#FFFFFF', 'non renseignée', 'Votre calendrier ne va pas jusqu’à cette nuit.')}
-      ${a ? pt('pas encore ouverte', 'Au-delà de la fenêtre de vente pilotée par YieldFlow. Ce n’est pas une fermeture : la fenêtre glisse chaque jour et la nuit s’ouvrira seule, avec son prix déjà prêt.') : ''}
-      ${p ? c('#FAFAFA', 'passée, restée vide', 'Nuit écoulée sans être vendue. Elle ne compte plus dans les actions, mais elle reste sous vos yeux.') : ''}
+      ${e('e-vendue', 'vendue', 'Cette nuit est vendue : son prix ne se change plus.')}
+      ${e('e-vide', 'à vendre', 'Ouverte à la vente : son niveau est écrit sur la pastille de la ligne, repris de votre grille ci-dessus.')}
+      ${e('e-fermee', 'fermée', 'Fermée à la vente : aucun prix ne s’y vend. Le prix affiché est celui que YieldFlow proposerait si vous l’ouvriez — rien n’est envoyé.')}
+      ${e('e-inconnue', 'non renseignée', 'Votre calendrier ne va pas jusqu’à cette nuit.')}
+      ${a ? e('e-attente', 'pas encore ouverte', 'Au-delà de la fenêtre de vente pilotée par YieldFlow. Ce n’est pas une fermeture : la fenêtre glisse chaque jour et la nuit s’ouvrira seule, avec son prix déjà prêt.') : ''}
+      ${p ? e('passe e-vide', 'passée, restée vide', 'Nuit écoulée sans être vendue. Elle ne compte plus dans les actions, mais elle reste sous vos yeux.') : ''}
       ${b('var(--text)', 'séjour', 'Un séjour confirmé, de l’arrivée au départ.')}
       ${b('#DADADA', 'non confirmé', 'Une demande ou une option : elle n’occupe pas encore la nuit, mais elle est là.')}
       ${b('#8C8C8C', 'séjour N-1 vendu à ce délai', 'L’an dernier, ce séjour était déjà vendu au nombre de jours où nous en sommes.')}
