@@ -29,21 +29,11 @@ le site en direct.
 |---|---|---|
 | Q1 | **Compte développeur Google Play personnel** (compte Google `thierrynzaramba@gmail.com`). Le passage en compte organisation reste possible plus tard, par conversion du compte (numéro D-U-N-S exigé) ou par transfert de l'application. Conséquences acceptées : un test fermé avec **au moins 12 testeurs inscrits sans interruption pendant 14 jours** avant de pouvoir demander la publication ; le nom légal affiché sur le Play Store ; avec le statut de commerçant (DSA, à déclarer avant le 1er février 2027), adresse et téléphone affichés. | 2 déc. 2026 |
 | Q2 | **L'application ouvre `hotesmart.com`**, pas `hotesmart.vercel.app` : l'adresse est inscrite dans l'application, et en changer plus tard obligerait chaque utilisateur à se reconnecter et à réactiver ses notifications (session et abonnements push sont liés à l'origine). `hotesmart.fr` garde les e-mails. Raison du `.com` : domaine générique, sans signal de pays pour Google, adapté à un service en plusieurs langues. | 2 déc. 2026 |
+| Q3 | **Application « consultation seule »** : l'application Android ne vend rien. L'abonnement se prend sur le site, avec Stripe, sans commission Google. Dans l'application, la page Abonnement dit seulement que l'abonnement se gère sur le site, sans lien (§4, point 2). Écarté : le paiement Google (10 % sur les abonnements, plus 5 % de frais de paiement). | 2 déc. 2026 |
 | — | Compte créé le 2 décembre 2026. Déclarations faites à la création : une application prévue ; revenus par **abonnements** ; aucune catégorie sensible ; site déclaré `https://hotesmart.vercel.app` (non public). Vérification d'identité et du téléphone : prévue le 3 décembre. | 2 déc. 2026 |
 
 ## 3. Questions ouvertes (posées à Thierry une par une)
 
-- **Q3 — Le paiement dans l'application.** Google impose son système de paiement
-  à toute application qui vend un abonnement ou un service numérique, logiciels
-  et services cloud compris, y compris par un parcours qui mène à un autre moyen
-  de paiement. Deux voies :
-  - **(a) Application « consultation seule »** (proposée) : l'application ne vend
-    rien ; l'abonnement se prend sur le site, avec Stripe, sans commission
-    Google. L'application peut dire « l'abonnement se gère sur le site », sans
-    lien direct. Il faut alors masquer le paiement dans l'application (§4).
-  - **(b) Paiement Google** (ou le programme de choix de paiement en Europe) :
-    commission de 10 % sur les abonnements, plus 5 % de frais si le paiement
-    passe par Google.
 - **Q4 — Le nom affiché sur le Play Store** : « HôteSmart » ?
 - **Q5 — L'identifiant de l'application** (le « nom de paquet ») : il est
   **définitif**, il ne se change jamais. Proposition : `com.hotesmart.app`.
@@ -68,7 +58,12 @@ le site en direct.
 1. **`/.well-known/assetlinks.json`**, servi par Vercel en `application/json`,
    avec l'empreinte SHA-256 de la clé de signature Google Play (et celle de la
    clé d'envoi, pour tester l'application avant le Play Store).
-2. **Si Q3 = (a)** : l'application Android est reconnue au premier chargement
+2. **Consultation seule (Q3)** — pourquoi : Google impose son système de
+   paiement à toute application qui vend un abonnement ou un service numérique,
+   logiciels et services cloud compris, y compris par un parcours qui mène à un
+   autre moyen de paiement ; une application qui ne vend rien peut dire, sans
+   lien direct, que l'abonnement se prend sur le site. L'application Android est
+   reconnue au premier chargement
    (`document.referrer` commence par `android-app://<identifiant>`), et ce fait
    est mémorisé pour la session. Dans l'application seulement :
    - `/abonnement` n'affiche ni les offres ni le bouton de paiement Stripe
