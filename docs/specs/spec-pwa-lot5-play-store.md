@@ -30,11 +30,11 @@ le site en direct.
 | Q1 | **Compte développeur Google Play personnel** (compte Google `thierrynzaramba@gmail.com`). Le passage en compte organisation reste possible plus tard, par conversion du compte (numéro D-U-N-S exigé) ou par transfert de l'application. Conséquences acceptées : un test fermé avec **au moins 12 testeurs inscrits sans interruption pendant 14 jours** avant de pouvoir demander la publication ; le nom légal affiché sur le Play Store ; avec le statut de commerçant (DSA, à déclarer avant le 1er février 2027), adresse et téléphone affichés. | 2 déc. 2026 |
 | Q2 | **L'application ouvre `hotesmart.com`**, pas `hotesmart.vercel.app` : l'adresse est inscrite dans l'application, et en changer plus tard obligerait chaque utilisateur à se reconnecter et à réactiver ses notifications (session et abonnements push sont liés à l'origine). `hotesmart.fr` garde les e-mails. Raison du `.com` : domaine générique, sans signal de pays pour Google, adapté à un service en plusieurs langues. | 2 déc. 2026 |
 | Q3 | **Application « consultation seule »** : l'application Android ne vend rien. L'abonnement se prend sur le site, avec Stripe, sans commission Google. Dans l'application, la page Abonnement dit seulement que l'abonnement se gère sur le site, sans lien (§4, point 2). Écarté : le paiement Google (10 % sur les abonnements, plus 5 % de frais de paiement). | 2 déc. 2026 |
+| Q4 | **Nom affiché sur le Play Store : « HôteSmart »**, le même nom que l'application installée (manifeste). Il peut changer plus tard. | 2 déc. 2026 |
 | — | Compte créé le 2 décembre 2026. Déclarations faites à la création : une application prévue ; revenus par **abonnements** ; aucune catégorie sensible ; site déclaré `https://hotesmart.vercel.app` (non public). Vérification d'identité et du téléphone : prévue le 3 décembre. | 2 déc. 2026 |
 
 ## 3. Questions ouvertes (posées à Thierry une par une)
 
-- **Q4 — Le nom affiché sur le Play Store** : « HôteSmart » ?
 - **Q5 — L'identifiant de l'application** (le « nom de paquet ») : il est
   **définitif**, il ne se change jamais. Proposition : `com.hotesmart.app`.
 - **Q6 — Le périmètre** : l'application de l'hôte seule. La page de la
