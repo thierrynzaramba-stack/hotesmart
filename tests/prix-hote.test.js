@@ -251,8 +251,10 @@ test('chaque tuile du radar porte le CA vendu a ce jour et le N-1 au meme delai 
   const tuile = src.slice(src.indexOf('const radar = moisRadar.map'), src.indexOf('alertes: {'))
   assert.ok(tuile.includes("ca: prM && prM.ca_a_date != null"), 'la tuile porte `ca`, null sans chiffre — jamais 0')
   assert.ok(tuile.includes('non_calculable: prM.ca_non_calculable'), 'et la disqualification du N-1 voyage avec')
-  assert.ok(PAGE.indexOf('function legende (d)') > PAGE.indexOf('function radar (d)'), 'la borne de la tranche existe')
-  const rad = PAGE.slice(PAGE.indexOf('function radar (d)'), PAGE.indexOf('function legende (d)'))
+  // (Borne : la fonction qui suit le radar. C'etait `legende`, supprimee le
+  // 2 decembre 2026 — decision de Thierry, docs/specs/spec-dettes-159-160.md §8.)
+  assert.ok(PAGE.indexOf('function tendanceDuMois (d)') > PAGE.indexOf('function radar (d)'), 'la borne de la tranche existe')
+  const rad = PAGE.slice(PAGE.indexOf('function radar (d)'), PAGE.indexOf('function tendanceDuMois (d)'))
   assert.ok(rad.includes('const caN1 = ca && ca.n1 != null && !ca.non_calculable ? ca.n1 : null'), 'un N-1 disqualifie ne s affiche pas')
   assert.ok(rad.includes('<span class="ca"><b>${euros(ca.a_date)}</b>'), 'le montant sur la tuile')
   assert.ok(rad.includes('CA du mois') && rad.includes('CA vendu à ce jour'), 'mois passe / mois a venir se disent differemment')

@@ -199,21 +199,16 @@
     /* ⚠ LES ÉTATS S'EXPRIMENT EN COULEUR, PAS EN TEXTE — règle de Thierry,
        13 septembre 2026. « Vendue », « Fermée », « Non renseignée » répétés
        trente fois occupaient une colonne entière pour dire ce qu'une teinte
-       dit sans être lue. La légende l'explique une fois, en tête. */
-    /* ⚠ LA LÉGENDE DESSINE CHAQUE ÉTAT COMME SA LIGNE, AVEC LA MÊME RÈGLE (dette 159,
-       décision de Thierry du 2 décembre 2026, sur une proposition dessinée). Le
-       carré `.yp-lg i.<état>` est déclaré dans le MÊME sélecteur que la ligne
-       `.yp-table tr.<état>` : fond et trait gauche ne peuvent pas diverger. Trois
-       carrés presque blancs (« à vendre », « non renseignée », « passée, restée
-       vide », 1,04 à 1,09:1 entre eux) se distinguent désormais par la FORME de
-       leur bord gauche, comme les lignes. */
-    .yp-table tr.e-vendue,  .yp-lg i.e-vendue  { background: #E8F2EC; box-shadow: inset 3px 0 0 #2E7D52; }
-    .yp-table tr.e-fermee,  .yp-lg i.e-fermee  { background: #FBF1DA; box-shadow: inset 3px 0 0 #B8860B; }
-    .yp-table tr.e-inconnue, .yp-lg i.e-inconnue { background: var(--bg); box-shadow: inset 3px 0 0 #C9C9C9; }
-    /* « À vendre » n'a pas de style de ligne : sa marque est la pastille de
-       niveau. Son carré est blanc et sans trait — c'est l'absence de bord qui
-       le distingue des trois autres états neutres. */
-    .yp-lg i.e-vide { background: var(--bg); }
+       dit sans être lue.
+       ⚠ ET IL N'Y A PLUS DE LÉGENDE DEPUIS LE 2 DÉCEMBRE 2026 — décision de
+       Thierry en recette du lot `dettes-159-160` : « supprime la légende ».
+       Elle expliquait ces couleurs une fois, en tête du tableau ; elle a été
+       retirée entière (états, barres de séjour, exemples N-1). Les couleurs
+       restent sur les lignes. Ne pas la remettre sans sa décision
+       (docs/specs/spec-dettes-159-160.md §8). */
+    .yp-table tr.e-vendue  { background: #E8F2EC; box-shadow: inset 3px 0 0 #2E7D52; }
+    .yp-table tr.e-fermee  { background: #FBF1DA; box-shadow: inset 3px 0 0 #B8860B; }
+    .yp-table tr.e-inconnue{ background: var(--bg); box-shadow: inset 3px 0 0 #C9C9C9; }
     /* ⚠ « PAS ENCORE OUVERTE » A SA MARQUE (lot 4.6.0) : ni l'ambre de
        « fermée » (l'hôte n'a rien fermé), ni le gris CLAIR à tirets de « non
        renseignée » (personne n'a rien oublié). La fenêtre glisse, la nuit
@@ -222,16 +217,16 @@
        niveau 2 en bleu acier (#AFC9DF), donc lu comme ce niveau. Décision de
        Thierry : gris POINTILLÉ, plus foncé que celui de « non renseignée »
        (docs/specs/spec-palette-niveaux-bleue.md §4). */
-    .yp-table tr.e-attente, .yp-lg i.e-attente { background: var(--bg); box-shadow: inset 3px 0 0 var(--text3); }
-    .yp-table tr.e-attente td:first-child, .yp-lg i.e-attente { border-left: 2px dotted var(--text3); }
+    .yp-table tr.e-attente { background: var(--bg); box-shadow: inset 3px 0 0 var(--text3); }
+    .yp-table tr.e-attente td:first-child { border-left: 2px dotted var(--text3); }
     .yp-attente { font-size: 11.5px; color: var(--text3); }
-    .yp-table tr.e-inconnue td:first-child, .yp-lg i.e-inconnue { border-left: 2px dashed #D8D8D8; }
+    .yp-table tr.e-inconnue td:first-child { border-left: 2px dashed #D8D8D8; }
     /* ⚠ LE PASSÉ RESTE SOUS LES YEUX, ÉTEINT. C'est la base de réflexion de
        l'hôte : le masquer lui retirerait le seul mois dont il connaît déjà la
        réponse. Une nuit passée VENDUE garde sa couleur pleine et son prix ;
        restée vide, elle s'éteint — sans un mot. */
     .yp-table tr.passe td { color: var(--text3); }
-    .yp-table tr.passe.e-vide, .yp-lg i.passe.e-vide { background: #FAFAFA; box-shadow: inset 3px 0 0 #E4E4E4; }
+    .yp-table tr.passe.e-vide { background: #FAFAFA; box-shadow: inset 3px 0 0 #E4E4E4; }
     .yp-table tr.passe.e-vendue { background: #EFF5F1; box-shadow: inset 3px 0 0 #9DC4AE; }
     .yp-table tr.passe.e-vendue td { color: var(--text2); }
     .yp-table tr.we.e-vide:not(.passe) { background: var(--bg2); }
@@ -304,27 +299,6 @@
     .yp-preuve { font-size: 10.5px; color: var(--text2); margin-left: 2px; cursor: help; white-space: nowrap; }
     .yp-preuve b { font-weight: 600; color: var(--text); }
 
-    /* ─── La légende, une fois, en tête ──────────────────────────────────── */
-    .yp-legende { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center;
-                  font-size: 10.5px; color: var(--text2); margin-bottom: 10px;
-                  padding: 8px 12px; background: var(--bg); border-radius: var(--radius);
-                  border: 0.5px solid var(--border); }
-    .yp-lg { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-    /* ⚠ LE CARRE DE LEGENDE A UNE BORDURE DEPUIS LE 3 NOVEMBRE 2026, et
-       c'est l'echelle d'encre qui l'imposait : le carre « a vendre » prenait
-       --niveau-2 (#EBEBEB), soit 1,19:1 contre le fond du bloc. Depuis le
-       30 novembre 2026 il prend --bg2, un gris neutre : un ETAT n'emprunte
-       plus la couleur d'un niveau, devenue bleue. Le contour reste. */
-    .yp-lg i { width: 12px; height: 12px; border-radius: 3px; display: inline-block;
-               border: 1px solid var(--border2);
-               flex: 0 0 auto; }
-    .yp-lg.barre i { width: 6px; height: 14px; border-radius: 3px; }
-    /* « Pas encore ouverte » se dessine comme sa LIGNE : un carré blanc au
-       bord gauche pointillé — pas une barre grise. En barre --text3, elle
-       était à 1,21:1 de la barre « séjour N-1 » (#8C8C8C), même forme, même
-       teinte : un hôte la lisait comme un séjour de l'an dernier (review du
-       30 novembre 2026). Depuis la dette 159, sa règle est celle de la ligne
-       (`.yp-lg i.e-attente`, plus haut), comme pour tous les états. */
     .yp-table tr.cliquable { cursor: pointer; }
     .yp-table tr.cliquable:hover td { filter: brightness(0.975); }
     .yp-table tr.ouverte-d td { box-shadow: inset 0 -1px 0 var(--border2); }
@@ -426,7 +400,7 @@
        de garder le lisere HORS des cases. Un inset occupe zero place. */
     .yp-niv.n-base { box-shadow: inset 0 0 0 1px var(--niveau-lisere); }
     /* Le socle garde sa marque, mais discrètement : la teinte du niveau prime,
-       sinon la légende ne serait plus la légende des lignes. */
+       sinon la grille ne serait plus la clé de lecture des lignes. */
     .yp-niv.socle .p { text-decoration: underline; text-underline-offset: 3px;
                        text-decoration-thickness: 1.5px; }
     /* ⚠ PLUS DE MAJUSCULES FORCEES — recette de Thierry du 3 novembre 2026 :
@@ -1357,7 +1331,7 @@
 
   // ─── La vue : action, tableau, pied ───────────────────────────────────────
   function vue (d) {
-    return radar(d) + tendanceDuMois(d) + grilleDuBien(d) + legende(d) + tableau(d) + pied(d) + blocMarche()
+    return radar(d) + tendanceDuMois(d) + grilleDuBien(d) + tableau(d) + pied(d) + blocMarche()
   }
 
   const ABREV = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.',
@@ -1465,40 +1439,10 @@
     }).join('')}</div>`
   }
 
-  // ⚠ UNE LÉGENDE, UNE FOIS. C'est le prix à payer pour que les lignes n'aient
-  // aucun mot d'état : la couleur ne s'explique pas toute seule, mais elle ne
-  // s'explique qu'une fois — contre trente répétitions auparavant.
-  function legende (d) {
-    const p = d.nuits.some(n => n.delai_jours < 0)
-    // ⚠ NE PARLER DE LA FENETRE QUE SI ELLE EXISTE — releve en review. Un
-    // hote en mode calendrier (tous les biens aujourd'hui) lisait une legende
-    // sur une « fenetre de vente pilotee par YieldFlow » qu'il n'a pas, et
-    // cherchait une ligne « pas encore ouverte » qui n'existe pas.
-    const a = (d.nuits || []).some(n => n.hors_fenetre)
-
-    // ⚠ UN ÉTAT DE NUIT SE DESSINE PAR SA CLASSE DE LIGNE, JAMAIS PAR UNE
-    // COULEUR ÉCRITE ICI (dette 159) : le carré prend la règle de la ligne
-    // (`.yp-lg i.e-…`, dans la feuille), donc la légende ne peut pas mentir
-    // sur le tableau. Les barres (séjours) gardent leur couleur en argument.
-    const e = (etat, texte, titre = '') =>
-      `<span class="yp-lg" title="${ech(titre)}"><i class="${etat}"></i>${texte}</span>`
-    const b = (couleur, texte, titre = '') =>
-      `<span class="yp-lg barre" title="${ech(titre)}"><i style="background:${couleur}"></i>${texte}</span>`
-    return `<div class="yp-legende">
-      ${e('e-vendue', 'vendue', 'Cette nuit est vendue : son prix ne se change plus.')}
-      ${e('e-vide', 'à vendre', 'Ouverte à la vente : son niveau est écrit sur la pastille de la ligne, repris de votre grille ci-dessus.')}
-      ${e('e-fermee', 'fermée', 'Fermée à la vente : aucun prix ne s’y vend. Le prix affiché est celui que YieldFlow proposerait si vous l’ouvriez — rien n’est envoyé.')}
-      ${e('e-inconnue', 'non renseignée', 'Votre calendrier ne va pas jusqu’à cette nuit.')}
-      ${a ? e('e-attente', 'pas encore ouverte', 'Au-delà de la fenêtre de vente pilotée par YieldFlow. Ce n’est pas une fermeture : la fenêtre glisse chaque jour et la nuit s’ouvrira seule, avec son prix déjà prêt.') : ''}
-      ${p ? e('passe e-vide', 'passée, restée vide', 'Nuit écoulée sans être vendue. Elle ne compte plus dans les actions, mais elle reste sous vos yeux.') : ''}
-      ${b('var(--text)', 'séjour', 'Un séjour confirmé, de l’arrivée au départ.')}
-      ${b('#DADADA', 'non confirmé', 'Une demande ou une option : elle n’occupe pas encore la nuit, mais elle est là.')}
-      ${b('#8C8C8C', 'séjour N-1 vendu à ce délai', 'L’an dernier, ce séjour était déjà vendu au nombre de jours où nous en sommes.')}
-      ${b('#E6E6E6', 'N-1 vendu plus tard', 'Il s’était vendu, mais plus tard que le délai actuel : rien à en conclure.')}
-      <span class="yp-lg"><b style="color:var(--text)">128&nbsp;€</b> l’an dernier, déjà vendue à ce délai</span>
-      <span class="yp-lg"><span style="color:var(--text3)">128&nbsp;€</span> l’an dernier, vendue plus tard</span>
-    </div>`
-  }
+  // ⚠ LA LÉGENDE DU TABLEAU A ÉTÉ SUPPRIMÉE LE 2 DÉCEMBRE 2026 — décision de
+  // Thierry en recette du lot `dettes-159-160` (« supprime la légende »). Elle
+  // expliquait une fois les couleurs des lignes (états, séjours, N-1). Ne pas
+  // la remettre sans sa décision (docs/specs/spec-dettes-159-160.md §8).
 
   // ⚠ LE BLOC DES COMPTEURS DU MOIS (« 0 à monter, 0 à baisser, 2 fermées,
   // +0 € si tout appliqué » et sa note) A ETE SUPPRIME — demande de Thierry,
@@ -1557,8 +1501,8 @@
   }
 
   // ⚠ UNE SEULE TABLE DE TEINTES, pour la grille comme pour les lignes. Si la
-  // légende ne portait pas les couleurs du tableau, ce ne serait pas une
-  // légende.
+  // grille ne portait pas les couleurs du tableau, elle ne servirait plus de
+  // clé de lecture aux niveaux.
   // ⚠ LE CHIFFRE EST TOUJOURS ECRIT, ET LA COULEUR N'EST QU'UN REPERE —
   // regle 2 de Thierry, 3 novembre 2026. Au bas de l'echelle, meme en bleu
   // acier (30 novembre), --niveau-1 n'est qu'a 1,22:1 du fond « nuit passee ».
@@ -1882,7 +1826,8 @@
     const pilote = !!(donnees && donnees.bien && donnees.bien.pilote === 'yieldflow')
 
     // ⚠ AUCUN MOT D'ÉTAT DANS LA LIGNE. L'état est une classe, donc une
-    // couleur, et la légende en tête l'explique une fois pour le mois entier.
+    // couleur ; plus aucune légende ne l'explique depuis le 2 décembre 2026
+    // (décision de Thierry, docs/specs/spec-dettes-159-160.md §8).
     let etat
     if (n.vendue) etat = 'e-vendue'
     else if (passe) etat = 'e-vide'
