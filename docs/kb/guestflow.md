@@ -1432,7 +1432,9 @@ jamais une tâche `pending` quand l'hôte répond à la main »).
   localement après un envoi depuis la page.
 - **À chaque passage du cron** (`fermerApresReponseHote`, à côté de
   `fermerTachesPause`, avant les gardes, sur les deux chemins) : les questions
-  `info_unknown` créées avant la dernière réponse de l'hôte passent en `done` ;
+  `info_unknown` passent en `done` si l'hôte a répondu après leur création OU
+  après le dernier message du voyageur qu'elles portent (les deux : le retard
+  d'import de l'appli produit l'un et l'autre cas) ;
   les réponses de l'IA en attente (`sympathy` / `info_known` en
   `pending_validation`) dont le voyageur n'a rien écrit depuis passent en
   `expired`, résumé « Retirée : vous avez répondu au voyageur. ». Intactes : les
@@ -1448,11 +1450,18 @@ jamais une tâche `pending` quand l'hôte répond à la main »).
   l'hôte.
 - **La carte** « Information manquante » se compare à `created_at` de la
   question, plus à `maj` : une tâche complétée après la réponse de l'hôte ne la
-  fait plus revenir.
-- **Pas d'émoji sous l'hôte** : un lot classé `sympathy` dont le message
-  précédent est une réponse `host` ne reçoit aucune réponse automatique, ni
-  proposée ni envoyée ; le lot est marqué traité. Hors pause : en pause, la
-  tâche « reçu pendant la pause » reste la règle. Après un message de l'IA, rien
-  ne change.
+  fait plus revenir. Elle se cache aussi quand l'hôte a le dernier mot sur le
+  voyageur. Un « Envoyer » sur une proposition retirée dit « Retirée : vous
+  avez déjà répondu au voyageur. », pas « Cette réponse vient de partir. ».
+- **Pas d'émoji sous l'hôte** : un lot classé `sympathy` dont le message qui le
+  précède IMMÉDIATEMENT est une réponse `host` ne reçoit aucune réponse
+  automatique, ni proposée ni envoyée ; le lot est marqué traité. Hors pause :
+  en pause, la tâche « reçu pendant la pause » reste la règle. Après un message
+  de l'IA ou un modèle, rien ne change.
+- **Beds24** : `host` n'y est fiable que si l'index de nos envois l'est
+  (`nosEnvoisBeds24`, `lisible`). Index en panne ou au plafond : ni fermeture
+  ni « pas d'émoji » sur ce bien pour ce passage.
+- **Un message d'attente ferme aussi la question** (« je reviens vers vous ») :
+  l'hôte qui écrit a pris le fil en main.
 - Limite connue : l'écho d'un de nos envois importé avant notre propre trace est
   écrit `host` (dette 163) et compterait comme une réponse de l'hôte.

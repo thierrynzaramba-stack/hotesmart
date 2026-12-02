@@ -1,0 +1,42 @@
+# Reviews — dette 166 (lot A : la réponse de l'hôte ferme tout)
+
+Spec : `docs/specs/spec-info-manquante-reponse-hote.md` §2 A. Lot qui touche
+l'**envoi au voyageur** : trois reviews au plus, la dernière limitée au diff des
+correctifs.
+
+## Review 1 — 2 décembre 2026
+
+Arbre `/home/claude/hotesmart-d166`, branche `dette-166-reponse-hote`, plage
+`eeba5d1512752e68bab48bc0deef00bb2ef3d8fa..1fc5ffa1ee7a572bf4a674ce60280042a514cb68`
+(13 fichiers, tous dans le diff ; tête constatée par le relecteur). Suites du lot
+vertes, J+30 et J+200 sans rouge, contre-épreuve à 11 rouges, mutations faites sur
+une copie jetable.
+
+**Verdict : rien de bloquant, aucun constat de sécurité. Aucun envoi au voyageur
+n'est ajouté par le lot : tous les chemins neufs retirent un envoi ou refusent sur
+une lecture en panne.** Un constat IMPORTANT, sept MINEURS.
+
+| # | Gravité | Où | Constat | Suite donnée |
+|---|---|---|---|---|
+| 1 | IMPORTANT | `lib/cron-classify.js` (A1), `shared/info-manquante.js` (A3) | A1 et A3 comparent la réponse de l'hôte au `created_at` de la tâche. Réponse tapée dans l'appli AVANT le passage du cron qui crée la tâche, importée ensuite : la question reste ouverte et la carte s'affiche, alors que A2 retire la proposition du même fil. | Corrigé : une question est close si l'hôte a répondu après sa création **ou** après le dernier message du voyageur qu'elle porte (`source_thread`, mis à jour à chaque complétion). Les deux conditions sont nécessaires : la première ferme le cas du §0 (un « d'accord » du voyageur plié dans la tâche après la réponse de l'hôte), la seconde le cas de la review. L'écran fait de même : la carte se cache si l'hôte a répondu après la question, ou s'il a le dernier mot sur le voyageur. Écart à la spec noté dans sa section « réalisation ». |
+| 2 | MINEUR | `lib/cron-classify.js` (A4) | `remerciementApresHote` regardait le dernier message côté hôte en sautant les modèles : un « merci » à un modèle restait sans réponse dès que l'hôte avait écrit un jour. Contraire à l'Inventaire de la spec. | Corrigé : le message qui précède IMMÉDIATEMENT le lot doit être `host`. |
+| 3 | MINEUR | `lib/cron-classify.js` (chemin Beds24) | Si l'index de nos envois Beds24 tombe, tout redevient `host` : A1/A2/A4 fermeraient sur un message de l'IA ou d'un modèle. | Corrigé : index en panne, ni fermeture ni A4 sur ce bien pour ce passage. |
+| 4 | MINEUR | `pages/messages.html` | Une proposition retirée (`expired`) pendant que la page est ouverte : « Envoyer » rend 409 et la page dit « Cette réponse vient de partir ». | Corrigé : un 409 dont le statut est `expired` dit « Retirée : vous avez déjà répondu au voyageur ». |
+| 5 | MINEUR (tests) | `tests/guestflow-boucle.test.js` | Aucun test ne fige les filtres compte/bien de la lecture, ni les conditions de statut des deux écritures (course avec le claim). | Corrigé : tâche d'un autre compte et d'un autre bien sur la même réservation, intacte ; tâche passée à `sending` entre la lecture et l'écriture, non réécrite. |
+| 6 | MINEUR | `shared/info-manquante.js` | `estReponseHote` réécrit la règle « `host` seul » sans test de parité avec `lib/guestflow/reponse-hote.js`. | Corrigé : test de parité sur un jeu de messages commun. |
+| 7 | MINEUR (doc) | KB, spec du 10 novembre | La règle inverse (« un message d'attente ne clôt jamais la question », review 3 constat 2 du lot Messages) reste écrite dans `docs/kb/messages-v5.md` et deux commentaires d'`api/messages.js` ; la note ajoutée à la spec du 10 novembre dit que Oui / Non « deviennent » deux réponses (dette 167, pas faite). | Corrigé : la KB et les commentaires disent la règle du 23 novembre — le message de l'hôte du §0 était lui-même un message d'attente, et Thierry a demandé que la carte parte. « deviendront (dette 167) ». |
+| 8 | MINEUR | `lib/guestflow/brouillons-dus.js`, test A2 | `reponsesHote` absent faisait sauter le contrôle en silence ; la tâche « neuve » du test A2 portait un message absent du fil donné au cron. | Corrigé : paramètre absent = refus (`reponses_hote_illisibles`) ; le fil du test porte le message, et l'anti-rejeu le reconnaît. |
+
+Hors tableau, noté : une expiration A2 est silencieuse, donc toute ligne `host`
+qui n'est pas une vraie réponse (écho importé avant notre trace, dette 163 ; lien
+de facture de `api/factures-voyageur.js`) retire une réponse de l'IA sans
+prévenir.
+
+**Correctifs de la review 1 (2 décembre 2026).** Suite complète : 9729 / 9729.
+Fichiers du lot à J+60 : 0 rouge ; à J+200 : 1 rouge, préexistant et hors du lot
+(`tests/guestflow-messages-en-attente.test.js`, « modèle signé GuestFlow », dès
+J+150 — dette 124 ; même rouge mesuré sur `eeba5d15`, sans le lot). Contre-épreuve
+contre `1fc5ffa1` : 6 rouges (constats 1 ×2, 2, 3, 4, 8). Les tests du constat 5
+gardent un comportement déjà juste ; ils sont prouvés par mutation : filtre de
+compte retiré, condition `pending` retirée, condition `pending_validation` retirée,
+garde de l'index Beds24 retirée — un rouge chacune.

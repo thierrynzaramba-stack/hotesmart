@@ -47,4 +47,23 @@ test('questionRepondue : une tache creee AVANT la reponse de l hote (spec A1 : `
   assert.equal(R.questionRepondue({ created_at: T(5) }, Date.parse(T(5))), false)
   assert.equal(R.questionRepondue({ created_at: T(6) }, Date.parse(T(5))), false)
   assert.equal(R.questionRepondue({}, Date.parse(T(5))), false)
+  assert.equal(R.questionRepondue({ created_at: T(0) }, null), false)
+})
+
+test('LE TEST QUI COMPTE (review 1, constat 1) : l hote repond AVANT que le cron cree la tache — la question est close quand meme', () => {
+  // Question du voyageur 16:47, reponse dans l appli 16:49 (importee plus tard),
+  // tache creee par le cron 16:50 sans la voir.
+  const t = { created_at: T(50), source_thread: [{ source: 'guest', time: T(47) }] }
+  assert.equal(R.questionRepondue(t, Date.parse(T(49))), true)
+})
+
+test('LE TEST QUI COMPTE (review 1, constat 1) : le cas du §0 — un « d accord » plie dans la tache APRES la reponse ne la garde pas ouverte', () => {
+  // Tache creee 16:50, reponse 16:57, « d accord » 16:57:34 plie dedans a 17:00.
+  const t = { created_at: T(50), source_thread: [{ source: 'guest', time: T(47) }, { source: 'guest', time: T(57.5) }] }
+  assert.equal(R.questionRepondue(t, Date.parse(T(57))), true)
+})
+
+test('questionRepondue : une question posee APRES la reponse, dans une tache creee apres elle, reste ouverte', () => {
+  const t = { created_at: T(70), source_thread: [{ source: 'guest', time: T(65) }] }
+  assert.equal(R.questionRepondue(t, Date.parse(T(60))), false)
 })

@@ -1076,6 +1076,7 @@
   "messages.code_pending": "código creado, aún no enviado",
   "messages.code_sent": "código enviado",
   "messages.deja_partie": "Esa respuesta acaba de salir.",
+  "messages.retiree_hote_a_repondu": "Retirada: ya ha respondido al huésped.",
   "messages.delai_aide": "En el siguiente paso, comprobado cada 5 minutos.",
   "messages.delai_arriere_confirm": "{n} respuesta(s) pendiente(s) podrían salir solas sin esperar el plazo elegido. «Dejarlas salir» guarda su plazo y las deja salir. «Guardar para mi validación» guarda su plazo y las desarma: solo saldrán cuando pulse Enviar. Cerrar esta ventana no guarda nada.",
   "messages.delai_autre": "Otro…",

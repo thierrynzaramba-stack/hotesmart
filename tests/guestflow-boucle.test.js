@@ -13,7 +13,7 @@ process.env.CLAUDE_API_KEY = process.env.CLAUDE_API_KEY || 'cle-test'
 const test = require('node:test')
 const assert = require('node:assert')
 
-function fakeSupabase (tables, tablesEnPanne = [], insertsMenteurs = [], { insertsRefuses = [], relecturesEnPanne = [] } = {}) {
+function fakeSupabase (tables, tablesEnPanne = [], insertsMenteurs = [], { insertsRefuses = [], relecturesEnPanne = [], avantUpdate = null } = {}) {
   const refusRestants = new Set(insertsRefuses)
   const filtre = (rows, f) => rows.filter(r => {
     switch (f.op) {
@@ -57,6 +57,10 @@ function fakeSupabase (tables, tablesEnPanne = [], insertsMenteurs = [], { inser
               return res({ data: null, error: null })
             }
             if (q.mode === 'update') {
+              // Le sol bouge ICI si un test le demande (un clic, le claim de la
+              // passe differee), puis le filtre s'applique : comme Postgres sur
+              // un update conditionnel (review 1 de la dette 166, constat 5).
+              if (avantUpdate) avantUpdate(table, tables)
               q.filtres.reduce(filtre, tables[table] || []).forEach(r => Object.assign(r, q.charge))
               return res({ data: null, error: null })
             }
@@ -79,7 +83,7 @@ function fakeSupabase (tables, tablesEnPanne = [], insertsMenteurs = [], { inser
 
 // `contenuIA` : le tableau `content` que rend l'API (permet un bloc thinking).
 
-function charger ({ tables, messages, reponse, mode = 'test', pause = false, envoi = { ok: true, canal: 'ota' }, insertsMenteurs = [], refusOta = [], insertsRefuses = [], relecturesEnPanne = [] }) {
+function charger ({ tables, messages, reponse, mode = 'test', pause = false, envoi = { ok: true, canal: 'ota' }, insertsMenteurs = [], refusOta = [], insertsRefuses = [], relecturesEnPanne = [], avantUpdate = null }) {
   const appelsIA = []; const incidents = []; const alertes = []
   const anthropic = { messages: { create: async (req) => {
     appelsIA.push(req)
@@ -87,7 +91,7 @@ function charger ({ tables, messages, reponse, mode = 'test', pause = false, env
     return { model: 'claude-sonnet-5-5', content: [{ type: 'text', text: JSON.stringify(reponse) }] }
   } } }
   const stubs = {
-    '../lib/cron-shared': { supabase: fakeSupabase(tables, [], insertsMenteurs, { insertsRefuses, relecturesEnPanne }), anthropic, getPropertyMode: async () => mode, lireReglagesDuBien: async () => ({ mode: mode, delais: null }),
+    '../lib/cron-shared': { supabase: fakeSupabase(tables, [], insertsMenteurs, { insertsRefuses, relecturesEnPanne, avantUpdate }), anthropic, getPropertyMode: async () => mode, lireReglagesDuBien: async () => ({ mode: mode, delais: null }),
       isAutomationPaused: async () => pause, getSignatureForKey: () => '', SENDVIABEDS24_ENABLED: false },
     '../lib/cron-beds24': { fetchMessages: async () => [], fetchBookingsHistory: async () => [] },
     '../lib/alert-notify': { sendAlertNotifications: async (a) => { alertes.push(a) } },
@@ -554,15 +558,19 @@ test('LE TEST QUI COMPTE (dette 166, A2) : la reponse de l IA en attente est RET
   t.agent_tasks.push(tacheIA({ id: 'diff', task_type: 'sympathy', status: 'pending_validation', summary: 's', suggested_reply: '👍', source_thread: filAvant, created_at: recent(55), send_after: recent(-10) }))
   // Une proposition pour un message ECRIT APRES la reponse de l hote reste.
   const filApres = [...filAvant, { source: 'host', message: 'En cours', time: recent(20) }, { source: 'guest', message: 'Et le parking ?', time: recent(10) }]
-  t.agent_tasks.push(tacheIA({ id: 'neuve', task_type: 'info_known', status: 'pending_validation', summary: 's', suggested_reply: 'Devant', source_thread: filApres, created_at: recent(8) }))
+  t.agent_tasks.push(tacheIA({ id: 'neuve', task_type: 'info_known', status: 'pending_validation', summary: 's', suggested_reply: 'Devant', guest_message: 'Et le parking ?', source_thread: filApres, created_at: recent(8) }))
   // Un modele a valider (Mode Test) n'est pas une reponse de l IA : intact.
   t.agent_tasks.push(tacheIA({ id: 'modele', task_type: 'auto_message', status: 'pending_validation', summary: 's', suggested_reply: 'Bienvenue', created_at: recent(55) }))
+  // Le fil REEL : le message de -10 min y est (review 1, constat 8). L anti-rejeu
+  // reconnait la proposition « neuve » (meme lot) : aucun appel, rien d ecrase.
   const messages = [
     { bookingId: B, sender: 'guest', message: 'Le logement sera pret quand ?', time: recent(60) },
-    { bookingId: B, sender: 'host', message: 'En cours', time: recent(20) }
+    { bookingId: B, sender: 'host', message: 'En cours', time: recent(20) },
+    { bookingId: B, sender: 'guest', message: 'Et le parking ?', time: recent(10) }
   ]
   const a = charger({ tables: t, messages, mode: 'test', reponse: { type: 'sympathy', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
   await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(a.appelsIA.length, 0, 'le lot du -10 min est deja traite par la proposition « neuve »')
   const par = (id) => t.agent_tasks.find(x => x.id === id)
   for (const id of ['prop', 'diff']) {
     assert.strictEqual(par(id).status, 'expired', `${id} : retiree`)
@@ -629,4 +637,59 @@ test('dette 166, A4 : une QUESTION apres la reponse de l hote est traitee normal
   const a = charger({ tables: t, messages, mode: 'auto', reponse: { type: 'info_known', reason: 'wifi', auto_reply: 'Le wifi : Bulle-5G.', sub_tasks: [] } })
   await a.mod.processChannelPropertyMessages(U, bien, bilan())
   assert.strictEqual(t.conversations.length, 1)
+})
+
+test('LE TEST QUI COMPTE (review 1 de la dette 166, constat 5) : la fermeture ne touche ni un AUTRE compte ni un AUTRE bien sur la meme reservation', async () => {
+  const t = tables()
+  t.agent_tasks.push(tacheIA({ id: 'autre-compte', user_id: 'user-2', task_type: 'info_unknown', status: 'pending', summary: 'q', created_at: recent(50) }))
+  t.agent_tasks.push(tacheIA({ id: 'autre-bien', property_id: 'prop-2', task_type: 'info_unknown', status: 'pending', summary: 'q', created_at: recent(50) }))
+  t.agent_tasks.push(tacheIA({ id: 'autre-compte-prop', user_id: 'user-2', task_type: 'sympathy', status: 'pending_validation', summary: 'q',
+    source_thread: [{ source: 'guest', message: 'x', time: recent(60) }], created_at: recent(55) }))
+  t.agent_tasks.push(tacheIA({ id: 'la-mienne', task_type: 'info_unknown', status: 'pending', summary: 'q', created_at: recent(50) }))
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Question ?', time: recent(60) },
+    { bookingId: B, sender: 'host', message: 'Reponse', time: recent(20) }
+  ]
+  const a = charger({ tables: t, messages, mode: 'test', reponse: { type: 'sympathy', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  const par = (id) => t.agent_tasks.find(x => x.id === id)
+  assert.strictEqual(par('la-mienne').status, 'done', 'temoin : la regle a bien tourne')
+  assert.strictEqual(par('autre-compte').status, 'pending')
+  assert.strictEqual(par('autre-bien').status, 'pending')
+  assert.strictEqual(par('autre-compte-prop').status, 'pending_validation')
+})
+
+test('LE TEST QUI COMPTE (review 1 de la dette 166, constat 5) : une tache qui change de statut entre la lecture et l ecriture n est PAS reecrite (claim de l envoi, clic de l hote)', async () => {
+  const t = tables()
+  const fil = [{ source: 'guest', message: 'Question ?', time: recent(60) }]
+  t.agent_tasks.push(tacheIA({ id: 'brouillon', task_type: 'info_known', status: 'pending_validation', summary: 's', suggested_reply: 'r', source_thread: fil, created_at: recent(55), send_after: recent(1) }))
+  t.agent_tasks.push(tacheIA({ id: 'question', task_type: 'info_unknown', status: 'pending', summary: 'q', created_at: recent(50) }))
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Question ?', time: recent(60) },
+    { bookingId: B, sender: 'host', message: 'Reponse', time: recent(20) }
+  ]
+  let bouge = false
+  const a = charger({ tables: t, messages, mode: 'test', reponse: { type: 'sympathy', reason: 'x', auto_reply: 'x', sub_tasks: [] },
+    avantUpdate: (table, tb) => {
+      if (table !== 'agent_tasks' || bouge) return
+      bouge = true
+      tb.agent_tasks.find(x => x.id === 'brouillon').status = 'sending'   // la passe differee l a reclame
+      tb.agent_tasks.find(x => x.id === 'question').status = 'ignored'    // l hote l a soldee a la main
+    } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  const par = (id) => t.agent_tasks.find(x => x.id === id)
+  assert.strictEqual(par('brouillon').status, 'sending', 'l envoi en cours n est pas ecrase par « expired »')
+  assert.strictEqual(par('question').status, 'ignored', 'le geste de l hote garde son statut')
+})
+
+test('LE TEST QUI COMPTE (review 1 de la dette 166, constat 2) : un « merci » qui repond a un MODELE recoit sa reponse, meme si l hote a ecrit avant', async () => {
+  const t = tables()
+  const messages = [
+    { bookingId: B, sender: 'host', message: 'Parfait, a bientot', time: recent(3 * 24 * 60) },
+    { bookingId: B, sender: 'auto', message: 'Bienvenue ! Le code est dans le message suivant.', time: recent(60) },
+    { bookingId: B, sender: 'guest', message: 'Merci beaucoup !', time: recent(30) }
+  ]
+  const a = charger({ tables: t, messages, mode: 'auto', reponse: { type: 'sympathy', reason: 'merci', auto_reply: 'Avec plaisir !', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(t.conversations.length, 1, 'la reponse au merci est partie')
 })

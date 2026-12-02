@@ -55,8 +55,18 @@ export function infoAAfficher (infos, messages) {
   if (!liste.length) return null
   const plusRecente = liste.reduce((a, b) => momentInfo(b.maj || b.created_at) > momentInfo(a.maj || a.created_at) ? b : a)
   const depuis = momentInfo(plusRecente.created_at || plusRecente.maj)
-  const repondu = (Array.isArray(messages) ? messages : []).some(m =>
-    estReponseHote(m) && momentInfo(m.sent_at) != null && momentInfo(m.sent_at) > depuis)
+  const liste2 = Array.isArray(messages) ? messages : []
+  const reponses = liste2.filter(m => estReponseHote(m) && momentInfo(m.sent_at) != null).map(m => momentInfo(m.sent_at))
+  if (!reponses.length) return plusRecente
+  const derniereReponse = Math.max(...reponses)
+  // ⚠ DEUX CONDITIONS, COMME LE CRON (review 1, constat 1 ;
+  // `questionRepondue`, lib/guestflow/reponse-hote.js) : l'hôte a répondu après
+  // la question, OU il a le dernier mot sur le voyageur. La seconde couvre la
+  // réponse tapée dans l'appli AVANT que le cron crée la tâche (16:49 contre
+  // 16:50), entrée dans le cœur seulement à l'import.
+  const entrants = liste2.filter(m => m && m.direction === 'inbound' && momentInfo(m.sent_at) != null).map(m => momentInfo(m.sent_at))
+  const dernierVoyageur = entrants.length ? Math.max(...entrants) : null
+  const repondu = derniereReponse > depuis || (dernierVoyageur != null && derniereReponse > dernierVoyageur)
   return repondu ? null : plusRecente
 }
 

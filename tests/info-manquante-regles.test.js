@@ -266,6 +266,21 @@ test('LE TEST QUI COMPTE (dette 166, vecu du 23/11 sur La bulle) : l hote repond
   assert.equal(F.infoAAfficher([i], messages), null)
 })
 
+test('LE TEST QUI COMPTE (review 1 de la dette 166, constat 1) : l hote repond AVANT la creation de la tache, et a le dernier mot -> pas de carte', () => {
+  // Question 16:47, reponse dans l appli 16:49, tache creee 16:50.
+  const t0 = Date.now() - 60 * MIN
+  const at = (min) => new Date(t0 + min * MIN).toISOString()
+  const i = info({ created_at: at(50 - 47), maj: at(50 - 47) })
+  const messages = [
+    { direction: 'inbound', sender: 'guest', kind: 'message', sent_at: at(0) },
+    { direction: 'outbound', sender: 'host', kind: 'message', sent_at: at(2) }
+  ]
+  assert.equal(F.infoAAfficher([i], messages), null)
+  // Mais si le voyageur a ecrit APRES cette reponse, la question reste a l ecran.
+  const ensuite = [...messages, { direction: 'inbound', sender: 'guest', kind: 'message', sent_at: at(2.5) }]
+  assert.equal(F.infoAAfficher([i], ensuite).id, 'ti1')
+})
+
 test('LE TEST QUI COMPTE (dette 166) : une reponse de l IA (« 👍 ») apres la question ne cache PAS la carte', () => {
   const messages = [{ direction: 'outbound', sender: 'ai', kind: 'message', sent_at: il(5 * MIN) }]
   assert.equal(F.infoAAfficher([info()], messages).id, 'ti1')
@@ -424,4 +439,22 @@ test('étape 2 : chaque refus du writer a sa phrase, et une phrase existe pour c
   assert.equal(F.cleErreurBase(undefined), 'messages.info.base.erreur.echec')
   const fr = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'shared', 'i18n', 'fr.json'), 'utf8'))
   for (const k of ['echec', 'introuvable', 'refuse', 'sujet_existe', 'trop_long', 'vide']) assert.ok(fr['messages.info.base.erreur.' + k], k)
+})
+
+test('LE TEST QUI COMPTE (review 1 de la dette 166, constat 6) : l ecran et le serveur disent la MEME chose de « qui a repondu »', () => {
+  // La regle vit deux fois — shared/info-manquante.js (module de page) et
+  // lib/guestflow/reponse-hote.js (serveur) — parce que l'une est un module ES
+  // et l'autre CommonJS. Ce test les tient ensemble : un ecart est un rouge.
+  // `_local` (message affiche par la page avant le retour du serveur) n'existe
+  // que cote ecran : il est hors de la comparaison.
+  const S = require('../lib/guestflow/reponse-hote')
+  const jeu = []
+  for (const direction of ['outbound', 'inbound', undefined]) {
+    for (const sender of ['host', 'ai', 'auto', 'guest', 'system', undefined]) {
+      for (const kind of ['message', 'auto', undefined]) jeu.push({ direction, sender, kind, sent_at: il(5 * MIN) })
+    }
+  }
+  for (const m of jeu) {
+    assert.equal(F.estReponseHote(m), S.derniereReponseHote([m]) != null, JSON.stringify(m))
+  }
 })

@@ -781,3 +781,35 @@ test('le kill switch passe AVANT le delai : en pause, aucune echeance', async ()
   await stubs.mod.processChannelPropertyMessages(U, bien, nouveauBilan())
   assert.ok(tables.agent_tasks.length >= 1)
 })
+
+// ─── Dette 166, review 1, constat 3 : sur Beds24, `host` n'est fiable que si l'index de nos envois l'est ─
+
+const ilYa = (min) => new Date(Date.now() - min * 60e3).toISOString()
+const questionOuverte = () => ({ id: 'q1', user_id: U, property_id: '209', book_id: '777', task_type: 'info_unknown',
+  status: 'pending', summary: 'Heure d arrivee ?', created_at: ilYa(50), sub_tasks: [] })
+const filBeds24 = () => [
+  { bookingId: '777', source: 'guest', message: 'Peut-on arriver à 15h ?', time: ilYa(60) },
+  { bookingId: '777', source: 'host', message: 'Rappel : arrivée à partir de 18h.', time: ilYa(20) }
+]
+
+test('LE TEST QUI COMPTE (dette 166, constat 3) : Beds24, index de nos envois EN PANNE — un `host` douteux ne ferme RIEN', async () => {
+  const tables = tablesVides(); tables.agent_tasks.push(questionOuverte())
+  const { mod } = charger({ tables, messagesChannex: [], messagesBeds24: filBeds24(), contenuIA: [], tablesEnPanne: ['messages'] })
+  await mod.processProperty(U, 'cle', { id: '209', name: 'Bien Beds24' }, nouveauBilan())
+  assert.strictEqual(tables.agent_tasks[0].status, 'pending', 'peut-etre un modele lu comme l hote : on ne ferme pas')
+})
+
+test('dette 166, constat 3 : Beds24, index lisible — une vraie reponse de l hote ferme la question ; notre modele, non', async () => {
+  // Vraie reponse : absente du cœur en `auto`/`ai`.
+  let tables = tablesVides(); tables.messages = []; tables.agent_tasks.push(questionOuverte())
+  let r = charger({ tables, messagesChannex: [], messagesBeds24: filBeds24(), contenuIA: [] })
+  await r.mod.processProperty(U, 'cle', { id: '209', name: 'Bien Beds24' }, nouveauBilan())
+  assert.strictEqual(tables.agent_tasks[0].status, 'done', 'temoin : l hote a repondu')
+  // Notre modele : present au cœur en `auto`, reconnu par l index.
+  tables = tablesVides(); tables.agent_tasks.push(questionOuverte())
+  tables.messages = [{ user_id: U, property_id: '209', booking_id: '777', direction: 'outbound', sender: 'auto',
+    body: 'Rappel : arrivée à partir de 18h.', created_at: ilYa(20) }]
+  r = charger({ tables, messagesChannex: [], messagesBeds24: filBeds24(), contenuIA: json({ type: 'info_unknown', reason: 'x', auto_reply: null, sub_tasks: [] }) })
+  await r.mod.processProperty(U, 'cle', { id: '209', name: 'Bien Beds24' }, nouveauBilan())
+  assert.strictEqual(tables.agent_tasks.find(x => x.id === 'q1').status, 'pending', 'un modele n est pas une reponse de l hote')
+})

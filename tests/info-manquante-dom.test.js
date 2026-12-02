@@ -1011,7 +1011,10 @@ test('review 1, constat 6 : le texte de l IA ne suit pas l hôte — changement 
     // se compare désormais à la création de la question, plus à `maj`
     // (dette 166, A3) — une fixture qui ne décalait que `maj` décrivait une
     // tâche neuve née avant la réponse, ce qui n'existe pas.
+    // Et elle naît d'une nouvelle QUESTION du voyageur : sans elle, l'hôte a le
+    // dernier mot, et la carte se cache (review 1, constat 1).
     const apres = new Date(Date.now() + 60000).toISOString()
+    v.msg.etat.conversations[0].messages.push(entrant('Et le parking ?', new Date(Date.now() + 30000).toISOString()))
     v.msg.etat.conversations[0].infos = [{ ...INFO, id: 'ti2', created_at: apres, maj: apres, questions: ['Et le parking ?'] }]
     v.msg.renderFil()
     assert.ok(v.carte(), 'la nouvelle carte est là')

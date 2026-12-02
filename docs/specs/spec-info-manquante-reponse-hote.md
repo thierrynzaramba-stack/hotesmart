@@ -122,9 +122,24 @@ main ». Désormais, il la clôt.
   - A1 et A2 ne tournent que si la réponse de l'hôte a **moins de deux heures**.
     Sans borne, chaque fil où l'hôte a répondu un jour paierait une lecture à
     chaque passage, pour toujours. Au-delà, l'écran garde son filet (A3).
+  - A1 et A3 ne comparent pas seulement à `created_at` (review 1, constat 1) :
+    une question est close si l'hôte a répondu après sa création **ou** après
+    le dernier message du voyageur qu'elle porte ; la carte se cache si l'hôte a
+    répondu après la question **ou** s'il a le dernier mot. Les deux conditions
+    viennent du même retard d'import : la première ferme le cas du §0 (un
+    « d'accord » plié dans la tâche après la réponse), la seconde la réponse
+    tapée avant que le cron ne crée la tâche.
   - A4 s'applique **hors pause**. En pause, la décision du 9 octobre 2026 tient :
     tout message reçu devient une tâche visible, et aucune réponse ne part de
-    toute façon.
+    toute façon. Et A4 regarde le message qui précède IMMÉDIATEMENT le lot : un
+    « merci » à un modèle garde sa réponse, même si l'hôte a écrit un jour.
+  - Sur Beds24, un message sortant n'est reconnu comme nôtre que par l'index de
+    nos envois. Si cet index est illisible ou au plafond, ni fermeture ni A4 sur
+    ce bien pour ce passage : un modèle y redeviendrait `host`.
+  - Un message d'attente de l'hôte (« je reviens vers vous ») ferme aussi la
+    question : celui du §0 en était un, et c'est la carte qu'il devait faire
+    partir. La règle inverse de la page (review 3, constat 2 du lot Messages)
+    ne concernait que la clôture faite par la page.
   - Une lecture des réponses de l'hôte en panne, ou au plafond de 1000 lignes,
     **empêche l'envoi** différé (`reponses_hote_illisibles`) : le brouillon
     revient à l'hôte, comme pour les autres pannes de lecture.

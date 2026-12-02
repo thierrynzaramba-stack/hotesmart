@@ -7,8 +7,9 @@ trois reviews au plus, et Thierry doit être présent juste après le merge.
 ⚠ **Modifiée le 23 novembre 2026** par `spec-info-manquante-reponse-hote.md`
 (décisions de Thierry). Deux changements : une réponse de l'hôte clôt
 désormais la tâche, ce qui remplace la règle du §2 A (« le cron ne clôt
-jamais une tâche `pending` quand l'hôte répond à la main ») ; et Oui / Non
-deviennent deux réponses rédigées par l'IA, une positive et une négative.
+jamais une tâche `pending` quand l'hôte répond à la main ») — **fait, dette 166,
+2 décembre 2026** ; et Oui / Non deviendront deux réponses rédigées par l'IA,
+une positive et une négative — **pas encore fait, dette 167**.
 
 ## 0. La demande (Thierry, 10 novembre 2026)
 

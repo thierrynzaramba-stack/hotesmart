@@ -1305,3 +1305,10 @@ test('dette 166, A2 : au plafond de lecture (1000 lignes), on ne sait pas — on
   assert.strictEqual(b.etat.taches[0].status, 'pending_validation')
   assert.match(b.etat.taches[0].summary, /reponses_hote_illisibles/)
 })
+
+test('dette 166, review 1, constat 8 : sans les reponses de l hote, encoreLegitime REFUSE (absent n est pas une permission)', async () => {
+  const { encoreLegitime } = require('../lib/guestflow/brouillons-dus')
+  const r = await encoreLegitime(null, tache(), { maintenant: T0, biens: new Map(), reglages: new Map(),
+    reservations: { parTache: new Map(), echec: false }, echecLecture: { biens: false, reglages: false } })
+  assert.deepStrictEqual(r, { ok: false, motif: 'reponses_hote_illisibles' })
+})
