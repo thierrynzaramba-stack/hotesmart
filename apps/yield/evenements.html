@@ -73,15 +73,16 @@
       <button type="button" class="yfe-filtre" data-filtre="commercial" aria-pressed="false" data-i18n="yfe.filtre_commercial"></button>
       <button type="button" class="yfe-filtre" data-filtre="mien" aria-pressed="false" data-i18n="yfe.filtre_mien"></button>
     </div>
-    <!-- ⚠ PROVISOIRE, jusqu'au sous-lot 4d (decision de Thierry du 25 novembre
-         2026) : ajouter, supprimer ou ne plus tenir compte d'un evenement ne
-         se fait encore que dans l'ancienne fenetre. Le bouton y mene, sur le
-         meme logement ; la page le masque a qui n'a pas le droit d'ecrire, et
-         le serveur de l'ancienne fenetre refuse de toute facon. -->
-    <a class="btn btn--primary yfe-ajouter" data-bind="ajouter" href="/apps/yield/prix?evenements=1" data-i18n-attr="title:yfe.ajouter_titre" hidden>
+    <!-- 4d (spec §19) : l'ajout se fait DANS la page, sur le serveur existant
+         (`POST /api/yield-evenements`). La page masque le bouton à qui n'a pas
+         le droit d'écrire ; le serveur refuse de toute façon (403). -->
+    <button type="button" class="btn btn--primary yfe-ajouter" data-bind="ajouter" data-ajouter aria-expanded="false" aria-controls="yfe-nouvel" data-i18n-attr="title:yfe.ajouter_titre" hidden>
       <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-plus"/></svg><span data-i18n="yfe.ajouter"></span>
-    </a>
+    </button>
   </div>
+  <div id="yfe-nouvel" data-bind="nouvel"></div>
+  <!-- Ce qui arrive à un événement qui sort de la liste (supprimé) se dit ici. -->
+  <p class="yfe-annonce" data-bind="annonce" role="status" aria-live="polite" hidden></p>
 
   <div class="yfe-liste" data-bind="liste"><p class="muted" data-i18n="common.loading"></p></div>
   <!-- 4b : l'échec d'enregistrement des années s'annonce ICI, une fois ; la
@@ -106,7 +107,7 @@ import {
   indexerNuits, rendreLegende, rendreFrise, rendreListe, jourLongPar, pourLeCache, idEvenement, positionsParDate,
   selectionTout, operationsPourNiveau, operationsPourRetrait, operationsPourLigne, phraseEnregistre, etiquetteNiveau,
   libellePosition, largeurAffichee, nuitsTenuesAilleurs, nomDeCle, POSITIONS_PAR_GESTE, ID_SANS_EVENEMENT,
-  estimerLargeur
+  estimerLargeur, BROUILLON_VIDE, corpsDeLAjout, erreurDAjout, rendreNouvelEvenement, nomEvenement
 } from '/shared/yield-evenements-rendu.js'
 
 initErrorHandler()
@@ -192,7 +193,11 @@ const etat = { data: null, idx: new Map(), filtre: 'tous', ouvert: null, nuit: n
   // garder le plus ancien. Un clic pendant le vol marque « à renvoyer » ; au
   // retour, on renvoie l'état COURANT. `couchesConfirmees` : ce que le serveur
   // a, à notre connaissance — c'est ce que le cache garde.
-  couchesEnVol: false, couchesARenvoyer: false, couchesConfirmees: null, couchesDerniere: null }
+  couchesEnVol: false, couchesARenvoyer: false, couchesConfirmees: null, couchesDerniere: null,
+  // 4d (spec §19) : le brouillon du formulaire « Nouvel événement » (il
+  // survit à un refus), la confirmation en cours au pied de l'événement
+  // ouvert (`{ ev, quoi }`), et l'annonce de ce qui sort de la liste.
+  ajout: { ...BROUILLON_VIDE }, pied: null, annonce: null }
 
 // ⚠ UNE SEULE RÈGLE POUR METTRE UNE RÉPONSE EN CACHE (review de l'étape 2,
 // constat 13) : le chargement et le clic sur une année passent par elle. Une
@@ -218,6 +223,8 @@ function oublierGestes () {
   etat.geste = null
   etat.message = null
   etat.cransConfirmer = null
+  etat.pied = null
+  etat.annonce = null
 }
 
 const evenementOuvert = () => (etat.data && etat.ouvert ? (etat.data.evenements || []).find(e => idEvenement(e) === etat.ouvert) || null : null)
@@ -233,8 +240,8 @@ function peindreSelecteur () {
 }
 
 function viderEcran (message) {
-  for (const z of ['frise-zone', 'filtres', 'ajouter']) $(`[data-bind="${z}"]`).hidden = true
-  for (const z of ['legende', 'frise', 'alertes']) $(`[data-bind="${z}"]`).innerHTML = ''
+  for (const z of ['frise-zone', 'filtres', 'ajouter', 'annonce']) $(`[data-bind="${z}"]`).hidden = true
+  for (const z of ['legende', 'frise', 'alertes', 'nouvel']) $(`[data-bind="${z}"]`).innerHTML = ''
   $('[data-bind="sous-titre"]').textContent = ''
   $('[data-bind="age"]').hidden = true
   $('[data-bind="liste"]').innerHTML = `<p class="yfe-alerte">${esc(message)}</p>`
@@ -262,8 +269,8 @@ function peindre () {
   if (changementEnCours()) {
     $('[data-bind="sous-titre"]').textContent = (etat.biens.find(b => b.id === etat.bienVoulu) || {}).nom || ''
     $('[data-bind="age"]').hidden = true
-    for (const z of ['frise-zone', 'filtres', 'ajouter']) $(`[data-bind="${z}"]`).hidden = true
-    for (const z of ['legende', 'frise', 'alertes']) $(`[data-bind="${z}"]`).innerHTML = ''
+    for (const z of ['frise-zone', 'filtres', 'ajouter', 'annonce']) $(`[data-bind="${z}"]`).hidden = true
+    for (const z of ['legende', 'frise', 'alertes', 'nouvel']) $(`[data-bind="${z}"]`).innerHTML = ''
     $('[data-bind="liste"]').innerHTML = `<p class="muted">${esc(t('common.loading'))}</p>`
     return
   }
@@ -284,13 +291,18 @@ function peindre () {
     : nomBien
   $('[data-bind="frise-zone"]').hidden = !calcule
   $('[data-bind="filtres"]').hidden = !calcule
-  // « + Ajouter un événement » mène à l'ancienne fenêtre DU LOGEMENT AFFICHÉ, et
-  // seulement à qui a le droit d'écrire (le serveur de la fenêtre refuse
-  // aussi). Sans logement connu, pas de bouton : il ouvrirait celui d'un autre.
-  // Et pas d'écran calculé, pas de bouton : comme les filtres.
+  // « + Ajouter un événement » ouvre le panneau DANS la page (4d), et seulement
+  // pour qui peut régler maintenant : droits du serveur, réponse fraîche, pas
+  // de changement de logement (`peutRegler`). Le serveur refuse aussi (403).
   const ajouter = $('[data-bind="ajouter"]')
-  ajouter.hidden = !(calcule && d.bien && d.droits_ecriture)
-  if (d.bien) ajouter.setAttribute('href', '/apps/yield/prix?' + new URLSearchParams({ bien: d.bien, evenements: '1' }))
+  const peutAjouter = calcule && !!d.bien && peutRegler()
+  ajouter.hidden = !peutAjouter
+  ajouter.setAttribute('aria-expanded', String(!!(peutAjouter && etat.ajout.ouvert)))
+  $('[data-bind="nouvel"]').innerHTML = peutAjouter && etat.ajout.ouvert
+    ? rendreNouvelEvenement(etat.ajout, d.limites, { occupe: etat.occupe }, fmt) : ''
+  const annonce = $('[data-bind="annonce"]')
+  annonce.textContent = etat.annonce || ''
+  annonce.hidden = !etat.annonce
   if (!calcule) {
     $('[data-bind="legende"]').innerHTML = ''
     $('[data-bind="frise"]').innerHTML = ''
@@ -303,7 +315,7 @@ function peindre () {
   $('[data-bind="liste"]').innerHTML = rendreListe(d, etat.idx, {
     filtre: etat.filtre, ouvert: etat.ouvert, nuit: etat.nuit, ecrire: peutRegler(), choix: etat.choix,
     geste: etat.geste, message: etat.message, occupe: etat.occupe, cransConfirmer: etat.cransConfirmer,
-    couches: etat.couches, couchesMessage: etat.couchesMessage
+    couches: etat.couches, couchesMessage: etat.couchesMessage, pied: etat.pied
   }, fmt, jourLong)
 }
 
@@ -388,6 +400,8 @@ function recevoir (d, { depuisCache = false, ageMs = 0 } = {}) {
     etat.ouvert = null
     etat.nuit = null
     oublierGestes()
+    // Le brouillon d'un événement appartient au logement où on l'a tapé.
+    etat.ajout = { ...BROUILLON_VIDE }
   }
   etat.data = d
   etat.depuisCache = depuisCache
@@ -586,7 +600,7 @@ async function appliquerGeste () {
 // La zone affichée (+ / −) et le retrait des crans d'avant : `PATCH`, sans
 // simulation — la largeur ne change aucun prix ; le retrait des crans se
 // confirme dans la carte avant de partir.
-async function reglerSegment (ev, corps, { dire = false, focus = null } = {}) {
+async function reglerSegment (ev, corps, { dire = false, focus = null, texte = null } = {}) {
   if (etat.occupe || !peutRegler()) return
   const bien = etat.data.bien
   etat.occupe = true
@@ -598,7 +612,7 @@ async function reglerSegment (ev, corps, { dire = false, focus = null } = {}) {
   if (!etat.data || etat.data.bien !== bien) { etat.occupe = false; peindre(); return }
   etat.cransConfirmer = null
   if (r && r.ok) {
-    if (dire) etat.message = { ev, texte: t('yfe.enregistre') }
+    if (dire) etat.message = { ev, texte: texte || t('yfe.enregistre') }
     etat.perime = true
     await charger()
     etat.occupe = false
@@ -610,6 +624,174 @@ async function reglerSegment (ev, corps, { dire = false, focus = null } = {}) {
   etat.message = { ev, texte: erreurDeGeste(r) }
   peindre()
   redonnerLeFocus(focus, ev)
+}
+
+// ─── 4d : ajouter, ne plus appliquer / appliquer, supprimer (spec §19) ──────
+// Le serveur existe : `POST` (créer), `PATCH { segment, actif }` (couper une
+// date commerciale ou la reprendre), `DELETE ?id=` (supprimer un événement
+// déclaré). Mêmes règles que les autres gestes : un seul à la fois
+// (`occupe`), jamais sur un écran du cache ou périmé (`peutRegler`), et
+// l'écran RELU au serveur après chaque écriture.
+
+async function creerEvenement () {
+  if (etat.occupe || !peutRegler()) return
+  const d = etat.data
+  const v = corpsDeLAjout(etat.ajout, d.limites)
+  if (v.erreur) {
+    etat.ajout.message = t(v.erreur, v.valeurs)
+    peindre()
+    focusSur(v.erreur === 'yfe.ajout_err_nom' || v.erreur === 'yfe.ajout_err_nom_long' ? '[data-nouvel-champ="nom"]' : '[data-nouvel-champ="debut"]')
+    return
+  }
+  const bien = d.bien
+  etat.occupe = true
+  etat.ajout.message = null
+  peindre()
+  let r = null
+  try { r = await ecrire('POST', { bien, ...v.corps }) } catch (e) { logger.error('Événements', e && e.message, e) }
+  // ⚠ UN GESTE NE VAUT QUE POUR LE LOGEMENT QUI L'A VU NAÎTRE.
+  if (!etat.data || etat.data.bien !== bien) { etat.occupe = false; peindre(); return }
+  if (r && r.ok) {
+    const cree = r.data && r.data.evenement
+    // ⚠ LE BROUILLON NE SE VIDE QU'APRÈS UN AJOUT RÉUSSI.
+    etat.ajout = { ...BROUILLON_VIDE }
+    etat.perime = true
+    // ⚠ OCCUPÉ JUSQU'À LA RELECTURE : aucun geste ne part sur l'écran d'avant.
+    await charger()
+    etat.occupe = false
+    // L'événement créé s'ouvre, s'il tombe dans les mois affichés ; sinon,
+    // l'annonce le dit — sans cela, rien ne bougerait à l'écran.
+    const e = cree && cree.id && etat.data ? (etat.data.evenements || []).find(x => x.id === cree.id) : null
+    oublierGestes()
+    etat.nuit = null
+    if (e) {
+      etat.ouvert = idEvenement(e)
+      etat.filtre = 'tous'
+      etat.message = { ev: etat.ouvert, texte: t('yfe.ajout_fait', { nom: v.corps.nom }) }
+    } else {
+      etat.annonce = t('yfe.ajout_fait_hors', { nom: v.corps.nom })
+    }
+    peindre()
+    if (e) rendreLeFocus('data-ouvrir', etat.ouvert, false); else focusSur('[data-bind="ajouter"]')
+    return
+  }
+  etat.occupe = false
+  etat.ajout.message = erreurDAjout(r, t, d.limites)
+  peindre()
+  focusSur('[data-nouvel-creer]')
+}
+
+async function supprimerEvenementOuvert () {
+  const e = evenementOuvert()
+  if (!e || !e.id || etat.occupe || !peutRegler()) return
+  const bien = etat.data.bien
+  const ev = etat.ouvert
+  const nom = nomEvenement(e, t, fmt.francais)
+  etat.occupe = true
+  etat.pied = null
+  peindre()
+  let r = null
+  try {
+    r = await ecrire('DELETE', { bien, id: e.id }, ECRITURE + '?' + new URLSearchParams({ bien, id: e.id }))
+  } catch (err) { logger.error('Événements', err && err.message, err) }
+  if (!etat.data || etat.data.bien !== bien) { etat.occupe = false; peindre(); return }
+  // 404 : déjà supprimé ailleurs (un autre onglet) — l'écran se relit pareil.
+  if (r && (r.ok || r.status === 404)) {
+    etat.ouvert = null
+    etat.nuit = null
+    oublierGestes()
+    etat.annonce = t(r.ok ? 'yfe.suppr_fait' : 'yfe.suppr_deja', { nom })
+    etat.perime = true
+    await charger()
+    etat.occupe = false
+    peindre()
+    focusSur('[data-bind="ajouter"]')
+    return
+  }
+  etat.occupe = false
+  etat.message = { ev, texte: erreurDeGeste(r) }
+  peindre()
+  redonnerLeFocus('[data-pied="supprimer"]', ev)
+}
+
+function relever (el) {
+  const champ = el.dataset.nouvelChamp
+  if (champ === 'recurrent') {
+    etat.ajout.recurrent = !!el.checked
+    // Sans repeint : le focus reste sur la case.
+    const f = document.querySelector('[data-nouvel-sorte]')
+    if (f) f.hidden = !el.checked
+  } else if (champ === 'sorte') {
+    if (el.checked) etat.ajout.sorte = el.value === 'variable' ? 'variable' : 'fixe'
+  } else if (champ === 'nom' || champ === 'debut' || champ === 'fin') {
+    etat.ajout[champ] = el.value
+  }
+}
+for (const type of ['input', 'change']) {
+  document.addEventListener(type, (ev) => {
+    const el = ev.target && ev.target.closest && ev.target.closest('[data-nouvel-champ]')
+    if (el) relever(el)
+  })
+}
+
+function surGestion (cible) {
+  if (cible.closest('[data-ajouter]')) {
+    if (etat.occupe || !peutRegler()) return true
+    etat.ajout.ouvert = !etat.ajout.ouvert
+    etat.ajout.message = null
+    etat.annonce = null
+    peindre()
+    if (etat.ajout.ouvert) focusSur('[data-nouvel-champ="nom"]')
+    return true
+  }
+  if (cible.closest('[data-nouvel-creer]')) { creerEvenement(); return true }
+  if (cible.closest('[data-nouvel-annuler]')) {
+    if (etat.occupe) return true
+    // Annuler ferme le panneau ET oublie ce qui était tapé : c'est le geste
+    // explicite. Un refus du serveur, lui, garde tout.
+    etat.ajout = { ...BROUILLON_VIDE }
+    peindre()
+    focusSur('[data-bind="ajouter"]')
+    return true
+  }
+  const p = cible.closest('[data-pied]')
+  if (p) {
+    const e = evenementOuvert()
+    if (!e || etat.occupe || !peutRegler()) return true
+    const quoi = p.dataset.pied
+    etat.message = null
+    if (quoi === 'reprendre') {
+      // Reprendre ne retire rien : pas de confirmation (comme l'ancienne fenêtre).
+      reglerSegment(etat.ouvert, { segment: e.cle, actif: true },
+        { dire: true, texte: t('yfe.reprendre_fait', { nom: nomEvenement(e, t, fmt.francais) }), focus: '[data-pied="couper"]' })
+      return true
+    }
+    if (quoi === 'couper' || quoi === 'supprimer') {
+      etat.pied = { ev: etat.ouvert, quoi }
+      peindre()
+      focusSur('[data-pied-confirmer]')
+    }
+    return true
+  }
+  if (cible.closest('[data-pied-annuler]')) {
+    if (etat.occupe) return true
+    const quoi = etat.pied && etat.pied.quoi
+    etat.pied = null
+    peindre()
+    redonnerLeFocus(quoi ? `[data-pied="${quoi}"]` : null, etat.ouvert)
+    return true
+  }
+  if (cible.closest('[data-pied-confirmer]')) {
+    const e = evenementOuvert()
+    const quoi = etat.pied && etat.pied.ev === etat.ouvert ? etat.pied.quoi : null
+    if (!e || !quoi || etat.occupe || !peutRegler()) return true
+    if (quoi === 'supprimer') { supprimerEvenementOuvert(); return true }
+    etat.pied = null
+    reglerSegment(etat.ouvert, { segment: e.cle, actif: false },
+      { dire: true, texte: t('yfe.couper_fait', { nom: nomEvenement(e, t, fmt.francais) }), focus: '[data-pied="reprendre"]' })
+    return true
+  }
+  return false
 }
 
 // ⚠ LE FOCUS SURVIT AUSSI AUX GESTES (review de l'étape 3) : après chaque
@@ -819,6 +1001,7 @@ document.addEventListener('click', (ev) => {
     rendreLeFocus('data-nuit', date, false)
     return
   }
+  if (ev.target.closest && surGestion(ev.target)) return
   if (ev.target.closest && surGeste(ev.target)) return
   const f = ev.target.closest && ev.target.closest('[data-filtre]')
   if (f) { etat.filtre = f.dataset.filtre; peindre() }
@@ -865,10 +1048,11 @@ async function init () {
     etat.bienVoulu = cache.donnees.bien
     recevoir(cache.donnees, { depuisCache: true, ageMs: cache.age_ms })
   }
-  // ⚠ LE RETOUR ARRIÈRE (review du lien, 25 novembre 2026). « + Ajouter un
-  // événement » ouvre une autre page ; revenu par le bouton retour, le
-  // navigateur peut restaurer CELLE-CI depuis son cache de pages, sans la
-  // relire — l'événement ajouté n'y serait pas, et rien ne le dirait. On relit.
+  // ⚠ LE RETOUR ARRIÈRE (review du lien, 25 novembre 2026). Revenu par le
+  // bouton retour (depuis la Prédiction de prix, dont l'ancienne fenêtre
+  // ajoute encore jusqu'à l'étape 4 de 4d), le navigateur peut restaurer
+  // CELLE-CI depuis son cache de pages, sans la relire — un événement ajouté
+  // ailleurs n'y serait pas, et rien ne le dirait. On relit.
   window.addEventListener('pageshow', (e) => { if (e.persisted) charger() })
   await charger()
 }

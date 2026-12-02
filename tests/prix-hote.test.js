@@ -157,8 +157,13 @@ test('LE TEST QUI COMPTE : l ecran « Quand vos prix bougent » — ce qui RESTE
   // (tests/yf-evenements-lien.test.js).
   assert.match(lire('components/sidebar.js'), /href="\/apps\/yield\/evenements"/)
   assert.ok(PAGE.includes('id="yp-ouvrir-ev"'), 'la Prediction de prix garde sa porte vers la pop-up')
-  assert.match(lire('apps/yield/evenements.html'), /data-bind="ajouter" href="\/apps\/yield\/prix\?evenements=1"/,
-    'la page aussi')
+  // ⚠ DEPUIS LE SOUS-LOT 4d (2 decembre 2026, spec §19), « + Ajouter un
+  // evenement » de la page ouvre le geste d'ajout DANS la page : elle ne mene
+  // plus a la pop-up, qui reste atteignable par la Prediction de prix jusqu'a
+  // l'etape 4 (tests/yf-evenements-gerer.test.js).
+  assert.match(lire('apps/yield/evenements.html'), /<button type="button" class="btn btn--primary yfe-ajouter" data-bind="ajouter" data-ajouter/,
+    'la page ajoute chez elle')
+  assert.doesNotMatch(lire('apps/yield/evenements.html'), /prix\?evenements=1/, 'et ne mene plus a la pop-up')
   assert.match(lire('apps/yield/evenements.html'), /const ECRAN = '\/api\/ecran\/evenements'/,
     'l adresse /apps/yield/evenements porte le nouvel ecran (lot 4)')
 
