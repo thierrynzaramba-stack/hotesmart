@@ -693,3 +693,17 @@ test('LE TEST QUI COMPTE (review 1 de la dette 166, constat 2) : un « merci » 
   await a.mod.processChannelPropertyMessages(U, bien, bilan())
   assert.strictEqual(t.conversations.length, 1, 'la reponse au merci est partie')
 })
+
+test('LE TEST QUI COMPTE (review 2 de la dette 166, constat 1) : un message SYSTEME entre la reponse de l hote et le « merci » ne relance pas l emoji', async () => {
+  const t = tables()
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Le logement sera pret quand ?', time: recent(60) },
+    { bookingId: B, sender: 'host', message: 'Le menage est en cours, je vous dis.', time: recent(40) },
+    { bookingId: B, sender: 'system', message: 'Booking modified', time: recent(35) },
+    { bookingId: B, sender: 'guest', message: 'D accord, merci.', time: recent(30) }
+  ]
+  const a = charger({ tables: t, messages, mode: 'auto', reponse: { type: 'sympathy', reason: 'merci', auto_reply: '👍', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(t.conversations.length, 0, 'aucun emoji sous la reponse de l hote')
+  assert.match(t.agent_tasks.find(x => x.status === 'ignored').summary, /Remerciement après votre réponse/)
+})

@@ -40,3 +40,22 @@ contre `1fc5ffa1` : 6 rouges (constats 1 ×2, 2, 3, 4, 8). Les tests du constat 
 gardent un comportement déjà juste ; ils sont prouvés par mutation : filtre de
 compte retiré, condition `pending` retirée, condition `pending_validation` retirée,
 garde de l'index Beds24 retirée — un rouge chacune.
+
+## Review 2 — 2 décembre 2026 (la dernière : diff des correctifs seulement)
+
+Plage `1fc5ffa1ee7a572bf4a674ce60280042a514cb68..c00985d2a0314384b43c821f56acac751fbde09a`
+(21 fichiers, tous dans le diff ; tête constatée). Correctifs 1, 4, 5 et 6 de la
+review 1 jugés justes ; 303/303, J+60 sans rouge, J+200 le seul rouge préexistant
+(dette 124). **Aucun constat de sécurité. Dernière review : tout se corrige sans
+nouvelle relecture.**
+
+| # | Gravité | Où | Constat | Suite donnée |
+|---|---|---|---|---|
+| 1 | IMPORTANT | `lib/cron-classify.js` (A4) | Régression créée par le correctif du constat 2 : un message `system` Beds24 entre la réponse de l'hôte et le « merci » faisait rater A4, et l'émoji repartait sous l'hôte. | Corrigé : on remonte depuis le lot en sautant ce qui n'est ni `host`, ni `ai`, ni `auto` ; A4 si le premier trouvé est `host`. Test `system` ajouté. |
+| 2 | MINEUR | `lib/cron-classify.js` (Beds24) | Index de nos envois non fiable : `hoteFiable` coupait aussi les barrières contre l'envoi (A2 du cron, A4) — donc une panne AUTORISAIT l'envoi, contraire à la règle du lot. Plafond durable et muet. | Corrigé : index non fiable → pas de fermeture, mais les brouillons différés dépassés par ce `host` incertain sont DÉSARMÉS (rendus à l'hôte, échéance vidée, motif dit), et un remerciement qui le suit devient une proposition à valider, jamais un envoi. Lecture de l'index bornée aux réservations du fil ; panne et plafond tracés dans le rapport du cycle. Limite des messages automatiques natifs de Beds24 notée dans la KB. |
+| 3 | MINEUR (tests) | tests | Trois gardes sans test : plafond de l'index, `hoteFiable` sur A4, 409 `expired` sur « Modifier puis Envoyer ». | Corrigé : trois tests. |
+| 4 | MINEUR | `pages/messages.html` | « Modifier puis Envoyer » sur une proposition retirée : la note dit « Retirée », mais le texte tapé par l'hôte est perdu. | Corrigé : sur un 409 `expired`, le texte revient dans la saisie, rien ne part. |
+
+**Correctifs de la review 2 (2 décembre 2026).** Suite complète : 9735 / 9735.
+Fichiers du lot à J+60 : 0 rouge ; à J+200 : le seul rouge préexistant (dette 124).
+Contre-épreuve contre `c00985d2` : 6 rouges, un par test neuf.

@@ -134,8 +134,10 @@ main ». Désormais, il la clôt.
     toute façon. Et A4 regarde le message qui précède IMMÉDIATEMENT le lot : un
     « merci » à un modèle garde sa réponse, même si l'hôte a écrit un jour.
   - Sur Beds24, un message sortant n'est reconnu comme nôtre que par l'index de
-    nos envois. Si cet index est illisible ou au plafond, ni fermeture ni A4 sur
-    ce bien pour ce passage : un modèle y redeviendrait `host`.
+    nos envois. Si cet index est illisible ou au plafond, un modèle y
+    redeviendrait `host` : rien n'est fermé, et **dans le doute on désarme au
+    lieu d'envoyer** — brouillons différés rendus à l'hôte, remerciement proposé
+    et non envoyé (review 2, constat 2). A4 saute les messages `system`.
   - Un message d'attente de l'hôte (« je reviens vers vous ») ferme aussi la
     question : celui du §0 en était un, et c'est la carte qu'il devait faire
     partir. La règle inverse de la page (review 3, constat 2 du lot Messages)

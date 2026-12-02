@@ -813,6 +813,15 @@ async function lancerEnvoi (c, entree) {
           liste.splice(liste.indexOf(entree), 1)
           retirerTache(x)
           etat.enEdition = null
+          // ⚠ PROPOSITION RETIRÉE : LE TEXTE DE L'HÔTE N'EST PAS PERDU (review 2
+          // de la dette 166, constat 4). Il l'avait réécrit, rien n'est parti :
+          // il revient dans la saisie, l'hôte décide. Seulement dans le fil de
+          // cette entrée, et seulement si la saisie est vide — jamais par-dessus
+          // un autre texte.
+          if (err.body && err.body.statut === 'expired' && String(etat.ouverte) === String(c.bookId)) {
+            const saisie = $('[data-bind="texte"]')
+            if (saisie && !saisie.value.trim()) { saisie.value = entree.texte; ajusterHauteur(saisie) }
+          }
           renderFil()
           return
         }

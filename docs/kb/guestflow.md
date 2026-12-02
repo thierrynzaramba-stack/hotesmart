@@ -1459,8 +1459,17 @@ jamais une tâche `pending` quand l'hôte répond à la main »).
   en pause, la tâche « reçu pendant la pause » reste la règle. Après un message
   de l'IA ou un modèle, rien ne change.
 - **Beds24** : `host` n'y est fiable que si l'index de nos envois l'est
-  (`nosEnvoisBeds24`, `lisible`). Index en panne ou au plafond : ni fermeture
-  ni « pas d'émoji » sur ce bien pour ce passage.
+  (`nosEnvoisBeds24`, `lisible` ; lecture bornée aux réservations du fil lu).
+  Index en panne ou au plafond — tracé dans le rapport du cycle,
+  `index_envois_beds24` — : **dans le doute, on désarme, on n'envoie pas**.
+  Aucune question fermée ; les brouillons différés dépassés par ce `host`
+  incertain sont rendus à l'hôte, échéance vidée (« Envoi différé suspendu… ») ;
+  un remerciement qui le suit devient une proposition à valider, jamais un
+  envoi. Limite connue : un message automatique configuré DANS Beds24 (pas chez
+  nous) reste lu comme `host`, même avec un index complet.
+- **Un remerciement** cherche, en remontant depuis le lot, le premier message
+  `host`, `ai` ou `auto`, en sautant les messages `system` (« Booking
+  modified » de Beds24) : c'est lui qui décide.
 - **Un message d'attente ferme aussi la question** (« je reviens vers vous ») :
   l'hôte qui écrit a pris le fil en main.
 - Limite connue : l'écho d'un de nos envois importé avant notre propre trace est
