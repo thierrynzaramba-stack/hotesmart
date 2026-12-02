@@ -84,6 +84,10 @@
       "destination": "/pages/bon"
     },
     {
+      "source": "/confidentialite",
+      "destination": "/pages/confidentialite"
+    },
+    {
       "source": "/api/book-webhook/:jeton",
       "destination": "/api/book-webhook?jeton=:jeton"
     },

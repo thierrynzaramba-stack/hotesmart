@@ -1,0 +1,138 @@
+# La politique de confidentialité (`/confidentialite`)
+
+Page publique exigée par le Play Store (PWA lot 5, spec
+`docs/specs/spec-pwa-lot5-play-store.md` sur la branche
+`pwa-lot-5-play-store-spec`, PR 37, question Q8). Go de Thierry pour créer la
+page le 2 décembre 2026 : il la relit avant toute mise en ligne.
+
+## 1. Ce que la page est, et ce qui la tient
+
+- `pages/confidentialite.html`, servie sur `/confidentialite` (`vercel.json`).
+  Autonome : aucun script, aucune ressource externe, polices hébergées chez
+  nous. Classée hors périmètre dans `tests/pages-non-delegables.test.js`.
+- `tests/confidentialite-page.test.js` tient la page au code : chaque
+  prestataire appelé par le serveur, et chaque ressource externe chargée par le
+  navigateur, doit y être nommé.
+- Les marques « [À COMPLÉTER …] » bloquent la publication : elles doivent
+  toutes disparaître avant la production.
+
+## 2. Trace de la review (2 décembre 2026)
+
+Sous-agent, arbre `/home/claude/hs-conf`, branche `pwa-lot-5-confidentialite`,
+diff non commité sur `dfa0a4cab5b1c8851cbc755eda2db023c1b2a8f6`. Copiée telle
+quelle :
+
+> Arbre lu : /home/claude/hs-conf ; HEAD : dfa0a4cab5b1c8851cbc755eda2db023c1b2a8f6 ; fichiers du diff : pages/confidentialite.html (non suivi), tests/confidentialite-page.test.js (non suivi), vercel.json, tests/pages-non-delegables.test.js
+>
+> Tests lancés : confidentialite-page 7/7, pages-non-delegables 39/39, et six tests qui parcourent toutes les pages (masquage-hidden, i18n-version, imports-modules, menu-accessible, nav-i18n-cles, pwa-nav) : 101/101. Je n'ai rien modifié.
+>
+> ## Exactitude de la page
+>
+> **1. Bloquant — pages/confidentialite.html:164 et :171 : « Elles sont supprimées quand vous supprimez votre compte » est faux.**
+> - `delete-account/index.ts` ne purge que `ORPHAN_TABLES = ['messages']`, puis compte sur les suppressions en cascade (« les FK ON DELETE CASCADE purgent le reste »).
+> - Cette liste date du 11 juillet (commit `373e30a1c`). Environ 150 migrations sont arrivées depuis, et plusieurs tables n'ont aucune clé étrangère :
+>   - `factures_voyageur` (2026-11-10) : `user_id uuid not null,` sans `references`, avec `dest_nom`, `dest_adresse_ligne1`, `dest_tva` et `dest_siren`.
+>   - `gift_card_offers` (2026-11-30) : `user_id uuid not null,` sans clé étrangère. `gift_cards` pointe vers elle en `on delete restrict`. Les données de l'acheteur restent donc.
+>   - `ia_appels` : `user_id uuid,` sans clé étrangère.
+> - Les fichiers stockés (photos des logements, factures scannées dans `lib/charges.js`) ne sont jamais supprimés par la fonction.
+> - Rien n'est retiré chez Channex, Stripe ni Brevo.
+>
+> **2. Bloquant — :166 « Les pièces comptables sont conservées pendant la durée imposée par la loi ».** Aucun code ne gère cette durée de conservation, et le code fait l'inverse sur les factures de charges : `charges.user_id … references auth.users (id) on delete cascade` (2026-11-09-compte-de-charges.sql:34-35). Les factures fournisseurs partent avec le compte. Les factures voyageur, elles, restent seulement parce qu'il manque une clé étrangère (constat 1).
+>
+> **3. Bloquant — :173 « Prestataire de ménage : demandez à votre hôte de vous retirer de son équipe », sous le titre « Supprimer … vos données ».** Retirer une prestataire la désactive, sans rien effacer : `api/membres.js:509` `update({ active: actif })`. Le seul `profiles.delete()` (l.320/328) sert à annuler une création ratée. Le nom, le téléphone et l'e-mail restent.
+>
+> **4. Bloquant — :183 « Les clés d'accès aux prestataires … ne sont jamais envoyées à votre navigateur » est faux.**
+> - `components/sidebar.js:407-408` lit les clés dans le navigateur : `.from('api_keys').select('api_key, seam_api_key, seam_enabled, brevo_api_key, brevo_enabled')`. Ce composant est chargé par 18 pages.
+> - `pages/connexions.html:351` lit aussi `seam_api_key`.
+> - Ce sont les clés Beds24, Seam et Brevo de l'hôte, lues par lui seul (règle d'accès `auth.uid()`), mais la phrase est fausse. Il faut la reformuler, ou corriger ce code dans un autre lot (il ne lit les clés que pour savoir si elles existent).
+>
+> **5. Mineur — :182 « le cloisonnement est appliqué par la base de données elle-même ».** C'est vrai pour les accès directs depuis le navigateur. En revanche, 66 fichiers `api/` lisent avec la clé `service_role`, qui passe outre ce filtrage : là, ce sont les gardes du serveur (`requirePermission`) qui cloisonnent. Écrire « par la base de données et par un contrôle à chaque accès serveur ».
+>
+> **6. Mineur — :112 « cautions ».** Aucune caution n'est encaissée par Stripe dans le code. `caution` n'existe que comme module d'abonnement (`api/stripe.js:40`) et comme description commerciale (`pages/abonnement.html:185`). Pour le reste, « aucun numéro de carte » est juste côté code : les trois paiements passent par `checkout.sessions.create`. À vérifier quand même : `bookings_snapshot.raw` garde la réponse brute du gestionnaire de canaux (`lib/bookings-snapshot.js:447` `const rawEntrant = … booking`). Si Channex ou Beds24 y joignent des informations de carte, même masquées, elles sont stockées. Je n'ai pas pu le vérifier dans cet arbre.
+>
+> **7. Mineur — :148, rôles d'Anthropic incomplets.** Le journal des appels compte aussi `avis_redaction`, `avis_traduction`, `extraction_kb`, `detection_messages` et `assistant` (api/grok.js). La page ne cite que les réponses, le classement des avis et la lecture des factures. Même manque à :133 (finalités).
+>
+> **8. Mineur — :154, Microsoft manque.** `lib/push/abonnements.js:28` accepte `'.notify.windows.com'` (Edge). La page ne cite que Google, Mozilla et Apple.
+>
+> **9. Mineur — :155, mauvais domaine et mauvais rôle.** L'hôte appelé est `api-adresse.data.gouv.fr` et non « api.gouv.fr ». Il sert à géolocaliser l'adresse du logement (`lib/marche/profil-bien.js:62`, `geocoder`) pour le marché, pas à compléter des adresses. Et `data.education.gouv.fr` n'est appelé que par `scripts/importer-vacances-scolaires.js`, jamais pendant le service.
+>
+> **10. Mineur — :153, OpenRouter.** L'outil est bien réservé au fondateur (`api/labo-ia.js:72`), mais il envoie à OpenRouter les `messages` et `bookings_snapshot` de ses logements, donc des données de voyageurs. Il faut le dire.
+>
+> **11. Mineur — :127 « n'accède ni … à vos photos ».** Cela contredit :87 (photos) et :107 (« factures … que vous photographiez »). Il y a des champs fichier dans `pages/charges.html` et `shared/logement-fiche.js`. Écrire plutôt « seulement les photos ou fichiers que vous choisissez d'envoyer ». La phrase « seulement l'autorisation d'afficher des notifications » est invérifiable : il n'y a aucun projet Android dans l'arbre.
+>
+> **12. Mineur — :152, AirROI.** C'est la position et les caractéristiques du logement de l'hôte qui partent (`lib/airroi/client.js:403-404` : latitude, longitude, chambres, salles de bain, voyageurs), pas celles des « logements comparés ».
+>
+> **13. Mineur — données oubliées.**
+> - :92 : les réservations directes sont saisies par le voyageur lui-même (`pages/book.html`).
+> - :80 : les entités juridiques, et les contacts prévenus (`notifications_contacts` : e-mail et téléphone de tiers).
+> - :88 : la base de connaissance (Wi-Fi, consignes).
+> - :122 : les journaux Vercel contiennent l'adresse IP.
+>
+> **14. Mineur — :9 et :60, références introuvables.** La spec citée `docs/specs/spec-pwa-lot5-play-store.md` n'existe pas dans l'arbre, et rien d'autre ne mentionne `com.hotesmart.app` : l'identifiant n'est rattaché à aucune configuration.
+>
+> Vérifiés et exacts :
+> - mot de passe jamais en clair (Supabase Auth) ;
+> - `ia_appels` sans contenu (`lib/ia/journal.js:81-101` : compteurs, modèle, coût et un extrait d'erreur) ;
+> - régions Paris (`vercel.json` `cdg1` ; Supabase eu-west-3 selon docs/kb/performance.md) ;
+> - abonnements aux notifications supprimés à la déconnexion (`shared/supabase.js` puis `oublierAppareil`, et au pire au premier envoi refusé en 404/410) ;
+> - abonnements des prestataires supprimés au nouveau lien (déclencheur `purger_push_prestataire` sur `pwa_token`, `active` et `access_mode`) ;
+> - aucun outil de mesure d'audience ;
+> - aucun prestataire serveur manquant parmi les hôtes écrits en clair dans `api/` et `lib/`.
+>
+> ## Le test
+>
+> **15. Bloquant — tests/confidentialite-page.test.js:101-106, et l'annonce faite en :10-13 et dans la page en :21-24.** `SDK_SERVEUR` est une liste de bibliothèques connues. Il ne rejette jamais une bibliothèque inconnue : un `require('openai')` ou `require('twilio')` passe vert. Je l'ai vérifié en essayant la regex sur un cas fabriqué. Correctif : classer chaque dépendance de `package.json` et faire échouer le test sur toute dépendance non classée.
+>
+> **16. Mineur — :123, ce que la regex laisse passer.** Elle rate une adresse construite à l'exécution (`` `https://${x}.api.com` ``), une concaténation (`"https://"+HOTE`), une URL lue dans `process.env.*` (hors `CHANNEL_BASE_URL`) et une adresse en majuscules (`[a-z]{2,}`). À l'inverse, elle fait échouer le test sur un simple lien de documentation en commentaire (essai : `developer.mozilla.org` est capturé). Le message d'erreur dit alors d'ajouter ce site à la page, ce qui serait faux. C'est d'ailleurs ce mécanisme qui fait compter `data.education.gouv.fr` à cause d'un lien affiché (`api/yield-evenements.js:269`).
+>
+> **17. Mineur — :118 et :134, ce qui est scanné.** Seuls les `.js` de `api/` et `lib/` sont lus ; `supabase/functions` (`.ts`) ne l'est pas. Et Supabase n'est détecté que grâce à des commentaires de `lib/empreinte-base.js` (l.80-89) : il faudrait plutôt détecter `require('@supabase/supabase-js')`.
+>
+> **18. Mineur — :139-151, côté navigateur.**
+> - Dossiers non lus : `components/` (code chargé par le navigateur), `core/`, `public/`, `index.html`, et aucun `.css`.
+> - Formes non détectées (vérifié sur des exemples) : `&lt;img src&gt;`, `&lt;iframe src&gt;`, `fetch('https://…')`, `@import` et `url(https://…)` en CSS, `L.tileLayer(` vers un autre serveur de cartes, `src="//…"`, `s.src = "https://…"`.
+> - `attendus.size &gt; 0` ne garantit presque rien.
+>
+> **19. Mineur — :66-68.** Ces contrôles ne voient ni `href="//fonts…"` ni `@import "https://…"` sans `url()`. Le test des services de notification (:104) ne vérifie qu'une étiquette générique : il ne voit pas Microsoft (constat 8).
+>
+> ## Autres points
+>
+> **20. Mineur — aucune page ne renvoie vers /confidentialite**, ni la page Compte ni l'écran de connexion. La règle Google Play sur les données utilisateur demande, à ma connaissance, un lien vers la politique dans l'application elle-même, en plus de celui donné dans la Play Console. C'est à prévoir dans ce lot ou dans le suivant.
+>
+> **21. Sans suite.** La réécriture dans vercel.json est correcte : destination sans `.html` et aucune règle générique ne passe avant. La ligne ajoutée au recensement est juste. Les contrastes passent (encre secondaire 7,9:1, lien 6,3:1, mentions « à compléter » 6,2:1). `lang="fr"`, la hiérarchie des titres et les `th` du tableau sont en place ; un `scope="col"` serait un plus, sans obligation. Les polices `/public/polices` sont référencées comme dans `pages/bon.html`.
+
+Contrôle de l’arbre : les quatre fichiers cités comme lieux de défaut sont exactement ceux du diff (les autres fichiers sont cités comme preuves).
+
+## 3. Ce que chaque constat est devenu (2 décembre 2026)
+
+Aucun constat de sécurité au sens de la règle (fuite entre comptes, garde,
+authentification) : ce sont des écarts entre la page et le code. Corrigés
+sans nouvelle review.
+
+| constat | suite |
+|---|---|
+| 1 suppression incomplète | **Question produit à Thierry.** La page ne promet plus une suppression totale : une marque « À COMPLÉTER » dit ce qui reste aujourd'hui, et bloque la publication. Le test exige cette marque tant que la phrase n'est pas tranchée. |
+| 2 pièces comptables | **Question produit à Thierry.** La phrase « durée imposée par la loi » est retirée, remplacée par une marque « À COMPLÉTER » qui dit l'état réel (les factures fournisseurs partent avec le compte). |
+| 3 prestataire retirée | Corrigé : la page dit que le retrait coupe l'accès sans effacer, et renvoie à une demande écrite. |
+| 4 clés lues par le navigateur | Corrigé dans la page : les clés de HôteSmart restent sur le serveur, celles que l'hôte saisit lui-même ne sont lisibles que par lui. Le code (`components/sidebar.js`, `pages/connexions.html`) n'est pas touché : hors périmètre de ce lot. |
+| 5 cloisonnement | Corrigé : base de données ET contrôle à chaque accès serveur. |
+| 6 cautions | Retiré. `bookings_snapshot.raw` non vérifié ici : la phrase sur les cartes est restreinte aux paiements faits PAR HôteSmart. |
+| 7 usages d'Anthropic | Complété (finalités et tableau). |
+| 8 Microsoft | Ajouté ; le test lit la liste de `lib/push/abonnements.js` et exige chaque société. |
+| 9 Base Adresse Nationale | Corrigé : bon domaine, bon rôle (localisation pour le marché). `data.education.gouv.fr` sort du tableau : lien affiché, import par script hors service. |
+| 10 OpenRouter | Complété : peut transmettre les messages et réservations des logements de l'éditeur. |
+| 11 photos | Corrigé : seuls les fichiers que l'utilisateur choisit d'envoyer. Les permissions Android se vérifieront au build (spec §7). |
+| 12 AirROI | Corrigé : la position et les caractéristiques du logement de l'hôte. |
+| 13 données oubliées | Ajoutées : réservation directe saisie par le voyageur, entités juridiques, contacts prévenus, base de connaissance, adresse IP chez l'hébergeur. |
+| 14 spec hors de l'arbre | Le commentaire de tête nomme la branche de la spec (PR 37). `com.hotesmart.app` sera rattaché par le build de l'application (spec Q5). |
+| 15 dépendances non rejetées | Corrigé : chaque dépendance de `package.json` est classée (prestataire nommé, ou bibliothèque locale avec sa raison) ; une dépendance non classée rougit. |
+| 16 limites de la regex | Hôtes en majuscules lus ; `LIENS_AFFICHES` pour un lien montré, `IMPORTS_DE_CODE` pour `esm.sh`. **Limite assumée et écrite en tête du test** : une adresse construite à l'exécution n'est pas vue. |
+| 17 périmètre serveur | `supabase/functions` (`.ts`) balayé ; Supabase détecté par `@supabase/supabase-js`. |
+| 18 périmètre navigateur | `components/`, `core/`, `public/`, `index.html` et les `.css` balayés ; formes ajoutées : `img`/`iframe`/`source`/`video`/`audio`/`embed`, `fetch`, `@import`, `url()`, `.src =`, `tileLayer`, et le `//hôte` sans protocole. Les quatre chargements connus doivent être vus. |
+| 19 page elle-même | `//hôte`, `@import`, `url()` et les médias refusés dans la page ; Microsoft vérifié (constat 8). |
+| 20 lien dans l'application | **Question produit à Thierry** (touche `pages/`, donc son accord). |
+| 21 | `scope="col"` ajouté aux en-têtes du tableau. |
+
+Contre-épreuves du test renforcé, chaque fichier restauré après : une
+dépendance `twilio` ajoutée → rouge ; Microsoft retiré de la page → rouge ;
+un `fetch` vers un hôte inconnu dans `components/sidebar.js` → rouge ; un
+`@import` externe dans `shared/ui.css` → rouge.

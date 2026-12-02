@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Politique de confidentialité — HôteSmart</title>
+<!--
+  pages/confidentialite.html — la politique de confidentialité, servie sur
+  /confidentialite. Spec : docs/specs/spec-pwa-lot5-play-store.md (Q8), sur
+  la branche pwa-lot-5-play-store-spec (PR 37). KB : docs/kb/confidentialite.md.
+
+  POURQUOI ELLE EXISTE. Le Play Store exige une page publique, sur une adresse
+  active, qui décrit les données que l'application collecte, utilise et
+  partage, avec qui, comment elles sont protégées, combien de temps elles sont
+  gardées, et comment les supprimer. HôteSmart n'en avait aucune.
+
+  LISIBLE SANS CONNEXION, ET AUTONOME : aucun script, aucune feuille ni police
+  externe. Les polices sont HÉBERGÉES CHEZ NOUS (/public/polices) : un lien
+  Google Fonts transmettrait l'adresse IP du lecteur à Google, sur la page
+  même qui dit à qui nous transmettons des données.
+
+  ⚠ CE QUI EST ÉCRIT ICI EST TENU PAR LE CODE, et
+  tests/confidentialite-page.test.js le vérifie : chaque prestataire que le
+  serveur appelle doit être nommé ici. Un prestataire ajouté au code sans être
+  ajouté à cette page fait rougir la suite.
+
+  ⚠ LES MARQUES « À COMPLÉTER » doivent toutes disparaître avant la mise en
+  production : entité, adresse, contact, garanties des transferts, et deux
+  écarts du code (la suppression du compte incomplète, la conservation des
+  pièces comptables). Thierry relit la page avant.
+
+  ⚠ CHAQUE PHRASE SE LIT COMME UN ENGAGEMENT. Une phrase qui affirme plus que
+  ce que le code fait est un défaut, même si elle « sonne juste » : la review
+  du 2 décembre 2026 en a trouvé quatre (KB §2-3).
+-->
+<style>[hidden] { display: none !important; }</style>
+<style>
+  @font-face { font-family: Inter; font-weight: 400; font-display: swap; src: url(/public/polices/inter-latin-400-normal.woff2?v=1) format('woff2'); }
+  @font-face { font-family: Inter; font-weight: 600; font-display: swap; src: url(/public/polices/inter-latin-600-normal.woff2?v=1) format('woff2'); }
+  @font-face { font-family: Outfit; font-weight: 700; font-display: swap; src: url(/public/polices/outfit-latin-700-normal.woff2?v=1) format('woff2'); }
+  :root { --encre: #1B2340; --texte2: #4A5068; --trait: #DDE1EA; --fond-doux: #F5F6FA; --marque: #4F46E5; --alerte: #8A4B00; --alerte-fond: #FFF4E0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--encre); font: 16px/1.6 Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 80px; }
+  .marque { font-family: Outfit, sans-serif; font-weight: 700; font-size: 15px; letter-spacing: .14em; text-transform: uppercase; color: var(--marque); }
+  h1 { font-family: Outfit, sans-serif; font-weight: 700; font-size: clamp(30px, 6vw, 42px); line-height: 1.1; margin: 10px 0 6px; }
+  .maj { color: var(--texte2); font-size: 14px; margin: 0 0 28px; }
+  h2 { font-family: Outfit, sans-serif; font-weight: 700; font-size: 22px; margin: 36px 0 10px; }
+  h3 { font-size: 16px; font-weight: 600; margin: 20px 0 6px; }
+  p, li { color: var(--encre); }
+  ul { padding-left: 22px; }
+  li { margin: 4px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; margin: 10px 0; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--trait); }
+  th { background: var(--fond-doux); font-weight: 600; }
+  a { color: var(--marque); text-underline-offset: 2px; }
+  .a-completer { background: var(--alerte-fond); color: var(--alerte); font-weight: 600; padding: 0 4px; border-radius: 4px; }
+  .encadre { background: var(--fond-doux); border-radius: 12px; padding: 14px 18px; margin: 14px 0; }
+</style>
+</head>
+<body>
+<main>
+  <div class="marque">HôteSmart</div>
+  <h1>Politique de confidentialité</h1>
+  <p class="maj">Dernière mise à jour : <span class="a-completer">[À COMPLÉTER : date de mise en ligne]</span></p>
+
+  <p>Cette page explique quelles données HôteSmart collecte, pourquoi, avec qui elles sont partagées, combien de temps elles sont gardées et comment les faire supprimer. Elle s'applique au site HôteSmart et à l'application Android « HôteSmart » (identifiant <code>com.hotesmart.app</code>), qui affiche ce même site.</p>
+
+  <h2 id="qui">1. Qui sommes-nous</h2>
+  <p>HôteSmart est un logiciel de gestion de locations de courte durée : réservations, calendrier, messages avec les voyageurs, ménages, prix, avis.</p>
+  <ul>
+    <li><strong>Éditeur et responsable du traitement</strong> : <span class="a-completer">[À COMPLÉTER : nom de l'entreprise, forme, numéro SIREN]</span></li>
+    <li><strong>Adresse</strong> : <span class="a-completer">[À COMPLÉTER : adresse de domiciliation]</span></li>
+    <li><strong>Contact pour vos données</strong> : <span class="a-completer">[À COMPLÉTER : adresse e-mail]</span></li>
+  </ul>
+
+  <h2 id="roles">2. Deux situations différentes</h2>
+  <ul>
+    <li><strong>Vous utilisez HôteSmart</strong> (hôte, membre invité sur un compte, prestataire de ménage) : HôteSmart est responsable du traitement de vos données de compte.</li>
+    <li><strong>Vous êtes voyageur ou client d'un hôte</strong> : vos données (réservation, messages, avis, facture, carte cadeau) sont gérées par l'hôte chez qui vous séjournez. L'hôte en est responsable ; HôteSmart les traite pour son compte, comme sous-traitant, et seulement pour lui rendre le service. Pour exercer vos droits, adressez-vous d'abord à votre hôte ; vous pouvez aussi nous écrire, et nous lui transmettrons votre demande.</li>
+  </ul>
+
+  <h2 id="donnees">3. Les données collectées</h2>
+
+  <h3>Votre compte</h3>
+  <ul>
+    <li>Nom, adresse e-mail, numéro de téléphone, langue, réglages de notifications.</li>
+    <li>Mot de passe : il est géré par notre service d'authentification et n'est jamais stocké en clair.</li>
+    <li>Pour les membres invités : les droits donnés par le titulaire du compte.</li>
+    <li>Si vous les déclarez : vos entités juridiques (nom, adresse, numéros d'identification).</li>
+    <li>Les contacts que vous choisissez de faire prévenir : leur adresse e-mail et leur téléphone.</li>
+  </ul>
+
+  <h3>Vos logements</h3>
+  <ul>
+    <li>Nom, adresse, photos, caractéristiques, tarifs, calendrier, heures d'arrivée et de départ.</li>
+    <li>Codes d'accès, si vous reliez une serrure connectée.</li>
+    <li>La base de connaissance du logement : les informations pratiques que vous saisissez (Wi-Fi, consignes).</li>
+  </ul>
+
+  <h3>Les réservations et les voyageurs</h3>
+  <p>Reçues des plateformes de réservation par le gestionnaire de canaux, saisies par l'hôte, ou saisies par le voyageur lui-même lors d'une réservation directe :</p>
+  <ul>
+    <li>nom, adresse e-mail et téléphone du voyageur, dates du séjour, nombre de personnes, montants ;</li>
+    <li>messages échangés avec le voyageur, et avis laissés de part et d'autre ;</li>
+    <li>demandes de facture : nom ou raison sociale, adresse, numéro de TVA ou SIREN, si le voyageur les fournit ;</li>
+    <li>cartes cadeaux : nom et adresse e-mail de l'acheteur, prénoms des bénéficiaires, message.</li>
+  </ul>
+
+  <h3>Les ménages</h3>
+  <ul>
+    <li>Prestataires de ménage : nom, téléphone, adresse e-mail, disponibilités, ménages confiés, confirmations de lecture, remarques.</li>
+  </ul>
+
+  <h3>Les charges</h3>
+  <ul>
+    <li>Factures de fournisseurs que vous envoyez ou photographiez, et les montants qui en sont lus.</li>
+  </ul>
+
+  <h3>Les paiements</h3>
+  <ul>
+    <li>Les paiements faits par HôteSmart (abonnement, réservations directes, cartes cadeaux) passent par Stripe. <strong>HôteSmart ne voit ni ne conserve les numéros de carte bancaire</strong> de ces paiements : seulement leurs références et leurs montants.</li>
+  </ul>
+
+  <h3>Les notifications</h3>
+  <ul>
+    <li>Si vous activez les notifications : l'adresse technique d'abonnement que fournit votre navigateur, ses clés de chiffrement, et le type d'appareil.</li>
+  </ul>
+
+  <h3>Les données techniques</h3>
+  <ul>
+    <li>Journaux techniques nécessaires au fonctionnement et à la sécurité (heure, opération, erreur), et l'adresse IP enregistrée par notre hébergeur.</li>
+    <li>Pour l'intelligence artificielle : le nombre et le coût des appels, <strong>sans le contenu</strong> des messages.</li>
+  </ul>
+
+  <h3>Ce que l'application ne collecte pas sur votre téléphone</h3>
+  <div class="encadre">L'application Android ne demande l'accès ni à votre position, ni à vos contacts, ni à votre micro. Les seules photos et les seuls fichiers transmis sont ceux que vous choisissez d'envoyer (la photo d'un logement, une facture). Elle demande l'autorisation d'afficher des notifications. HôteSmart n'affiche aucune publicité et n'utilise aucun outil de mesure d'audience ni de traceur publicitaire.</div>
+
+  <h2 id="finalites">4. Pourquoi ces données</h2>
+  <ul>
+    <li>Fournir le service : synchroniser les réservations, les calendriers, les prix et les messages avec les plateformes, organiser les ménages, établir les factures.</li>
+    <li>Vous prévenir : e-mails, SMS et notifications.</li>
+    <li>À l'aide d'une intelligence artificielle : proposer des réponses aux voyageurs, rédiger, traduire et classer les avis, repérer dans les messages ce qui concerne le ménage, préparer la base de connaissance à partir des messages, lire les factures de fournisseurs, et répondre aux questions de l'hôte. Une réponse proposée n'est envoyée que selon les réglages choisis par l'hôte.</li>
+    <li>Gérer l'abonnement et les paiements.</li>
+    <li>Assurer la sécurité du service et respecter nos obligations légales.</li>
+  </ul>
+  <p><strong>HôteSmart ne vend aucune donnée</strong> et ne s'en sert pas pour de la publicité.</p>
+
+  <h2 id="destinataires">5. Avec qui elles sont partagées</h2>
+  <p>Seulement avec les prestataires nécessaires au service, chacun pour son rôle :</p>
+  <table>
+    <thead><tr><th scope="col">Prestataire</th><th scope="col">Rôle</th></tr></thead>
+    <tbody>
+      <tr><td>Supabase</td><td>Base de données, authentification et stockage des fichiers (hébergés en France, région Paris).</td></tr>
+      <tr><td>Vercel</td><td>Hébergement du site et des traitements (exécutés à Paris).</td></tr>
+      <tr><td>Stripe</td><td>Paiements.</td></tr>
+      <tr><td>Brevo</td><td>Envoi des e-mails et des SMS, et réception des réponses des voyageurs par e-mail.</td></tr>
+      <tr><td>Anthropic (Claude)</td><td>Intelligence artificielle : réponses proposées aux voyageurs, rédaction, traduction et classement des avis, repérage dans les messages, base de connaissance, lecture des factures, assistant de l'hôte.</td></tr>
+      <tr><td>Channex</td><td>Gestionnaire de canaux : échange des réservations, des messages et des avis avec Airbnb, Booking.com et les autres plateformes.</td></tr>
+      <tr><td>Beds24</td><td>Gestionnaire de canaux, pour les hôtes qui l'utilisent.</td></tr>
+      <tr><td>Seam</td><td>Serrures connectées : création des codes d'accès.</td></tr>
+      <tr><td>AirROI</td><td>Données de marché : reçoit la position et les caractéristiques de votre logement (chambres, salles de bain, capacité), aucune donnée de voyageur.</td></tr>
+      <tr><td>OpenRouter</td><td>Outil interne de comparaison de services d'intelligence artificielle, réservé à l'éditeur et utilisé sur ses propres logements : il peut transmettre les messages et les réservations de ces logements, donc des données de ses propres voyageurs.</td></tr>
+      <tr><td>Services de notification des navigateurs (Google, Mozilla, Apple, Microsoft)</td><td>Acheminement des notifications vers votre appareil.</td></tr>
+      <tr><td>Base Adresse Nationale (api-adresse.data.gouv.fr)</td><td>Localisation de l'adresse de votre logement, pour l'étude de marché.</td></tr>
+      <tr><td>jsDelivr, cdnjs et OpenStreetMap</td><td>Chargement de bibliothèques et des fonds de carte : votre navigateur leur transmet son adresse IP.</td></tr>
+      <tr><td>Google Fonts</td><td>Polices de caractères de certaines pages : votre navigateur transmet son adresse IP à Google.</td></tr>
+    </tbody>
+  </table>
+  <p>Certains de ces prestataires peuvent traiter des données hors de l'Union européenne. <span class="a-completer">[À COMPLÉTER après vérification : les garanties de chaque transfert, par exemple les clauses contractuelles types de la Commission européenne]</span></p>
+
+  <h2 id="duree">6. Combien de temps elles sont gardées</h2>
+  <ul>
+    <li>Tant que votre compte existe. Quand vous le supprimez, votre compte et les données qui lui sont rattachées sont supprimés. <span class="a-completer">[À COMPLÉTER après correction : aujourd'hui, la suppression ne couvre pas encore les demandes de facture des voyageurs, les offres de cartes cadeaux, le journal des appels d'IA, les fichiers stockés (photos, factures) ni les copies chez nos prestataires]</span></li>
+    <li>Les abonnements aux notifications sont supprimés quand vous désactivez les notifications ou vous déconnectez ; pour une prestataire, aussi quand l'hôte lui envoie un nouveau lien.</li>
+    <li><span class="a-completer">[À COMPLÉTER après décision : la conservation des pièces comptables. Aujourd'hui, les factures de fournisseurs sont supprimées avec le compte]</span></li>
+  </ul>
+
+  <h2 id="suppression">7. Supprimer votre compte et vos données</h2>
+  <ul>
+    <li><strong>Depuis HôteSmart</strong> : page <strong>Compte</strong>, rubrique « Supprimer mon compte ». La suppression est définitive.</li>
+    <li><strong>Par e-mail</strong>, si vous n'avez plus accès à votre compte : écrivez à <span class="a-completer">[À COMPLÉTER : adresse e-mail]</span> depuis l'adresse de votre compte.</li>
+    <li><strong>Prestataire de ménage</strong> : écrivez-nous pour faire effacer vos données. Être retirée de l'équipe d'un hôte coupe votre accès, mais n'efface pas vos coordonnées.</li>
+  </ul>
+
+  <h2 id="droits">8. Vos droits</h2>
+  <p>Vous pouvez demander l'accès à vos données, leur rectification, leur effacement, leur portabilité, la limitation de leur traitement, ou vous opposer à un traitement, en écrivant à <span class="a-completer">[À COMPLÉTER : adresse e-mail]</span>. Vous pouvez aussi adresser une réclamation à la CNIL (<a href="https://www.cnil.fr">cnil.fr</a>).</p>
+
+  <h2 id="securite">9. Sécurité</h2>
+  <ul>
+    <li>Tous les échanges sont chiffrés (HTTPS).</li>
+    <li>Chaque compte ne voit que ses propres données : le cloisonnement est appliqué par la base de données, et par un contrôle à chaque accès de nos serveurs.</li>
+    <li>Les clés d'accès de HôteSmart à ses prestataires restent sur nos serveurs. Les clés que vous saisissez vous-même pour relier vos propres services (Beds24, Seam, Brevo) ne sont lisibles que par vous.</li>
+  </ul>
+
+  <h2 id="mineurs">10. Enfants</h2>
+  <p>HôteSmart s'adresse aux professionnels et aux particuliers majeurs qui louent un logement. Le service n'est pas destiné aux enfants.</p>
+
+  <h2 id="modifications">11. Modifications</h2>
+  <p>Cette page peut évoluer avec le service. La date de dernière mise à jour figure en haut de la page.</p>
+</main>
+</body>
+</html>

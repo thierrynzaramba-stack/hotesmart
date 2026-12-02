@@ -1,0 +1,265 @@
+// tests/confidentialite-page.test.js — la politique de confidentialité
+// (pages/confidentialite.html, servie sur /confidentialite).
+//
+// Spec : docs/specs/spec-pwa-lot5-play-store.md (Q8). KB :
+// docs/kb/confidentialite.md. Le Play Store exige une page publique, sur une
+// adresse active, qui décrit les données collectées, utilisées et partagées,
+// avec qui, leur protection, leur durée de conservation et leur suppression,
+// et qui s'intitule clairement « politique de confidentialité ».
+//
+// ⚠ LES TESTS QUI COMPTENT sont les trois derniers : la page doit nommer CHAQUE
+// prestataire que le code appelle. Une page de confidentialité qui oublie un
+// destinataire ne se voit pas à l'écran ; elle se voit le jour où quelqu'un
+// compare. Ici, un hôte externe, une dépendance ou une ressource chargée par
+// le navigateur, ajoutés au code sans être CLASSÉS, font rougir la suite.
+//
+// ⚠ LA LIMITE, dite pour ne pas croire plus que ce que le test garde : une
+// adresse CONSTRUITE à l'exécution (`https://${hote}`, une concaténation, une
+// variable d'environnement) n'est pas vue. La classification des dépendances
+// de package.json la rattrape pour les SDK ; pour un `fetch` vers une adresse
+// construite, la review reste le filet (KB §1).
+
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('fs')
+const path = require('path')
+
+const RACINE = path.join(__dirname, '..')
+const PAGE = fs.readFileSync(path.join(RACINE, 'pages/confidentialite.html'), 'utf8')
+// Le texte lu par un humain : sans les commentaires HTML, sans les balises.
+const SANS_COMMENTAIRES = PAGE.replace(/<!--[\s\S]*?-->/g, '')
+const TEXTE = SANS_COMMENTAIRES.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+
+function fichiers (dossier, ext) {
+  const abs = path.join(RACINE, dossier)
+  if (!fs.existsSync(abs)) return []
+  const res = []
+  for (const nom of fs.readdirSync(abs, { withFileTypes: true })) {
+    const rel = path.join(dossier, nom.name)
+    if (nom.isDirectory()) { if (nom.name !== 'node_modules') res.push(...fichiers(rel, ext)) } else if (ext.some(e => nom.name.endsWith(e))) res.push(rel)
+  }
+  return res
+}
+const lire = f => fs.readFileSync(path.join(RACINE, f), 'utf8')
+
+test('la page est servie sur /confidentialite', () => {
+  const vercel = JSON.parse(lire('vercel.json'))
+  const regle = (vercel.rewrites || []).find(r => r.source === '/confidentialite')
+  assert.ok(regle, 'aucune réécriture /confidentialite dans vercel.json')
+  // cleanUrls : la destination ne porte pas « .html », sinon 404.
+  assert.equal(regle.destination, '/pages/confidentialite')
+})
+
+test('elle s’intitule « Politique de confidentialité » et nomme l’application', () => {
+  assert.match(PAGE, /<title>Politique de confidentialité/)
+  assert.match(PAGE, /<h1>Politique de confidentialité<\/h1>/)
+  assert.match(TEXTE, /HôteSmart/)
+  assert.match(TEXTE, /com\.hotesmart\.app/, 'l’identifiant de l’application Android (spec Q5)')
+})
+
+test('elle porte les rubriques que le Play Store exige', () => {
+  for (const id of ['qui', 'donnees', 'finalites', 'destinataires', 'duree', 'suppression', 'droits', 'securite']) {
+    assert.match(SANS_COMMENTAIRES, new RegExp(`<h2 id="${id}">`), `rubrique #${id} absente`)
+  }
+  // La suppression du compte doit avoir un chemin dans l'application ET un
+  // chemin sans accès au compte (exigence du Play Store pour les applications
+  // qui créent des comptes).
+  assert.match(TEXTE, /Supprimer mon compte/)
+  assert.match(TEXTE, /si vous n'avez plus accès à votre compte/)
+})
+
+test('elle ne promet pas ce que le code ne fait pas (review du 2 décembre 2026)', () => {
+  // Constat 3 : retirer une prestataire la désactive, sans rien effacer.
+  assert.doesNotMatch(TEXTE, /demandez à votre hôte de vous retirer de son équipe, ou écrivez-nous/)
+  assert.match(TEXTE, /n'efface pas vos coordonnées/)
+  // Constat 4 : les clés des services de l'hôte sont lues par son navigateur.
+  assert.doesNotMatch(TEXTE, /ne sont jamais envoyées à votre navigateur/)
+  // Constat 6 : aucune caution n'est encaissée par Stripe.
+  assert.doesNotMatch(TEXTE, /cautions/)
+  // Constats 1 et 2 : la suppression est incomplète, et aucune durée légale
+  // n'est appliquée par le code. Tant que le code n'est pas corrigé, la page
+  // le DIT, dans une marque qui bloque la publication.
+  assert.match(SANS_COMMENTAIRES, /class="a-completer">\[À COMPLÉTER après correction : aujourd'hui, la suppression ne couvre pas encore/)
+  assert.doesNotMatch(TEXTE, /conservées pendant la durée imposée par la loi/)
+})
+
+test('elle est lisible sans connexion et ne charge rien d’extérieur', () => {
+  assert.doesNotMatch(SANS_COMMENTAIRES, /<script/i, 'aucun script : rien à exécuter pour lire une politique')
+  // Ressources : seules les polices hébergées chez nous. Un lien Google Fonts
+  // transmettrait l'adresse IP du lecteur à Google, sur la page même qui dit à
+  // qui nous transmettons des données. `//hote` sans protocole compte aussi.
+  assert.doesNotMatch(SANS_COMMENTAIRES, /<link[^>]+href=["'](https?:)?\/\//i)
+  assert.doesNotMatch(SANS_COMMENTAIRES, /<(img|iframe|source|video|audio)[^>]+src=["'](https?:)?\/\//i)
+  assert.doesNotMatch(SANS_COMMENTAIRES, /url\(\s*["']?(https?:)?\/\//i)
+  assert.doesNotMatch(SANS_COMMENTAIRES, /@import/i)
+  // La règle qui fait que [hidden] masque (CLAUDE.md, masquage par droit).
+  assert.match(PAGE, /\[hidden\]\s*\{\s*display:\s*none\s*!important;?\s*\}/)
+})
+
+test('aucun numéro de carte n’est conservé pour les paiements faits par HôteSmart, et Stripe est nommé', () => {
+  assert.match(TEXTE, /ne voit ni ne conserve les numéros de carte bancaire/)
+  assert.match(TEXTE, /Stripe/)
+})
+
+// ── Les destinataires réels ───────────────────────────────────────────────
+
+// 1. Les DÉPENDANCES livrées (package.json « dependencies ») : chacune est
+//    classée. Un SDK de prestataire nommé à côté de son nom sur la page ; une
+//    bibliothèque locale à `null`, avec la raison. Une dépendance ajoutée sans
+//    être classée fait rougir le test (constat 15 de la review : une liste de
+//    SDK connus ne rejetait jamais un SDK inconnu).
+const DEPENDANCES = {
+  '@anthropic-ai/sdk': 'Anthropic',
+  '@supabase/supabase-js': 'Supabase',
+  stripe: 'Stripe',
+  'web-push': 'Services de notification des navigateurs',
+  dotenv: null, // lit un fichier local de configuration
+  'heic-decode': null, // décode une photo HEIC sur le serveur
+  'jpeg-js': null, // encode une image JPEG sur le serveur
+  qrcode: null, // dessine un QR code sur le serveur
+  rrule: null, // calcule des récurrences de dates
+  unpdf: null // lit le texte d'un PDF sur le serveur
+}
+
+// 2. Les HÔTES écrits dans le code serveur (api/, lib/, supabase/functions/).
+const HOTES_SERVEUR = [
+  [/(^|\.)beds24\.com$/, 'Beds24'],
+  [/(^|\.)brevo\.com$/, 'Brevo'],
+  [/(^|\.)getseam\.com$/, 'Seam'],
+  [/(^|\.)channex\.io$/, 'Channex'],
+  [/(^|\.)supabase\.co$/, 'Supabase'],
+  [/(^|\.)openrouter\.ai$/, 'OpenRouter'],
+  [/(^|\.)airroi\.com$/, 'AirROI'],
+  [/^api-adresse\.data\.gouv\.fr$/, 'Base Adresse Nationale']
+]
+// Hôtes cités sans recevoir de données : nous-mêmes, les leurres des tests de
+// garde, et les LIENS AFFICHÉS à l'utilisateur (une adresse qu'on lui montre
+// n'est pas un destinataire).
+const LEURRES = [
+  /(^|\.)hotesmart\.vercel\.app$/,
+  /(^|\.)example(\.com)?$/,
+  /\.invalid$/,
+  /\.test$/
+]
+const LIENS_AFFICHES = [
+  // api/yield-evenements.js : lien vers la source du calendrier scolaire,
+  // montré à l'hôte. L'import lui-même vit dans scripts/, hors du service.
+  /^data\.education\.gouv\.fr$/
+]
+// Hôtes d'où vient du CODE, pas où partent des données : la fonction Supabase
+// importe son SDK depuis esm.sh, et l'import est résolu au déploiement.
+const IMPORTS_DE_CODE = [
+  /^esm\.sh$/
+]
+const SDK_PAR_VARIABLE = [
+  // L'adresse de Channex vient d'une variable d'environnement, pas du code.
+  [/process\.env\.CHANNEL_BASE_URL/, 'Channex']
+]
+
+// 3. Les services de notification acceptés par lib/push/abonnements.js : la
+//    page nomme chaque société dont le service est accepté (constat 8).
+const SERVICES_PUSH = [
+  [/fcm\.googleapis\.com/, 'Google'],
+  [/push\.services\.mozilla\.com/, 'Mozilla'],
+  [/push\.apple\.com/, 'Apple'],
+  [/notify\.windows\.com/, 'Microsoft']
+]
+
+// 4. Les ressources chargées par le NAVIGATEUR : elles transmettent l'adresse
+//    IP du visiteur.
+const HOTES_NAVIGATEUR = [
+  [/^fonts\.(googleapis|gstatic)\.com$/, 'Google Fonts'],
+  [/^cdn\.jsdelivr\.net$/, 'jsDelivr'],
+  [/^cdnjs\.cloudflare\.com$/, 'cdnjs'],
+  [/(^|\.)openstreetmap\.org$/, 'OpenStreetMap']
+]
+// Les formes d'un CHARGEMENT (un lien <a href> n'en est pas un).
+const CHARGEMENTS = [
+  /<script[^>]+src=["'](?:https?:)?\/\/([^/"'\s]+)/gi,
+  /<link[^>]+href=["'](?:https?:)?\/\/([^/"'\s]+)/gi,
+  /<(?:img|iframe|source|video|audio|embed)[^>]+src=["'](?:https?:)?\/\/([^/"'\s]+)/gi,
+  /\bfrom\s+['"](?:https?:)?\/\/([^/'"\s]+)/g,
+  /\bimport\(\s*['"`](?:https?:)?\/\/([^/'"`\s]+)/g,
+  /\bfetch\(\s*['"`](?:https?:)?\/\/([^/'"`\s$]+)/g,
+  /@import\s+(?:url\()?\s*['"]?(?:https?:)?\/\/([^/'"\s)]+)/gi,
+  /url\(\s*['"]?(?:https?:)?\/\/([^/'"\s)]+)/gi,
+  /\.src\s*=\s*['"`](?:https?:)?\/\/([^/'"`\s]+)/g,
+  /tileLayer\(\s*['"`](?:https?:)?\/\/([^/'"`\s]+)/g
+]
+
+test('LE TEST QUI COMPTE : chaque dépendance livrée est classée, et ses prestataires sont nommés', () => {
+  const pkg = JSON.parse(lire('package.json'))
+  const nonClassees = Object.keys(pkg.dependencies || {}).filter(d => !(d in DEPENDANCES))
+  assert.deepEqual(nonClassees, [],
+    'dépendance non classée : prestataire → nommez-le sur la page et dans DEPENDANCES ; bibliothèque locale → DEPENDANCES à null, avec la raison')
+  for (const d of Object.keys(pkg.dependencies || {})) {
+    const nom = DEPENDANCES[d]
+    if (nom) assert.ok(TEXTE.includes(nom), `la page ne nomme pas ${nom} (${d})`)
+  }
+})
+
+test('LE TEST QUI COMPTE : chaque prestataire écrit dans le code serveur est nommé par la page', () => {
+  const sources = [
+    ...fichiers('api', ['.js']), ...fichiers('lib', ['.js']),
+    ...fichiers('supabase/functions', ['.ts', '.js'])
+  ]
+  assert.ok(sources.length > 50, 'balayage vide')
+  const inconnus = new Set()
+  const attendus = new Set()
+  for (const f of sources) {
+    const code = lire(f)
+    for (const [, hote] of code.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/gi)) {
+      const h = hote.toLowerCase()
+      if ([...LEURRES, ...LIENS_AFFICHES, ...IMPORTS_DE_CODE].some(re => re.test(h))) continue
+      const connu = HOTES_SERVEUR.find(([re]) => re.test(h))
+      if (connu) attendus.add(connu[1]); else inconnus.add(`${h} (${f})`)
+    }
+    for (const [re, nom] of SDK_PAR_VARIABLE) if (re.test(code)) attendus.add(nom)
+    // Le SDK Supabase importé par une fonction Deno (constat 17 : Supabase ne
+    // doit pas être détecté grâce à des commentaires).
+    if (/@supabase\/supabase-js/.test(code)) attendus.add('Supabase')
+  }
+  assert.deepEqual([...inconnus], [],
+    'hôte externe non classé : prestataire → nommez-le sur la page et dans HOTES_SERVEUR ; lien seulement montré → LIENS_AFFICHES ; leurre de test → LEURRES')
+  // Garde contre un balayage qui ne verrait plus rien.
+  for (const nom of ['Brevo', 'Channex', 'Beds24']) assert.ok(attendus.has(nom), `${nom} non détecté dans le code`)
+  for (const nom of attendus) assert.ok(TEXTE.includes(nom), `la page ne nomme pas ${nom}`)
+
+  // Les services de notification acceptés : chaque société est nommée.
+  const push = lire('lib/push/abonnements.js')
+  let vus = 0
+  for (const [re, nom] of SERVICES_PUSH) {
+    if (!re.test(push)) continue
+    vus++
+    assert.ok(TEXTE.includes(nom), `la page ne nomme pas ${nom} parmi les services de notification`)
+  }
+  assert.ok(vus >= 3, 'liste des services de notification introuvable dans lib/push/abonnements.js')
+})
+
+test('LE TEST QUI COMPTE : chaque ressource externe chargée par le navigateur est nommée par la page', () => {
+  const sources = [
+    ...fichiers('pages', ['.html', '.js', '.css']), ...fichiers('apps', ['.html', '.js', '.css']),
+    ...fichiers('shared', ['.html', '.js', '.css']), ...fichiers('components', ['.html', '.js', '.css']),
+    ...fichiers('core', ['.html', '.js', '.css']), ...fichiers('public', ['.html', '.js', '.css'])
+  ]
+  if (fs.existsSync(path.join(RACINE, 'index.html'))) sources.push('index.html')
+  assert.ok(sources.length > 50, 'balayage vide')
+  const attendus = new Set()
+  const inconnus = new Set()
+  for (const f of sources) {
+    const code = lire(f).replace(/<!--[\s\S]*?-->/g, '')
+    for (const re of CHARGEMENTS) {
+      for (const [, hote] of code.matchAll(re)) {
+        const h = hote.toLowerCase()
+        if (LEURRES.some(r => r.test(h))) continue
+        const connu = HOTES_NAVIGATEUR.find(([r]) => r.test(h))
+        if (connu) attendus.add(connu[1]); else inconnus.add(`${h} (${f})`)
+      }
+    }
+  }
+  assert.deepEqual([...inconnus], [],
+    'ressource externe chargée sans être classée : nommez-la sur la page et dans HOTES_NAVIGATEUR')
+  // Les quatre chargements connus aujourd'hui sont bien vus.
+  for (const nom of ['Google Fonts', 'jsDelivr', 'cdnjs', 'OpenStreetMap']) assert.ok(attendus.has(nom), `${nom} non détecté`)
+  for (const nom of attendus) assert.ok(TEXTE.includes(nom), `la page ne nomme pas ${nom}`)
+})
