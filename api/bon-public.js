@@ -38,10 +38,13 @@ const { resoudreLien } = require('../lib/moteur-coeur')
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 
-// La reservation par bon ouvre avec le lot B1 (le code dans le moteur).
-// ⚠ TANT QU'ELLE EST FERMEE, la page « Utiliser mon bon » ne montre AUCUN lien
-// de reservation : le beneficiaire paierait le plein prix (spec §4.4).
-const RESERVATION_PAR_BON_OUVERTE = false
+// La reservation par carte OUVRE avec le lot B1 : le moteur accepte le code a
+// l'etape du paiement (api/book-pay.js). La page « Utiliser ma carte » et la
+// verification des sites vitrines rendent alors le lien de reservation de
+// chaque logement, le code dans le FRAGMENT.
+// ⚠ A REMETTRE A `false` si le moteur cesse d'accepter le code : un lien vers le
+// moteur ferait alors payer le plein prix (spec §4.4).
+const RESERVATION_PAR_BON_OUVERTE = true
 
 // ⚠ UNE SEULE CHAINE LITTERALE, pas une concatenation : c'est la forme que
 // tests/outils/colonnes-selectionnees sait resoudre, et une lecture d'une ligne
@@ -152,7 +155,10 @@ function offrePublique (offre, biens, page, paiement) {
     const o = texteOffre(offre, l)
     contenu[l] = {
       marque: o.marque || '', titre: o.titre || offre.name, sous_titre: o.sous_titre || '',
-      biens: cartesDesBiens(offre, biens, l)
+      // Le lien de reservation de chaque logement, pour « Utiliser ma carte »
+      // seulement, et seulement une fois la reservation par carte ouverte.
+      biens: cartesDesBiens(offre, biens, l).map((c, i) =>
+        page === 'utiliser' && RESERVATION_PAR_BON_OUVERTE && biens[i] && biens[i].lien ? { ...c, lien: biens[i].lien } : c)
     }
   }
   const pub = {

@@ -212,3 +212,42 @@ test('le moteur de reservation transmet le compte et le bien', () => {
     'et le bien, sous la meme identite que partout ailleurs dans ce module')
   assert.ok(!/propertyId: bien \? bien\.id\b/.test(bloc), 'jamais l\'UUID ici')
 })
+
+// ─── Lot B1 : la carte cadeau (spec bons cadeaux §7.1 point 7) ──────────────
+const AVEC_CARTE = { ...RESA, carte_cadeau: '80.00 EUR', carte_bancaire: '370.00 EUR' }
+const texte = h => String(h).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+
+test('LE TEST QUI COMPTE (B1) : la confirmation dit le total du sejour, la part carte cadeau et la part carte bancaire', async () => {
+  remise()
+  await envoyerConfirmation(AVEC_CARTE)
+  const t = texte(etat.hote.html)
+  assert.match(t, /Total du séjour 450\.00 EUR/)
+  assert.match(t, /Payé par carte cadeau 80\.00 EUR/)
+  assert.match(t, /Payé par carte bancaire 370\.00 EUR/)
+  assert.ok(!/Total payé/.test(t), 'plus de « total paye » trompeur : la carte bancaire n a pas paye 450')
+})
+
+test('B1 : le remboursement dit que la carte cadeau est recreditee, et ne parle plus de remboursement integral', async () => {
+  remise()
+  await envoyerRemboursement({ ...AVEC_CARTE, carte_bancaire: '0.00 EUR' })
+  const t = texte(etat.hote.html)
+  assert.match(t, /carte cadeau a été recréditée/)
+  assert.ok(!/intégralement remboursé/.test(t))
+  assert.match(t, /Payé par carte cadeau 80\.00 EUR/)
+})
+
+test('B1 : en espagnol et en anglais aussi', async () => {
+  for (const [lang, motif] of [['es', /Pagado con tarjeta regalo 80\.00 EUR/], ['en', /Paid by gift card 80\.00 EUR/]]) {
+    remise()
+    await envoyerConfirmation({ ...AVEC_CARTE, lang })
+    assert.match(texte(etat.hote.html), motif)
+  }
+})
+
+test('B1 : sans carte cadeau, le corps est celui d avant', async () => {
+  remise()
+  await envoyerConfirmation(RESA)
+  const t = texte(etat.hote.html)
+  assert.match(t, /Total payé 450\.00 EUR/)
+  assert.ok(!/carte cadeau/i.test(t))
+})

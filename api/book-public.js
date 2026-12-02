@@ -100,7 +100,7 @@ module.exports = async function handler (req, res) {
     try {
       const { data, error } = await supabase
         .from('booking_attempts')
-        .select('status, arrival, departure, guests, amount_cents, currency, cancellation_policy, lang')
+        .select('status, arrival, departure, guests, amount_cents, gift_card_cents, currency, cancellation_policy, lang')
         .eq('id', t).eq('link_id', lien.id).maybeSingle()
       if (error) throw new Error(error.message)
       if (!data) return res.status(404).json({ error: 'introuvable' })
@@ -110,6 +110,8 @@ module.exports = async function handler (req, res) {
         nuits: nuits(data.arrival, data.departure).length,
         voyageurs: data.guests,
         total: Math.round(Number(data.amount_cents)) / 100,
+        // Lot B1 : la part payee par carte cadeau, que le voyageur a deja vue.
+        carte_cadeau: Math.round(Number(data.gift_card_cents) || 0) / 100,
         devise: data.currency,
         politique_annulation: data.cancellation_policy || 'non_remboursable',
         bien: bienPublic(bien)

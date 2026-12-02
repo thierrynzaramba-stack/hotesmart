@@ -112,11 +112,15 @@ test('LE TEST QUI COMPTE : un code reel rend solde, dates, etat et logements —
   assert.ok(!/code_chiffre|code_hash|buyer/.test(lu.colonnes), 'ni le code ni l acheteur ne sont lus')
 })
 
-test('tant que la reservation par carte est fermee, aucun lien de reservation n est rendu', async () => {
+test('LE TEST QUI COMPTE : le lien de reservation porte le code dans le FRAGMENT, et seulement pour un lien actif', async () => {
   remise()
-  const res = await verifier({ code: CODE })
-  assert.equal(handler.RESERVATION_PAR_BON_OUVERTE, false)
-  assert.ok(res.corps.logements.every(l => l.reservation_url === null))
+  const res = await verifier({ code: 'rqnd 7kq2m x9hta' })
+  assert.equal(handler.RESERVATION_PAR_BON_OUVERTE, true)
+  assert.deepEqual(res.corps.logements.map(l => l.reservation_url), [
+    `https://hote.test/book/${LIEN}#code=${encodeURIComponent(CODE)}`,
+    null
+  ])
+  assert.ok(!res.corps.logements[0].reservation_url.includes('?'), 'jamais en parametre : il partirait aux serveurs')
 })
 
 test('LE TEST QUI COMPTE : un code faux compte un essai, par IP HACHEE, et ne dit rien de plus', async () => {
