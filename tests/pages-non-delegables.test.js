@@ -218,8 +218,11 @@ test('RECENSEMENT : toute page authentifiée est classée', () => {
     // BENEFICIAIRE, aucune session, marque blanche comme book.html.
     'pages/offrir.html',         // achat : jeton de l'offre dans l'URL
     'pages/bon.html',            // bon imprimable : jeton dans le fragment
-    'pages/utiliser.html'        // « Utiliser mon bon » : jeton de l'offre,
+    'pages/utiliser.html',       // « Utiliser mon bon » : jeton de l'offre,
                                  // code dans le fragment, aucun solde lu
+    'pages/confidentialite.html' // politique de confidentialité (PWA lot 5,
+                                 // 2 décembre 2026) : texte public, aucun
+                                 // script, aucune session, aucune donnée
   ]
 
   const classees = new Set([...NON_DELEGABLES, ...DELEGABLES, ...HORS_PERIMETRE])
