@@ -1045,16 +1045,26 @@ function htmlGestesAssignation (cible) {
   // Une proposition court-elle ? Les deux surfaces ne nomment pas la même
   // chose : la bulle porte `expireLe`, la fiche `proposeesA`.
   const propose = !!((cible.proposeesA || []).length || cible.expireLe)
+  // ⚠ UN MÉNAGE PASSÉ NE SE PROPOSE PLUS (décision de Thierry, 30 novembre
+  // 2026 ; docs/specs/spec-menages-passes-et-annules.md) : l'hôte l'attribue
+  // avec « Assigner ». Le bouton disparaît, et le serveur refuse en 409 si on
+  // l'appelait quand même — le masquage est un confort, la garde est là-bas.
+  // `AUJOURDHUI` est relu quand la page redevient visible un autre jour (plus
+  // bas, `jourVu` : elle se recharge).
+  const passe = !!cible.date && String(cible.date) < AUJOURDHUI
   const ligne = (p) => `<div class="men-chx__p">
       <span class="men-chx__nom">${esc(p.prenom || '')}</span>
-      <button type="button" class="btn btn--secondary men-chx__b"
-              data-presta="${esc(p.id)}" data-mode="proposer">${esc(t('menages.proposer'))}</button>
+      ${passe ? '' : `<button type="button" class="btn btn--secondary men-chx__b"
+              data-presta="${esc(p.id)}" data-mode="proposer">${esc(t('menages.proposer'))}</button>`}
       <button type="button" class="btn btn--secondary men-chx__b"
               data-presta="${esc(p.id)}" data-mode="assigner">${esc(t('menages.assigner'))}</button>
     </div>`
+  const aide = passe
+    ? esc(t('menages.passe_assigner'))
+    : `${esc(t('menages.proposer'))} : ${esc(t('menages.proposer_aide'))} ·
+      ${esc(t('menages.assigner'))} : ${esc(t('menages.assigner_aide'))}`
   return `<p class="caption muted men-chx__t">${esc(t('menages.changer_qui'))}
-      <span class="men-chx__aide">${esc(t('menages.proposer'))} : ${esc(t('menages.proposer_aide'))} ·
-      ${esc(t('menages.assigner'))} : ${esc(t('menages.assigner_aide'))}</span></p>` +
+      <span class="men-chx__aide">${aide}</span></p>` +
     (offrables.length
       ? offrables.map(ligne).join('')
       : `<p class="caption muted men-chx__t">${esc(t('menages.changer_vide'))}</p>`) +

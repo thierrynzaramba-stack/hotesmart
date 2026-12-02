@@ -628,11 +628,20 @@ test('Q52 (constat 4a) : né porté d’office ET proposé — seule la sollicit
   assert.deepStrictEqual(etat.ordre, [['proposition', NOUVELLE]], 'pas de « Nouveau ménage » à côté d’un tour')
 })
 
-test('Q52 (constat 4b) : une proposition née pour un départ d’HIER s’annonce, comme dans la pose différée', async () => {
+// ⚠ RETOURNÉ LE 2 DÉCEMBRE 2026 (décision de Thierry du 30 novembre ;
+// docs/specs/spec-menages-passes-et-annules.md). Ce test gravait « une
+// proposition née pour un départ d'HIER s'annonce » : c'est précisément ce que
+// la recette du lot 3 PWA a relevé (le ménage du 28 reproposé le 29 au soir), et
+// que Thierry a tranché — « moi-même ». Un départ passé naît sans proposition,
+// donc sans annonce ; l'hôte le voit dans « À traiter » et l'assigne.
+test('Q52 (constat 4b), retourné : un ménage qui naît pour un départ d’HIER ne naît plus proposé, et rien ne s’annonce', async () => {
   const etat = preparer({ snaps: [SNAP({ arrival: jour(-3), departure: jour(-1) })], liaisons: A_CONFIRMER })
   await require('../lib/cleaning/sync-menages-entite').synchroniserMenages()
-  assert.deepStrictEqual(etat.inseres[0].proposee_a, [NOUVELLE])
-  assert.deepStrictEqual(etat.ordre, [['proposition', NOUVELLE]])
+  assert.strictEqual(etat.inseres[0].proposee_a ?? null, null, 'personne n’est sollicité')
+  assert.strictEqual(etat.inseres[0].offer_expires_at ?? null, null)
+  assert.strictEqual(etat.inseres[0].status, 'unassigned')
+  assert.match(String(etat.inseres[0].assignment_reason), /passe/i)
+  assert.deepStrictEqual(etat.ordre, [], 'aucune annonce')
 })
 
 test('LE TEST QUI COMPTE (Q52, constat 2) : une proposition que personne n’a annoncée est RETIRÉE, pas laissée expirer comme un refus', async () => {

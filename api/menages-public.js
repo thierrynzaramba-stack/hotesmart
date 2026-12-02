@@ -16,6 +16,7 @@ const traductionAvis = require('../lib/avis/traduction')
 const { chargerLiaisons, chargerDisponibilites, chargerRefus,
         deciderParGarde, echeanceOffre, proposeesDe } = require('../lib/cleaning/assign')
 const { notifierProposition } = require('../lib/cleaning/notifier-prestataire')
+const { minuitParis } = require('../lib/cleaning/menage-perdants')
 const abosPresta = require('../lib/push/abonnements-prestataires')
 // Le module des clés, pas celui de l'envoi : celui-ci chargerait `web-push`
 // à chaque démarrage à froid, pour lire deux variables (review lot 3, constat 7).
@@ -1380,6 +1381,18 @@ async function repondreALOffre (req, res, token, { accepte, propertyId, bookingI
     return res.status(503).json({ error: 'Service temporairement indisponible' })
   }
   if (!menage) return res.status(404).json({ error: 'Ménage introuvable' })
+  // ⚠ UN MENAGE ANNULE NE SE REPOND PLUS, NI OUI NI NON (constat (b) de la
+  // recette du lot 3 PWA, 30 novembre 2026 ; spec-menages-passes-et-annules §4).
+  // L'annulation pose `cancelled` SANS effacer la proposition — la resurrection
+  // (Q47) en a besoin pour dire « de nouveau prevu ». Une page restee ouverte
+  // pouvait donc refuser un menage annule : le refus final reecrivait son statut
+  // (`offered`, `accepted`, `orphaned`) et la releve recevait une notification
+  // pour un sejour qui n'existe plus. On s'arrete ici, AVANT tout calcul de
+  // releve, toute ecriture et toute notification ; la condition posee sur
+  // chaque ecriture plus bas tient la course entre cette lecture et l'update.
+  if (menage.status === 'cancelled') {
+    return res.status(409).json({ error: 'Ce ménage a été annulé.' })
+  }
   // Le tour en cours, tel qu'il etait a la lecture : c'est sur cette liste
   // EXACTE que portent les ecritures conditionnelles ci-dessous.
   const tourLu = proposeesDe(menage)
@@ -1543,6 +1556,11 @@ async function repondreALOffre (req, res, token, { accepte, propertyId, bookingI
     })
     .eq('id', menage.id)
     .contains('proposee_a', tourLu).containedBy('proposee_a', tourLu)
+    // ⚠ LA MEME CONDITION QUE L'ACCEPTATION ET LE REFUS « LE TOUR CONTINUE »
+    // (constat (b), 30 novembre 2026). C'etait la seule ecriture de cette
+    // fonction sans elle : un menage annule entre la lecture et l'update
+    // reprenait vie avec un statut et une releve.
+    .neq('status', 'cancelled')
     .select('id')
   if (errMaj) {
     console.error('[menages-public] refus echec:', errMaj.message)
@@ -2198,19 +2216,10 @@ async function validerMonMenage (req, res, token, { propertyId, bookingId, depar
 // l'ouest l'instant UTC est POSTERIEUR au debut local de la journee : le « 24 h
 // avant » de l'hote s'appliquait en realite avec ~28 h de marge. On calcule donc
 // le decalage de Paris a cet instant, et on le retire.
-function minuitParis (jour) {
-  const commeUTC = Date.parse(`${jour}T00:00:00Z`)
-  if (!Number.isFinite(commeUTC)) return NaN
-  const fmt = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Europe/Paris', hour12: false,
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit'
-  })
-  const p = {}
-  for (const part of fmt.formatToParts(new Date(commeUTC))) p[part.type] = part.value
-  const heureParis = Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour === '24' ? '00' : p.hour}:${p.minute}:${p.second}Z`)
-  return commeUTC - (heureParis - commeUTC)
-}
+// ⚠ `minuitParis` VIT DESORMAIS DANS lib/cleaning/menage-perdants.js (lot
+// menages-passes-et-annules, 2 decembre 2026) : le moteur s'en sert pour borner
+// une proposition a la fin du jour de depart. Une seule definition, importee
+// en tete de ce fichier.
 
 const RETRAIT_DELAI_DEFAUT = 24
 
