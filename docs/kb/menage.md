@@ -5387,21 +5387,34 @@ sinon `unassigned`, motif « Depart passe : a attribuer par l'hote. », `passe: 
 personne ne porte garde son comportement (`orphaned` + alerte), puisqu'il ne reste personne.
 `dansLaFenetreDeProposition` garde sa borne J−1 : elle sert aussi aux alertes de trou de garde.
 - `echeanceOffre` est bornée à la **fin du jour de départ** (minuit à Paris, le lendemain) et
-  rend `null` quand elle est passée — tous les appelants traitent déjà `null`. `minuitParis` a
-  été **déplacé** d'api/menages-public.js vers lib/cleaning/menage-perdants.js.
+  rend `null` quand elle est passée : « pas de proposition ». ⚠ Deux appelants ne le
+  traitaient pas (review, constat 2) — la relève d'un refus et le rattrapage — et écrivaient
+  un tour sans échéance (`menages_offre_datee`) : corrigés, et `remplacanteApresRefus` ne lit
+  plus l'horloge qu'une fois. Un test fige l'invariant « tour non vide ⟹ échéance, au même
+  instant ». `minuitParis` a été **déplacé** d'api/menages-public.js vers
+  lib/cleaning/menage-perdants.js.
+- **Décision de Thierry du 2 décembre 2026 (review, constat 1)** : dans la dernière heure du
+  jour de départ, une proposition peut ne durer que quelques minutes (la borne de minuit
+  l'emporte sur l'heure minimale). « Proposer quand même », plutôt que « Assigner » seul dès
+  23 h. Le guide le dit.
+- La fiche juge « passé » au **jour de Paris, relu à chaque rendu** (review, constat 3) : le
+  jour du navigateur, figé au chargement, se trompait hors de France et après minuit.
 - « Proposer » de l'hôte (`reassigner`, seul chemin hors `deciderParGarde`) : 409 sur un départ
   passé ; une personne d'office reste assignée directement (ce n'est pas une proposition) ;
   « Assigner » et « Personne » restent possibles.
 
-**(b) `repondreALOffre`** refuse un ménage `cancelled` dès la lecture (409 « Ce ménage a été
-annulé. »), avant tout calcul de relève, toute écriture et toute notification ; et le **refus
+**(b) `repondreALOffre`** refuse un ménage `cancelled` dès la lecture (409), avant tout calcul
+de relève, toute écriture et toute notification — « Ce ménage a été annulé. » seulement à une
+personne du tour, le refus générique aux autres (review, constat 4) ; et le **refus
 final** porte enfin `.neq('status','cancelled')`, comme l'acceptation et le refus « le tour
 continue ». Non retenu : effacer la proposition à l'annulation (la résurrection Q47 s'en sert
 pour dire « de nouveau prévu »).
 
 **Tests** : tests/cleaning-assign.test.js (le test « une échéance n'est JAMAIS dans le passé »
-est retourné pour un jour passé : il n'y a plus d'échéance du tout), tests/proposition-par-rang
-inchangé, tests/cleaning-sync-menages-entite.test.js (le test Q52 « constat 4b », qui gravait
+est retourné pour un jour passé : il n'y a plus d'échéance du tout), tests/cleaning-sync-menages-entite.test.js (le test Q52 « constat 4b », qui gravait
 une proposition née pour un départ d'hier, est retourné et le dit),
 tests/menages-reassignation.test.js, tests/menages-public-offre.test.js,
-tests/menages-mode-rang-dom.test.js (« Proposer » absent sur un ménage passé, dans un vrai DOM).
+tests/menages-liaisons.test.js (rattrapage, échéance nulle), tests/pwa-prendre-menage.test.js
+(`minuitParis` lu à sa nouvelle place), tests/menages-mode-rang-dom.test.js (« Proposer »
+absent sur un ménage passé, « Retirer la proposition » conservé, dans un vrai DOM). Review :
+docs/recette/reviews-menages-passes-et-annules.md.

@@ -1038,6 +1038,12 @@ async function validerMenage (l) {
 // différents sur le même ménage — c'est le défaut que ce lot a déjà payé deux
 // fois (les cases de jours, puis le badge « Vu »).
 //
+// Le jour À PARIS, maintenant (`AAAA-MM-JJ`) : le référentiel du serveur
+// (`aVenir`, lib/cleaning/menage-perdants.js).
+function jourDeParisCourant () {
+  return new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })
+}
+
 // `cible` : { bienId, bookingId, date, qui, proposeesA, expireLe }.
 function htmlGestesAssignation (cible) {
   const dejaLa = cible.qui && cible.qui.id ? String(cible.qui.id) : null
@@ -1049,9 +1055,13 @@ function htmlGestesAssignation (cible) {
   // 2026 ; docs/specs/spec-menages-passes-et-annules.md) : l'hôte l'attribue
   // avec « Assigner ». Le bouton disparaît, et le serveur refuse en 409 si on
   // l'appelait quand même — le masquage est un confort, la garde est là-bas.
-  // `AUJOURDHUI` est relu quand la page redevient visible un autre jour (plus
-  // bas, `jourVu` : elle se recharge).
-  const passe = !!cible.date && String(cible.date) < AUJOURDHUI
+  // ⚠ LE JOUR DE PARIS, RELU À CHAQUE RENDU, COMME LE SERVEUR (review du lot,
+  // constat 3). `AUJOURDHUI` est le jour du NAVIGATEUR, figé au chargement :
+  // aux Antilles, « Proposer » restait offert le soir sur un ménage que le
+  // serveur jugeait déjà passé ; à La Réunion, il disparaissait la nuit alors
+  // que le serveur l'acceptait ; et une page restée ouverte après minuit
+  // l'offrait sur le ménage de la veille.
+  const passe = !!cible.date && String(cible.date) < jourDeParisCourant()
   const ligne = (p) => `<div class="men-chx__p">
       <span class="men-chx__nom">${esc(p.prenom || '')}</span>
       ${passe ? '' : `<button type="button" class="btn btn--secondary men-chx__b"

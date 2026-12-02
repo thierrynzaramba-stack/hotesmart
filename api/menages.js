@@ -1262,9 +1262,10 @@ async function reassigner (req, res) {
       reponse = { status: 'accepted', provider_id: choisi.id, prenom: choisi.first_name,
                   assignee: true }
     } else {
-      // ⚠ UNE PROPOSITION DOIT LAISSER UN VRAI DELAI DE REPONSE. Passe la veille
-      // du depart a 18 h, elle serait morte-nee : on refuse, et l'hote assigne
-      // directement s'il le souhaite.
+      // ⚠ L'ECHEANCE (`echeanceOffre`) : 48 h au plus, une heure au moins — sauf
+      // dans la derniere heure du jour de depart, ou elle s'arrete a minuit et
+      // peut ne durer que quelques minutes (decision de Thierry du 2 decembre
+      // 2026 : proposer quand meme).
       // ⚠ UN MENAGE PASSE NE SE PROPOSE PLUS (decision de Thierry, 30 novembre
       // 2026 ; docs/specs/spec-menages-passes-et-annules.md) : l'hote l'attribue
       // lui-meme avec « Assigner ». C'est le seul chemin qui propose SANS passer
@@ -1781,11 +1782,18 @@ async function rattraperMenagesSansPersonne (userId, refs) {
       // ⚠ LE TOUR ENTIER (spec proposition-par-rang) : toutes les candidates du
       // plus petit rang, avec une echeance qui partage le temps restant entre
       // les rangs a venir.
-      const tour = choix.proposees || []
+      // ⚠ UNE ECHEANCE NULLE VEUT DIRE « PAS DE PROPOSITION » (jour de depart
+      // fini, `echeanceOffre`) : le tour tombe, comme dans `colonnesAssignation`.
+      // Garde l'invariant « tour non vide => echeance » (`menages_offre_datee`).
+      const echeanceBrute = (choix.proposees || []).length
+        ? echeanceOffre(m.departure_date, maintenant, choix.rangsRestants) : null
+      const tour = echeanceBrute ? (choix.proposees || []) : []
       if (!choix.providerId && !tour.length) continue
-      const echeance = tour.length ? echeanceOffre(m.departure_date, maintenant, choix.rangsRestants) : null
+      const echeance = tour.length ? echeanceBrute : null
       const k = `${choix.providerId}|${JSON.stringify(tour)}|${echeance}`
-      if (!groupes.has(k)) groupes.set(k, { choix, echeance, menages: [] })
+      // Le choix garde le tour EFFECTIF : c'est lui que l'ecriture et l'avis
+      // relisent plus bas, jamais le tour brut du moteur.
+      if (!groupes.has(k)) groupes.set(k, { choix: { ...choix, proposees: tour }, echeance, menages: [] })
       groupes.get(k).menages.push(m)
     }
 

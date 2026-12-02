@@ -732,3 +732,33 @@ test('ÉCHÉANCE : le jour du changement d’heure (25 octobre 2026) se borne à
   // Le 25 octobre, minuit du 26 à Paris est 23 h UTC le 25 (heure d'hiver).
   assert.strictEqual(echeanceOffre('2026-10-25', Date.parse('2026-10-25T22:30:00Z')), '2026-10-25T23:00:00.000Z')
 })
+
+test('INVARIANT : au même instant, un tour non vide a TOUJOURS une échéance (sinon la base refuse l’écriture)', async () => {
+  // Review du lot menages-passes-et-annules, constat 2 : la garde du passé
+  // (`deciderParGarde`) et la fin de l'échéance (`echeanceOffre`) doivent dire
+  // la même chose au même instant, autour de minuit, été comme hiver.
+  // `menages_offre_datee` refuse une proposition sans échéance.
+  const bien = SEULE_A_CONFIRMER()
+  for (const [jour, debut] of [['2026-09-05', '2026-09-05T20:00:00Z'], ['2026-12-05', '2026-12-05T21:00:00Z'],
+                               ['2026-10-25', '2026-10-25T20:00:00Z'], ['2026-03-29', '2026-03-29T20:00:00Z']]) {
+    for (let t = Date.parse(debut); t <= Date.parse(debut) + 5 * 3600 * 1000; t += 60 * 1000) {
+      const c = deciderParGarde(bien, jour, { maintenant: t })
+      if (!c.proposees.length) continue
+      const e = echeanceOffre(jour, t, c.rangsRestants)
+      assert.ok(e && Date.parse(e) > t, `${jour} à ${new Date(t).toISOString()} : tour ${c.proposees} sans échéance valable (${e})`)
+    }
+  }
+})
+
+test('PASSÉ : le drapeau dit vrai sur TOUTES les branches — sans prestataire lié, ou sans personne de garde', async () => {
+  // Review du lot, constat 5 : `passe` restait `false` sur ces deux sorties.
+  const t = Date.parse('2026-09-05T09:00:00Z')
+  const sansLiaison = deciderParGarde(bagneres({ liaisons: [], regles: [] }), '2026-09-04', { maintenant: t })
+  assert.strictEqual(sansLiaison.aucuneLiaison, true)
+  assert.strictEqual(sansLiaison.passe, true)
+  const trou = deciderParGarde(bagneres({ liaisons: [
+    { provider_id: SECONDE, rang: 1, requires_ack: true, weekdays: [3], active: true }
+  ], regles: [] }), '2026-09-04', { maintenant: t })
+  assert.strictEqual(trou.trouDeGarde, true)
+  assert.strictEqual(trou.passe, true)
+})

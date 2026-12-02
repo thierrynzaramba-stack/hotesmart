@@ -62,16 +62,27 @@ personne à solliciter.
 3.5 **Une proposition ne court jamais au-delà de la fin du jour de départ**
 (minuit à Paris, le lendemain du départ à 00:00). `echeanceOffre` est bornée
 là ; quand cette borne est déjà passée, elle rend `null` (« pas de
-proposition ») au lieu d'une échéance dans le passé. Tous ses appelants
-traitent déjà `null` (`colonnesAssignation` écrit l'état sans offre, la pose
-différée passe son tour). `minuitParis` est déplacé de api/menages-public.js
-vers lib/cleaning/menage-perdants.js, plutôt que recopié.
+proposition ») au lieu d'une échéance dans le passé. Tous ses appelants la
+traitent ainsi : `colonnesAssignation` écrit l'état sans offre, la pose différée
+passe son tour, « Proposer » répond 409 — et, depuis la review (constat 2), la
+relève d'un refus (`remplacanteApresRefus`, qui ne lit plus l'horloge qu'une
+fois) et le rattrapage (`rattraperMenagesSansPersonne`), qui n'en tenaient pas
+compte. `minuitParis` est déplacé de api/menages-public.js vers
+lib/cleaning/menage-perdants.js, plutôt que recopié.
+
+**Décision de Thierry du 2 décembre 2026 (review, constat 1)** : dans la
+dernière heure du jour de départ, la borne de minuit l'emporte sur l'heure
+minimale — une proposition faite à 23 h 50 ne dure que dix minutes. Thierry a
+préféré « proposer quand même » plutôt que de n'offrir que « Assigner » dès
+23 h. Le guide le dit.
 
 3.6 **Côté hôte, « Proposer » est refusé sur un ménage passé** : 409, « Le
 départ est passé : attribuez ce ménage avec « Assigner ». ». « Assigner » et
 « Personne » restent possibles ; une personne d'office reste assignée
 directement (ce n'est pas une proposition). La fiche n'offre plus le bouton
-« Proposer » sur un ménage passé — garde serveur d'abord, masquage ensuite.
+« Proposer » sur un ménage passé — garde serveur d'abord, masquage ensuite. La
+fiche juge « passé » au jour de PARIS, relu à chaque rendu, comme le serveur
+(review, constat 3).
 
 ## 4. Constat (b) — un refus peut réveiller un ménage annulé
 
@@ -85,9 +96,11 @@ Mesuré sur la base, `repondreALOffre` (api/menages-public.js) :
   relève calculée pouvait être notifiée pour un séjour qui n'existe plus.
 
 Correctif :
-- (b1) à la lecture, un ménage `cancelled` est refusé — 409 « Ce ménage a été
-  annulé. » — avant tout calcul de relève, toute écriture et toute
-  notification. Vaut pour l'acceptation comme pour le refus ;
+- (b1) à la lecture, un ménage `cancelled` est refusé — 409 — avant tout calcul
+  de relève, toute écriture et toute notification. Vaut pour l'acceptation comme
+  pour le refus. Le message « Ce ménage a été annulé. » n'est dit qu'à une
+  personne du tour ; les autres lisent « Cette offre n'est plus disponible »,
+  comme avant (review, constat 4 : ce chemin ne borne pas le périmètre du lien) ;
 - (b2) `.neq('status','cancelled')` sur l'écriture du refus final (la course
   entre lecture et écriture).
 

@@ -1390,13 +1390,18 @@ async function repondreALOffre (req, res, token, { accepte, propertyId, bookingI
   // pour un sejour qui n'existe plus. On s'arrete ici, AVANT tout calcul de
   // releve, toute ecriture et toute notification ; la condition posee sur
   // chaque ecriture plus bas tient la course entre cette lecture et l'update.
-  if (menage.status === 'cancelled') {
-    return res.status(409).json({ error: 'Ce ménage a été annulé.' })
-  }
   // Le tour en cours, tel qu'il etait a la lecture : c'est sur cette liste
   // EXACTE que portent les ecritures conditionnelles ci-dessous.
   const tourLu = proposeesDe(menage)
   const moi = String(profil.id)
+  // ⚠ LE MOT « ANNULE » N'EST DIT QU'A UNE PERSONNE DU TOUR (review du lot,
+  // constat 4) : ce chemin ne borne pas le perimetre du lien, et n'importe
+  // quelle prestataire du compte aurait appris, par lui, qu'un menage d'un
+  // autre bien etait annule. Les autres lisent le refus generique, comme avant.
+  if (menage.status === 'cancelled') {
+    return res.status(409).json({ error: tourLu.includes(moi) ? 'Ce ménage a été annulé.'
+                                                               : 'Cette offre n\'est plus disponible' })
+  }
 
   if (accepte) {
     // ⚠ C'EST ICI, ET SEULEMENT ICI, QUE LA RESPONSABILITE SE TRANSFERE.
@@ -1685,7 +1690,12 @@ async function remplacanteApresRefus ({ userId, propertyId, departureDate, menag
         exclus.has(String(l.provider_id != null ? l.provider_id : l.providerId)))),
       regles: dispos.regles, exceptions: dispos.exceptions, conges: dispos.conges
     }
-    const choix = deciderParGarde(bien, departureDate, { exclus })
+    // ⚠ UN SEUL INSTANT pour la decision et l'echeance (review du lot
+    // menages-passes-et-annules, constat 2) : lire l'horloge deux fois laissait
+    // minuit passer entre les deux — un tour decide « du jour », une echeance
+    // « jour fini » (null), et un refus en 503 sur `menages_offre_datee`.
+    const maintenant = Date.now()
+    const choix = deciderParGarde(bien, departureDate, { exclus, maintenant })
 
     // ⚠ LA PORTEUSE D'OFFICE EST RENDUE MEME SANS PERSONNE A SOLLICITER.
     // Sortir des qu'il n'y a plus de proposition jetait ce repli — et depuis la
@@ -1715,13 +1725,18 @@ async function remplacanteApresRefus ({ userId, propertyId, departureDate, menag
     // personne qui porte deja. Son echeance partage le temps restant entre les
     // rangs qui restent (derniere minute).
     const dejaLa = porteurId || porteuse
-    const proposees = (choix.proposees || []).filter(id => !dejaLa || String(id) !== String(dejaLa))
+    const candidatesDuTour = (choix.proposees || []).filter(id => !dejaLa || String(id) !== String(dejaLa))
+    // ⚠ UNE ECHEANCE NULLE VEUT DIRE « PAS DE PROPOSITION » (jour de depart
+    // fini, `echeanceOffre`), comme dans `colonnesAssignation` : on ne rend
+    // jamais un tour sans echeance, que la base refuserait.
+    const echeance = candidatesDuTour.length ? echeanceOffre(departureDate, maintenant, choix.rangsRestants) : null
+    const proposees = echeance ? candidatesDuTour : []
 
     if (!proposees.length && !porteuse) return null
     return {
       proposees,
       rang: choix.rang,
-      echeance: proposees.length ? echeanceOffre(departureDate, Date.now(), choix.rangsRestants) : null,
+      echeance: proposees.length ? echeance : null,
       porteuse
     }
   } catch (e) {

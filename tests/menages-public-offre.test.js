@@ -802,3 +802,41 @@ test('PASSÉ : la dernière du tour refuse un ménage d’HIER — la suite n’
   assert.strictEqual(maj.row.status, 'orphaned')
   assert.strictEqual(etat.incidents.length, 1, 'l’hôte est alerté : c’est à lui d’assigner')
 })
+
+test('ANNULÉ : à qui n’est PAS dans le tour, on ne dit pas « annulé » — le refus générique, comme avant', async () => {
+  // Review du lot, constat 4 : ce chemin ne borne pas le périmètre du lien ;
+  // dire « annulé » à n'importe quelle prestataire du compte lui apprenait l'état
+  // d'un ménage d'un autre bien.
+  const etat = preparer({ menage: { id: 'm1', provider_id: null, proposee_a: ['p-lena'], status: 'cancelled' } })
+  const handler = require('../api/menages-public')
+  const res = reponse()
+  await handler(post('refuserMenage'), res)
+  assert.strictEqual(res.code, 409)
+  assert.strictEqual(res.body.error, 'Cette offre n\'est plus disponible')
+  assert.strictEqual(etat.majs.length, 0)
+})
+
+test('ÉCHÉANCE NULLE : la relève d’un refus ne pose JAMAIS un tour sans échéance', async () => {
+  // Review du lot, constat 2 : si `echeanceOffre` rend `null` (jour de départ
+  // fini) alors que le moteur a désigné un tour, écrire `proposee_a` sans
+  // `offer_expires_at` viole `menages_offre_datee` — le refus partait en 503.
+  // On force ce cas : `echeanceOffre` rend null, le reste est réel.
+  const etat = preparer({ menage: { id: 'm1', provider_id: null, proposee_a: [MARIE], status: 'offered' },
+                          liaisons: LIAISONS_TROIS.filter(l => l.provider_id !== REGINA) })
+  const assign = require('../lib/cleaning/assign')
+  const vraie = assign.echeanceOffre
+  assign.echeanceOffre = () => null
+  try {
+    const handler = require('../api/menages-public')
+    const res = reponse()
+    await handler(post('refuserMenage'), res)
+    const maj = etat.majs.find(m => m.table === 'menages')
+    assert.ok(maj, 'le refus est écrit')
+    assert.ok(!(maj.row.proposee_a && maj.row.proposee_a.length && !maj.row.offer_expires_at),
+      'jamais un tour sans échéance')
+    assert.strictEqual(res.body.escalade, false)
+    assert.strictEqual(etat.notifs.length, 0, 'personne n’est prévenu d’une proposition qui n’existe pas')
+  } finally {
+    assign.echeanceOffre = vraie
+  }
+})

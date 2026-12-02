@@ -417,3 +417,17 @@ test('PASSÉ : un ménage À VENIR garde ses deux gestes', async () => {
   assert.equal(div.querySelectorAll('[data-mode="assigner"]').length, 2)
   assert.doesNotMatch(div.textContent, /passe_assigner/)
 })
+
+test('PASSÉ : « Retirer la proposition » reste offert sur un ménage passé qui en porte une (inventaire §7)', async () => {
+  // Une proposition posée avant ce lot peut encore courir sur un ménage d'hier :
+  // l'hôte doit pouvoir la retirer.
+  const ctx = monter()
+  await souffler(5)
+  const c = ctx.__c()
+  c.etat.prestataires = [{ id: 'p-lola', prenom: 'Lola' }]
+  const div = ctx.w.document.createElement('div')
+  div.innerHTML = c.htmlGestesAssignation({ bienId: LA_BULLE, bookingId: 'b1', date: decale(-1),
+                                            qui: { id: 'p-regina', prenom: 'Régina' }, proposeesA: ['p-lola'] })
+  assert.ok(div.querySelector('[data-retirer-offre]'))
+  assert.equal(div.querySelectorAll('[data-mode="proposer"]').length, 0)
+})
