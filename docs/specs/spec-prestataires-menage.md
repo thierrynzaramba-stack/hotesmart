@@ -640,6 +640,10 @@ migration**.
 
 ### 12.4 L'invariant de la porteuse, appliqué au jour
 
+⚠ **Révisé le 29 novembre 2026** (docs/specs/spec-menages-mode-et-rang.md) : le rang compte pour
+toutes. Une personne à confirmer n'est sollicitée à côté de la porteuse que si elle est classée
+avant elle ; à rang égal, d'office gagne. Le cas de Bagnères s'écrit seconde rang 1, Régina rang 2.
+
 Celui du §11 tient tel quel, appliqué à la responsable du jour :
 
 > Le ménage est **porté** par la première candidate qui n'a rien à confirmer.

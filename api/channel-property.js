@@ -10,6 +10,13 @@
 const { createClient } = require('@supabase/supabase-js')
 const { peutCouperLaPousseeDesPrix } = require('../lib/pilote-tarifaire')
 const { requirePermission, UUID_RE, REF_SURE_RE } = require('../lib/require-permission')
+// ⚠ LA RESOLUTION DE LA CLE PARTENAIRE N'EST PAS RECOPIEE : `rate-sync` la
+// tient pour tout le depot, migration comprise.
+// ⚠ PAS `proprieteChezLeProvider` DIRECTEMENT : un `provider` NUL compte comme
+// channex pour une garde destructrice, et le resolveur partage ne le traite pas
+// (il sert aussi aux publications, ou le defaut prudent est l'inverse). Le point
+// unique vit dans lib/logement/lecture.js, avec la regle de la garde.
+const { proprieteChezLePartenaire } = require('../lib/logement/lecture')
 const { refusPlancher, valeurEffective } = require('../lib/plancher-vs-base')
 const { refsDuPerimetre } = require('../lib/permissions')
 const { poserDerivesParDefaut } = require('../lib/rate-plans-derives')
@@ -115,22 +122,109 @@ function buildRatePlanOptions(basePrice, incGuests, extraFee, cap) {
   return { sell_mode: 'per_room', options: [{ occupancy: cap, rate: Math.round(basePrice * 100), is_primary: true }] }
 }
 
-// Les canaux ACTIFS d'un bien, par leur OTA. `null` = on n'a pas pu savoir.
+// Les canaux actifs QUI VENDENT ce bien — ceux qui mappent un de ses tarifs —,
+// par leur OTA. `null` = on n'a pas pu savoir.
 //
 // ⚠ `null` N'EST PAS « AUCUN ». Prendre une panne de lecture pour « ce bien
 // n'est connecte nulle part » laisserait passer le `keep` qu'on veut refuser —
 // et le refus existe precisement pour empecher un logement de se retrouver sans
 // personne pour le tarifer.
 async function canauxActifsDuBien (prop) {
-  const cle = prop && (prop.provider_property_id || prop.migration_target_property_id)
+  // ⚠⚠ LA CLE VIENT DU RESOLVEUR CANONIQUE, ET ELLE NE VENAIT PAS DE LUI.
+  // Constat BLOQUANT de la review du 26 octobre 2026.
+  //
+  // Cette ligne faisait `provider_property_id || migration_target_property_id` :
+  // la cle SOURCE d'abord, la cible seulement en repli. Or pendant une bascule
+  // c'est la CIBLE qui porte les canaux — c'est ce que dit le coeur de donnees,
+  // et seul le re-keying promeut la cle. Le repli ne servait donc JAMAIS au cas
+  // de migration : il ne jouait que quand la source etait vide.
+  //
+  // Mesure en appelant le handler : un bien `provider='channex'` dont l'ancienne
+  // cle existe et dont le canal Airbnb est actif sur la CIBLE se supprimait —
+  // le croisement interrogeait l'ancienne cle (liste vide), le
+  // `DELETE /properties/<ancienne>` rendait 404 lu comme un succes, et les 19
+  // tables partaient. Reservations, messages et EVENEMENTS DE MENAGE effaces
+  // (`menage_events`, `menage_comments`, `menage_done` — la table `menages`
+  // elle-meme n'est PAS purgee : elle n'a pas de FK et ne cascade pas, c'est
+  // une dette du registre), pendant que la
+  // propriete cible garde ses canaux et continue de vendre. Irreversible.
+  //
+  // `proprieteChezLeProvider` (lib/rate-sync.js) tranche deja cette question
+  // pour l'ARI, les prix, les mappings et les activations ; son en-tete dit
+  // qu'elle vaut « pour TOUT ce qu'on lui adresse ». Une quatrieme regle de
+  // resolution de cle dans ce fichier, c'est la divergence garantie — le defaut
+  // meme que ce lot repare entre l'ecran et le serveur.
+  const cle = proprieteChezLePartenaire(prop)
   if (!cle) return []
+  const { lireCanauxDuPartenaire } = require('../lib/canaux-du-bien')
+  const filtre = `filter[property_id]=${encodeURIComponent(cle)}`
   try {
-    const r = await channelCall('GET', `/channels?filter[property_id]=${encodeURIComponent(cle)}`)
-    if (!r || !r.ok) return null
-    const rows = Array.isArray(r.json?.data) ? r.json.data : []
-    return rows
-      .filter(c => c.attributes?.is_active === true)
-      .map(c => String(c.attributes?.channel || c.attributes?.ota_name || 'canal'))
+    // ⚠ LA LECTURE EST PAGINEE PAR LE RELEVE LUI-MEME (constat 3 de la relecture
+    // du 23 novembre 2026). `pagination[limit]=100` ne reglait rien : le
+    // partenaire plafonne sa propre limite (mesure du 19 octobre 2026), donc un
+    // bien a plus de canaux qu'une page restait refuse a vie. Les regles de la
+    // pagination — total retenu, flux interrompu, page courte, plafond — vivent
+    // dans `lireCanauxDuPartenaire` : on les emprunte, on ne les recopie pas.
+    // Elles refusent les deux formes du constat MAJEUR du 26 octobre : une
+    // reponse sans liste (`reponse_invalide`) et un flux sous le total annonce
+    // (`tronquee`).
+    //
+    // ⚠ ET LE TOTAL EST EXIGE (constat 2 de la relecture 2 du 23 novembre
+    // 2026). Pour le releve, une page courte sans total vaut fin de liste ;
+    // pour une garde DESTRUCTRICE, un tarif manque est une suppression
+    // irreversible. Mesure de la relecture : 11 tarifs servis par pages de 10,
+    // sans total, le canal mappant le 11e -> 200 et 19 purges. Sans total,
+    // on refuse.
+    //
+    // ⚠ UNE ECHEANCE COMMUNE AUX DEUX LECTURES (constat 5 de la relecture 2) :
+    // chacune avait ses six secondes, soit douze ; elles partagent maintenant
+    // la meme, posee ici.
+    const debut = Date.now()
+    const lire = (chemin) => lireCanauxDuPartenaire({ appel: channelCall, chemin, maintenant: debut, totalExige: true })
+    const canaux = await lire(`/channels?${filtre}`)
+    // ⚠ UNE LECTURE EN ECHEC REFUSE, QUELLE QU'EN SOIT LA CAUSE (constat de
+    // SECURITE de la relecture 2 du 23 novembre 2026). Le correctif d'avant
+    // demandait au partenaire si la propriete existait encore, et prenait un
+    // 404 pour « elle n'existe plus » : or un 404 vient aussi d'une route
+    // introuvable — une base d'URL fausse, la page d'erreur d'un intermediaire,
+    // une maintenance. Mesure : toutes les routes en 404 HTML -> 200, 19 purges,
+    // DELETE parti, propriete toujours chez le partenaire avec ses canaux. Ce
+    // correctif est RETIRE, pas rafistole : une propriete deja effacee chez le
+    // partenaire reste insupprimable ici, et c'est une dette du registre
+    // (docs/specs/spec-garde-suppression-bien.md §6), pas un trou de la garde.
+    if (!canaux.ok) return null
+    const rows = canaux.canaux
+    // ⚠ UNE ENTREE QUI N'EST PAS UN CANAL N'EST PAS « UN CANAL INACTIF »
+    // (constat 4 de la relecture du 23 novembre 2026). `data: [null]` passait
+    // par le `catch` ci-dessous — un refus par accident, qu'une mutation
+    // rendait en autorisation sans qu'aucun test rougisse.
+    if (rows.some(c => !c || typeof c !== 'object' || !c.attributes || typeof c.attributes !== 'object')) return null
+    const actifs = rows.filter(c => c.attributes.is_active === true)
+    if (!actifs.length) return []
+
+    // ⚠⚠ `is_active` EST UNE PROPRIETE DU CANAL, PAS DU BIEN (constat 1 de la
+    // relecture du 23 novembre 2026, le plus important). Un canal Airbnb porte
+    // plusieurs logements, et `filter[property_id]` le rend pour chaque bien
+    // RATTACHE, mappe ou non — api/channel-mapping.js et lib/canaux-du-bien.js
+    // le disent deja. Mesure au banc : un second logement du meme compte
+    // Airbnb, sans aucune annonce a lui, etait refuse en 409 `annonce_reliee`
+    // pour toujours — l'assistant ne lui offre pas « Deconnecter », puisqu'il
+    // n'a rien a deconnecter.
+    //
+    // La question juste est donc : CE CANAL MAPPE-T-IL UN TARIF DE CETTE
+    // PROPRIETE ? Et les tarifs se lisent CHEZ LE PARTENAIRE, pas dans nos
+    // liens : un plan derive, ou un mappage pose hors d'HoteSmart, est absent
+    // de `property_channel_rate_plans` — s'y fier autoriserait la suppression
+    // d'un logement qui vend. Une lecture impossible rend `null`, donc un refus.
+    if (actifs.some(c => !Array.isArray(c.attributes.rate_plans) ||
+      c.attributes.rate_plans.some(m => !m || typeof m !== 'object' || m.rate_plan_id == null))) return null
+    const tarifs = await lire(`/rate_plans?${filtre}`)
+    if (!tarifs.ok) return null
+    if (tarifs.canaux.some(t => !t || typeof t !== 'object' || t.id == null)) return null
+    const tarifsDuBien = new Set(tarifs.canaux.map(t => String(t.id)))
+    return actifs
+      .filter(c => c.attributes.rate_plans.some(m => tarifsDuBien.has(String(m.rate_plan_id))))
+      .map(c => String(c.attributes.channel || c.attributes.ota_name || 'canal'))
   } catch (e) {
     console.error('[channel-property] lecture des canaux echec', e.message)
     return null
@@ -883,9 +977,18 @@ module.exports = async function handler(req, res) {
     // rendait 404 sur un bien bien present (le piege UUID, quatrieme passage).
     const bienPid = gardeDelete.bien ? gardeDelete.bien.id : pid
 
+    // ⚠ `migration_target_property_id` EST DANS LE SELECT, et il n'y etait pas.
+    // `canauxActifsDuBien` la lit EN PRIORITE (`proprieteChezLePartenaire`) :
+    // un bien EN BASCULE porte ses canaux sur la cle CIBLE, pas sur
+    // l'ancienne — « en repli », ecrit ici jusqu'au 23 novembre 2026, disait
+    // le contraire du code (constat 6 de la relecture de ce jour). Sans
+    // cette colonne, le croisement ci-dessous aurait interroge le partenaire
+    // sur la mauvaise cle — donc « aucun canal actif » sur un bien en vente,
+    // et une garde qui se croit vivante en regardant ailleurs.
     const { data: prop, error: propErr } = await supabase
       .from('properties')
-      .select('id, name, provider, provider_property_id, provider_rate_plan_id')
+      .select('id, name, provider, provider_property_id, provider_rate_plan_id, '
+        + 'migration_target_property_id')
       .eq('id', bienPid)
       .eq('user_id', compteBien)
       .single()
@@ -893,32 +996,255 @@ module.exports = async function handler(req, res) {
 
     const providerId = prop.provider_property_id
 
-    // GARDE-FOU : refuser la suppression d'un bien channex ENCORE relie a une annonce OTA
-    // (sinon on casserait un canal actif). L'hote doit "Deconnecter" d'abord (assistant).
-    if ((prop.provider === 'channex' || prop.provider === 'channel') && providerId && prop.provider_rate_plan_id) {
-      const list = await channelCall('GET', `/channels?filter[property_id]=${encodeURIComponent(providerId)}`)
-      const chans = Array.isArray(list.json?.data) ? list.json.data : []
-      for (const c of chans) {
-        const mp = await channelCall('GET', `/channels/${c.id}/mappings`)
-        const rows = Array.isArray(mp.json?.data) ? mp.json.data : []
-        const stillMapped = rows.some(m => String(m.attributes?.rate_plan_id) === String(prop.provider_rate_plan_id))
-        if (stillMapped) {
-          return res.status(409).json({
-            error: 'Ce logement est encore relié à une annonce Airbnb ou Booking. Déconnectez-le d\'abord (bouton « Déconnecter cette annonce » dans l\'assistant de connexion), puis vous pourrez le supprimer.'
-          })
+    // ⚠⚠ GARDE-FOU DE LA SUPPRESSION : C'EST LA MEME FONCTION QUE L'ECRAN, ET
+    // ELLE LIT LE COEUR. Correctif du 26 octobre 2026, apres une review qui a
+    // trouve la garde precedente MORTE DE DEUX FACONS INDEPENDANTES.
+    //
+    // La version d'avant interrogeait le partenaire et comparait le
+    // `rate_plan_id` de chaque mapping a `prop.provider_rate_plan_id`, c'est-a-dire
+    // au plan de BASE. Or `api/channel-mapping.js` ecrit lui-meme, depuis le
+    // correctif du 10 septembre 2026, que tous les mappings pointent le plan
+    // DERIVE du canal et que « ce match n'aboutit PLUS JAMAIS ». Le refus etait
+    // donc inatteignable. Et le bloc entier etait de surcroit conditionne par
+    // `prop.provider_rate_plan_id` : un bien sans plan de base ne le traversait
+    // meme pas.
+    //
+    // Resultat mesure dans le code : un bien channex relie a une annonce Airbnb
+    // par son plan derive se supprimait SANS 409 — `DELETE /properties/{id}`
+    // chez le partenaire, puis purge de `bookings_snapshot`, `messages`,
+    // `menage_events` et `message_sent_log`, l'annonce restant en vente —
+    // irreversible. (Pas `menages` : cette table n'est pas dans la purge.)
+    //
+    // ⚠ ET C'EST LA CLASSE DE DEFAUT GRAVEE AU CLAUDE.md : « UN MASQUAGE PAR
+    // DROIT NE SUFFIT JAMAIS ». L'ecran avait ete durci deux fois (recette du
+    // 22 octobre, revue du 23) pour desactiver « Supprimer » sur un mappage
+    // relie ou indetermine. Le serveur, lui, ne refusait rien — et le masquage
+    // ne tombe jamais devant une requete faite a la main.
+    //
+    // ⚠ ON N'ECRIT PAS LA REGLE UNE SECONDE FOIS. `suppressionPossible` est
+    // exportee par lib/logement/lecture.js « pour qu'une regle ne soit ecrite
+    // qu'une fois » — ce sont ses mots. Deux copies divergent : c'est
+    // exactement ce qui vient de se produire entre l'ecran et ce handler. On
+    // appelle donc LA fonction, avec les memes entrees, et le refus porte le
+    // motif qu'elle rend.
+    {
+      const { suppressionPossible } = require('../lib/logement/lecture')
+      const { echecVisibleParLHote, COLONNES_HORLOGE_ECRAN } = require('../lib/canaux-du-bien')
+
+      // ⚠ LA LIMITE EST UNE BORNE DE PRUDENCE, PAS UNE TRONCATURE ACCEPTEE.
+      // Une lecture tronquee rendrait une liste de canaux INCOMPLETE, donc un
+      // « aucun canal mappe » qui ne veut rien dire — le defaut des 1000 lignes
+      // silencieuses du depot. Si la limite est atteinte, on ne conclut pas :
+      // on refuse en indetermine.
+      const LIGNES_MAX = 200
+      const { data: lignes, error: eCanaux } = await supabase
+        .from('canaux_du_bien')
+        .select('ota, titre, actif, mappe_pour_ce_bien')
+        .eq('user_id', compteBien)
+        .eq('property_id', String(bienPid))
+        .is('disparu_le', null)
+        .limit(LIGNES_MAX)
+
+      // ⚠ `null` ET `[]` NE SE CONFONDENT PAS, et c'est tout le sujet :
+      // `suppressionPossible` rend `canaux_illisibles` sur `null` (on ne sait
+      // pas) et poursuit sur `[]` (ce bien n'est en vente nulle part). Passer
+      // un tableau vide sur une erreur de lecture transformerait une panne en
+      // autorisation.
+      let canaux = null
+      if (eCanaux) {
+        console.error('[channel-property] DELETE : canaux_du_bien illisible', eCanaux.message)
+      } else if ((lignes || []).length >= LIGNES_MAX) {
+        console.error('[channel-property] DELETE : canaux_du_bien tronque a', LIGNES_MAX)
+      } else {
+        canaux = (lignes || []).map(l => ({
+          ota: l.ota, titre: l.titre, actif: l.actif === true, mappe: l.mappe_pour_ce_bien
+        }))
+      }
+
+      // L'horloge du releve, pour le cas `jamais_releve` : l'ecran refuse quand
+      // AUCUNE ligne de canal n'existe et que le releve n'a jamais abouti —
+      // parce qu'alors l'absence de canal ne prouve rien.
+      let releveDuCompte = null
+      let releveEnEchec = false
+      {
+        const { data: h, error: eH } = await supabase.from('canaux_releve')
+          .select(COLONNES_HORLOGE_ECRAN)
+          .eq('user_id', compteBien)
+          .maybeSingle()
+        // ⚠ UNE HORLOGE ILLISIBLE N'EST PAS UNE HORLOGE ABSENTE, mais les deux
+        // menent au meme refus prudent ici : `releveDuCompte` reste `null`.
+        if (eH) {
+          // ⚠ UNE HORLOGE ILLISIBLE EST UN RELEVE EN ECHEC, et elle ne l'etait
+          // pas ici — constat MAJEUR de la review du 26 octobre 2026.
+          //
+          // `lireCanaux`, cote ecran, calcule
+          // `horlogeEnPanne || echecVisibleParLHote(...)` ; ce bloc ne gardait
+          // que la seconde moitie et laissait `releveEnEchec` a `false`.
+          // Mesure en appelant le handler : `canaux_releve` illisible + une
+          // ligne `mappe = false` perimee -> 200, 19 purges, DELETE parti au
+          // partenaire, alors que la FICHE affichait « Supprimer » desactive.
+          //
+          // Le serveur etait donc MOINS strict que l'ecran, l'inverse exact de
+          // l'invariant que ce lot annonce — et c'est la forme meme du defaut
+          // qu'il repare : un masquage d'interface sans garde derriere.
+          console.error('[channel-property] DELETE : canaux_releve illisible', eH.message)
+          releveEnEchec = true
+        } else {
+          // ⚠ `vu_le`, PAS LA LIGNE. C'est la valeur que l'ecran passe
+          // (lib/logement/lecture.js : `horloge: horlogeLigne ? horlogeLigne.vu_le : null`),
+          // et ce handler annonce « memes entrees ». Passer la ligne entiere la
+          // rend toujours truthy : une ligne existante SANS `vu_le` — l'etat
+          // d'un releve qui n'a jamais rien ecrit, puisque `noterLeReleve` ne
+          // pose `vu_le` que si `bilan.ok || bilan.ecrits > 0` — serait lue
+          // « releve abouti » ici et « jamais releve » a l'ecran. Aujourd'hui
+          // l'autre moitie de la condition (`releveEnEchec`) rattrape ce cas,
+          // donc l'ecart est inerte ; une divergence inerte reste une
+          // divergence, et c'est elle qui a coute la garde morte.
+          releveDuCompte = h ? (h.vu_le || null) : null
+          releveEnEchec = echecVisibleParLHote(h)
         }
+      }
+
+      const verdict = suppressionPossible(prop, canaux, {
+        releveDuCompte, releveEnEchec, peutSupprimer: true
+      })
+      if (verdict.possible !== true) {
+        const MESSAGES = {
+          annonce_reliee: 'Ce logement est encore relié à une annonce Airbnb ou Booking. '
+            + 'Déconnectez-le d\'abord (bouton « Déconnecter cette annonce » dans l\'assistant '
+            + 'de connexion), puis vous pourrez le supprimer.',
+          mapping_inconnu: 'Nous n\'avons pas pu établir si ce logement est encore relié à une '
+            + 'annonce. Rien n\'a été supprimé. Réessayez dans quelques minutes, ou déconnectez '
+            + 'l\'annonce depuis l\'assistant de connexion.',
+          canaux_illisibles: 'Nous n\'avons pas pu lire les annonces de ce logement. Rien n\'a '
+            + 'été supprimé. Réessayez dans quelques minutes.',
+          jamais_releve: 'Les annonces de ce compte n\'ont encore jamais été relevées : nous ne '
+            + 'pouvons pas affirmer que ce logement n\'est plus en vente. Rien n\'a été supprimé.'
+          // ⚠ PAS DE `droit_refuse` ICI, ET C'EST VOLONTAIRE. `suppressionPossible`
+          // le rend quand `peutSupprimer` est faux ; on lui passe `true`, parce
+          // que le DROIT a deja ete tranche en amont par `requirePermission`,
+          // qui refuse en 403. Porter ce motif dans cette table ferait rendre
+          // 409 a un refus de droit — or le depot a une regle explicite : « le
+          // test qui tranche : si on retire le masquage et qu'on clique, le
+          // serveur refuse-t-il ? Si la reponse n'est pas "oui, en 403", il n'y
+          // a pas de garde. » Un 409 ici brouillerait cette mesure.
+        }
+        // ⚠ UN MOTIF INCONNU REFUSE AUSSI. `suppressionPossible` en rend cinq
+        // aujourd'hui — quatre arrivent ici, `droit_refuse` etant tranche en
+        // amont. Si elle en gagne un sixieme, le defaut de ce handler doit
+        // etre le REFUS, pas le passage : une suppression irreversible ne se
+        // decide pas par omission.
+        return res.status(409).json({
+          error: MESSAGES[verdict.motif]
+            || 'La suppression de ce logement est refusée : son état n\'a pas pu être établi. '
+               + 'Rien n\'a été supprimé.',
+          motif: verdict.motif || 'refus_sans_motif'
+        })
       }
     }
 
-    // 1. Suppression cote channel manager (best effort : un 404 = deja absent, on continue)
+    // ⚠⚠ ET ON CROISE AVEC LE PARTENAIRE EN DIRECT (decision de Thierry,
+    // 26 octobre 2026 : « oui, croise aussi avec le partenaire en direct :
+    // refuser si canauxActifsDuBien rend une liste non vide ou illisible »).
+    //
+    // POURQUOI, alors que la garde ci-dessus lit deja le coeur. Parce que le
+    // coeur n'est pas une source VIVANTE : `canaux_du_bien` est rafraichi par
+    // le cron, au mieux une fois par heure et par compte (`AGE_MAX_MS`), et
+    // AUCUN chemin de mappage ne le rafraichit. Entre le moment ou l'hote
+    // connecte son logement a Airbnb et celui ou la garde le voit, il s'ecoule
+    // donc une fenetre — et la version precedente de ce correctif avait
+    // REMPLACE une source vivante (l'ancienne garde interrogeait le partenaire)
+    // par un cache. Sa comparaison etait morte, mais sa fraicheur etait reelle.
+    //
+    // ⚠ CE N'EST PAS UNE SECONDE REGLE, et la distinction compte : la REGLE
+    // reste `suppressionPossible`, partagee avec l'ecran. Ceci est une
+    // VERIFICATION de plus, que l'ecran ne peut pas faire (il n'appelle pas le
+    // partenaire). Le serveur est donc plus strict que l'ecran — ce qui est le
+    // bon sens de l'ecart : un masquage d'interface peut etre plus permissif
+    // qu'une garde serveur, jamais l'inverse.
+    //
+    // ⚠ `null` N'EST PAS « AUCUN » : la fonction le dit dans son propre
+    // en-tete, et c'est tout l'interet de la reutiliser plutot que de refaire
+    // l'appel ici. Une panne de lecture refuse.
+    //
+    // ⚠ ET L'APPEL EST GRATUIT EN PRATIQUE : le DELETE parle de toute facon au
+    // partenaire deux lignes plus bas. On ne paie pas un aller-retour de plus
+    // dans le cas qui aboutit — on le paie dans le cas qu'on refuse, c'est-a-dire
+    // celui ou on vient d'eviter un effacement irreversible.
+    // ⚠ LA PORTE EST « CE BIEN A-T-IL UNE PROPRIETE CHEZ LE PARTENAIRE ? », PAS
+    // « SON `provider` DIT-IL CHANNEX ? » — seconde porte du constat BLOQUANT.
+    // Un bien encore `provider='beds24'` mais dont la bascule a provisionne la
+    // cible EST chez le partenaire, avec ses canaux : mesure en appelant le
+    // handler, il se supprimait en 200 avec 19 tables purgees et ZERO appel au
+    // partenaire — ni croisement, ni suppression de la propriete cible, qui
+    // reste donc en vente.
+    if (proprieteChezLePartenaire(prop)) {
+      const canauxVivants = await canauxActifsDuBien(prop)
+      if (canauxVivants === null) {
+        console.error('[channel-property] DELETE : canaux du partenaire illisibles')
+        return res.status(409).json({
+          error: 'Nous n\'avons pas pu vérifier auprès du gestionnaire de canaux si ce '
+            + 'logement est encore en vente. Rien n\'a été supprimé. Réessayez dans '
+            + 'quelques minutes.',
+          motif: 'partenaire_illisible'
+        })
+      }
+      if (canauxVivants.length) {
+        return res.status(409).json({
+          error: 'Ce logement est encore relié à une annonce '
+            + `(${canauxVivants.join(', ')}). Déconnectez-la d'abord (bouton `
+            + '« Déconnecter cette annonce » dans l\'assistant de connexion), puis vous '
+            + 'pourrez le supprimer.',
+          motif: 'annonce_reliee',
+          // ⚠ LA SOURCE EST NOMMEE. Le meme motif peut venir du coeur ou du
+          // partenaire ; quand les deux ne disent pas la meme chose, c'est le
+          // retard du coeur qu'on regarde, et il faut pouvoir le distinguer
+          // dans les journaux sans relire le code.
+          source: 'partenaire',
+          canaux: canauxVivants
+        })
+      }
+    }
+
+    // 1. Suppression cote channel manager
+    //
+    // ⚠ UN REFUS DU PARTENAIRE ARRETE TOUT, ET LA PURGE N'A PAS LIEU
+    // (decision de Thierry, 26 octobre 2026). La version d'avant journalisait
+    // l'echec et purgeait quand meme, avec ce commentaire : « On n'avorte pas :
+    // l'utilisateur veut supprimer son bien. »
+    //
+    // Ce raisonnement produit le pire des deux etats : la propriete reste chez
+    // le partenaire — donc l'annonce reste en vente et continue de recevoir des
+    // reservations — pendant que HoteSmart a efface les reservations, les
+    // messages et les evenements de menage qui lui permettraient de les
+    // traiter. L'hote se
+    // retrouve avec un bien qui vend et un systeme aveugle, et rien ne le lui
+    // dit : la reponse portait un simple drapeau.
+    //
+    // Un bien non supprime se re-supprime ; des reservations purgees ne
+    // reviennent pas.
+    //
+    // ⚠ UN 404 RESTE UN SUCCES, et ce n'est pas une indulgence : il veut dire
+    // que la propriete n'est DEJA plus chez le partenaire. Refuser la purge
+    // dans ce cas rendrait le bien definitivement insupprimable.
+    // ⚠ ET LA SUPPRESSION SUIT LA MEME RESOLUTION. Sans elle, un bien en bascule
+    // voyait son ANCIENNE propriete supprimee (404, lu comme un succes) et la
+    // CIBLE — celle qui porte les canaux et qui vend — rester intacte, pendant
+    // que HoteSmart purgeait tout.
     let channelDeleted = null
-    if ((prop.provider === 'channex' || prop.provider === 'channel') && providerId) {
-      const r = await channelCall('DELETE', `/properties/${providerId}`)
+    const cleChezLePartenaire = proprieteChezLePartenaire(prop)
+    if (cleChezLePartenaire) {
+      const r = await channelCall('DELETE', `/properties/${cleChezLePartenaire}`)
       channelDeleted = r.ok || r.status === 404
       if (!channelDeleted) {
         console.error('[channel-property] DELETE channel echec', r.status, r.json)
-        // On n'avorte pas : l'utilisateur veut supprimer son bien. On purge quand
-        // meme cote HoteSmart et on signale l'etat dans la reponse.
+        return res.status(409).json({
+          error: 'Le gestionnaire de canaux a refusé de supprimer ce logement. '
+            + 'Rien n\'a été supprimé chez HôteSmart : vos réservations, messages et '
+            + 'ménages sont intacts. Réessayez dans quelques minutes.',
+          motif: 'partenaire_refuse',
+          statut_partenaire: r.status
+        })
       }
     }
 

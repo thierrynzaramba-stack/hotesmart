@@ -647,6 +647,12 @@ Bagnères : Régina (tous les jours, d'office) **porte**, la seconde (week-end u
 deux, doit confirmer) est **sollicitée** — le samedi « on » seulement. Le samedi « off » et le
 mardi, Régina porte seule et **rien n'est proposé**.
 
+⚠️ **RENVERSÉ LE 29 NOVEMBRE 2026 (décision de Thierry, docs/specs/spec-menages-mode-et-rang.md) :
+le rang compte pour toutes.** Quand une porteuse d'office existe, seules les candidates à
+confirmer classées **avant** elle (rang strictement plus petit) sont sollicitées à côté ; à rang
+égal, d'office gagne. Le cas de Bagnères ci-dessus s'écrit désormais seconde rang 1, Régina
+rang 2. Le paragraphe suivant est gardé pour l'histoire de la décision.
+
 ⚠️ **La file de proposition, ce sont les candidates qui doivent confirmer** — pas seulement
 celles placées avant la porteuse. Lire « proposé à la première du classement si différente » au
 pied de la lettre ne proposait plus jamais rien sur le seul cas réel du dépôt (Régina est rang 1
@@ -5168,3 +5174,87 @@ les réglages de chaque personne qui a le domaine `menages` sur le bien :
   remplacent sans sonner** (décision du 9 novembre 2026).
 Aucune de ces notifications ne lève : la passe du ménage continue.
 
+## « Ce que vous lui confiez » refusait tout dès qu'un bien n'avait pas de jours réglés (24 novembre 2026)
+
+**Le symptôme, en production** : confier La bulle (« Proposé en 1er ») à une
+prestataire déjà attribuée d'office sur Cœur de vie 23 affichait « Une erreur
+est survenue », et le menu revenait sur « Ne pas lui confier ». Console :
+`Jours attitrés invalides`. Rien n'était écrit (le refus précède toute écriture).
+
+**La cause** : la fiche V5 (`liaisonsAEnvoyer`, pages/menages.html, depuis le
+14 octobre 2026) renvoie TOUTES les liaisons actives en recopiant l'état relu —
+`weekdays: null` pour des jours jamais réglés, et pour un bien qu'on confie à
+l'instant. `ecrireLiaisons` (api/menages.js) n'acceptait qu'un tableau ou
+l'absence du champ : `null` rendait 400. Donc **tout** geste de la section — le
+menu d'un bien comme la case d'un jour — échouait dès qu'UN des biens de la
+personne avait des jours non réglés.
+
+**Le correctif, côté serveur** : `weekdays: null` vaut ABSENT — on garde ce qui
+est en base, `null` pour une liaison neuve. Lu comme absent plutôt qu'écrit tel
+quel : une fiche ouverte avant qu'un autre écran règle les jours ne les efface
+pas en enregistrant un autre bien. La page n'est pas touchée (refonte V5 en cours).
+
+**Pourquoi aucun test ne l'a vu** : ceux de l'endpoint écrivaient leurs charges
+à la main, et aucun ne branchait la page sur le serveur. Les deux tests « LE
+GESTE RÉEL » de `tests/menages-liaisons.test.js` prennent la charge à la source :
+ils extraient `liaisonsAEnvoyer` de la page et passent sa sortie au handler.
+⚠ Aucun appel ne peut plus remettre `null` sur une liaison existante : un geste
+« jours non réglés » à venir devra envoyer autre chose qu'un `null`.
+⚠ Hors de ce correctif : l'ancien formulaire (apps/menages/prestataires.html)
+coche les sept cases d'une liaison à `null` et renvoie `[0..6]` — une liaison
+« proposée » jamais sollicitée y passe à « sollicitée tous les jours ».
+Review et suites : docs/recette/reviews-liaisons-jours-non-regles.md.
+
+## Le mode et le rang, deux réglages ; le rang compte pour toutes (29 novembre 2026)
+
+Spec : docs/specs/spec-menages-mode-et-rang.md. Décisions de Thierry du 29 novembre 2026.
+
+**Le vécu.** Ana, réglée en « Proposé en 1er » sur La bulle par la fiche V5, recevait une
+proposition pour chaque ménage de Régina (d'office, rang 1) : le modèle parallèle du
+4 septembre sollicitait une personne à confirmer **à côté** de la porteuse, quel que soit son
+rang. Thierry la voulait en **renfort**. Propositions des 3 et 5 décembre retirées à la main,
+Ana réglée en « d'office, rang 2 » par l'ancien écran — la fiche V5 ne savait pas le faire.
+
+**La règle** (`deciderParGarde`, lib/cleaning/assign.js) : la porteuse est la première
+d'office du classement du jour (inchangé) ; la file de proposition ne garde que les personnes à
+confirmer de rang **strictement inférieur** au sien. À rang égal, d'office gagne (« l'autre n'a
+pas le temps de valider »). Sans porteuse ce jour-là, la file n'est pas bornée : le renfort est
+sollicité. `rangsRestants` est compté sur la file bornée.
+
+**La fiche** (pages/menages.html) : deux menus par bien — **mode** (Ne pas lui confier /
+D'office / Avec validation) et **rang** (1-3, masqué si non confié). Changer de mode garde le
+rang ; un bien confié à l'instant part en rang 1. Un rang hors 1-3 posé ailleurs s'affiche tel
+quel. L'option « Tel quel » du menu unique (14 octobre) disparaît. Sous un bien « avec
+validation » classé après (ou au rang d'une) personne d'office, l'avertissement
+`av_renfort_1/_n` dit « sollicitée que les jours où {noms} (d'office) est absente » — lu dans
+`confies` du volet Équipe (`/api/menages?equipe=1`, aucune requête de plus) ; volet illisible :
+rien n'est dit.
+
+**Suites de la review 1** (docs/recette/reviews-menages-mode-et-rang.md) :
+- ⚠ **Une personne d'office qui refuse est absente pour ce ménage** : `remplacanteApresRefus`
+  retire ses liaisons d'office avant `deciderParGarde`, sinon la borne se calculait contre
+  elle et le renfort n'était jamais sollicité (`orphaned` + verrou).
+- **Le planning** (`garde.js`) départage un rang égal par le mode — d'office d'abord — puis
+  l'identifiant : il disait « responsable : Ana » là où le moteur fait porter Régina.
+- **L'avertissement du renfort** se tait derrière un avertissement de jours, compte une
+  personne d'office désactivée (le moteur ne lit pas `profiles.active` : lot séparé à
+  ouvrir), et exige que la personne d'office couvre tous ses jours (`confies[].jours`).
+- **Décision de Thierry (Q3, 29 novembre)** : une proposition déjà partie n'est PAS retirée
+  par un changement de rang ou de mode — elle vit jusqu'à son échéance, et si elle est
+  acceptée, le ménage passe à celle qui accepte. Le guide le dit. (Q4 : pas d'avertissement
+  pour une personne d'office classée après une autre d'office.)
+- **Limites connues** : « sur les biens où elle reçoit des propositions »
+  (visibilité) compte aussi les biens en renfort ; le GET principal d'`api/menages.js`
+  (l. ~371) ne borne pas les liaisons au périmètre d'un délégué — piste pré-existante, à
+  mesurer dans un lot séparé.
+
+**Mesure de production avant le lot (29 novembre)** : aucune liaison touchée — la seule
+personne à confirmer classée après une porteuse (Lola, La bulle et Cœur de vie 23) n'a aucun
+jour réglé. À re-mesurer avant le merge.
+
+**Tests** : tests/cleaning-assign.test.js (le test « la file suit le CLASSEMENT DU JOUR, pas la
+place de la porteuse » est remplacé : il gravait la décision renversée ; les fixtures de
+Bagnères passent seconde rang 1, Régina rang 2), tests/proposition-par-rang.test.js,
+tests/cleaning-garde.test.js, tests/cleaning-sync-menages-entite.test.js,
+tests/menages-public-offre.test.js, tests/menages-equipe.test.js,
+tests/menages-mode-rang-dom.test.js (les deux menus et l'avertissement, dans un vrai DOM).

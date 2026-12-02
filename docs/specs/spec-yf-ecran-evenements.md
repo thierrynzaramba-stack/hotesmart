@@ -906,3 +906,245 @@ Et une décision de produit portée à Thierry depuis la review : **S4** (§16.1
     complet **1,2 à 2,1 s**. Staging n'a pas les logements de la mesure
     AVANT : la comparaison sur les mêmes trois logements se fait en
     production, après le merge.
+
+## 17. La page reliée au site — 25 novembre 2026 (branche `lien-calendrier-evenements`)
+
+**Constat de Thierry.** La page « Ce qui fait bouger vos prix » (4a et 4b en
+production) n'était atteignable que par son adresse : « Quand vos prix
+bougent » du menu YieldFlow du calendrier, et « Vos événements » du menu
+YieldFlow (`components/sidebar.js`), ouvraient encore l'ancienne pop-up de la
+Prédiction de prix.
+
+**Décision de Thierry (25 novembre 2026) : relier maintenant**, sans attendre
+4d.
+
+- Le calendrier (`ENTREES_YF`, `pages/calendrier.html`) et le menu YieldFlow
+  ouvrent `/apps/yield/evenements` ; le calendrier passe le logement
+  (`?bien=`), comme ses autres entrées.
+- **L'ancienne pop-up reste en service jusqu'à 4d**, parce qu'elle seule sait
+  encore ajouter, supprimer et « ne plus tenir compte » d'un événement (§7) :
+  - la page porte **« + Ajouter un événement »**, à la place de la maquette
+    (à droite des filtres), qui ouvre la pop-up **sur le logement affiché**
+    (`/apps/yield/prix?bien=…&evenements=1`) ; son infobulle dit qu'on y
+    ajoute, supprime ou cesse de tenir compte d'un événement ;
+  - le bouton est **masqué** à qui n'a pas `droits_ecriture`, sans écran
+    calculé, pendant un changement de logement et après un refus du serveur ;
+    le serveur de la pop-up refuse de toute façon (`/api/yield-evenements`,
+    `requirePermission` « reglages: write » sur le logement) ;
+  - **revenu par le bouton retour**, la page se relit si le navigateur l'a
+    restaurée depuis son cache de pages (`pageshow`, `persisted`) : sinon
+    l'événement ajouté dans la pop-up n'y serait pas, sans un mot ;
+  - la Prédiction de prix garde son bouton « Quand vos prix bougent ».
+- Au sous-lot 4d, le bouton ouvrira le geste d'ajout **dans la page**, et la
+  pop-up redirigera vers elle (sur go de Thierry, §1).
+
+**Case performance** : sans objet sur les huit points — aucun appel, aucune
+donnée, aucun cache ajouté ; un lien et deux adresses changent.
+
+**Preuves.** `tests/yf-evenements-lien.test.js` (6 tests) ; deux garde-fous
+d'avant réécrits à la nouvelle adresse (`tests/yf-bouton-calendrier.test.js`,
+`tests/prix-hote.test.js`), en gardant ce qu'ils protégeaient — la pop-up
+reste atteignable. Contre-épreuve : les tests rougissent contre `main`
+(`0428e0ad`) ; ceux qui y rougiraient faute de bouton sont prouvés par
+mutation, chacune rougissant sur son assertion :
+
+| mutation | rouge |
+|---|---|
+| droit d'écriture ignoré ; écran non calculé ignoré ; refus qui laisse le bouton | 3 |
+| bouton sans le logement | 1 et 2 |
+| bouton non masqué pendant un changement de logement | 2 |
+| classe `btn-primary` (absente des feuilles V5) | 1 |
+| la Prédiction de prix n'ouvre plus la fenêtre sur `?evenements=1` | 5 |
+| pas de relecture au retour arrière | 6 |
+
+**Review** : une, sans constat de sécurité ; cinq constats, tous corrigés
+sans nouvelle review. Trace : docs/recette/reviews-lien-calendrier-evenements.md.
+
+**Recette** (Thierry, sur staging puis en production) :
+1. Calendrier, menu YieldFlow d'un logement, « Quand vos prix bougent » :
+   la page « Ce qui fait bouger vos prix » s'ouvre, sur ce logement.
+2. Sur la page, « + Ajouter un événement » à droite des filtres, avec l'allure
+   d'un bouton : il ouvre la fenêtre des événements de la Prédiction de prix,
+   sur le même logement.
+3. Revenir par le bouton retour du navigateur : la page se recharge.
+
+## 18. La frise lisible — 29 novembre 2026 (branche `yf-frise-lisible`)
+
+**Constat, mesuré en production le 29 novembre 2026 (La bulle, frise de
+1 066 px).** Trois défauts :
+- **les noms sont coupés à une ou deux lettres** : 27 barres sur 34 font une
+  nuit, soit 13 px (le minimum de 1,2 %) ; même deux semaines de vacances
+  (47 px) n'écrivent que « Vacanc » ;
+- **cinq couloirs empilés en mai** : le férié, son pont et son week-end
+  prolongé sont trois barres (§13, « une barre par OCCURRENCE », signalé
+  « à regarder en recette ») ;
+- **« nov. 2026 » chevauche « déc. »** : le premier mois, partiel, fait un
+  jour (2 px), et son nom s'écrit par-dessus celui du mois suivant.
+
+**Décision de Thierry (29 novembre 2026) : « regrouper + pastilles ».**
+
+### 18.1 Ce qui change
+
+1. **Une barre par OCCASION de férié.** Le férié, son pont et son week-end
+   prolongé (types `ferie`, `pont`, `week_end_prolonge`) qui portent le même
+   férié — la clé après « : », `pont_` retiré — et se suivent à **au plus
+   sept jours** font **une seule barre**, du premier au dernier jour.
+   Tout le reste garde sa barre : vacances, dates commerciales, dates de
+   l'hôte, et le « pont » du calendrier scolaire (`vacances_zone`), qui est un
+   autre objet.
+   - Couleur = **le niveau le plus haut** de l'occasion (la règle des barres
+     d'avant, étendue au groupe).
+   - Un clic ouvre **le férié** dans la liste (à défaut, le premier membre
+     présent dans la fenêtre). La barre se dit **ouverte** (`aria-expanded`)
+     quand le férié l'est ; quand un **autre** membre est ouvert depuis sa
+     carte (le week-end), elle porte le même trait d'encre sans se dire
+     ouverte — l'activer ouvre le férié, ce qu'elle annonce (review du
+     29 novembre 2026). Le trait d'encre d'une barre ouverte ne s'affichait
+     d'ailleurs jamais : la feuille visait `aria-pressed`.
+   - **La liste ne change pas** : une carte par date (§12), donc le pont et le
+     week-end s'ouvrent toujours depuis leur carte.
+   - Infobulle et nom accessible : les noms des membres, puis le niveau
+     (« 8 mai, Week-end du 8 mai · 5 · Exceptionnel »).
+2. **Le nom s'il tient, sinon le chiffre du niveau.** La frise connaît sa
+   largeur en pixels ; un nom qui ne tient pas dans sa barre n'est plus coupé :
+   la barre garde sa longueur et porte **le chiffre de son niveau**. Une barre
+   qui écrit son nom (« Noël ») ne montre pas son chiffre : il est dans
+   l'infobulle et le nom accessible, comme avant ce lot (règle 2) — **à
+   regarder en recette** : « Noël 3 » quand les deux tiennent est possible.
+   Le nom écrit figure toujours dans le nom accessible (WCAG 2.5.3 : « Hiver —
+   autre zone », même tiret que le nom complet). Une barre de quelques nuits devient une
+   **pastille** de 16 px au moins (le minimum d'avant était 13 px) ; une
+   pastille élargie ne déborde jamais du bord droit.
+3. **Les vacances ont un nom court**, comme la maquette : « Noël », « Hiver »,
+   « Printemps » (« Vacances de/d'/du » retiré du nom brut). Il ne s'écrit que
+   s'il tient. Mesuré à 1 066 px : « Noël » et « Hiver » tiennent dans deux
+   semaines, « Printemps » non → chiffre. Le nom complet reste dans
+   l'infobulle et le nom accessible.
+4. **Les couloirs se calculent en pixels** : une pastille occupe sa largeur
+   dessinée plus 2 px, et c'est elle qui tient le couloir. Mesuré sur le banc
+   (mêmes fériés que la production) : **trois couloirs dès 1 000 px**, mai
+   compris. C'est décembre qui en demande le plus — vacances, deux
+   réveillons, Noël et 1er janvier en quinze jours : à 20 px de pastille, il
+   en fallait quatre à 1 066 px, d'où les 16 px.
+5. **Le nom des mois** : un mois s'affiche de gauche à droite tant qu'il ne
+   chevauche pas le précédent ; un mois **partiel** (premier ou dernier) ne
+   s'affiche que si son nom tient dans sa propre largeur **et laisse la place
+   au mois suivant** (review du 29 novembre 2026 : un premier mois de 21 à
+   26 nuits faisait taire décembre, trois jours par mois). L'année s'écrit sur
+   le premier mois affiché, sur le premier mois affiché de chaque année, et sur
+   le 13e mois quand il est affiché (il porte le même nom que le premier). Cette
+   règle remplace, au téléphone, le « un mois sur deux » de la feuille (§13) :
+   la frise en affiche autant qu'il en tient.
+6. **Toucher une pastille ouvre son événement**, et sa carte, qui porte le nom
+   en clair, défile à l'écran (geste d'avant, §13). Au survol : l'infobulle.
+
+### 18.2 Inventaire (règle « la forme ne supprime jamais le fond »)
+
+| ce que porte la frise d'avant | devient |
+|---|---|
+| une barre par date prise en compte | **conservée**, sauf férié + pont + week-end prolongé, regroupés en une barre ; chaque date garde sa carte dans la liste |
+| nom écrit dans la barre (coupé) | écrit **s'il tient**, sinon le chiffre du niveau ; le nom complet reste en infobulle et en nom accessible |
+| couleur = niveau le plus haut | **conservée** (au groupe : le plus haut de ses membres) |
+| chiffre du niveau dans le nom accessible | **conservé**, et désormais **écrit** dans la barre quand le nom n'y tient pas |
+| clic → ouvre la carte, filtre remis à « Tous », défilement | **conservé** ; le groupe ouvre le férié |
+| une date coupée (« ne plus en tenir compte ») n'a pas de barre | **conservé** |
+| année sur le premier mois, janvier, le dernier | **conservé**, sur les mois **affichés** : le premier, le premier de chaque année, le 13e quand il est écrit (au téléphone, « oct. » peut finir la frise sans année) |
+| téléphone : un mois sur deux | **remplacé** par la règle de place (18.1, point 5) |
+
+Rien n'est retiré.
+
+### 18.3 Le téléphone
+
+Même module (`shared/yield-evenements-rendu.js`), même règle : à 320 px,
+deux semaines de vacances portent leur chiffre, deux mois (l'été) écrivent
+encore « Été », et les noms de mois s'espacent d'eux-mêmes
+(« déc. 2026 · mars 2027 · juin · août · oct. »). Rien n'est recopié dans la
+page. **Limite assumée**, mesurée sur le banc à 320 px : une pastille y couvre
+18 jours, donc les dates proches s'empilent — **cinq couloirs en décembre,
+quatre en mai**, deux ailleurs. Avant ce lot, la frise du téléphone écrivait
+des noms coupés sur des barres de 4 px. **À regarder en recette** : une
+pastille fait 16 × 18 px, sous la cible tactile de 24 px (WCAG 2.2, 2.5.8) ;
+une zone de toucher élargie sans changer le dessin est possible si le doigt
+la manque.
+
+### 18.4 Case performance (règle des lots qui touchent le front)
+
+1. Un écran = un endpoint : **inchangé** (`/api/ecran/evenements`).
+2. Donnée non urgente pré-calculée : **sans objet**, aucune donnée nouvelle ;
+   la frise range ce que l'appel rend déjà.
+3. Cache navigateur : **inchangé** ; la frise se peint depuis le cache comme
+   avant, sans état de nuit.
+4. `private, no-store` : **inchangé** (vérifié en production le 29 novembre).
+5. Fichiers statiques : **inchangé** dans leur mode de service (pages V5 sans
+   `?v=`, §13). Leur poids change (compressé gzip -9, mesuré sur les
+   fichiers) : `shared/yield-evenements-rendu.js` 18 979 → 21 862 octets,
+   `shared/yield-evenements.css` 4 902 → 5 496, `apps/yield/evenements.html`
+   13 125 → 14 390 — **+4,7 Ko** au premier chargement.
+6. Lecture tronquée à 1000 lignes : **sans objet**, aucune lecture.
+7. Budget : **aucun appel ajouté** ; la frise se repeint seule (pas la liste)
+   quand **sa** largeur change (`ResizeObserver` sur la frise, à défaut
+   `resize`), au plus une fois par 150 ms, et quand une police arrive
+   (`loadingdone`). Chaque nom n'est mesuré qu'une fois (cache vidé à
+   l'arrivée d'une police). Un test compte les appels de l'écran.
+8. Mesure AVANT, production, 29 novembre 2026 21:53, La bulle : **1 appel
+   d'écran** (plus `/api/membres`, commun), **17 requêtes** (`Server-Timing`),
+   **15,2 Ko transférés** (203 Ko décodés). APRÈS : l'appel n'est pas
+   touché (aucun changement serveur) — les trois nombres sont **à mesurer
+   sur staging** à la recette, avec les fichiers statiques du point 5.
+
+### 18.5 Recette (Thierry, sur staging puis en production)
+
+1. Ordinateur : la frise n'a plus de nom coupé ; chaque barre porte un nom
+   entier ou un chiffre de 1 à 5.
+2. En mai : le 1er mai, l'Ascension et le 8 mai sont chacun **une** barre ;
+   trois couloirs au plus.
+3. Plus de « nov. 2026 » collé à « déc. ».
+4. Cliquer la barre du 8 mai : la carte « 8 mai » s'ouvre ; le « Week-end du
+   8 mai » reste dans la liste, et s'ouvre depuis sa carte.
+5. Téléphone : même frise, noms des mois lisibles, pastilles touchables.
+
+### 18.6 Preuves
+
+`tests/yf-frise-lisible.test.js` (11 tests) ; trois garde-fous d'avant
+réécrits à la règle de l'occasion, en gardant ce qu'ils protégeaient :
+- le chiffre du niveau dans chaque barre (`tests/yf-ecran-evenements-page.test.js`,
+  la classe `yfe-barre--chiffre` admise) ;
+- chaque date prise en compte couverte par une barre, et une seule (au lieu
+  de « une barre par date ») ;
+- le réglage commun des week-ends prolongés, ouvert depuis la carte du
+  week-end (`tests/yf-ecran-evenements-gestes.test.js`), puisqu'il n'a plus de
+  barre à lui.
+
+Contre-épreuve : les neuf premiers tests rougissent contre `main` (`eebf6e88`). Ceux
+qui y rougiraient faute de fonction sont prouvés par mutation, chacune
+rougissant sur son assertion :
+
+| mutation | rouge |
+|---|---|
+| le nom s'écrit toujours, même s'il ne tient pas | 1, 8 |
+| aucun regroupement | 2, 3, 4, 5, 9 |
+| regroupement sans limite de jours (11 novembre 2026 et 2027 réunis) | 3 |
+| la barre ouvre le premier membre au lieu du férié | 2 |
+| couleur du premier membre au lieu du plus haut | 2 |
+| minimum de 1,2 % au lieu de la pastille | 5 |
+| pas de butée au bord droit | 5 |
+| mois partiel traité comme un mois plein | 6 |
+| année sur le premier mois seulement | 6 |
+| la barre ne se dit ouverte que pour l'ancre | 4, 9 |
+| un changement de largeur repeint toute la page | 8 |
+| pas d'écoute du changement de largeur ; largeur non transmise | 8 |
+| chiffre non centré | 7 |
+| *après review :* mois partiel qui ne laisse pas la place au suivant | 6 |
+| *après review :* `aria-expanded` pour tout membre ; pas de marque du membre ouvert | 4, 9 |
+| *après review :* sonde non vidée ; focus non rendu après repeint | 8 |
+| *après review :* mesure de la sonde non transmise au rendu | 8, 10 |
+| *après review :* règle visant `aria-pressed` | 7 |
+| *après review :* « Hiver, autre zone » (virgule) | 11 |
+
+**Review** : une, sans constat de sécurité ; neuf constats, tous corrigés
+sans nouvelle review (dont deux défauts : le mois partiel qui faisait taire
+le suivant, `aria-expanded` sur un membre). Trace :
+docs/recette/reviews-frise-lisible.md.
+
+Suite complète : **9 529 / 9 529**. Horloge décalée (J+60, J+200) : 67/67 sur
+les fichiers touchés.

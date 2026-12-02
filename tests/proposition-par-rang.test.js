@@ -91,14 +91,25 @@ test('une porteuse d\'office SEULE : elle porte, aucune proposition (non-régres
   assert.deepStrictEqual(c.proposees, [])
 })
 
-test('porteuse d\'office ET rang à confirmer : le modèle parallèle propose au RANG entier', () => {
-  // Inchangé depuis le 4 septembre : la porteuse garde le ménage tant que
-  // personne n'a accepté ; la proposition à côté part désormais au rang entier.
-  const c = deciderParGarde(ofuro({ liaisons: [lien(REGINA, 1, { requires_ack: false, weekdays: null }),
+test('porteuse d\'office ET rang à confirmer AVANT elle : la proposition à côté part au RANG entier', () => {
+  // La porteuse garde le ménage tant que personne n'a accepté ; la proposition
+  // à côté part au rang entier. ⚠ Depuis le 29 novembre 2026
+  // (spec-menages-mode-et-rang §2), seulement pour un rang classé AVANT la
+  // porteuse : Régina passe donc en rang 3 ici (elle était rang 1, et Lena et
+  // Tiphaine, rang 2, étaient sollicitées à côté d'elle).
+  const c = deciderParGarde(ofuro({ liaisons: [lien(REGINA, 3, { requires_ack: false, weekdays: null }),
                                                lien(LENA, 2), lien(TIPHAINE, 2)] }),
     MERCREDI, { maintenant: PROPOSE_LE })
   assert.strictEqual(c.providerId, REGINA)
   assert.deepStrictEqual([...c.proposees].sort(), [LENA, TIPHAINE].sort())
+})
+
+test('porteuse d\'office rang 1, rang 2 à confirmer : en renfort, personne n\'est sollicité', () => {
+  const c = deciderParGarde(ofuro({ liaisons: [lien(REGINA, 1, { requires_ack: false, weekdays: null }),
+                                               lien(LENA, 2), lien(TIPHAINE, 2)] }),
+    MERCREDI, { maintenant: PROPOSE_LE })
+  assert.strictEqual(c.providerId, REGINA)
+  assert.deepStrictEqual(c.proposees, [])
 })
 
 // ─── 11. Dernière minute : le délai se partage entre les rangs ──────────────
