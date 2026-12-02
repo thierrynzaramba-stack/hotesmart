@@ -3481,3 +3481,25 @@ Go prod ouvert par Thierry au chef de file (2 décembre, 13:52).
 **Lot 3 clos.** Restent ouverts : la page hôte (`pages/settings.html`) et le
 guide (`pages/guide.html`) ne citent pas le réglage du téléphone (§13.26,
 constat 7 — question à Thierry) ; la recette iPhone (lots 1 à 3, pas d'iPhone).
+
+### 13.33 Dette : le texte « bloquées » de l'HÔTE (2 décembre 2026)
+
+**Décision de Thierry (2 décembre 2026) : dette, pour un prochain lot.**
+`pages/settings.html` (`texteNotifBloquees` de l'hôte, branches `android` et
+`android-autre`) et `pages/guide.html` (« Les notifications sont bloquées »)
+ne citent que le réglage du SITE dans le navigateur. Ils ne parlent pas du
+réglage du TÉLÉPHONE pour le navigateur, cause vécue en recette (§13.16) —
+relevé par la review du 1er décembre, constat 7 (§13.26).
+
+**Le geste attendu** : reprendre pour l'hôte le texte général choisi pour la
+prestataire (§13.29) — « Les notifications sont bloquées. Autorisez-les pour
+votre navigateur dans les réglages du téléphone, et pour cette page dans les
+réglages du navigateur, puis revenez ici. » — et la relecture de la carte au
+retour sur la page (§13.27). Mettre la règle dans un module partagé plutôt que
+de la recopier (la page prestataire et /settings portent aujourd'hui chacune
+leur `texteNotifBloquees`). `tests/notifications-ecran.test.js` fige
+aujourd'hui « Paramètres des sites » côté hôte : il changera avec le lot.
+
+**À reporter au registre** `docs/kb/dettes-v1.md` sous le prochain numéro
+libre (la branche de ce lot est en retard sur `main` : numéroter ici risquerait
+un doublon).
