@@ -1514,25 +1514,23 @@ if ("serviceWorker" in navigator && !APERCU) {
     plafond_atteint: 'Trop de téléphones reçoivent déjà les notifications de ce lien. Demandez un nouveau lien à votre hôte : il remet tout à zéro.'
   }
 
-  // Le chemin EXACT de cet appareil pour rouvrir les notifications (même
-  // décision que pour l'hôte, lot 2 Q21). L'adresse est celle du site ouvert.
+  // Comment rouvrir les notifications, selon l'appareil (lot 2 Q21 pour
+  // l'iPhone et l'ordinateur). L'adresse est celle du site ouvert.
   //
   // ⚠ Sur Android, « bloquées » a DEUX causes que la page ne sait pas
   // distinguer : le réglage du site dans le navigateur, OU le réglage du
   // TÉLÉPHONE qui coupe tout le navigateur — le navigateur rend alors
   // « refusée » pour chaque site, même autorisé. Vécu en recette du lot 3
-  // (Samsung, 24-25 novembre 2026, KB pwa.md §13.16) : le site était autorisé
-  // dans Chrome, et seul le réglage du téléphone bloquait. Le texte donne donc
-  // les deux chemins. Et une page INSTALLÉE sur l'écran d'accueil peut porter
-  // son propre réglage Android (review du 1er décembre 2026, constat 1, non
-  // éprouvé sur téléphone) : le texte la cite aussi.
+  // (Samsung, 24-25 novembre 2026, KB pwa.md §13.16).
+  // ⚠ ET LE TEXTE EST GÉNÉRAL, SANS CONDITION NI CHEMIN DE MENUS (décision de
+  // Thierry, 2 décembre 2026) : la version à chemins détaillés disait « si
+  // elles y sont déjà autorisées, c'est le téléphone qui bloque », et elle a
+  // été lue en recette comme « elles sont autorisées » (KB pwa.md §13.28). Les
+  // menus changent d'un fabricant à l'autre ; les deux réglages, non.
   function texteNotifBloquees (plateforme) {
     const site = location.host
-    if (plateforme === 'android') {
-      return `Les notifications sont bloquées pour cette page dans Chrome. Pour les autoriser : ouvrez Chrome, touchez ⋮ puis Paramètres → Paramètres des sites → Notifications, choisissez ${site}, puis Autoriser. Si elles y sont déjà autorisées, c’est le téléphone qui bloque : ouvrez les Paramètres du téléphone → Applications → Chrome → Notifications, et activez-les (si vous avez installé cette page sur l’écran d’accueil, faites-le aussi pour son application). Revenez ensuite ici.`
-    }
-    if (plateforme === 'android-autre') {
-      return `Les notifications sont bloquées pour cette page dans ce navigateur. Pour les autoriser : ouvrez ses paramètres, puis les autorisations des sites → Notifications, choisissez ${site}, puis Autoriser. Si elles y sont déjà autorisées, c’est le téléphone qui bloque : ouvrez les Paramètres du téléphone → Applications → ce navigateur → Notifications, et activez-les (si vous avez installé cette page sur l’écran d’accueil, faites-le aussi pour son application). Revenez ensuite ici.`
+    if (plateforme === 'android' || plateforme === 'android-autre') {
+      return 'Les notifications sont bloquées. Autorisez-les pour votre navigateur dans les réglages du téléphone, et pour cette page dans les réglages du navigateur, puis revenez ici.'
     }
     if (plateforme === 'iphone') {
       return 'Les notifications sont bloquées. Pour les autoriser : ouvrez l’app Réglages → Notifications, choisissez cette application, puis Autoriser les notifications.'

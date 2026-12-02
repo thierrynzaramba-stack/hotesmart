@@ -3355,3 +3355,68 @@ quand même ». La formulation est à reprendre : question posée à Thierry.
 **Chemin plus simple sur Samsung** : Thierry n'a pas trouvé Paramètres →
 Applications → Chrome ; l'appui long sur l'icône Chrome → ⓘ → Notifications,
 oui. À prendre en compte dans la reformulation.
+
+### 13.29 Texte « bloquées » général (2 décembre 2026)
+
+**Décision de Thierry (2 décembre 2026)**, avant la prod : un texte général
+pour Android (Chrome et autres navigateurs), sans condition ni chemin de menus :
+« Les notifications sont bloquées. Autorisez-les pour votre navigateur dans les
+réglages du téléphone, et pour cette page dans les réglages du navigateur, puis
+revenez ici. » iPhone et ordinateur inchangés. La relecture de la carte au
+retour sur la page (§13.27) reste.
+
+**Trace de la review (sous-agent, arbre `/home/claude/hs-l3`, branche
+`pwa-lot-3-prestataires`, diff non commité sur
+`720d90e69014d410bb096b4a48f5e7a7d2e15a1d`), copiée telle quelle :**
+
+> Arbre lu : /home/claude/hs-l3 ; HEAD : 720d90e69014d410bb096b4a48f5e7a7d2e15a1d ; fichiers du diff : apps/menages/public.html, tests/pwa-presta-notifications-dom.test.js
+>
+> Je n'ai trouvé aucun défaut bloquant ni de sécurité. Le fichier de test passe : 9 tests sur 9, 0 rouge. `git diff --check` ne signale rien.
+>
+> **1. Sans suite : le diff ne casse rien.**
+> - `site` sert toujours, dans la branche ordinateur (`apps/menages/public.html:1538`). La déclaration reste donc utile.
+> - `texteNotifBloquees` n'est appelée qu'à un seul endroit (`:1557`), et cet appel n'a pas changé.
+> - Seul `tests/notifications-ecran.test.js` lit encore les anciens chemins (« Paramètres des sites », « autorisations des sites »). Mais il teste `pages/settings.html`, la page de l'hôte, que ce diff ne modifie pas. Il n'est pas concerné.
+> - i18n : `scripts/i18n-check.js` ne contrôle que les fichiers `shared/i18n/*.json`. Les textes de `public.html` sont écrits en dur en français, comme avant.
+>
+> **2. Sans suite : le test prouve bien ce qu'il annonce.**
+> - `assert.equal(t, ATTENDU)` est vérifié sur `android` et sur `android-autre`. Il échouerait contre le code d'avant, dont le texte disait « bloquées pour cette page dans Chrome ». La regex de la ligne 102 échouerait aussi.
+> - La vérification inverse sur iPhone et ordinateur (`/réglages du téléphone/`, sans `i`) est juste : le texte iPhone écrit « Réglages » avec une majuscule, sans « du téléphone ».
+> - Le test « au retour sur la page » (`:146`) ne dépend pas du texte Android.
+>
+> **3. Mineur : deux vérifications sont redondantes, et l'une est imparfaite** (`tests/pwa-presta-notifications-dom.test.js:129-130`).
+> - Elles ne disent rien de plus que l'égalité stricte de la ligne 128. Une fois `assert.equal` passé, `assert.match` et `assert.doesNotMatch` ne peuvent plus échouer.
+> - `/\bsi\b/i` ne repère pas « s’il » (forme élidée de « si »).
+> - En JavaScript, `\b` ne reconnaît pas les lettres accentuées comme des lettres. « si » placé entre deux lettres accentuées serait donc détecté à tort.
+> - C'est sans conséquence aujourd'hui, puisque l'égalité verrouille le texte. Ces deux lignes servent seulement de documentation.
+>
+> **4. Mineur : l'adresse du site n'est plus vérifiée par aucun test** (`tests/pwa-presta-notifications-dom.test.js:102`).
+> - Avant le diff, `hotesmart\.test` était vérifié sur Android, aux lignes 102 et 130 de HEAD. C'est ce qui prouvait que l'adresse venait de `location.host` et n'était pas écrite en dur.
+> - Aujourd'hui, seul le texte ordinateur affiche l'adresse (`public.html:1538`), et aucun test ne la vérifie : la vérification inverse ne cherche que `/bloquées/`.
+> - Si `${site}` disparaissait ou devenait une adresse écrite en dur, aucun test ne rougirait.
+> - Correctif proposé : ajouter `assert.match(t, /hotesmart\.test/)` dans la boucle de la ligne 134, pour `ordinateur` seulement.
+>
+> **5. Sans suite : le français est correct.**
+> - La phrase est correcte, et l'ordre téléphone puis navigateur correspond à la regex `:130` et au nom du test.
+> - Il n'y a pas de contradiction factuelle : le texte cite les deux réglages que la recette du 24-25 novembre a mis en cause.
+> - Le cas de la page installée sur l'écran d'accueil (constat 1 du 1er décembre, jamais essayé sur un téléphone) n'est plus cité, ni dans le texte ni dans le commentaire. C'est la conséquence du texte général choisi par Thierry, pas un défaut.
+> - La KB `docs/kb/pwa.md` §13.28 dit encore « question posée à Thierry ». La décision du 2 décembre n'y est pas encore notée, mais ce fichier ne fait pas partie du diff.
+
+Contrôle de l'arbre : les deux fichiers cités sont exactement ceux de
+`git diff --name-only`.
+
+### 13.30 Suites données à la review du texte général (2 décembre 2026)
+
+Aucun constat de sécurité : pas de nouvelle review.
+
+| constat | suite |
+|---|---|
+| 1, 2, 5 | sans suite. La page installée n'est plus citée : conséquence du texte général choisi par Thierry. |
+| 3. vérifications redondantes après l'égalité stricte | **corrigé** : retirées ; l'égalité verrouille les deux réglages, l'ordre et l'absence de condition. |
+| 4. l'adresse du site n'était plus vérifiée | **corrigé** : le texte ordinateur doit citer `hotesmart.test` (l'adresse du site ouvert). |
+| §13.28 « question posée à Thierry » | tranchée : §13.29. |
+
+**Tests** : `tests/pwa-presta-notifications-dom.test.js` 9/9 ; contre
+`720d90e6`, 2 rouges (le texte Android a changé). Suite complète : **8798
+tests, 0 rouge**. À J+60 : 1 rouge, `tests/marche-comparables-api.test.js`
+§22.11, la dette 124 déjà mesurée sur `1ee8cfc2` (§13.27).

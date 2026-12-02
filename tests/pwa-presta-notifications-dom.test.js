@@ -99,7 +99,7 @@ test('chaque état a son texte et SON bouton', async () => {
     ['a_activer', /dès qu’un ménage vous est confié/, true, false],
     ['abonne', /Ce téléphone reçoit les notifications\./, false, true],
     ['iphone_hors_appli', /écran d’accueil/, false, false],
-    ['bloquee', /bloquées pour cette page dans Chrome.*hotesmart\.test/, false, false],
+    ['bloquee', /bloquées\. Autorisez-les pour votre navigateur dans les réglages du téléphone/, false, false],
     ['inconnu', /n’a pas pu être lu/, false, false]
   ]
   for (const [etat, texte, activer, desactiver] of cas) {
@@ -116,27 +116,29 @@ test('chaque état a son texte et SON bouton', async () => {
 // Recette du lot 3 (Samsung, 24-25 novembre 2026, KB pwa.md §13.16) : le site
 // était autorisé dans Chrome, et c'était le réglage du TÉLÉPHONE qui coupait
 // Chrome. Le navigateur rend alors « refusée » pour chaque site : la page ne
-// peut pas distinguer les deux causes, donc le texte donne les deux chemins,
-// dans cet ordre — et cite l'application installée, qui peut porter le sien.
-test('bloquées sur Android : le chemin du navigateur PUIS celui du téléphone', async () => {
-  const cas = [
-    ['android', /Paramètres des sites → Notifications.*Paramètres du téléphone → Applications → Chrome → Notifications.*écran d’accueil/],
-    ['android-autre', /autorisations des sites → Notifications.*Paramètres du téléphone → Applications → ce navigateur → Notifications.*écran d’accueil/]
-  ]
-  for (const [plateforme, chemins] of cas) {
+// peut pas distinguer les deux causes, donc le texte cite les DEUX réglages.
+// Et il est général, sans condition (décision de Thierry, 2 décembre 2026) :
+// « si elles y sont déjà autorisées » avait été lu « elles sont autorisées »
+// (KB pwa.md §13.28).
+test('bloquées sur Android : les deux réglages, le téléphone et le navigateur, sans condition', async () => {
+  const ATTENDU = 'Les notifications sont bloquées. Autorisez-les pour votre navigateur dans les réglages du téléphone, et pour cette page dans les réglages du navigateur, puis revenez ici.'
+  for (const plateforme of ['android', 'android-autre']) {
     const { $ } = await monter({ mod: moduleFactice({ etat: 'bloquee', plateforme }) })
     const t = $('notif-etat').textContent
-    assert.match(t, chemins, plateforme)
-    assert.match(t, /hotesmart\.test/, `${plateforme} : l’adresse du site ouvert`)
-    assert.match(t, /Revenez ensuite ici\.$/, `${plateforme} : la consigne de retour reste la dernière`)
+    // L'égalité verrouille tout : les deux réglages, l'ordre, et l'absence de
+    // condition à interpréter (review du 2 décembre 2026, constat 3).
+    assert.equal(t, ATTENDU, plateforme)
   }
-  // Contre-épreuve : l'iPhone et l'ordinateur n'ont pas ce réglage-là, leur
-  // texte ne parle pas des Applications du téléphone.
+  // Contre-épreuve : l'iPhone et l'ordinateur gardent leur chemin propre, qui
+  // ne parle pas des réglages du téléphone pour le navigateur.
   for (const plateforme of ['iphone', 'ordinateur']) {
     const { $ } = await monter({ mod: moduleFactice({ etat: 'bloquee', plateforme }) })
     const t = $('notif-etat').textContent
     assert.match(t, /bloquées/, plateforme)
-    assert.doesNotMatch(t, /Applications →/, plateforme)
+    assert.doesNotMatch(t, /réglages du téléphone/, plateforme)
+    // L'ordinateur cite l'adresse du site OUVERT, pas une adresse en dur
+    // (review du 2 décembre 2026, constat 4).
+    if (plateforme === 'ordinateur') assert.match(t, /hotesmart\.test/, 'ordinateur : l’adresse du site ouvert')
   }
 })
 
