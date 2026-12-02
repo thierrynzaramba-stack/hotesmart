@@ -319,7 +319,7 @@ fusionnée avec `main` 57c96d62 sans code (consigne du chef de file du
   écrites dans l'`INSERT` de `properties`.
 - **S8 — l'écran les demande.** `pages/logement-nouveau.html` et
   `shared/logement-nouveau.js` : deux champs `type="time"`, `required`, vides
-  (décision 7), dans la même carte que la capacité ; le refus de saisie de
+  (décision 7), en paire après le supplément par voyageur ; le refus de saisie de
   l'écran dit « L'heure est obligatoire. » ou « Heure attendue au format
   HH:MM. » (clés `acc.hour_required` et `acc.hour_invalid`, déjà traduites) ;
   libellés et aide en clés neuves `nouveau.checkin`, `nouveau.checkout`,
@@ -352,14 +352,19 @@ l'inscription. L'ancienne page de création est **retirée par redirection**
 2. Donnée non urgente : sans objet.
 3. Cache : sans objet (formulaire de saisie).
 4. `private, no-store` : inchangé, l'endpoint le pose déjà.
-5. Fichiers statiques versionnés : les fichiers touchés gardent leur
-   empreinte `?v=`.
+5. Fichiers statiques versionnés : sans objet. Aucun fichier touché n'est
+   en cache longue durée : `vercel.json` ne la donne qu'aux polices et aux
+   dictionnaires i18n, et ces derniers sont lus avec `?v=<empreinte>` de tous
+   les `.json` déployés — les trois clés neuves arrivent donc sans vieux
+   dictionnaire servi.
 6. Lecture tronquée : sans objet, aucune lecture ajoutée.
 7. Budget : inchangé — aucun appel ni aucune requête en plus (validation en
    mémoire, deux colonnes de plus dans le même `INSERT`).
 8. Mesure avant / après : 1 appel, mêmes requêtes Supabase et mêmes appels
    partenaire, des deux côtés ; seul le refus `heure_*` en a **moins** (zéro
-   appel partenaire au lieu de trois).
+   appel au partenaire, au lieu des six au moins d'une création —
+   `properties`, `room_types`, `rate_plans`, `availability`, deux fois
+   `applications/install` —, plus les tarifs dérivés).
 
 ### 8.5 Tests
 
@@ -373,7 +378,10 @@ l'inscription. L'ancienne page de création est **retirée par redirection**
   heures exigées à la forme `HH:MM`, jamais plus permissive que le serveur ;
   le `POST` les envoie (`tests/onboarding-heures.test.js`, qui exécute la
   règle de validation de la page).
-- Chaque test neuf rougit contre `f8d5d2af` (contre-épreuve hors de l'arbre).
+- Chaque test neuf qui porte la règle rougit contre `f8d5d2af` (contre-épreuve
+  hors de l'arbre). Deux tests du banc serveur restent verts contre lui, et
+  c'est leur rôle : ils gardent ce qui ne doit PAS changer (le 403 du membre
+  passe avant les heures ; un nom manquant parle avant elles).
 
 ## 9. Relecture 1 (23 novembre 2026) — rapport recopié tel quel
 
@@ -630,3 +638,123 @@ Aucun constat de sécurité. Tout est corrigé, sans nouvelle relecture.
    « validée ».
 10. `scripts/rejouer-message-offline.js` : l'adresse de la fiche seule, avec
     code postal et ville, comme le cron.
+
+## 11. Relecture 1 de l'étape 2 (2 décembre 2026) — rapport recopié tel quel
+
+Agent distinct, arbre `/home/claude/hotesmart-heures-creation`, branche
+`logement-heures-creation`, plage
+`f8d5d2af81cf769e722a4693085825e9aae797a9..e08c1a2ab4621eb854caaabcc110d1a29423b352`.
+Les quinze fichiers qu'elle cite sont ceux de `git diff --name-only` de la
+plage. Aucun constat de sécurité : les quatre mineurs sont corrigés **sans
+nouvelle relecture** (règle « une review par commit » ; le lot ne touche pas
+l'envoi au voyageur). Trace sur disque :
+`/home/claude/revues/heures-creation-relecture-1.md`.
+
+Revue de la plage `f8d5d2af..e08c1a2a` : **aucun constat de sécurité ni de défaut fonctionnel**. J'ai relevé 4 constats mineurs, dont un trou de test mesuré : si on inverse l'arrivée et le départ, aucun test ne rougit. Je n'ai rien modifié ni commité.
+
+# Relecture — étape 2 des heures du logement (création)
+
+- **Arbre** : `/home/claude/hotesmart-heures-creation`
+- **Branche** : `logement-heures-creation`
+- **HEAD lu** : `e08c1a2ab4621eb854caaabcc110d1a29423b352`
+- **Plage** : `f8d5d2af81cf769e722a4693085825e9aae797a9..e08c1a2ab4621eb854caaabcc110d1a29423b352` (un seul commit)
+- **Fichiers de la plage** : `api/channel-property.js`, `docs/specs/spec-heures-logement.md`, `pages/logement-nouveau.html`, `pages/onboarding.html`, `shared/i18n/en.json`, `shared/i18n/es.json`, `shared/i18n/fr.json`, `shared/logement-nouveau.js`, `tests/bascule-logements-v5.test.js`, `tests/logement-creation-heures.test.js`, `tests/logement-nouveau-dom.test.js`, `tests/logements-liste-dom.test.js`, `tests/onboarding-heures.test.js`, `tests/pages-non-delegables.test.js`, `vercel.json`
+
+## Mesures
+
+- **Fichiers de test touchés** : 140 tests, 140 verts.
+- **Suite complète sur HEAD** : 9754 tests, 9754 verts, 0 rouge.
+- **`node scripts/i18n-check.js`** : 1794 clés en fr, en et es. Les clés `acc.hour_required` et `acc.hour_invalid` existent déjà dans les trois langues.
+- **Contre-épreuve** (`git archive f8d5d2af` dans `/tmp`, nouveaux tests copiés dedans) :
+  - `logement-creation-heures` : 5 rouges sur 7.
+  - `onboarding-heures` : le fichier échoue au chargement.
+  - `logement-nouveau-dom` : 5 rouges.
+  - `logements-liste-dom` : 1 rouge.
+
+## Vérifié sans constat
+
+- **`api/channel-property.js`, création (l. 1408-1487)** : l'ordre est le bon.
+  1. Garde de droit, puis refus 403 au membre non titulaire.
+  2. Validations existantes.
+  3. Les deux heures : 400 `heure_obligatoire` ou `heure_illisible`, avec le champ nommé.
+  4. Seulement ensuite, le premier `channelCall` (l. 1495).
+  - L'INSERT écrit bien les valeurs normalisées : `heures.checkin_time` et `heures.checkout_time` (l. 1640-1641).
+  - Le banc appelle le **vrai handler**, et l'appel au partenaire passe par le `fetch` global doublé : le constat « aucun appel au partenaire » est donc réel.
+- **Autres chemins de création** :
+  - `POST /api/channel-property` n'a que trois appelants : `pages/logement-nouveau.html`, `pages/onboarding.html` et `pages/biens-nouveau.html`, qui est désormais redirigée.
+  - Le seul autre INSERT dans `properties` est `lib/cron-beds24-props.js` (logements Beds24). La spec le déclare hors du lot (§8.2).
+  - Aucun script ni `lib/migration-provisionner.js` ne passe par ce POST.
+- **`vercel.json`** :
+  - La redirection `/pages/biens-nouveau` vers `/logements/nouveau` ne se heurte à aucune réécriture.
+  - Avec `cleanUrls`, l'adresse `.html` est d'abord redirigée vers l'adresse sans `.html`, puis vers `/logements/nouveau`.
+  - Il ne reste aucune route qui sert l'ancien fichier.
+- **Écran V5** :
+  - Les deux champs `time` sont `required`, sans valeur et au pas de 60.
+  - `data-erreur`, `aria-describedby`, `aria-invalid` et le focus sont reliés.
+  - L'écran est plus strict que le serveur : il n'accepte que « HH:MM », le serveur accepte aussi « 16h ».
+- **Inscription** :
+  - Les heures sont vides à l'ouverture, exigées par `validBien`, et envoyées dans le POST.
+  - La reprise (biens déjà créés, rapprochement nom + capacité + ville, `created`) est intacte.
+
+## Constats
+
+**1. MINEUR (trou de test, mesuré) — si l'on inverse arrivée et départ, aucun test ne rougit.**
+- **Où** : `shared/logement-nouveau.js:31-32` et `pages/onboarding.html:1591-1592`. Tests concernés : `tests/logement-nouveau-dom.test.js:76` et `tests/onboarding-heures.test.js:76-90`.
+- **Problème** : le code est juste aujourd'hui. Mais aucun test ne vérifie que la saisie « arrivée » part dans `checkin_time` et la saisie « départ » dans `checkout_time`.
+  - Écran V5 : le test vérifie seulement `api`, `requis` et `type` de chaque entrée de `CHAMPS`.
+  - Inscription : le test vérifie seulement que `.b-in` et `.b-out` sont lus, pas vers quel champ.
+- **Scénario** : on inverse les deux associations dans les deux écrans.
+  - Mesure : 46 tests, 46 verts.
+  - L'hôte saisit arrivée 16:00 et départ 11:00 ; la base enregistre arrivée 11:00 et départ 16:00, et c'est ce qui part chez le voyageur.
+- **Correctif** :
+  - Écran V5 : remplir `#checkin` = 16:00 et `#checkout` = 11:00 avec `formulaireRempli`, puis exiger que `valeursDuFormulaire` rende `checkin_time: '16:00'` et `checkout_time: '11:00'`.
+  - Inscription : extraire et exécuter les deux gestionnaires `.b-in` et `.b-out` (ou rendre l'étape avec jsdom), puis exiger `checkin_time` pour `.b-in`.
+
+**2. MINEUR (test tautologique) — « l'écran n'est jamais plus permissif que le serveur », côté inscription, ne peut pas échouer.**
+- **Où** : `tests/onboarding-heures.test.js:63-73`.
+- **Problème** : le test ne génère que des « HH:MM » valides (heure de 0 à 23, minutes 0, 15 ou 59). Pour ces valeurs, `normaliserHeure(v) === v` est toujours vrai. L'assertion est donc vraie par construction.
+- **Scénario** : on élargit `HEURE_RE` (par exemple `/.*/`). Ce test reste vert ; seul le test précédent, avec sa liste fixe, rattrape l'erreur.
+- **Correctif** : tirer les valeurs testées d'un jeu qui contient des formes refusées ou réécrites par le serveur (`'24:00'`, `'16:60'`, `'9:00'`, `'16:00:00'`, `' 16:00'`, `'16h'`, `''`). Puis exiger : accepté par `validBien` implique que `normaliserHeure(v) === v`.
+
+**3. MINEUR — la forme d'une heure est recopiée au lieu d'être partagée.**
+- **Où** : `pages/onboarding.html:1469` (copie locale) et `shared/logement-nouveau.js:139`.
+- **Problème** : `HEURE_RE` est exportée par `shared/logement-nouveau.js` mais personne ne l'importe, et l'inscription en garde sa propre copie. La règle du dépôt dit qu'une règle partagée vit dans un module commun.
+- **Scénario** : on élargit la forme dans `shared/` (par exemple pour accepter « 16h »). L'inscription garde l'ancienne forme sans que rien ne le signale, car aucun test ne compare les deux copies.
+- **Correctif** : `import { HEURE_RE } from '/shared/logement-nouveau.js'` dans le script de `onboarding.html`, qui est déjà `type="module"`. Adapter ensuite l'extraction de `tests/onboarding-heures.test.js`, ou exiger l'import et l'absence de copie locale.
+
+**4. MINEUR — commentaires et spec périmés ou inexacts.**
+- `pages/logement-nouveau.html:17-23` : l'en-tête « INVENTAIRE » dit encore « Les DIX champs… Rien n'est retiré, rien n'est ajouté ». Même chose l. 386 (« lequel des dix champs »).
+- `tests/logement-nouveau-dom.test.js:59` : le titre dit « les DIX champs » alors que le test exige 12.
+- `shared/logement-nouveau.js:64-84` : le bloc `HEURE_RE` a été inséré entre le commentaire de `refusDeSaisie` et la fonction. Le commentaire « Le premier refus seulement… prix de base sous 1 » décrit maintenant la regex.
+- `docs/specs/spec-heures-logement.md` :
+  - **l. 322** : « dans la même carte que la capacité ». Les heures sont en réalité dans leur propre paire de champs, après le supplément.
+  - **l. 360-362** : « zéro appel partenaire au lieu de trois ». Une création fait au moins six appels au partenaire (`properties`, `room_types`, `rate_plans`, `availability`, deux fois `applications/install`), plus les tarifs dérivés.
+  - **§8.5** : « Chaque test neuf rougit contre f8d5d2af ». Mesuré : 2 tests sur 7 de `logement-creation-heures` restent verts contre `f8d5d2af` (ordre du 403, rang du refus de nom). C'est normal pour des tests de non-régression, mais la phrase est fausse telle qu'écrite.
+- **Correctif** : mettre ces textes à jour.
+
+Constats de sécurité : 0
+
+### 11.1 Correctifs
+
+1. **Arrivée / départ inversables sans rouge.** Deux tests neufs exécutent la
+   saisie avec deux heures DIFFÉRENTES (16:00 / 11:00) : sur l'écran de
+   création, `valeursDuFormulaire` ; à l'inscription, les deux gestionnaires
+   `.b-in` / `.b-out` de la page, exécutés sur un double, plus le libellé et
+   la valeur rendus par chaque champ. Mutations : l'inversion rougit des deux
+   côtés.
+2. **Balayage tautologique de l'inscription.** Le jeu porte maintenant seize
+   formes, dont celles que le serveur refuse ou réécrit (`24:00`, `16:60`,
+   `9:00`, `16:00:00`, ` 16:00`, `16h`, vide…), et exige au moins une
+   acceptation ET au moins un refus. Mutation `HEURE_RE = /.*/` : 3 rouges.
+3. **Forme recopiée.** `pages/onboarding.html` importe `HEURE_RE` de
+   `shared/logement-nouveau.js` (module sans effet de bord) ; la copie locale
+   est retirée, et un test exige l'import et l'absence de copie. Mutation
+   « copie locale revenue » : rouge.
+4. **Textes périmés.** En-tête d'inventaire et compteurs de
+   `pages/logement-nouveau.html` (douze champs, deux ajoutés), titre du test,
+   bloc `HEURE_RE` remis AVANT le commentaire de `refusDeSaisie` ; spec :
+   emplacement des champs (S8), nombre d'appels au partenaire (case
+   performance 8), phrase de contre-épreuve (§8.5). Corrigé aussi, hors
+   constats : la case performance 5, qui annonçait une empreinte `?v=` que les
+   fichiers touchés ne portent pas.
+

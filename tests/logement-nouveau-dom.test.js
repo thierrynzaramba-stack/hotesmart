@@ -56,7 +56,7 @@ const { normaliserHeure } = require('../lib/heures-logement')
 // 1. L'INVENTAIRE — rien du fond ne se perd
 // ═══════════════════════════════════════════════════════════════════════════
 
-test('LE TEST QUI COMPTE : les DIX champs de l ancien ecran sont tous repris', () => {
+test('LE TEST QUI COMPTE : les DIX champs de l ancien ecran sont tous repris, plus les deux heures', () => {
   // Les noms changent (l'ancien ecran nommait ses champs comme l'API, la V5 les
   // nomme en francais) : on compare donc par le nom d API, qui est ce que le
   // serveur recoit, et qui ne peut pas mentir.
@@ -304,6 +304,21 @@ test('la charge porte les noms attendus par l endpoint, pas ceux de l ecran', ()
   // Et l endpoint destructure bien ces noms-la.
   assert.match(endpoint, /const \{ name, capacity, currency, address, city, country, zip_code, base_price, included_guests, extra_guest_fee/)
   assert.match(endpoint, /checkin_time, checkout_time \} = req\.body/)
+})
+
+test('LE TEST QUI COMPTE : l arrivee part dans `checkin_time`, le depart dans `checkout_time`', () => {
+  // Constat 1 de la relecture du 2 decembre 2026 : inverser les deux
+  // associations laissait 46 tests sur 46 au vert, et l hote qui saisissait
+  // 16:00 / 11:00 enregistrait l inverse — c est ce qui part chez le voyageur.
+  // Deux heures DIFFERENTES, pour que l inversion se voie.
+  const v = M.valeursDuFormulaire(formulaireRempli({
+    nom: 'Studio', capacite: '2', prix_base: '80', checkin: '16:00', checkout: '11:00' }))
+  assert.equal(v.checkin_time, '16:00', 'l heure d arrivee')
+  assert.equal(v.checkout_time, '11:00', 'l heure de depart')
+  // Et chaque champ est bien etiquete par sa propre cle.
+  const d = doc(page)
+  assert.equal(d.querySelector('label[for="checkin"]').getAttribute('data-i18n'), 'nouveau.checkin')
+  assert.equal(d.querySelector('label[for="checkout"]').getAttribute('data-i18n'), 'nouveau.checkout')
 })
 
 // ═══════════════════════════════════════════════════════════════════════════

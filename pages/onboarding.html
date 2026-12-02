@@ -188,6 +188,9 @@
 
 import { supabase, getUser, signOut } from '/shared/supabase.js';
 import { markOnboardingCompleted } from '/components/auth-guard.js';
+// La forme d'une heure est CELLE de l'écran de création, pas une copie : les
+// deux écrans créent un logement par le même POST (heures du logement, étape 2).
+import { HEURE_RE } from '/shared/logement-nouveau.js';
 
 (async function onboardingApp() {
   const TOTAL_STEPS = 8;
@@ -1466,7 +1469,6 @@ import { markOnboardingCompleted } from '/components/auth-guard.js';
         return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
       });
     }
-    const HEURE_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
     function validBien(b) {
       const cap = Number(b.capacity);
       if (!(b.name.trim().length > 0)) return false;

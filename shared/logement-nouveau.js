@@ -61,7 +61,15 @@ function valeursDuFormulaire (form) {
   return out
 }
 
-// Le premier refus seulement : on ne montre pas dix messages a la fois, et le
+// Une heure telle que la donne un champ `type="time"` au pas d'une minute.
+// ⚠ UNE SEULE FORME POUR LES DEUX ECRANS QUI CREENT UN LOGEMENT : celui-ci et
+// l'etape « Vos biens » de l'inscription (pages/onboarding.html) l'importent.
+// ⚠ L'ECRAN N'EST PAS PLUS PERMISSIF QUE LE SERVEUR : tout ce qui passe ici
+// passe `normaliserHeure` (lib/heures-logement.js). L'inverse n'est pas vrai —
+// le serveur accepte aussi « 16h » —, et c'est le sens sur.
+const HEURE_RE = /^([01]\d|2[0-3]):[0-5]\d$/
+
+// Le premier refus seulement : on ne montre pas douze messages a la fois, et le
 // focus va sur le champ nomme. Rend `null` quand la saisie est acceptable.
 //
 // ⚠ LES BORNES SONT LUES DANS `CHAMPS`, PAS RECOPIEES. Avant, `CHAMPS.min` et
@@ -75,12 +83,6 @@ function valeursDuFormulaire (form) {
 // 0,50 EUR la nuit se creait, et le plan tarifaire partait chez le partenaire
 // a 50 centimes. Le prix de base est le PLANCHER du plan provisionne
 // (docs/kb/prix-plancher.md) : c'est la derniere valeur a laisser filer.
-// Une heure telle que la donne un champ `type="time"` au pas d'une minute.
-// ⚠ L'ECRAN N'EST PAS PLUS PERMISSIF QUE LE SERVEUR : tout ce qui passe ici
-// passe `normaliserHeure` (lib/heures-logement.js). L'inverse n'est pas vrai —
-// le serveur accepte aussi « 16h » —, et c'est le sens sur.
-const HEURE_RE = /^([01]\d|2[0-3]):[0-5]\d$/
-
 function refusDeSaisie (valeurs) {
   const v = valeurs || {}
 
