@@ -43,7 +43,9 @@ test('LE TEST QUI COMPTE : aucun séjour, aucun état de nuit, aucune entrée de
     ...(sansCommentaires.match(/\.qpb-bande--auto\s*\{[^}]*\}/g) || [])
   ]
   assert.ok(regles.length >= 8, `${regles.length} règles de séjour et d'état trouvées`)
-  const legende = sansCommentaires.match(/\$\{(?:a \? |p \? )?[bc]\('[^']*', '[^']*'/g) || []
+  // (`e('<etat>', …)` depuis la dette 159 : l'etat prend la regle de sa ligne,
+  // deja balayee ci-dessus par `regles`.)
+  const legende = sansCommentaires.match(/\$\{(?:a \? |p \? )?[bce]\('[^']*', '[^']*'/g) || []
   assert.ok(legende.length >= 8, `${legende.length} entrées de légende trouvées`)
   const fautifs = []
   for (const bloc of [...regles, ...legende]) {
@@ -78,9 +80,9 @@ test('le séjour de cette année est à l’encre, et la légende porte les coul
 })
 
 test('« pas encore ouverte » : gris pointillé, distinct de « non renseignée » ; « à vendre » en neutre', () => {
-  const attente = (sansCommentaires.match(/\.yp-table tr\.e-attente td:first-child \{[^}]*\}/) || [])[0]
+  const attente = (sansCommentaires.match(/\.yp-table tr\.e-attente td:first-child(?:, \.yp-lg i\.e-attente)? \{[^}]*\}/) || [])[0]
   assert.match(attente, /dotted var\(--text3\)/)
-  const inconnue = (sansCommentaires.match(/\.yp-table tr\.e-inconnue td:first-child \{[^}]*\}/) || [])[0]
+  const inconnue = (sansCommentaires.match(/\.yp-table tr\.e-inconnue td:first-child(?:, \.yp-lg i\.e-inconnue)? \{[^}]*\}/) || [])[0]
   assert.match(inconnue, /dashed/, '« non renseignée » garde ses tirets : les deux états restent distincts')
   // Et par la COULEUR aussi (review du 30 novembre 2026 : seuls les tirets
   // etaient verifies). --text3 = #9b9b9b contre le gris de « non renseignée ».
@@ -96,11 +98,13 @@ test('« pas encore ouverte » : gris pointillé, distinct de « non renseignée
   // ⚠ LA LEGENDE DESSINE L'ETAT COMME SA LIGNE — carre blanc a bord gauche
   // pointille —, PAS UNE BARRE (review du 30 novembre 2026) : en barre
   // --text3 elle etait a 1,21:1 de la barre « sejour N-1 », meme forme.
-  assert.match(sansCommentaires, /\$\{a \? pt\('pas encore ouverte'/)
+  // Depuis la dette 159 (2 decembre 2026), le carre porte la CLASSE de la ligne
+  // et la meme regle qu'elle : tests/dettes-159-160.test.js.
+  assert.match(sansCommentaires, /\$\{a \? e\('e-attente', 'pas encore ouverte'/)
   assert.doesNotMatch(sansCommentaires, /b\([^)]*'pas encore ouverte'/, '« pas encore ouverte » ne doit pas être une barre de légende')
-  assert.match(sansCommentaires, /\.yp-lg\.pointille i \{[^}]*border-left: 2px dotted var\(--text3\)/)
-  assert.match(sansCommentaires, /const pt = \(texte, titre = ''\) =>\s*`<span class="yp-lg pointille"/)
-  assert.match(sansCommentaires, /\$\{c\('var\(--bg2\)', 'à vendre'/)
+  assert.match(sansCommentaires, /\.yp-table tr\.e-attente td:first-child, \.yp-lg i\.e-attente \{[^}]*border-left: 2px dotted var\(--text3\)/)
+  assert.match(sansCommentaires, /\$\{e\('e-vide', 'à vendre'/)
+  assert.match(sansCommentaires, /\.yp-lg i\.e-vide \{ background: var\(--bg\); \}/)
   assert.match(sansCommentaires, /\.qpb-bande--auto \{[^}]*dashed var\(--text2\)/)
 })
 
