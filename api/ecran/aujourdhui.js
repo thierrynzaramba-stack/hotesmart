@@ -220,7 +220,10 @@ module.exports = async (req, res) => {
   // `.from(` — j'avais d'abord ecrit 2 —, mais la fonction a trois sorties
   // anticipees : elle en fait souvent moins. Le compte annonce est donc un
   // ORDRE DE GRANDEUR, et le mot le dit.
-  const LECTURES_ETAT_MENAGE = 4
+  // ⚠ 6 DEPUIS LE 3 DECEMBRE 2026 : le controle qualite de l'hote (spec
+  // menage-sans-reservation §3.9) ajoute deux lectures — les controles de la
+  // fenetre, puis leurs « faits » — seulement quand le depart est regle.
+  const LECTURES_ETAT_MENAGE = 6
 
   const jour = jourParis(0)
   const demain = jourParis(1)

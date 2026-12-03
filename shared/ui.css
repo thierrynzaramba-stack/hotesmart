@@ -462,6 +462,8 @@ h1, h2, h3, p { margin: 0; }
 .kb-fait__libelle { display: flex; flex-direction: column; flex: 0 0 38%; font-size: var(--fs-small); color: var(--muted); }
 .kb-fait__valeur { flex: 1; min-width: 0; font-size: var(--fs-small); overflow-wrap: anywhere; }
 .kb-a-remplir { color: var(--danger); font-weight: var(--fw-semibold); }
+/* Heures du logement : l'arrivée après la limite d'Airbnb (spec heures-logement §2.1). */
+.kb-avertissement { margin: 2px 0 6px; color: var(--warn); }
 .kb-fait--edition { flex-wrap: wrap; }
 /* Accueil du voyageur (fiche du logement) : le bloc porte déjà sa marge. */
 .fic-bloc .kb-faits { padding: 0; }
@@ -1114,6 +1116,14 @@ body.men-volet-ouvert { overflow: hidden; }
 .men-fiche__bloc { padding: 16px 0; border-top: 1px solid var(--line); }
 .men-fiche__note { width: 100%; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); color: var(--ink); padding: 10px 12px; font-size: var(--fs-small); font-family: inherit; resize: vertical; margin-top: 6px; }
 .men-fiche__presta { height: 36px; padding: 0 14px; font-size: var(--fs-caption); }
+/* Ménage sans réservation (spec menage-sans-reservation) : l'ajout et la
+   modification, dans le volet de la fiche. 44 px tapables au doigt, comme le
+   reste de l'écran ; une colonne, qui tient au téléphone. */
+.men-hote { display: grid; gap: 12px; }
+.men-hote__champ { display: grid; gap: 4px; }
+.men-hote__champ select, .men-hote__champ input { min-height: 44px; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); color: var(--ink); padding: 0 12px; font-size: var(--fs-small); font-family: inherit; }
+.men-hote__types { display: grid; gap: 6px; border: 0; margin: 0; padding: 0; }
+.men-hote__types label { min-height: 36px; align-items: center; }
 .men-fiche__retour { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-small); color: var(--ok); }
 .men-fiche__retour--mauvais { color: var(--danger); }
 .men-fiche__extrait { margin: 6px 0 0; font-style: italic; color: var(--muted); }
