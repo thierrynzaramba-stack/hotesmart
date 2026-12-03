@@ -448,12 +448,24 @@ test('RECENSEMENT : les endpoints qui ouvrent CORS a tous les sites sont COMPTES
   assert.deepEqual(ouverts.sort(), [
     'api/agent-config.js',      // authentifie — candidat
     'api/beds24-setup.js',      // authentifie — candidat
+    // D27 (decision de Thierry, 2 decembre 2026) : les sites vitrines verifient
+    // un code de carte cadeau. Origines DECLAREES par les offres seulement,
+    // jamais `*`, et pour `action: 'verifier'` seulement — test ci-dessous.
+    'api/bon-public.js',
     'api/extract-kb.js',        // authentifie — candidat
     'api/menages-public.js',    // public PAR JETON : `*` laisse lire un planning a qui connait le jeton
     'api/stripe.js'             // a verifier : un webhook n applique pas CORS, une page de retour si
   ].sort(),
     'un de plus : justifiez pourquoi ce endpoint accorde une permission croisee.\n' +
     'un de moins : il a ete ferme, retirez-le pour qu il soit protege.')
+})
+
+test('D27 : api/bon-public.js n ouvre CORS qu a une origine nommee, jamais a tous les sites', () => {
+  const src = code(lire('api/bon-public.js'))
+  assert.ok(!/Access-Control-Allow-Origin['"]\s*,\s*['"]\*/.test(src),
+    'une carte cadeau se verifie depuis les sites DECLARES par les offres, pas depuis n importe quel site')
+  assert.match(src, /setHeader\(\s*['"]Access-Control-Allow-Origin['"]\s*,\s*origine\s*\)/,
+    'l origine renvoyee est celle de la requete, apres verification contre la liste des offres')
 })
 
 // ═══════════════════════════════════════════════════════════════════════════

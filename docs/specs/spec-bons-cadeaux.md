@@ -289,6 +289,10 @@ moteur §3.6).
 | D21 | **Lot futur (C)** : créer ses offres et ses bons et choisir leurs biens dans HôteSmart ; l'architecture du lot A le prépare (§8). |
 | D22 | *(1er décembre 2026, en recette du lot A1-bis ; amende D9 et D15)* **Un QR code PAR LOGEMENT sur le bon, vers le site du logement** — la réservation se fait sur le site, et le code se saisit dans une case « carte cadeau » avant le paiement (lot B1). La page « Utiliser mon bon » reste telle quelle, comme page d'**informations et de conditions**, atteinte par un **QR plus petit** que les deux autres. Détail : §15 bis. |
 | D23 | *(1er décembre 2026, 16 h 46)* **« Carte cadeau », plus « bon cadeau »**, dans tout texte montré à l'acheteur, au bénéficiaire ou à l'hôte (pages, e-mails, alertes, sites vitrines), au féminin (« Cette carte a été annulée »). **Ne changent pas** : les adresses (`/bon`, `/utiliser`, qui sont dans les e-mails déjà envoyés), les noms du code et de la base, les journaux techniques, et les documents techniques, où « bon » reste le nom interne de l'objet. Détail : §15 ter. |
+| D24 | *(2 décembre 2026)* Le petit QR « Infos et conditions » **en bas de la carte, au centre**, sous les conditions ; la carte réduit le texte d'un long message pour qu'il tienne. Détail : §15 quater. |
+| D25 | *(2 décembre 2026, réponse revue par Thierry)* **B2 aussi avant Noël** : le ré-crédit automatique d'une carte après annulation dans le délai de la politique part **avec** B1, dès la mise en production. Détail : §16.8. |
+| D26 | *(2 décembre 2026, réponse revue par Thierry)* La case « Carte cadeau » **s'affiche sur tous les logements** ; un code sur un logement hors offre est refusé. Détail : §16.8. |
+| D27 | *(2 décembre 2026)* **Une API pour les sites vitrines** : coeurdevie65.com et ofurofutari.fr vérifient eux-mêmes un code et affichent solde, dates et un bouton « Réserver » par logement, code pré-rempli. La déduction reste sur la page de réservation d'HôteSmart. Un seul compteur d'essais faux : 5 par quart d'heure et par adresse IP. Détail : §16.9. |
 
 ### 4.3 Vérifications
 
@@ -1018,3 +1022,256 @@ les deux e-mails tels qu'envoyés, les dictionnaires français et les titres des
 trois pages, les titres et les détails des alertes, avec un minimum de textes
 lus **par source** ; un seul « bon » visible est un rouge. Le nom du produit
 Stripe est vérifié à part (`tests/bons-cadeaux-public.test.js`).
+
+## 16. Lot B1 relu contre le code (2 décembre 2026)
+
+**Go de Thierry** (2 décembre, « lot B ») : B1 passe **avant A2**. Le §7.1 a été
+relu contre `main` `57c96d62` ; ce chapitre dit ce qui tient, ce que D22 change,
+ce que le lot A n'a pas créé, l'ordre des commits et ce qui attend Thierry.
+Codé le 2 décembre, sur son go (« go ») après D25 à D27 : ce qui est livré, et
+ce qui reste à faire de son côté, est au §16.10.
+
+### 16.1 Ce qui tient
+
+Les onze points du §7.1 tiennent contre le code, et leurs renvois aussi :
+réutilisation d'une Session ouverte (`api/book-pay.js` l. 148-162), clé Stripe
+qui porte le total (l. 355), `rembourser` sans PaymentIntent (l. 126 de
+`lib/moteur-creation.js`), `faits()` (l. 151-171), `echecCertain`
+(l. 424-466), libération des nuits sur `checkout.session.expired`
+(`api/book-webhook.js` l. 305-320). Aucune branche ouverte ne touche le moteur
+ni les cartes (vérifié le 2 décembre sur les branches poussées depuis 4 jours).
+
+### 16.2 Ce que D22 change
+
+- Le bénéficiaire arrive par le **site du logement** : son bouton « Réserver »
+  ouvre `/book/<lien>` **sans fragment**. Le code se **tape** dans la case ; le
+  pré-remplissage par `#code=` ne sert qu'aux liens de la page « Utiliser ma
+  carte », qui s'ouvrent avec B1 (`RESERVATION_PAR_BON_OUVERTE`,
+  `api/bon-public.js` l. 38).
+- La case s'appelle **« Carte cadeau »** (D23), en FR, ES et EN.
+
+### 16.3 Ce que le lot A n'a pas créé, et que B1 crée
+
+Une migration, **appliquée avant le code** (staging puis prod), rejouable,
+avec son script de contrôle :
+- les tables `gift_card_holds` (§5.4) et `gift_card_code_checks` (§5.5),
+  « service seul » (§5.7) ;
+- sur `booking_attempts` : `gift_card_id`, `gift_card_cents` (la part carte
+  cadeau, figée sur la tentative) ;
+- sur `gift_card_movements` : `booking_attempt_id`, `hold_id`, et les deux
+  unicités du §5.3 (une `utilisation` par tenue, un `recredit` automatique par
+  tentative) ;
+- les fonctions `bon_tenir`, `bon_lever_tenue`, `bon_convertir_tenue`,
+  `bon_debiter_tentative` **et `bon_recrediter`** — le §5.6 la range au lot A,
+  mais la migration d'A1 ne l'a pas créée, et B1 en a besoin pour un échec de
+  création. Chacune : `p_user`, `for update`, mouvement et solde dans la même
+  transaction, `revoke execute` à `anon` et `authenticated`.
+
+Disponible d'une carte = solde − tenues actives. **Le mode compte** : une carte
+payée en mode test ne vaut rien sur un moteur en mode réel, et l'inverse (même
+refus qu'un code inconnu).
+
+### 16.4 L'ordre des commits
+
+Prévu en huit, livré en cinq (les points 5 à 7 du plan sont partis ensemble) :
+
+1. **migration** (`migrations/2026-12-02-bons-cadeaux-b1.sql`, avec son
+   contrôle), testée sous PGlite : les fonctions, leurs refus, deux tenues
+   **successives** sur la même carte (PGlite n'a qu'une connexion : le calcul
+   du disponible est prouvé, le `for update` n'est exercé par aucun test) ;
+2. **vérifier un code** : `lib/bons-cadeaux/utilisation.js` (résoudre, D1, D3,
+   le mode, la part carte — un seul module pour la vérification et le
+   paiement) et `action: 'verifier'` sur `api/bon-public.js` — **pas** sur
+   `api/book-pay.js` comme prévu : depuis D27 la même vérification sert aussi
+   les sites vitrines, et `bon-public` est l'endpoint public des cartes ;
+3. **payer** : `api/book-pay.js` (tenue sous le verrou des nuits, part
+   bancaire seule à Stripe, séjour payé entièrement par carte sans Stripe),
+   `lib/moteur-creation.js` (conversion de la tenue avant le CRS,
+   `echecCertain` qui rend la carte) et `api/book-webhook.js` (tenue levée à
+   l'expiration de la Session) ;
+4. **la page, les e-mails, l'ouverture** : la case sur tous les logements
+   (D26), la déduction (« Carte cadeau − 80 € · À payer 70 € »), les refus
+   traduits, le code du fragment `#code=` ; les e-mails disent les deux parts ;
+   `RESERVATION_PAR_BON_OUVERTE = true` ;
+5. **le ré-crédit automatique à l'annulation** (D25, §16.5).
+
+### 16.5 B2 avant Noël aussi (D25)
+
+Le ré-crédit **automatique** à l'annulation (D6) part avec B1 (commit 5) : le
+consommateur 5 du dispatcher (`consommateurCarteCadeau`,
+`lib/booking-changes-dispatch.js`) appelle `bon_recrediter`
+(`reason = annulation_politique`), une fois par tentative, quand :
+
+- l'évènement est un `cancelled` et le cœur dit **vraiment** annulée (un
+  blocage, une demande ou une modification ne rendent rien) ;
+- la tentative du moteur est retrouvée **sur le compte** par
+  `provider_booking_id` (aucun appel provider), et elle porte une part carte ;
+- le jour où le cœur a appris l'annulation (`created_at` de l'évènement, **à
+  Paris**) tombe **au plus tard** N jours avant l'arrivée, ce jour compris :
+  `j14` = 14, `j7` = 7, `flexible_j2` = 2 ; `non_remboursable` ou une politique
+  inconnue : jamais. Règle unique : `annulationDansLeDelai`
+  (`lib/bons-cadeaux/regles.js`).
+
+Hors délai, la carte reste débitée. La part carte bancaire reste le geste
+manuel de l'hôte dans Stripe (§3.6). Un échec sonne au fondateur (seuil 1) —
+l'évènement n'est jamais rejoué, une carte non rendue ne se rattrape pas
+seule — et une carte annulée entre-temps sonne aussi.
+
+**Lecture de D12 retenue** : un ré-crédit (échec du CRS ou annulation) porte
+la date de fin à **la plus tardive** de la date actuelle et d'aujourd'hui
++ 3 mois (Paris) — jamais plus tôt qu'avant.
+
+Il touche le dispatcher du cœur : à dire au chef de file à la remise. La fiche
+de réservation (« payé par carte cadeau : 80 € ») et le bloc Revenus (D14)
+suivent sur une branche à part, avant Noël.
+
+### 16.6 Case performance (le lot touche `pages/book.html`)
+
+1. Un écran = un endpoint : inchangé — la page garde sa lecture
+   (`GET /api/book-public`) ; la vérification d'un code est un `POST` **à la
+   demande**. Une seule exception : la page ouverte avec `#code=` (lien de
+   « Utiliser ma carte » ou d'un site vitrine) vérifie ce code au chargement,
+   puis le retire de l'adresse.
+2. Donnée non urgente : sans objet.
+3. Cache navigateur : sans objet — et le disponible d'une carte n'est **jamais**
+   mis en cache (c'est de l'argent).
+4. `private, no-store` sur toute réponse de `api/bon-public.js`, `verifier`
+   compris, posé en tête du handler, avant le premier refus (405 compris).
+5. Fichiers statiques : aucun ajouté.
+6. Lectures de plus de 1000 lignes : aucune (lectures par clé).
+7. Budget : **aucun appel de plus au premier affichage** sans `#code=` ; un
+   test compte les appels de la page au chargement (`tests/book-page-carte.test.js`).
+8. Mesure avant / après (commit 4) : `pages/book.html` **44 245 → 54 001
+   octets** (+ 9 756 : la case, ses états, les refus en trois langues) ;
+   `fetch` dans la page **4 → 5**, le cinquième à la demande (ou au chargement
+   avec `#code=` seulement) ; requêtes Supabase par vérification : un compte
+   des essais, une lecture de la carte, une de ses logements — par clé.
+
+### 16.7 Reviews et recette
+
+Le lot touche **l'argent et l'envoi au voyageur** : trois reviews au plus, la
+troisième limitée aux correctifs. Recette sur staging, en mode test, avec
+Thierry : une carte qui couvre tout le séjour (aucun paiement Stripe), une
+carte partielle (le complément payé), un code faux six fois (blocage), un
+paiement abandonné (la carte est rendue). En production, Thierry est présent
+juste après le merge (règle 5 du chef de file).
+
+### 16.8 Décisions de Thierry (2 décembre 2026)
+
+Deux questions posées, puis reposées à sa demande ; ce sont les **secondes
+réponses** qui valent.
+
+- **D25 — B2 aussi avant Noël.** Le ré-crédit **automatique** d'une carte
+  quand une réservation payée avec elle est annulée dans le délai de sa
+  politique (D6, §7.2 premier point) part **avec B1**, dès la mise en
+  production : aucune période où il se ferait à la main. La fiche de
+  réservation et le bloc Revenus (§7.2, points 2 à 4) suivent juste après,
+  avant Noël. Coût annoncé à Thierry : B1 sort environ deux jours plus tard.
+  ⚠ Le ré-crédit touche le **dispatcher du cœur**
+  (`lib/booking-changes-dispatch.js`) : il se code seul, jamais en parallèle
+  d'un chantier cœur et sync — à dire au chef de file à la remise.
+- **D26 — la case « Carte cadeau » s'affiche sur tous les logements.** Un code
+  saisi sur un logement qui n'est dans aucune offre de la carte est refusé,
+  avec le même message qu'un code inconnu (§7.1 point 2).
+- **D27 — une API pour les sites vitrines** (« fait un api sur otsmart qui
+  gère ça »). Détail au §16.9.
+
+### 16.9 L'API des sites vitrines (D27)
+
+`POST /api/bon-public`, corps `{ action: 'verifier', code, lang }` — et
+`lien` quand c'est la page de réservation qui demande. Réponses :
+
+- **200** `{ etat, solde_cents, devise, valable_du, valable_au, code, titre,
+  logements: [{ nom, etiquette, site, site_url, reservation_url }] }` —
+  `etat` : `actif`, `pas_encore`, `expire`, `epuise`, `annule`.
+  `reservation_url` = `https://<hôte>/book/<lien>#code=<code>` : le code dans
+  le **fragment**, jamais en paramètre (il ne part à aucun serveur) ; `null`
+  pour un logement sans lien de réservation actif.
+- **404** `code_invalide` — code inconnu, carte d'un autre mode, et, quand
+  la page de réservation demande, carte d'un autre hôte, logement hors de
+  ses offres (D26) ou d'une autre devise : un seul message, compté comme un
+  essai faux ;
+  `lien_inconnu` pour un lien de réservation inexistant ;
+  **429** `trop_d_essais`.
+
+Règles :
+- **un seul compteur d'essais faux** pour les sites et la page de réservation :
+  5 par quart d'heure et par adresse IP, l'adresse **hachée**
+  (`gift_card_code_checks`, purgé au-delà d'un jour) ; l'adresse vient de
+  `x-vercel-forwarded-for`, que Vercel écrit lui-même ;
+- **CORS** pour `verifier` seulement, et seulement vers les origines déclarées
+  par les offres (`site` de chaque logement : https, avec et sans `www`,
+  relues toutes les 5 minutes) ;
+- le solde affiché est le **solde**, pas le disponible : une tenue d'un autre
+  paiement en cours ne se voit qu'au paiement, qui refuse alors avec
+  `carte_modifiee` et la part réelle ;
+- la vérification **ne déduit rien** : la déduction ne se fait qu'à l'étape du
+  paiement de la page de réservation.
+
+Le widget « Vous avez une carte cadeau ? » des deux sites vit dans le dépôt
+`sites-vitrines`, après B1.
+
+### 16.10 bis Ce que la review 1 a changé (2 décembre 2026)
+
+Traces des trois reviews (brief, arbre, plage en SHA complets, fichiers cités
+contre la plage, rapport tel que rendu) : `docs/recette/reviews-bons-cadeaux-b1.md`.
+
+Review 1 sur `57c96d62876913b29c5b010f15cbb3bfd918d86e..99147e6f9ddc47a0af13aec1eda70deb9bcc0b87` : **aucun constat de sécurité**, quatre
+défauts réels (argent et envoi au voyageur), cinq de moindre portée. Tous
+corrigés, chacun avec un test qui rougit contre le code d'avant (20 mutations,
+20 tuées).
+
+| # | Constat | Correction |
+|---|---|---|
+| 1 | Une ancienne Session restait rattachée à une tentative dont la part carte était réécrite : l'hôte perdait la part carte, ou le voyageur payait deux fois, sans alarme | une Session non rendue est **détachée** par l'écriture de la tentative (sous verrou) ; une Session **illisible** (panne, 429) ne fait rien bouger — le voyageur réessaie ; une Session **déjà payée** ne fait rien recréer ; le webhook refuse de passer en `paid` une Session dont la part carte ou le montant ne correspond plus à la tentative (`paiement_incoherent`, seuil 1) |
+| 2 | Un reste à payer de 1 à 49 centimes : Stripe refuse la Session à chaque essai | **la carte paie tout, ou laisse au moins 0,50** à la carte bancaire (`partPayable`, la même règle dans la page) |
+| 3 | « Carte recréditée » dit au voyageur quand elle ne l'était pas ; « REMBOURSÉ par carte bancaire » sur un séjour payé entièrement par carte | l'e-mail et la page ne disent « recréditée » que si le **journal de la carte** porte le re-crédit ; sinon « pas encore rendu, nous nous en occupons » ; l'alarme ne parle de carte bancaire que si elle a payé |
+| 4 | Dispatcher : une tentative illisible perdait la carte sans alarme | l'alarme `carte_cadeau_non_recreditee` sonne (seuil 1) **avant** de remonter l'erreur |
+| 5 | Une carte seulement tenue par un paiement en cours était dite « entièrement utilisée » | `bon_tenir` lève `bon_tenu` ; la page dit « utilisée par un autre paiement en cours ; disponible d'ici une heure s'il a été abandonné » |
+| 6 | Code mis, retiré, remis : Stripe rejouait une Session déjà expirée | une Session abandonnée **renouvelle la tenue** : la clé Stripe change |
+| 7 | L'expiration de l'ancienne Session échoue : une Session payée à l'instant devenait orpheline | relue : tant qu'elle n'est pas `expired`, elle est **ré-attachée** (et « déjà payé » si elle l'est) |
+| 8 | Même carte, autre part que celle montrée : la Session ouverte était rendue | la Session n'est rendue que pour la même carte **et** la même part |
+| 9 | La devise de la carte n'était pas comparée à celle du logement | refus `code_invalide` |
+
+Les deux alarmes neuves ont leur libellé (`lib/founder-notify.js`).
+
+**Review 2** (diff des corrections, `99147e6f9ddc47a0af13aec1eda70deb9bcc0b87..ffc8298a4ea033cd7558eb6fbd114040ce7f20cb`) : **aucun constat de
+sécurité** ; les neuf constats de la review 1 sont fermés ; six constats neufs,
+nés des corrections pour la plupart, corrigés (10 mutations, 10 tuées) :
+
+| # | Constat | Correction |
+|---|---|---|
+| 1 | Deux onglets : une Session pouvait finir rattachée à une tentative déjà réservée par la carte, et son paiement être ignoré en silence | rattachement **conditionnel** (en attente, sans autre Session, même part, même total), sinon la Session neuve est expirée ; la ré-attache après un échec d'expiration exige une tentative en attente ; le webhook **sonne** sur un `completed` d'une autre Session pour une tentative déjà réservée ou remboursée |
+| 2 | La page disait « carte non rendue » pour une carte jamais débitée (échec avant la conversion) | « non rendue » seulement pour une **utilisation sans re-crédit** au journal |
+| 3 | L'alarme d'incohérence pouvait être tue par l'anti-spam | une alarme **par Session** (`cle`) |
+| 4 | Une panne de lecture sur une annulation Airbnb ou Booking aurait sonné « carte non rendue » | le consommateur ne regarde que les réservations **directes** |
+| 5 | « Paiement illisible » s'affichait « une autre réservation est en cours » | message propre, en trois langues |
+| 6 | KB moteur contradictoire | corrigée |
+
+**Review 3** (la dernière, `ffc8298a4ea033cd7558eb6fbd114040ce7f20cb..cbd2dc5cf6838ba0e616c1abd460e4b9b8d7c60e`) : **aucun constat de
+sécurité** ; constats 2 à 6 de la review 2 fermés. Deux constats, corrigés sans
+nouvelle review (règle « une review de plus pour l'envoi au voyageur, et c'est
+la dernière ») — 3 mutations, 3 tuées :
+
+| # | Constat | Correction |
+|---|---|---|
+| 1 | L'alarme « second paiement » ne pouvait pas sonner (le webhook retrouve la tentative PAR cette Session) ; le test passait grâce à un double qui ignorait le filtre ; restait une fenêtre où un onglet sans carte rattachait sa Session avant que l'autre pose la part carte | l'alarme compare le **PaymentIntent seul** ; la part carte ne se pose que sur une tentative **sans Session** (sinon 409, carte rendue) ; le double du webhook **applique** son filtre |
+| 2 | Deux soumissions identiques : l'une expirait la Session que l'autre allait rendre | pas d'expiration quand la tentative est en cours de réécriture (en attente, sans Session) |
+
+Constat préexistant hors du lot, noté au KB moteur §14 : le webhook ne lit pas
+`payment_status` (sans effet tant que seuls des moyens de paiement immédiats
+sont proposés).
+
+### 16.10 Ce qui est livré, et ce qui attend Thierry
+
+Branche `bons-cadeaux-b1`, partie de `main` `57c96d62`, cinq commits
+(§16.4). Reste, dans l'ordre :
+
+1. **la migration, appliquée avant le code** : staging, puis prod, chacune
+   prouvée par `migrations/2026-12-02-controle-bons-cadeaux-b1.sql` (sept
+   lignes, toutes `true` une fois appliquée) ;
+2. le merge par le chef de file, la **recette** du §16.7 sur staging avec
+   Thierry, puis son go prod ;
+3. la date `redeem_opens_on` des offres **n'a plus à bouger** : elle ne sert
+   qu'au bandeau « ouvre le … » de « Utiliser ma carte », que la page masque
+   dès que la réservation par carte est ouverte.

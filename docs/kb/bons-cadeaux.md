@@ -1,9 +1,11 @@
 # Bons cadeaux — connaissances
 
 > Spec : `docs/specs/spec-bons-cadeaux.md` (décisions de Thierry du 29 novembre
-> 2026, §4). Modifier `lib/bons-cadeaux/`, `api/bon-public.js`,
-> `pages/offrir.html`, `pages/bon.html` ou `pages/utiliser.html` = mettre ce
-> fichier à jour DANS LE MÊME COMMIT.
+> 2026, §4 ; lot B1 : §16). Modifier `lib/bons-cadeaux/`, `api/bon-public.js`,
+> `pages/offrir.html`, `pages/bon.html`, `pages/utiliser.html`, ou la part
+> carte cadeau de `api/book-pay.js`, `lib/moteur-creation.js`,
+> `pages/book.html` et du consommateur 5 de `lib/booking-changes-dispatch.js`
+> = mettre ce fichier à jour DANS LE MÊME COMMIT.
 
 ## 1. Ce que c'est
 
@@ -18,11 +20,13 @@ moteur l'acceptera (lot B1). Un QR plus petit, « Infos et conditions », mène
 à `/utiliser/<jeton de l'offre>#<code>` (décision D22, 1er décembre 2026 ;
 spec §15 bis).
 
-**Lot A1 livré (cette KB)** : migration, achat, création du bon au webhook,
-e-mails à l'acheteur et à l'hôte, page imprimable avec QR, page « Utiliser mon
-bon » **en attente**. Restent : A2 (PDF joint), B1 (code dans le moteur), A3
-(page des bons de l'hôte), B2 (ré-crédit selon la politique, fiche, revenus),
-C (offres et émission dans HôteSmart).
+**Lot A1 livré** : migration, achat, création du bon au webhook, e-mails à
+l'acheteur et à l'hôte, page imprimable avec QR, page « Utiliser mon bon ».
+**Lot B1 (branche `bons-cadeaux-b1`, 2 décembre 2026)** : la carte se paie
+dans le moteur, se vérifie depuis les sites vitrines (D27), et se re-crédite
+seule à l'annulation dans le délai (D25) — §3.12 à §3.15. Restent : A2 (PDF
+joint), A3 (page des bons de l'hôte), la fin de B2 (fiche « payé par carte
+cadeau », revenus), C (offres et émission dans HôteSmart).
 
 ## 2. Les pièces
 
@@ -31,11 +35,16 @@ C (offres et émission dans HôteSmart).
 | `migrations/2026-11-30-bons-cadeaux.sql` | tables, RLS service seul, journal immuable, `bon_creer`, `bon_appliquer_remboursement` |
 | `migrations/2026-11-30-controle-bons-cadeaux.sql` | contrôle en lecture seule, 9 lignes `ok` (la 9e : les colonnes ajoutées après la première version) |
 | `lib/bons-cadeaux/code.js` | code (génération, HMAC), jeton imprimable |
-| `lib/bons-cadeaux/regles.js` | montant, dates (Paris), état d'un bon, nettoyage des champs |
+| `lib/bons-cadeaux/regles.js` | montant, dates (Paris), état d'un bon, nettoyage des champs, **délai d'annulation** (`annulationDansLeDelai`, B1) |
+| `lib/bons-cadeaux/utilisation.js` | **B1** : vérifier un code (essais comptés, D1, D3, mode), part carte d'un séjour — un module pour la vérification et le paiement |
+| `migrations/2026-12-02-bons-cadeaux-b1.sql` | **B1** : tenues, essais, part carte sur la tentative, `bon_tenir`, `bon_lever_tenue`, `bon_convertir_tenue`, `bon_debiter_tentative`, `bon_recrediter` |
+| `migrations/2026-12-02-controle-bons-cadeaux-b1.sql` | contrôle en lecture seule, 7 lignes `true` |
 | `lib/bons-cadeaux/contenu.js` | **les textes du bon**, une seule fois : page imprimable, e-mail, PDF (A2) |
 | `lib/bons-cadeaux/webhook.js` | les événements Stripe d'un bon (chargé paresseusement) |
 | `tests/bons-cadeaux-sql.test.js` | la migration appliquée à un **vrai Postgres** (PGlite, dépendance de test) : fonctions appelées, contrôle rejoué |
-| `api/bon-public.js` | l'offre (GET), l'achat, la lecture du bon imprimable |
+| `api/bon-public.js` | l'offre (GET), l'achat, la lecture du bon imprimable, **la vérification d'un code** (`action: 'verifier'`, B1, D27) |
+| `api/book-pay.js`, `lib/moteur-creation.js`, `pages/book.html` | **B1** : la case, la tenue, la part bancaire seule à Stripe, la conversion, la carte rendue sur échec |
+| `lib/booking-changes-dispatch.js` (consommateur 5) | **B1** : la carte rendue à l'annulation dans le délai (D25) |
 | `api/book-webhook.js` | l'aiguillage (KB moteur §11.5 bis) |
 | `pages/offrir.html`, `pages/bon.html`, `pages/utiliser.html` | les trois pages publiques, autonomes, trilingues |
 | `public/polices/` | Inter et Outfit (licence OFL), hébergées chez nous |
@@ -206,12 +215,85 @@ premier usage, plus d'un coup avant tout `try`.
 `payment_status === 'paid'` au webhook : un moyen à confirmation différée
 terminerait la Session sans argent (spec §3.9, défaut préexistant du moteur).
 
-### 3.12 « Utiliser mon bon » ne montre aucun lien avant le lot B1
+### 3.12 La réservation par carte est ouverte (B1)
 
-`RESERVATION_PAR_BON_OUVERTE = false` (`api/bon-public.js`) : la page dit
-« la réservation avec votre bon ouvre le … » (`redeem_opens_on` de l'offre).
-Un lien vers le moteur ferait payer le plein prix. La page ne lit pas le bon et
-n'affiche aucun solde : ce serait une seconde porte d'essai des codes.
+`RESERVATION_PAR_BON_OUVERTE = true` (`api/bon-public.js`) depuis B1 :
+« Utiliser ma carte » rend le lien de réservation de chaque logement (lien
+**actif** seulement), le code dans le **fragment** `#code=` — il ne part à
+aucun serveur. ⚠ À remettre à `false` si le moteur cesse d'accepter le code :
+un lien vers le moteur ferait alors payer le plein prix. La page « Utiliser »
+ne lit toujours pas le bon et n'affiche aucun solde ; c'est la vérification
+(§3.13), comptée, qui le fait. `redeem_opens_on` ne sert plus qu'au bandeau
+d'attente, masqué une fois ouvert.
+
+### 3.13 Vérifier un code : une porte, un compteur (B1, D27)
+
+`POST /api/bon-public` `{ action: 'verifier', code, lang, lien? }` sert la
+page de réservation (avec `lien`) et les sites vitrines (sans). Contrat : spec
+§16.9. Règles :
+- **5 essais faux par quart d'heure et par adresse IP**, un seul compteur pour
+  toutes les portes (`gift_card_code_checks`, adresse **hachée** par HKDF,
+  info `hotesmart:bons-cadeaux:ip:v1` ; purge au-delà d'un jour). L'adresse
+  vient de `x-vercel-forwarded-for`, écrit par Vercel ;
+- un code inconnu, d'un autre mode, d'un autre hôte, d'une autre devise que
+  le logement, ou sur un logement hors de ses offres (D26) : **le même**
+  `code_invalide`, compté ;
+- **CORS** pour `verifier` seulement, vers les origines tirées des `site` des
+  offres (https, avec et sans `www`, cache 5 minutes) ;
+- la vérification affiche le **solde** et ne déduit rien.
+
+### 3.14 Payer avec une carte (B1)
+
+- **La tenue** (`gift_card_holds`) se pose sous le verrou des nuits, avec la
+  même échéance que leur tenue ; « disponible » = solde − tenues **des autres**
+  tentatives, une tenue expirée depuis plus d'une heure ne comptant plus. Le
+  navigateur envoie la part qu'il a montrée (`carte_attendue_cents`) : si
+  `bon_tenir` en trouve une autre, refus `carte_modifiee` avec la part réelle,
+  et rien n'est tenu.
+- **Part bancaire = total − part carte**, et c'est elle seule qui part à
+  Stripe ; la clé d'idempotence porte la carte. ⚠ **Jamais un reste sous
+  0,50** (minimum de Stripe) : la carte paie tout, ou laisse au moins 0,50
+  à la carte bancaire (`partPayable`, la même règle dans la page).
+- **Une carte tenue par un autre paiement en cours** n'est pas « utilisée » :
+  `bon_tenu` → `carte_en_cours`.
+- **La Session déjà créée** (review 1, constats 1, 6, 7, 8) : rendue telle
+  quelle seulement pour la **même carte et la même part** ; illisible (panne,
+  429) → on ne touche à rien, le voyageur réessaie ; déjà payée → « déjà
+  payé », rien de recréé ; sinon **détachée** (par l'écriture de la tentative,
+  sous verrou) et la tenue renouvelée, ce qui change la clé Stripe. Une
+  expiration qui échoue fait relire la Session et la **ré-attacher** tant
+  qu'elle n'est pas `expired`.
+- **Le webhook vérifie ce qui a été encaissé** : part carte de la Session
+  (`metadata.gift_card_cents`) et `amount_total` contre la tentative. Un écart
+  ne passe pas en `paid` et sonne (`paiement_incoherent`, une alarme par
+  Session). Un paiement sur une tentative déjà réservée par un autre moyen
+  (PaymentIntent différent) sonne aussi.
+- **Deux onglets** (reviews 2 et 3) : une Session n'est rattachée que si la
+  tentative l'attend encore (en attente, sans autre Session, même part, même
+  total), et la part carte ne se pose que sur une tentative sans Session.
+- **Séjour payé entièrement par carte** : `bon_debiter_tentative` (débit et
+  `paid` dans une transaction), puis la création, sans Stripe.
+- **Sinon** : `bon_convertir_tenue` dans `creerDepuisTentative`, **avant** le
+  POST au CRS. Échec certain du CRS : `bon_recrediter('echec_crs')` rend la
+  carte, et la part bancaire seule est remboursée.
+- **Session expirée** : `bon_lever_tenue`.
+- La tentative porte `gift_card_id` et `gift_card_cents` (contrainte : les
+  deux nuls, ou une part > 0 et ≤ total). Les e-mails au voyageur disent le
+  total, la part carte cadeau et — si elle a payé — la part carte bancaire.
+  ⚠ Un remboursement ne dit la carte « recréditée » que si elle l'a été : la
+  page lit le **journal de la carte** (`carte_rendue`, `api/book-public.js`),
+  l'e-mail reçoit `carte_rendue: false` d'`echecCertain` ; sinon « pas encore
+  rendu, nous nous en occupons ».
+
+### 3.15 La carte rendue à l'annulation (B1, D25)
+
+Consommateur 5 du dispatcher : sur une **vraie** annulation d'une réservation
+du moteur payée avec une carte, si le jour où le cœur l'apprend (Paris) tombe
+au plus tard N jours avant l'arrivée (`j14`, `j7`, `flexible_j2` ;
+`non_remboursable` jamais), `bon_recrediter('annulation_politique')`, une fois
+par tentative. Un ré-crédit porte la fin de validité à la plus tardive de
+l'actuelle et d'aujourd'hui + 3 mois (D12). Un échec sonne au fondateur
+(seuil 1), une tentative **illisible** aussi. Détail : spec §16.5.
 
 ## 4. Les pages
 
@@ -260,9 +342,10 @@ voyageurs (D2).
 
 ## 6. Dettes
 
-1. **Aucune limitation de débit** sur `/api/bon-public` (même dette que le
-   moteur) ; Stripe Checkout et Radar protègent l'achat, la lecture du bon
-   exige un jeton de 256 bits.
+1. **Aucune limitation de débit** sur la lecture de l'offre et l'achat
+   (`/api/bon-public`, même dette que le moteur) ; Stripe Checkout et Radar
+   protègent l'achat, la lecture du bon exige un jeton de 256 bits. La
+   **vérification d'un code**, elle, est limitée depuis B1 (§3.13).
 2. **Un seul jeton imprimable vivant** (§3.3).
 3. **Pas d'écran de réglage de l'offre** : au lot A, l'offre se crée par SQL
    (`docs/recette/recette-bons-cadeaux-a1.md`) ; l'écran vient au lot C.
