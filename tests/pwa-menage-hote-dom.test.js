@@ -44,7 +44,14 @@ function monter ({ bookings = [], comments = [], events = [], menages = [], done
   src += `
     globalThis.__p = {
       seed () { currentToken = 'jeton-test'; dispoCharge = false },
-      charger: () => loadData('jeton-test', { silencieux: true })
+      charger: () => loadData('jeton-test', { silencieux: true }),
+      // La fiche d'un ménage passé s'ouvre depuis la feuille du jour : on
+      // l'ouvre ici par le MÊME objet que la page lui passerait.
+      ouvrir (id) {
+        const m = tousMesMenagesEnrichis().find(x => x.id === id)
+        if (m) openModal(m)
+        return !!m
+      }
     }
   `
 
@@ -141,4 +148,25 @@ test('un ménage de l\'hôte FAIT plus tard ne rend pas « obsolète » le ména
   assert.strictEqual(await ficheObsolete(monte('hote')), false, 'un contrôle fait ne rend rien obsolète')
   assert.strictEqual(await ficheObsolete(monte('resa')), true,
     'TÉMOIN : un ménage de réservation fait plus tard rend toujours l\'ancien obsolète')
+})
+
+test('un CONTRÔLE QUALITÉ d\'hier, voyageur arrivé aujourd\'hui : « Marquer fait » reste possible', async () => {
+  // Review 1 du lot, constat 1. La règle « un voyageur suivant est arrivé, le
+  // ménage n'a plus d'objet » grisait le bouton du contrôle — dont le code
+  // d'accès de ce voyageur, justement, attend le « fait ».
+  const hier = dans(-1)
+  const monte = (hote) => monter({
+    bookings: [hote ? HOTE(hier) : { id: 'b0', propId: 'p1', propName: 'La bulle', departure: hier, arrival: dans(-4), firstName: 'Zoé' },
+               { id: 'b2', propId: 'p1', propName: 'La bulle', departure: dans(3), arrival: dans(0), firstName: 'Bob' }],
+    menages: [{ booking_id: hote ? HOTE_ID : 'b0', property_id: 'p1', departure_date: hier, status: 'accepted', role: 'porteur' },
+              { booking_id: 'b2', property_id: 'p1', departure_date: dans(3), status: 'accepted', role: 'porteur' }]
+  })
+  const fiche = async (ctx, id) => {
+    ctx.t.seed(); await attendreBoot(ctx.w); await ctx.t.charger()
+    assert.ok(ctx.t.ouvrir(`${id}-${hier}`), 'le ménage d\'hier est connu de la page')
+    return ctx.w.document.getElementById('modal').textContent
+  }
+  assert.ok(!(await fiche(monte(true), HOTE_ID)).includes('Obsolète'), 'le contrôle reste à faire')
+  assert.ok((await fiche(monte(false), 'b0')).includes('Obsolète'),
+    'TÉMOIN : un ménage de départ dont le voyageur suivant est arrivé reste « obsolète »')
 })

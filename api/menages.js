@@ -22,7 +22,7 @@
 const { createClient } = require('@supabase/supabase-js')
 const { isActiveStatus } = require('../lib/bookings-snapshot')
 const { archivesEpuisees } = require('../lib/biens-vivants')
-const { requirePermission, verifierSession, posterEnTetesPrives } = require('../lib/require-permission')
+const { requirePermission, verifierSession, posterEnTetesPrives, UUID_RE } = require('../lib/require-permission')
 const { refsDuPerimetre, filtrePerimetreSql, peutLire, peutEcrire } = require('../lib/permissions')
 const { marquerFait, defaireFait } = require('../lib/cleaning/menage-fait')
 const { echeanceOffre, chargerLiaisons, chargerDisponibilites,
@@ -1134,13 +1134,13 @@ async function ouvrirGesteHote (req, res, { avecMenage }) {
     res.status(400).json({ error: 'Ce ménage vient d\'une réservation : il ne se modifie pas ici.' })
     return null
   }
-  return { userId: garde.accountUserId, corps }
+  return { userId: garde.accountUserId, corps, contexte: garde.contexte }
 }
 
 async function creerMenageHote (req, res) {
   const g = await ouvrirGesteHote(req, res, { avecMenage: false })
   if (!g) return
-  const { userId, corps } = g
+  const { userId, corps, contexte } = g
   const propertyId = String(corps.property_id)
   const jour = String(corps.departure_date)
   const type = String(corps.type || '')
@@ -1152,6 +1152,21 @@ async function creerMenageHote (req, res) {
   if (!corps.provider_id) return res.status(400).json({ error: 'Choisissez la personne' })
   // Meme borne que la note de la fiche : elle part dans un SMS et un fil.
   if (consigne.length > 2000) return res.status(400).json({ error: 'Consigne trop longue (2000 caractères)' })
+  // ⚠ LA CONSIGNE EST LA NOTE DU MENAGE, ET ELLE GARDE SON DROIT (review 1,
+  // constat 11) : `ecrireNote` exige `menages: write`. Sans ce refus, un membre
+  // `prestataires: write` / `menages: read` ecrirait a la creation une note
+  // qu'il ne peut pas ecrire depuis la fiche. Refuser AVANT d'ecrire : un
+  // menage cree sans la consigne qu'on a tapee serait un demi-geste.
+  if (consigne && !peutEcrire(contexte, 'menages', String(corps.property_id))) {
+    return res.status(403).json({ error: 'Vous ne pouvez pas écrire de consigne pour les ménages.' })
+  }
+  // ⚠ LA CLE D'IDEMPOTENCE (review 1, constat 10). Le formulaire la tire a son
+  // ouverture et la renvoie a chaque essai : un second clic apres une reponse
+  // perdue (la fonction a expire pendant la notification, le reseau a coupe)
+  // retombe sur la MEME identite, et la contrainte `menages_identite` refuse
+  // le doublon au lieu de creer un second menage et d'envoyer un second SMS.
+  // Un UUID strict, sinon on en tire un : c'est l'identifiant d'une ligne.
+  const cle = typeof corps.cle === 'string' && UUID_RE.test(corps.cle) ? corps.cle.toLowerCase() : null
   // ⚠ PAS DE MENAGE DANS LE PASSE, en heure de Paris : il naitrait « Non
   // terminé » dans la bulle, et personne ne le ferait.
   if (jour < todayEnParis()) return res.status(400).json({ error: 'Ce jour est passé' })
@@ -1174,7 +1189,7 @@ async function creerMenageHote (req, res) {
   if (qui.refus) return res.status(400).json({ error: qui.refus })
   const choisie = qui.prof
 
-  const bookingId = menageHote.nouvelIdentifiant()
+  const bookingId = cle ? menageHote.PREFIXE + cle : menageHote.nouvelIdentifiant()
   const libelle = menageHote.libelleDuType(type)
   const maintenant = new Date().toISOString()
   const { data: cree, error: eIns } = await supabase.from('menages').insert({
@@ -1184,9 +1199,18 @@ async function creerMenageHote (req, res) {
     assignment_reason: `Ménage ajouté par l'hôte (${libelle.texte}), confié à ${choisie.first_name}.`
   }).select('id').single()
   if (eIns) {
+    // ⚠ LE MEME GESTE, REJOUE : la premiere creation a abouti. On ne cree rien,
+    // on ne previent personne une seconde fois, et on le dit.
+    if (cle && String(eIns.code) === '23505') {
+      return res.status(200).json({ ok: true, deja: true, booking_id: bookingId, property_id: propertyId,
+        departure_date: jour, provider_id: choisie.id, prenom: choisie.first_name, type, consigne: null })
+    }
     // ⚠ LA COLONNE PEUT MANQUER : la migration se colle a la main apres le
     // push. On le dit, plutot qu'un 500 qui ferait reessayer en vain.
-    if (colonneAbsente(eIns)) {
+    // ⚠ UN INSERT REND `PGRST204` (« Could not find the 'type' column … in the
+    // schema cache »), PAS 42703 — review 1, constat 5 ; meme constat que
+    // lib/record-message.js. `colonneAbsente` ne connait que le second.
+    if (colonneAbsente(eIns) || String(eIns.code) === 'PGRST204' || /schema cache/i.test(String(eIns.message || ''))) {
       console.warn('[menages] menages.type absente : migration 2026-12-03-menages-sans-reservation non appliquee')
       return res.status(503).json({ error: 'Fonction pas encore disponible' })
     }
@@ -1305,7 +1329,14 @@ async function modifierMenageHote (req, res) {
   // personne, lui, le fait tomber tout seul (une validation ne vaut que pour
   // qui l'a posee, `vu_par`).
   if (changeJour) Object.assign(maj, { departure_date: nouveauJour, vu_le: null, vu_par: null })
-  const { error: eMaj } = await supabase.from('menages').update(maj).eq('id', avant.id)
+  // ⚠ LES RELANCES « VU » REPARTENT DE ZERO (review 1, constat 4). Pour un
+  // menage de reservation, un depart deplace cree une ligne NEUVE ; ici le jour
+  // change SUR PLACE, et `relance-validation` ne relance que ce qui n'a jamais
+  // ete relance : deplace le 11 au 15, plus aucun rappel ni alerte le 14. Meme
+  // chose pour une nouvelle personne, qui n'a jamais recu les siens.
+  if (changeJour || changePersonne) Object.assign(maj, { relance_vu_j1_le: null, relance_vu_j0_le: null })
+  const { error: eMaj } = await supabase.from('menages').update(maj)
+    .eq('user_id', userId).eq('id', avant.id)
   if (eMaj) {
     console.error('[menages] menage de l hote : modification echec', eMaj.message)
     return res.status(500).json({ error: 'Modification impossible' })
@@ -1369,7 +1400,7 @@ async function supprimerMenageHote (req, res) {
   const { error } = await supabase.from('menages')
     .update({ status: 'cancelled', updated_at: new Date().toISOString(),
               assignment_reason: 'Ménage supprimé par l\'hôte.' })
-    .eq('id', avant.id)
+    .eq('user_id', userId).eq('id', avant.id)
   if (error) {
     console.error('[menages] menage de l hote : suppression echec', error.message)
     return res.status(500).json({ error: 'Suppression impossible' })

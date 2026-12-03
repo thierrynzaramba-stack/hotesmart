@@ -24,10 +24,14 @@ test('un identifiant neuf porte le préfixe, et deux identifiants diffèrent', (
   assert.ok(H.estMenageDeLHote(a))
 })
 
-test('reconnaît un ménage par sa ligne, par l’écran (`bookId`) ou par l’identifiant nu', () => {
+test('reconnaît un ménage par sa ligne, par l’écran de l’hôte (`bookingId`) ou par l’identifiant nu', () => {
   assert.ok(H.estMenageDeLHote({ booking_id: 'hote-1' }))
-  assert.ok(H.estMenageDeLHote({ bookId: 'hote-1' }))
+  assert.ok(H.estMenageDeLHote({ bookingId: 'hote-1' }))
   assert.ok(H.estMenageDeLHote('hote-1'))
+  // ⚠ JAMAIS PAR `id` (review 1, constat 9) : sur une ligne `menages`, c'est
+  // l'UUID de la ligne. Une lecture qui oublierait `booking_id` dans son
+  // `select` doit se voir, pas éteindre la garde en silence.
+  assert.strictEqual(H.estMenageDeLHote({ id: 'hote-1' }), false)
   for (const v of [{ booking_id: '123456' }, { booking_id: 'a1b2c3d4-0000-4000-8000-000000000000' },
                    '123', null, undefined, {}, { booking_id: null }, 'HOTE-1', ' hote-1']) {
     assert.strictEqual(H.estMenageDeLHote(v), false, JSON.stringify(v))
@@ -146,10 +150,38 @@ test('le libellé du type est dans le SMS (sans accent) et dans la notification 
 
 // ─── « APRÈS UN CHANGEMENT DE RÈGLES » ─────────────────────────────────────
 
-test('`menagesAReprendre` n’emporte jamais un ménage de l’hôte', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'lib/cleaning/apres-changement-regles.js'), 'utf8')
-  assert.ok(src.includes("require('./menage-hote')"))
-  assert.ok(src.includes('if (estMenageDeLHote(m)) return false'))
-  assert.ok(/select\('id, property_id, booking_id, departure_date/.test(src),
-    'la lecture rend le `booking_id`, sans quoi la garde ne voit rien')
+test('`menagesAReprendre` n’emporte jamais un ménage de l’hôte — exécuté, avec son témoin', async () => {
+  // Review 1, constat 9 : la garde n'était vérifiée que par une recherche dans
+  // le source. Le double rend les SEULES colonnes demandées, comme PostgREST :
+  // retirer `booking_id` du `select` éteindrait la garde, et ferait rougir ici.
+  const maintenant = new Date(Date.UTC(2026, 11, 7, 9))   // lundi 7 décembre 2026
+  const lundi = '2026-12-14'                                // un lundi
+  const lignes = [
+    { id: 'mh', property_id: '209413', booking_id: 'hote-1', departure_date: lundi, status: 'unassigned',
+      provider_id: null, offered_to: null, proposee_a: ['p-ana'], assigned_by: 'auto', type: 'controle' },
+    { id: 'mr', property_id: '209413', booking_id: 'b1', departure_date: lundi, status: 'unassigned',
+      provider_id: null, offered_to: null, proposee_a: ['p-ana'], assigned_by: 'auto' }
+  ]
+  const client = {
+    from () {
+      let cols = null
+      const q = {
+        select (c) { cols = c; return q }, eq () { return q }, contains () { return q },
+        gte () { return q }, lte () { return q }, order () { return q },
+        limit () {
+          const garder = String(cols).split(',').map(c => c.trim())
+          return Promise.resolve({ data: lignes.map(o => Object.fromEntries(Object.entries(o).filter(([k]) => garder.includes(k)))), error: null })
+        }
+      }
+      return q
+    }
+  }
+  const abs = require.resolve(path.join(__dirname, '..', 'node_modules/@supabase/supabase-js'))
+  const m = new Module(abs); m.exports = { createClient: () => client }; m.loaded = true
+  require.cache[abs] = m
+  delete require.cache[require.resolve('../lib/cleaning/apres-changement-regles')]
+  const { menagesAReprendre } = require('../lib/cleaning/apres-changement-regles')
+  const r = await menagesAReprendre({ userId: 'u', providerId: 'p-ana', perdus: [1], maintenant })
+  assert.strictEqual(r.erreur, false)
+  assert.deepStrictEqual(r.menages.map(x => x.id), ['mr'], 'le témoin est repris, le ménage de l’hôte non')
 })

@@ -27,7 +27,8 @@ const Module = require('node:module')
 // le verdict passerait aussi avec une requete sans borne ni filtre de type.
 function charger({ snapshots = [], tokens = [], profils = null, statut = null,
                    erreurProfils = null, erreurTokens = null, erreurStatut = null,
-                   controles = [], faits = [], erreurControles = null, erreurFaits = null }) {
+                   controles = [], faits = [], erreurControles = null, erreurFaits = null,
+                   erreurSnapshots = null }) {
   const req = { order: null, lte: null, limit: null, controles: null, faits: null }
   // Par defaut, chaque jeton a un profil actif derriere lui : c'est l'etat
   // normal, et les tests ecrits AVANT cette garde doivent continuer de decrire
@@ -64,7 +65,8 @@ function charger({ snapshots = [], tokens = [], profils = null, statut = null,
           f.limit = n
           return Promise.resolve(erreurControles ? { data: null, error: erreurControles } : { data: controles, error: null })
         }
-        req.limit = n; return Promise.resolve({ data: snapshots })
+        req.limit = n
+        return Promise.resolve(erreurSnapshots ? { data: null, error: erreurSnapshots } : { data: snapshots, error: null })
       },
       maybeSingle: async () => (nom === 'property_status' && erreurStatut)
         ? { data: null, error: erreurStatut }
@@ -376,4 +378,14 @@ test('un lot de controles PLEIN est un doute : le code attend', async () => {
   const { mod } = charger({ ...DEPART_FAIT, controles: plein,
     faits: plein.map(c => ({ ...c })) })
   assert.strictEqual(await mod.etatMenage('u1', '12345', ARR, 'beds24'), 'inconnu')
+})
+
+test('PANNE de lecture des séjours précédents : ce n\'est PAS un premier séjour, le code ATTEND', async () => {
+  // Review 1 du lot menage-sans-reservation, constat 3 (défaut antérieur au
+  // lot) : l'erreur était avalée, la panne se lisait « premier voyageur », et le
+  // code partait sans ménage de départ ni contrôle qualité.
+  const { mod, req } = charger({ ...DEPART_FAIT, controles: [QC], erreurSnapshots: { message: 'timeout' } })
+  assert.strictEqual(await mod.etatMenage('u1', '12345', ARR, 'beds24'), 'inconnu')
+  assert.strictEqual(await mod.isMenageValidated('u1', '12345', ARR, 'beds24'), false)
+  assert.strictEqual(req.controles, null, 'rien d\'autre n\'est lu sur une panne')
 })

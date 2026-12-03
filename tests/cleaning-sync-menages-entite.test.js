@@ -65,7 +65,7 @@ function preparer ({ snaps = [], menages = [], liaisons = [], erreurSnaps = null
       const a = { table, f: {}, gte: null, lte: null, ins: null }
       etat.requetes.push(a)
       const chain = {
-        select () { return chain },
+        select (cols) { a.cols = cols; return chain },
         eq (c, v) { a.f[c] = v; return chain },
         neq (c, v) { a.neq = { c, v }; return chain },
         in (c, v) { a.ins = { c, v }; return chain },
@@ -86,7 +86,7 @@ function preparer ({ snaps = [], menages = [], liaisons = [], erreurSnaps = null
         // `.limit()`. Un double qui rendait une Promise ici faisait echouer les
         // tests, pas le code.
         order (c) { a.order = c; return chain },
-        limit () { return Promise.resolve(rep()) },
+        limit () { return Promise.resolve(projeterLecture(rep())) },
         // ⚠ Les disponibilités et le journal se lisent PAGINÉS (`.range()`) :
         // seule la première page porte des lignes, la suivante clôt la boucle.
         range (from) { return Promise.resolve(from === 0 ? rep() : { data: [], error: null }) },
@@ -128,6 +128,15 @@ function preparer ({ snaps = [], menages = [], liaisons = [], erreurSnaps = null
           return suite
         }
         return c2
+      }
+      // ⚠ LES LECTURES DE `menages` RENDENT LES SEULES COLONNES DEMANDÉES, comme
+      // PostgREST (review 1 du lot menage-sans-reservation, constat 9) : sans
+      // cela, retirer `booking_id` d'un `select` éteignait la garde des ménages
+      // de l'hôte en production sans faire rougir un seul test.
+      function projeterLecture (r) {
+        if (table !== 'menages' || !r || !Array.isArray(r.data) || typeof a.cols !== 'string' || a.cols.trim() === '*') return r
+        const garder = a.cols.split(',').map(c => c.trim())
+        return { ...r, data: r.data.map(o => Object.fromEntries(Object.entries(o).filter(([k]) => garder.includes(k)))) }
       }
       function repUpsert (rows, cols) {
         if (erreurUpsert) return { data: null, error: erreurUpsert }
@@ -2345,4 +2354,19 @@ test('MÉNAGE DE L\'HÔTE : le filtre se fait à la SOURCE, par le module partag
     assert.ok(src.includes(`sansMenagesDeLHote(${nom})`), `le chemin qui lit ${nom} filtre`)
   }
   assert.ok(src.includes('sansMenagesDeLHote(data)'), 'rattraperBascule filtre')
+})
+
+test('MÉNAGE DE L\'HÔTE : la reprise des propositions d\'avant la bascule ne le touche pas', async () => {
+  // Review 1, constat 9 : cette garde n'était vérifiée que par une recherche
+  // dans le source. Ici, elle s'exécute, avec son témoin.
+  const etat = preparer({ menages: [
+    { id: 'mh', user_id: U, property_id: '209413', booking_id: HOTE_ID, departure_date: jour(3),
+      status: 'accepted', provider_id: REGINA, offered_to: NOUVELLE, proposee_a: null },
+    { id: 'mr', user_id: U, property_id: '209413', booking_id: 'b1', departure_date: jour(3),
+      status: 'accepted', provider_id: REGINA, offered_to: NOUVELLE, proposee_a: null }
+  ] })
+  const { rattraperBascule } = require('../lib/cleaning/sync-menages-entite')
+  const n = await rattraperBascule(Date.now())
+  assert.strictEqual(n, 1, 'le témoin est repris')
+  assert.deepStrictEqual(etat.majs.map(m => m.ids[0]), ['mr'])
 })

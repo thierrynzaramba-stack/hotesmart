@@ -112,6 +112,13 @@ de bord protège aujourd'hui (§2), et un test par garde : `synchroniserMenages`
 - Pas de ménage dans le passé : jour ≥ aujourd'hui à Paris.
 - Le ménage naît `accepted`, `assigned_by = 'manual'`, porté par elle, avec
   `accepted_at` — exactement l'état écrit par « Assigner ».
+- **La consigne garde le droit de la note** : `menages: write`, comme
+  `ecrireNote`. Sans lui, une création avec consigne est refusée (403) avant
+  toute écriture ; l'écran ne propose alors pas le champ (review 1, constat 11).
+- **Idempotente** : le formulaire tire une clé (UUID) à son ouverture et la
+  renvoie à chaque essai ; elle fait l'identité (`hote-<clé>`). Un second clic
+  après une réponse perdue retombe sur `menages_identite` : rien de créé, aucun
+  second SMS, réponse `deja: true` (review 1, constat 10).
 - Elle est prévenue comme pour « Assigner » (`notifierAssignation`), avec
   l'étiquette dans le texte.
 - Journal : `menage_assignment_log`, `event = 'manual_assign'`,
@@ -124,9 +131,12 @@ proposition, Personne) pour un ménage de l'hôte.
 - Changer de personne prévient celle qui le perd et celle qui le reçoit
   (`perdants`, PWA lot 3). La validation « Vu » tombe d'elle-même (elle ne vaut
   que pour qui l'a posée).
-- Changer de jour déplace la note avec lui, remet « Vu » à zéro, et prévient
-  la porteuse. **Refusé si le ménage est déjà fait** (409) : sa ligne
-  `menage_done` porte l'ancien jour.
+- Changer de jour déplace la note avec lui, remet « Vu » et ses deux relances
+  à zéro, et prévient la porteuse. **Refusé si le ménage est déjà fait** (409) :
+  sa ligne `menage_done` porte l'ancien jour. Une nouvelle personne repart
+  aussi avec ses relances à zéro (review 1, constat 4).
+- Un ménage sans porteuse se modifie sans réattribution implicite : la liste
+  des personnes n'en présélectionne aucune (review 1, constat 6).
 - Supprimer = `status = 'cancelled'`. La porteuse est prévenue s'il était à
   venir.
 - Les gestes d'assignation de `reassigner` sont **refusés côté serveur** sur un
@@ -139,6 +149,15 @@ départ (mêmes délais). Rien à accepter : l'hôte l'a attribué.
 - **Retiré par elle, il n'est pas « à prendre » pour ses collègues** : il
   revient à l'hôte, qui a choisi la personne (décision du 30 novembre), et qui
   est prévenu comme pour tout retrait.
+- **Côté serveur aussi** (review 1, constats 2 et 8) : `prendreMenage` le
+  refuse (403), et « fait » / « défait » n'est permis qu'à SA porteuse — ni à
+  une collègue quand personne ne le porte, ni sur le périmètre du lien quand la
+  ligne n'existe plus (déplacé ou supprimé), ni sur un ménage supprimé. Sans
+  cela, une collègue pouvait marquer fait un contrôle qualité et libérer le
+  code d'arrivée.
+- **Jamais « obsolète »** sur sa page : la règle « un voyageur suivant est
+  arrivé » grisait « Marquer fait » sur un contrôle qualité fait le jour de
+  l'arrivée (review 1, constat 1).
 
 3.9 **Le code d'arrivée.**
 - **« Fait » sur un ménage de l'hôte n'écrit jamais `property_status`** :
@@ -156,12 +175,18 @@ départ (mêmes délais). Rien à accepter : l'hôte l'a attribué.
   retient le code **même sur un bien `sans_suivi`** : la garde peut retenir
   plus qu'aujourd'hui, jamais moins.
 - Sans départ précédent (`premier_sejour`), pas de fenêtre : rien ne change.
-- Une lecture tombée rend `'inconnu'`, qui retient le code, comme aujourd'hui.
+- Une lecture tombée rend `'inconnu'`, qui retient le code, comme aujourd'hui —
+  y compris celle des séjours précédents, dont l'erreur était avalée et se
+  lisait « premier séjour » (défaut antérieur au lot, review 1, constat 3).
 - « Contrôle » et « Supplémentaire » ne retiennent rien.
 
 3.10 **Messages** : une arrivée dont le code attend un contrôle qualité le dit
 (« contrôle qualité à faire »), dans le fil de la conversation — la liste ne
 porte que des pastilles positives (règle de l'ancienne page).
+
+3.10 bis **Bien archivé** : un ménage de l'hôte à venir garde le bien au
+planning de l'hôte, comme un départ — la même règle que la page de la
+prestataire (review 1, constat 7).
 
 3.11 **Ce qui ne change pas** : « À traiter » signale un ménage de l'hôte
 « Non terminé » comme les autres. Aucun avis voyageur ne s'y rattache (aucune

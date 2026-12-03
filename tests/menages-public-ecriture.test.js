@@ -37,6 +37,9 @@ function preparer ({ profil = { id: MARIE, active: true },
         gte () { return chain }, lte () { return chain }, not () { return chain },
         order () { return chain }, limit () { return Promise.resolve({ data: [], error: null }) },
         upsert (row) { etat.ecritures.push({ table, row }); return Promise.resolve({ error: null }) },
+        // La prise d'un ménage (`prendreMenage`) écrit par un `update` conditionnel :
+        // le double le chaîne et ne rend aucune ligne (« déjà pris »).
+        update () { return chain },
         delete () { return { eq: () => chain, then: (ok) => { etat.suppressions.push(a.f); return Promise.resolve({ error: null }).then(ok) } } },
         maybeSingle () {
           if (table === 'public_tokens') {
@@ -242,4 +245,64 @@ test('une TIERCE ne peut pas toucher un ménage sous proposition', async () => {
   await handler(post('markUndone'), res)
   assert.strictEqual(res.code, 403)
   assert.strictEqual(etat.suppressions.length, 0)
+})
+
+// ─── LE MÉNAGE DE L'HÔTE N'APPARTIENT QU'À SA PORTEUSE ─────────────────────
+// Review 1 du lot menage-sans-reservation, constats 2 et 8. Les deux replis
+// ci-dessus (« à personne : tout le monde », « aucune ligne : le périmètre »)
+// ont été écrits pour des ménages de RÉSERVATION. Pour un contrôle qualité
+// retiré par sa porteuse, ils laissaient une collègue le marquer fait — et
+// libérer le code d'arrivée du voyageur sans que la personne choisie l'ait fait.
+const HOTE_ID = 'hote-5d0b9c1e-0000-4000-8000-000000000042'
+
+test('MÉNAGE DE L\'HÔTE retiré par sa porteuse : une collègue ne peut PAS le marquer fait (le témoin de réservation, si)', async () => {
+  for (const action of ['markDone', 'markUndone']) {
+    const etat = preparer({ menage: { provider_id: null, status: 'orphaned' } })
+    const res = reponse()
+    await require('../api/menages-public')(post(action, { booking_id: HOTE_ID }), res)
+    assert.strictEqual(res.code, 403, action)
+    assert.strictEqual(etat.ecritures.length + etat.suppressions.length, 0)
+  }
+})
+
+test('MÉNAGE DE L\'HÔTE sans ligne (déplacé ou supprimé) : un « fait » rejoué est refusé, pas posé sur le périmètre', async () => {
+  const etat = preparer({ menage: null, propertyIds: ['209413'] })
+  const res = reponse()
+  await require('../api/menages-public')(post('markDone', { booking_id: HOTE_ID }), res)
+  assert.strictEqual(res.code, 403)
+  assert.strictEqual(etat.ecritures.length, 0, 'aucune ligne orpheline')
+})
+
+test('MÉNAGE DE L\'HÔTE supprimé : sa porteuse ne le marque plus fait', async () => {
+  const etat = preparer({ menage: { provider_id: MARIE, status: 'cancelled' } })
+  const res = reponse()
+  await require('../api/menages-public')(post('markDone', { booking_id: HOTE_ID }), res)
+  assert.strictEqual(res.code, 403)
+  assert.strictEqual(etat.ecritures.length, 0)
+})
+
+test('MÉNAGE DE L\'HÔTE : SA porteuse le marque fait', async () => {
+  const etat = preparer({ menage: { provider_id: MARIE, status: 'accepted' } })
+  const res = reponse()
+  await require('../api/menages-public')(post('markDone', { booking_id: HOTE_ID }), res)
+  assert.notStrictEqual(res.code, 403)
+  assert.strictEqual(etat.ecritures.length, 1)
+})
+
+test('MÉNAGE DE L\'HÔTE retiré par sa porteuse : une collègue ne peut PAS le PRENDRE — côté serveur', async () => {
+  // La liste « à prendre » l'écarte déjà ; ceci est ce qui tient devant une
+  // requête faite à la main (l'hôte a choisi la personne).
+  const demain = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+  const orphelin = { id: 'mh', provider_id: null, status: 'orphaned', assigned_by: 'manual', proposee_a: null, offered_to: null }
+  preparer({ menage: orphelin })
+  const res = reponse()
+  await require('../api/menages-public')(post('prendreMenage', { booking_id: HOTE_ID, departure_date: demain }), res)
+  assert.strictEqual(res.code, 403)
+  assert.strictEqual(res.body.error, 'Votre hôte gère ce ménage lui-même.')
+  // Témoin : le même ménage, de réservation, passe cette garde (il échoue ou
+  // aboutit plus loin, mais pas sur ce refus).
+  preparer({ menage: orphelin })
+  const res2 = reponse()
+  await require('../api/menages-public')(post('prendreMenage', { booking_id: 'b1', departure_date: demain }), res2)
+  assert.notStrictEqual((res2.body || {}).error, 'Votre hôte gère ce ménage lui-même.')
 })

@@ -186,7 +186,7 @@ test('AJOUTER : le geste envoie le bien, le jour, la personne, le type et la con
   const p = posts(ctx)
   assert.equal(p.length, 1)
   assert.equal(p[0].url, '/api/menages')
-  const { departure_date: jour, ...reste } = p[0].corps
+  const { departure_date: jour, cle, ...reste } = p[0].corps
   assert.deepEqual(reste, { action: 'creer_hote', property_id: CDV23,
     provider_id: ANNA.id, type: 'controle_qualite', consigne: 'Vérifier le jacuzzi' })
   assert.match(jour, /^\d{4}-\d{2}-\d{2}$/)
@@ -272,4 +272,53 @@ test('LA BULLE : une ligne de ménage de l\'hôte n\'offre pas « Changer », el
 test('LE BOUTON « Ajouter un ménage » suit le droit `prestataires: write` (et le serveur le garde)', () => {
   assert.match(HTML, /ajouter\.hidden = !peutEcrire\('prestataires'\)/)
   assert.match(HTML, /data-bind="ajouter-menage" hidden/, 'masqué tant que le droit n\'est pas lu')
+})
+
+test('MODIFIER un ménage sans porteuse : aucune personne présélectionnée — « Enregistrer » ne le réattribue pas', async () => {
+  // Review 1, constat 6 : le navigateur présélectionnait la PREMIÈRE personne.
+  const ctx = await page()
+  const d = ctx.w.document
+  ctx.c.ouvrirFiche(MENAGE_HOTE({ porteur: null, status: 'orphaned' }), ctx.c.etat.biens[0])
+  const qui = d.querySelector('[data-hote="qui"]')
+  assert.equal(qui.value, '', 'rien de choisi à sa place')
+  d.querySelector('input[name="hote-type"][value="controle"]').checked = true
+  await cliquer(d.querySelector('[data-hote-enregistrer]'))
+  const p = posts(ctx).filter(x => x.corps.action === 'modifier_hote')
+  assert.equal(p.length, 1)
+  assert.equal(p[0].corps.provider_id, undefined, 'l\'étiquette seule ne réattribue personne')
+  assert.equal(p[0].corps.type, 'controle')
+})
+
+test('AJOUTER : la consigne n\'est proposée qu\'avec `menages: write` (le serveur refuse sans)', async () => {
+  const ctx = await page()
+  ctx.w.peutEcrire = (dom) => dom !== 'menages'
+  ctx.c.ouvrirCreation()
+  assert.equal(ctx.w.document.querySelector('[data-hote="consigne"]'), null)
+  const d = ctx.w.document
+  d.querySelector('[data-hote="qui"]').value = ANNA.id
+  await cliquer(d.querySelector('[data-hote-creer]'))
+  assert.equal(posts(ctx)[0].corps.consigne, '')
+})
+
+test('AJOUTER : la CLÉ tirée à l\'ouverture repart identique sur un second essai', async () => {
+  // Review 1, constat 10 : un second clic après une réponse perdue ne doit pas
+  // créer un second ménage — le serveur reconnaît la clé.
+  const ctx = await page()
+  let n = 0
+  Object.defineProperty(ctx.w, 'crypto', { value: { randomUUID: () => `0f8e3a9c-1b2d-4c5e-8f70-00000000000${++n}` }, configurable: true })
+  const d = ctx.w.document
+  const fetchVrai = ctx.w.fetch
+  let echoue = true
+  ctx.w.fetch = async (url, opts) => {
+    if (echoue && opts && opts.method === 'POST') { echoue = false; await fetchVrai(url, opts); return { ok: false, status: 504, json: async () => ({ error: 'Délai dépassé' }) } }
+    return fetchVrai(url, opts)
+  }
+  ctx.c.ouvrirCreation()
+  d.querySelector('[data-hote="qui"]').value = ANNA.id
+  await cliquer(d.querySelector('[data-hote-creer]'))
+  await cliquer(d.querySelector('[data-hote-creer]'))
+  const cles = posts(ctx).filter(x => x.corps.action === 'creer_hote').map(x => x.corps.cle)
+  assert.equal(cles.length, 2)
+  assert.ok(cles[0], 'une clé part')
+  assert.equal(cles[0], cles[1], 'la même clé, d\'un essai à l\'autre')
 })

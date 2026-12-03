@@ -5453,4 +5453,17 @@ le code d'accès (KB codes-acces.md).
   code. `defaireFait` ne recale `last_menage_at` que sur des ménages de réservation.
 - `api/menages.js` pose `private, no-store` avant le 405 (`posterEnTetesPrives`) ;
   `verifierSession` le posait déjà pour le reste.
-
+- **Review 1 (3 décembre 2026)** — aucun constat de sécurité ; corrigés :
+  (1) la PWA ne rend jamais « obsolète » un ménage de l'hôte (un contrôle qualité fait le jour
+  de l'arrivée restait grisé, et le code retenu) ; (2) `prendreMenage` refuse un ménage de
+  l'hôte, et « fait » n'est permis qu'à sa porteuse ; (3) la panne de lecture des séjours
+  précédents de `etatMenage` n'est plus lue « premier séjour » (défaut antérieur) ; (4) un
+  changement de jour ou de personne remet les relances « Vu » à zéro ; (5) un INSERT sur colonne
+  absente rend `PGRST204`, reconnu ; (6) pas de personne présélectionnée par le navigateur ;
+  (7) un ménage de l'hôte à venir garde un bien archivé au planning de l'hôte ; (8) « fait »
+  rejoué sur l'ancien jour refusé ; (9) `estMenageDeLHote` ne se replie plus sur `id`, et le
+  double du moteur rend les seules colonnes demandées (mutation vérifiée : retirer `booking_id`
+  d'un `select` fait rougir) ; (10) clé d'idempotence à la création ; (11) la consigne exige
+  `menages: write` ; (12) écritures bornées par `user_id`.
+- **Question ouverte à Thierry** (constat 13) : un contrôle qualité prévu avant le TOUT PREMIER
+  voyageur d'un bien ne retient rien (pas de départ précédent, donc pas de fenêtre).

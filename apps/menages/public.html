@@ -2289,6 +2289,14 @@ if ("serviceWorker" in navigator && !APERCU) {
 
   function isMenageObsolete(m, allMenages) {
     if (m.done) return false
+    // ⚠ UN MENAGE DE L'HOTE N'EST JAMAIS « OBSOLETE » (review 1 du lot
+    // menage-sans-reservation, constat 1). La regle a ete ecrite pour un menage
+    // de depart : un voyageur suivant est arrive, le menage n'a plus d'objet.
+    // Un controle qualite, lui, se fait LE JOUR de l'arrivee : le declarer
+    // obsolete grisait « Marquer fait », et le code d'acces du voyageur — qui
+    // attend ce controle — restait retenu. C'est l'hote qui l'a pose ; c'est
+    // l'hote qui le supprime.
+    if (m.hote) return false
     const today = new Date(); today.setHours(0,0,0,0)
     const menageDate = new Date(m.date); menageDate.setHours(0,0,0,0)
     // ⚠ UN MENAGE DE L'HOTE FAIT PLUS TARD NE REND RIEN OBSOLETE : un controle

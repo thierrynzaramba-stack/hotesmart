@@ -1354,6 +1354,20 @@ async function menageDeCePorteur (userId, token, { propertyId, bookingId, depart
     .maybeSingle()
   if (errMen) return { erreur: true }
 
+  // ⚠ UN MENAGE DE L'HOTE N'APPARTIENT QU'A SA PORTEUSE (review 1 du lot
+  // menage-sans-reservation, constats 2 et 8). Les deux replis ci-dessous —
+  // « aucune ligne : perimetre du lien » et « personne ne le porte : tout le
+  // monde » — ont ete ecrits pour des menages de RESERVATION. Ici, l'hote a
+  // choisi la personne : une collegue qui marquerait fait un CONTROLE QUALITE
+  // retire par sa porteuse liberait le code d'arrivee du voyageur sans que la
+  // personne choisie l'ait fait. Et sans ligne, ce menage a ete deplace ou
+  // supprime : un « fait » rejoue sur l'ancien jour creerait une ligne
+  // orpheline. Supprime (`cancelled`) : rien a marquer non plus.
+  if (menageHote.estMenageDeLHote(bookingId)) {
+    if (!menage || menage.status === 'cancelled') return { autorise: false }
+    return { autorise: menage.provider_id === profil.id }
+  }
+
   // ⚠ Aucun menage en base : on LAISSE PASSER, en repli sur le perimetre du
   // token. La table vient d'etre creee et le writer ne couvre que J-30/J+180 ;
   // refuser ici casserait le marquage d'un menage plus ancien, que la
@@ -2115,6 +2129,13 @@ async function prendreUnMenage (req, res, token, { propertyId, bookingId, depart
   // REFUSE, auquel l'hote n'avait jamais touche — une phrase fausse, sur le cas
   // meme que cette fonctionnalite existe pour resoudre.
   if (menage.assigned_by === 'manual' && menage.status === 'unassigned') {
+    return res.status(403).json({ error: 'Votre hôte gère ce ménage lui-même.' })
+  }
+  // ⚠ UN MENAGE DE L'HOTE NE SE PREND PAS (spec menage-sans-reservation §3.8 ;
+  // review 1, constat 2). La liste « a prendre » l'ecarte deja ; cette garde
+  // est ce qui tient devant une requete faite a la main : l'hote a choisi la
+  // personne, celle qui s'en retire le lui rend.
+  if (menageHote.estMenageDeLHote(bookingId)) {
     return res.status(403).json({ error: 'Votre hôte gère ce ménage lui-même.' })
   }
   if (menage.provider_id) return res.status(409).json({ error: 'Quelqu\'un s\'occupe déjà de ce ménage.' })

@@ -173,8 +173,23 @@ module.exports = async function handler (req, res) {
         .in('property_id', archivesLus.map(p => String(p.provider_property_id)))
         .gte('snapshot->>departure', aujourdhui)
         .limit(LOT_MENAGES)
+      // ⚠ UN MENAGE DE L'HOTE A VENIR GARDE SON BIEN, COMME UN DEPART (review 1
+      // du lot menage-sans-reservation, constat 7) — la meme regle que la page
+      // de la prestataire (`api/menages-public.js`). Sans lui, un bien archive
+      // sans plus aucune reservation quittait le planning de l'hote, qui ne
+      // pouvait plus ni modifier ni supprimer un controle que la prestataire
+      // voyait toujours. Une panne ou un lot plein : on ne retire rien.
+      const { data: menagesHote, error: eHote } = await supabase.from('menages')
+        .select('property_id, booking_id, departure_date')
+        .eq('user_id', userId)
+        .in('property_id', archivesLus.map(p => String(p.provider_property_id)))
+        .like('booking_id', `${menageHote.PREFIXE}%`)
+        .neq('status', 'cancelled')
+        .gte('departure_date', aujourdhui)
+        .limit(LOT_MENAGES)
+      if (eHote) console.error('[garde] lecture des menages de l hote des biens archives echec', eHote.message)
       if (eResas) console.error('[garde] lecture des departs des biens archives echec', eResas.message)
-      else if ((resas || []).length < LOT_MENAGES) {
+      else if (!eHote && (resas || []).length < LOT_MENAGES && (menagesHote || []).length < LOT_MENAGES) {
         const providerDe = new Map(archivesLus.map(p => [String(p.provider_property_id), p.provider || null]))
         const departs = {}
         for (const r of (resas || [])) {
@@ -182,6 +197,10 @@ module.exports = async function handler (req, res) {
           if (!r.snapshot || !r.snapshot.departure) continue
           if (!isActiveStatus(r.snapshot, providerDe.get(cle))) continue
           ;(departs[cle] = departs[cle] || []).push(String(r.snapshot.departure))
+        }
+        for (const m of (menagesHote || [])) {
+          const cle = String(m.property_id)
+          ;(departs[cle] = departs[cle] || []).push(String(m.departure_date).slice(0, 10))
         }
         epuises = archivesEpuisees({
           biens: archivesLus.map(p => ({ cle: String(p.provider_property_id), archive_le: p.archive_le })),

@@ -868,6 +868,11 @@ function champsHote (m = null) {
   const aujourdhui = jourDeParisCourant()
   const qui = m && m.porteur && m.porteur.id ? String(m.porteur.id) : ''
   const personnes = etat.prestataires || []
+  // ⚠ UNE OPTION VIDE QUAND PERSONNE DE LA LISTE NE LE PORTE (review 1,
+  // constat 6) : sans elle, le navigateur présélectionnait la PREMIÈRE
+  // personne, et « Enregistrer » — pour changer la seule étiquette d'un ménage
+  // retiré par sa porteuse — le réattribuait en silence, SMS compris.
+  const sansPorteuseListee = !m || !personnes.some(p => String(p.id) === qui)
   const type = (m && m.type) || etat.typesHote[0] || ''
   const option = (v, texte, choisi) => `<option value="${esc(v)}"${choisi ? ' selected' : ''}>${esc(texte)}</option>`
   return `
@@ -877,7 +882,7 @@ function champsHote (m = null) {
       <input type="date" data-hote="jour" min="${esc(aujourdhui)}" value="${esc(m ? m.date : aujourdhui)}"${m && m.fait ? ' disabled' : ''}></label>
     ${m && m.fait ? `<p class="caption muted" style="margin: 0" data-i18n="menages.hote_fait_jour"></p>` : ''}
     <label class="men-hote__champ"><span class="caption muted" data-i18n="menages.hote_qui"></span>
-      <select data-hote="qui">${m ? '' : option('', t('menages.hote_qui_choisir'), true)}${
+      <select data-hote="qui">${sansPorteuseListee ? option('', t('menages.hote_qui_choisir'), true) : ''}${
         personnes.map(p => option(p.id, p.prenom || '', String(p.id) === qui)).join('')}</select></label>
     <fieldset class="men-hote__types"><legend class="caption muted" data-i18n="menages.hote_type"></legend>
       ${etat.typesHote.map(x => `<label class="row" style="gap: 6px">
@@ -913,15 +918,19 @@ function renderCreation () {
   }
   corps.innerHTML = `<div class="men-fiche__bloc men-hote">
       ${champsHote()}
-      <label class="men-hote__champ"><span class="caption muted" data-i18n="menages.hote_consigne"></span>
+      ${peutEcrire('menages') ? `<label class="men-hote__champ"><span class="caption muted" data-i18n="menages.hote_consigne"></span>
         <textarea class="men-fiche__note" rows="3" maxlength="2000" data-hote="consigne"
-          data-i18n-attr="placeholder:menages.note_aide"></textarea></label>
+          data-i18n-attr="placeholder:menages.note_aide"></textarea></label>` : ''}
       <span class="row" style="gap: 8px">
         <button type="button" class="btn btn--primary" data-hote-creer data-i18n="menages.ajouter"></button>
         <span class="caption" data-hote-etat></span>
       </span>
     </div>`
   I18n.apply(corps)
+  // ⚠ LA CLÉ D'IDEMPOTENCE, TIRÉE À L'OUVERTURE DU FORMULAIRE (review 1,
+  // constat 10) : un second clic après une réponse perdue renvoie la MÊME clé,
+  // et le serveur reconnaît le geste au lieu de créer un second ménage.
+  const cle = (window.crypto && typeof window.crypto.randomUUID === 'function') ? window.crypto.randomUUID() : undefined
   const bouton = corps.querySelector('[data-hote-creer]')
   if (bouton) bouton.addEventListener('click', async () => {
     const etatEl = corps.querySelector('[data-hote-etat]')
@@ -933,8 +942,9 @@ function renderCreation () {
     bouton.disabled = true
     let r
     try {
+      const champConsigne = corps.querySelector('[data-hote="consigne"]')
       r = await poster('/api/menages', { action: 'creer_hote', property_id: c.bien, departure_date: c.jour,
-        provider_id: c.qui, type: c.type, consigne: corps.querySelector('[data-hote="consigne"]').value })
+        provider_id: c.qui, type: c.type, consigne: champConsigne ? champConsigne.value : '', cle })
     } catch (e) { etatEl.textContent = e.message || t('menages.geste_echec'); bouton.disabled = false; return }
     // ⚠ UNE CONSIGNE PERDUE SE DIT : le ménage existe, la consigne non. La
     // fiche permet de l'écrire ; le recréer en ferait deux.

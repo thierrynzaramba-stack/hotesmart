@@ -65,6 +65,15 @@ function preparer ({ user = PROD, profil = null, permissions = null,
         if (table === 'provider_availability_rules') return { data: regles, error: null }
         if (table === 'provider_availability_exceptions') return { data: exceptions, error: null }
         if (table === 'menages') {
+          // ⚠ `like` EST HONORE (menage sans reservation, 3 decembre 2026) : la
+          // lecture des menages de l'hote d'un bien archive ne doit rendre QUE
+          // ceux-la, sans quoi un menage de reservation garderait le bien.
+          if (a.f.like_booking_id) {
+            const pre = String(a.f.like_booking_id).replace(/%$/, '')
+            return { data: menages.filter(m => String(m.booking_id).startsWith(pre) &&
+              (!a.f.neq_status || m.status !== a.f.neq_status) &&
+              (!a.f.departure_date_gte || String(m.departure_date) >= a.f.departure_date_gte)), error: null }
+          }
           const demandeValidation = /vu_le/.test(String(a.cols || ''))
           if (erreurColonneMenages && demandeValidation) {
             return { data: null, error: erreurColonneMenages }
@@ -98,6 +107,7 @@ function preparer ({ user = PROD, profil = null, permissions = null,
         eq (c, v) { a.f[c] = v; return chain },
         neq (c, v) { a.f['neq_' + c] = v; return chain },
         in (c, v) { a.f['in_' + c] = v; return chain },
+        like (c, v) { a.f['like_' + c] = v; return chain },
         is () { return chain }, not () { return chain }, or (e) { a.or = e; return chain },
         gte (c, v) { a.f[c + '_gte'] = v; return chain },
         lte (c, v) { a.f[c + '_lte'] = v; return chain },
@@ -1465,6 +1475,23 @@ test('un bien archive AVEC un depart a venir reste au planning (meme hors de la 
   })
   const res = reponse(); await handler(get(), res)
   assert.deepStrictEqual(res.body.biens.map(b => b.id).sort(), [BIEN, 'B2'].sort())
+})
+
+test('un MENAGE DE L\'HOTE a venir garde le bien archive — la meme regle que la page de la prestataire', async () => {
+  // Review 1 du lot menage-sans-reservation, constat 7 : sans lui, l'hote ne
+  // pouvait plus modifier ni supprimer un controle que la prestataire voyait.
+  const HOTE_ID = 'hote-5d0b9c1e-0000-4000-8000-000000000042'
+  const avec = preparer({ biens: BIENS_AV, resas: [],
+    menages: [MENAGE({ booking_id: HOTE_ID, departure_date: dansJours(4), type: 'controle' })] })
+  const r1 = reponse(); await avec.handler(get(), r1)
+  assert.deepStrictEqual(r1.body.biens.map(b => b.id).sort(), [BIEN, 'B2'].sort())
+  // Témoins : supprimé, ou passé, il ne garde rien.
+  for (const m of [MENAGE({ booking_id: HOTE_ID, departure_date: dansJours(4), status: 'cancelled' }),
+                   MENAGE({ booking_id: HOTE_ID, departure_date: dansJours(-4) })]) {
+    const sans = preparer({ biens: BIENS_AV, resas: [], menages: [m] })
+    const r2 = reponse(); await sans.handler(get(), r2)
+    assert.deepStrictEqual(r2.body.biens.map(b => b.id), ['B2'])
+  }
 })
 
 test('un depart a venir ANNULE ne garde pas le bien archive', async () => {

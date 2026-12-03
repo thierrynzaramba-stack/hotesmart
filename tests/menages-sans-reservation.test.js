@@ -255,10 +255,49 @@ test('créer : une prestataire désactivée, inconnue, ou sans lien est refusée
 })
 
 test('créer : la colonne `type` absente (migration pas collée) se DIT en 503', async () => {
-  const { handler } = preparer({ erreurInsert: { code: '42703', message: 'column "type" of relation "menages" does not exist' } })
+  // ⚠ C'EST `PGRST204` QU'UN INSERT REND, pas 42703 (review 1, constat 5 ; même
+  // constat que lib/record-message.js). Le test injectait 42703 et passait pour
+  // une raison qui n'était pas la sienne.
+  const { handler } = preparer({ erreurInsert: { code: 'PGRST204',
+    message: "Could not find the 'type' column of 'menages' in the schema cache" } })
   const res = await poster(handler, CREER())
   assert.strictEqual(res.code, 503)
   assert.match(res.body.error, /pas encore disponible/)
+})
+
+test('créer : la CLÉ du formulaire fait l\'identité — un second clic retombe sur le même ménage, sans second SMS', async () => {
+  const CLE = '0f8e3a9c-1b2d-4c5e-8f70-123456789abc'
+  const p1 = preparer()
+  const r1 = await poster(p1.handler, CREER({ cle: CLE }))
+  assert.strictEqual(r1.code, 200)
+  assert.strictEqual(p1.etat.inseres[0].booking_id, 'hote-' + CLE)
+  // Le même geste rejoué : la base refuse le doublon (`menages_identite`).
+  const p2 = preparer({ erreurInsert: { code: '23505', message: 'duplicate key value violates unique constraint "menages_identite"' } })
+  const r2 = await poster(p2.handler, CREER({ cle: CLE }))
+  assert.strictEqual(r2.code, 200)
+  assert.strictEqual(r2.body.deja, true)
+  assert.strictEqual(r2.body.booking_id, 'hote-' + CLE)
+  assert.strictEqual(p2.etat.notifs.length, 0, 'pas de second SMS')
+  assert.strictEqual(p2.etat.notes.length + p2.etat.journal.length, 0)
+})
+
+test('créer : une clé qui n\'est pas un UUID est ignorée (jamais une identité choisie par le client)', async () => {
+  const { handler, etat } = preparer()
+  await poster(handler, CREER({ cle: 'b1' }))
+  assert.match(etat.inseres[0].booking_id, /^hote-[0-9a-f-]{36}$/)
+  assert.notStrictEqual(etat.inseres[0].booking_id, 'hote-b1')
+})
+
+test('créer : la CONSIGNE garde le droit de la note — `menages: write` (review 1, constat 11)', async () => {
+  const membre = { user: MEMBRE, profil: MEMBRE_PROFIL,
+    permissions: { menages: 'read', prestataires: 'write', property_scope: 'all' } }
+  const p1 = preparer(membre)
+  const r1 = await poster(p1.handler, CREER(), { 'x-compte': PROD })
+  assert.strictEqual(r1.code, 403)
+  assert.strictEqual(p1.etat.inseres.length, 0, 'refusé AVANT d\'écrire : pas de demi-geste')
+  const p2 = preparer(membre)
+  const r2 = await poster(p2.handler, CREER({ consigne: '' }), { 'x-compte': PROD })
+  assert.strictEqual(r2.code, 200, 'sans consigne, le droit `prestataires: write` suffit')
 })
 
 test('créer : la garde est celle d’« Assigner » — un membre sans `prestataires: write` est refusé', async () => {
@@ -316,7 +355,10 @@ test('modifier : changer de personne — celle qui le perd et celle qui le reço
   assert.strictEqual(res.code, 200, JSON.stringify(res.body))
   const maj = etat.majs[0]
   assert.strictEqual(maj.f.id, 'mh')
+  assert.strictEqual(maj.f.user_id, PROD, 'l\'écriture se borne au compte, comme la lecture')
   assert.strictEqual(maj.row.provider_id, ANNA)
+  assert.strictEqual(maj.row.relance_vu_j1_le, null, 'la nouvelle personne reçoit ses rappels « Vu »')
+  assert.strictEqual(maj.row.relance_vu_j0_le, null)
   assert.strictEqual(maj.row.status, 'accepted')
   assert.strictEqual(maj.row.departure_date, undefined, 'le jour ne bouge pas')
   assert.deepStrictEqual(etat.retraits.map(r => [r.providerId, r.majsAvant]), [[REGINA, 1]])
@@ -331,6 +373,10 @@ test('modifier : changer de JOUR déplace la consigne, efface « Vu », et dit q
   assert.strictEqual(maj.row.departure_date, jourParis(5))
   assert.strictEqual(maj.row.vu_le, null)
   assert.strictEqual(maj.row.vu_par, null)
+  // Review 1, constat 4 : le jour change SUR PLACE — sans cela, plus aucun
+  // rappel « Vu » ni alerte au nouveau jour.
+  assert.strictEqual(maj.row.relance_vu_j1_le, null)
+  assert.strictEqual(maj.row.relance_vu_j0_le, null)
   assert.strictEqual(etat.notesDeplacees.length, 1)
   assert.strictEqual(etat.notesDeplacees[0].row.departure_date, jourParis(5))
   assert.strictEqual(etat.notesDeplacees[0].f.departure_date, jourParis(2))
@@ -358,6 +404,7 @@ test('modifier : l’étiquette seule ne prévient personne', async () => {
   const res = await poster(handler, MODIFIER({ type: 'supplementaire' }))
   assert.strictEqual(res.code, 200)
   assert.strictEqual(etat.majs[0].row.type, 'supplementaire')
+  assert.ok(!('relance_vu_j1_le' in etat.majs[0].row), 'l\'étiquette seule ne relance rien')
   assert.strictEqual(etat.notifs.length + etat.retraits.length, 0)
 })
 
@@ -376,6 +423,7 @@ test('supprimer : annulé (pas effacé), journalisé, et sa porteuse prévenue a
   const res = await poster(handler, { action: 'supprimer_hote', property_id: '209413', booking_id: HOTE, departure_date: jourParis(2) })
   assert.strictEqual(res.code, 200)
   assert.strictEqual(etat.majs[0].row.status, 'cancelled')
+  assert.strictEqual(etat.majs[0].f.user_id, PROD)
   assert.ok(etat.journal.some(l => l.event === 'cancelled' && l.actor === 'host'))
   assert.deepStrictEqual(etat.retraits.map(r => [r.providerId, r.majsAvant]), [[REGINA, 1]])
 })
