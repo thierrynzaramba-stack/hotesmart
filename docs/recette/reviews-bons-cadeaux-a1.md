@@ -422,3 +422,732 @@ signalée… ne sonne pas deux fois » garde contre la sur-alarme, que l'ancien 
 ne pouvait pas commettre. Constat 4 : prouvé par mutation (retrait des
 `revoke`). Suite complète : 9614 tests, 0 rouge ; J+60 et J+400 verts sur les
 fichiers des bons.
+
+
+---
+
+## 4. Lot A1-bis — le lien vers le site de chaque logement (review 1 du lot)
+
+Lot distinct d'A1 (spec §15), branche `bons-cadeaux-lien-site` partie de
+`main` (`978f962efff318f6705d2364aabc0b0cee78ff90`). Review lancée par un
+sous-agent le 30 novembre 2026 vers 23 h 35.
+
+### 4.1 Le brief, tel qu'envoyé
+
+```
+Tu fais la review de code d'un petit lot du dépôt HôteSmart. LECTURE SEULE : tu ne modifies aucun fichier du dépôt, tu ne commites rien, tu ne pousses rien, tu ne fais aucun checkout.
+
+ARBRE À LIRE, ET AUCUN AUTRE : /home/claude/hotesmart-lien-site (worktree git). Ne sors pas de cet arbre ; n'ouvre pas /home/claude/hotesmart (c'est le clone principal, sur une autre branche).
+BRANCHE : bons-cadeaux-lien-site
+PLAGE EXACTE : 978f962efff318f6705d2364aabc0b0cee78ff90..a72e54a58fe15611305ac3bfed7208c93714cd0d
+Commence par : cd /home/claude/hotesmart-lien-site && git rev-parse HEAD && git diff --name-only 978f962efff318f6705d2364aabc0b0cee78ff90..a72e54a58fe15611305ac3bfed7208c93714cd0d
+Le HEAD doit être a72e54a58fe15611305ac3bfed7208c93714cd0d ; sinon arrête-toi et dis-le.
+
+CE QUE FAIT LE LOT (spec : docs/specs/spec-bons-cadeaux.md §15, KB : docs/kb/bons-cadeaux.md §5) : sur les pages publiques des bons cadeaux, l'adresse du site de chaque logement (texte `site` saisi par l'hôte dans gift_card_offers.content, ex. « ofurofutari.fr ») s'affiche sous chaque logement ; elle devient un lien seulement si lib/bons-cadeaux/contenu.js lienDuSite() en tire une URL https sûre, rendue en `site_url` par le serveur. pages/offrir.html (page d'achat) et pages/bon.html (bon imprimable) affichent le lien. Ces pages sont publiques, sans authentification, en marque blanche.
+
+CE QUE JE VEUX QUE TU CHERCHES, par ordre d'importance :
+1. Sécurité du lien : un `site` malveillant peut-il produire un href dangereux (javascript:, data:, schéma déguisé, caractères Unicode, IDN, contournement de new URL, hôte interne ou IP) ou une injection HTML ? Les pages peuvent-elles fabriquer un href depuis autre chose que site_url ? target=_blank sans noopener ?
+2. Régressions : quelque chose que le diff casse sur ces pages ou dans api/bon-public.js / l'e-mail (qui consomment cartesDesBiens / contenuDuBon), y compris la mise en page d'impression du bon.
+3. Les tests : prouvent-ils vraiment ce qu'ils annoncent ? Un test qui passerait aussi contre le code d'avant, ou pour une mauvaise raison ?
+4. Le reste (mineur, style) en quelques lignes seulement.
+
+Tu peux lancer les tests ciblés : node --test tests/bons-cadeaux-pages.test.js tests/bons-cadeaux-regles.test.js (node_modules est un lien symbolique déjà présent).
+
+FORMAT DU RAPPORT, en français :
+- Première ligne : « Arbre lu : <chemin> — HEAD : <sha complet> — plage : <base>..<sha> ».
+- Puis chaque constat : numéro, gravité (sécurité / important / mineur), fichier:ligne, ce qui ne va pas, un scénario concret, la correction proposée. Chaque fichier cité doit appartenir à la liste git diff --name-only ci-dessus ; si un constat concerne un fichier hors de cette liste, dis-le explicitement.
+- Si tu ne trouves rien d'un type, dis-le.
+
+AVANT DE RÉPONDRE, écris ton rapport complet, tel quel, dans le fichier /home/claude/reviews-hors-arbre/review-bons-cadeaux-a1bis.md (hors du dépôt ; crée le dossier si besoin). Ta réponse finale reprend le même texte.
+```
+
+### 4.2 Fichiers cités, contre `git diff --name-only 978f962e..a72e54a5` (7 fichiers)
+
+Le rapport dit avoir lu `/home/claude/hotesmart-lien-site` à
+`a72e54a58fe15611305ac3bfed7208c93714cd0d`. Fichiers de ses constats :
+`lib/bons-cadeaux/contenu.js`, `tests/bons-cadeaux-regles.test.js`,
+`pages/offrir.html` — tous dans le diff. Deux fichiers hors diff sont nommés,
+et le rapport le dit lui-même : `api/bon-public.js` (« lu seulement », aucun
+constat) et `lib/notifications/textes.js` (constat 7, homonymie).
+
+### 4.3 Le rapport, tel que rendu
+
+Arbre lu : /home/claude/hotesmart-lien-site — HEAD : a72e54a58fe15611305ac3bfed7208c93714cd0d — plage : 978f962efff318f6705d2364aabc0b0cee78ff90..a72e54a58fe15611305ac3bfed7208c93714cd0d
+
+Fichiers du diff (git diff --name-only) : docs/kb/bons-cadeaux.md, docs/specs/spec-bons-cadeaux.md, lib/bons-cadeaux/contenu.js, pages/bon.html, pages/offrir.html, tests/bons-cadeaux-pages.test.js, tests/bons-cadeaux-regles.test.js. Tous les constats ci-dessous portent sur ces fichiers.
+
+Mesures faites :
+- Tests ciblés : 27/27 verts. Les six fichiers bons-cadeaux-* : 97/97. Suite complète dans l'arbre : 9643 tests, 9643 verts, 0 rouge. Arbre resté propre (git status vide).
+- Contre-épreuve hors de l'arbre (git archive des deux SHA dans /tmp/review-a1bis) : les 4 tests neufs passés contre le code d'avant donnent 4 rouges, 23 verts. Aucun ne passe contre l'ancien code.
+- Mutations hors de l'arbre : 7 mutations des pages testées (href bâti depuis `site`, `site_url` pris sans contrôle https, `rel` retiré, `target` retiré), 7 rouges sur 7. 8 mutations de `lienDuSite` testées : 2 restent vertes (constat 2).
+- Sonde de `lienDuSite` sur environ 50 entrées hostiles (schémas, IDN, Unicode, IP, ports, identifiants, échappements).
+
+---
+
+## Sécurité
+
+**Rien de grave.** Je n'ai trouvé aucun `href` exécutable et aucune injection HTML :
+- `lienDuSite` rend toujours soit `''`, soit `u.href` d'un `new URL` dont le protocole vaut `https:` et dont l'hôte respecte `HOTE_PUBLIC`. `javascript:`, `data:`, `vbscript:`, `mailto:`, `http:`, `//…`, `https:/x`, `https:x`, identifiant, port non standard, IPv4 (y compris en hexa, `0x7f.1`), IPv6, `localhost` et anti-slash ne donnent aucun lien.
+- Les deux pages n'écrivent le `href` que par propriété DOM, à partir de `site_url`, et seulement s'il commence par `https://`. Le texte passe par `textContent`.
+- `target=_blank` est toujours accompagné de `rel=noopener`.
+- L'e-mail n'utilise ni `site` ni `site_url`.
+- Rien côté serveur ne récupère `site_url` (pas de SSRF possible). Un hôte « interne » comme `metadata.google.internal` reçoit bien un lien, mais c'est le navigateur du visiteur qui l'ouvre : ce n'est pas un risque.
+
+### 1. Sécurité (faible) : lib/bons-cadeaux/contenu.js:160-167. Le texte affiché et la destination du lien peuvent différer à cause de l'Unicode
+
+**Ce qui ne va pas.** Le parseur d'URL applique la conversion IDNA (UTS-46) à l'hôte. Certains caractères y deviennent un point, ou une autre lettre. La page, elle, affiche le texte brut. Un texte peut donc ressembler au vrai site et mener ailleurs. Mesuré :
+- `coeurdevie65.com∕la-bulle.fr` (U+2215, une barre de division qui ressemble à « / ») s'affiche comme un chemin de coeurdevie65.com. Il donne pourtant `https://coeurdevie65.xn--comla-bulle-wh8f.fr/`, un domaine que n'importe qui peut acheter.
+- `ofurofutari.fr。evil.com` (U+3002) et `ofurofutari.fr．evil.com` (U+FF0E) donnent `https://ofurofutari.fr.evil.com/`.
+- `ⓔⓥⓘⓛ.com` donne `https://evil.com/`.
+- `ofurofutari.fr` suivi d'une espace de largeur nulle (U+200B) donne `https://ofurofutari.fr/`. C'est sans danger, mais le texte et le lien ne sont plus identiques.
+
+**Portée.** Seul l'auteur du texte de l'offre peut le faire : Thierry aujourd'hui par SQL, demain l'écran des offres du lot C, et peut-être un membre délégué. Un tel auteur pourrait déjà écrire `evil.com` en clair. Ce que le piège ajoute, c'est un lien dont le texte imite le site légitime. Or le commentaire du code dit que la règle protège justement ce futur écran.
+
+**Scénario.** Au lot C, un membre délégué (ou un compte compromis) saisit `coeurdevie65.com∕la-bulle.fr`. L'acheteur lit « coeurdevie65.com/la-bulle.fr » sur la page d'achat, clique, et arrive sur un domaine tiers.
+
+**Correction.** Refuser tout caractère hors de l'ASCII imprimable avant de parser :
+
+    if (/[^\x21-\x7e]/.test(s)) return ''   // (après trim)
+
+Le texte reste affiché, il n'y a simplement pas de lien. Le coût : un domaine accentué (`café.fr`) n'a plus de lien, sauf s'il est saisi sous sa forme `xn--caf-dma.fr`. Ajouter les quatre cas ci-dessus au test de `lienDuSite`.
+
+Je n'ai trouvé aucune autre faille de sécurité.
+
+## Important
+
+**Aucune régression trouvée.** Vérifié :
+- **pages/bon.html.** `.bien` est un `flex` en colonne : le `<a>` y devient un bloc, comme le `<div>` d'avant. Hauteur et taille de police inchangées. Le soulignement est retiré à l'impression, et la page avait déjà `<meta name="referrer" content="no-referrer">`.
+- **pages/offrir.html.** `.site` est en `inline-block`, sans effet sur la grille.
+- **api/bon-public.js** (hors diff, lu seulement). `site_url` s'ajoute aux cartes des trois langues, pour `page=offrir` comme pour `page=utiliser`. `utiliser.html` ne l'affiche pas. Le test « la page publique ne voit ni compte, ni préfixe, ni lien de réservation » reste vert : il teste la clé `lien`, pas `site_url`.
+- **E-mail et contenuDuBon.** L'e-mail est inchangé. `contenuDuBon` reçoit `site_url` par `cartesDesBiens`.
+
+## Tests
+
+### 2. Mineur : tests/bons-cadeaux-regles.test.js:165. Le cas du port ne teste pas la garde du port
+
+**Ce qui ne va pas.** `'ofurofutari.fr:8080'` est refusé par `SCHEMA` : `ofurofutari.fr:` a la forme d'un schéma. La garde `u.port` (contenu.js:165) n'est jamais atteinte. Mesuré : retirer `|| u.port` laisse les 27 tests verts.
+
+De même, retirer toute la garde `SCHEMA` (contenu.js:161) laisse tout vert. Chaque entrée à schéma de la liste est refusée plus loin : port invalide pour `javascript:alert(1)`, `data:` et `vbscript:` ; identifiant pour `mailto:` ; hôte sans point pour `http://…`. Le résultat reste sûr, c'est une défense en profondeur, mais le test ne prouve pas la garde qu'il semble viser.
+
+**Scénario.** Une retouche future supprime `u.port`. Plus aucun test ne rougit, et `https://ofurofutari.fr:8080` redevient un lien.
+
+**Correction.** Ajouter `'https://ofurofutari.fr:8080'` aux refus, et `'https://ofurofutari.fr:443/x'` (rend `https://ofurofutari.fr/x`) aux acceptations. Pour `SCHEMA`, ajouter un cas que seule cette garde refuse : `'evil.fr:443'` rend `''` aujourd'hui, mais `https://evil.fr/` sans la garde.
+
+Le reste des tests prouve ce qu'il annonce :
+- Les deux tests de pages couvrent le href bâti depuis `site`, un `site_url` non https, `rel` et `target`. Chacune de ces mutations les fait rougir.
+- Le test des cartes vérifie que `contenuDuBon` transmet le lien.
+- Aucun test neuf ne dépend de l'horloge.
+
+## Mineur
+
+### 3. Mineur : pages/offrir.html:171. `rel="noopener"` sans `noreferrer`, et aucune politique de referrer sur la page
+
+`bon.html` a `no-referrer`, `offrir.html` n'a rien. Avec la politique par défaut, le site de l'hôte reçoit seulement l'origine `hotesmart.vercel.app`. Un navigateur ancien enverrait toute l'URL `/offrir/<jeton>?lang=…&utm_source=…`. Ce jeton n'est pas secret (c'est l'adresse publique de la boutique), donc rien de grave. Correction : `rel = 'noopener noreferrer'`, pour s'aligner sur `bon.html` et sur la marque blanche.
+
+### 4. Mineur : lib/bons-cadeaux/contenu.js:159. `String(site)` accepte une valeur qui n'est pas du texte
+
+Un JSON `"site": ["ofurofutari.fr"]` produit le lien `https://ofurofutari.fr/`, et la page affiche le tableau converti en texte. C'est sans danger. Correction : `if (typeof site !== 'string') return ''`.
+
+### 5. Mineur, déjà là avant le lot : lib/bons-cadeaux/contenu.js:144. `texteOffre` remplace la fiche entière d'un bien d'une langue à l'autre
+
+La fusion des langues se fait bien par bien, pas champ par champ. Si la fiche ES d'un bien n'a pas de `site`, le site et son lien disparaissent en espagnol. Aucun effet aujourd'hui : le SQL de Thierry porte `site` dans les trois langues. C'est à garder en tête pour l'écran du lot C, car un site ne dépend pas de la langue.
+
+### 6. Mineur : pages/offrir.html:46. Un texte long sans espace peut déborder
+
+`.bien .site` n'a pas `overflow-wrap: anywhere`. Un texte long et sans espace, jusqu'à 200 caractères pour un lien et sans limite pour un texte seul, peut dépasser la carte sur téléphone. `bon.html` avait déjà ce cas avant le lot.
+
+### 7. Remarque
+
+Un autre `lienDuSite(site, chemin)`, avec un autre rôle, existe déjà dans `lib/notifications/textes.js` (hors diff). Ce doublon de nom peut prêter à confusion dans une recherche.
+
+### 4.4 Sort des 7 constats
+
+| n° | gravité | sort | test qui le prouve |
+|---|---|---|---|
+| 1 | sécurité (faible) | corrigé : `urlDuSite` refuse tout caractère hors de l'ASCII imprimable (`[^\x21-\x7e]`) — le texte reste affiché, sans lien ; un domaine accentué n'a de lien que saisi en `xn--…` | « LE TEST QUI COMPTE : un lien de site… » (5 cas Unicode + `café.fr`) ; mutation : retirer la garde rougit le test |
+| 2 | mineur (tests) | corrigé : `https://ofurofutari.fr:8080` (seule la garde `u.port` le refuse), `evil.fr:443` (seule `SCHEMA` le refuse), `https://ofurofutari.fr:443/x` accepté | même test ; mutations : retirer `u.port` ou `SCHEMA` rougit |
+| 3 | mineur | corrigé : `rel="noopener noreferrer"` sur les deux pages | tests de pages ; mutation sur chaque page rougit |
+| 4 | mineur | corrigé : `urlDuSite` refuse une valeur qui n'est pas du texte ; la carte rend `site: ''` | même test (`['ofurofutari.fr']`) |
+| 5 | mineur, antérieur au lot | **pas de code** : `texteOffre` remplace la fiche entière d'un bien d'une langue à l'autre ; KB §6, dette 5, à traiter avec l'écran des offres (lot C) | — |
+| 6 | mineur | corrigé : `overflow-wrap: anywhere` sur `.bien .site` des deux pages | — (rendu) |
+| 7 | remarque | corrigé : la fonction s'appelle `urlDuSite` (plus d'homonymie avec `lib/notifications/textes.js`) | — |
+
+**Constat 1 classé sécurité par la review** : il appelle une seconde et
+dernière review, limitée au diff des correctifs (règle « une review par
+commit »). Elle est tracée au §4.5.
+
+### 4.5 Review 2 — limitée au diff des correctifs, et dernière
+
+Seconde review au titre du constat 1 (sécurité), limitée à
+`a72e54a5..b76f9363`. Règle « une review par commit » : c'est la dernière ;
+ce qu'elle trouve se corrige sans nouvelle review.
+
+#### Le brief, tel qu'envoyé
+
+```
+Tu fais la SECONDE et DERNIÈRE review d'un petit lot du dépôt HôteSmart, LIMITÉE AU DIFF DES CORRECTIFS. LECTURE SEULE : tu ne modifies aucun fichier du dépôt, tu ne commites rien, tu ne pousses rien, tu ne fais aucun checkout.
+
+ARBRE À LIRE, ET AUCUN AUTRE : /home/claude/hotesmart-lien-site (worktree git). Ne sors pas de cet arbre ; n'ouvre pas /home/claude/hotesmart (clone principal, autre branche).
+BRANCHE : bons-cadeaux-lien-site
+PLAGE EXACTE À RELIRE : a72e54a58fe15611305ac3bfed7208c93714cd0d..b76f936302c93b72e0cd3f006b06111d11e0b633
+Commence par : cd /home/claude/hotesmart-lien-site && git rev-parse HEAD && git diff --name-only a72e54a58fe15611305ac3bfed7208c93714cd0d..b76f936302c93b72e0cd3f006b06111d11e0b633
+Le HEAD doit être b76f936302c93b72e0cd3f006b06111d11e0b633 ; sinon arrête-toi et dis-le.
+
+CONTEXTE : le lot (commit a72e54a5) affiche sur les pages publiques des bons cadeaux (pages/offrir.html, pages/bon.html) l'adresse du site de chaque logement, en lien seulement si lib/bons-cadeaux/contenu.js en tire une URL https sûre côté serveur (`site_url`). Une première review a rendu 7 constats ; son rapport et le sort de chaque constat sont dans docs/recette/reviews-bons-cadeaux-a1.md §4. Le commit b76f9363 corrige les constats 1, 2, 3, 4, 6 et 7. Le constat 1 (sécurité, faible) : l'Unicode du nom d'hôte, converti par l'IDNA de `new URL`, faisait diverger le texte affiché et la destination du lien ; correctif = refus de tout caractère hors de l'ASCII imprimable dans `urlDuSite`.
+
+CE QUE TU CHERCHES, dans CE DIFF SEULEMENT :
+1. Les correctifs ferment-ils vraiment ce qu'ils annoncent (en particulier le constat 1 : reste-t-il une entrée ASCII imprimable dont le texte affiché et la destination du lien divergent, ou qui produit un href non https) ?
+2. Un correctif a-t-il cassé autre chose (régression créée par le correctif lui-même) ?
+3. Les tests ajoutés prouvent-ils ce qu'ils disent (un test qui passerait sans le correctif) ?
+Ne rouvre pas le reste du lot : il a déjà été relu.
+
+Tu peux lancer : node --test tests/bons-cadeaux-pages.test.js tests/bons-cadeaux-regles.test.js (node_modules est un lien symbolique présent).
+
+FORMAT, en français :
+- Première ligne : « Arbre lu : <chemin> — HEAD : <sha complet> — plage : <base>..<sha> ».
+- Chaque constat : numéro, gravité (sécurité / important / mineur), fichier:ligne, ce qui ne va pas, scénario concret, correction proposée. Chaque fichier cité doit appartenir au git diff --name-only ci-dessus ; sinon dis-le explicitement.
+- Si tu ne trouves rien, dis-le.
+
+AVANT DE RÉPONDRE, écris ton rapport complet, tel quel, dans /home/claude/reviews-hors-arbre/review2-bons-cadeaux-a1bis.md (hors du dépôt). Ta réponse finale reprend le même texte.
+```
+
+#### Fichiers cités, contre `git diff --name-only a72e54a5..b76f9363` (8 fichiers)
+
+Le rapport dit avoir lu `/home/claude/hotesmart-lien-site` à
+`b76f936302c93b72e0cd3f006b06111d11e0b633`. Ses constats citent
+`lib/bons-cadeaux/contenu.js`, `tests/bons-cadeaux-regles.test.js`,
+`docs/recette/reviews-bons-cadeaux-a1.md`, `docs/kb/bons-cadeaux.md` et
+`docs/specs/spec-bons-cadeaux.md` — tous dans le diff. Hors diff, nommés par
+le rapport lui-même : `api/bon-public.js` et `lib/notifications/textes.js`
+(lus par grep, aucun constat).
+
+#### Le rapport, tel que rendu
+
+Arbre lu : /home/claude/hotesmart-lien-site — HEAD : b76f936302c93b72e0cd3f006b06111d11e0b633 — plage : a72e54a58fe15611305ac3bfed7208c93714cd0d..b76f936302c93b72e0cd3f006b06111d11e0b633
+
+Fichiers du diff (git diff --name-only) : docs/kb/bons-cadeaux.md, docs/recette/reviews-bons-cadeaux-a1.md, docs/specs/spec-bons-cadeaux.md, lib/bons-cadeaux/contenu.js, pages/bon.html, pages/offrir.html, tests/bons-cadeaux-pages.test.js, tests/bons-cadeaux-regles.test.js. Les deux constats ci-dessous portent sur ces fichiers.
+
+Mesures faites :
+- Tests ciblés dans l'arbre : 27/27. Les six fichiers bons-cadeaux-* (copie `git archive` de b76f9363 dans /tmp/review2-a1bis) : 97/97. Arbre du dépôt resté propre (`git status --short` vide).
+- Mutations, toutes hors de l'arbre (copie /tmp) :
+  - retrait de la garde ASCII (`/[^\x21-\x7e]/`) : 1 rouge, sur « coeurdevie65.com∕la-bulle.fr ». Les six cas Unicode du test, passés un par un contre la version sans garde, donnent chacun un lien : aucun n'est un cas mort ;
+  - retour à `String(site)` : 1 rouge, sur `['ofurofutari.fr']` ;
+  - retrait de `|| u.port` : 1 rouge ; retrait de la garde `SCHEMA` : 1 rouge ;
+  - `rel = 'noopener'` sur offrir.html seule, puis sur bon.html seule : 1 rouge chaque fois. La boucle du test n'est pas vide : chaque test exige exactement un `a.site` ;
+  - retour de la carte à `site: x.site || ''` : **27 verts** (constat 2).
+- Renommage `lienDuSite` → `urlDuSite` : aucun consommateur de l'ancien nom dans l'arbre. `grep -rIl lienDuSite` (hors node_modules et .git) ne trouve que `lib/notifications/textes.js`, qui a sa propre fonction, et les docs. `api/bon-public.js` (hors diff, lu par grep seulement) n'importe que `cartesDesBiens` et les autres fonctions, pas cette fonction.
+- Sonde de `urlDuSite` sur environ 35 entrées en ASCII imprimable : schémas, port, `:443`, `:0443`, `:` vide, `?`, `#`, `..`, `%2e%2e`, accolades, IPv4 hexa, `xn--`, point final, pour-cent.
+
+---
+
+## Sécurité
+
+### 1. Sécurité (faible) : lib/bons-cadeaux/contenu.js:168-174. Le correctif du constat 1 se contourne en ASCII imprimable : un pour-cent dans le nom d'hôte
+
+**Ce qui ne va pas.** Pour une URL `https`, le parseur décode les `%XX` du nom d'hôte **avant** la conversion IDNA. La garde `[^\x21-\x7e]` (ligne 168) teste le texte brut, et `%E3%80%82` est de l'ASCII imprimable. L'Unicode refusé en clair passe donc encodé, et l'IDNA le convertit comme avant. `HOTE_PUBLIC` (ligne 174) teste le nom d'hôte une fois décodé, donc il ne voit rien. Mesuré sur `urlDuSite` à HEAD :
+
+| texte saisi (affiché tel quel) | `site_url` rendu |
+|---|---|
+| `ofurofutari.fr%2Eevil.com` | `https://ofurofutari.fr.evil.com/` |
+| `ofurofutari.fr%E3%80%82evil.com` | `https://ofurofutari.fr.evil.com/` |
+| `coeurdevie65.com%E2%88%95la-bulle.fr` | `https://coeurdevie65.xn--comla-bulle-wh8f.fr/` |
+| `%E2%93%94%E2%93%A5%E2%93%98%E2%93%9B.com` | `https://evil.com/` |
+| `ofurofutari%2efr`, `%6Ffurofutari.fr` | `https://ofurofutari.fr/` (sans danger, mais texte ≠ destination) |
+
+On retrouve les quatre destinations mesurées au constat 1, par une autre porte. Le commentaire du correctif pose la règle « le texte AFFICHÉ et la destination doivent être les mêmes caractères ». Cette règle n'est pas tenue. La KB (ligne 240) et la spec (ligne 861) disent « en ASCII seulement » comme si cela suffisait.
+
+**Ce qui ne pose pas problème.** C'est le seul écart trouvé. Toutes les autres normalisations en ASCII gardent l'hôte que le texte montre :
+- majuscules → minuscules ;
+- `:443`, `:0443` et `:` vide s'effacent ;
+- `..` et `%2e%2e` sont résolus **dans le chemin** ;
+- `{` et `}` sont encodés dans le chemin ;
+- les IPv4 numériques sont refusées par `HOTE_PUBLIC`.
+
+Avec `evil.com#.ofurofutari.fr`, le texte montre le vrai hôte en premier, caractère pour caractère. Aucun `href` non https : la fonction ne rend que `''` ou `u.href` avec `protocol === 'https:'`, et les pages le contrôlent encore.
+
+**Portée.** La même que celle du constat 1 : seul l'auteur du texte de l'offre peut le faire (SQL aujourd'hui, écran du lot C demain). Le leurre est moins fluide que l'Unicode, puisque les `%` restent visibles. Mais `coeurdevie65.com%2Ela-bulle.fr` se lit comme « coeurdevie65.com suivi d'un bout encodé » et mène à un sous-domaine de `la-bulle.fr`.
+
+**Scénario.** Au lot C, un membre délégué saisit `coeurdevie65.com%2Ela-bulle.fr`. L'acheteur voit une adresse qui commence par coeurdevie65.com, clique, et arrive sur `coeurdevie65.com.la-bulle.fr`, un domaine tiers.
+
+**Correction proposée.** Elle est éprouvée sur une copie hors de l'arbre : 27/27 verts, et les cinq entrées du tableau ci-dessus sont refusées. Juste avant la ligne 174 :
+
+```js
+const hote = brut.slice(8).split(/[/?#]/)[0].toLowerCase().replace(/:443$/, '')
+if (hote !== u.hostname) return ''
+```
+
+Ce contrôle fait respecter la règle elle-même (le nom d'hôte saisi est celui de la destination) au lieu d'énumérer des caractères. Il refuse aussi `:0443` et `:` vide, ce qui ne coûte rien. `xn--caf-dma.fr`, `HTTPS://Ofurofutari.fr`, `https://ofurofutari.fr:443/x`, les `%` dans le chemin, `?` et `#` gardent leur lien.
+
+Variante minimale : refuser `%` dans la seule partie hôte (`if (hote.includes('%')) return ''`).
+
+Dans les deux cas :
+- ajouter au test (tests/bons-cadeaux-regles.test.js:171-174) au moins `ofurofutari.fr%2Eevil.com`, `coeurdevie65.com%E2%88%95la-bulle.fr` et `%E2%93%94%E2%93%A5%E2%93%98%E2%93%9B.com` ;
+- remplacer « en ASCII seulement » par « en ASCII seulement, sans `%` dans le nom de domaine » dans la KB (ligne 240) et dans la spec (ligne 861).
+
+Je n'ai trouvé aucune autre faille de sécurité dans les correctifs.
+
+## Important
+
+**Aucune régression trouvée** dans ce que les correctifs ont changé :
+- **Renommage.** Aucun appelant de l'ancien nom exporté (voir les mesures).
+- **`if (typeof site !== 'string')`.** Le cas `null` est couvert, comme `undefined` et `42`. Toutes les entrées que la garde `\s` d'avant refusait sont refusées par `[^\x21-\x7e]`, qui en couvre l'ensemble. `trim()` passe avant la garde : une espace Unicode **aux bords** (U+3000, U+FEFF) garde le lien, mais l'hôte reste celui du texte, donc sans effet.
+- **`site: typeof x.site === 'string' ? x.site : ''`.** Les pages n'affichent le site que si `x.site` / `b.site` n'est pas vide (offrir.html:250, bon.html:151). Une valeur autre que du texte n'est plus affichée. C'est voulu.
+- **`rel="noopener noreferrer"`** sur les deux pages : pas d'effet de bord.
+- **`overflow-wrap: anywhere`**, avec `max-width: 100%` sur offrir.html. Pas d'effet hors du cas du débordement visé. **Non mesuré au rendu** : aucun test ne le couvre, et le rapport §4.4 le dit.
+
+## Tests
+
+### 2. Mineur : lib/bons-cadeaux/contenu.js:188 et docs/recette/reviews-bons-cadeaux-a1.md:570. La moitié « carte » du constat 4 n'a pas de test
+
+**Ce qui ne va pas.** Le tableau §4.4 (ligne 570) dit que le constat 4 est corrigé, que « la carte rend `site: ''` », et donne comme preuve « même test (`['ofurofutari.fr']`) ». Or ce test n'appelle que `urlDuSite`. Mesuré : remettre `site: x.site || ''` à la ligne 188 laisse **27 tests verts**. Seule la moitié `urlDuSite` du correctif est prouvée.
+
+**Scénario.** Une retouche de `cartesDesBiens` remet `x.site || ''`. Aucun test ne rougit, et une valeur autre que du texte (`["ofurofutari.fr"]`, `{}`) s'affiche convertie en texte (« [object Object] »). C'est sans danger, mais le registre affirme une preuve qui n'existe pas.
+
+**Correction proposée.** Dans le test « les cartes des biens portent le texte du site ET son lien… », ajouter un bien `p3: { site: ['ofurofutari.fr'] }`, attendu `['', '']`. Ou bien corriger la colonne « test qui le prouve » de la ligne 570.
+
+Les autres tests ajoutés prouvent ce qu'ils annoncent : chaque garde visée rougit quand on la retire (voir les mesures), et aucun ne dépend de l'horloge.
+
+Remarque, sans constat : contre le code d'avant (a72e54a5), le test des règles rougit pour une raison qui n'est pas la sienne (`K.urlDuSite is not a function`, à cause du renommage). La preuve valable est donc la mutation, et non la contre-épreuve sur l'ancien SHA. Le §4.4 s'appuie bien sur les mutations.
+
+## Mineur
+
+Rien d'autre. Le §4.4 renvoie à un « §4.5 » qui n'existe pas encore : il recevra cette review.
+
+#### Sort des 2 constats — corrigés sans nouvelle review
+
+| n° | gravité | sort | test qui le prouve |
+|---|---|---|---|
+| 1 | sécurité (faible) | corrigé par la correction proposée : `urlDuSite` compare le nom d'hôte **saisi** (casse et `:443` effacés) à `u.hostname`, et refuse s'ils diffèrent ; un `%` dans le chemin, `?` et `#` gardent leur lien. KB §5 et spec §15 : « nom de domaine saisi identique à celui de la destination » | « LE TEST QUI COMPTE : un lien de site… » (7 cas `%XX` + un chemin `%20` accepté) ; mutation : retirer la comparaison rougit le test |
+| 2 | mineur (tests) | corrigé : le test des cartes porte un bien `site: ['ofurofutari.fr']`, attendu `['', '']` | « les cartes des biens… » ; mutation : `x.site \|\| ''` rougit |
+
+**Ce que la mutation a aussi montré** : retirer désormais la garde ASCII
+laisse les tests verts — la comparaison du nom d'hôte refuse aussi tous les cas
+Unicode du constat 1 de la review 1. La garde ASCII reste, en défense en
+profondeur (elle refuse aussi l'Unicode du chemin, sans enjeu de sécurité) ;
+c'est la comparaison qui porte la règle.
+
+
+---
+
+## 5. Commit D22 — un QR par logement (review 1 de ce commit)
+
+Décision de Thierry du 1er décembre 2026, en recette d'A1-bis (spec D22,
+§15 bis). Commit `b9e2aed231067a801e78975e396f4dedb3f6dc69` sur la branche
+`bons-cadeaux-lien-site`. **Il touche l'envoi au voyageur** (l'e-mail à
+l'acheteur) : droit à une review de plus, limitée aux correctifs, et c'est la
+dernière.
+
+### 5.1 Le brief, tel qu'envoyé
+
+```
+Tu fais la review de code d'un commit du dépôt HôteSmart. LECTURE SEULE : tu ne modifies aucun fichier du dépôt, tu ne commites rien, tu ne pousses rien, tu ne fais aucun checkout.
+
+ARBRE À LIRE, ET AUCUN AUTRE : /home/claude/hotesmart-lien-site (worktree git). Ne sors pas de cet arbre ; n'ouvre pas /home/claude/hotesmart (clone principal, autre branche).
+BRANCHE : bons-cadeaux-lien-site
+PLAGE EXACTE : 64ebe5ce24ebc8ad11e94fc2c9157241ef140b77..b9e2aed231067a801e78975e396f4dedb3f6dc69
+Commence par : cd /home/claude/hotesmart-lien-site && git rev-parse HEAD && git diff --name-only 64ebe5ce24ebc8ad11e94fc2c9157241ef140b77..b9e2aed231067a801e78975e396f4dedb3f6dc69
+Le HEAD doit être b9e2aed231067a801e78975e396f4dedb3f6dc69 ; sinon arrête-toi et dis-le.
+
+CE QUE FAIT LE COMMIT (spec : docs/specs/spec-bons-cadeaux.md D22 et §15 bis ; KB : docs/kb/bons-cadeaux.md) : sur le bon cadeau imprimable (pages/bon.html, page publique sans authentification, A4 paysage), le QR unique vers la page « Utiliser mon bon » devient : un QR PAR LOGEMENT, qui mène au site du logement (`site_url`, URL https sûre bâtie côté serveur par urlDuSite, déjà relue), et un petit QR « Infos et conditions » vers « Utiliser mon bon ». Les SVG sont dessinés par le serveur (api/bon-public.js, lecture du bon, bibliothèque qrcode). Les libellés et la première étape « Comment réserver » de l'e-mail à l'acheteur changent (lib/bons-cadeaux/contenu.js), en FR/ES/EN. Ce lot touche l'ENVOI AU VOYAGEUR (l'e-mail).
+
+CE QUE JE VEUX QUE TU CHERCHES, par ordre d'importance :
+1. Sécurité : un QR ou un SVG peut-il mener ailleurs que vers site_url https, ou injecter du HTML/du script dans la page (innerHTML d'un SVG) ? La page peut-elle afficher un QR pour un logement sans site_url https ? Le serveur peut-il dessiner un QR depuis autre chose que site_url ?
+2. Régressions : l'e-mail (texte, échappement, les trois langues), la lecture du bon (bon annulé, logement sans site, erreur de qrcode), la mise en page imprimée (une seule page A4 ; le bon a une hauteur fixe de 794 px et overflow hidden), le libellé `scanner` retiré : reste-t-il un consommateur ?
+3. Les tests : prouvent-ils ce qu'ils annoncent ? Un test neuf qui passerait contre le code d'avant (64ebe5ce), ou pour une mauvaise raison ?
+4. Le reste (mineur) en quelques lignes.
+
+Tu peux lancer : node --test tests/bons-cadeaux-pages.test.js tests/bons-cadeaux-regles.test.js tests/bons-cadeaux-public.test.js (node_modules est un lien symbolique présent). Google Chrome sans écran est disponible (/usr/bin/google-chrome, et playwright en Python) si tu veux mesurer la mise en page ; travaille alors hors de l'arbre (copie par git archive dans /tmp).
+
+FORMAT, en français :
+- Première ligne : « Arbre lu : <chemin> — HEAD : <sha complet> — plage : <base>..<sha> ».
+- Chaque constat : numéro, gravité (sécurité / important / mineur), fichier:ligne, ce qui ne va pas, scénario concret, correction proposée. Chaque fichier cité doit appartenir au git diff --name-only ci-dessus ; sinon dis-le explicitement.
+- Si tu ne trouves rien d'un type, dis-le.
+
+AVANT DE RÉPONDRE, écris ton rapport complet, tel quel, dans /home/claude/reviews-hors-arbre/review-bons-cadeaux-d22.md (hors du dépôt). Ta réponse finale reprend le même texte.
+```
+
+### 5.2 Fichiers cités, contre `git diff --name-only 64ebe5ce..b9e2aed2` (8 fichiers)
+
+Le rapport dit avoir lu `/home/claude/hotesmart-lien-site` à
+`b9e2aed231067a801e78975e396f4dedb3f6dc69`. Ses constats citent
+`pages/bon.html`, `lib/bons-cadeaux/contenu.js`, `api/bon-public.js`,
+`docs/specs/spec-bons-cadeaux.md` et `tests/bons-cadeaux-pages.test.js` — tous
+dans le diff. Hors diff, nommés par le rapport lui-même : `pages/utiliser.html`
+(constat 1, la phrase d'attente) et `docs/recette/recette-bons-cadeaux-a1.md`
+(§5 du rapport).
+
+### 5.3 Le rapport, tel que rendu
+
+Arbre lu : /home/claude/hotesmart-lien-site — HEAD : b9e2aed231067a801e78975e396f4dedb3f6dc69 — plage : 64ebe5ce24ebc8ad11e94fc2c9157241ef140b77..b9e2aed231067a801e78975e396f4dedb3f6dc69
+
+Fichiers du diff (git diff --name-only) : api/bon-public.js, docs/kb/bons-cadeaux.md, docs/specs/spec-bons-cadeaux.md, lib/bons-cadeaux/contenu.js, pages/bon.html, tests/bons-cadeaux-pages.test.js, tests/bons-cadeaux-public.test.js, tests/bons-cadeaux-regles.test.js. Lecture seule : rien n'a été modifié dans l'arbre. Mesures et mutations faites sur des copies `git archive` dans /tmp/review-d22.
+
+## 1. Sécurité
+
+Aucun constat.
+- Le serveur ne dessine un QR que depuis `contenu.url_utiliser` et `b.site_url` (api/bon-public.js:304-307). `site_url` sort uniquement de `urlDuSite` (contenu.js:201), et rien ne le réécrit entre `cartesDesBiens` et le dessin.
+- La page n'affiche un QR de logement que si `x.site` est présent, si `site_url` commence par `https://` et si `qr_svg` a la forme d'un SVG (bon.html:156 et 166). Un logement sans `site_url` https n'a donc jamais de QR, même si un SVG arrive.
+- Le SVG de `qrcode` ne contient aucune donnée d'entrée : seulement des `<path>` avec des coordonnées numériques (node_modules/qrcode/lib/renderer/svg-tag.js). L'`aria-label` est posé par `setAttribute`.
+- Mutations faites hors de l'arbre : sans la garde https (M1), sans la garde de forme SVG (M2), ou avec un QR dessiné depuis le texte `site` (M3), un test passe au rouge chaque fois.
+
+## 2. Constats
+
+**1. Important (argent du voyageur ; une décision produit est attendue) — pages/bon.html:170, lib/bons-cadeaux/contenu.js:37/71/101 (`scanner_bien`) et :51/85/115 (`email_etapes[0]`) ; garde concernée : api/bon-public.js:38 ; règle : docs/specs/spec-bons-cadeaux.md §4.4 (l. 308-313).**
+Le QR de chaque logement s'intitule « Réserver ce logement ». Il mène au site, puis au moteur. Or le moteur n'accepte pas encore le code : B1 n'est pas livré, `RESERVATION_PAR_BON_OUVERTE = false` et `redeem_opens_on` vaut 2026-12-18. Le §4.4 dit pourtant qu'on ne montre « **jamais** un lien de réservation tant que le moteur n'accepte pas le code : le bénéficiaire paierait le plein prix ». Avant ce commit, le seul QR menait à « Utiliser mon bon ». Cette page affiche « La réservation en ligne avec votre bon ouvre le … » (pages/utiliser.html:72 et 127-128 ; fichier **hors du diff**). Avec D22, le chemin principal du bon contourne ce filet, et l'étape 1 de l'e-mail aussi.
+Scénario : un bon acheté le 3 décembre, valable dès l'achat (D18), est offert aussitôt. Le 10 décembre, le bénéficiaire scanne « Réserver ce logement » et arrive sur coeurdevie65.com/la-bulle, puis dans le moteur. Il n'y a pas de case « carte cadeau » avant B1, donc il paie le plein prix et son code ne sert pas. De plus, un bon imprimé garde son libellé pour toujours.
+Le §15 bis ne parle pas de cette période entre la mise en production de D22 et celle de B1.
+Correction : c'est à Thierry de trancher (règle 7). Options :
+- (a) un libellé neutre sur le QR du logement (« Découvrir ce logement » / « Ver este alojamiento » / « Discover this place »), juste avant comme après B1 ;
+- (b) tant que la réservation par bon est fermée, porter sur le bon la phrase d'attente de « Utiliser mon bon », depuis contenu.js. `lire` devrait alors renvoyer `ouverte` et `ouvre_le` ;
+- (c) garder D22 hors production jusqu'à B1 ;
+- (d) accepter ce risque par écrit dans la spec.
+Pour l'e-mail, l'étape 1 devrait renvoyer d'abord au lien « Utiliser mon bon » tant que B1 n'est pas en production.
+
+**2. Mineur — pages/bon.html:166 (et :178, ligne d'avant ce lot).**
+`/^<svg[\s>]/` vérifie la forme du texte, mais ne le nettoie pas : `<svg onload=…>` passerait par `innerHTML`. Ce n'est pas exploitable, puisque le SVG vient de notre serveur. C'est la même confiance que la ligne 178, qui n'a aucun contrôle. Le message du test « aucun HTML injecté à la place du SVG » ne couvre que les chaînes qui ne commencent pas par `<svg`.
+Correction possible : afficher les deux QR par `<img src="data:image/svg+xml,…">`, où aucun script ne s'exécute. On peut aussi en rester là, en connaissance de cause.
+
+**3. Mineur (test) — tests/bons-cadeaux-pages.test.js:233-257.**
+Le test compte les QR, mais ne vérifie pas que chacun est dans la carte de SON logement. Deux mutations faites hors de l'arbre passent toute la suite :
+- M4 : le QR du 2e logement est placé dans la 1re carte ;
+- M5 : l'`aria-label` du 1er logement est mis sur tous les QR.
+Correction : pour chaque `.bien` qui a un `a.site`, vérifier que l'`aria-label` de son `.qr-bien [role=img]` est égal au `href` de son `a.site`. Le cas 1 a déjà deux sites différents.
+
+**4. Mineur — api/bon-public.js:304-309.**
+Le serveur dessine un QR pour TOUS les logements, alors que la page n'en montre que deux (bon.html:147, `slice(0, 2)`). Une offre de 3 logements ou plus paie donc des QR invisibles. De plus, avec `Promise.all`, l'échec d'un seul QR de logement rendrait le bon illisible (500) au lieu de l'afficher sans ce QR. Ce cas ne peut pas arriver aujourd'hui : `site_url` fait au plus ~210 caractères, et `qrcode` en accepte 2 331 au niveau M.
+Correction : rien d'obligatoire ; au plus un `slice(0, 2)` côté serveur.
+
+**5. Mineur (impression et scan) — pages/bon.html:59-60 et 66-68.**
+- QR « Infos et conditions » : version 6, 41 modules. Le jeton de l'offre est en hexadécimal minuscule, donc encodé en mode octet. À 68 px, il mesure 18 mm, soit 0,44 mm par module.
+- QR des logements : versions 2 et 3, à 84 px = 22 mm, soit 0,77 à 0,89 mm par module.
+- Avec `margin: 0`, la phrase sous chaque QR est à 6 px. C'est moins que la zone blanche de 4 modules (6,6 px pour le QR d'infos, 11,6 à 13,4 px pour ceux des logements).
+
+Le scan sera probablement bon, mais il faut le vérifier en recette : un bon imprimé chez soi, scanné au téléphone, les trois QR. En cas de doute, il y a de la place : `.bas` mesure 154 px contre 170 avant. On peut passer l'écart à 8 px et 14 px, ou le QR d'infos à 72-76 px.
+
+**6. Mineur (texte de l'e-mail) — lib/bons-cadeaux/contenu.js:51-52 (et ES/EN).**
+L'étape 1 (« Scannez … le QR code du logement choisi ») est suivie de l'étape 2 (« Choisissez votre logement et vos dates »), qui la répète en partie. Le lien de l'e-mail s'appelle toujours « Réserver avec ce bon » (`email_reserver_lien`, inchangé), alors que la page vers laquelle il mène s'appelle désormais « Infos et conditions » sur le bon. Un logement sans `site_url` n'a pas de QR ; le « ou ouvrez le lien ci-dessous » couvre ce cas. Ces textes sont à faire valider par Thierry dans les trois langues (§12.1), à trancher avec le constat 1.
+
+## 3. Régressions : rien trouvé
+
+- `scanner` : plus aucun consommateur dans tout l'arbre (grep). Les seules mentions sont les nouveaux tests, qui vérifient son absence.
+- E-mail : les étapes passent toujours par `esc()`. Les nouvelles clés existent en FR, ES et EN. Les trois langues ont les mêmes clés ; seuls `hote_*` sont en français seul, et c'est voulu.
+- Lecture du bon : un bon annulé répond avant tout dessin de QR (inchangé). Un logement sans site ou avec un site douteux reçoit `''` (testé).
+- Mise en page mesurée dans Chrome sans écran, à l'écran et en mode impression, PDF compris :
+  - FR, ES et EN, textes courts : 1 page, `scrollHeight` = `clientHeight` = 794. `.bas` mesure 154 px (151 en EN), contre 170 px avant.
+  - Textes de l'acheteur à leur longueur maximale, bon réel : 794 = 794.
+  - Seul le bon de TEST (bandeau) avec ces textes maximaux dépasse. Il dépassait déjà avant ce commit, et davantage : conditions coupées de 3 px maintenant, de 20 px avant. Ce n'est pas une régression.
+- Les tailles de SVG annoncées dans la spec (1 139 et 1 572 octets) sont exactes.
+
+## 4. Tests
+
+- `node --test` sur les trois fichiers : 42 verts, 0 rouge.
+- Contre-épreuve (code de 64ebe5ce, tests de la tête, copie `git archive` dans /tmp) : les **3 tests neufs rougissent**, et les 39 autres restent verts. Aucun test neuf ne passe donc contre le code d'avant.
+- Mutations M1, M2 et M3 : chacune est attrapée. M4 et M5 ne le sont pas (constat 3).
+
+## 5. Hors diff (signalé, non constaté dans le diff)
+
+- docs/recette/recette-bons-cadeaux-a1.md:132 (fichier **hors du diff**) dit encore « scanner le QR » au singulier. La recette de D22 doit scanner les trois QR.
+
+### 5.4 Sort des 6 constats
+
+| n° | gravité | sort | preuve |
+|---|---|---|---|
+| 1 | important (argent du voyageur) | **tranché par Thierry** (1er décembre, 14 h 23) : « Découvrir ce logement » / « Descubrir este alojamiento » / « Discover this place », vrai avant comme après B1. Il demande B1 **le plus vite possible** ; la date d'ouverture de l'offre suivra sa mise en production. Spec §15 bis | test « D22 : les libellés… » (trois langues) |
+| 2 | mineur | corrigé : les deux QR s'affichent en `<img src="data:image/svg+xml,…">`, plus aucun `innerHTML` ; un SVG porteur de script n'est qu'une image | test des QR par logement (cas « `<svg onload>` ») ; mutation « retour à innerHTML » : 2 rouges |
+| 3 | mineur (tests) | corrigé : chaque carte a SON QR, l'`aria-label` de SON site et l'image de SON SVG ; deux SVG différents dans le cas 1 | mutations M4 (QR dans la 1re carte) et M5 (même `aria-label`) : rouges |
+| 4 | mineur | corrigé : le serveur ne dessine que les deux QR que le bon montre, et un QR qui échoue laisse le logement sans QR (`.catch`), le bon reste lisible | test serveur (3e logement sans QR) ; mutation « sans limite » : rouge |
+| 5 | mineur (impression) | corrigé : QR d'informations à 72 px, écart QR / phrase à 12 px (logements) et 10 px (informations). Mesuré : une page A4, rien ne déborde. **Scan des trois QR sur un bon imprimé : à la recette** | rendu en navigateur sans écran |
+| 6 | mineur (texte) | **tranché par Thierry** (« aligner ») : étape 2 « Choisissez vos dates. », lien « Infos et conditions », en FR/ES/EN | test « D22 : les libellés… » |
+
+### 5.5 Review 2 de D22 — limitée aux correctifs, et dernière
+
+Review de plus au titre de l'envoi au voyageur (exception du 27 octobre
+2026), limitée à `b9e2aed2..1d5b5fd6`. C'est la dernière : ce qu'elle trouve
+se corrige sans nouvelle review.
+
+#### Le brief, tel qu'envoyé
+
+```
+Tu fais la DERNIÈRE review d'un commit du dépôt HôteSmart, LIMITÉE AU DIFF DES CORRECTIFS (le commit touche l'envoi au voyageur, qui a droit à cette review de plus, et c'est la dernière). LECTURE SEULE : tu ne modifies aucun fichier du dépôt, tu ne commites rien, tu ne pousses rien, tu ne fais aucun checkout.
+
+ARBRE À LIRE, ET AUCUN AUTRE : /home/claude/hotesmart-lien-site (worktree git). Ne sors pas de cet arbre ; n'ouvre pas /home/claude/hotesmart (clone principal, autre branche).
+BRANCHE : bons-cadeaux-lien-site
+PLAGE EXACTE À RELIRE : b9e2aed231067a801e78975e396f4dedb3f6dc69..1d5b5fd6ee6bab19d1b75c351de61571dc355f78
+Commence par : cd /home/claude/hotesmart-lien-site && git rev-parse HEAD && git diff --name-only b9e2aed231067a801e78975e396f4dedb3f6dc69..1d5b5fd6ee6bab19d1b75c351de61571dc355f78
+Le HEAD doit être 1d5b5fd6ee6bab19d1b75c351de61571dc355f78 ; sinon arrête-toi et dis-le.
+
+CONTEXTE : le commit b9e2aed2 met sur le bon cadeau imprimable (pages/bon.html) un QR par logement vers son site (`site_url`, https sûr, bâti côté serveur) et un petit QR « Infos et conditions » ; il change des libellés et l'e-mail à l'acheteur (lib/bons-cadeaux/contenu.js), et la lecture du bon dessine les SVG (api/bon-public.js). Une review a rendu 6 constats ; son rapport et le sort de chacun sont dans docs/recette/reviews-bons-cadeaux-a1.md §5. Le commit 1d5b5fd6 les corrige : libellé « Découvrir ce logement » et e-mail aligné (décisions du product owner), QR affichés en <img src="data:image/svg+xml,…"> au lieu d'innerHTML, test qui lie chaque QR à sa carte, deux QR de logement au plus côté serveur avec .catch, tailles et écarts des QR.
+
+CE QUE TU CHERCHES, dans CE DIFF SEULEMENT :
+1. Les correctifs ferment-ils ce qu'ils annoncent ? En particulier : reste-t-il un chemin où un SVG ou du HTML entre dans le DOM ; l'image data: s'affiche-t-elle et s'imprime-t-elle (tu peux mesurer avec Google Chrome sans écran, /usr/bin/google-chrome et playwright en Python, sur une copie git archive dans /tmp) ; le .catch peut-il masquer une erreur qui devrait sonner ?
+2. Un correctif a-t-il cassé autre chose (e-mail dans les trois langues, échappement, accessibilité du QR, mise en page sur une page A4) ?
+3. Les tests ajoutés ou modifiés prouvent-ils ce qu'ils disent ?
+Ne rouvre pas le reste du lot.
+
+Tu peux lancer : node --test tests/bons-cadeaux-pages.test.js tests/bons-cadeaux-regles.test.js tests/bons-cadeaux-public.test.js (node_modules est un lien symbolique présent).
+
+FORMAT, en français :
+- Première ligne : « Arbre lu : <chemin> — HEAD : <sha complet> — plage : <base>..<sha> ».
+- Chaque constat : numéro, gravité (sécurité / important / mineur), fichier:ligne, ce qui ne va pas, scénario concret, correction proposée. Chaque fichier cité doit appartenir au git diff --name-only ci-dessus ; sinon dis-le explicitement.
+- Si tu ne trouves rien, dis-le.
+
+AVANT DE RÉPONDRE, écris ton rapport complet, tel quel, dans /home/claude/reviews-hors-arbre/review2-bons-cadeaux-d22.md (hors du dépôt). Ta réponse finale reprend le même texte.
+```
+
+#### Fichiers cités, contre `git diff --name-only b9e2aed2..1d5b5fd6` (8 fichiers)
+
+Le rapport dit avoir lu `/home/claude/hotesmart-lien-site` à
+`1d5b5fd6ee6bab19d1b75c351de61571dc355f78`. Ses constats citent
+`api/bon-public.js`, `docs/recette/reviews-bons-cadeaux-a1.md`,
+`tests/bons-cadeaux-pages.test.js`, `lib/bons-cadeaux/contenu.js` et
+`docs/specs/spec-bons-cadeaux.md` — tous dans le diff. Hors diff, nommé par le
+rapport lui-même : `vercel.json` (lu pour la CSP, aucun constat).
+
+#### Le rapport, tel que rendu
+
+Arbre lu : /home/claude/hotesmart-lien-site — HEAD : 1d5b5fd6ee6bab19d1b75c351de61571dc355f78 — plage : b9e2aed231067a801e78975e396f4dedb3f6dc69..1d5b5fd6ee6bab19d1b75c351de61571dc355f78
+
+Fichiers du diff (git diff --name-only) : api/bon-public.js, docs/recette/reviews-bons-cadeaux-a1.md, docs/specs/spec-bons-cadeaux.md, lib/bons-cadeaux/contenu.js, pages/bon.html, tests/bons-cadeaux-pages.test.js, tests/bons-cadeaux-public.test.js, tests/bons-cadeaux-regles.test.js.
+Lecture seule : rien n'a été modifié dans l'arbre (`git status --short` vide). Mesures et mutations faites sur des copies `git archive` dans /tmp/rv2-d22. Le rendu vient du vrai handler `api/bon-public.js` (action `lire`, base double), affiché dans Google Chrome sans écran.
+
+## Sécurité : aucun constat
+
+- Plus aucun SVG ni HTML n'entre dans le DOM. Les deux QR passent par `imageQr` (pages/bon.html:130-135) : un `<img>` créé par `createElement`, avec un `src` en `data:` encodé par `encodeURIComponent`. Il ne reste aucun `innerHTML` dans la page.
+- Mesuré dans Chrome : `#bon svg:not(.deco)` = 0. Dans jsdom, le cas `<svg onload><script>` ne produit qu'une image. Un SVG affiché dans un `<img>` n'exécute aucun script.
+- Aucune CSP ne bloque `data:` sur `/bon` (vercel.json, hors du diff : aucun en-tête sur cette route).
+
+## Ce qui est vérifié et tient
+
+**Affichage et impression.** Le bon a été rendu en FR, ES et EN, ainsi qu'en bon de TEST, avec des sites de 187 caractères et avec un seul logement. Dans tous les cas :
+- les 3 images sont chargées (`naturalWidth` 150, `complete`) ;
+- la hauteur du bon reste 794 = 794 et rien ne déborde ;
+- le PDF fait **1 page A4** (`pdfinfo`).
+
+**Les QR se lisent et mènent au bon endroit.** Décodés par OpenCV, à l'écran puis sur le PDF rasterisé à 300 dpi, chacun dans sa carte :
+- carte Ofuro → `https://ofurofutari.fr/` ;
+- carte La bulle → `https://coeurdevie65.com/la-bulle` ;
+- petit QR → `url_utiliser`.
+
+**Accessibilité.** Dans l'arbre d'accessibilité de Chrome, chaque QR est un seul `img` nommé par son URL. Le `<img alt="">` interne n'apparaît pas en double.
+
+**E-mail dans les trois langues.** Les étapes 1, 2 et 3 sont correctes. Le lien « Infos et conditions » / « Información y condiciones » / « Information and terms » mène à `url_utiliser`. L'échappement tient (`Léa <b>` devient `Léa &lt;b&gt;`). Plus aucun consommateur de l'ancien libellé.
+
+**Limite côté serveur.** Les deux premiers logements, et eux seuls, reçoivent un QR. C'est le même ordre que le `slice(0, 2)` de la page.
+
+**Ce que le `.catch` ne masque pas.** Une panne générale de `qrcode` (bibliothèque cassée, mauvaises options) fait toujours échouer le petit QR, qui n'a pas de `.catch`. La lecture rend alors 500, et l'erreur est journalisée.
+
+**Tests.**
+- Les trois fichiers : 42 verts, 0 rouge.
+- Contre-épreuve (tests de la tête, code de b9e2aed2) : 4 rouges. Chaque test modifié rougit contre le code d'avant.
+- Mutations attrapées :
+  - petit QR repassé en `innerHTML` : 2 rouges ;
+  - QR de logement en `innerHTML` : 1 rouge ;
+  - QR placé dans la 1re carte : rouge ;
+  - même `aria-label` sur tous les QR : rouge ;
+  - même image sur tous les QR : rouge ;
+  - `role` retiré : rouge ;
+  - limite portée à 3 : rouge ;
+  - ancien libellé du lien en ES : rouge.
+
+## Constats
+
+**1. Mineur — api/bon-public.js:311 (`.catch(() => '')`) ; preuve annoncée : docs/recette/reviews-bons-cadeaux-a1.md:858.**
+Le `.catch` garde le bon lisible, comme annoncé, mais il avale l'échec **sans aucune trace**. Aucun test ne le prouve non plus.
+
+Mesuré en simulant `qrcode.toString` en échec pour le site d'Ofuro :
+- avec le `.catch` : réponse 200, Ofuro sans QR, journal **vide** ;
+- sans le `.catch` : 500, et `[bon-public] lecture du bon Data too long` est journalisé.
+
+Mutation « retirer le `.catch` » : **42/42 verts**. Or le §5.4 cite comme preuve « test serveur (3e logement sans QR) », qui ne prouve que la limite.
+
+Scénario, presque impossible aujourd'hui (`site_url` fait au plus ~210 caractères ; `qrcode` en accepte 2 331 au niveau M) : un QR échoue au moment où l'acheteur imprime. Le bon papier sort sans le QR de ce logement, et personne ne le sait.
+
+Correction :
+- `.catch(e => { console.error('[bon-public] QR du logement', i, sansSecrets(e.message)); return '' })` ;
+- un test avec un `qrcode` double qui rejette pour un seul site. Il attend : 200, `''` pour ce logement, le QR de l'autre logement présent, une ligne de journal.
+
+**2. Mineur (test) — tests/bons-cadeaux-pages.test.js:234 et :267.**
+Le test prouve que l'image est le SVG de CE logement. Il ne prouve pas que l'URL `data:` est bien formée : le SVG de test ne contient ni `#` ni `%`.
+
+Mutation : `'data:image/svg+xml;utf8,' + svg`, sans encodage :
+- la suite reste à **42/42 verts** ;
+- dans Chrome, **les trois QR sont des images cassées** (`naturalWidth` 0). Le vrai SVG du serveur contient `stroke="#1B2340"`, et ce `#` ouvre le fragment de l'URL.
+
+Le code de la tête est juste (mesuré) : seule la preuve manque.
+
+Correction :
+- un SVG de test qui porte `stroke="#1B2340"`, comme le vrai ;
+- à la ligne 267, vérifier `src === 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(c.qr_svg)`, ou au moins `!src.includes('#')`.
+
+**3. Mineur (traçabilité d'une décision) — docs/recette/reviews-bons-cadeaux-a1.md:855 ; texte en cause : lib/bons-cadeaux/contenu.js:51, :85, :115.**
+Le constat 1 de la review 1 portait aussi sur l'e-mail : « l'étape 1 devrait renvoyer d'abord au lien « Utiliser mon bon » tant que B1 n'est pas en production ». Le sort du §5.4 ne parle que du libellé du QR.
+
+Or l'étape 1 envoie toujours d'abord au QR du logement, donc au site. Avant B1, l'étape 3 (« Entrez votre code au moment de payer ») n'est pas possible.
+
+La spec (docs/specs/spec-bons-cadeaux.md:946) range ce texte sous la décision « aligner ». Si Thierry l'a validé en connaissant ce risque d'avant B1, il n'y a rien à coder : il suffit d'écrire ce sort en une ligne au §5.4. Sinon, la décision lui revient.
+
+## Rien d'autre
+
+Pas de régression trouvée dans le diff des correctifs :
+- e-mail dans les trois langues, échappement ;
+- accessibilité des QR ;
+- mise en page A4, à l'écran et à l'impression.
+
+#### Sort des 3 constats — corrigés sans nouvelle review
+
+| n° | gravité | sort | preuve |
+|---|---|---|---|
+| 1 | mineur | corrigé : l'échec d'un QR de logement se journalise (`[bon-public] QR du logement <i> <message>`, `sansSecrets`) ; le bon reste lisible | test « un QR de logement en échec… » (double de `qrcode` qui rejette un seul site) ; mutations « sans .catch » et « catch muet » : rouges |
+| 2 | mineur (test) | corrigé : le SVG de test porte `stroke="#1B2340"` comme le vrai, et l'`src` est comparée à l'URL `data:` **encodée** | mutation « data: non encodée » : rouge |
+| 3 | mineur (décision) | **tranché par Thierry** (1er décembre, 16 h 37), option 2 « laisser tel quel » : avant B1, l'e-mail dit de réserver sur le site du logement et d'entrer le code au paiement, ce qui n'est pas encore possible ; Thierry choisit de ne pas ajouter la phrase d'attente et de compter sur B1 **le plus vite possible**. Risque accepté, écrit en spec §15 bis | — |
+
+
+---
+
+## 6. Commit D23 — « carte cadeau » partout où on le lit (review 1 de ce commit)
+
+Décision de Thierry du 1er décembre 2026 (spec D23, §15 ter). Commit
+`920620bcaf11a4e8ee1a54dbc061077c823334bc`. Il touche l'envoi au voyageur
+(l'e-mail à l'acheteur). **Aucun constat de sécurité** : les correctifs
+suivent sans nouvelle review.
+
+### 6.1 Le brief, tel qu'envoyé
+
+```
+Tu fais la review de code d'un commit du dépôt HôteSmart. LECTURE SEULE : tu ne modifies aucun fichier du dépôt, tu ne commites rien, tu ne pousses rien, tu ne fais aucun checkout.
+
+ARBRE À LIRE, ET AUCUN AUTRE : /home/claude/hotesmart-lien-site (worktree git). Ne sors pas de cet arbre ; n'ouvre pas /home/claude/hotesmart (clone principal, autre branche).
+BRANCHE : bons-cadeaux-lien-site
+PLAGE EXACTE : acf718c637b9a80ff4017ac22e41f5ff09abf0ae..920620bcaf11a4e8ee1a54dbc061077c823334bc
+Commence par : cd /home/claude/hotesmart-lien-site && git rev-parse HEAD && git diff --name-only acf718c637b9a80ff4017ac22e41f5ff09abf0ae..920620bcaf11a4e8ee1a54dbc061077c823334bc
+Le HEAD doit être 920620bcaf11a4e8ee1a54dbc061077c823334bc ; sinon arrête-toi et dis-le.
+
+CE QUE FAIT LE COMMIT (spec : docs/specs/spec-bons-cadeaux.md D23 et §15 ter) : décision du product owner, tout texte FRANÇAIS montré à l'acheteur, au bénéficiaire ou à l'hôte dit « carte cadeau » au lieu de « bon cadeau », au féminin (« Cette carte a été annulée »). Fichiers : lib/bons-cadeaux/contenu.js (libellés, e-mail à l'acheteur et à l'hôte, nom du produit Stripe via bon_cadeau), pages/offrir.html, pages/bon.html, pages/utiliser.html (dictionnaires FR, titres), lib/founder-notify.js (libellés des alertes du module), tests. Ne changent volontairement pas : les URL /bon et /utiliser, les noms du code et de la base, les docs techniques, les détails techniques des alertes. Le commit touche l'ENVOI AU VOYAGEUR (l'e-mail à l'acheteur).
+
+CE QUE JE VEUX QUE TU CHERCHES, par ordre d'importance :
+1. Un texte visible par un humain (acheteur, bénéficiaire, hôte), en français, qui dit encore « bon » au sens de l'objet, dans les fichiers du diff ou dans un fichier HORS diff que ces écrans ou e-mails affichent (signale-le alors explicitement comme hors diff). Pense au nom du produit Stripe, aux messages d'erreur rendus par l'API et affichés, au texte de l'e-mail, aux alertes.
+2. Les accords au féminin : une phrase devenue fausse (« le carte », « il », « envoyé » pour la carte…) ; un sens changé.
+3. Une régression : une clé de dictionnaire renommée par erreur, un test qui passe pour une mauvaise raison, une URL ou un identifiant changé alors qu'il ne devait pas l'être, un échappement cassé (apostrophes, guillemets dans les chaînes JS).
+4. Le test qui balaie les textes (tests/bons-cadeaux-regles.test.js, dernier test) : couvre-t-il vraiment ce qu'il annonce ? Peut-il passer à vide ?
+
+Tu peux lancer : node --test tests/bons-cadeaux-pages.test.js tests/bons-cadeaux-regles.test.js tests/bons-cadeaux-public.test.js tests/bons-cadeaux-webhook.test.js (node_modules est un lien symbolique présent).
+
+FORMAT, en français :
+- Première ligne : « Arbre lu : <chemin> — HEAD : <sha complet> — plage : <base>..<sha> ».
+- Chaque constat : numéro, gravité (sécurité / important / mineur), fichier:ligne, ce qui ne va pas, scénario concret, correction proposée. Chaque fichier cité doit appartenir au git diff --name-only ci-dessus ; sinon dis-le explicitement.
+- Si tu ne trouves rien d'un type, dis-le.
+
+AVANT DE RÉPONDRE, écris ton rapport complet, tel quel, dans /home/claude/reviews-hors-arbre/review-cartes-cadeaux-d23.md (hors du dépôt). Ta réponse finale reprend le même texte.
+```
+
+### 6.2 Fichiers cités, contre `git diff --name-only acf718c6..920620bc` (10 fichiers)
+
+Le rapport dit avoir lu `/home/claude/hotesmart-lien-site` à
+`920620bcaf11a4e8ee1a54dbc061077c823334bc`. Ses constats citent
+`lib/founder-notify.js`, `lib/bons-cadeaux/contenu.js`, `pages/offrir.html`,
+`docs/specs/spec-bons-cadeaux.md` et `tests/bons-cadeaux-regles.test.js` —
+tous dans le diff. Hors diff, nommés et signalés comme tels par le rapport :
+`lib/bons-cadeaux/webhook.js` et `api/book-webhook.js` (constat 3),
+`api/bon-public.js` (constat 4 b) et `api/ecran/aujourdhui.js` (lu).
+
+### 6.3 Le rapport, tel que rendu
+
+Arbre lu : /home/claude/hotesmart-lien-site — HEAD : 920620bcaf11a4e8ee1a54dbc061077c823334bc — plage : acf718c637b9a80ff4017ac22e41f5ff09abf0ae..920620bcaf11a4e8ee1a54dbc061077c823334bc
+
+Fichiers du diff (git diff --name-only) : docs/kb/bons-cadeaux.md, docs/specs/spec-bons-cadeaux.md, lib/bons-cadeaux/contenu.js, lib/founder-notify.js, pages/bon.html, pages/offrir.html, pages/utiliser.html, tests/bons-cadeaux-pages.test.js, tests/bons-cadeaux-regles.test.js, tests/bons-cadeaux-webhook.test.js.
+
+Mesures faites :
+- 4 fichiers de tests demandés : 77 tests, 77 verts.
+- `node -c` sur lib/founder-notify.js et lib/bons-cadeaux/contenu.js : OK. `git diff --check` : rien.
+- Contre-épreuve du nouveau test de balayage : `git archive` de acf718c6 dans /tmp (hors de l'arbre, supprimé ensuite) + le nouveau fichier de test → le test ROUGIT, avec 36 textes fautifs (11 libellés de contenu.js, 3 titres d'onglet, 8 textes d'offrir, 1 de bon, 3 d'utiliser, 10 alertes). Il rougit donc pour la bonne raison.
+
+AUCUN CONSTAT DE SÉCURITÉ.
+
+## Constats
+
+### 1. mineur — lib/founder-notify.js:115 — sens changé : « paiement de carte »
+`bon_module_indisponible` dit maintenant « CARTES CADEAUX EN PANNE — paiement de carte non traité, Stripe rejouera ». En français, « paiement de carte » se lit « paiement par carte bancaire ».
+Scénario : le SMS de nuit arrive. Thierry lit « paiement de carte non traité » et pense à une panne générale des paiements par carte (Stripe, moteur de réservation). En réalité, c'est l'achat d'une carte cadeau qui attend que Stripe le rejoue.
+Correction : « CARTES CADEAUX EN PANNE — paiement d'une carte cadeau non traité, Stripe rejouera ».
+
+### 2. mineur — lib/bons-cadeaux/contenu.js:76 et :106, pages/offrir.html:159 — l'espagnol et l'anglais disent encore « bono » ou « voucher » ; la spec affirme le contraire
+Ce n'est pas du français, donc c'est hors du périmètre de D23. Mais le §15 ter de docs/specs/spec-bons-cadeaux.md (dans le diff) affirme : « l'espagnol et l'anglais disaient déjà « tarjeta regalo » et « gift card » ». C'est inexact pour trois textes :
+- ES `test` : « BONO DE PRUEBA — pagado en modo de prueba… »
+- EN `test` : « TEST VOUCHER — paid in test mode… »
+- EN `mode_test` d'offrir.html : « …a voucher bought here has no value. »
+
+Scénario : un acheteur anglophone sur une offre en mode test lit « Gift card » en en-tête, puis « TEST VOUCHER » sur la carte et « voucher » sur la page d'achat. Ces textes ne se voient qu'en mode test, donc l'impact est faible.
+Correction, au choix de Thierry (décision produit) :
+- aligner les trois textes : ES « TARJETA DE PRUEBA — pagada en modo de prueba, no tiene ningún valor. », EN « TEST GIFT CARD — paid in test mode, it has no value. » et « …a gift card bought here has no value. » ;
+- ou corriger la phrase du §15 ter.
+
+### 3. mineur, HORS DIFF (exclusion voulue par D23) — lib/bons-cadeaux/webhook.js:109-110, 126-127, 156-157, 165-166, 175, 239-240, 321, 328, 363, 411, 428, 529, 541 ; api/book-webhook.js:155, 174 — les détails des alertes disent encore « bon »
+Exemples : « Bon payé (…) mais offre introuvable… AUCUN bon créé : rembourser ou créer le bon à la main. »
+D23 exclut ces « détails techniques des alertes ». Ce constat ne demande donc pas de correction. Il signale seulement l'effet : le même SMS ou e-mail fondateur porte un objet « CARTE CADEAU PAYÉE SANS CARTE — … aucune carte créée » et un corps « AUCUN bon créé ».
+Destinataire vérifié : ces alertes partent au fondateur (FOUNDER_PHONE / FOUNDER_EMAIL de lib/founder-notify.js). Aucun type `bon_*` n'est affiché à l'hôte dans l'appli : `TYPES_ALARME` d'api/ecran/aujourdhui.js:429 n'en contient aucun.
+Le commentaire du test (« les alertes envoyées à l'hôte ») est donc inexact : il s'agit d'alertes fondateur.
+
+### 4. mineur — tests/bons-cadeaux-regles.test.js:233-261 — le balayage couvre moins que son titre (« aucun texte français visible »)
+Aujourd'hui, aucun de ces textes ne dit « bon » : je l'ai vérifié à la main. Il n'y a donc pas de défaut présent, mais la garde ne protège pas ces textes contre un ajout futur. Textes hors balayage :
+- a) les textes en dur de l'e-mail à l'hôte, `emailHote` (lib/bons-cadeaux/contenu.js:301-307) : « Offre », « Montant », « Acheteur », « Pour », « Valable », « Code », « se terminant par », « Aucun argent n'a été encaissé. » ;
+- b) le nom du produit Stripe, bâti dans api/bon-public.js:251-252 (HORS DIFF). Le test vérifie `libelles('fr').bon_cadeau`, mais rien ne vérifie que la Session Stripe l'utilise : tests/bons-cadeaux-public.test.js:134 ne contrôle que l'absence de « HoteSmart » ;
+- c) le HTML statique des trois pages (nœuds de texte, attributs `aria-label`, `alt`), en dehors du `<title>`.
+
+Correction :
+- ajouter au balayage `K.emailHote({ bon, offre })`, sujet et html débarrassé des balises ;
+- dans tests/bons-cadeaux-public.test.js, vérifier que `product_data.name` vaut `Carte cadeau « <titre> »`.
+
+### 5. mineur — tests/bons-cadeaux-regles.test.js:247-248 et 258 — le garde-fou anti-vide est global, donc une page peut sortir du balayage sans rougir
+Le test lit aujourd'hui 111 textes : 28 de contenu.js, 34 d'offrir, 6 de bon, 30 d'utiliser, 10 alertes, 3 titres. Le seuil `textes.length > 60` est un total.
+
+Le bloc `fr` est découpé par `/\bfr: \{[\s\S]*?\n\s*\}/`, qui s'arrête à la première ligne commençant par `}`. Scénario : demain, un objet imbriqué entre dans le dictionnaire FR d'offrir.html, avec son `}` seul sur sa ligne. La capture d'offrir tombe alors à quelques textes, le total reste au-dessus de 60, et le test passe vert sans lire le reste du dictionnaire. Je n'ai pas fait la mesure ; c'est la lecture de l'expression.
+
+Sans effet : dans bon.html et utiliser.html, le bloc `fr` tient sur une ligne, donc la capture va jusqu'au `};` et lit aussi `es` et `en`. L'étiquette « fr » des fautifs est alors inexacte, sans conséquence.
+
+Correction :
+- un minimum PAR source (par exemple offrir ≥ 30, utiliser ≥ 8, bon ≥ 2, contenu ≥ 25) ;
+- ou mieux : lire les dictionnaires évalués plutôt que le source. `var T` et `var ERREURS` sont des globales de script classique : le chargeur jsdom de tests/bons-cadeaux-pages.test.js les expose sur `window`, et `Object.values(window.T.fr)` donne la liste exacte.
+
+### 6. mineur, point à vérifier hors code — lib/bons-cadeaux/contenu.js:145-149 et :243 — les textes de l'offre en base ne sont couverts ni par le commit ni par le test
+`texteOffre` et `conditions: o.conditions || t.conditions(du, au)` affichent le texte de l'hôte (`gift_card_offers.content` : sous_titre, signature, conditions, descriptions des biens) sur la carte, dans l'e-mail et sur la page d'achat. Si l'offre de production « Rien que nous deux » porte un `content.fr.conditions` ou une description qui dit « bon », la carte imprimée dira encore « Bon valable du… ». D'après la KB §5, le texte documenté n'en contient pas et `conditions` est facultatif. Je n'ai pas accès à la base pour le confirmer.
+Vérification proposée, en lecture seule :
+```sql
+select id, name
+  from gift_card_offers
+ where content::text ~* '\mbons?\M';
+```
+Aucune ligne rendue : rien à faire.
+
+### 7. style — tests/bons-cadeaux-regles.test.js:236 — nom de constante en double, et mot interdit trop large
+- `const BON = /\bbons?\b/i` masque la constante `BON` du fichier, qui est la fixture déclarée ligne 119. C'est légal, mais trompeur à la lecture. Renommer en `MOT_BON`.
+- L'expression interdit aussi l'adjectif. Un texte légitime futur (« Bon séjour ! » dans l'e-mail) rougira. C'est acceptable si c'est voulu ; dans ce cas, l'écrire en commentaire.
+
+## Par type demandé
+
+1. Texte français visible qui dit encore « bon » au sens de l'objet : aucun dans les fichiers du diff. Hors diff, j'ai vérifié :
+   - api/bon-public.js : nom du produit Stripe = `${t.bon_cadeau} « ${titre} »`, soit « Carte cadeau « … » ». Description : « Valable du … au … ». Les erreurs de l'API sont des CODES traduits par les pages, et un code inconnu retombe sur `e_defaut` ;
+   - aucune page de l'appli hôte, aucun fichier `shared/i18n/*.json` et aucune page du guide ne parle de bons cadeaux ;
+   - seuls restent les détails d'alertes (constat 3, exclusion voulue) et, peut-être, le contenu de l'offre en base (constat 6, à vérifier).
+2. Accords au féminin : toutes les phrases modifiées sont justes (annulée, prête, Imprimez-la, la reçoit, vendue, payée, elle n'a, envoyée, proposée, achetée, si elle n'a pas servi, toujours active, la désactiver). Un sens a glissé : constat 1.
+3. Régression : aucune.
+   - Aucune clé de dictionnaire renommée : le diff ne touche que des valeurs.
+   - URL inchangées : `/bon#` (lib/bons-cadeaux/webhook.js:359), `/utiliser/` (contenu.js:206-207), vercel.json:83-84.
+   - Apostrophes : `\'` dans founder-notify.js, apostrophe typographique ’ dans les pages.
+   - L'échappement de l'e-mail (`esc`) est inchangé, et le test « l'e-mail échappe… » est vert.
+   - Le changement des conditions de la page d'achat (« un QR code pour réserver en ligne » → « un QR code par logement », en FR, ES et EN) dépasse le simple renommage. Il est annoncé au §15 ter (D22) : ce n'est pas une régression.
+   - Deux tests passent sur une donnée qu'ils injectent eux-mêmes (tests/bons-cadeaux-pages.test.js:145 et :172 : `entete` et `test` de la fixture). Ils vérifient que la page AFFICHE ce que l'API rend, pas le libellé. C'est leur rôle. Le vrai libellé est vérifié par tests/bons-cadeaux-webhook.test.js:168 (/CARTE DE TEST/ dans l'e-mail réel) et par le balayage.
+4. Le test de balayage : il rougit contre le code d'avant (36 fautifs). Il ne peut pas passer à vide de façon grossière : un `<title>` ou un bloc `fr` introuvable lève une `TypeError` ; il faut au moins 10 alertes et plus de 60 textes. Limites : constats 4 (couverture plus étroite que le titre) et 5 (garde-fou global, une page peut sortir du balayage sans rougir). Le test ne dépend d'aucune date : pas besoin de contre-épreuve à horloge décalée.
+
+Envoi au voyageur (e-mail à l'acheteur), relu ligne à ligne : objet, titre, remerciement, bouton, étape 1, conditions, bandeau de test et préfixe [TEST]. Tous conformes.
+
+### 6.4 Sort des 7 constats — corrigés sans nouvelle review
+
+| n° | gravité | sort | preuve |
+|---|---|---|---|
+| 1 | mineur | corrigé : « paiement d'une carte cadeau non traité » | balayage |
+| 2 | mineur | corrigé : « TARJETA DE PRUEBA », « TEST GIFT CARD », « a gift card bought here » ; phrase du §15 ter rectifiée | — |
+| 3 | mineur (hors diff) | **corrigé**, au-delà de l'exclusion écrite : j'avais annoncé à Thierry « les alertes qui vous sont envoyées », et le titre et le corps arrivent dans le même SMS. Les détails des alertes de `webhook.js` et `book-webhook.js` disent « carte », au féminin ; les journaux techniques restent. Le test de la devise attend « la carte reste ACTIVE » | balayage des appels à `alerter(` ; mutation « détail repassé en bon » : rouge |
+| 4 | mineur (test) | corrigé : le balayage lit les deux e-mails tels qu'envoyés et les détails d'alerte ; le nom du produit Stripe est vérifié (`^Carte cadeau « … »$`) | `tests/bons-cadeaux-public.test.js` |
+| 5 | mineur (test) | corrigé : un minimum de textes lus **par source** (contenu 25, e-mails 4, offrir 30, bon 2, utiliser 8, titres d'alerte 10, détails 15) | — |
+| 6 | à vérifier | vérifié : le texte de l'offre « Rien que nous deux » ne dit pas « bon » (SQL de création et des deux mises à jour, prod et staging) | lecture des SQL |
+| 7 | style | corrigé : `MOT_BON`, et l'interdiction de l'adjectif est écrite en commentaire | — |

@@ -2322,3 +2322,1133 @@ de recette avec un contact : **1 761 octets transférés** (4 130 décodés),
 
 **Reste à voir en production** : l'arrivée réelle de l'e-mail d'un contact et
 son lien — au premier essai, avec Thierry.
+
+## 13. Lot 3 — les notifications de la prestataire de ménage (17 novembre 2026)
+
+Spec : `docs/specs/spec-pwa-lot3-prestataires.md` (décisions Q40 à Q45 de
+Thierry). Le lot 2 notifie les personnes qui ont un **compte** ; une
+prestataire n'en a pas — son lien est sa seule identité. Le lot 3 lui donne
+ses propres appareils abonnés, sur le **profil**.
+
+### 13.1 Étape 1 — côté serveur : la table, le module, les deux gestes, l'état
+
+**La table** `push_abonnements_prestataires`
+(`migrations/2026-11-17-push-abonnements-prestataires.sql`) : une ligne = un
+appareil, pour un profil (`profil_id → profiles(id)`, cascade) et son compte
+(`compte_id`). RLS active, **aucune politique** : le serveur seul lit et
+écrit.
+
+- ⚠ **L'unicité porte sur (profil, adresse), pas sur l'adresse seule.** Sur
+  Android, les applis installées d'une même prestataire chez deux hôtes
+  partagent la portée `/apps/menages/`, donc le même abonnement : il sert aux
+  deux profils. Se désabonner chez l'un ne touche pas l'autre.
+
+**La purge est EN BASE, pas dans les chemins d'écriture.** Un déclencheur
+`security definer` sur `profiles` supprime les appareils de la personne quand
+son **jeton change** (nouveau lien), quand elle est **désactivée**, ou quand
+son **mode d'accès change**. L'ancien téléphone — peut-être perdu — ne reçoit
+plus rien. C'est la donnée qui porte la règle (même leçon que
+`menages.vu_par`) : deux écrivains de ces colonnes existent dans
+`api/membres.js` (régénérer le lien, activer/désactiver) ; le mode d'accès ne
+se change pas aujourd'hui (refusé en 400), et sa condition est une défense pour
+le jour où il se changera. Aucun test n'attrape l'écrivain qui n'existe pas
+encore. `security definer`, parce qu'un `delete` sans politique, exécuté par
+un rôle soumis à la RLS, ne supprimerait rien — en silence.
+
+Éprouvé sur un Postgres 16 local, migration appliquée deux fois (idempotente) :
+prénom changé → 2 appareils gardés ; même jeton réécrit → 2 gardés ; nouveau
+lien → 0 ; désactivée → 0 ; réactivée → rien de rendu ; mode « compte » → 0 ;
+nouveau lien écrit par un rôle **sous RLS** → 0 ; doublon (profil, adresse) →
+refusé ; profil supprimé → 0.
+
+⚠ **Un cas limite, assumé, sur DEUX chemins.** « Régénérer le lien » écrit
+`profiles.pwa_token` **avant** `public_tokens.token`, et revient en arrière si
+la seconde écriture échoue ; « Désactiver » écrit `active = false` **avant** de
+supprimer la ligne `public_tokens`, et remet `active = true` si la suppression
+échoue. Dans les deux cas la purge a déjà eu lieu : le lien d'avant fonctionne
+toujours, mais ses appareils sont désabonnés. Sa page le verra (son appareil
+n'est plus dans la liste) et elle pourra se réabonner. Rendre la purge
+différée pour ces seuls chemins d'échec coûterait plus que le geste qu'ils
+demandent.
+
+**Le module** `lib/push/abonnements-prestataires.js` — le seul qui écrit dans
+la table : `enregistrer`, `retirer`, `lister`, `pourEnvoi`, `apresEnvoi`. La
+validation de l'abonnement est **celle du lot 2, importée** (`validerAbonnement`,
+liste des services d'envoi, anti-SSRF) ; le libellé de l'appareil et
+l'empreinte aussi. Plafond de 10 appareils **par profil**, compté hors de
+l'appareil qu'on réabonne. `lister` ne rend ni adresse ni clé : l'empreinte
+(16 hexa) et le libellé.
+
+**Les deux gestes**, dans `api/menages-public.js` (l'API de sa page) :
+`POST action=push_abonner` (`abonnement`, `appareil`) et
+`POST action=push_retirer` (`endpoint`). Derrière la garde existante :
+`public_tokens` (le compte) puis `profilActifDuJeton` (la personne). Le profil
+et le compte viennent **du lien**, jamais du corps. Refus :
+
+| cas | statut | motif |
+|---|---|---|
+| aperçu de l'hôte (`apercu=1`, en requête ou en corps) | 403 | `apercu` — rien n'est lu |
+| clés de notification absentes (s'abonner seulement) | 503 | `non_configure` |
+| lien inconnu, profil désactivé, pas un accès par lien | 401 | (garde) |
+| adresse hors des services d'envoi, clés invalides | 400 | motif du module |
+| plafond atteint | 409 | `plafond_atteint` |
+| base en panne | 503 | `lecture_impossible` / `ecriture_impossible` |
+
+Se désabonner marche **même sans clés** : on doit toujours pouvoir se retirer.
+
+**L'état dans la réponse de sa page** : le GET du planning porte
+`push: { pret, cle_publique, appareils: [empreintes] }`. La page se reconnaît
+en comparant l'empreinte de son propre abonnement. Lecture en panne →
+`appareils: null` et `erreur: 'lecture_impossible'` : la page dira « on ne sait
+pas », pas « pas abonnée », et le planning se sert quand même.
+
+**L'en-tête `Cache-Control: private, no-store`** est posé **en tête** du
+handler, avant le premier refus (le 401 du jeton manquant, l'OPTIONS). Il
+manquait à cet endpoint avant le lot — Vercel posait son défaut
+`public, max-age=0, must-revalidate`.
+
+**Mesure (case 8, requêtes Supabase du planning)** — banc à requêtes comptées,
+un bien, un séjour, un ménage, contre `main` `082d376e` puis contre la
+branche :
+
+| | requêtes | dont écritures | appels du navigateur |
+|---|---|---|---|
+| avant | 12 | 1 (horodatage de sa visite) | 1 |
+| après | 13 | 1 | 1 |
+
+La lecture des abonnements part juste après la garde du profil, **avant** la
+lecture des biens, et n'est attendue qu'au moment de répondre : elle ne
+rallonge pas le chemin. `tests/menages-public-push.test.js` tient le compte,
+l'ordre de départ, et le parallélisme (la lecture des abonnements laissée
+pendante, le planning doit lire la suite sans l'attendre) — ce dernier depuis
+la review (§13.2, constat 2) : l'ordre des appels seul ne distinguait pas
+« en parallèle » de « en série ».
+
+**Tests** : `tests/menages-public-push.test.js` (30 au commit relu, 39 après
+les suites de la review, §13.3). Contre-épreuve contre l'API d'avant (module
+et migration recopiés, seule l'API diffère) : les 17 tests de l'API et de la
+page rougissent ; deux d'entre eux passaient d'abord pour une mauvaise raison
+(un `>= 400` que l'action inconnue d'avant satisfaisait déjà) et exigent
+désormais le **401 de la garde**. Quatorze mutations des gardes (aperçu,
+en-tête, lecture déplacée en fin de chemin, profil pris du corps, garde
+retirée, clés, `appareils: null`, filtre par profil au retrait, clé d'unicité,
+plafond, lecture non filtrée, empreinte qui laisserait sortir l'adresse,
+personne absente) : toutes attrapées.
+
+### 13.2 Trace de la review de l'étape 1 (17 novembre 2026)
+
+Sous-agent, arbre `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`, plage
+`082d376e85c644687efb57d13101a13e311ebb67..afecf67136dd6a244699f712608a78dc9a2a2776`.
+Chaque fichier cité est dans le diff de l'étape. Rapport consigné tel quel à
+réception, avant correction :
+
+> **Aucun constat de sécurité sérieux.**
+> - **Profil et compte :** ils viennent du lien (`public_tokens` puis `profilActifDuJeton`, qui exige `access_mode='lien'`), jamais du corps de la requête.
+> - **Retrait :** `retirer` ne touche que les lignes du profil.
+> - **Réponses :** elles ne rendent que des empreintes, la clé publique VAPID et le libellé. Aucune adresse d'envoi, aucune clé.
+> - **SSRF :** la validation anti-SSRF est importée du lot 2, pas recopiée.
+> - **Déclencheur SQL :** `security definer`, `search_path` fixé, noms qualifiés. Une fonction de déclencheur ne peut pas être appelée directement.
+> - **Tests :** le fichier neuf passe à 30/30, et les fichiers liés (`menages-public*`, `push*`, `pwa*`) à 330/330.
+>
+> 1. **test** — `tests/menages-public-push.test.js:69`. Le double de Supabase est trop complaisant sur `profiles` : il ignore les filtres `pwa_token` et `account_user_id`, et rend le profil quel que soit le jeton. Mesuré : j'ai remplacé dans `porteurDuJeton` l'appel par `profilActifDuJeton(pt.user_id, 'n-importe-quel-jeton')`, et les 30 tests restent verts. Conséquence : ce fichier ne peut pas détecter que la nouvelle garde trouve le **mauvais** profil du compte. Le test « le profil vient du LIEN » prouve seulement qu'il ne vient pas du corps.
+> 2. **test** — `tests/menages-public-push.test.js:446` et `:400`. Le test « en parallèle, pas à la fin » ne compare que l'ordre des appels `from()`. Mesuré : avec `const pushLu = await abosPresta.lister(...)`, donc une lecture en série avant les biens, les 30 tests passent. Mesuré aussi : en retirant le `.catch(...)` de `api/menages-public.js:659`, les 30 tests passent. Aucun test ne fait **rejeter** `lister`, le double ne rend que `{ error }`. Ce `.catch` compte pourtant : sans lui, un rejet ferait tomber le GET en 500. Et si le rejet arrive après un des `return 503` du chemin, il devient un rejet non traité, qui peut arrêter le processus. La KB (`docs/kb/pwa.md:2414` et `:2421`) affirme que « le compte et l'ordre » sont tenus et que la mutation « parallélisme » est attrapée : c'est vrai pour « à la fin », faux pour « en série ».
+> 3. **test** — `tests/menages-public-push.test.js:490`. La logique du déclencheur n'est vérifiée que par des regex, fragment par fragment. Exemple : un `or` changé en `and` dans la condition de purge, ou une condition déplacée, garderait ce test vert. La seule épreuve réelle est la passe manuelle sur Postgres 16 décrite dans la KB. À savoir, sans forcément corriger dans cette étape.
+> 4. **mineur (garde déclarative)** — `api/menages-public.js:280`. Le refus en aperçu ne vaut que pour une requête qui se **déclare** `apercu=1`. Dans `public.html`, l'enveloppe de `fetch` en aperçu rejette tout POST *avant* d'ajouter `apercu=1`. Aucun chemin réel n'atteint donc ce refus. Si l'enveloppe est contournée (régression de l'étape 2), le POST part sans `apercu=1` et le serveur abonne le navigateur de l'hôte. C'est conforme à la spec §3.6 (« requête marquée »), et ce n'est pas une fuite entre comptes : l'hôte voit ses propres données. Signal serveur possible : l'en-tête `Referer`. `public.html` n'a pas de politique de référent, donc un fetch de même origine envoie l'URL complète du cadre, `apercu=1` compris.
+> 5. **mineur (purge manquée, fenêtre de quelques ms)** — `migrations/2026-11-17-push-abonnements-prestataires.sql:62` et `lib/push/abonnements-prestataires.js:61`. Concurrence entre un abonnement et un changement de lien. Scénario : un `push_abonner` de l'ancien téléphone passe la garde. L'hôte clique alors « Régénérer » : la mise à jour de `pwa_token` déclenche le `delete`. Puis l'`upsert` de l'ancien téléphone arrive, et sa ligne survit à la purge. Correctif possible : relire la garde après l'`upsert` et supprimer la ligne si le jeton ne vaut plus, ou poser l'insertion sous condition de l'état du profil.
+> 6. **mineur (KB et commentaire inexacts)** — `migrations/2026-11-17-push-abonnements-prestataires.sql:21-22` et `docs/kb/pwa.md:2349` annoncent trois écrivains, dont « changer de mode ». Or `api/membres.js` refuse le changement de mode (400, « Le mode d'accès ne se change pas »). La condition `access_mode` du déclencheur reste une bonne défense, mais l'écrivain n'existe pas. Le « cas limite assumé » (`docs/kb/pwa.md:2360`) ne cite que « Régénérer ». La désactivation a le même retour arrière : `active=false` purge, puis l'échec du `delete` de `public_tokens` remet `active=true`. Le lien marche encore et les appareils sont désabonnés.
+> 7. **mineur (performance)** — `api/menages-public.js:19`. `require('../lib/push/envoyer')` charge `web-push` au démarrage à froid de l'endpoint de la prestataire, seulement pour lire deux variables d'environnement. Mesuré : `web-push` n'était pas chargé sur la base `082d376e`, il l'est sur la branche. Son chargement coûte environ 30 ms en local.
+> 8. **mineur** — `migrations/2026-11-17-push-abonnements-prestataires.sql:50`. L'index `push_abonnements_prestataires_profil_idx` est redondant : la contrainte `unique (profil_id, endpoint)` crée déjà un index qui commence par `profil_id`.
+> 9. **mineur (dépendance à déclarer)** — la spec citée par le code, la migration et la KB (`docs/specs/spec-pwa-lot3-prestataires.md`) n'est pas dans cette branche. Elle vit sur `pwa-lot-3-spec` (`878f3b1a`). Il faut le dire au chef de file, dans les dépendances de la remise.
+
+### 13.3 Suites données à la review (17 novembre 2026)
+
+Aucun constat de sécurité : correction sans nouvelle review (CLAUDE.md, « une
+review par commit »).
+
+1. **Double trop complaisant** — le double de `profiles` honore désormais
+   `account_user_id` et `pwa_token` (et peut changer de réponse d'une lecture à
+   l'autre). Deux tests neufs : un profil du compte au jeton différent, un
+   profil d'un autre compte — 401 tous les deux. La mutation de la review
+   (`profilActifDuJeton(pt.user_id, 'n-importe-quel-jeton')`) rougit 7 tests.
+2. **Parallélisme et rejet** — un test laisse la lecture des abonnements
+   pendante et exige que le planning lise biens et ménages sans l'attendre ;
+   un autre la fait **rejeter** (panne réseau) et exige une page servie avec
+   `appareils: null`. Les deux mutations de la review (`await` immédiat,
+   `.catch` retiré) rougissent.
+3. **Déclencheur** — le corps de la fonction est comparé **en entier** (espaces
+   normalisés) : un `or` devenu `and` rougit, sur l'une ou l'autre des deux
+   conditions. L'épreuve sur un vrai Postgres reste la passe du §13.1, rejouée
+   après correction (deux passes, purge au nouveau lien, deux index seulement).
+4. **Aperçu** — reconnu aussi par l'en-tête `Referer` (`apercu=1` dans
+   l'adresse de la page appelante), qui ne dépend pas de l'enveloppe de
+   `fetch` de la page. Test : refus 403 sans aucune lecture pour les deux
+   gestes, et la page de la prestataire elle-même (même adresse, sans
+   `apercu`) acceptée.
+5. **Concurrence avec un changement de lien** — après l'écriture, le lien est
+   **relu** ; s'il ne vaut plus (régénéré, désactivée), la ligne écrite est
+   retirée et la réponse est le 401 de la garde. Si le changement vient après
+   la relecture, la purge passe après la ligne et l'emporte. Coût : deux
+   lectures de plus, sur l'abonnement seulement (geste rare), pas sur le
+   planning. Deux tests (lien régénéré, personne désactivée pendant le geste).
+6. **Commentaire et KB** — deux écrivains, pas trois ; le cas limite vaut aussi
+   pour la désactivation (§13.1 corrigé).
+7. **`web-push` au démarrage à froid** — les clés vivent dans
+   `lib/push/cles.js`, sans dépendance ; `lib/push/envoyer.js` les réexporte,
+   ses appelants du lot 2 ne changent pas. Test : un sous-processus qui charge
+   l'API de la prestataire ne charge pas `web-push`.
+8. **Index redondant** — retiré : l'index de la contrainte d'unicité
+   (profil_id, endpoint) le couvre.
+9. **Dépendance** — la spec vit sur `pwa-lot-3-spec` (PR #26) : déclarée dans
+   la remise au chef de file.
+
+### 13.4 Étape 2 — le service worker et la page de la prestataire (18 novembre 2026)
+
+**Le code commun des deux service workers** : `shared/pwa/push-sw.js`. La
+lecture du message, la règle « afficher toujours », la règle du chemin et le
+réabonnement vivaient dans le service worker de l'hôte (lot 2a) ; la
+prestataire en a besoin à l'identique, et deux copies divergent. Chaque
+service worker le charge par `importScripts`, puis appelle
+`installerNotifications({ accueil, portee, icone })` :
+
+| | hôte (`shared/pwa/service-worker.js`) | prestataire (`apps/menages/sw.js`) |
+|---|---|---|
+| portée | `/` | `/apps/menages/` |
+| accueil (chemin refusé) | `/dashboard` | `/apps/menages/public.html` |
+| icône | `/shared/pwa/icone-192.png` | `/apps/menages/icons/icon-192.png` |
+
+- ⚠ **La portée est une règle de plus que le lot 2** : un toucher n'ouvre jamais
+  une page hors de la portée de l'appli qui affiche, et n'essaie jamais de
+  reprendre une fenêtre hors de sa portée. (Le navigateur refuse déjà
+  `navigate()` sur une fenêtre qu'un service worker ne contrôle pas — la review
+  l'a relevé, §13.5 constat 4 : le « détournement » que le banc montre est ce
+  que le code tenterait, pas ce que la plateforme laisserait faire.) Pour
+  l'hôte, portée `/` : rien ne change.
+- ⚠ **Jamais un cadre** (§13.6) : seule une fenêtre de premier niveau est
+  reprise. L'aperçu de la prestataire, ouvert par l'hôte, est un cadre de même
+  origine.
+- ⚠ **L'accueil de la prestataire est sa page SANS jeton** : l'appli installée
+  a le sien, rangé à sa première ouverture. Et le service worker retire
+  `token` et `apercu` de toute adresse ouverte. Mais ce n'est qu'une défense de
+  plus : **sur iPhone 18.4+, le système ouvre le message déclaratif sans passer
+  par le service worker** — la garantie est l'EXPÉDITEUR (étape 3, §13.6).
+- ⚠ **Le compromis de l'accueil sans jeton** (spec §12) : sur Android, une
+  prestataire qui a deux liens (deux hôtes) partage la même portée ; le toucher
+  ouvre sa page avec le jeton du DERNIER lien ouvert sur ce téléphone, et une
+  fenêtre `?token=A` déjà ouverte est ramenée à la page sans jeton, donc au
+  dernier lien.
+- ⚠ **Versionné par son empreinte** : chaque service worker charge
+  `/shared/pwa/push-sw.js?v=<12 hexa du sha256 du fichier>`. Modifier le
+  fichier sans reporter l'empreinte dans les deux service workers est un rouge
+  (`tests/pwa-presta-sw.test.js`) — et c'est ce report qui change leurs
+  octets, donc qui les fait se réinstaller.
+- `CACHE_VERSION` de la prestataire bumpée : `hotesmart-clean-v7-notifications`.
+- Le banc des service workers (`tests/outils/sw-banc.js`) sait exécuter
+  `importScripts` (le vrai fichier, ou un corps muté pour une contre-épreuve).
+  Les contre-épreuves push du lot 2 (`tests/pwa-service-worker.test.js`) mutent
+  désormais `push-sw.js`.
+
+**Le module de la page** : `shared/push-prestataire.js`, jumeau de
+`shared/push-appareil.js` (l'hôte), dont il importe les primitives (support,
+iPhone, plateforme, empreinte, clé — `enOctets` et `memeCle` y sont exportées
+pour lui, sans autre changement). Trois écarts, qui tiennent à la personne :
+
+- pas de session : le lien est son identité, l'API est celle de sa page
+  (`push_abonner`, `push_retirer`, étape 1) ;
+- l'état connu du serveur arrive avec le GET de sa page : **lire l'état ne
+  touche jamais le réseau** ;
+- ⚠ **l'enregistrement est celui de SON appli** (portée `/apps/menages/`).
+  `getRegistration` et `ready` rendent la portée la plus proche : sur un
+  navigateur qui porte aussi l'appli de l'hôte, ce serait la sienne. On filtre
+  sur la portée exacte, et l'on attend au plus 10 s que son service worker soit
+  actif (première ouverture).
+
+États rendus par `etatNotifications(push)` : `indisponible` (pas de clés, ou
+navigateur incapable — pas de carte), `iphone_hors_appli`, `bloquee`,
+`inconnu` (le serveur n'a pas pu lire ses appareils), `abonne` (CET appareil
+est dans la liste du serveur pour ce lien), `a_activer`. ⚠ « Abonnée » est ce
+que le **serveur** sait : après un nouveau lien, le navigateur garde son
+abonnement, mais la liste est vide — elle lit « à activer ».
+
+- **S'abonner** : contrôles sans attente, puis **la permission en première
+  attente** (iPhone), puis son service worker, puis l'abonnement, puis le
+  serveur.
+- **Se désabonner** retire CE lien au serveur et **laisse l'abonnement du
+  navigateur** : sur Android, il peut servir l'appli d'un autre hôte de la même
+  prestataire (même portée, spec §12).
+- **Renouvellement** (`pushsubscriptionchange`) : à l'ouverture de sa page, si
+  une adresse **déjà envoyée depuis cet appareil** (les cinq dernières, en
+  stockage local) est encore connue du serveur et que l'adresse actuelle ne
+  l'est pas, l'actuelle est renvoyée. Une **purge** (nouveau lien, personne
+  désactivée) vide la liste : on ne réabonne jamais derrière l'hôte.
+
+**La page** (`apps/menages/public.html`) : une carte « Notifications » **en bas
+de sa page**, après la liste des trente jours, **hors** de `#dispo-contenu`
+(elle ne dépend pas de la sonde des disponibilités). Cachée tant que l'état
+n'est pas connu. Le module se charge **à la demande** (import dynamique), et
+seulement si le site a ses clés : hors ligne, son absence cache la carte et ne
+casse rien d'autre. Un bouton par état : « Recevoir les notifications sur ce
+téléphone » (`a_activer`), « Ne plus recevoir sur ce téléphone » (`abonne`).
+Bloquée : le chemin exact de l'appareil pour les rouvrir (même règle que l'hôte,
+lot 2 Q21). iPhone dans Safari : l'installer d'abord (spec §3.2).
+
+- ⚠ **Le clic appelle l'abonnement sans aucune attente avant** : la carte n'est
+  visible qu'une fois le module chargé, et le geste part directement du clic.
+- ⚠ **En aperçu de l'hôte** : ni module, ni carte, ni geste. Trois gardes
+  indépendantes : le script ne peint pas (`APERCU`), la feuille la cache
+  (`.apercu #carte-notifications`), et le serveur refuse (403, étape 1). Le
+  contrôle `APERCU` du branchement des boutons est un double : sans module
+  chargé, un clic ne fait déjà rien (sa mutation reste verte, c'est attendu).
+
+**Mesure (case 8)** : aucun appel d'API ajouté (l'état vient du GET de la
+page). Deux fichiers statiques de plus, chargés **après** l'affichage et
+seulement si le site a ses clés : `shared/push-prestataire.js` (9 128 octets,
+3 629 gzip) et `shared/push-appareil.js` (11 235, 4 429 gzip), revalidés comme
+les autres modules partagés (non versionnés). Le document `public.html` passe
+de 326 847 à 334 659 octets décodés. Le service worker charge en plus
+`shared/pwa/push-sw.js` (5 924 octets, 2 482 gzip) à son installation ; ensuite,
+le navigateur le revalide à chaque vérification de mise à jour (requête
+conditionnelle, 304 le plus souvent). À remesurer sur staging à la recette.
+
+**Tests** : `tests/push-prestataire.test.js` (13, le module avec les vraies
+primitives de l'hôte et un navigateur factice), `tests/pwa-presta-sw.test.js`
+(9, les deux service workers exécutés avec leur import),
+`tests/pwa-presta-notifications-dom.test.js` (6, la vraie page dans jsdom,
+seul le module remplacé par un double). Treize mutations des gardes, toutes
+attrapées sauf le double `APERCU` décrit plus haut.
+
+### 13.5 Trace de la review de l'étape 2 (18 novembre 2026)
+
+Sous-agent, arbre `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`, plage
+`9e86cc93ceab1464259d462faafb2a2ca952a76b..7fce8e6e0bfe323d124f7aae6958ff48e5a0b973`.
+Chaque fichier cité comme lieu d'un constat est dans le diff de l'étape. Rapport
+consigné tel quel à réception, avant correction :
+
+> Je ne trouve rien de grave. Un défaut réel (constat 1), un test qui passe pour une mauvaise raison (constat 2), puis du mineur.
+>
+> **Ce qui tient, vérifié :**
+> - **Aperçu** : trois gardes. Le module n'est jamais chargé, la carte n'est pas peinte, les boutons ne sont pas branchés, et la feuille de style cache la carte.
+> - **Abonnement** : il ne se fait que sur l'enregistrement de portée exacte `/apps/menages/`. Le cas « seul l'enregistrement de l'hôte existe » est testé et refusé. Le stockage du navigateur ne garde que des empreintes, jamais le jeton.
+> - **Service worker de l'hôte, aucune régression trouvée** : le code déplacé est identique au caractère près, aux renommages près. Avec la portée `/`, `cheminSur` et `ouvrir` se comportent comme avant. L'`importScripts` est appelé au premier passage du script, donc il est permis. L'adresse porte l'empreinte du fichier : modifier `push-sw.js` change les octets des deux service workers, qui se réinstallent. Si l'import échoue, l'installation échoue et l'ancien service worker reste en place. Il n'y a pas d'état à moitié installé. Aucune règle de sécurité du contenu (CSP) ne s'applique à `/sw.js` ni à `/shared/*`, et `push-sw.js` n'est pas exclu du déploiement. La substitution de version de `lib/pwa.js` n'est pas touchée : le jeton de version n'apparaît toujours qu'une fois, et le test qui compile le `/sw.js` servi passe.
+> - **Suite** : les 4 fichiers du lot : 54 sur 54. Suite complète : 8725 sur 8725. Trois tests ont besoin de l'historique git : ils ont échoué dans ma copie sans `.git`, puis passé (16 sur 16) dans un clone qui a l'historique.
+>
+> **1. Défaut (consentement) — `shared/push-prestataire.js:151-158` et `:168-181`.** « Ne plus recevoir » est annulé tout seul à l'ouverture suivante de la page. Condition : le serveur garde une ancienne adresse déjà envoyée depuis ce téléphone. C'est fréquent, car une ligne morte ne part qu'au premier envoi qui reçoit 404 ou 410. À ce SHA, rien n'envoie aux prestataires, donc rien ne la retire. Comment cette ancienne adresse apparaît : un `pushsubscriptionchange` ; une autorisation réinitialisée puis réactivée (nouvelle adresse) ; un changement de clé (branche `memeCle`). Ce qui se passe : `desactiverNotifications` retire l'adresse actuelle mais laisse la liste `hotesmart-clean-push-envoyes` intacte. À l'ouverture suivante, `verifierRenouvellement` voit une ancienne adresse encore connue du serveur, conclut à un renouvellement et réabonne. Mesuré avec le vrai module dans le navigateur factice des tests (copie hors de l'arbre). Serveur `[E0]`, navigateur `E1`, liste locale `[E0]` : ouverture : état `abonne`, 2 lignes ; « Ne plus recevoir » : état `a_activer`, 1 ligne ; réouverture : état `abonne`, 2 lignes. Requêtes envoyées : `push_abonner | push_retirer | push_abonner`. Conséquence : elle reçoit les notifications qu'elle a refusées. La phrase de la KB « on ne réabonne jamais » est vraie après une purge, pas après son propre refus. Correctif proposé : vider la liste locale (idéalement rangée par lien) après une désactivation réussie, et ajouter ce test.
+>
+> **2. Test — `tests/push-prestataire.test.js:123-134`.** Le test « la permission est la PREMIÈRE attente » passe pour une mauvaise raison. Le journal ne note que certains appels. Mutation : ajouter `await empreinte('https://fcm.googleapis.com/x')` juste avant `Notification.requestPermission()` donne **13 sur 13 au vert**. Sur iPhone, la permission ne serait alors plus demandée dans le geste. Le test de la page (jsdom) ne couvre pas ce cas : il remplace le module par un double. Assertion à ajouter, vérifiée verte sur le code et rouge sur la mutation : appeler `P.activerNotifications(...)` sans `await`, puis lire le journal dans la foulée. Il doit valoir exactement `['permission']`.
+>
+> **3. Mineur (piège pour l'étape 3, KB inexacte) — `shared/pwa/push-sw.js:50-56`, `apps/menages/sw.js:115-128`, `docs/kb/pwa.md:2517-2524`.** Sur iPhone 18.4 et plus, un message au format déclaratif est affiché et ouvert par le système **sans passer par le service worker** (`lib/push/envoyer.js` le dit). Là-bas, la règle de portée et la page d'accueil de la prestataire ne s'appliquent donc pas. Le repli du serveur (`cheminDuSite`) est `/dashboard`, c'est-à-dire l'accueil de l'hôte. De plus, `cheminSur` garde la partie après le `?` telle quelle : un `?token=` serait conservé. « Jamais hors de la portée » et « le jeton n'entre jamais dans une adresse ouverte au toucher » doivent donc être garantis par **l'expéditeur de l'étape 3** : portée `/apps/menages/`, repli `/apps/menages/public.html`, ni `token` ni `apercu`, avec un test. La KB doit le dire. Aucun impact aujourd'hui, puisque rien n'envoie.
+>
+> **4. Mineur — `shared/pwa/push-sw.js:90-101`, plus le double des tests (`tests/outils/sw-banc.js:146`, `tests/pwa-presta-sw.test.js:120-142`).** Dans un vrai navigateur, `WindowClient.navigate()` refuse une fenêtre que le service worker appelant ne contrôle pas. Le détournement d'une fenêtre de l'hôte décrit par la KB (`pwa.md:2519-2521`) était donc déjà impossible. Le banc l'accepte parce que ses fenêtres factices acceptent n'importe quel `navigate`. La contre-épreuve montre donc un risque que la plateforme bloque déjà. Le cas réel restant : un cadre contrôlé par le *même* service worker. Chez l'hôte, le cadre d'aperçu `/apps/menages/public.html?apercu=1&token=…` est contrôlé par le service worker de l'hôte, car celui de la prestataire n'y est jamais enregistré. La portée `/` le couvre. Si l'hôte a cliqué dans ce cadre en dernier, toucher une de ses notifications peut ouvrir `/messages?…` *dans le cadre d'aperçu*. C'est ma lecture de l'ordre de `matchAll` (le plus récemment focalisé d'abord), pas une mesure dans un vrai navigateur. Pas de fuite (même personne). Le défaut existe depuis le lot 2, mais la nouvelle règle de portée ne le ferme pas. Le symétrique : sur un navigateur qui porte les deux applis, le service worker de la prestataire peut sortir un cadre d'aperçu du mode aperçu. La page s'ouvre alors sans `apercu=1` et lit le jeton du téléphone. Correctif proposé : `if (f.frameType && f.frameType !== 'top-level') continue`.
+>
+> **5. Mineur (ordre de mise en production) — `apps/menages/public.html:1499`.** À ce SHA, aucun code n'envoie aux prestataires : `pourEnvoi` de `lib/push/abonnements-prestataires.js` n'est appelé nulle part. La production a déjà ses clés d'envoi (lot 2), donc la carte s'afficherait dès cette étape. Elle promet « dès qu'un ménage vous est confié, proposé ou annulé », et rien n'arriverait. À déclarer comme dépendance dans la remise au chef de file : l'étape 2 n'entre pas dans `main` sans l'étape 3.
+>
+> **6. Mineur — accueil sans jeton, `apps/menages/sw.js:124-128`.** Sur Android, une prestataire qui a deux liens (deux hôtes) partage la même portée. Toucher une notification ouvre `public.html` avec le jeton du **dernier** lien ouvert sur ce téléphone. Si une fenêtre `?token=A` est déjà ouverte, elle est redirigée vers la page sans jeton, donc vers B. C'est un compromis à écrire en §13.4, qui présente l'accueil sans jeton comme sans conséquence.
+>
+> **7. Mineur — `apps/menages/public.html:1553`.** Le refus `plafond_atteint` (409) affiche le message du serveur « retirez-en un d'abord ». Sa page n'a aucune liste d'appareils : c'est une impasse. Il faut une entrée dans `MOTIFS_NOTIF`.
+>
+> **8. Mineur (KB, commentaires).** `docs/kb/pwa.md:2594-2595` dit « à son installation, et plus ensuite ». En fait, le script importé est revalidé à chaque vérification de mise à jour (requête conditionnelle, réponse 304). C'est négligeable mais inexact. `tests/outils/sw-banc.js:102` : le commentaire parle de `portee`, mais le paramètre s'appelle `adresse`. `shared/pwa/push-sw.js:39` : si la portée passée est invalide, elle retombe sur `/`, la plus large. Mieux vaudrait lever une erreur. Aucun impact avec les valeurs actuelles, qui sont des constantes.
+
+### 13.6 Suites données à la review de l'étape 2 (18 novembre 2026)
+
+Aucun constat de sécurité : correction sans nouvelle review.
+
+1. **« Ne plus recevoir » réannulé à l'ouverture suivante** — la mémoire des
+   adresses envoyées d'ici est désormais **rangée par lien** (clé = empreinte
+   du jeton, jamais le jeton) et **oubliée quand elle se désabonne**. Le
+   scénario de la review est rejoué tel quel en test (serveur `[E0]`,
+   navigateur `E1`, mémoire `[E0]` : renouvelée à l'ouverture, désabonnée, puis
+   rien ne repart à la réouverture), plus un test « la mémoire d'un lien ne
+   réabonne pas un autre lien ».
+2. **La permission « en premier »** — le test appelle maintenant l'abonnement
+   sans attendre et lit le journal dans la foulée : il doit valoir exactement
+   `['permission']`. La mutation de la review (`await empreinte(…)` avant la
+   permission) rougit.
+3. **Le message déclaratif sur iPhone 18.4+** — le service worker retire
+   `token` et `apercu` de l'adresse ouverte (défense, test et contre-épreuve).
+   ⚠ **POUR L'ÉTAPE 3, À TENIR PAR L'EXPÉDITEUR** : le `navigate` d'une
+   notification de prestataire est construit sous `/apps/menages/`, avec pour
+   repli `/apps/menages/public.html` (jamais `/dashboard`, le repli de
+   `cheminDuSite`), sans `token` ni `apercu` — et un test le prouve.
+4. **Les cadres** — `ouvrir` ne reprend qu'une fenêtre de premier niveau
+   (`frameType`), pour les deux applis : l'aperçu de l'hôte est un cadre de même
+   origine. Test et contre-épreuve. Le banc dit désormais que ses fenêtres
+   factices acceptent tout `navigate()`, contrairement à un vrai navigateur ; la
+   KB §13.4 est corrigée sur ce point.
+5. **Ordre de mise en production** — l'étape 2 n'entre pas dans `main` sans
+   l'étape 3 (sinon la carte promet des notifications que rien n'envoie). Déclaré
+   dans la remise au chef de file.
+6. **Le compromis de l'accueil sans jeton** pour deux liens sur un même
+   téléphone Android — écrit au §13.4.
+7. **Plafond atteint** — la page dit le seul geste possible : « Demandez un
+   nouveau lien à votre hôte : il remet tout à zéro. » Test.
+8. **Commentaires et KB** — revalidation du script importé (§13.4) ; le
+   commentaire du banc (`adresse`) ; une portée invalide, ou un accueil hors de
+   la portée, **arrête l'installation** au lieu de retomber sur `/` (test).
+
+L'empreinte de `shared/pwa/push-sw.js` change avec ces correctifs : elle est
+reportée dans les deux service workers (`?v=4b018acc0857`).
+
+### 13.7 Étape 3 — l'envoi (18 novembre 2026)
+
+`lib/push/envoyer.js` gagne `envoyerAPrestataire({ profilId, message })`, jumeau
+d'`envoyerAPersonne` : les deux passent par le même chemin
+(`envoyerAuxAbonnements` : lire les abonnements, envoyer, retirer les morts,
+dater les succès), sur l'une ou l'autre table. ⚠ **Sans clés, aucune lecture** :
+il rend `cles_absentes` tout de suite.
+
+`lib/cleaning/notifier-prestataire.js` applique la règle d'envoi (spec §6) aux
+trois envois — attribué, à confirmer, « Vu » attendu :
+
+1. la notification, à tous ses appareils abonnés, à toute heure (Q42) ;
+2. le SMS **seulement si aucun appareil ne l'a reçue** (Q41), sous ses deux
+   conditions d'avant (numéro, `notify_sms`) ;
+3. l'e-mail inchangé.
+
+Le bilan dit `push: n`. Détail, textes et pièges : `docs/kb/menage.md`, « La
+notification d'abord, le SMS en secours ».
+
+- ⚠ **Ce que l'étape 2 avait laissé à l'expéditeur (§13.6, point 3) est tenu
+  ICI** : le `navigate` est la constante `/apps/menages/public.html` — sous la
+  portée de son appli, jamais le repli `/dashboard`, ni `token` ni `apercu` — et
+  un test le vérifie sur les quatre messages (attribué, à confirmer, « Vu » la
+  veille et le jour même), ainsi que l'absence du jeton et de tout lien.
+- **Textes** (spec §5) : « Nouveau ménage : {jour} - {bien}. » ; « Ménage à
+  confirmer : {jour} - {bien}. Répondez avant le {échéance}. » ; « Ménage du
+  {jour} à {bien} : ouvrez votre page et touchez Vu. » (+ « C’est aujourd’hui. »
+  le jour même). Les SMS gardent leurs textes, au mot près.
+- **Un ménage = une notification à l'écran** (`tag`), et la remplaçante **sonne**
+  (`renotify`) : chacune demande quelque chose à la personne.
+- **Coût** : par envoi, une lecture des abonnements (aucune sans clés), un appel
+  au service de push par appareil (5 s au plus chacun, compté par le compteur
+  du cron), une écriture par appareil. Le SMS évité, lui, ne coûte plus rien à
+  l'hôte.
+
+**Tests** : `tests/cleaning-notifier.test.js` (+10, le vrai chemin d'envoi ;
+seul le service de push est simulé), `tests/menages-valider.test.js` (+1 : une
+relance reçue par notification n'est pas « muette »). Neuf mutations, toutes
+attrapées : le SMS envoyé malgré la notification, le repli `/dashboard`, la
+remplaçante muette, les échecs comptés comme reçus, la lecture sans clés, la
+règle « prévenue » qui oublie `push`, `web-push` chargé en tête, le `tag`
+retiré, les appareils lus sur le compte au lieu du profil.
+
+### 13.8 Trace de la review de l'étape 3 (18 novembre 2026)
+
+Sous-agent, arbre `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`, plage
+`9044d10f9d075eacaf99f1757a22abf1d3a8cb52..d18335dec373835ee695ed8ef95dae1d8f8d304d`.
+Chaque fichier cité comme lieu d'un constat est dans le diff de l'étape. Rapport
+consigné tel quel à réception, avant correction :
+
+> Je ne trouve aucun constat de sécurité. Deux points demandent une décision ou un correctif (1 et 2), un test laisse passer une mutation (3), et le reste est mineur.
+>
+> **1. Défaut de règle, à faire trancher par Thierry : « reçue » veut dire « acceptée par le service de push », pas « affichée ».** Fichier `lib/cleaning/notifier-prestataire.js`, lignes 137 et 148. Ce qui se passe : `push` compte les réponses 2xx d'Apple ou de Google. Un seul 2xx suffit à supprimer le SMS. La KB écrit pourtant « le nombre d'appareils qui l'ont reçue ». Scénario A, téléphone sans données : données mobiles coupées hors Wi-Fi, ou téléphone éteint : le service répond 201 et garde le message jusqu'à 24 h (`TTL_S`). Le SMS, lui, serait arrivé par le réseau téléphonique. C'est précisément le geste d'urgence pour lequel ce module existe : une attribution deux heures avant le départ. Scénario B, un téléphone qui n'est pas le sien : son lien est son identité. Toute personne qui a ce lien et l'ouvre hors aperçu peut toucher « Recevoir » : Thierry qui teste le lien de Régina sur son propre téléphone, ou une aide à qui elle l'a transmis. Dès lors, `push` vaut au moins 1 à chaque envoi : Régina ne reçoit plus aucun SMS, et le bilan dit « prévenue ». Pourquoi c'est plus risqué qu'au lot 2 : le lot 2 (Q11) a la même règle, mais un abonnement y est lié à une session connectée. Ce qui manque : ni la KB ni les « Limites connues » de la spec (§12) n'en parlent. Le code applique la règle telle qu'elle est écrite : c'est le sens de « reçue » que Thierry doit confirmer. Par exemple, garder le SMS pour une attribution proche du départ. Au minimum, écrire la limite et désabonner les téléphones de test après la recette.
+>
+> **2. Défaut de coût et de délai : les appareils sont appelés l'un après l'autre, 5 s au plus chacun, avant le SMS.** Fichiers `lib/push/envoyer.js` lignes 130-131, appelé depuis `lib/cleaning/notifier-prestataire.js` lignes 146-148. Mesure : avec un service de push qui ne répond pas, `notifierAssignation` prend 5 022 ms pour un appareil et 10 035 ms pour deux. Le SMS ne part qu'ensuite. Dans le cron : ni `poserPropositionsDues` ni `relancerValidations` n'a de limite de temps propre, contrairement aux brouillons dus (`resteMs`) et à la file des notifications en attente. Le cron dispose de 60 s (`maxDuration: 60`). Douze envois vers un appareil muet suffisent, par exemple pendant une panne d'Apple à 9 h. Les étapes suivantes du cycle ne passent plus : brouillons dus, distribution, signal de vie. Ce qui existait déjà : la relance portait déjà ce risque pour les téléphones de l'hôte (`notifierMenagePasVu`, lot 2c-2). Ce lot le double. Côté hôte : son clic d'attribution attend 5 s par appareil muet avant de répondre. Le geste qui pose jusqu'à 10 propositions (`MAX_NOTIFS`) peut attendre 10 × appareils × 5 s. Gravité : pas bloquant avec quatre logements. Pistes : une limite de temps dans les deux boucles, ou des envois en parallèle sur le seul chemin prestataire, pour ne pas toucher au lot 2.
+>
+> **3. Test qui laisse passer une mutation.** Fichier `tests/cleaning-notifier.test.js`, lignes 489-493. Ce qui se passe : pour `sync-menages-entite.js`, le contrôle n'est qu'une recherche de texte dans la source. Contre-épreuve : j'ai remplacé les deux `aEtePrevenue(notif)` par `notif && (notif.email || notif.sms)`. Résultat : 233 sur 233 au vert, sur `cleaning-notifier` et les six fichiers qui chargent ce module. Effet de la mutation : `notifiees` serait sous-compté : journal faux, et plafond `MAX_NOTIFS_PAR_CYCLE` moins efficace. Ce qui manque : aucun test de comportement de `poserNouveauxTours` ni de `elargirToursEnCours` avec un bilan `{ push: 1, sms: false, email: false }`. La relance, elle, en a un dans `menages-valider`.
+>
+> **4. Mineur.** Fichier `tests/cleaning-notifier.test.js`, ligne 437. Le titre annonce « désactivé ou hors du compte », mais seul `active: false` est exercé. Le filtre de compte reste couvert par le test plus ancien sur les filtres, qui passe par la même branche.
+>
+> **5. Mineur : commentaires périmés.** `lib/cleaning/notifier-prestataire.js`, ligne 85 : « Rend `{ sms, email }` ». `lib/cleaning/relance-validation.js`, lignes 291-294 : « les deux canaux décochés, rien ne partira jamais… « Aucun canal actif » ». C'est faux désormais : la notification part même quand l'hôte a décoché SMS et e-mail. C'est conforme aux §4 et §9 de la spec, mais l'avertissement de la fiche le contredit ; à reprendre à l'étape 5.
+>
+> **6. Mineur.** Le code et la KB citent `docs/specs/spec-pwa-lot3-prestataires.md`, qui n'existe pas dans cette branche. La spec vit sur `pwa-lot-3-spec`, dont le commit `878f3b1a` n'est pas un ancêtre de cette branche. C'était déjà le cas aux étapes 1 et 2 : c'est l'ordre des merges qui règle la question.
+>
+> **Vérifié, sans constat :** destinataires (`profilNotifiable`, lecture par `profil_id` seul, purge en base) ; contenu (jour, logement, échéance ; `tag` `menage-<bien>-<date>` ; adresse constante `/apps/menages/public.html` ; ni jeton, ni lien, ni voyageur) ; échecs (clés absentes, lecture en panne, 404/410, 5xx, délai, exception : `push` à 0 et le SMS part) ; `web-push` non chargé au démarrage de `api/menages-public.js` (mesuré) ; `envoyerAPersonne` inchangé ; compteurs de la relance justes ; suite complète 8743, 0 rouge (trois tests ont besoin du dépôt git), les deux fichiers du lot à 63 sur 63 à l'heure réelle et à J+4, J+60, J+200.
+
+### 13.9 Suites données à la review de l'étape 3 (18 novembre 2026)
+
+Aucun constat de sécurité : correction sans nouvelle review.
+
+1. **« Reçue » n'est pas « vue »** — question posée à Thierry (**Q46**), tranchée
+   le 18 novembre : **un ménage d'aujourd'hui ou de demain garde son SMS**,
+   notification reçue ou non ; plus tard, la notification remplace le SMS.
+   Conséquence dite à Thierry : les rappels « Vu » (veille, jour même) gardent
+   toujours leur SMS. `estUrgent` lit le jour à Paris ; une date illisible est
+   urgente ; un SMS décoché ne part pas, même urgent. Tests : J−1 à J+10, les
+   trois envois, le passage de minuit à Paris, les dates illisibles. ⚠ **Le
+   bilan et la KB disent désormais « accepté par le service », pas « reçu ».**
+   ⚠ **Après la recette, désabonner les téléphones de test** : un téléphone
+   abonné avec le lien d'une prestataire supprime ses SMS non urgents.
+2. **Délai d'un service muet** — envoi **en parallèle** et **disjoncteur** par
+   service (cinq minutes de pause après un délai dépassé ou une erreur réseau),
+   sur le seul chemin prestataire : une notification coûte au plus un délai,
+   puis plus rien pendant la pause. Le lot 2 est inchangé (test). Mesuré dans le
+   test : deux appareils sur un service muet, un seul délai ; la notification
+   suivante ne l'appelle plus.
+3. **Le compteur du moteur** — test de comportement de la pose et de
+   l'élargissement d'un tour avec un bilan `{ push: 1, sms: false }` ; la
+   mutation de la review rougit, sur chacune des deux occurrences.
+4. **Titre de test** corrigé (seul le profil désactivé y est exercé).
+5. **Commentaires périmés** corrigés (`notifier-prestataire.js`,
+   `relance-validation.js`). ⚠ **Pour l'étape 5** : l'avertissement « Aucun
+   canal actif » de la fiche ne dit plus vrai pour une personne qui a abonné son
+   téléphone.
+6. **La spec sur sa branche** — connu : la spec passe avec le lot (dépendance
+   déclarée au chef de file).
+
+### 13.10 Étape 4 — annulé, déplacé, retiré (19 novembre 2026)
+
+Deux avis de plus, mêmes canaux et même règle que les trois premiers (Q44 ;
+Q46 compris) : **annulé ou déplacé** (Q40), **retiré par l'hôte** (Q45).
+Détail : `docs/kb/menage.md`, « La notification d'abord, le SMS en secours ».
+
+- **Annulation** — `synchroniserMenages` prévient, après l'annulation réussie et
+  le journal, la porteuse et chaque sollicitée (`proposee_a`, `offered_to`),
+  pour un ménage à venir seulement, sous le plafond par cycle (les plus proches
+  d'abord ; le surplus est compté, pas réessayé). Le nom du bien vient de la
+  lecture des biens déjà faite par le moteur (`name` ajouté au `select`) :
+  aucune requête de plus.
+- **Retrait** — `reassigner` (`api/menages.js`) prévient celles qui perdent le
+  ménage, calculé par `perdants(avant, après)` sur l'état écrit ; jamais celle
+  qui le reçoit ou le garde ; ménage à venir seulement. La réponse porte
+  `retraits: { a_prevenir, prevenues }`. Le nom du bien n'est lu qu'une fois,
+  et seulement si quelqu'un est à prévenir.
+- `lib/cleaning/menage-perdants.js` : `participants`, `perdants`, `aVenir`,
+  `jourDeParis` — sans dépendance, pour que les doubles de
+  `notifier-prestataire` dans les tests n'emportent pas ces règles.
+
+**Tests** : `tests/cleaning-notifier.test.js` (+4 : textes, SMS GSM-7, même
+règle, règles de perte), `tests/cleaning-sync-menages-entite.test.js` (+5 :
+porteuse et sollicitées après l'écriture, départ déplacé, passé, sans personne
+ou annulation refusée, masse sous plafond), `tests/menages-reassignation.test.js`
+(+6 : « Personne », retirer la proposition, assigner ailleurs, nouvelle
+proposition, passé ou sans personne, échec d'envoi). Dix mutations, toutes
+attrapées.
+
+### 13.11 Trace de la review de l'étape 4 (19 novembre 2026)
+
+Sous-agent, arbre `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`, plage
+`65aee3a5946c729f8fb6d4e28a3f91d3c862c09a..79a61300706f8cfb000a1ac8332b084d1fd144e6`.
+Chaque fichier cité comme lieu d'un constat est dans le diff de l'étape. Rapport
+consigné tel quel à réception, avant correction :
+
+> **Ce que j'ai mesuré** — les trois fichiers de tests du lot : 180 sur 180 au vert, à l'heure réelle et avec l'horloge décalée de 4, 30, 60 et 200 jours. La suite complète : 8 762 verts et 3 rouges, qui viennent de ma copie sans `.git` (`tests/reponse-partenaire-execution.test.js`, `tests/v2-marche-aucune-ecriture-calendrier.test.js`), identiques sur la copie de la base `65aee3a`. Six mutations de ma part (garde « à venir » retirée côté moteur et côté `reassigner`, état d'après pris tel quel, prévenir la porteuse seule, plafond retiré, avis envoyé même si l'annulation a échoué) : chacune fait rougir au moins un test neuf.
+>
+> **Sécurité et vie privée : aucun constat.** Les deux nouveaux avis passent par `profilNotifiable` (`account_user_id = userId`, `access_mode = 'lien'`, `active`). Côté moteur, `userId` est le `m.user_id` du ménage ; côté `reassigner`, `garde.accountUserId`, et `avant` est lu avec `.eq('user_id', userId)` : un identifiant d'un autre compte dans `proposee_a`, `offered_to` ou `provider_id` ne reçoit rien. Ni jeton ni voyageur dans la notification. Le contrôle de périmètre de `reassigner` passe avant toute écriture et tout envoi.
+>
+> **1. Défaut — un ménage annulé puis ressuscité garde son « Vu » : la prestataire a reçu « annulé », plus rien ne la relance, et l'hôte voit « Vu ».** `lib/cleaning/sync-menages-entite.js:662-697` (nouvel avis) et `:557` (résurrection). L'avis d'annulation est explicite. Si la réservation revient, la résurrection réécrit l'assignation mais ne touche ni `vu_le` ni `vu_par`. Si la même porteuse est reprise par la garde, `vu_par = provider_id` reste vrai. Les relances « Vu » ne visent que les ménages non validés, donc rien ne part. Mesuré avec le double du test, sur deux cycles. Cycle 1 : `annules=1`, avis à `p-regina`. Cycle 2 : `ressuscites=1`, la mise à jour ne contient ni `vu_le` ni `vu_par`, aucun avis d'aucune sorte. Scénario réaliste : un voyageur demande une prolongation (départ samedi → dimanche), puis l'annule. Régina reçoit « Ménage du samedi annulé », puis « Ménage du dimanche annulé » pour un ménage dont on ne lui avait jamais parlé. Le samedi revient chez elle, l'écran de l'hôte affiche « Vu », et aucun message ne lui dit que le ménage existe à nouveau. Avant ce lot, le ménage disparaissait puis réapparaissait seulement dans sa page. Désormais un message affirme qu'il est annulé. La KB (`docs/kb/menage.md:1226`) cite bien la « limite connue », mais pas le « Vu » conservé ni le silence des relances. À trancher par Thierry : remettre `vu_le`/`vu_par` à zéro à la résurrection, ou envoyer un avis « il revient ».
+>
+> **2. Défaut — le surplus au-delà du plafond est perdu sans que rien ne le signale.** `lib/cleaning/sync-menages-entite.js:681-697`. Mesuré : 35 ménages annulés donnent `annulations_non_prevenues=5` et `results.errors=[]`. Au cycle suivant, ces ménages sont `cancelled`, donc exclus : 0 avis. Elles ne sont jamais prévenues. La seule trace est une ligne `console.error`. Le compte n'est ni dans la ligne de bilan finale du moteur ni dans `results`. Le même fichier écrit pourtant : « le diagnostic d'un cron se lit par `results.errors` … Un champ de bilan ne remonte nulle part ». La KB dit « compté et journalisé ». Or le journal `menage_assignment_log` ne dit rien des avis non envoyés. Correctif minimal : pousser une entrée dans `results.errors` quand le compte est supérieur à zéro.
+>
+> **3. Défaut (léger) — la boucle d'envoi n'a pas de limite de durée et a son propre plafond.** `lib/cleaning/sync-menages-entite.js:682`. Jusqu'à 30 avis envoyés l'un après l'autre. Chacun fait environ 5 à 7 allers-retours : profil, abonnements, push (jusqu'à 5 s de délai), clé SMS, Brevo, journal SMS, e-mail. C'est une estimation, pas une mesure : de l'ordre de 15 à 30 s. Ce temps est pris dans `sync_menages`, avant `propositions_dues` (qui a son propre plafond de 30) et avant le dispatch, dans un cycle limité à 60 s qui « dépasse régulièrement » cette limite. Ce plafond n'est pas partagé avec celui des propositions : un cycle peut maintenant envoyer 60 avis au lieu de 30. Les autres tâches qui envoient ont une limite de durée (15 à 20 s). Ce n'est atteignable qu'en cas d'annulation en masse, ce qui est rare.
+>
+> **4. Mineur — deux affirmations du diff sont inexactes.** `lib/cleaning/notifier-prestataire.js:320` et `api/menages.js:1271-1272` disent que celle qui reçoit le ménage « a déjà son « à confirmer » ». C'est faux pour le geste « Proposer » de l'hôte : `reassigner` n'appelle pas `notifierProposition`. Le cron ne la notifie pas non plus : `poserNouveauxTours` exige `proposee_a` nul, et `elargirToursEnCours` ne prévient que les ajoutées. Le défaut existait avant ce lot, mais le diff s'appuie dessus. Dans le cas « une nouvelle proposition remplace l'ancienne », l'ancienne reçoit « ne vous est plus confié » et la nouvelle ne reçoit rien. `lib/cleaning/notifier-prestataire.js:297-298` et `docs/kb/menage.md:1212` disent qu'un départ déplacé fait naître un ménage « qui a son propre avis ». Pour une porteuse attribuée d'office, le moteur n'envoie jamais d'avis « attribué ». Son seul signal pour la nouvelle date est la relance « Vu » de la veille à 9 h.
+>
+> **5. Mineur — l'exemple du plafond dans le commentaire est faux.** `lib/cleaning/sync-menages-entite.js:669` parle d'« un compte provider qui se vide ». Ce cas n'annule rien : un compte sans aucune réservation dans la fenêtre n'est pas dans `userIds`, donc ses ménages ne sont pas lus. L'exemple trompe sur ce que le plafond protège réellement : la perte partielle des réservations d'un bien.
+>
+> **Points vérifiés sans constat** — tous les chemins de `reassigner` (« Personne », « Retirer la proposition », attribution, nouvelle proposition, re-proposer à la même) ; l'ordre « écriture, puis avis » (aucun avis si l'annulation est refusée, ni si la mise à jour de `reassigner` échoue) ; la date « à venir » à Paris (limite de 23 h 30 UTC testée) ; aucun double avis entre annulation et retrait (un ménage annulé renvoie 409, et `cancelled` n'est plus repris) ; pas de régression (`pages/menages.html` ne lit que `retiree`, `assignee` et `prenom` ; `name` ajouté sans requête de plus ; `jourDeParis` n'était pas exporté avant).
+
+### 13.12 Suites données à la review de l'étape 4 (19 novembre 2026)
+
+Aucun constat de sécurité : correction sans nouvelle review.
+
+1. **Un ménage annulé qui revient** — question posée à Thierry (**Q47**),
+   tranchée : à la résurrection, le « Vu » est **effacé**, et la porteuse est
+   prévenue (« est de nouveau prévu », ou « Nouveau ménage » si la garde le donne
+   à une autre), ménage à venir seulement. Tests : retour chez elle, chez une
+   autre, passé, verrouillé.
+2. **Le surplus perdu sans signal** — le compte remonte dans `results.errors`
+   (contexte `sync_menages_entite_avis`). Test et contre-épreuve.
+3. **Pas de limite de durée** — les avis du moteur (annulé, revenu) partent
+   ensemble, sous le plafond de nombre ET une limite de 15 s ; le surplus est
+   compté et signalé comme au point 2. Le plafond reste distinct de celui des
+   propositions (le partager demanderait de toucher à `api/cron.js`) : au pire
+   30 + 30 avis par cycle, écrit en KB.
+4. **Deux affirmations inexactes** — (a) « celle qui reçoit a son « à
+   confirmer » » était faux pour le geste « Proposer » de l'hôte : question posée
+   à Thierry (**Q48**), tranchée : **la proposition de l'hôte est annoncée**
+   (« Ménage à confirmer », échéance écrite, ménage à venir). L'ancien test « une
+   proposition ne notifie pas » est remplacé par celui de Q48. (b) « un départ
+   déplacé a son propre avis » : faux pour une porteuse d'office — commentaire et
+   KB corrigés (elle le voit dans sa page ; la relance « Vu » de la veille le
+   rappelle).
+5. **L'exemple du plafond** — corrigé : ce qui déclenche des avis en nombre est
+   la perte partielle des réservations d'un bien, pas un compte qui se vide.
+
+### 13.13 Étape 5 — ce que voit l'hôte (19 novembre 2026)
+
+Go de Thierry le 19 novembre 2026 à 15:49.
+
+- **Serveur.** `fichePrestataire` (`api/menages.js`, `GET /api/menages?presta=`)
+  rend `personne.appareils` (appareils qui reçoivent) et
+  `personne.appareils_en_echec` (dernier envoi refusé sans être mort), comptés
+  par `compter` de `lib/push/abonnements-prestataires.js`, et rien d'autre de
+  ses abonnements — ni adresse, ni clé, ni libellé d'appareil, ni motif.
+  - Lue **après** la preuve que le profil est sur le compte de l'appelant (un
+    profil d'un autre compte reste un 404, ses abonnements ne sont pas lus),
+    **lancée avant** les autres lectures et attendue à la fin : une requête
+    de plus, pas un aller-retour de plus (spec §8.7).
+  - `null` = **non lu**, jamais 0 : une panne ne doit pas faire lire « n'a
+    pas activé les notifications ». La panne n'emporte pas la fiche.
+- **Écran.** Fenêtre de configuration, onglet des réglages, section
+  « Notifications », sous les bascules SMS et e-mail : « Reçoit les
+  notifications sur N téléphone(s) » avec l'aide « Quand elle les reçoit, le
+  SMS ne part que pour un ménage du jour ou du lendemain » (seulement si le SMS
+  est coché avec un numéro) ; ou « Notifications activées, mais le dernier
+  envoi vers son téléphone n'est pas passé » (que des appareils en échec) ; ou
+  « N'a pas activé les notifications sur son téléphone » ; ou, non lu, « état
+  illisible pour le moment ». Lecture seule : s'abonner est son geste, sur son
+  appareil.
+  - ⚠ **L'aide n'est pas celle de la spec §4** (« le SMS ne part pas ») : depuis
+    **Q46**, le SMS repart aussi pour un ménage du jour ou du lendemain. Le
+    texte dit la règle telle qu'elle est.
+  - **« Aucun canal actif »** ne s'affiche plus quand un téléphone reçoit les
+    notifications. Non lu, il reste affiché, comme avant ce lot : mieux vaut
+    une alerte de trop qu'une prestataire muette qu'on croit prévenue.
+- **Tests.** `tests/menages-fiche-presta.test.js` (+5 : le nombre et rien
+  d'autre, lecture réellement parallèle, appareil en échec, 0 contre `null`,
+  404 sans lecture), `tests/menages-fiche-regles-dom.test.js` (+6, dans un
+  vrai DOM) et `tests/i18n-parametres.test.js` (+1 : le pluriel rendu par le
+  vrai traducteur, trois langues). Contre-épreuves après les suites de la
+  review (§13.15) : 7 mutations, toutes attrapées — dont la lecture rendue
+  séquentielle, que la première version laissait passer.
+- **Mesure APRÈS** (spec §8) : à la recette, sur staging.
+
+### 13.14 Trace de la review de l'étape 5 (19 novembre 2026)
+
+Review par un sous-agent, en lecture seule, sur le diff non commité de
+`/home/claude/hs-l3` (branche `pwa-lot-3-prestataires`, HEAD
+`5d6de7178ce5e7cc3cc878a8fba0d49aabe64707`). Arbre et SHA confirmés par la
+review ; chaque fichier cité en constat est dans le diff. Rapport recopié tel
+quel :
+
+> **SÉCURITÉ — aucun constat.** Pas de fuite entre comptes : la lecture des
+> abonnements part après la requête du profil, filtrée sur `account_user_id`,
+> `id` et `access_mode='lien'` (404 sinon), et `lister` filtre sur `p.id`, relu
+> en base. Un appareil partagé par deux hôtes compte une seule ligne par profil.
+> Seul `r.appareils.length` sort ; le test vérifie l'absence de l'adresse, des
+> clés et du libellé. Le délégué passe par `peutLire(prestataires)` et voit déjà
+> téléphone et e-mail : le nombre n'ajoute rien de sensible. Pas d'injection :
+> `n` est vérifié par `Number.isInteger` avant `esc(JSON.stringify(...))`, et le
+> texte est posé par `textContent`. La promesse lancée tôt ne peut pas être
+> rejetée (`try/catch` rend un nombre ou `null`) ; si un 503 part avant, elle se
+> termine dans le vide, sans conséquence.
+>
+> **MAJEUR — aucun constat.**
+>
+> **1. MINEUR — `tests/menages-fiche-presta.test.js:442` : le test « donc en
+> parallèle » passe aussi contre du code séquentiel.** Le double enregistre
+> chaque lecture au moment de `from()`, donc il mesure l'ordre de lancement, pas
+> le parallélisme. Vérifié sur une copie : `const appareilsP = await (async ()
+> => {` laisse les 4 tests « étape 5 » verts. Renommer le test, ou mesurer
+> vraiment le parallélisme (faire attendre la réponse des abonnements jusqu'à ce
+> que `properties` ait été demandé). La phrase « 8 mutations, toutes
+> attrapées » ne couvre pas cette mutation-là.
+>
+> **2. MINEUR — `pages/menages.html:2194` (texte `shared/i18n/fr.json:775`, et
+> en/es) : l'aide sur le SMS s'affiche même quand le SMS est coupé.** La règle
+> réelle (`lib/cleaning/notifier-prestataire.js:171`) est `(bilan.push === 0 ||
+> estUrgent(...)) && canalOuvert(prof, 'sms')`. SMS décoché (ou pas de numéro)
+> et deux téléphones : l'écran laisse croire à un filet SMS pour l'urgent, alors
+> qu'aucun SMS ne part. N'afficher l'aide que si `p.notify_sms && p.tel`.
+>
+> **3. MINEUR — `api/menages.js:723`, `pages/menages.html:2188` / `2200` :
+> « Reçoit » compte des abonnements dont tous les envois échouent, et retire
+> « Aucun canal actif » sur cette base.** Seuls 404/410 suppriment une ligne ;
+> un 403 ou 400 (`refus_service`, par exemple après un changement des clés
+> VAPID) la laisse, avec `dernier_echec`. SMS et e-mail coupés et un abonnement
+> dans cet état : « Reçoit les notifications sur 1 téléphone », sans
+> avertissement, alors que rien ne part — contraire au principe du commentaire.
+> La donnée existe (`dernier_echec`, `dernier_envoi_le`) mais `lister` ne la rend
+> pas. Rare ; à corriger ou à noter comme dette.
+>
+> **4. MINEUR — `shared/i18n/fr.json:774` (et en/es) : « téléphone » n'est pas
+> toujours exact** : un ordinateur abonné compte comme « téléphone ».
+>
+> **5. MINEUR — `tests/menages-fiche-regles-dom.test.js` : le rendu du pluriel
+> n'est pas testé** (seuls `data-i18n` et `data-i18n-vars` sont vérifiés).
+>
+> **Hors du diff :** l'écart de l'aide avec la spec §4 (Q46) est à corriger sur
+> `pwa-lot-3-spec`.
+
+### 13.15 Suites données à la review de l'étape 5 (19 novembre 2026)
+
+Aucun constat de sécurité : correction sans nouvelle review.
+
+1. **Le test « en parallèle » mesurait l'ordre, pas le parallélisme** — le
+   double ne répond plus aux abonnements qu'une fois les biens demandés ; lue
+   seule, la lecture reçoit une panne au bout de 200 ms. La mutation de la
+   review (`await (async () => {`) est désormais attrapée.
+2. **L'aide « le SMS ne part que pour un ménage du jour ou du lendemain »
+   s'affichait SMS coupé** — elle ne s'affiche plus que si le SMS est coché ET
+   qu'un numéro existe (`canalOuvert`). Deux tests.
+3. **« Reçoit » comptait les appareils en échec** — nouvelle lecture `compter`
+   (deux nombres : `recoivent`, `en_echec`, depuis `dernier_echec`) ; un
+   appareil dont le dernier envoi n'est pas passé ne compte plus, et s'il n'y a
+   que ceux-là la fiche dit « Notifications activées, mais le dernier envoi
+   vers son téléphone n'est pas passé » — et garde « Aucun canal actif ». Un
+   échec passager (délai, réseau) compte jusqu'au prochain succès : c'est le
+   côté prudent. `lister`, que lit la page de la prestataire, ne change pas.
+4. **« téléphone » pour un ordinateur abonné** — gardé : c'est le mot de la
+   spec §4, et le cas réel est le téléphone. Noté, sans correction.
+5. **Le pluriel n'était pas rendu** — test ajouté dans
+   `tests/i18n-parametres.test.js`, par le vrai traducteur, en fr, en et es.
+
+Hors du diff : l'aide s'écarte de la spec §4 (Q46) ; la correction de la spec
+se fait sur `pwa-lot-3-spec` (PR #26), signalée au chef de file à la remise.
+
+
+### 13.16 Recette sur staging (24-25 novembre 2026, en cours)
+
+Staging à `851dc2822ce01fc9acb98886b642978d755fb636` (le lot 3 fusionné par le
+chef de file ; arbre testé `05bf50db` + le fichier de contrôle, 9594/9594).
+
+**La migration et son contrôle** (Thierry, éditeur SQL de staging, version en
+lignes courtes, même SQL que les fichiers) : « Success. No rows returned »,
+puis le contrôle `2026-11-17-controle-push-abonnements-prestataires` à **13
+lignes sur 13 `true`**. Ligne 11 : l'ACL de `purger_push_prestataire` garde
+EXECUTE pour `anon` et `authenticated` (droits par défaut de Supabase) — sans
+portée, la fonction rend un trigger (ligne 12).
+
+**Pièces jouées** (Samsung de Thierry, Chrome, lien de « Berthe Recette ») :
+1. Le bloc Notifications disait « bloquées » à l'ouverture. Le site était
+   pourtant autorisé dans Chrome : c'est **Android** qui interdisait les
+   notifications à Chrome (Paramètres → Applications → Chrome →
+   Notifications). Rouvertes, le bouton est apparu ; abonnement fait.
+   ⚠ **Constat de recette** : le texte « bloquées » (`texteNotifBloquees`,
+   `apps/menages/public.html`) ne cite que le réglage du SITE dans Chrome. Il
+   doit citer aussi le réglage du TÉLÉPHONE pour Chrome — à proposer à
+   Thierry (fichier sous `apps/`, son accord requis).
+2. Fiche de l'hôte : « Reçoit les notifications sur 1 téléphone » ; pas
+   d'aide sur le SMS (SMS de Berthe coupé) — conforme §4.
+
+**Le script de recette** `scripts/recette-pwa-lot3.js` (go de Thierry du
+25 novembre) : séjour de test sur le bien de Berthe, annulation, rétablissement,
+nettoyage, et un passage du cron de STAGING par HTTP — les clés de
+notification n'existent que dans Vercel, donc seul le serveur peut envoyer.
+
+### 13.17 Trace de la review du script de recette (25 novembre 2026)
+
+Sous-agent, arbre `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`,
+HEAD `8000e3ab75da707bf42c37c77ecf7f9c57d51744`, fichier non suivi
+`scripts/recette-pwa-lot3.js`. Rapport tel quel :
+
+> Arbre lu : `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`, HEAD `8000e3ab75da707bf42c37c77ecf7f9c57d51744`. Fichier relu : `scripts/recette-pwa-lot3.js` (non suivi, 179 lignes). J'ai vérifié la syntaxe avec `node -c` sans lancer le script. J'ai lu `lib/empreinte-base.js`, `lib/bookings-snapshot-status.js`, `lib/cleaning/sync-menages-entite.js`, `lib/cleaning/assign.js`, `lib/cleaning/relance-validation.js`, `lib/cron-overbooking.js`, `api/cron.js`, `docs/STAGING.md` et les migrations des tables utilisées pour vérifier les contrats.
+>
+> **Réponses courtes**
+> 1. **Staging et secrets.** Le script ne peut pas écrire ailleurs que sur staging : `nomDeLaBase(URL)` refuse toute autre base avant de créer le client. L'adresse du cron est écrite en dur (`hotesmart-staging.vercel.app`). Aucun secret ne s'affiche : `CRON_SECRET` n'apparaît que par sa longueur, la clé de service n'est jamais imprimée, et ni `pwa_token` ni `public_tokens` ne sont lus. Seul un durcissement mineur reste à faire (constat 7).
+> 2. **Forme du séjour.** Elle convient à `synchroniserMenages` : dates `YYYY-MM-DD` dans la fenêtre J-30 à J+180, statut canonique, `property_id` texte égal à `provider_property_id`, `user_id` égal au compte. L'annulation et le rétablissement sont bien vus : un séjour `cancelled` sort des réservations vivantes et son ménage est annulé ; un séjour revenu à `confirmed` ressuscite le ménage, efface le « Vu » et envoie l'avis `retour`. Une condition n'est pas vérifiée par le script : que le bien existe et ne soit pas archivé (constat 1).
+> 3. **`--nettoyer`.** Il reste dans son périmètre (compte de Berthe, préfixe `RECETTE-PWA3-`), mais il est fragile et laisse des restes (constat 5).
+> 4. **Colonnes.** Toutes les colonnes utilisées existent. Les défauts de logique sont listés ci-dessous.
+>
+> **Constats**
+>
+> 1. **MAJEUR — `scripts/recette-pwa-lot3.js:74-77`, puis 140 et 145** — la lecture du bien ne vérifie ni l'erreur, ni l'absence de résultat, ni l'archivage (`archive_le`). Si `bien` est vide, le séjour est créé quand même avec `provider: 'channex'`. Or `synchroniserMenages` ignore tout séjour dont le bien n'est pas dans `properties` (avec `provider_property_id` non nul), ou dont le bien est archivé. Scénario : la liaison de Berthe pointe vers un identifiant sans bien, ou vers un bien archivé. Le script affiche « Le ménage naîtra au prochain --cron », chaque `--cron` rend « ménages créés : 0 », et la recette conclut à tort que le serveur est en panne. De même, `liaison.user_id` n'est ni lu ni comparé au compte : s'ils diffèrent, le ménage naît sans prestataire. Correctif : dans `berthe()`, lire aussi `user_id` de la liaison, ainsi que `provider_property_id` et `archive_le` du bien. Arrêter avec un `echec(...)` si l'erreur est posée, si le bien est absent, s'il est archivé, ou si `liaison.user_id !== p.account_user_id`.
+> 2. **MAJEUR — `scripts/recette-pwa-lot3.js:99` et `:113`** — l'état ne lit que `offered_to`. Or le serveur n'écrit plus jamais cette colonne (`colonnesAssignation` la met à `null`) : la proposition vit dans `proposee_a`. Scénario : `requires_ack` vaut `true` par défaut, donc c'est le cas le plus probable. Le ménage s'affiche « ménage offered · porté par — · pas vu », sans « proposé à Berthe » ni échéance. La recette ne peut pas confirmer la proposition qu'elle teste. Correctif : remplacer `m.offered_to` par la liste `proposee_a` (ou `offered_to` en repli, comme `proposeesDe`), et l'ajouter à `ids` pour retrouver les prénoms. Afficher `offer_expires_at` dès que cette liste n'est pas vide.
+> 3. **MINEUR — `scripts/recette-pwa-lot3.js:134`** — `Number(null)` vaut 0. Si la valeur manque, le séjour part aujourd'hui sans aucun message (mesuré : `--sejour` seul donne `0 true`). Scénario : `--sejour 3`, avec un espace, ou `--sejour=` vide, crée un départ aujourd'hui au lieu de J+3, et déclenche la relance du jour même. Correctif : exiger une valeur explicite : `const brut = val('sejour'); if (brut == null || !/^\d+$/.test(brut)) echec(...)`.
+> 4. **MINEUR — `scripts/recette-pwa-lot3.js:138-143`** — rien ne vérifie le chevauchement avec un séjour confirmé du même bien. Scénario : lancer `--sejour=3` deux fois (à des minutes différentes), ou tomber sur une réservation existante du bien. La sonde de surréservation du cron lève alors une alarme qui relance le fondateur à chaque passage, jusqu'à un nouveau `--cron` après nettoyage. Deux ménages naissent aussi le même jour. Correctif : avant l'insertion, lire les séjours `confirmed` du bien dont l'arrivée est avant le départ et le départ après l'arrivée. S'il y en a un, arrêter, ou proposer `--annuler` d'abord.
+> 5. **MINEUR — `scripts/recette-pwa-lot3.js:130` et `:155-160`** — `--nettoyer` passe d'abord par `berthe()`, qui exige exactement un bien actif confié à Berthe. Scénario : si la recette lui retire son bien ou lui en confie un second, le nettoyage refuse de tourner et les séjours et ménages de recette restent en base. Aucun décompte des lignes supprimées ni restantes : le script annonce « retirés » même si rien n'a été supprimé — le constat déjà corrigé dans `recette-avis-staging.js`. Restes possibles après nettoyage : `menage_done` si « Ménage fait » a été cliqué ; le marqueur hôte `menage_sans_personne` dans `message_sent_log` (une fois par bien et par jour) : un deuxième passage le même jour sur le même bien ne préviendra plus l'hôte ; l'alarme de surréservation, qui ne se ferme qu'au cron suivant. Correctif : pour `--nettoyer`, ne demander que le profil (son `account_user_id`), pas la liaison ; supprimer avec `.select('id')` et afficher les nombres ; ajouter `menage_done` au nettoyage ; recompter ce qui reste ; dire qu'il faut lancer un `--cron` après le nettoyage.
+> 6. **MINEUR — `scripts/recette-pwa-lot3.js:112`** — le script affiche « vu le … » dès que `vu_le` est posé, sans vérifier `vu_par === provider_id`. La règle gravée dit qu'une validation ne vaut que pour la personne qui l'a posée. Scénario : le ménage change de mains. L'état affiche « vu » alors que la nouvelle porteuse n'a rien lu. Correctif : `const vu = m.vu_le && String(m.vu_par) === String(m.provider_id)`.
+> 7. **MINEUR — `scripts/recette-pwa-lot3.js:167` et `:171`** — `fetch` suit les redirections par défaut, avec l'en-tête `Authorization`. Les versions récentes de Node le retirent quand la redirection change de domaine, mais ce n'est pas garanti partout. Par ailleurs, un 401 peut venir d'une protection du déploiement Vercel (page HTML) et non du cron, et le message dit alors à tort « CRON_SECRET refusé ». Correctif : ajouter `redirect: 'error'`. N'attribuer le 401 au secret que si le corps JSON vaut `{ error: 'Non autorisé' }`.
+> 8. **MINEUR — `scripts/recette-pwa-lot3.js:173-175`** — certaines erreurs du cron n'ont pas de `context` (surréservation : `etape` ; `{ user_id, error }` ; `{ property_id, error }`). Elles s'impriment « undefined ». Et `relancesValidation` n'est pas posé avant 9 h à Paris (retour anticipé), donc « relances « Vu » : 0 » ne distingue pas « reportée » de « aucune ». Correctif : utiliser `e.context || e.etape || 'sans contexte'`, et afficher « non lancée (avant 9 h) » quand le champ est absent.
+> 9. **MINEUR — `scripts/recette-pwa-lot3.js:85-98`** — les lectures de `etat()` ignorent leur `error`. Scénario : si la migration `2026-11-17-push-abonnements-prestataires` n'est pas appliquée sur staging, le script affiche « Téléphones abonnés : 0 » au lieu de signaler la table absente. Une erreur sur `bookings_snapshot` devient « Aucun séjour de recette. » Correctif : déstructurer `error` et appeler `echec(...)` sur chacune de ces lectures.
+> 10. **MINEUR — `scripts/recette-pwa-lot3.js:133-176`** — les actions sont exclusives (enchaînement de `else if`), sans le dire. Avec `--sejour=3 --cron`, le cron est ignoré en silence. De plus : deux `--sejour` dans la même minute entrent en conflit sur l'unicité `(user_id, booking_id)` (l'échec est clair) ; avec `requires_ack`, un départ au-delà de J+7 ne reçoit sa proposition qu'à l'approche du départ (`JOURS_PROPOSITION = 7`), donc aucune notification n'arrive pendant la recette. Correctif : refuser plus d'une action à la fois ; ajouter les secondes au suffixe ; prévenir quand `n > 7` et que la liaison est « à confirmer ».
+> 11. **MINEUR — `scripts/recette-pwa-lot3.js:5`** — l'en-tête cite `docs/specs/spec-pwa-lot3-prestataires.md §11`. Ce fichier n'existe pas dans cet arbre (`git ls-files` ne le connaît pas), alors que `docs/kb/pwa.md §13` le cite aussi. Correctif : pousser la spec sur la branche, ou corriger la référence.
+>
+> Note hors constat : `--cron` lance un passage COMPLET du cron de staging, pour tous les comptes, comme le prescrit `docs/STAGING.md §7`. Les alarmes au fondateur et les notifications des autres comptes de staging partent aussi.
+
+### 13.18 Suites données à la review du script de recette (25 novembre 2026)
+
+Aucun constat de sécurité : correction sans nouvelle review.
+
+1. **Bien non vérifié** — `berthe()` lit le bien par compte ET clé, refuse
+   s'il n'y en a pas exactement un, s'il est archivé (`archive_le`), ou si la
+   liaison appartient à un autre compte.
+2. **La proposition lue dans `offered_to`** — l'état lit `proposee_a` (repli
+   `offered_to`, même règle que `proposeesDe`) et affiche les prénoms et
+   l'échéance.
+3. **`--sejour` sans valeur partait aujourd'hui** — la valeur est exigée
+   (`--sejour=N`, 0 à 60), vérifiée avant toute lecture.
+4. **Chevauchement** — refusé s'il existe un séjour confirmé du bien sur ces
+   dates.
+5. **Nettoyage** — ne demande que le profil, retire aussi `menage_done`,
+   compte ce qu'il retire, recompte ce qui reste, et rappelle le `--cron` qui
+   referme une alarme de surréservation. Le marqueur hôte `menage_sans_personne`
+   n'est pas retiré : il ne joue que sur la notification de l'HÔTE, hors
+   périmètre de cette recette.
+6. **« vu »** — seulement si `vu_par` est la porteuse.
+7. **Redirection et 401** — `redirect: 'error'` ; un 401 n'est attribué au
+   secret que si le corps est celui du cron.
+8. **Bilan du cron** — contexte de repli (`etape`, sinon « sans contexte ») ;
+   relances « non lancées (avant 9 h à Paris) » quand le champ manque.
+9. **Lectures muettes** — chaque lecture de l'état arrête sur son erreur.
+10. **Actions** — une seule à la fois ; suffixe à la seconde ; avertissement
+    au-delà de 7 jours quand le bien est « à confirmer ».
+11. **Référence de la spec** — l'en-tête dit qu'elle vit sur `pwa-lot-3-spec`.
+
+### 13.19 Recette du 29 novembre 2026 (staging, Samsung de Thierry, Berthe Recette)
+
+Gestes de l'hôte joués par Claude dans le Chrome de Thierry (sa demande),
+script `--annuler` / `--retablir` / `--cron` par Thierry :
+
+| pièce | résultat |
+|---|---|
+| « Proposer » de l'hôte → « Ménage à confirmer » | **reçu** |
+| « Retirer la proposition » → « ne vous est plus confié » | **reçu** (un premier essai, 22 h 27, envoyé et accepté par le service — `dernier_envoi_le` posé — n'a rien montré : le téléphone était en « Ne pas déranger ») |
+| « Assigner » → « Nouveau ménage » | **reçu** |
+| réservation annulée + cron → « annulé » | **reçu** |
+| réservation rétablie + cron → « de nouveau prévu » (Q47) | ❌ **rien** : le ménage est revenu `orphaned`, sans porteuse |
+| proposition du moteur à la création (départ dans 3 jours) | ❌ **rien** : voir plus bas |
+
+**Défaut du retour (corrigé sur la branche, go de Thierry du 29 novembre).**
+« Assigner » pose `assigned_by = 'manual'`, et la résurrection d'un ménage
+verrouillé vidait `provider_id` : un ménage confié à la main revenait sans
+personne, et sa porteuse — prévenue de l'annulation — n'apprenait jamais son
+retour. Un test du lot 3 FIGEAIT ce comportement (« verrouillé : revient sans
+personne ») : REVIEW.md règle 17. Correctif : le verrou garde sa porteuse.
+
+**Silence à la création (question Q52 posée à Thierry, en attente).** Un
+ménage créé à moins de 7 jours du départ naît DÉJÀ proposé (ou attribué) par
+`colonnesAssignation`, et aucun avis ne part à la création — ni SMS avant le
+lot 3, ni notification depuis. `poserPropositionsDues` ne le reprend pas : il
+est déjà proposé. Seuls les départs à plus de 7 jours sont annoncés, à leur
+entrée dans la fenêtre. Le cas silencieux est donc la réservation de dernière
+minute, celle où l'avis compte le plus.
+
+**Hors lot, à router (moteur des prestataires).** Le ménage de test du
+28 novembre, passé, a été re-proposé à « Carla » le 29 au soir, avec une
+échéance après son départ : l'escalade d'une proposition expirée ne vérifie
+pas que le ménage est encore à venir.
+
+**Staging.** Le premier passage complet du cron a dépassé sa minute (504) ;
+les suivants : 35 s, puis 6 s. `CRON_SECRET` de staging était illisible
+(variable « sensible ») et absente du `.env.staging` de Thierry : une valeur
+NEUVE a été posée pour staging seul (écrite dans le fichier et dans Vercel
+sans affichage, staging redéployé).
+
+### 13.20 Trace de la review du correctif du retour (29 novembre 2026)
+
+Sous-agent, arbre `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`,
+HEAD `ea64d34e11171eb4f0becd234c63177aff261600`, diff non commité
+(`lib/cleaning/sync-menages-entite.js`, `tests/cleaning-sync-menages-entite.test.js`).
+Rapport tel quel :
+
+> **Arbre lu :** `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`, HEAD `ea64d34e11171eb4f0becd234c63177aff261600`. Je n'ai relu que le diff non commité, soit `lib/cleaning/sync-menages-entite.js` et `tests/cleaning-sync-menages-entite.test.js`. Pour la contre-épreuve, j'ai copié l'arbre hors du worktree, dans `/tmp`, puis supprimé la copie. Le worktree n'a pas bougé.
+>
+> **Mesures :** fichier de test sur l'arbre corrigé : 105 verts, 0 rouge ; même résultat avec l'horloge décalée à J+4, J+30, J+60 et J+200 ; code de HEAD avec les nouveaux tests : 1 rouge, le nouveau test, et lui seul — il rougit donc bien contre le code d'avant ; suites voisines (prise, offre, réassignation, notifications, archivage) : 196 verts, 0 rouge.
+>
+> **1. MINEUR — `lib/cleaning/sync-menages-entite.js:582-586` : une porteuse désactivée pendant l'annulation récupère le ménage sans le savoir, et l'hôte n'est pas alerté.** La branche reprend `m.provider_id` sans vérifier que la personne est encore active. Or la désactivation (`api/membres.js:509-518`, `basculerActivite`) passe `profiles.active` à false et supprime son lien, mais ne touche aucune ligne `menages`. Scénario : l'hôte confie à la main le ménage à Berthe ; le voyageur décale son départ, le ménage est annulé, Berthe reçoit « annulé » ; l'hôte désactive Berthe ; le voyageur revient sur sa date : le ménage est ressuscité avec `provider_id = Berthe`, statut `accepted` ; l'avis « de nouveau prévu » ne part pas (`profilNotifiable` rend `null` quand `active === false`, `lib/cleaning/notifier-prestataire.js:89`) ; côté hôte, aucune alerte (pas de « non assigné » puisque quelqu'un porte le ménage, `shared/menages-a-traiter.js:234` ; pas de « pas vu », sans lien il n'y a pas d'alerte, `:204-211`). Effet : le logement n'est couvert par personne, sans aucun signal. Avant le correctif, ce même cas revenait `orphaned`, donc « non assigné » chez l'hôte : c'est une régression, étroite mais réelle. Correctif proposé : avant la boucle, une seule lecture groupée de `profiles` (id, active) filtrée par `.in('id', porteuses)`, `account_user_id` et `access_mode = 'lien'` ; porteuse absente ou inactive → branche sans porteuse (`provider_id` null, `orphaned`, `accepted_at` null, motif « porteuse désactivée depuis l'annulation ») ; panne de cette lecture → on ne ressuscite pas ces lignes à ce cycle, elles restent `cancelled`, le compte va dans `results.errors` ; côté tests, une option `profils` au double, le nouveau test déclarant NOUVELLE active.
+>
+> **2. MINEUR — `lib/cleaning/sync-menages-entite.js:2` (« DOC : docs/kb/menage.md (modif = MEME COMMIT) ») et `:579-587` : la base de connaissance n'est pas mise à jour dans le même commit.** `docs/kb/menage.md:1229-1231` dit encore « Un ménage verrouillé revient sans personne : rien à prévenir » — maintenant faux. Les tableaux en `:2146` et `:2315` disent « résurrection → `orphaned` » : écrire « `accepted` chez sa porteuse s'il y en a une, `orphaned` sinon ». Le commentaire de `api/menages-public.js:936-937` est périmé de la même façon. Correctif : mettre ces trois endroits à jour dans le commit du correctif.
+>
+> **3. MINEUR — `tests/cleaning-sync-menages-entite.test.js:581-594` : le `accepted_at: null` de la branche sans porteuse (`sync:586`) n'est vérifié par aucun test.** Mesure : clé supprimée dans une copie, le fichier reste à 105 verts. Quand ça compte : une ligne annulée dont la porteuse a été supprimée — la clé étrangère est en `ON DELETE SET NULL` (`migrations/0000-schema-initial.sql:4149`), `provider_id` passe à null mais `accepted_at` garde l'ancienne date ; sans la clé, la ligne reviendrait `orphaned` avec une date de prise, et la fiche afficherait « pris le … » (`api/garde.js:541`). Correctif : dans ce test, donner à `ANNULE_VU` un `accepted_at` et vérifier `majVerrou.accepted_at === null`.
+>
+> **Réponses aux questions.** (1) Tous les chemins qui écrivent `assigned_by = 'manual'` avec une porteuse — « Assigner » ou d'office posée à la main (`api/menages.js:1242`), « Prendre » depuis l'appli prestataire (`api/menages-public.js:1988-2001`), acceptation d'une proposition sur une ligne déjà `manual` (`:1349`), refus avec relève par la porteuse d'office (`:1477-1479`), « Retirer la proposition » — : « revenir à elle » est juste partout, sauf pour une porteuse désactivée (constat 1). Refus sans relève, retrait par l'appli prestataire, « Personne » : `provider_id` null, branche sans porteuse, juste. Porteuse avec une proposition en cours vers B : la proposition tombe (`SANS_OFFRE`), acceptable. Porteuse supprimée : clé étrangère `SET NULL`, donc `orphaned`, juste. Porteuse déliée du bien entre-temps : même état qu'une ligne vivante, pas un défaut du diff (« Assigner » vise légitimement une personne sans liaison, `api/menages.js:1217-1222`). (2) Aucune contrainte de la table ne refuse la ligne écrite (`menages_accepted_a_un_porteur`, `menages_proposee_pas_a_soi`, `menages_offre_datee`, `menages_offre_pas_a_soi`, `menages_proposee_non_vide` satisfaites ; déclencheur `menages_offered_to_vers_liste` cohérent ; aucune contrainte sur `accepted_at`) ; `accepted` est le bon statut. (3) Omettre `accepted_at` est correct : l'annulation n'écrit que `status` et `updated_at` (`sync:670-671`), la ligne garde l'instant réel de la prise ; le compteur « acceptés depuis 7 jours » de l'accueil (`api/ecran/aujourdhui.js:988`) ne recompte pas le ménage. (4) Le nouveau test prouve le comportement (porteuse ≠ personne de garde, verrou et motif conservés, `accepted_at` non réécrit, « Vu » effacé, « de nouveau prévu » et pas « Nouveau ménage ») ; le test modifié change d'objet comme voulu et garde l'essentiel ; il manque la vérification de `accepted_at` (constat 3).
+>
+> **Hors du diff, à signaler à la session concernée.** Dans `api/menages-public.js`, la branche finale du refus (`:1467-1494`) n'a pas de `.neq('status', 'cancelled')`, contrairement à l'acceptation (`:1373`) et au reste du tour (`:1444`). Une appli restée ouverte peut donc refuser sur un ménage annulé et repasser la ligne en `accepted` avec la porteuse d'office, ou en `orphaned` avec le verrou. Le cycle suivant la ré-annule, et la nouvelle porteuse reçoit un « annulé » pour un ménage qu'on ne lui avait pas annoncé.
+
+### 13.21 Suites données à la review du correctif du retour (29 novembre 2026)
+
+Aucun constat de sécurité : correction sans nouvelle review.
+
+1. **Porteuse désactivée** — une lecture groupée de `profiles` (id, compte,
+   `active`, `access_mode = 'lien'`) avant la boucle ; une porteuse inactive
+   ou absente fait revenir le ménage `orphaned`, verrou gardé, motif « Porteuse
+   desactivee depuis l'annulation. » ; une panne de cette lecture laisse ces
+   lignes annulées (reprises au cycle suivant) et s'inscrit dans
+   `results.errors` (`sync_menages_entite_porteuses`). Deux tests.
+2. **Documentation** — `docs/kb/menage.md` (Q47 et les deux tableaux des
+   écrivains du verrou) et le commentaire de `api/menages-public.js` disent la
+   règle nouvelle.
+3. **`accepted_at` sans porteuse** — vérifié à `null` dans le test du
+   verrouillé sans porteuse.
+
+Contre-épreuve : les trois tests neufs rougissent contre `ea64d34e`.
+Le constat « hors diff » (refus sur un ménage annulé, `api/menages-public.js`)
+est routé avec ceux du moteur, §13.19.
+
+### 13.22 Q52 : un ménage qui naît près du départ prévient (29 novembre 2026)
+
+Décision de Thierry (« oui », puis go) sur le constat du §13.19. Dans
+`synchroniserMenages`, après l'insertion réussie, chaque ménage CRÉÉ dans la
+fenêtre de proposition (`dansLaFenetreDeProposition`, J-1 à J+7) ET à venir
+(`aVenir`) pousse dans la file des avis du cycle : `nouveau` à sa porteuse
+d'office, `proposition` (avec `expireLe` = `offer_expires_at`) à chaque
+sollicitée. (Version de la review : voir §13.24 — trois chemins, pas de
+« Nouveau ménage » à côté d'un tour ni quand la relance « Vu » du passage s'en
+charge, et une proposition non annoncée est retirée plutôt que perdue.) La
+relecture des lignes créées porte désormais `offer_expires_at`.
+Spec : Q47 bis et Q52 ajoutées à la table des décisions (`pwa-lot-3-spec`,
+`a2c416f3`). Guide : la section 11 annonçait déjà « attribué » et « proposé ».
+Tests : deux tests qui comptent (rouges contre `530ffd89`) et une garde des
+cas muets (départ lointain, passé, création refusée).
+
+### 13.23 Trace de la review de Q52 (29 novembre 2026)
+
+Sous-agent, arbre `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`,
+HEAD `530ffd89b930117670e8aee12ea7dd20861bd0ae`, diff non commité
+(`lib/cleaning/sync-menages-entite.js`, `tests/cleaning-sync-menages-entite.test.js`,
+`docs/kb/menage.md`, `docs/kb/pwa.md`). Rapport tel quel :
+
+> Arbre lu : `/home/claude/hs-l3`, branche `pwa-lot-3-prestataires`, HEAD `530ffd89b930117670e8aee12ea7dd20861bd0ae`. J'ai relu le diff non commité : `lib/cleaning/sync-menages-entite.js`, `tests/cleaning-sync-menages-entite.test.js`, `docs/kb/menage.md` et `docs/kb/pwa.md`. Pour vérifier les contrats, j'ai lu sans sortir de cet arbre `api/cron.js`, `api/menages-public.js`, `lib/cleaning/{assign,notifier-prestataire,relance-validation,menage-perdants}.js` et la version 2.102.1 de postgrest-js dans `node_modules`. Tests lancés : le fichier du lot passe à 110/110. Les six fichiers voisins (`cleaning-notifier`, `notifications-menages`, `pwa-prendre-menage`, `logement-archive`, `migration-purge-futur`, `pas-de-jetables`) passent à 148/148. `git status` est identique avant et après.
+>
+> **1. MAJEUR — Deux SMS dans le même cycle avec `relancerValidations`, pour un ménage d'aujourd'hui ou de demain** — `lib/cleaning/sync-menages-entite.js:564`. Dans le même appel du cron, `sync_menages` (`api/cron.js:511`) tourne avant `relance_validation` (`api/cron.js:568`). À partir de 9 h de Paris, la relance prend tout ménage `accepted`, avec une porteuse, dont le départ est aujourd'hui ou demain et dont le marqueur du jour est vide (`relance-validation.js:80`, `106-111`). Un ménage qui naît d'office ce jour-là remplit toutes ces conditions. Q52 envoie `notifierAssignation`, puis la relance envoie `notifierValidationAttendue` quelques secondes plus tard. Pour J0 et J+1, `estUrgent` force le SMS même si la notification est arrivée (`notifier-prestataire.js:158-171`). Scénario : une réservation tombe à 15 h pour un départ demain, Régina porte d'office ; elle reçoit « Nouveau menage vous est attribue : … », puis « Un menage vous a ete attribue le … Ouvrez votre page et touchez Vu. » — 2 SMS sur la clé Brevo de l'hôte, 2 e-mails, et une notification qui sonne deux fois (même `tag`) ; c'est justement le cas de dernière minute que Q52 vise ; avant 9 h, les deux SMS arrivent à environ deux heures d'écart. Correctif : ne pas pousser `nouveau` quand la relance de ce cycle s'en charge : départ ≤ demain (jour de Paris) et heure de Paris ≥ `HEURE_DE_RELANCE`, exporté par `relance-validation.js` ; calculer le jour avec `jourDeParis` (`menage-perdants.js`), pas `estUrgent` (les tests remplacent `notifier-prestataire` par un double qui ne l'exporte pas). Que faire avant 9 h est un choix produit pour Thierry. Ajouter un test.
+>
+> **2. MAJEUR — Un avis « proposition » non envoyé n'est jamais rattrapé, et la proposition expire comme si la personne n'avait pas répondu** — `lib/cleaning/sync-menages-entite.js:563-565` et `762-781`. La proposition est écrite à l'upsert (l.538), avant qu'on sache si l'avis passera sous le plafond. Ce qui empêche l'envoi : le plafond de 30, les 15 s, ou une fonction tuée entre l'upsert et la boucle (60 s, et le dispatch passe après). Rien ne rattrape ensuite : `poserNouveauxTours` saute le ménage (`.is('proposee_a', null)`, l.1062) ; `elargirToursEnCours` ne prévient que les `nouvelles` (l.1335) ; le ménage n'est jamais recréé. À l'échéance, une ligne `expired` est écrite par personne (l.904) ; `chargerRefus` la compte comme un refus (`assign.js:219-221`) ; la personne est exclue de ce ménage ; sans porteuse, le ménage passe `orphaned` et l'hôte reçoit l'alerte « proposition expirée ». `elargirToursEnCours` applique la règle inverse, exprès (l.1305-1308 : « LE PLAFOND AVANT D'ECRIRE »). Le commentaire des l.749-750 (« au cycle suivant, le ménage est déjà annulé ou revenu ») ne vaut pas pour un ménage qui vient de naître. Scénario : activation d'une conciergerie de 8 biens, environ 3 départs par bien entre J0 et J+7, une porteuse et un tour d'une personne : environ 48 avis ; 30 partent, 18 sont coupés — les plus lointains (J+5 à J+7), donc des propositions à 48 h ; 48 h plus tard, elles expirent, les personnes sollicitées sont exclues, et l'hôte reçoit une vague d'alertes « sans personne » ; `results.errors` dit seulement « 18 avis (ne, annule ou revenu) non envoyes ». Correctif, option a : pour chaque avis `proposition` non tenté, retirer la proposition sous condition (`SANS_OFFRE`, plus `status: 'unassigned'` s'il n'y a pas de porteuse, `.contains/.containedBy('proposee_a', tour)`) ; `poserPropositionsDues` la reposera alors et préviendra au cycle suivant, avec une échéance neuve. Option b : un marqueur persistant « avis de naissance dû » (migration), qui seul couvre aussi le cas de la fonction tuée. Dans les deux cas, détailler par type les avis coupés dans le message d'erreur.
+>
+> **3. MAJEUR — Le même trou reste ouvert sur les deux autres chemins qui posent une proposition dans la fenêtre** — `lib/cleaning/sync-menages-entite.js:641-647` (résurrection) et `664-683` (rattrapage). `colonnesAssignation` (l.149-150 : « pour les trois chemins ») pose `proposee_a` dans la fenêtre à la création, à la résurrection et au rattrapage ; Q52 ne couvre que la création. Au rattrapage : aucun avis ; à la résurrection : un avis à `colonnes.provider_id` seulement ; dans les deux cas, `poserNouveauxTours` saute ensuite le ménage. Scénario A : l'hôte branche son PMS, puis lie Lena (à confirmer, tous les jours) ; les ménages créés avant la liaison ont `assigned_by: null` (`AUCUNE_CANDIDATE`), donc `poserNouveauxTours` (`.eq('assigned_by', 'auto')`) ne les verra jamais ; le seul chemin est le rattrapage, qui propose à Lena le ménage de J+3 sans rien lui dire ; la proposition expire, Lena est exclue, l'hôte est alerté. Scénario B : un ménage est proposé à Lena, la réservation disparaît (Lena reçoit « annulé »), puis revient ; le ménage est ressuscité et reproposé à Lena sans aucun avis : elle le croit annulé. Correctif : pousser `proposition` sur ces deux chemins, et `nouveau` pour une porteuse d'office au rattrapage, sous la règle du constat 1 ; porter l'échéance dans l'entrée de file (`{ type, m, qui, expireLe: colonnes.offer_expires_at }`) — la l.771 lit `m.offer_expires_at`, qui sur ces chemins est la ligne `existant` d'avant l'écriture : échéance périmée ou nulle. Si le périmètre de Q52 est volontairement limité à la naissance, le dire dans la KB et le faire trancher par Thierry.
+>
+> **4. MINEUR — Deux écarts avec la pose différée** — `lib/cleaning/sync-menages-entite.js:563-565`. (a) Ménage né porté d'office ET proposé : la porteuse reçoit « Nouveau menage vous est attribue » alors qu'une autre personne est sollicitée ; si celle-ci accepte, `api/menages-public.js:1355` transfère le ménage sans aucun avis à l'ancienne porteuse ; le même ménage, quand il entre dans la fenêtre par la pose différée, ne prévient que la sollicitée (l.1183-1196). Correctif : pas de `nouveau` quand `proposeesDe(m).length` est non vide, sinon faire trancher par Thierry (`pwa.md:3163` présente le double avis comme acquis). (b) Ménage de la veille (J-1) : la fenêtre de proposition inclut J-1, et le moteur y pose une proposition à une heure d'échéance ; Q52 la tait (`aVenir`), alors que `poserNouveauxTours` notifie à J-1 (l.1053). À aligner ou à documenter.
+>
+> **5. MINEUR — Ordre de la file et message d'erreur** — `lib/cleaning/sync-menages-entite.js:753`, `779`. Le tri se fait par date seule et il est stable ; à date égale, les avis de naissance (poussés en premier, l.563) passent devant les annulations (l.739) ; comme Q52 se limite à J0..J+7, c'est acceptable, mais à date égale une annulation mérite de passer d'abord — départage proposé : annulation, puis proposition, puis retour, puis nouveau. Le message : le compte est juste, mais il affiche toujours `BUDGET_AVIS_MS / 1000` même quand `opts.budgetAvisMs` le remplace (défaut antérieur au diff), et il ne détaille pas les avis coupés par type.
+>
+> **6. MINEUR — Les tests ne gardent pas la colonne ajoutée et ne modélisent pas le conflit** — `tests/cleaning-sync-menages-entite.test.js:91`, `128-137`, `554-596`. `select: () => …` ignore la liste des colonnes : si on retire `offer_expires_at` du select de la l.538, le test de la l.566 reste vert, alors qu'en production « Répondez avant » disparaîtrait ; correctif : `select: (cols) => repUpsert(rows, cols)` avec une projection. Le double rend toutes les lignes passées et ne modélise jamais `DO NOTHING` : ajouter un test où `repUpsert` ne rend qu'une partie des lignes. Cas manquants : ménage porté d'office ET proposé ; avis de naissance mêlés à des annulations sous le plafond (ordre et message) ; doublon avec la relance (constat 1) ; `proposition` à J-1 (4b). Prouvé : `nouveau`, `proposition` avec son échéance, et le silence pour un départ lointain, un départ passé et une création refusée.
+>
+> **7. MINEUR — Documentation contradictoire** — `docs/kb/menage.md:1217-1219`, `1242`, `1253-1258` ; `docs/kb/pwa.md:3156-3170`. `menage.md:1217-1219` dit encore « sans avis quand il est créé d'office : le moteur ne prévient pas des ménages qu'il crée » — faux désormais dans la fenêtre ; même chose dans le commentaire de `notifier-prestataire.js:297-302` (hors diff, à corriger dans le même commit). `menage.md:1242` : « un départ lointain reste annoncé à son entrée dans la fenêtre » — vrai pour une proposition, faux pour une porteuse d'office (elle n'a que la relance de la veille). `menage.md:1253-1258` dit encore « (annulé, revenu) » et « perdu (au cycle suivant…) ». `pwa.md` §13.22 : « ce qui dépasse est compté dans `results.errors` » — exact, mais incomplet (constat 2).
+>
+> **Vérifié et sans défaut.** L'upsert : postgrest-js 2.102.1 envoie `Prefer: resolution=ignore-duplicates` (`node_modules/@supabase/postgrest-js/dist/index.cjs:4206`) ; la requête devient `INSERT … ON CONFLICT (user_id, property_id, booking_id, departure_date) DO NOTHING RETURNING` : seules les lignes réellement insérées reviennent — aucun second avis pour deux cycles concurrents, un archivage en parallèle (`lib/logement/archive.js:142`), une lecture des ménages existants tronquée à 2000 ; si une autre contrainte est violée, tout le lot échoue et aucun avis ne part. Les autres chemins : `poserNouveauxTours` ne reprend pas un ménage né proposé ; `elargirToursEnCours` peut élargir un tour né proposé sans reprévenir la première sollicitée ; un départ déplacé donne « annulé » sur l'ancienne date et « Nouveau ménage » sur la nouvelle. Le plafond : la file reste à 30 tentatives par cycle pour toute la plateforme, partagées avec « annulé » et « revenu » ; à l'activation, le nombre d'avis est, pour chaque départ entre J0 et J+7, la porteuse s'il y en a une plus le nombre de personnes du tour.
+
+### 13.24 Suites données à la review de Q52 (29 novembre 2026)
+
+Aucun constat de sécurité : correction sans nouvelle review (règle « une
+review par commit »). Une fonction `annoncer(m, colonnes)` sert les TROIS
+chemins qui posent une assignation dans la fenêtre.
+
+1. **Double SMS avec la relance** — pas de « Nouveau ménage » quand la relance
+   « Vu » du même passage s'en charge (départ aujourd'hui ou demain, heure de
+   Paris ≥ `HEURE_DE_RELANCE`). Avant 9 h, l'avis part, comme pour un
+   « Assigner » de l'hôte : même comportement qu'aujourd'hui, pas une décision
+   nouvelle. Trouvé par son test : l'heure lue par `format` en `fr-FR` valait
+   « 10 h », donc `NaN` — lue par `formatToParts`.
+2. **Proposition non annoncée** — option a : retirée sous condition du tour
+   exact (`contains` + `containedBy`, `neq cancelled`), statut `accepted` ou
+   `unassigned`, seulement si aucune personne du tour n'a été tentée ; la pose
+   différée la repose avec son avis. `bilan.propositions_retirees`. La
+   fonction tuée entre l'écriture et l'envoi reste non couverte (option b,
+   marqueur persistant : non retenue, elle demande une migration).
+3. **Résurrection et rattrapage** — annoncés ; l'échéance est celle de la
+   ligne ÉCRITE, portée par l'entrée de file (`expireLe`).
+4. **(a)** pas de « Nouveau ménage » à côté d'un tour ; **(b)** une
+   proposition à J-1 s'annonce (fenêtre seule), une attribution exige un
+   ménage à venir.
+5. **Ordre** — à date égale : annulation, proposition, retour, attribution ;
+   le message dit la durée APPLIQUÉE et détaille les coupes par type.
+6. **Tests** — le double projette sur les colonnes du `select`, ne rend que
+   les lignes insérées (`conflits`), et trace l'ordre des avis ; neuf tests
+   neufs, dix rouges contre `530ffd89`.
+7. **Documentation** — `docs/kb/menage.md` (annulé, né ou repris, plafond) et
+   le commentaire de `notifierAnnulation`.
+
+### 13.25 Recette close (30 novembre - 1er décembre 2026, staging `644e7ba2`)
+
+Après le merge des correctifs (`710f2b31` dans staging à
+`644e7ba27e3da8986db2abe7993db0573cd11d31`), rejoué avec Thierry :
+
+| pièce | résultat |
+|---|---|
+| « Assigner » (hôte) → « Nouveau ménage » | reçu |
+| réservation annulée + cron → « annulé » | envoyé (13 h 39) |
+| réservation rétablie + cron → ménage **revenu chez Berthe** (`accepted`) + « de nouveau prévu » | **reçu — correctif du retour validé** |
+| séjour à J+3 + cron → ménage **né proposé** à Berthe et Anna + « Ménage à confirmer » à la création (Q52) | **envoyé à la création** (14 h 09, `dernier_envoi_le`) |
+| cron après 9 h, ménage du lendemain porté et pas vu → relance « Vu » | **reçue**, ménage marqué « relancé (veille) » |
+| « Nouveau lien » de Berthe → abonnement purgé par le déclencheur | fiche : « N'a pas activé les notifications sur son téléphone. », script : 0 téléphone |
+| nettoyage (`--nettoyer` + `--cron`) | 3 ménages et 3 séjours retirés, 0 restant |
+
+Avec le §13.19 : abonnement, fiche de l'hôte, « Proposer », « Retirer la
+proposition », annulation — **toutes les pièces de la spec §11 jouées sur
+Android**. Non joué : l'iPhone installé (pas d'iPhone à la recette).
+
+**Reste ouvert, à trancher par Thierry** : le texte « bloquées » de la page
+prestataire (`texteNotifBloquees`, `apps/menages/public.html`) ne cite que le
+réglage du SITE dans Chrome ; le jour de la recette, c'était le réglage du
+TÉLÉPHONE pour Chrome (Paramètres → Applications → Chrome → Notifications).
+Fichier sous `apps/` : son accord requis.
+
+### 13.26 Texte « bloquées » de la page prestataire (1er décembre 2026)
+
+**Décision de Thierry (1er décembre 2026)** : corriger AVANT la mise en
+production. Le texte des Android (`android`, `android-autre`) cite désormais,
+après le réglage du site dans le navigateur, le réglage du TÉLÉPHONE pour le
+navigateur (Paramètres → Applications → Chrome → Notifications). iPhone et
+ordinateur inchangés. Test : `tests/pwa-presta-notifications-dom.test.js`
+(« bloquées sur Android : le chemin du navigateur PUIS celui du téléphone »),
+rouge contre le code d'avant (contre-épreuve `git archive`, 1 rouge).
+
+**Trace de la review (sous-agent, arbre `/home/claude/hs-l3`, branche
+`pwa-lot-3-prestataires`, diff non commité sur
+`1ee8cfc22865e7b05aa263946a31793c612ead7f`), copiée telle quelle :**
+
+> Arbre lu : /home/claude/hs-l3 ; HEAD : 1ee8cfc22865e7b05aa263946a31793c612ead7f ; fichiers du diff : apps/menages/public.html, tests/pwa-presta-notifications-dom.test.js
+>
+> Bilan : aucun constat de sécurité, rien de bloquant. Le diff règle bien le cas de la recette (Chrome ouvert dans un onglet). Deux points de texte sont à trancher avant de commiter (1 et 2).
+>
+> **1. Mineur, probable mais non vérifié sur un téléphone : le chemin est faux si l'appli est installée** — `apps/menages/public.html:1528` et `:1531`
+> - La page de la prestataire peut s'installer sur l'écran d'accueil. Le manifeste est injecté vers `:1628`, et `api/manifest.js` nomme l'appli « Clean — <libellé> », ou « Clean ».
+> - Pour une appli installée sous Android 13 ou plus récent, la doc Chromium indique que Chrome demande la permission de notifier à l'appli installée elle-même. Le réglage qui compte est alors celui de cette appli dans Android ([Chromium, Android Web App Architectures](https://chromium.googlesource.com/chromium/src/+/main/components/webapps/docs/android_architecture.md)).
+> - Le texte enverrait donc la prestataire sur « Applications → Chrome », qui ne débloque rien dans ce cas.
+> - La recette (KB `pwa.md` §13.16) a été faite dans Chrome, pas dans l'appli installée. Ce cas reste à jouer.
+> - Correctif possible : `shared/push-appareil.js:37-38` sait déjà détecter l'appli installée (`display-mode: standalone`). On peut nommer l'appli dans ce cas. Sinon, une formule simple : « → Applications → Chrome (ou l'appli « Clean » si vous l'avez installée) → Notifications ».
+>
+> **2. Mineur, défaut qui existait avant le diff mais qu'il rend plus fréquent : « Revenez ensuite ici. » ne suffit pas** — `:1528`, `:1531`
+> - La carte n'est repeinte qu'au démarrage (`:1651`) et après un clic (`:1590`, `:1606`). Les deux écouteurs `visibilitychange` (`:1712`, `:5530`) ne la repeignent pas.
+> - Conséquence : la prestataire corrige le réglage, revient, et lit toujours « bloquées », sans bouton, jusqu'à ce qu'elle recharge la page.
+> - La nouvelle consigne la fait sortir du navigateur vers les Paramètres du téléphone, donc ce retour sera plus courant.
+> - Le texte « ordinateur » (`:1536`) dit déjà « rechargez la page ». Il faut soit l'ajouter ici, soit repeindre la carte au retour sur la page. Le test (`/Revenez ensuite ici\.$/`) sera à ajuster.
+>
+> **3. Sans suite : le texte est juste et l'ordre est le bon**
+> - L'ordre est logique : le réglage du site d'abord (cas courant), le réglage du téléphone en repli.
+> - Le chemin est exact sur Samsung. Sur Pixel, l'écran s'appelle « Applis », avec « Afficher toutes les applis » en plus. Sur Xiaomi, c'est « Gérer les applications ». C'est assez proche pour qu'elle s'y retrouve.
+> - Suggestion facultative : écrire « Si l'adresse y est déjà autorisée, ou n'y figure pas », pour couvrir le cas où le site n'est pas dans la liste.
+> - « ce navigateur » reste vague, mais c'est le même niveau de précision que la première consigne de `android-autre`.
+>
+> **4. Mineur : la date semble fausse** — commentaire `:1523` et test `:116` (« 29 novembre 2026 »)
+> - La KB range ce constat Samsung au §13.16, la recette du 24-25 novembre (`pwa.md:2987`, lignes 3000-3006). Le §13.19 (29 novembre) n'en parle pas.
+> - À vérifier avant de commiter : une date dans ce dépôt se lit comme une mesure.
+>
+> **5. Sans suite : le diff ne casse rien**
+> - Le template literal ne contient ni backtick ni nouveau `${`. L'apostrophe typographique ’ est la même que dans les textes voisins.
+> - `texteNotifBloquees` n'a qu'un seul appel (`:1554`).
+> - Le seul autre test qui lit ce texte (`tests/pwa-presta-notifications-dom.test.js:102`) passe toujours : le début de la phrase n'a pas changé.
+> - `tests/notifications-ecran.test.js` vise `pages/settings.html`, que le diff ne touche pas.
+> - Les deux fichiers de test donnent 25 tests, 25 verts. `scripts/i18n-check.js` est vert (il ne couvre pas cette page).
+>
+> **6. Sans suite : le test prouve bien ce qu'il annonce**
+> - 'iphone' et 'ordinateur' sont bien des valeurs que rend `plateforme()` (`shared/push-appareil.js:53-63`). 'ordinateur' passe bien par le texte par défaut.
+> - L'ordre des deux consignes est vérifié par le `.*` de l'expression.
+> - J'ai refait la contre-épreuve (HEAD extrait par `git archive` dans /tmp, avec le test neuf) : 1 rouge, « bloquées sur Android : le chemin du navigateur PUIS celui du téléphone », et 7 verts. Ta mesure est confirmée.
+> - Seule la vérification des deux chemins fait rougir le test. Les vérifications de la fin de phrase et de iphone/ordinateur étaient déjà vertes avant : elles gardent contre une régression, c'est leur rôle.
+>
+> **7. Hors du diff, à signaler à Thierry**
+> - La page hôte (`pages/settings.html:760`, `:763`) et `pages/guide.html:483` ne citent que le réglage du site.
+> - Or la page prestataire suit « la même règle que l'hôte » (lot 2 Q21). Les deux textes ne disent donc plus la même chose.
+>
+> L'arbre n'a pas été modifié : `git status` montre les deux mêmes fichiers.
+
+Contrôle de l'arbre : les deux fichiers cités sont exactement ceux de
+`git diff --name-only`.
+
+### 13.27 Suites données à la review du texte « bloquées » (1er décembre 2026)
+
+Aucun constat de sécurité : pas de nouvelle review (règle « une review par
+commit »).
+
+| constat | suite |
+|---|---|
+| 1. page installée : son propre réglage Android | **corrigé** : les deux textes Android ajoutent « si vous avez installé cette page sur l'écran d'accueil, faites-le aussi pour son application ». Non éprouvé sur téléphone : à jouer à la recette prod si une prestataire a installé la page. |
+| 2. « Revenez ensuite ici » : la carte restait « bloquées » au retour | **corrigé sur décision de Thierry** : au retour sur la page (`visibilitychange` → `visible`), une carte dont le dernier état peint est « bloquée » se relit (`etatNotifications`, sans appel réseau). Les autres états ne se repeignent pas, pour garder leur message. Rien pendant un geste en cours. Test « au retour sur la page, une carte « bloquées » se relit », rouge contre le code d'avant. |
+| 3. « ou n'y figure pas » (facultatif) | **non repris** : une adresse absente de la liste peut venir du réglage général de Chrome, pas du téléphone. Le texte enverrait alors au mauvais endroit. |
+| 4. date du constat | **corrigé** : 24-25 novembre 2026 (§13.16), dans le commentaire et le test. |
+| 5, 6 | sans suite. |
+| 7. page hôte (`pages/settings.html`) et guide (`pages/guide.html`) : même manque | **non touché** (fichiers sous `pages/`, hors du lot). Question posée à Thierry. |
+
+**Tests** : `tests/pwa-presta-notifications-dom.test.js` 9/9 ; les deux tests
+neufs rougissent contre `1ee8cfc2` (contre-épreuve `git archive`, 2 rouges).
+Suite complète : **8798 tests, 0 rouge** (1 ignoré, d'avant le lot). À J+60 :
+1 rouge, `tests/marche-comparables-api.test.js` §22.11, **présent à l'identique
+sur `1ee8cfc2`** sans ce diff : c'est la dette 124 (calendrier), pas ce lot.
+
+### 13.28 Recette du texte « bloquées » (1er décembre 2026, staging `7e356e06`)
+
+`ab9fdb5f` mergé dans staging à `7e356e0681415621809e7f46232ea9dd440fec36`
+par le chef de file. Joué par Thierry sur son Samsung, Chrome, nouveau lien de
+« Berthe Recette » :
+
+| geste | résultat |
+|---|---|
+| page ouverte | carte « à activer » |
+| notifications de Chrome coupées dans le TÉLÉPHONE (appui long sur l'icône Chrome → ⓘ → Notifications), page rechargée | carte « bloquées » avec le chemin du téléphone |
+| notifications réactivées, retour sur la page **sans recharger** | la carte a quitté « bloquées » toute seule : « Ce téléphone reçoit les notifications. » + « Ne plus recevoir sur ce téléphone » — **conforme** |
+
+L'état final est « abonné » et non « à activer » : le téléphone était abonné,
+et l'abonnement du navigateur survit à la coupure par le téléphone.
+
+**Constat de lecture (Thierry)** : « Si elles y sont déjà autorisées, c'est le
+téléphone qui bloque » a été compris comme « elles sont autorisées, il reçoit
+quand même ». La formulation est à reprendre : question posée à Thierry.
+
+**Chemin plus simple sur Samsung** : Thierry n'a pas trouvé Paramètres →
+Applications → Chrome ; l'appui long sur l'icône Chrome → ⓘ → Notifications,
+oui. À prendre en compte dans la reformulation.
+
+### 13.29 Texte « bloquées » général (2 décembre 2026)
+
+**Décision de Thierry (2 décembre 2026)**, avant la prod : un texte général
+pour Android (Chrome et autres navigateurs), sans condition ni chemin de menus :
+« Les notifications sont bloquées. Autorisez-les pour votre navigateur dans les
+réglages du téléphone, et pour cette page dans les réglages du navigateur, puis
+revenez ici. » iPhone et ordinateur inchangés. La relecture de la carte au
+retour sur la page (§13.27) reste.
+
+**Trace de la review (sous-agent, arbre `/home/claude/hs-l3`, branche
+`pwa-lot-3-prestataires`, diff non commité sur
+`720d90e69014d410bb096b4a48f5e7a7d2e15a1d`), copiée telle quelle :**
+
+> Arbre lu : /home/claude/hs-l3 ; HEAD : 720d90e69014d410bb096b4a48f5e7a7d2e15a1d ; fichiers du diff : apps/menages/public.html, tests/pwa-presta-notifications-dom.test.js
+>
+> Je n'ai trouvé aucun défaut bloquant ni de sécurité. Le fichier de test passe : 9 tests sur 9, 0 rouge. `git diff --check` ne signale rien.
+>
+> **1. Sans suite : le diff ne casse rien.**
+> - `site` sert toujours, dans la branche ordinateur (`apps/menages/public.html:1538`). La déclaration reste donc utile.
+> - `texteNotifBloquees` n'est appelée qu'à un seul endroit (`:1557`), et cet appel n'a pas changé.
+> - Seul `tests/notifications-ecran.test.js` lit encore les anciens chemins (« Paramètres des sites », « autorisations des sites »). Mais il teste `pages/settings.html`, la page de l'hôte, que ce diff ne modifie pas. Il n'est pas concerné.
+> - i18n : `scripts/i18n-check.js` ne contrôle que les fichiers `shared/i18n/*.json`. Les textes de `public.html` sont écrits en dur en français, comme avant.
+>
+> **2. Sans suite : le test prouve bien ce qu'il annonce.**
+> - `assert.equal(t, ATTENDU)` est vérifié sur `android` et sur `android-autre`. Il échouerait contre le code d'avant, dont le texte disait « bloquées pour cette page dans Chrome ». La regex de la ligne 102 échouerait aussi.
+> - La vérification inverse sur iPhone et ordinateur (`/réglages du téléphone/`, sans `i`) est juste : le texte iPhone écrit « Réglages » avec une majuscule, sans « du téléphone ».
+> - Le test « au retour sur la page » (`:146`) ne dépend pas du texte Android.
+>
+> **3. Mineur : deux vérifications sont redondantes, et l'une est imparfaite** (`tests/pwa-presta-notifications-dom.test.js:129-130`).
+> - Elles ne disent rien de plus que l'égalité stricte de la ligne 128. Une fois `assert.equal` passé, `assert.match` et `assert.doesNotMatch` ne peuvent plus échouer.
+> - `/\bsi\b/i` ne repère pas « s’il » (forme élidée de « si »).
+> - En JavaScript, `\b` ne reconnaît pas les lettres accentuées comme des lettres. « si » placé entre deux lettres accentuées serait donc détecté à tort.
+> - C'est sans conséquence aujourd'hui, puisque l'égalité verrouille le texte. Ces deux lignes servent seulement de documentation.
+>
+> **4. Mineur : l'adresse du site n'est plus vérifiée par aucun test** (`tests/pwa-presta-notifications-dom.test.js:102`).
+> - Avant le diff, `hotesmart\.test` était vérifié sur Android, aux lignes 102 et 130 de HEAD. C'est ce qui prouvait que l'adresse venait de `location.host` et n'était pas écrite en dur.
+> - Aujourd'hui, seul le texte ordinateur affiche l'adresse (`public.html:1538`), et aucun test ne la vérifie : la vérification inverse ne cherche que `/bloquées/`.
+> - Si `${site}` disparaissait ou devenait une adresse écrite en dur, aucun test ne rougirait.
+> - Correctif proposé : ajouter `assert.match(t, /hotesmart\.test/)` dans la boucle de la ligne 134, pour `ordinateur` seulement.
+>
+> **5. Sans suite : le français est correct.**
+> - La phrase est correcte, et l'ordre téléphone puis navigateur correspond à la regex `:130` et au nom du test.
+> - Il n'y a pas de contradiction factuelle : le texte cite les deux réglages que la recette du 24-25 novembre a mis en cause.
+> - Le cas de la page installée sur l'écran d'accueil (constat 1 du 1er décembre, jamais essayé sur un téléphone) n'est plus cité, ni dans le texte ni dans le commentaire. C'est la conséquence du texte général choisi par Thierry, pas un défaut.
+> - La KB `docs/kb/pwa.md` §13.28 dit encore « question posée à Thierry ». La décision du 2 décembre n'y est pas encore notée, mais ce fichier ne fait pas partie du diff.
+
+Contrôle de l'arbre : les deux fichiers cités sont exactement ceux de
+`git diff --name-only`.
+
+### 13.30 Suites données à la review du texte général (2 décembre 2026)
+
+Aucun constat de sécurité : pas de nouvelle review.
+
+| constat | suite |
+|---|---|
+| 1, 2, 5 | sans suite. La page installée n'est plus citée : conséquence du texte général choisi par Thierry. |
+| 3. vérifications redondantes après l'égalité stricte | **corrigé** : retirées ; l'égalité verrouille les deux réglages, l'ordre et l'absence de condition. |
+| 4. l'adresse du site n'était plus vérifiée | **corrigé** : le texte ordinateur doit citer `hotesmart.test` (l'adresse du site ouvert). |
+| §13.28 « question posée à Thierry » | tranchée : §13.29. |
+
+**Tests** : `tests/pwa-presta-notifications-dom.test.js` 9/9 ; contre
+`720d90e6`, 2 rouges (le texte Android a changé). Suite complète : **8798
+tests, 0 rouge**. À J+60 : 1 rouge, `tests/marche-comparables-api.test.js`
+§22.11, la dette 124 déjà mesurée sur `1ee8cfc2` (§13.27).
+
+### 13.31 Recette du texte général (2 décembre 2026, staging `bb8d0f44`)
+
+`57f8ed5d` mergé dans staging à `bb8d0f4477bda2589f9c349f52dacbf5c1b3e8bb`.
+Joué par Thierry sur son Samsung, Chrome, page de « Berthe Recette » abonnée.
+
+**Constat, et il contredit la veille** : notifications de Chrome coupées dans
+le TÉLÉPHONE (appui long sur l'icône → ⓘ → Notifications, interrupteur
+éteint, vérifié par Thierry), page rechargée par ⋮ → Actualiser : la carte
+disait **« Ce téléphone reçoit les notifications. »**. Même résultat après
+avoir coupé les notifications du SITE (icône à gauche de l'adresse) et
+rechargé. Le 1er décembre au soir, le même geste sur le téléphone avait donné
+« bloquées » (§13.28). Le code ne laisse qu'une lecture : `bloquee()` rend
+`Notification.permission === 'denied'`, donc Chrome rapportait encore
+« autorisé » à la page. Cause non établie (réglage effectivement changé,
+délai de prise en compte par Chrome, ou comportement de Chrome) : on ne voit
+pas le téléphone.
+
+**Ce que ça veut dire pour le produit** : la page ne sait que ce que le
+navigateur lui dit. Quand Chrome ne rapporte pas la coupure du téléphone, la
+carte peut dire « reçoit » alors que rien n'arrive — limite du navigateur, pas
+du code. Le seul témoin fiable reste la réception réelle (le journal d'envoi
+côté serveur dit qu'on a envoyé, pas que le téléphone a affiché).
+
+**Décision de Thierry (2 décembre 2026)** : arrêter la recette téléphone ici.
+Le texte est garanti par le test d'égalité stricte
+(`tests/pwa-presta-notifications-dom.test.js`) et par le contrôle du chef de
+file (staging sert `apps/menages/public` identique à l'arbre) ; la relecture
+de la carte au retour sur la page a été validée le 1er décembre (§13.28).
+Notifications de Chrome et du site à réactiver sur le Samsung.
