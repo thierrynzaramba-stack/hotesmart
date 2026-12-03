@@ -996,6 +996,7 @@
   "menages.hote_consigne": "Instrucciones para la persona de limpieza",
   "menages.hote_personne_vide": "Ninguna persona de limpieza activa a quien confiar esta limpieza. Añada una en el equipo de limpieza.",
   "menages.hote_ajoute": "Limpieza añadida, confiada a {prenom}.",
+  "menages.hote_deja": "Esta limpieza ya estaba añadida, confiada a {prenom}. Compruebe que fue avisada.",
   "menages.hote_consigne_perdue": "Limpieza añadida, pero las instrucciones no se guardaron: escríbalas desde su ficha.",
   "menages.hote_modifier": "Modificar esta limpieza",
   "menages.hote_enregistrer": "Guardar",

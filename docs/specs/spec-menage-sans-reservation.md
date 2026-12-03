@@ -116,9 +116,11 @@ de bord protège aujourd'hui (§2), et un test par garde : `synchroniserMenages`
   `ecrireNote`. Sans lui, une création avec consigne est refusée (403) avant
   toute écriture ; l'écran ne propose alors pas le champ (review 1, constat 11).
 - **Idempotente** : le formulaire tire une clé (UUID) à son ouverture et la
-  renvoie à chaque essai ; elle fait l'identité (`hote-<clé>`). Un second clic
-  après une réponse perdue retombe sur `menages_identite` : rien de créé, aucun
-  second SMS, réponse `deja: true` (review 1, constat 10).
+  renvoie à chaque essai ; elle fait l'identité (`hote-<clé>`). Le serveur la
+  relit avant d'écrire, tous biens et jours confondus : déjà là sur le même
+  bien et le même jour, il rend la ligne en base (`deja: true`), rejoue la
+  consigne, ne renvoie pas de SMS et le dit ; ailleurs, 409. Une clé n'identifie
+  qu'un ménage dans le compte (reviews 1 et 2).
 - Elle est prévenue comme pour « Assigner » (`notifierAssignation`), avec
   l'étiquette dans le texte.
 - Journal : `menage_assignment_log`, `event = 'manual_assign'`,

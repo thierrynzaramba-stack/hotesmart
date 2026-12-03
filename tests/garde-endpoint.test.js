@@ -42,6 +42,9 @@ function preparer ({ user = PROD, profil = null, permissions = null,
                      // La migration pas encore collee : le `select` qui nomme
                      // `vu_le` echoue, celui qui ne la nomme pas passe.
                      erreurColonneMenages = null,
+                     // Menage sans reservation : la lecture des menages de
+                     // l'hote des biens archives, en panne.
+                     erreurMenagesHote = null,
                      // Les reservations, lues pour les seuls biens ARCHIVES
                      // (dernier depart a venir, constat 5 de la revue du
                      // 7 novembre 2026).
@@ -69,6 +72,7 @@ function preparer ({ user = PROD, profil = null, permissions = null,
           // lecture des menages de l'hote d'un bien archive ne doit rendre QUE
           // ceux-la, sans quoi un menage de reservation garderait le bien.
           if (a.f.like_booking_id) {
+            if (erreurMenagesHote) return { data: null, error: erreurMenagesHote }
             const pre = String(a.f.like_booking_id).replace(/%$/, '')
             return { data: menages.filter(m => String(m.booking_id).startsWith(pre) &&
               (!a.f.neq_status || m.status !== a.f.neq_status) &&
@@ -1492,6 +1496,20 @@ test('un MENAGE DE L\'HOTE a venir garde le bien archive — la meme regle que l
     const r2 = reponse(); await sans.handler(get(), r2)
     assert.deepStrictEqual(r2.body.biens.map(b => b.id), ['B2'])
   }
+})
+
+test('lecture des menages de l\'hote en PANNE, ou au PLAFOND : on ne retire pas le bien archive', async () => {
+  // Review 2, constat 4 : « une panne ou un lot plein ne retire rien » n'etait
+  // pas teste — on pouvait retirer la garde sans faire rougir ce fichier.
+  const panne = preparer({ biens: BIENS_AV, resas: [], menages: [], erreurMenagesHote: { message: 'timeout' } })
+  const r1 = reponse(); await panne.handler(get(), r1)
+  assert.deepStrictEqual(r1.body.biens.map(b => b.id).sort(), [BIEN, 'B2'].sort(), 'une panne ne retire rien')
+  // Au plafond (500) : des menages passes ou d'un autre bien ne disent rien du
+  // bien archive — mais un lot plein peut cacher celui qui compte.
+  const plein = Array.from({ length: 500 }, (_, i) => MENAGE({ booking_id: `hote-${i}`, property_id: 'AUTRE', departure_date: dansJours(4) }))
+  const lot = preparer({ biens: BIENS_AV, resas: [], menages: plein })
+  const r2 = reponse(); await lot.handler(get(), r2)
+  assert.deepStrictEqual(r2.body.biens.map(b => b.id).sort(), [BIEN, 'B2'].sort(), 'un lot plein ne retire rien')
 })
 
 test('un depart a venir ANNULE ne garde pas le bien archive', async () => {

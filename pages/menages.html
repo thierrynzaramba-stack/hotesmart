@@ -948,8 +948,11 @@ function renderCreation () {
     } catch (e) { etatEl.textContent = e.message || t('menages.geste_echec'); bouton.disabled = false; return }
     // ⚠ UNE CONSIGNE PERDUE SE DIT : le ménage existe, la consigne non. La
     // fiche permet de l'écrire ; le recréer en ferait deux.
+    // ⚠ UN GESTE REJOUÉ SE DIT (review 2, constat 2) : le ménage existait déjà,
+    // et on ne sait pas si sa personne a été prévenue la première fois.
     toast(r.consigne === false ? t('menages.hote_consigne_perdue')
-      : t('menages.hote_ajoute', { prenom: r.prenom || '' }))
+      : (r.deja ? t('menages.hote_deja', { prenom: r.prenom || '' })
+        : t('menages.hote_ajoute', { prenom: r.prenom || '' })))
     fermerFiche()
     await rafraichir()
   })

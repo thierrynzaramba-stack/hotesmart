@@ -255,7 +255,10 @@ test('une TIERCE ne peut pas toucher un ménage sous proposition', async () => {
 // libérer le code d'arrivée du voyageur sans que la personne choisie l'ait fait.
 const HOTE_ID = 'hote-5d0b9c1e-0000-4000-8000-000000000042'
 
-test('MÉNAGE DE L\'HÔTE retiré par sa porteuse : une collègue ne peut PAS le marquer fait (le témoin de réservation, si)', async () => {
+// Les témoins de réservation de ces cas sont plus haut : « un ménage qui n'est
+// à personne passe aussi » et « aucun ménage en base : on retombe sur le
+// PÉRIMÈTRE du token » (review 2, constat 7).
+test('MÉNAGE DE L\'HÔTE retiré par sa porteuse : une collègue ne peut PAS le marquer fait', async () => {
   for (const action of ['markDone', 'markUndone']) {
     const etat = preparer({ menage: { provider_id: null, status: 'orphaned' } })
     const res = reponse()

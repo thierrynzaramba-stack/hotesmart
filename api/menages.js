@@ -1157,7 +1157,9 @@ async function creerMenageHote (req, res) {
   // `prestataires: write` / `menages: read` ecrirait a la creation une note
   // qu'il ne peut pas ecrire depuis la fiche. Refuser AVANT d'ecrire : un
   // menage cree sans la consigne qu'on a tapee serait un demi-geste.
-  if (consigne && !peutEcrire(contexte, 'menages', String(corps.property_id))) {
+  // ⚠ LE BIEN SE PASSE EN OBJET (review 2, constat 3) : une chaîne nue se lit
+  // « aucun bien », et `peutEcrire` ne contrôlait alors plus le périmètre.
+  if (consigne && !peutEcrire(contexte, 'menages', { ref: String(corps.property_id) })) {
     return res.status(403).json({ error: 'Vous ne pouvez pas écrire de consigne pour les ménages.' })
   }
   // ⚠ LA CLE D'IDEMPOTENCE (review 1, constat 10). Le formulaire la tire a son
@@ -1192,6 +1194,30 @@ async function creerMenageHote (req, res) {
   const bookingId = cle ? menageHote.PREFIXE + cle : menageHote.nouvelIdentifiant()
   const libelle = menageHote.libelleDuType(type)
   const maintenant = new Date().toISOString()
+
+  // ⚠ UNE CLÉ DÉJÀ VUE SE RELIT AVANT D'ÉCRIRE (review 2, constats 1 et 2).
+  // `menages_identite` porte aussi le bien et le jour : un second essai après
+  // une réponse perdue, mais sur un AUTRE bien ou un autre jour, aurait créé
+  // un second ménage avec le MÊME `booking_id` — et la consigne, les « faits »
+  // de la PWA et les notes, rangés sans le bien, se seraient mélangés entre
+  // les deux. Une clé n'identifie qu'UN ménage dans le compte, quels que
+  // soient le bien et le jour.
+  if (cle) {
+    const { data: vus, error: eVu } = await supabase.from('menages')
+      .select('property_id, departure_date, provider_id, type, status')
+      .eq('user_id', userId).eq('booking_id', bookingId).limit(2)
+    if (eVu) {
+      console.error('[menages] menage de l hote : relecture de la cle echec', eVu.message)
+      return res.status(503).json({ error: 'Service temporairement indisponible' })
+    }
+    const deja = (vus || [])[0]
+    if (deja) {
+      if (String(deja.property_id) !== propertyId || String(deja.departure_date).slice(0, 10) !== jour) {
+        return res.status(409).json({ error: 'Ce ménage a déjà été ajouté, pour un autre logement ou un autre jour. Rouvrez le formulaire.' })
+      }
+      return repondreDeja(res, { userId, propertyId, jour, bookingId, deja, consigne })
+    }
+  }
   const { data: cree, error: eIns } = await supabase.from('menages').insert({
     user_id: userId, property_id: propertyId, booking_id: bookingId, departure_date: jour,
     provider_id: choisie.id, status: 'accepted', assigned_by: 'manual', accepted_at: maintenant,
@@ -1199,11 +1225,14 @@ async function creerMenageHote (req, res) {
     assignment_reason: `Ménage ajouté par l'hôte (${libelle.texte}), confié à ${choisie.first_name}.`
   }).select('id').single()
   if (eIns) {
-    // ⚠ LE MEME GESTE, REJOUE : la premiere creation a abouti. On ne cree rien,
-    // on ne previent personne une seconde fois, et on le dit.
+    // ⚠ LE MEME GESTE, REJOUE ENTRE LA RELECTURE ET L'ECRITURE (deux clics
+    // simultanes) : la base a tranche. On relit la ligne retenue.
     if (cle && String(eIns.code) === '23505') {
-      return res.status(200).json({ ok: true, deja: true, booking_id: bookingId, property_id: propertyId,
-        departure_date: jour, provider_id: choisie.id, prenom: choisie.first_name, type, consigne: null })
+      const { data: retenue } = await supabase.from('menages')
+        .select('property_id, departure_date, provider_id, type, status')
+        .eq('user_id', userId).eq('booking_id', bookingId).limit(1)
+      if ((retenue || [])[0]) return repondreDeja(res, { userId, propertyId, jour, bookingId, deja: retenue[0], consigne })
+      return res.status(409).json({ error: 'Ce ménage a déjà été ajouté. Rouvrez le formulaire.' })
     }
     // ⚠ LA COLONNE PEUT MANQUER : la migration se colle a la main apres le
     // push. On le dit, plutot qu'un 500 qui ferait reessayer en vain.
@@ -1255,6 +1284,34 @@ async function creerMenageHote (req, res) {
     provider_id: choisie.id, prenom: choisie.first_name, type,
     consigne: consigneEcrite, notification
   })
+}
+
+// Le geste REJOUÉ : le ménage existe déjà sous cette clé, sur ce bien et ce
+// jour. ⚠ ON DIT CE QUI EST EN BASE, pas ce que la requête demandait (review 2,
+// constat 2) : la personne a pu changer entre les deux essais. La consigne se
+// rejoue — l'upsert est idempotent — parce que le premier essai a pu mourir
+// juste avant elle ; la notification, elle, ne se rejoue pas : on ne sait pas
+// si elle est partie, et un second SMS vaut moins qu'un premier manqué que
+// l'hôte peut rattraper. La réponse le dit (`notification: null`).
+async function repondreDeja (res, { userId, propertyId, jour, bookingId, deja, consigne }) {
+  let consigneEcrite = null
+  if (consigne && deja.status !== 'cancelled') {
+    const { error: eNote } = await supabase.from('menage_comments').upsert({
+      user_id: userId, booking_id: bookingId, departure_date: jour, property_id: propertyId,
+      comment: consigne, updated_at: new Date().toISOString()
+    }, { onConflict: 'user_id,booking_id,departure_date' })
+    if (eNote) console.error('[menages] menage de l hote : consigne non rejouee', eNote.message)
+    consigneEcrite = !eNote
+  }
+  let prenom = null
+  if (deja.provider_id) {
+    const { data: p } = await supabase.from('profiles').select('first_name')
+      .eq('id', String(deja.provider_id)).eq('account_user_id', userId).maybeSingle()
+    prenom = (p && p.first_name) || null
+  }
+  return res.status(200).json({ ok: true, deja: true, booking_id: bookingId, property_id: propertyId,
+    departure_date: jour, provider_id: deja.provider_id || null, prenom, type: deja.type || null,
+    consigne: consigneEcrite, notification: null })
 }
 
 // Le menage de l'hote tel qu'il est en base, ou une reponse deja partie.

@@ -81,3 +81,57 @@ de plus, limitée au diff des correctifs, suit — et c'est la dernière.
 | 11 | La consigne exige `menages: write` (403 avant toute écriture) ; l'écran ne montre pas le champ sans ce droit. Tests serveur et DOM. |
 | 12 | `update` de modifier et supprimer bornés par `user_id`. Tests. |
 | 13 | Posée à Thierry ; la spec reste telle quelle en attendant sa réponse. |
+
+---
+
+## Review 2 — la dernière, limitée au diff des correctifs (3 décembre 2026), rapport tel que rendu
+
+Plage relue : `5c460fb436ec6249ff420efbb744be19eeea5d4e..ad428bd03bd2f73681888c4ea1f372804dd75822`
+(un commit : les correctifs de la review 1), même branche, même arbre. Sous-agent distinct, en
+lecture seule. **Fichiers cités, contrôlés contre `git diff --name-only 5c460fb4..ad428bd0` :**
+tous dans le diff (`api/menages.js`, `pages/menages.html`, `api/garde.js`,
+`lib/cron-arrival-code.js`, `tests/menages-public-ecriture.test.js`) ; hors plage, déclarés « lus
+pour le contexte » : `apps/menages/public.html` et `lib/permissions.js` (constats 1 et 3).
+
+Arbre lu : /home/claude/hotesmart-sansresa ; plage : 5c460fb436ec6249ff420efbb744be19eeea5d4e..ad428bd03bd2f73681888c4ea1f372804dd75822 (HEAD du worktree = ad428bd03bd2f73681888c4ea1f372804dd75822, branche menage-sans-reservation, arbre propre après la review)
+
+Aucun constat de SÉCURITÉ exploitable. Le constat 1 est un défaut neuf, apporté par le correctif 10.
+
+**1. DÉFAUT — api/menages.js:1169, 1192, 1230 ; pages/menages.html:933. La clé d'idempotence choisie par le client ne garantit plus qu'un `booking_id` est unique dans le compte.** La clé ne retombe sur `menages_identite` que si le bien ET le jour sont inchangés. Après une réponse perdue, si l'hôte change de bien et réessaie, deux ménages portent le même `hote-<clé>`, le même jour. Or `menage_comments` (unique sur user_id, booking_id, departure_date), les notes de `api/garde.js`, et dans la PWA `doneSet`, `commentsMap` et `pendingQueue` ne portent pas le bien : consigne écrasée, deux ménages « faits » d'un seul geste côté PWA alors que la garde du code, qui filtre par bien, retient le code. Le déplacement de la consigne déplacerait les deux lignes. Avant le correctif, `nouvelIdentifiant()` rendait ce cas impossible. Par requête forgée, un membre limité à P2 qui réutiliserait l'UUID d'un ménage de P1 réécrirait la consigne de P1 — non classé sécurité, l'UUID n'étant pas lisible hors de son périmètre. Correction : relire `menages` par (user_id, booking_id), tous biens et jours ; même (bien, jour) : `deja` avec cette ligne ; ailleurs : 409 sans rien insérer.
+
+**2. MINEUR — api/menages.js:1204-1206.** La réponse `deja` reprend la requête, pas la ligne enregistrée, avec `consigne: null` : une consigne perdue au premier essai n'est pas signalée, et si la personne a changé entre les essais, le message nomme la mauvaise. Correction : rendre la ligne réelle ; rejouer l'upsert de la consigne (idempotent).
+
+**3. MINEUR — api/menages.js:1160.** `peutEcrire(contexte, 'menages', String(property_id))` : une chaîne se lit « aucun bien », le périmètre n'est pas contrôlé par cet appel (mesuré : membre limité à '111', '999' rend vrai ; `{ ref: '999' }` rend faux). Pas de trou aujourd'hui (`ouvrirGesteHote` a déjà vérifié le périmètre). Correction : `{ ref: propertyId }`.
+
+**4. MINEUR (tests) — api/garde.js:192.** « Panne ou lot plein : on ne retire rien » n'est pas testé pour la nouvelle lecture (mutation : retirer la condition laisse 95/95).
+
+**5. MINEUR (performance) — api/garde.js:170 et 182.** Deux lectures indépendantes faites l'une après l'autre : un `Promise.all`.
+
+**6. MINEUR (à vérifier au go prod) — lib/cron-arrival-code.js:293.** Le correctif est juste, mais l'erreur n'était ni lue ni journalisée : si la requête échoue déjà en production, le merge fera passer un bien de « code envoyé » à « code retenu ». Ce qui tranche : guetter `[arrival-code] lecture des sejours precedents echec` au premier cycle du cron.
+
+**7. MINEUR (test) — tests/menages-public-ecriture.test.js:258.** Le titre annonce un témoin que le corps ne contient pas (les témoins existent plus haut, lignes 113 et 148).
+
+**Vérifié et trouvé juste (résumé)** : chaque ligne 1 à 12 du tableau « Suite donnée » correspond à
+un correctif réel ; contre-épreuve sur 5c460fb (tous les tests neufs rougissent, sauf les deux qui
+exécutent des gardes déjà présentes) ; mutation du constat 9 ; fichiers de test du diff lancés un
+par un, verts ; `menageDeCePorteur` / `prendreUnMenage` ne changent rien pour un ménage de
+réservation ; tous les appelants de `estMenageDeLHote` passent `booking_id` ou une chaîne ;
+relances « Vu » ; aucun cas où le code partirait avant le ménage de départ et le contrôle
+qualité ; PWA « obsolète », `PGRST204`, option vide, `user_id`.
+
+---
+
+## Suite donnée à la review 2
+
+Dernière review du lot (exception « envoi au voyageur ») : ce qu'elle a trouvé se corrige sans
+nouvelle review.
+
+| # | suite |
+|---|---|
+| 1 | Avant d'écrire, la clé se relit par (`user_id`, `booking_id`), tous biens et jours : même bien et même jour → `deja` ; ailleurs → 409, rien d'inséré. Un `23505` (deux clics simultanés) relit la ligne retenue. Tests : clé vue ailleurs (bien, jour) → 409 ; course → `deja`. |
+| 2 | `deja` rend la ligne en base (personne, prénom relu, type), rejoue l'upsert de la consigne, et dit `notification: null` ; l'écran affiche « Ce ménage était déjà ajouté, confié à … Vérifiez qu'elle a bien été prévenue. » (clé `menages.hote_deja`, fr/en/es). Test. |
+| 3 | `peutEcrire(contexte, 'menages', { ref })`. Non testable seul aujourd'hui : le périmètre d'un membre est le même pour tous les domaines, et `ouvrirGesteHote` le vérifie avant. |
+| 4 | Deux cas testés (panne ; lot de 500) ; mutation vérifiée : retirer la condition fait rougir. |
+| 5 | Les deux lectures en `Promise.all`. |
+| 6 | Reporté dans la remise au chef de file : guetter ce journal au premier cycle de cron après le merge. |
+| 7 | Titre corrigé ; les témoins sont nommés en commentaire. |

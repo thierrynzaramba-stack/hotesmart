@@ -996,6 +996,7 @@
   "menages.hote_consigne": "Instructions for the cleaner",
   "menages.hote_personne_vide": "No active cleaner to give this cleaning to. Add one in the cleaning team.",
   "menages.hote_ajoute": "Cleaning added, given to {prenom}.",
+  "menages.hote_deja": "This cleaning had already been added, given to {prenom}. Check that she was notified.",
   "menages.hote_consigne_perdue": "Cleaning added, but the instructions were not saved: write them from its card.",
   "menages.hote_modifier": "Edit this cleaning",
   "menages.hote_enregistrer": "Save",

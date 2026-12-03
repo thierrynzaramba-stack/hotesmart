@@ -996,6 +996,7 @@
   "menages.hote_consigne": "Consigne pour la prestataire",
   "menages.hote_personne_vide": "Aucune prestataire active à qui confier ce ménage. Ajoutez-en une dans l'équipe ménage.",
   "menages.hote_ajoute": "Ménage ajouté, confié à {prenom}.",
+  "menages.hote_deja": "Ce ménage était déjà ajouté, confié à {prenom}. Vérifiez qu'elle a bien été prévenue.",
   "menages.hote_consigne_perdue": "Ménage ajouté, mais la consigne n'a pas été enregistrée : écrivez-la depuis sa fiche.",
   "menages.hote_modifier": "Modifier ce ménage",
   "menages.hote_enregistrer": "Enregistrer",

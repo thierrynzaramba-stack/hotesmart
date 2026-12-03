@@ -5467,3 +5467,10 @@ le code d'accès (KB codes-acces.md).
   `menages: write` ; (12) écritures bornées par `user_id`.
 - **Question ouverte à Thierry** (constat 13) : un contrôle qualité prévu avant le TOUT PREMIER
   voyageur d'un bien ne retient rien (pas de départ précédent, donc pas de fenêtre).
+- **Review 2 (dernière, limitée aux correctifs)** — aucun constat de sécurité ; corrigés : la clé
+  d'idempotence se relit tous biens et jours confondus (une clé = un ménage dans le compte, sinon
+  consignes et « faits » se mêlaient) et un geste rejoué rend la ligne en base ; `peutEcrire`
+  reçoit le bien en objet ; lectures du bien archivé en parallèle, panne et lot plein testés.
+  À guetter au premier cycle de cron après le merge : `[arrival-code] lecture des sejours
+  precedents echec` — un bien qui passerait alors de « code envoyé » à « code retenu ».
+

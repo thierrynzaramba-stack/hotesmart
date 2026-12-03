@@ -36,7 +36,10 @@ function preparer ({ user = PROD, profil = null, permissions = null,
                      },
                      liens = { 'tk-regina': { property_ids: [] }, 'tk-anna': { property_ids: ['209413'] } },
                      menage = { id: 'mh', provider_id: REGINA, status: 'accepted', type: 'controle' },
-                     faits = [], erreurInsert = null, erreurNote = null } = {}) {
+                     faits = [], erreurInsert = null, erreurNote = null,
+                     // Les relectures de la cle (`limit` sur `menages`), dans l'ordre.
+                     vus = [] } = {}) {
+  let lectureCle = 0
   const etat = { inseres: [], majs: [], notes: [], notesDeplacees: [], journal: [], notifs: [], retraits: [], lus: [] }
   const client = {
     auth: { getUser: async () => (user ? { data: { user: { id: user } }, error: null }
@@ -52,6 +55,7 @@ function preparer ({ user = PROD, profil = null, permissions = null,
         order () { return chain }, like () { return chain },
         limit () {
           if (table === 'menage_done') return Promise.resolve({ data: faits, error: null })
+          if (table === 'menages') return Promise.resolve({ data: vus[lectureCle++] || [], error: null })
           return Promise.resolve({ data: [], error: null })
         },
         insert (row) {
@@ -271,14 +275,49 @@ test('créer : la CLÉ du formulaire fait l\'identité — un second clic retomb
   const r1 = await poster(p1.handler, CREER({ cle: CLE }))
   assert.strictEqual(r1.code, 200)
   assert.strictEqual(p1.etat.inseres[0].booking_id, 'hote-' + CLE)
-  // Le même geste rejoué : la base refuse le doublon (`menages_identite`).
-  const p2 = preparer({ erreurInsert: { code: '23505', message: 'duplicate key value violates unique constraint "menages_identite"' } })
+  // Le même geste rejoué : la clé est déjà en base, sur ce bien et ce jour.
+  // ⚠ ON DIT CE QUI EST EN BASE (review 2, constat 2) : la personne a changé
+  // entre les deux essais, la réponse nomme celle qui porte vraiment le ménage.
+  const ligne = { property_id: '209413', departure_date: jourParis(2), provider_id: ANNA, type: 'controle', status: 'accepted' }
+  const p2 = preparer({ vus: [[ligne]] })
   const r2 = await poster(p2.handler, CREER({ cle: CLE }))
   assert.strictEqual(r2.code, 200)
   assert.strictEqual(r2.body.deja, true)
   assert.strictEqual(r2.body.booking_id, 'hote-' + CLE)
+  assert.strictEqual(r2.body.provider_id, ANNA)
+  assert.strictEqual(r2.body.prenom, 'Anna')
+  assert.strictEqual(r2.body.type, 'controle')
+  assert.strictEqual(r2.body.notification, null, 'on ne sait pas si le premier SMS est parti : on le dit')
+  assert.strictEqual(p2.etat.inseres.length, 0, 'rien de créé')
   assert.strictEqual(p2.etat.notifs.length, 0, 'pas de second SMS')
-  assert.strictEqual(p2.etat.notes.length + p2.etat.journal.length, 0)
+  assert.strictEqual(p2.etat.journal.length, 0)
+  assert.strictEqual(p2.etat.notes.length, 1, 'la consigne se rejoue : le premier essai a pu mourir avant elle')
+  assert.strictEqual(r2.body.consigne, true)
+})
+
+test('créer : une clé déjà vue sur un AUTRE logement ou un AUTRE jour est refusée — jamais deux ménages pour une clé', async () => {
+  // Review 2, constat 1 : `menages_identite` porte le bien et le jour. Sans
+  // cette relecture, deux ménages auraient partagé le même `booking_id`, et
+  // leurs consignes, leurs « faits » côté PWA et leurs notes se seraient mêlés.
+  const CLE = '0f8e3a9c-1b2d-4c5e-8f70-123456789abc'
+  for (const ailleurs of [{ property_id: '169567', departure_date: jourParis(2) },
+                          { property_id: '209413', departure_date: jourParis(5) }]) {
+    const { handler, etat } = preparer({ vus: [[{ ...ailleurs, provider_id: REGINA, type: 'controle', status: 'accepted' }]] })
+    const res = await poster(handler, CREER({ cle: CLE }))
+    assert.strictEqual(res.code, 409, JSON.stringify(ailleurs))
+    assert.strictEqual(etat.inseres.length + etat.notes.length + etat.notifs.length, 0)
+  }
+})
+
+test('créer : deux clics simultanés — la base tranche (23505), et on relit la ligne retenue', async () => {
+  const CLE = '0f8e3a9c-1b2d-4c5e-8f70-123456789abc'
+  const ligne = { property_id: '209413', departure_date: jourParis(2), provider_id: REGINA, type: 'controle_qualite', status: 'accepted' }
+  const { handler, etat } = preparer({ vus: [[], [ligne]],
+    erreurInsert: { code: '23505', message: 'duplicate key value violates unique constraint "menages_identite"' } })
+  const res = await poster(handler, CREER({ cle: CLE }))
+  assert.strictEqual(res.code, 200)
+  assert.strictEqual(res.body.deja, true)
+  assert.strictEqual(etat.notifs.length + etat.journal.length, 0)
 })
 
 test('créer : une clé qui n\'est pas un UUID est ignorée (jamais une identité choisie par le client)', async () => {

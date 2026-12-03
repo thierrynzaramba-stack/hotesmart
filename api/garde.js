@@ -167,26 +167,31 @@ module.exports = async function handler (req, res) {
     const archivesLus = (propRows || []).filter(p => p.archive_le)
     if (archivesLus.length) {
       const aujourdhui = new Date().toISOString().slice(0, 10)
-      const { data: resas, error: eResas } = await supabase.from('bookings_snapshot')
-        .select('property_id, snapshot')
-        .eq('user_id', userId)
-        .in('property_id', archivesLus.map(p => String(p.provider_property_id)))
-        .gte('snapshot->>departure', aujourdhui)
-        .limit(LOT_MENAGES)
       // ⚠ UN MENAGE DE L'HOTE A VENIR GARDE SON BIEN, COMME UN DEPART (review 1
       // du lot menage-sans-reservation, constat 7) — la meme regle que la page
       // de la prestataire (`api/menages-public.js`). Sans lui, un bien archive
       // sans plus aucune reservation quittait le planning de l'hote, qui ne
       // pouvait plus ni modifier ni supprimer un controle que la prestataire
       // voyait toujours. Une panne ou un lot plein : on ne retire rien.
-      const { data: menagesHote, error: eHote } = await supabase.from('menages')
-        .select('property_id, booking_id, departure_date')
-        .eq('user_id', userId)
-        .in('property_id', archivesLus.map(p => String(p.provider_property_id)))
-        .like('booking_id', `${menageHote.PREFIXE}%`)
-        .neq('status', 'cancelled')
-        .gte('departure_date', aujourdhui)
-        .limit(LOT_MENAGES)
+      // ⚠ LES DEUX LECTURES EN PARALLELE (review 2, constat 5) : elles sont
+      // independantes, et la regle d'ecran le demande.
+      const refsArchives = archivesLus.map(p => String(p.provider_property_id))
+      const [{ data: resas, error: eResas }, { data: menagesHote, error: eHote }] = await Promise.all([
+        supabase.from('bookings_snapshot')
+          .select('property_id, snapshot')
+          .eq('user_id', userId)
+          .in('property_id', refsArchives)
+          .gte('snapshot->>departure', aujourdhui)
+          .limit(LOT_MENAGES),
+        supabase.from('menages')
+          .select('property_id, booking_id, departure_date')
+          .eq('user_id', userId)
+          .in('property_id', refsArchives)
+          .like('booking_id', `${menageHote.PREFIXE}%`)
+          .neq('status', 'cancelled')
+          .gte('departure_date', aujourdhui)
+          .limit(LOT_MENAGES)
+      ])
       if (eHote) console.error('[garde] lecture des menages de l hote des biens archives echec', eHote.message)
       if (eResas) console.error('[garde] lecture des departs des biens archives echec', eResas.message)
       else if (!eHote && (resas || []).length < LOT_MENAGES && (menagesHote || []).length < LOT_MENAGES) {
