@@ -314,7 +314,15 @@ test('le délai se compte depuis minuit à PARIS, été comme hiver', () => {
   // ⚠ Tout ce fichier raisonne en Europe/Paris. Minuit UTC est, pour un compte
   // à l'ouest, POSTÉRIEUR au début local de la journée : le « 24 h avant » de
   // l'hôte s'appliquait avec ~28 h de marge réelle.
-  const minuitParis = fonctionDuServeur('minuitParis', {})
+  // ⚠ DÉPLACÉ LE 2 DÉCEMBRE 2026 (lot menages-passes-et-annules) : `minuitParis`
+  // vit dans lib/cleaning/menage-perdants.js — le moteur s'en sert pour borner
+  // une proposition à la fin du jour de départ — et api/menages-public.js
+  // l'importe. C'est donc CELLE-CI qui tourne ; on vérifie que c'est bien elle
+  // que le serveur prend.
+  const { minuitParis } = require('../lib/cleaning/menage-perdants')
+  assert.match(API, /const \{ minuitParis \} = require\('\.\.\/lib\/cleaning\/menage-perdants'\)/,
+    'le serveur importe la fonction éprouvée ici, pas une copie')
+  assert.ok(!/\nfunction minuitParis \(/.test(API), 'et n’en garde pas une seconde copie')
   assert.strictEqual(new Date(minuitParis('2026-07-15')).toISOString(), '2026-07-14T22:00:00.000Z', 'été : UTC+2')
   assert.strictEqual(new Date(minuitParis('2026-01-15')).toISOString(), '2026-01-14T23:00:00.000Z', 'hiver : UTC+1')
   assert.match(RETRAIT, /minuitParis\(departureDate\)/, 'et le retrait s\'en sert')
@@ -400,7 +408,8 @@ test('l\'écran et le serveur comptent le délai dans le MÊME référentiel', (
   const deb = PWA.indexOf('  function minuitParis (jour) {')
   const src = PWA.slice(deb, PWA.indexOf('\n  }\n', deb) + 4)
   const mp = new Function(`${src}; return minuitParis`)()
-  const serveur = fonctionDuServeur('minuitParis', {})
+  // Celle du serveur vit dans lib/ depuis le 2 décembre 2026 (voir plus haut).
+  const serveur = require('../lib/cleaning/menage-perdants').minuitParis
   for (const j of ['2026-01-15', '2026-07-15', '2026-03-29', '2026-10-25']) {
     assert.strictEqual(mp(j), serveur(j), `même instant le ${j}`)
   }

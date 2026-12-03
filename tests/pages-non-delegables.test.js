@@ -211,9 +211,15 @@ test('RECENSEMENT : toute page authentifiée est classée', () => {
                                  // jeton dans l'URL, aucune session, aucune
                                  // donnee de compte. Marque blanche : elle ne
                                  // doit meme pas savoir que HoteSmart existe.
-    'pages/facture.html'         // facture du voyageur (etape 2) : page
+    'pages/facture.html',        // facture du voyageur (etape 2) : page
                                  // VOYAGEUR, jeton dans le fragment, aucune
                                  // session ; elle ne recoit que SA demande.
+    // Bons cadeaux, lot A1 (30 novembre 2026) : trois pages ACHETEUR ou
+    // BENEFICIAIRE, aucune session, marque blanche comme book.html.
+    'pages/offrir.html',         // achat : jeton de l'offre dans l'URL
+    'pages/bon.html',            // bon imprimable : jeton dans le fragment
+    'pages/utiliser.html'        // « Utiliser mon bon » : jeton de l'offre,
+                                 // code dans le fragment, aucun solde lu
   ]
 
   const classees = new Set([...NON_DELEGABLES, ...DELEGABLES, ...HORS_PERIMETRE])

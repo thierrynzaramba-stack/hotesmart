@@ -338,7 +338,10 @@ export function monter (racine, deps) {
     const sans = etat.optionSansEntite || etat.entite === SANS_ENTITE
     if (!etat.entites.length && !sans) { z.innerHTML = ''; return }
     const ents = etat.entites.map(e => `<option value="${esc(e.id)}"${String(e.id) === etat.entite ? ' selected' : ''}>${esc(nomEntite(e))}</option>`).join('')
-      + (sans ? `<option value="${SANS_ENTITE}"${etat.entite === SANS_ENTITE ? ' selected' : ''}>${esc(t('charges.sans_entite_choix'))}</option>` : '')
+      // « Logements sans entité » (Thierry, 29 novembre 2026) : en haut de page,
+      // la vue dit QUI elle montre ; la fiche et l'export gardent « Sans entité
+      // juridique », qui est la valeur d'un champ entité.
+      + (sans ? `<option value="${SANS_ENTITE}"${etat.entite === SANS_ENTITE ? ' selected' : ''}>${esc(t('charges.sans_entite_vue'))}</option>` : '')
     z.innerHTML = `<select class="chg-select" data-choix="entite" aria-label="${esc(t('charges.entite_aria'))}">${ents}</select>`
   }
   function selecteurExercice () {

@@ -27,8 +27,11 @@ const { refsDuPerimetre, filtrePerimetreSql, peutLire, peutEcrire } = require('.
 const { marquerFait, defaireFait } = require('../lib/cleaning/menage-fait')
 const { echeanceOffre, chargerLiaisons, chargerDisponibilites,
         deciderParGarde, lireTout } = require('../lib/cleaning/assign')
-const { notifierAssignation, notifierProposition } = require('../lib/cleaning/notifier-prestataire')
+const { notifierAssignation, notifierProposition, notifierRetrait } = require('../lib/cleaning/notifier-prestataire')
+const { aEtePrevenue } = require('../lib/cleaning/bilan-notification')
+const { perdants, aVenir } = require('../lib/cleaning/menage-perdants')
 const { ratioProprete } = require('../lib/stats-avis')
+const abonnementsPrestataires = require('../lib/push/abonnements-prestataires')
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -456,7 +459,7 @@ async function equipeMenage (req, res, garde, userId) {
   // Les biens couverts : liaisons ACTIVES, bornees au perimetre de l'appelant.
   const refs = refsDuPerimetre(garde.contexte)
   let qL = supabase.from('property_cleaning_providers')
-    .select('provider_id, property_id, requires_ack, weekdays')
+    .select('provider_id, property_id, requires_ack, weekdays, rang')
     .eq('user_id', userId).eq('active', true)
   if (Array.isArray(refs)) {
     if (!refs.length) return res.status(200).json({ prestataires: [], avec_avis: avecAvis, avec_personnes: true })
@@ -560,6 +563,20 @@ async function equipeMenage (req, res, garde, userId) {
       aRegler: siennes.some(l => l.requires_ack === true &&
                                  !(Array.isArray(l.weekdays) && l.weekdays.length)),
       biens: siennes.map(l => bienPar.get(String(l.property_id))).filter(Boolean),
+      // ⚠ LE MODE ET LE RANG DE CHAQUE BIEN CONFIÉ (spec-menages-mode-et-rang,
+      // 29 novembre 2026). La fiche d'une prestataire en a besoin pour dire,
+      // sous un bien « avec validation », qu'elle n'y sera sollicitée que les
+      // jours où la personne d'office classée avant elle est absente. Aucune
+      // requête de plus : ce sont les liaisons déjà lues pour `biens`.
+      // ⚠ ET SES JOURS : une personne d'office qui ne couvre pas tous les jours
+      // de l'autre ne la tait que ces jours-là (`null` = tous les jours, comme
+      // pour le moteur).
+      confies: siennes.map(l => ({
+        bien: String(l.property_id),
+        office: l.requires_ack === false,
+        rang: Number.isInteger(l.rang) ? l.rang : 1,
+        jours: Array.isArray(l.weekdays) ? l.weekdays : null
+      })),
       // ⚠ LE NUMERO SORT ICI, et nulle part ailleurs. `api/garde.js` le refuse
       // (« qui est de garde » n'est pas « comment la joindre ») ; cette branche
       // a les PERSONNES pour objet, et l'ecran propose de les appeler — un
@@ -702,6 +719,30 @@ async function fichePrestataire (req, res, garde, userId, profilId) {
   // qu'il existe. Meme regle que `/api/membres`.
   if (!p) return res.status(404).json({ error: 'Profil introuvable' })
 
+  // PWA lot 3, étape 5 : sur combien d'appareils elle reçoit les notifications,
+  // et combien sont en échec (dernier envoi refusé sans être mort).
+  // ⚠ LANCÉE MAINTENANT, ATTENDUE À LA FIN : en parallèle des lectures qui
+  // suivent (spec §8.7 : une requête de plus, pas un aller-retour de plus).
+  // ⚠ `null` = NON LU, jamais 0 : l'écran dirait « n'a pas activé les
+  // notifications » sur une panne, et l'hôte la croirait sans moyen d'être
+  // prévenue. Le profil est déjà prouvé sur le compte de l'appelant (requête
+  // ci-dessus) : ses abonnements ne sortent pas de ce compte. Deux NOMBRES
+  // sortent — ni adresse, ni clé, ni libellé d'appareil.
+  const NON_LU = { appareils: null, appareils_en_echec: null }
+  const appareilsP = (async () => {
+    try {
+      const r = await abonnementsPrestataires.compter({ profilId: p.id, db: supabase })
+      if (!r.ok) {
+        console.error('[menages] fiche presta : lecture des appareils echec', r.motif)
+        return NON_LU
+      }
+      return { appareils: r.recoivent, appareils_en_echec: r.en_echec }
+    } catch (e) {
+      console.error('[menages] fiche presta : lecture des appareils echec', e.message)
+      return NON_LU
+    }
+  })()
+
   const refs = refsDuPerimetre(garde.contexte)
   // Les biens que l'APPELANT peut voir : c'est son perimetre qui borne l'ecran,
   // pas celui de la prestataire.
@@ -800,6 +841,8 @@ async function fichePrestataire (req, res, garde, userId, profilId) {
     .order('first_name', { ascending: true })
   if (eA) console.error('[menages] fiche presta : lecture collegues echec', eA.message)
 
+  const { appareils, appareils_en_echec: appareilsEnEchec } = await appareilsP
+
   return res.status(200).json({
     personne: {
       id: p.id, prenom: p.first_name || null, nom: p.last_name || null,
@@ -811,7 +854,10 @@ async function fichePrestataire (req, res, garde, userId, profilId) {
       ...(vueLe !== undefined ? { vue_le: vueLe } : {}),
       // Un lien SANS personne derriere ne peut rien recevoir : l'ecran coupe
       // alors les champs plutot que de promettre un enregistrement.
-      a_un_lien: !!p.pwa_token
+      a_un_lien: !!p.pwa_token,
+      // PWA lot 3 : appareils qui reçoivent, appareils en échec ; `null` = non lu.
+      appareils,
+      appareils_en_echec: appareilsEnEchec
     },
     biens: (biens || []).map(b => ({ id: String(b.provider_property_id),
                                      nom: b.name || '', photo: b.photo_url || null })),
@@ -1216,20 +1262,26 @@ async function reassigner (req, res) {
       reponse = { status: 'accepted', provider_id: choisi.id, prenom: choisi.first_name,
                   assignee: true }
     } else {
-      // ⚠ UNE PROPOSITION DOIT LAISSER UN VRAI DELAI DE REPONSE. Passe la veille
-      // du depart a 18 h, elle serait morte-nee : on refuse, et l'hote assigne
-      // directement s'il le souhaite.
-      // ⚠ `echeanceOffre` NE REND PLUS JAMAIS NULL depuis le retrait du plancher
-      // (8568741) : on propose a tout moment, et une veille deja passee retombe
-      // sur une heure. Le 409 « trop tard pour proposer » qui vivait ici etait
-      // donc devenu inatteignable — retire plutot que laisse en garde-fou d'un
-      // plancher qui n'existe plus. La garde reste cote base : une proposition
-      // sans echeance viole `menages_offre_datee`.
+      // ⚠ L'ECHEANCE (`echeanceOffre`) : 48 h au plus, une heure au moins — sauf
+      // dans la derniere heure du jour de depart, ou elle s'arrete a minuit et
+      // peut ne durer que quelques minutes (decision de Thierry du 2 decembre
+      // 2026 : proposer quand meme).
+      // ⚠ UN MENAGE PASSE NE SE PROPOSE PLUS (decision de Thierry, 30 novembre
+      // 2026 ; docs/specs/spec-menages-passes-et-annules.md) : l'hote l'attribue
+      // lui-meme avec « Assigner ». C'est le seul chemin qui propose SANS passer
+      // par `deciderParGarde`, donc sa garde est ici. La fiche n'offre plus le
+      // bouton sur un menage passe ; ce refus est ce qui tient si elle l'offrait.
+      // Une personne d'office, elle, est assignee plus haut : ce n'est pas une
+      // proposition.
+      const tropTard = 'Le départ est passé : attribuez ce ménage avec « Assigner ».'
+      if (!aVenir(departure_date)) return res.status(409).json({ error: tropTard })
+      // ⚠ `echeanceOffre` REND `null` QUAND LE JOUR DE DEPART EST FINI (minuit a
+      // Paris) : une proposition ne court jamais au-dela. Entre la garde
+      // ci-dessus et ce calcul, seul le passage de minuit peut le produire — le
+      // meme refus, donc. La garde reste aussi cote base : une proposition sans
+      // echeance viole `menages_offre_datee`.
       const echeance = echeanceOffre(departure_date)
-      if (!echeance) {
-        console.error('[menages] echeance introuvable — proposition refusee')
-        return res.status(500).json({ error: 'Proposition impossible' })
-      }
+      if (!echeance) return res.status(409).json({ error: tropTard })
       // ⚠ LA PROPOSITION DE L'HOTE RESTE A UNE PERSONNE (spec
       // proposition-par-rang) : elle s'ecrit dans le tour, comme une liste d'un.
       maj = { ...maj, proposee_a: [String(choisi.id)], offered_to: null, offered_at: new Date().toISOString(),
@@ -1262,15 +1314,41 @@ async function reassigner (req, res) {
   // ⚠ NOTIFIER, MAIS APRES AVOIR ECRIT. L'assignation est deja en base : un
   // envoi qui echoue ne doit ni la defaire, ni faire echouer la requete. On dit
   // a l'hote ce qui est REELLEMENT parti, plutot que de lui promettre un SMS.
-  let notif = { sms: false, email: false }
-  if (reponse.assignee && choisi) {
+  let notif = { push: 0, sms: false, email: false }
+
+  // ⚠ CELLES QUI PERDENT LE MENAGE SONT PREVENUES (PWA lot 3, Q45) : « ne vous
+  // est plus confie ». La porteuse qu'on remplace ou qu'on retire, et celles a
+  // qui il etait propose quand la proposition tombe ou change de main — jamais
+  // celle qui le recoit ou le garde (elle a son « attribue » ou son « a
+  // confirmer »). Le calcul compare l'etat d'AVANT et l'etat ECRIT, champ par
+  // champ : un champ que le geste n'ecrit pas garde sa valeur d'avant.
+  // ⚠ SEULEMENT UN MENAGE A VENIR (depart aujourd'hui ou plus tard, a Paris).
+  const apres = {
+    provider_id: 'provider_id' in maj ? maj.provider_id : avant.provider_id,
+    proposee_a: 'proposee_a' in maj ? maj.proposee_a : avant.proposee_a,
+    offered_to: 'offered_to' in maj ? maj.offered_to : avant.offered_to
+  }
+  const aPrevenir = aVenir(departure_date) ? perdants(avant, apres) : []
+  // ⚠ CELLE A QUI L'HOTE PROPOSE EST PREVENUE (Q48 de Thierry, 19 novembre
+  // 2026) : « Menage a confirmer », avec son echeance. Ce silence datait d'avant
+  // les notifications, quand chaque avis coutait un SMS ; il laissait aussi
+  // l'ancienne sollicitee recevoir « ne vous est plus confie » pendant que la
+  // nouvelle ne recevait rien. Menage a venir seulement.
+  const aProposer = !!(choisi && Array.isArray(maj.proposee_a) && maj.proposee_a.length &&
+                       !reponse.retiree && !reponse.assignee && aVenir(departure_date))
+
+  let bien = null
+  if ((reponse.assignee && choisi) || aProposer || aPrevenir.length) {
     // ⚠ L'erreur est LUE : `provider_property_id` n'a pas de contrainte d'unicite,
     // et `maybeSingle` rend une erreur sur deux lignes. Ignoree, le SMS partait
     // sans nom de bien, en silence.
-    const { data: bien, error: errBien } = await supabase.from('properties')
+    const { data, error: errBien } = await supabase.from('properties')
       .select('name').eq('user_id', userId).eq('provider_property_id', String(property_id)).maybeSingle()
     if (errBien) console.error('[menages] nom du bien illisible', errBien.message)
-    const base = (process.env.PUBLIC_BASE_URL || 'https://hotesmart.vercel.app').replace(/\/+$/, '')
+    bien = data || null
+  }
+  const base = (process.env.PUBLIC_BASE_URL || 'https://hotesmart.vercel.app').replace(/\/+$/, '')
+  if (reponse.assignee && choisi) {
     try {
       notif = await notifierAssignation({
         userId, providerId: choisi.id, propertyName: bien && bien.name,
@@ -1279,8 +1357,30 @@ async function reassigner (req, res) {
       })
     } catch (e) { console.error('[menages] notification assignation echec', e.message) }
   }
+  if (aProposer) {
+    try {
+      notif = await notifierProposition({
+        userId, providerId: choisi.id, propertyName: bien && bien.name,
+        propertyId: String(property_id),
+        departureDate: departure_date, expireLe: maj.offer_expires_at,
+        lien: `${base}/apps/menages/public`
+      })
+    } catch (e) { console.error('[menages] notification proposition echec', e.message) }
+  }
+  let retraitsPrevenus = 0
+  for (const qui of aPrevenir) {
+    try {
+      const r = await notifierRetrait({
+        userId, providerId: qui, propertyName: bien && bien.name,
+        propertyId: String(property_id),
+        departureDate: departure_date, lien: `${base}/apps/menages/public`
+      })
+      if (aEtePrevenue(r)) retraitsPrevenus++
+    } catch (e) { console.error('[menages] avis de retrait echec', e.message) }
+  }
 
-  return res.status(200).json({ success: true, ...reponse, notifiee: notif })
+  return res.status(200).json({ success: true, ...reponse, notifiee: notif,
+                                retraits: { a_prevenir: aPrevenir.length, prevenues: retraitsPrevenus } })
 }
 
 // ─── Qui intervient sur quel bien, et a quel rang (spec §11.2) ──────────────
@@ -1334,8 +1434,20 @@ async function ecrireLiaisons (req, res) {
     //     ce qui est en base. C'est ce qui protege un reglage existant contre un
     //     ecran plus ancien qui n'enverrait pas ce champ ;
     //   - `weekdays: []` = « aucun jour attitre », un choix explicite de l'hote.
+    //   - `weekdays: null` = ABSENT, et c'est la fiche V5 qui l'envoie : pour une
+    //     liaison dont les jours ne sont pas regles, ou un bien qu'on lui confie
+    //     a l'instant, elle recopie l'etat relu, qui est `null` (§12.1).
+    //     ⚠ Vecu le 24 novembre 2026 : `null` etait refuse en 400 « Jours
+    //     attitres invalides », donc TOUT geste de « Ce que vous lui confiez »
+    //     (menu d'un bien, case d'un jour) echouait des qu'UN de ses biens
+    //     n'avait pas de jours regles — confier La bulle a une prestataire
+    //     etait impossible. Lu comme absent plutot qu'ecrit tel quel : une
+    //     fiche ouverte avant qu'un autre ecran regle les jours ne les efface
+    //     pas en enregistrant un autre bien. Consequence : aucun appel ne peut
+    //     plus REMETTRE `null` sur une liaison existante — un futur geste
+    //     « jours non regles » devra envoyer autre chose qu'un `null`.
     let jours
-    if (l && l.weekdays !== undefined) {
+    if (l && l.weekdays !== undefined && l.weekdays !== null) {
       if (!Array.isArray(l.weekdays)) {
         return res.status(400).json({ error: 'Jours attitrés invalides' })
       }
@@ -1670,11 +1782,18 @@ async function rattraperMenagesSansPersonne (userId, refs) {
       // ⚠ LE TOUR ENTIER (spec proposition-par-rang) : toutes les candidates du
       // plus petit rang, avec une echeance qui partage le temps restant entre
       // les rangs a venir.
-      const tour = choix.proposees || []
+      // ⚠ UNE ECHEANCE NULLE VEUT DIRE « PAS DE PROPOSITION » (jour de depart
+      // fini, `echeanceOffre`) : le tour tombe, comme dans `colonnesAssignation`.
+      // Garde l'invariant « tour non vide => echeance » (`menages_offre_datee`).
+      const echeanceBrute = (choix.proposees || []).length
+        ? echeanceOffre(m.departure_date, maintenant, choix.rangsRestants) : null
+      const tour = echeanceBrute ? (choix.proposees || []) : []
       if (!choix.providerId && !tour.length) continue
-      const echeance = tour.length ? echeanceOffre(m.departure_date, maintenant, choix.rangsRestants) : null
+      const echeance = tour.length ? echeanceBrute : null
       const k = `${choix.providerId}|${JSON.stringify(tour)}|${echeance}`
-      if (!groupes.has(k)) groupes.set(k, { choix, echeance, menages: [] })
+      // Le choix garde le tour EFFECTIF : c'est lui que l'ecriture et l'avis
+      // relisent plus bas, jamais le tour brut du moteur.
+      if (!groupes.has(k)) groupes.set(k, { choix: { ...choix, proposees: tour }, echeance, menages: [] })
       groupes.get(k).menages.push(m)
     }
 
