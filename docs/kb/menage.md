@@ -5418,3 +5418,59 @@ tests/menages-liaisons.test.js (rattrapage, échéance nulle), tests/pwa-prendre
 (`minuitParis` lu à sa nouvelle place), tests/menages-mode-rang-dom.test.js (« Proposer »
 absent sur un ménage passé, « Retirer la proposition » conservé, dans un vrai DOM). Review :
 docs/recette/reviews-menages-passes-et-annules.md.
+
+## Ménage sans réservation : contrôle, supplémentaire, contrôle qualité (3 décembre 2026)
+
+Spec : docs/specs/spec-menage-sans-reservation.md. Décisions de Thierry des 30 novembre et
+1er décembre 2026 : l'hôte ajoute un ménage sans réservation depuis la page Ménages seule ; il
+choisit la personne, obligatoire ; étiquette (Contrôle · Supplémentaire · Contrôle qualité) et
+consigne libre visibles par la prestataire ; un jour, sans heure ; un contrôle qualité retient
+le code d'accès (KB codes-acces.md).
+
+- **Identité** : `booking_id` synthétique `hote-<uuid>`. Un seul module connaît le préfixe :
+  `lib/cleaning/menage-hote.js` (`estMenageDeLHote`, `sansMenagesDeLHote`, `TYPES`,
+  `libelleDuType`). **Pas de colonne `origine`** : elle aurait fait tomber le writer du cron en
+  42703 entre le push et la migration. Colonne `menages.type`, et la contrainte
+  `menages_type_hote` : `type` existe si et seulement si le `booking_id` est de l'hôte.
+- **La consigne est la note du ménage** (`menage_comments`) : même champ dans la fiche, même
+  lecture côté PWA, même alerte « Pas vu ».
+- **Le moteur n'y touche jamais** : une garde explicite, au plus près de la lecture, sur
+  `synchroniserMenages` (sans elle : annulé au premier passage), `expirerPropositions`,
+  `rattraperBascule`, `poserNouveauxTours`, `elargirToursEnCours`,
+  `rattraperMenagesSansPersonne`, `menagesAReprendre`. Un test par chemin, chacun avec son témoin.
+- **Gestes** (`api/menages.js`, garde `prestataires: write`, celle d'« Assigner ») :
+  `creer_hote` (naît `accepted` + `manual`, porté par la personne choisie, dont le lien doit
+  couvrir le bien ; pas de jour passé ; pas de bien archivé), `modifier_hote` (personne, type,
+  jour — un ménage fait ne change plus de jour ; le jour déplace la consigne et efface « Vu »),
+  `supprimer_hote` (`cancelled`, porteuse prévenue s'il est à venir). Les gestes d'assignation
+  (`reassigner`) sont refusés en 409 sur un ménage de l'hôte.
+- **PWA** : servi sous la forme d'une réservation **sans donnée de séjour** (`origine: 'hote'`,
+  `type`, `libelle` en français à la place du voyageur), seulement à sa porteuse et sur les
+  biens de son lien. Jamais « à prendre » : retiré par elle, il revient à l'hôte. Un ménage de
+  l'hôte fait plus tard ne rend pas « obsolète » un ménage de départ.
+- **« Fait »** : jamais `property_status` (ni « prêt », ni `last_menage_at`) — un
+  « supplémentaire » fait le jour d'un départ, avant le ménage de départ, aurait fait partir le
+  code. `defaireFait` ne recale `last_menage_at` que sur des ménages de réservation.
+- `api/menages.js` pose `private, no-store` avant le 405 (`posterEnTetesPrives`) ;
+  `verifierSession` le posait déjà pour le reste.
+- **Review 1 (3 décembre 2026)** — aucun constat de sécurité ; corrigés :
+  (1) la PWA ne rend jamais « obsolète » un ménage de l'hôte (un contrôle qualité fait le jour
+  de l'arrivée restait grisé, et le code retenu) ; (2) `prendreMenage` refuse un ménage de
+  l'hôte, et « fait » n'est permis qu'à sa porteuse ; (3) la panne de lecture des séjours
+  précédents de `etatMenage` n'est plus lue « premier séjour » (défaut antérieur) ; (4) un
+  changement de jour ou de personne remet les relances « Vu » à zéro ; (5) un INSERT sur colonne
+  absente rend `PGRST204`, reconnu ; (6) pas de personne présélectionnée par le navigateur ;
+  (7) un ménage de l'hôte à venir garde un bien archivé au planning de l'hôte ; (8) « fait »
+  rejoué sur l'ancien jour refusé ; (9) `estMenageDeLHote` ne se replie plus sur `id`, et le
+  double du moteur rend les seules colonnes demandées (mutation vérifiée : retirer `booking_id`
+  d'un `select` fait rougir) ; (10) clé d'idempotence à la création ; (11) la consigne exige
+  `menages: write` ; (12) écritures bornées par `user_id`.
+- **Question ouverte à Thierry** (constat 13) : un contrôle qualité prévu avant le TOUT PREMIER
+  voyageur d'un bien ne retient rien (pas de départ précédent, donc pas de fenêtre).
+- **Review 2 (dernière, limitée aux correctifs)** — aucun constat de sécurité ; corrigés : la clé
+  d'idempotence se relit tous biens et jours confondus (une clé = un ménage dans le compte, sinon
+  consignes et « faits » se mêlaient) et un geste rejoué rend la ligne en base ; `peutEcrire`
+  reçoit le bien en objet ; lectures du bien archivé en parallèle, panne et lot plein testés.
+  À guetter au premier cycle de cron après le merge : `[arrival-code] lecture des sejours
+  precedents echec` — un bien qui passerait alors de « code envoyé » à « code retenu ».
+

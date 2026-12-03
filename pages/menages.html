@@ -46,6 +46,12 @@
       <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-users"/></svg>
       <span data-i18n="menages.equipe.titre"></span>
     </button>
+    <!-- Ménage sans réservation (spec menage-sans-reservation) : montré
+         seulement avec `prestataires: write` — le serveur refuse sans. -->
+    <button type="button" class="btn btn--primary" data-bind="ajouter-menage" hidden>
+      <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-plus"/></svg>
+      <span data-i18n="menages.ajouter"></span>
+    </button>
   </div>
 
   <!-- « À traiter » : le SEUL moment ambre de l'écran (spec §3.1). -->
@@ -214,7 +220,8 @@ const etat = {
   equipe: null,         // [{id, prenom, nom, actif, aRegler, biens, retours}] — null = pas encore lu
   equipeAvecAvis: false,
   equipePersonnes: true, // faux = pas le droit de voir QUI compose l'équipe
-  fiche: null,          // le ménage ouvert dans la fiche
+  fiche: null,          // le ménage ouvert dans la fiche ({ creation: true } = l'ajout)
+  typesHote: [],        // types d'un ménage de l'hôte, servis par /api/garde (ordre de l'écran)
   ficheVoisins: null,   // les autres ménages du même jour, s'il y en a
   notesLues: true       // faux = les consignes n'ont pas pu être lues
 }
@@ -332,6 +339,7 @@ async function chargerATraiter () {
     // celle-ci ferait d'un compte incomplet un compte qui paraît complet.
     etat.aTraiterTronque = !!r.tronque
     etat.prestataires = r.prestataires || []
+    etat.typesHote = Array.isArray(r.types_hote) ? r.types_hote : []
     // ⚠ L'EN-TÊTE DE LA FICHE LIT CETTE FENÊTRE-LÀ, pas celle du planning
     // (constat de la revue de 6d007f3). Le planning suit le sélecteur de
     // l'hôte et peut n'être pas encore chargé, ou avoir échoué : son tableau
@@ -450,7 +458,10 @@ function infobulle (m) {
   // (theme.css : « jamais la couleur seule »).
   const retour = m.retour
     ? ' · ' + t(m.retour.verdict === 'remarque' ? 'menages.retour_mauvais' : 'menages.retour_bon') : ''
-  return `${t(cle)} · ${nomOu(qui, 'menages.sans_presta')} · ${dateLongue(m.date)}${retour}`
+  // Un ménage de l'hôte dit ce qu'il est : sans réservation, rien d'autre ne
+  // le distingue d'un ménage de départ dans la case.
+  const nature = m.hote && m.type ? t('menages.nature_' + m.type) + ' · ' : ''
+  return `${nature}${t(cle)} · ${nomOu(qui, 'menages.sans_presta')} · ${dateLongue(m.date)}${retour}`
 }
 
 // ─── Construction des lignes d'un bien ──────────────────────────────────────
@@ -765,6 +776,7 @@ function extraitDuRetour (r) {
 function renderFiche () {
   const m = etat.fiche
   if (!m) return
+  if (m.creation) { renderCreation(); return }
   const corps = $('[data-bind="fiche-corps"]')
   const qui = m.porteur ? nomOu(m.porteur, 'menages.sans_presta') : null
   const tour = (m.proposeesA || []).filter(Boolean)
@@ -795,6 +807,11 @@ function renderFiche () {
         m.expireLe ? ' · ' + esc(t('menages.tt_expire', { quand: heureIntl(m.expireLe) })) : ''}</p>` : ''}
       ${m.raison ? `<p class="caption muted" style="margin: 4px 0 0">${esc(m.raison)}</p>` : ''}
     </div>
+    ${m.hote ? `<div class="men-fiche__bloc">
+      <p class="caption muted" style="margin: 0 0 4px" data-i18n="menages.hote_fiche"></p>
+      <p style="margin: 0; font-weight: var(--fw-semibold)">${esc(m.type ? t('menages.nature_' + m.type) : '')}</p>
+      ${m.type === 'controle_qualite' ? `<p class="caption muted" style="margin: 4px 0 0" data-i18n="menages.nature_controle_qualite_aide"></p>` : ''}
+    </div>` : ''}
     ${retour ? `<div class="men-fiche__bloc">${retour}</div>` : ''}
     ${peutEcrire('menages') && etat.notesLues === false ? `<div class="men-fiche__bloc">
       <p class="caption muted" style="margin: 0" data-i18n="menages.note_illisible"></p>
@@ -808,11 +825,14 @@ function renderFiche () {
         <span class="caption" data-note-etat></span>
       </span>
     </div>` : ''}
-    ${peutEcrire('prestataires') ? `<div class="men-fiche__bloc">
+    ${peutEcrire('prestataires') && m.hote ? `<div class="men-fiche__bloc" data-fiche-hote>${htmlModifierHote(m)}</div>` : ''}
+    ${peutEcrire('prestataires') && !m.hote ? `<div class="men-fiche__bloc">
       <p class="caption muted" style="margin: 0 0 6px" data-i18n="menages.changer_qui"></p>
       <span class="row" style="flex-wrap: wrap; gap: 6px" data-fiche-presta></span>
     </div>` : ''}`
   I18n.apply(corps)
+  const zoneHote = corps.querySelector('[data-fiche-hote]')
+  if (zoneHote) brancherModifierHote(zoneHote, m)
 
   corps.querySelectorAll('[data-voisin]').forEach(b => b.addEventListener('click', () => {
     const x = etat.ficheVoisins.liste[Number(b.dataset.voisin)]
@@ -830,6 +850,161 @@ function renderFiche () {
     zone.innerHTML = htmlGestesAssignation(cible)
     brancherGestesAssignation(zone, cible, async () => { fermerFiche(); await rafraichir() })
   }
+}
+
+// ─── Ménage sans réservation (spec menage-sans-reservation) ────────────────
+// Contrôle, supplémentaire, contrôle qualité : un ménage que l'hôte pose
+// lui-même (décisions de Thierry des 30 novembre et 1er décembre 2026). Il
+// choisit la personne, obligatoire ; le moteur n'y touche jamais. La consigne
+// est la NOTE du ménage — le même champ que la fiche, la même lecture côté
+// prestataire.
+// ⚠ LE BOUTON EST UN CONFORT, LA GARDE EST AU SERVEUR (`prestataires: write`,
+// api/menages.js) : retirer le `hidden` et cliquer rend 403.
+
+// Les champs communs à l'ajout et à la modification. `m` = le ménage modifié,
+// ou rien à l'ajout. ⚠ LES TYPES VIENNENT DU SERVEUR (`types_hote`), jamais
+// d'une liste recopiée ici.
+function champsHote (m = null) {
+  const aujourdhui = jourDeParisCourant()
+  const qui = m && m.porteur && m.porteur.id ? String(m.porteur.id) : ''
+  const personnes = etat.prestataires || []
+  // ⚠ UNE OPTION VIDE QUAND PERSONNE DE LA LISTE NE LE PORTE (review 1,
+  // constat 6) : sans elle, le navigateur présélectionnait la PREMIÈRE
+  // personne, et « Enregistrer » — pour changer la seule étiquette d'un ménage
+  // retiré par sa porteuse — le réattribuait en silence, SMS compris.
+  const sansPorteuseListee = !m || !personnes.some(p => String(p.id) === qui)
+  const type = (m && m.type) || etat.typesHote[0] || ''
+  const option = (v, texte, choisi) => `<option value="${esc(v)}"${choisi ? ' selected' : ''}>${esc(texte)}</option>`
+  return `
+    ${m ? '' : `<label class="men-hote__champ"><span class="caption muted" data-i18n="menages.hote_bien"></span>
+      <select data-hote="bien">${(etat.biens || []).map(b => option(b.id, b.name, false)).join('')}</select></label>`}
+    <label class="men-hote__champ"><span class="caption muted" data-i18n="menages.hote_jour"></span>
+      <input type="date" data-hote="jour" min="${esc(aujourdhui)}" value="${esc(m ? m.date : aujourdhui)}"${m && m.fait ? ' disabled' : ''}></label>
+    ${m && m.fait ? `<p class="caption muted" style="margin: 0" data-i18n="menages.hote_fait_jour"></p>` : ''}
+    <label class="men-hote__champ"><span class="caption muted" data-i18n="menages.hote_qui"></span>
+      <select data-hote="qui">${sansPorteuseListee ? option('', t('menages.hote_qui_choisir'), true) : ''}${
+        personnes.map(p => option(p.id, p.prenom || '', String(p.id) === qui)).join('')}</select></label>
+    <fieldset class="men-hote__types"><legend class="caption muted" data-i18n="menages.hote_type"></legend>
+      ${etat.typesHote.map(x => `<label class="row" style="gap: 6px">
+        <input type="radio" name="hote-type" value="${esc(x)}"${x === type ? ' checked' : ''}>
+        <span>${esc(t('menages.nature_' + x))}</span></label>`).join('')}
+      <p class="caption muted" style="margin: 4px 0 0" data-i18n="menages.nature_controle_qualite_aide"></p>
+    </fieldset>`
+}
+function lireChampsHote (zone) {
+  const v = (k) => { const el = zone.querySelector(`[data-hote="${k}"]`); return el ? el.value : '' }
+  const coche = zone.querySelector('input[name="hote-type"]:checked')
+  return { bien: v('bien'), jour: v('jour'), qui: v('qui'), type: coche ? coche.value : '' }
+}
+
+function ouvrirCreation () {
+  etat.fiche = { creation: true }
+  etat.ficheVoisins = null
+  $('[data-bind="fiche-titre"]').textContent = t('menages.ajouter')
+  $('[data-bind="fiche"]').hidden = false
+  $('[data-bind="voile"]').hidden = false
+  document.body.classList.add('men-volet-ouvert')
+  renderCreation()
+  $('[data-bind="fermer-fiche"]').focus()
+}
+function renderCreation () {
+  const corps = $('[data-bind="fiche-corps"]')
+  // ⚠ SANS PERSONNE À QUI LE CONFIER, PAS DE FORMULAIRE : la personne est
+  // obligatoire, et un formulaire qui ne peut qu'échouer n'est pas un geste.
+  if (!(etat.prestataires || []).length || !(etat.biens || []).length) {
+    corps.innerHTML = `<p class="muted" data-i18n="menages.hote_personne_vide"></p>`
+    I18n.apply(corps)
+    return
+  }
+  corps.innerHTML = `<div class="men-fiche__bloc men-hote">
+      ${champsHote()}
+      ${peutEcrire('menages') ? `<label class="men-hote__champ"><span class="caption muted" data-i18n="menages.hote_consigne"></span>
+        <textarea class="men-fiche__note" rows="3" maxlength="2000" data-hote="consigne"
+          data-i18n-attr="placeholder:menages.note_aide"></textarea></label>` : ''}
+      <span class="row" style="gap: 8px">
+        <button type="button" class="btn btn--primary" data-hote-creer data-i18n="menages.ajouter"></button>
+        <span class="caption" data-hote-etat></span>
+      </span>
+    </div>`
+  I18n.apply(corps)
+  // ⚠ LA CLÉ D'IDEMPOTENCE, TIRÉE À L'OUVERTURE DU FORMULAIRE (review 1,
+  // constat 10) : un second clic après une réponse perdue renvoie la MÊME clé,
+  // et le serveur reconnaît le geste au lieu de créer un second ménage.
+  const cle = (window.crypto && typeof window.crypto.randomUUID === 'function') ? window.crypto.randomUUID() : undefined
+  const bouton = corps.querySelector('[data-hote-creer]')
+  if (bouton) bouton.addEventListener('click', async () => {
+    const etatEl = corps.querySelector('[data-hote-etat]')
+    const c = lireChampsHote(corps)
+    etatEl.textContent = ''
+    if (!c.qui) { etatEl.textContent = t('menages.hote_qui_obligatoire'); return }
+    // ⚠ UN SEUL ENVOI : deux clics créeraient deux ménages.
+    if (bouton.disabled) return
+    bouton.disabled = true
+    let r
+    try {
+      const champConsigne = corps.querySelector('[data-hote="consigne"]')
+      r = await poster('/api/menages', { action: 'creer_hote', property_id: c.bien, departure_date: c.jour,
+        provider_id: c.qui, type: c.type, consigne: champConsigne ? champConsigne.value : '', cle })
+    } catch (e) { etatEl.textContent = e.message || t('menages.geste_echec'); bouton.disabled = false; return }
+    // ⚠ UNE CONSIGNE PERDUE SE DIT : le ménage existe, la consigne non. La
+    // fiche permet de l'écrire ; le recréer en ferait deux.
+    // ⚠ UN GESTE REJOUÉ SE DIT (review 2, constat 2) : le ménage existait déjà,
+    // et on ne sait pas si sa personne a été prévenue la première fois.
+    toast(r.consigne === false ? t('menages.hote_consigne_perdue')
+      : (r.deja ? t('menages.hote_deja', { prenom: r.prenom || '' })
+        : t('menages.hote_ajoute', { prenom: r.prenom || '' })))
+    fermerFiche()
+    await rafraichir()
+  })
+}
+
+function htmlModifierHote (m) {
+  return `<div class="men-hote">
+      <p class="caption muted" style="margin: 0" data-i18n="menages.hote_modifier"></p>
+      ${champsHote(m)}
+      <span class="row" style="gap: 8px; flex-wrap: wrap">
+        <button type="button" class="btn btn--primary" data-hote-enregistrer data-i18n="menages.hote_enregistrer"></button>
+        <button type="button" class="btn btn--secondary" data-hote-supprimer data-i18n="menages.hote_supprimer"></button>
+        <span class="caption" data-hote-etat></span>
+      </span>
+    </div>`
+}
+function brancherModifierHote (zone, m) {
+  const etatEl = zone.querySelector('[data-hote-etat]')
+  const boutons = () => zone.querySelectorAll('button')
+  const corpsDe = () => ({ property_id: m.bienId, booking_id: m.bookingId, departure_date: m.date })
+  zone.querySelector('[data-hote-enregistrer]').addEventListener('click', async (ev) => {
+    const c = lireChampsHote(zone)
+    etatEl.textContent = ''
+    if (ev.currentTarget.disabled) return
+    boutons().forEach(b => { b.disabled = true })
+    try {
+      await poster('/api/menages', { action: 'modifier_hote', ...corpsDe(),
+        provider_id: c.qui || undefined, type: c.type || undefined,
+        nouveau_jour: (c.jour && c.jour !== m.date) ? c.jour : undefined })
+    } catch (e) { etatEl.textContent = e.message || t('menages.geste_echec'); boutons().forEach(b => { b.disabled = false }); return }
+    toast(t('menages.hote_modifie'))
+    fermerFiche()
+    await rafraichir()
+  })
+  // ⚠ DEUX TEMPS, SANS BOÎTE DE DIALOGUE DU NAVIGATEUR : le premier clic
+  // demande, le second supprime. Un clic égaré ne retire rien à personne.
+  const sup = zone.querySelector('[data-hote-supprimer]')
+  sup.addEventListener('click', async () => {
+    if (sup.dataset.confirme !== '1') {
+      sup.dataset.confirme = '1'
+      sup.textContent = t('menages.hote_supprimer_confirmer')
+      return
+    }
+    if (sup.disabled) return
+    boutons().forEach(b => { b.disabled = true })
+    try {
+      await poster('/api/menages', { action: 'supprimer_hote', ...corpsDe() })
+    } catch (e) { etatEl.textContent = e.message || t('menages.geste_echec'); boutons().forEach(b => { b.disabled = false }); return }
+    toast(t('menages.hote_supprime'))
+    fermerFiche()
+    await rafraichir()
+  })
 }
 
 // ⚠ LA NOTE PART PAR LE SERVEUR (étape 3) : l'ancien écran l'écrivait depuis
@@ -1228,9 +1403,14 @@ function boutonsLigne (l) {
   // Changer la prestataire : partout où quelqu'un doit faire le ménage.
   const dejaLa = l.qui && l.qui.id ? String(l.qui.id) : null
   const offrables = etat.prestataires.filter(p => String(p.id) !== dejaLa).length
+  // ⚠ PAS SUR UN MÉNAGE DE L'HÔTE : il se modifie depuis sa fiche, et le
+  // serveur refuse les gestes d'assignation (409). Sa ligne ouvre la fiche.
   if (['non_termine', 'non_assigne', 'non_pris'].includes(l.type) &&
-      peutEcrire('prestataires') && offrables) {
+      peutEcrire('prestataires') && offrables && !l.hote) {
     b.push(`<button type="button" class="btn btn--secondary men-atr__btn" data-changer>${esc(t('menages.changer'))}</button>`)
+  }
+  if (l.hote && peutEcrire('prestataires')) {
+    b.push(`<button type="button" class="btn btn--secondary men-atr__btn" data-modifier-hote>${esc(t('menages.hote_modifier'))}</button>`)
   }
   return b.length ? `<span class="men-atr__actions">${b.join('')}</span>` : ''
 }
@@ -1279,6 +1459,16 @@ function renderBulle () {
     if (v) v.addEventListener('click', () => validerMenage(l))
     const c = el.querySelector('[data-changer]')
     if (c) c.addEventListener('click', (e) => { e.stopPropagation(); ouvrirChangement(l, el) })
+    // Un ménage de l'hôte : sa fiche, lue dans la fenêtre de la BULLE (celle
+    // du planning peut ne pas le contenir).
+    const mh = el.querySelector('[data-modifier-hote]')
+    if (mh) mh.addEventListener('click', (e) => {
+      e.stopPropagation()
+      const bien = etat.biens.find(x => String(x.id) === String(l.bienId))
+      const m = (etat.menagesBulle || []).find(x => String(x.bookingId) === String(l.bookingId) &&
+        String(x.propertyId) === String(l.bienId) && String(x.date) === String(l.date))
+      if (bien && m) ouvrirFiche(m, bien)
+    })
   })
 }
 
@@ -3026,6 +3216,9 @@ async function init () {
     }
   })
   $('[data-bind="ouvrir-equipe"]').addEventListener('click', ouvrirEquipe)
+  const ajouter = $('[data-bind="ajouter-menage"]')
+  ajouter.hidden = !peutEcrire('prestataires')
+  ajouter.addEventListener('click', ouvrirCreation)
   $('[data-bind="fermer-equipe"]').addEventListener('click', fermerEquipe)
   $('[data-bind="fermer-fiche"]').addEventListener('click', fermerFiche)
   $('[data-bind="voile"]').addEventListener('click', () => {
