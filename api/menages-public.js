@@ -910,7 +910,10 @@ module.exports = async function handler(req, res) {
         arrival: null, departure: m.departure_date,
         firstName: '', lastName: '', numAdult: null, numChild: null,
         status: STATUS.CONFIRMED,
-        origine: 'hote', type: m.type || null
+        origine: 'hote', type: m.type || null,
+        // Le libelle, en francais comme toute sa page : il y remplace le nom du
+        // voyageur. Sans `type` lisible, un libelle neutre plutot qu'un vide.
+        libelle: (menageHote.libelleDuType(m.type) || {}).titre || 'Ménage de votre hôte'
       })
     }
 

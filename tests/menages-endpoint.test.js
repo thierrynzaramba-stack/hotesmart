@@ -85,8 +85,6 @@ function chargerEndpoint({ props = [], snaps = [], user = { id: 'u1' }, propErr 
 function reponse() {
   const r = { code: null, body: null }
   r.status = (c) => { r.code = c; return r }
-  // L'en-tete `Cache-Control` est pose avant le premier refus (api/menages.js).
-  r.setHeader = (k, v) => { (r.entetes = r.entetes || {})[String(k).toLowerCase()] = v }
   r.json = (b) => { r.body = b; return r }
   return r
 }

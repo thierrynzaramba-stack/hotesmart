@@ -629,6 +629,10 @@ module.exports = async function handler (req, res) {
 
     return res.status(200).json({
       jours, biens, garde: gardeParBien, menages, prestataires,
+      // Les types d'un menage de l'hote, DANS L'ORDRE DE L'ECRAN — servis par le
+      // module qui les connait (lib/cleaning/menage-hote), jamais recopies dans
+      // la page : deux listes divergent.
+      types_hote: menageHote.TYPES,
       // `{ profilId: instant | null }` — null = ce lien n'a jamais ete ouvert.
       // Une personne ABSENTE de la carte est une personne dont on ne sait
       // rien ; `vues_lues: false` dit que la lecture a echoue, et l'ecran se

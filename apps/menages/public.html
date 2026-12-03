@@ -2002,10 +2002,16 @@ if ("serviceWorker" in navigator && !APERCU) {
     const propIdx = properties.findIndex(p => p.id === b.propId)
     const id = `${b.id}-${b.departure}`
     const isPending = pendingQueue.some(a => a.booking_id === String(b.id) && a.departure_date === b.departure)
+    // ⚠ UN MENAGE DE L'HOTE N'A PAS DE VOYAGEUR (spec menage-sans-reservation) :
+    // le serveur le sert sous la forme d'une reservation, SANS donnee de sejour,
+    // et son libelle (« Controle qualite ») tient la place du nom.
+    const hote = b.origine === 'hote'
     return {
       id, date: dep, dateStr: b.departure, assign,
       propId: b.propId, propName: b.propName, propIdx,
-      guestName: b.firstName ? `${b.firstName} ${b.lastName || ''}`.trim() : 'Voyageur',
+      hote, libelle: hote ? (b.libelle || 'Ménage de votre hôte') : null,
+      guestName: hote ? (b.libelle || 'Ménage de votre hôte')
+        : (b.firstName ? `${b.firstName} ${b.lastName || ''}`.trim() : 'Voyageur'),
       arrival: b.arrival, departure: b.departure,
       numAdult: b.numAdult || 0, numChild: b.numChild || 0,
       bookId: b.id, done: doneSet.has(id), pending: isPending,
@@ -2285,8 +2291,10 @@ if ("serviceWorker" in navigator && !APERCU) {
     if (m.done) return false
     const today = new Date(); today.setHours(0,0,0,0)
     const menageDate = new Date(m.date); menageDate.setHours(0,0,0,0)
+    // ⚠ UN MENAGE DE L'HOTE FAIT PLUS TARD NE REND RIEN OBSOLETE : un controle
+    // ne dit pas que le menage de depart a ete fait.
     const laterDone = allMenages.some(other =>
-      other.propId === m.propId && other.id !== m.id && other.done &&
+      other.propId === m.propId && other.id !== m.id && other.done && !other.hote &&
       new Date(other.date) > menageDate
     )
     if (laterDone) return true
@@ -2431,7 +2439,9 @@ if ("serviceWorker" in navigator && !APERCU) {
   // (un `.jmarque` vert dans la feuille, une pastille dans la liste), et c'est
   // la seule chose qui les separe.
   function marquesDuMenage (m, obs, fait) {
-    return badgeOffre(m) +
+    // Un menage de l'hote dit ce qu'il est, sur la liste comme dans la feuille.
+    return (m.hote ? `<span class="jmarque">${echapper(m.libelle || '')}</span>` : '') +
+      badgeOffre(m) +
       (m.done ? fait : '') +
       (m.pending ? '<span class="jmarque" title="En attente d’envoi">⏳</span>' : '') +
       (m.comment ? '<span class="jmarque" title="Note de votre hôte">📝</span>' : '') +
@@ -2937,13 +2947,22 @@ if ("serviceWorker" in navigator && !APERCU) {
     // voyageur est ecrit par la sync depuis le payload provider, la consigne par
     // l'hote : aucun des deux n'est a nous. C'etait le seul gabarit du fichier
     // a interpoler ces champs nus dans `innerHTML` (lot Menages V5, D2).
-    document.getElementById('modal-body').innerHTML = `
+    // ⚠ UN MENAGE DE L'HOTE N'A NI VOYAGEUR, NI ARRIVEE, NI OCCUPATION : la
+    // fiche dit ce qu'il est et le jour, rien d'autre — « Voyageur » ou
+    // « Adultes : — » laisseraient chercher une reservation qui n'existe pas.
+    const statut = `<div class="modal-row"><span>Statut</span><span>${m.done ? '✅ Effectué' : (m.pending ? '⏳ En attente d envoi' : '⏳ À faire')}</span></div>`
+    document.getElementById('modal-body').innerHTML = m.hote ? `
+      <div class="modal-row"><span>Type</span><span>${echapper(m.libelle || '')}</span></div>
+      <div class="modal-row"><span>Jour</span><span>${echapper(m.departure || '—')}</span></div>
+      <div class="modal-row"><span>Origine</span><span>Ajouté par votre hôte, sans réservation</span></div>
+      ${statut}
+    ` : `
       <div class="modal-row"><span>Voyageur</span><span>${echapper(m.guestName)}</span></div>
       <div class="modal-row"><span>Adultes</span><span>${echapper(m.numAdult || '—')}</span></div>
       <div class="modal-row"><span>Enfants</span><span>${m.numChild > 0 ? echapper(m.numChild) + ' enfant(s) 👶' : 'Aucun'}</span></div>
       <div class="modal-row"><span>Arrivée</span><span>${echapper(m.arrival || '—')}</span></div>
       <div class="modal-row"><span>Départ</span><span>${echapper(m.departure || '—')}</span></div>
-      <div class="modal-row"><span>Statut</span><span>${m.done ? '✅ Effectué' : (m.pending ? '⏳ En attente d envoi' : '⏳ À faire')}</span></div>
+      ${statut}
     `
 
     // Les retours a la ligne de la consigne restent des retours a la ligne,

@@ -170,7 +170,9 @@ test('créer : la consigne est LA NOTE du ménage, sur son identité', async () 
 
 test('créer : sans consigne, aucune note n’est écrite', async () => {
   const { handler, etat } = preparer()
-  await poster(handler, CREER({ consigne: '   ' }))
+  const res = await poster(handler, CREER({ consigne: '   ' }))
+  assert.strictEqual(res.code, 200)
+  assert.strictEqual(etat.inseres.length, 1, 'le ménage est créé')
   assert.strictEqual(etat.notes.length, 0)
 })
 
@@ -189,7 +191,8 @@ test('créer : elle est prévenue APRÈS l’écriture, avec l’étiquette', as
   const n = etat.notifs[0]
   assert.strictEqual(n.providerId, REGINA)
   assert.strictEqual(n.insAvant, 1, 'prévenue après la création')
-  assert.deepStrictEqual(n.nature, { sms: 'controle qualite', texte: 'contrôle qualité' })
+  assert.strictEqual(n.nature.sms, 'controle qualite')
+  assert.strictEqual(n.nature.texte, 'contrôle qualité')
   assert.strictEqual(n.propertyName, 'La bulle')
   assert.ok(etat.journal.some(l => l.event === 'manual_assign' && l.actor === 'host' && l.to_provider_id === REGINA))
 })
@@ -198,6 +201,7 @@ test('créer : la personne est OBLIGATOIRE (décision du 1er décembre)', async 
   const { handler, etat } = preparer()
   const res = await poster(handler, CREER({ provider_id: null }))
   assert.strictEqual(res.code, 400)
+  assert.strictEqual(res.body.error, 'Choisissez la personne')
   assert.strictEqual(etat.inseres.length, 0)
 })
 
@@ -205,6 +209,7 @@ test('créer : un type inconnu est refusé', async () => {
   const { handler, etat } = preparer()
   const res = await poster(handler, CREER({ type: 'grand_menage' }))
   assert.strictEqual(res.code, 400)
+  assert.strictEqual(res.body.error, 'Type de ménage inconnu')
   assert.strictEqual(etat.inseres.length, 0)
 })
 
@@ -236,13 +241,15 @@ test('créer : un lien « tous les biens » (liste vide) couvre ce logement', as
 })
 
 test('créer : une prestataire désactivée, inconnue, ou sans lien est refusée', async () => {
-  for (const prestataires of [
-    { [REGINA]: { id: REGINA, first_name: 'Régina', active: false, pwa_token: 'tk-regina' } },
-    {},
-    { [REGINA]: { id: REGINA, first_name: 'Régina', active: true, pwa_token: null } }
+  for (const [prestataires, motif] of [
+    [{ [REGINA]: { id: REGINA, first_name: 'Régina', active: false, pwa_token: 'tk-regina' } }, /désactivé/],
+    [{}, /^Prestataire inconnu$/],
+    [{ [REGINA]: { id: REGINA, first_name: 'Régina', active: true, pwa_token: null } }, /pas accès/]
   ]) {
     const { handler, etat } = preparer({ prestataires })
-    assert.strictEqual((await poster(handler, CREER())).code, 400)
+    const res = await poster(handler, CREER())
+    assert.strictEqual(res.code, 400)
+    assert.match(res.body.error, motif)
     assert.strictEqual(etat.inseres.length, 0)
   }
 })
@@ -278,11 +285,17 @@ test('créer : un logement HORS PÉRIMÈTRE est refusé', async () => {
   assert.strictEqual(etat.inseres.length, 0)
 })
 
-test('`private, no-store` est posé AVANT le premier refus', async () => {
-  const { handler } = preparer({ user: null })
-  const res = await poster(handler, CREER())
-  assert.strictEqual(res.code, 401)
+test('`private, no-store` est posé AVANT le premier refus — le 405 de méthode compris (dette 90)', async () => {
+  // `verifierSession` le pose pour tout ce qui passe par elle ; le 405, lui,
+  // part avant elle.
+  const { handler } = preparer()
+  const res = reponse()
+  await handler({ method: 'PUT', headers: { authorization: 'Bearer x' }, query: {}, body: CREER() }, res)
+  assert.strictEqual(res.code, 405)
   assert.strictEqual(res.entetes['cache-control'], 'private, no-store')
+  const res401 = await poster(preparer({ user: null }).handler, CREER())
+  assert.strictEqual(res401.code, 401)
+  assert.strictEqual(res401.entetes['cache-control'], 'private, no-store')
 })
 
 // ─── MODIFIER ──────────────────────────────────────────────────────────────
@@ -350,7 +363,9 @@ test('modifier : l’étiquette seule ne prévient personne', async () => {
 
 test('modifier : un ménage supprimé ne se modifie plus', async () => {
   const { handler, etat } = preparer({ menage: { id: 'mh', provider_id: REGINA, status: 'cancelled', type: 'controle' } })
-  assert.strictEqual((await poster(handler, MODIFIER({ provider_id: ANNA }))).code, 409)
+  const res = await poster(handler, MODIFIER({ provider_id: ANNA }))
+  assert.strictEqual(res.code, 409)
+  assert.strictEqual(res.body.error, 'Ce ménage a été supprimé')
   assert.strictEqual(etat.majs.length, 0)
 })
 

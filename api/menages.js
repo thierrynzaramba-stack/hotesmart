@@ -22,7 +22,7 @@
 const { createClient } = require('@supabase/supabase-js')
 const { isActiveStatus } = require('../lib/bookings-snapshot')
 const { archivesEpuisees } = require('../lib/biens-vivants')
-const { requirePermission, verifierSession } = require('../lib/require-permission')
+const { requirePermission, verifierSession, posterEnTetesPrives } = require('../lib/require-permission')
 const { refsDuPerimetre, filtrePerimetreSql, peutLire, peutEcrire } = require('../lib/permissions')
 const { marquerFait, defaireFait } = require('../lib/cleaning/menage-fait')
 const { echeanceOffre, chargerLiaisons, chargerDisponibilites,
@@ -63,8 +63,10 @@ module.exports = async function handler(req, res) {
   // droit : un membre `menages: read` voit les menages sans pouvoir toucher aux
   // affectations. Meme separation que celle deja posee sur `public_tokens`.
   // ⚠ DONNEE DE COMPTE : `private, no-store`, pose AVANT le premier refus — le
-  // 405 de methode compris (regle 4 du chargement rapide, dette 90).
-  res.setHeader('Cache-Control', 'private, no-store')
+  // 405 de methode compris (regle 4 du chargement rapide, dette 90). La MEME
+  // fabrique que `verifierSession`, qui le pose deja pour tout ce qui passe
+  // par elle : ici, c'est le 405 qu'elle ne voit pas.
+  posterEnTetesPrives(res)
   if (req.method === 'POST') {
     const action = req.body && req.body.action
     if (action === 'creer_hote') return await creerMenageHote(req, res)

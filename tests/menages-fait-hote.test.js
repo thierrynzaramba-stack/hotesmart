@@ -106,8 +106,6 @@ function preparer ({ user = PROD, profil = null, permissions = null,
 function reponse () {
   const r = { code: null, body: null }
   r.status = c => { r.code = c; return r }
-  // L'en-tete `Cache-Control` est pose avant le premier refus (api/menages.js).
-  r.setHeader = (k, v) => { (r.entetes = r.entetes || {})[String(k).toLowerCase()] = v }
   r.json = b => { r.body = b; return r }
   return r
 }

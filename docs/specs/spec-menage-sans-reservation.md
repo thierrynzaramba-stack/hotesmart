@@ -160,7 +160,8 @@ départ (mêmes délais). Rien à accepter : l'hôte l'a attribué.
 - « Contrôle » et « Supplémentaire » ne retiennent rien.
 
 3.10 **Messages** : une arrivée dont le code attend un contrôle qualité le dit
-(« Contrôle qualité à faire »), pour que l'hôte sache pourquoi.
+(« contrôle qualité à faire »), dans le fil de la conversation — la liste ne
+porte que des pastilles positives (règle de l'ancienne page).
 
 3.11 **Ce qui ne change pas** : « À traiter » signale un ménage de l'hôte
 « Non terminé » comme les autres. Aucun avis voyageur ne s'y rattache (aucune
@@ -202,11 +203,14 @@ ne change.
    sur geste.
 2. **Donnée non urgente** : sans objet, tout est temps réel.
 3. **Cache navigateur** : sans objet (rien de nouveau n'est mis en cache).
-4. **`private, no-store` avant le premier refus** : sur les nouvelles actions
-   POST de `api/menages.js`, posé avant le 405 et la garde — vérifié par test.
-5. **Statiques versionnés** : `pages/menages.html` et
-   `apps/menages/public.html` gardent leurs empreintes ; les modules
-   `shared/` touchés sont versionnés.
+4. **`private, no-store` avant le premier refus** : `verifierSession` le pose
+   déjà pour tout ce qui passe par elle ; `api/menages.js` le pose aussi avant
+   son 405 de méthode (`posterEnTetesPrives`) — vérifié par test.
+5. **Statiques versionnés** : les dictionnaires `shared/i18n/*.json` le sont
+   déjà, par empreinte, via `/api/i18n` (cache d'un an, `immutable`).
+   `shared/ui.css` et `shared/menages-a-traiter.js` sont chargés sans `?v=`,
+   comme le reste de la page — état existant, que ce lot ne change pas : il
+   n'ajoute aucun cache long.
 6. **Lecture tronquée** : aucune lecture nouvelle sans borne. Côté PWA, les
    ménages de l'hôte sont déjà dans la lecture de ses ménages (fenêtre de
    dates). Côté garde du code : une lecture des contrôles qualité bornée par la
@@ -222,14 +226,16 @@ création tient sur un écran de téléphone. La PWA prestataire est déjà mobi
 
 ## 8. Fichiers
 
-`migrations/2026-12-03-menages-sans-reservation.sql`,
+`migrations/2026-12-03-menages-sans-reservation.sql` et son contrôle,
 `lib/cleaning/menage-hote.js` (nouveau), `lib/cleaning/sync-menages-entite.js`,
 `lib/cleaning/apres-changement-regles.js`, `lib/cleaning/menage-fait.js`,
 `lib/cleaning/notifier-prestataire.js`, `lib/cron-arrival-code.js`,
-`api/menages.js`, `api/menages-public.js`, `api/garde.js`, `api/messages.js`,
+`api/menages.js`, `api/menages-public.js`, `api/garde.js`,
 `api/ecran/aujourdhui.js`, `pages/menages.html`, `pages/messages.html`,
-`apps/menages/public.html`, `shared/i18n` (fr, en, es), `pages/guide.html`,
-`docs/kb/menage.md`, tests.
+`apps/menages/public.html`, `shared/menages-a-traiter.js`, `shared/ui.css`,
+`shared/i18n` (fr, en, es), `pages/guide.html`, `docs/kb/menage.md`,
+`docs/kb/codes-acces.md`, tests. (`api/messages.js` ne change pas : il rend
+déjà l'état d'`etatMenage` tel quel.)
 
 ⚠ `lib/cron-arrival-code.js` est aussi modifié par `fix-envoi-trop-de-requetes`
 (pas encore dans `main`). Celui des deux qui passe en second fusionne l'autre.
