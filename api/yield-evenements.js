@@ -24,7 +24,7 @@ const {
   evenementsDuBien, toutesLesOccurrences, creerEvenement, supprimerEvenement,
   reconductionsAProposer, RECURRENCES, PARENTS_AUTORISES, NOM_MAX, DUREE_MAX_JOURS
 } = require('../lib/yield/evenements')
-const { datesCommerciales, DATES } = require('../lib/yield/dates-commerciales')
+const { datesCommerciales, DATES, PREFIXE: PREFIXE_COMMERCIAL } = require('../lib/yield/dates-commerciales')
 const { reglagesDuBien, poserReglage, NIVEAUX_VALIDES, CRANS_MAX } =
   require('../lib/yield/reglages-segment')
 const { calendrier, ORIGINES } = require('../lib/yield/calendrier-pilotage')
@@ -347,6 +347,15 @@ module.exports = async (req, res) => {
   // endroit de plus ou se tromper.
   if (req.method === 'PATCH') {
     const { segment, crans, actif, weekends_avant: wAvant, weekends_apres: wApres } = body
+    // ⚠ SEULE UNE DATE COMMERCIALE SE COUPE (`DROITS`, lib/yield/calendrier-pilotage.js :
+    // l'origine « calendrier » est la seule `desactivable`). Les ecrans ne
+    // proposent le geste que la ; le serveur le refuse ailleurs, pour que la
+    // regle tienne aussi devant une requete faite a la main (review du sous-lot
+    // 4d, 2 decembre 2026 : `{ segment: 'ferie:noel', actif: false }` passait).
+    if (Object.prototype.hasOwnProperty.call(body, 'actif') &&
+        !String(segment || '').startsWith(`${PREFIXE_COMMERCIAL}:`)) {
+      return res.status(400).json({ error: 'actif_reserve_aux_dates_commerciales' })
+    }
     try {
       const r = await poserReglage(supabase, {
         // ⚠ NI LE BIEN NI LE COMPTE NE VIENNENT DU CORPS. La garde a tranche.

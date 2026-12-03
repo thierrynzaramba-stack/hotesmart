@@ -26,7 +26,7 @@ const { chiffrer } = require('../lib/chiffrement')
 
 const A = '11111111-1111-4111-8111-111111111111'
 const JETON_OFFRE = 'o'.repeat(43)
-const etat = { offre: null, bon: null, sessions: [], cles: [], compte: null }
+const etat = { offre: null, bon: null, sessions: [], cles: [], compte: null, biens: null }
 
 const OFFRE = {
   id: 'offre-1', user_id: A, token: JETON_OFFRE, kind: 'montant', name: 'Rien que nous deux', code_prefix: 'RQND',
@@ -37,7 +37,7 @@ const OFFRE = {
 
 const base = baseEnregistreuse((r) => {
   if (r.table === 'gift_card_offers') return { data: etat.offre }
-  if (r.table === 'gift_card_offer_properties') return { data: [{ property_id: 'p1', user_id: A, properties: { name: 'La bulle' } }] }
+  if (r.table === 'gift_card_offer_properties') return { data: etat.biens || [{ property_id: 'p1', user_id: A, properties: { name: 'La bulle' } }] }
   if (r.table === 'gift_cards') return { data: etat.bon }
   if (r.table === 'stripe_accounts') return { data: etat.compte }
   return { data: null }
@@ -69,7 +69,7 @@ function reponse () {
   return r
 }
 const appeler = async (req) => { const res = reponse(); await handler({ query: {}, headers: {}, ...req }, res); return res }
-const remise = () => { etat.offre = { ...OFFRE }; etat.bon = null; etat.sessions = []; etat.cles = []; etat.compte = { user_id: A, mode: 'test', webhook_endpoint_id: 'we_1', webhook_secret_cipher: 'v1:x' }; base.requetes.length = 0 }
+const remise = () => { etat.offre = { ...OFFRE }; etat.bon = null; etat.biens = null; etat.sessions = []; etat.cles = []; etat.compte = { user_id: A, mode: 'test', webhook_endpoint_id: 'we_1', webhook_secret_cipher: 'v1:x' }; base.requetes.length = 0 }
 
 const achat = (extra = {}) => ({
   method: 'POST',
@@ -87,15 +87,19 @@ test('private, no-store AVANT le premier refus, 405 compris', async () => {
   }
 })
 
-test('LE TEST QUI COMPTE : la page publique ne voit ni compte, ni prefixe, ni lien de reservation', async () => {
+test('LE TEST QUI COMPTE : la page publique ne voit ni compte ni prefixe ; le lien de reservation, seulement sur « Utiliser ma carte » (B1)', async () => {
   remise()
+  const L = 'L'.repeat(43)
+  etat.biens = [{ property_id: 'p1', user_id: A, properties: { name: 'La bulle' }, booking_links: { token: L, active: true } },
+    { property_id: 'p2', user_id: A, properties: { name: 'Lien coupe' }, booking_links: { token: 'M'.repeat(43), active: false } }]
   const res = await appeler({ method: 'GET', query: { offre: JETON_OFFRE, page: 'utiliser' } })
   assert.equal(res.code, 200)
   const tout = JSON.stringify(res.corps)
-  for (const interdit of [A, 'RQND', 'offre-1', 'p1', 'user_id']) assert.ok(!tout.includes(interdit), `fuite : ${interdit}`)
-  assert.equal(res.corps.reservation.ouverte, false, 'le moteur n accepte pas encore le code (lot B1)')
-  assert.equal(res.corps.reservation.ouvre_le, '2026-12-18')
-  assert.ok(res.corps.contenu.fr.biens.every(b => !('lien' in b)), 'aucun lien de reservation avant B1')
+  for (const interdit of [A, 'RQND', 'offre-1', 'p1', 'p2', 'user_id', 'M'.repeat(43)]) assert.ok(!tout.includes(interdit), `fuite : ${interdit}`)
+  assert.equal(res.corps.reservation.ouverte, true, 'le moteur accepte le code (lot B1)')
+  assert.deepEqual(res.corps.contenu.fr.biens.map(b => b.lien || null), [L, null], 'un lien desactive n est pas rendu')
+  const achat = await appeler({ method: 'GET', query: { offre: JETON_OFFRE, page: 'offrir' } })
+  assert.ok(achat.corps.contenu.fr.biens.every(b => !('lien' in b)), 'la page d achat ne porte aucun lien de reservation')
 })
 
 test('ARRETER DE VENDRE ferme la page d achat, pas celle des bons vendus', async () => {
@@ -132,6 +136,8 @@ test('LE TEST QUI COMPTE : la Session nait chez le PROPRIETAIRE, carte seule, UR
   assert.deepEqual(p.payment_intent_data.metadata, { source: 'hotesmart-bon', offer_id: 'offre-1' },
     'sans elles, un remboursement fait dans Stripe ne dirait pas qu il concerne un bon')
   assert.ok(!/Hôte|HoteSmart/i.test(p.line_items[0].price_data.product_data.name), 'marque blanche')
+  // D23 (review, constat 4) : le nom lu sur la page de paiement Stripe dit « Carte cadeau »
+  assert.match(p.line_items[0].price_data.product_data.name, /^Carte cadeau « .+ »$/)
   assert.match(o.idempotencyKey, /^bon_[0-9a-f]{48}$/)
   for (const v of Object.values(p.metadata)) assert.ok(String(v).length <= 500, 'limite Stripe des metadata')
 })
@@ -218,4 +224,61 @@ test('un jeton mal forme est refuse SANS requete ; un bon annule le dit', async 
   const r2 = await appeler({ method: 'POST', body: { action: 'lire', jeton: 'k'.repeat(43) } })
   assert.equal(r2.corps.annule, true)
   assert.ok(!('bon' in r2.corps), 'aucun code pour un bon annule')
+})
+
+// ─── D22 (Thierry, 1er decembre 2026) : un QR par logement, vers son site ────
+test('LE TEST QUI COMPTE : la lecture du bon dessine un QR par logement depuis site_url, et le petit QR des informations', async () => {
+  remise()
+  const qrcode = require('qrcode')
+  const O = { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#1B2340', light: '#0000' } }
+  etat.offre = { ...OFFRE, content: { fr: { titre: 'Rien que nous deux', biens: {
+    p1: { nom: 'La bulle', site: 'coeurdevie65.com/la-bulle' },
+    p2: { nom: 'Ofuro', site: 'javascript:alert(1)' },
+    p3: { nom: 'Troisième', site: 'ofurofutari.fr' },
+    p4: { nom: 'Sans site' }
+  } } } }
+  etat.biens = ['p1', 'p2', 'p3', 'p4'].map(id => ({ property_id: id, user_id: A, properties: { name: id } }))
+  const jeton = 'k'.repeat(43)
+  etat.bon = { id: 'b2', user_id: A, offer_id: 'offre-1', code_chiffre: chiffrer('RQND-7KQ2M-X9HTA'), initial_cents: 5000, currency: 'EUR',
+    starts_on: '2027-01-05', expires_on: '2028-01-05', status: 'active', recipient_names: 'Léa', from_name: 'Marie', message: '', lang: 'fr',
+    print_token_hash: crypto.createHash('sha256').update(jeton).digest('hex') }
+  const res = await appeler({ method: 'POST', body: { action: 'lire', jeton } })
+  assert.equal(res.code, 200)
+  const b = res.corps.bon
+  assert.equal(b.biens[0].qr_svg, await qrcode.toString('https://coeurdevie65.com/la-bulle', O), 'le QR du logement mene a SON site')
+  assert.equal(b.biens[1].qr_svg, '', 'un site douteux n a pas de QR')
+  assert.equal(b.biens[2].qr_svg, '', 'review D22, constat 4 : le bon en montre deux, on n en dessine pas plus')
+  assert.equal(b.biens[3].qr_svg, '', 'un logement sans site n a pas de QR')
+  assert.equal(b.qr_svg, await qrcode.toString(b.url_utiliser, O), 'le petit QR mene a la page d informations et de conditions')
+  assert.equal(b.scanner_bien, 'Découvrir ce logement')
+  assert.equal(b.scanner_infos, 'Infos et conditions')
+})
+
+test('review 2 de D22, constat 1 : un QR de logement en echec laisse le bon lisible, et l echec se journalise', async () => {
+  remise()
+  const qrcode = require('qrcode')
+  const vrai = qrcode.toString
+  const erreurs = []
+  const err = console.error
+  qrcode.toString = (texte, o) => texte.includes('ofurofutari') ? Promise.reject(new Error('Data too long')) : vrai.call(qrcode, texte, o)
+  console.error = (...a) => erreurs.push(a.join(' '))
+  try {
+    etat.offre = { ...OFFRE, content: { fr: { titre: 'Rien que nous deux', biens: {
+      p1: { nom: 'Ofuro', site: 'ofurofutari.fr' },
+      p2: { nom: 'La bulle', site: 'coeurdevie65.com/la-bulle' }
+    } } } }
+    etat.biens = ['p1', 'p2'].map(id => ({ property_id: id, user_id: A, properties: { name: id } }))
+    const jeton = 'q'.repeat(43)
+    etat.bon = { id: 'b3', user_id: A, offer_id: 'offre-1', code_chiffre: chiffrer('RQND-7KQ2M-X9HTA'), initial_cents: 5000, currency: 'EUR',
+      starts_on: '2027-01-05', expires_on: '2028-01-05', status: 'active', recipient_names: 'Léa', from_name: 'Marie', message: '', lang: 'fr',
+      print_token_hash: crypto.createHash('sha256').update(jeton).digest('hex') }
+    const res = await appeler({ method: 'POST', body: { action: 'lire', jeton } })
+    assert.equal(res.code, 200, 'le bon reste lisible')
+    assert.equal(res.corps.bon.biens[0].qr_svg, '', 'le logement en echec s affiche sans QR')
+    assert.match(res.corps.bon.biens[1].qr_svg, /^<svg /, 'l autre logement garde le sien')
+    assert.ok(erreurs.some(e => /\[bon-public\] QR du logement 0 Data too long/.test(e)), 'l echec est journalise')
+  } finally {
+    qrcode.toString = vrai
+    console.error = err
+  }
 })

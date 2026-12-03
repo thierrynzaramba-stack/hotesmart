@@ -153,7 +153,7 @@ async function traiterBon (evenement, hote) {
   } catch (e) {
     console.error('[book-webhook] module des bons indisponible', sansSecrets(e.message))
     await alerter('bon_module_indisponible', hote.user_id, null,
-      `Module des bons indisponible (${e.message}) : ${evenement.type} non traite, Stripe le rejouera.`)
+      `Module des cartes cadeaux indisponible (${e.message}) : ${evenement.type} non traite, Stripe le rejouera.`)
     // 500 : Stripe rejouera l'evenement une fois le module repare.
     throw e
   }
@@ -171,7 +171,7 @@ async function traiterBon (evenement, hote) {
       console.error('[book-webhook] evenement de bon en echec', evenement.type, sansSecrets(e && e.message))
       await alerter('bon_evenement_en_echec', hote.user_id, null,
         `${evenement.type} (${objet.id || '?'}) non traite : ${e && e.message}. Stripe le rejoue ; `
-        + 'si l alerte revient, verifier le bon dans Stripe et dans la base.', `bon:${objet.id || evenement.id || ''}`)
+        + 'si l alerte revient, verifier la carte dans Stripe et dans la base.', `bon:${objet.id || evenement.id || ''}`)
     }
     throw e
   }
@@ -256,10 +256,53 @@ async function traiter (evenement, hote) {
   // Sans ce garde-fou, un `completed` rejoue apres l'etape 3 ferait reculer une
   // tentative de `booked` a `paid` — et la reservation serait recreee.
   if (!transitionPermise(tentative.status, cible)) {
+    // ⚠ SAUF UN SECOND ENCAISSEMENT (lot B1, review 2, constat 1). Un
+    // `completed` rejoue porte le PaymentIntent deja enregistre : c'est un
+    // retard, on l'ignore. Un `completed` d'une AUTRE Session sur une tentative
+    // deja reservee ou remboursee (payee entre-temps par la carte cadeau, ou
+    // par une autre Session) est de l'argent encaisse une seconde fois : il
+    // SONNE, une fois par Session.
+    // ⚠ LE PAYMENTINTENT SEUL TRANCHE (review 3, constat 1) : la tentative a
+    // ete retrouvee PAR cette Session, donc comparer les identifiants de
+    // Session rendait l'alarme inerte.
+    const autrePaiement = cible === ETAT.PAYE && evenement.type.startsWith('checkout.session.')
+      && objet.payment_intent && objet.payment_intent !== tentative.payment_intent_id
+    if (autrePaiement) {
+      console.error('[book-webhook] SECOND paiement', tentative.id, objet.id)
+      await alerter('paiement_incoherent', hote.user_id, null,
+        `Session ${objet.id} payee pour la tentative ${tentative.id}, deja ${tentative.status}. `
+        + 'Argent encaisse une SECONDE fois, rien de cree. A REMBOURSER A LA MAIN.', `incoherent:${objet.id}`)
+      return
+    }
     console.log(`[book-webhook] transition ignoree ${tentative.status} -> ${cible}`)
     return
   }
   if (tentative.status === cible) return
+
+  // ⚠ CE QUE LA SESSION A ENCAISSE DOIT ETRE CE QUE LA TENTATIVE ATTEND (lot B1
+  // des cartes cadeaux, review 1, constat 1 — defense en profondeur). La part
+  // carte cadeau de la tentative peut avoir ete reecrite par une soumission
+  // plus recente ; une Session restee rattachee par accident encaisserait
+  // alors l'ancien montant, et la creation passerait avec une carte jamais
+  // debitee. On ne passe pas en `paid` : l'argent est encaisse, rien n'est
+  // cree, et ca SONNE pour etre traite a la main.
+  if (cible === ETAT.PAYE && evenement.type.startsWith('checkout.session.')) {
+    const carteTentative = Number(tentative.gift_card_cents) || 0
+    const carteSession = Number((objet.metadata && objet.metadata.gift_card_cents) || 0)
+    const attendu = (Number(tentative.amount_cents) || 0) - carteTentative
+    const encaisse = objet.amount_total
+    if (carteSession !== carteTentative || (encaisse !== undefined && encaisse !== null && Number(encaisse) !== attendu)) {
+      console.error('[book-webhook] paiement INCOHERENT', tentative.id, objet.id)
+      await alerter('paiement_incoherent', hote.user_id, null,
+        `Session ${objet.id} payee pour la tentative ${tentative.id}, mais elle ne correspond plus a la tentative `
+        + `(encaisse ${encaisse} centimes, attendu ${attendu} ; carte cadeau ${carteSession} sur la Session, `
+        + `${carteTentative} sur la tentative). Argent encaisse, AUCUNE reservation creee. A TRAITER A LA MAIN.`,
+        // Une alarme PAR SESSION (review 2, constat 3) : sans cle, l'anti-spam
+        // taisait la seconde incoherence de l'heure, tous comptes confondus.
+        `incoherent:${objet.id}`)
+      return
+    }
+  }
 
   const maj = { status: cible, updated_at: new Date().toISOString() }
   if (cible === ETAT.PAYE) {
@@ -302,6 +345,15 @@ async function traiter (evenement, hote) {
   // Le claim `resa-crs:<id>` dit exactement « une creation est en cours ». Tant
   // qu'il existe, on ne touche pas aux tenues : le chemin de creation les rendra
   // lui-meme, ou elles expireront.
+  // ─── La carte cadeau d'un paiement abandonne (spec bons cadeaux §7.1 pt 9) ─
+  // Sa part tenue est rendue en meme temps que les nuits. Sans effet sur une
+  // tenue deja convertie. Une erreur ne fait pas echouer le webhook : la tenue
+  // cesse de compter une heure apres son echeance, sans cron.
+  if (cible === ETAT.EXPIRE && tentative.gift_card_id) {
+    const { error: eL } = await supabase.rpc('bon_lever_tenue', { p_user: tentative.user_id, p_tentative: tentative.id })
+    if (eL) console.error('[book-webhook] tenue de carte non levee', tentative.id, eL.message)
+  }
+
   const creationEnVol = cible === ETAT.REMBOURSE && await claimActif(tentative.id)
   if ((cible === ETAT.EXPIRE || cible === ETAT.REMBOURSE) && !creationEnVol) {
     const bien = await bienDe(tentative.property_id)

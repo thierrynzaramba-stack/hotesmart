@@ -145,10 +145,143 @@ test('l e-mail echappe ce que l acheteur a tape, et reprend les textes du bon', 
   const { html, sujet, contenu } = K.emailAcheteur({ bon: BON, offre: OFFRE, biens: BIENS, code: 'RQND-7KQ2M-X9HTA', urlBon: 'https://hote.test/bon#j' })
   assert.ok(!html.includes('<b>et</b>'), 'aucune balise de l acheteur ne passe')
   assert.ok(html.includes('Léa &lt;b&gt;et&lt;/b&gt; Tom'))
-  assert.equal(sujet, 'Votre bon cadeau « Rien que nous deux »')
+  assert.equal(sujet, 'Votre carte cadeau « Rien que nous deux »')
   // Les memes textes que le bon imprimable : une seule source.
   for (const v of [contenu.valeur, contenu.validite, contenu.code, K.esc(contenu.conditions)]) {
     assert.ok(html.includes(v), `l e-mail doit reprendre « ${v} »`)
   }
   assert.ok(!/deux personnes|écrivez à|appelez/i.test(html))
+})
+
+// ─── Lot A1-bis (spec §15) : le lien vers le site d'un logement ──────────────
+test('LE TEST QUI COMPTE : un lien de site n existe que pour une adresse https sure, batie par le serveur', () => {
+  assert.equal(K.urlDuSite('ofurofutari.fr'), 'https://ofurofutari.fr/')
+  assert.equal(K.urlDuSite('coeurdevie65.com/la-bulle'), 'https://coeurdevie65.com/la-bulle')
+  assert.equal(K.urlDuSite('  https://ofurofutari.fr/le-rituel  '), 'https://ofurofutari.fr/le-rituel')
+  assert.equal(K.urlDuSite('HTTPS://Ofurofutari.fr'), 'https://ofurofutari.fr/')
+  // Le port par defaut s'efface : seule la garde `u.port` refuse un autre port.
+  assert.equal(K.urlDuSite('https://ofurofutari.fr:443/x'), 'https://ofurofutari.fr/x')
+  // Un `%` dans le CHEMIN, `?` et `#` gardent leur lien : seul le nom d'hote est compare.
+  assert.equal(K.urlDuSite('ofurofutari.fr/la%20bulle?x=1#y'), 'https://ofurofutari.fr/la%20bulle?x=1#y')
+  for (const v of [
+    'javascript:alert(1)', 'JavaScript:alert(1)', ' javascript:alert(1)', 'data:text/html,x',
+    'vbscript:x', 'http://ofurofutari.fr', '//evil.fr', 'https://user:pw@evil.fr', 'https://evil.fr@ofurofutari.fr',
+    'ofurofutari.fr:8080', 'localhost', 'https://127.0.0.1/', '10.0.0.1', 'a b.fr', 'x"onmouseover=1.fr',
+    "o'f.fr", 'ofuro<futari.fr', 'https://\\evil.fr', 'mailto:a@b.fr', 'x'.repeat(201) + '.fr', '', null, undefined, 42,
+    // review A1-bis, constat 2 : chaque garde a son cas, que seule elle refuse
+    'https://ofurofutari.fr:8080', 'evil.fr:443', ['ofurofutari.fr'],
+    // review A1-bis, constat 1 : l'Unicode que l'IDNA convertit en point, en
+    // barre ou en lettre — le texte lu et la destination divergeraient
+    'coeurdevie65.com\u2215la-bulle.fr', 'ofurofutari.fr\u3002evil.com', 'ofurofutari.fr\uff0eevil.com',
+    '\u24d4\u24e5\u24d8\u24db.com', 'ofurofutari.fr\u200b', 'café.fr',
+    // review 2 du lot A1-bis, constat 1 : le meme Unicode, encode en `%XX`
+    // dans le nom d'hote — de l'ASCII imprimable que le parseur decode
+    'ofurofutari.fr%2Eevil.com', 'ofurofutari.fr%E3%80%82evil.com', 'coeurdevie65.com%E2%88%95la-bulle.fr',
+    '%E2%93%94%E2%93%A5%E2%93%98%E2%93%9B.com', 'ofurofutari%2efr', '%6Ffurofutari.fr', 'https://ofurofutari.fr%2Eevil.com/x'
+  ]) {
+    assert.equal(K.urlDuSite(v), '', `aucun lien pour ${JSON.stringify(v)}`)
+  }
+})
+
+test('les cartes des biens portent le texte du site ET son lien, rien de plus pour un site douteux', () => {
+  const offre = {
+    token: 'o'.repeat(43), name: 'Rien que nous deux',
+    content: { fr: { biens: {
+      p1: { nom: 'Ofuro Futari · Toulouse', site: 'ofurofutari.fr' },
+      p2: { nom: 'La bulle', site: 'javascript:alert(1)' },
+      // review 2 du lot A1-bis, constat 2 : une valeur qui n'est pas du texte
+      // n'est ni un lien, ni un texte affiche (« [object Object] »)
+      p3: { nom: 'Autre', site: ['ofurofutari.fr'] }
+    } } }
+  }
+  const c = K.cartesDesBiens(offre, [...BIENS, { property_id: 'p3', name: 'Autre' }], 'fr')
+  assert.deepEqual(c.map(b => [b.site, b.site_url]), [
+    ['ofurofutari.fr', 'https://ofurofutari.fr/'],
+    ['javascript:alert(1)', ''],
+    ['', '']
+  ])
+  const bon = K.contenuDuBon({ bon: BON, offre, biens: BIENS, code: 'X' })
+  assert.equal(bon.biens[0].site_url, 'https://ofurofutari.fr/', 'le bon imprimable recoit le meme lien')
+  assert.deepEqual(K.cartesDesBiens(OFFRE, BIENS, 'fr').map(b => b.site_url), ['', ''], 'sans site, aucun lien')
+})
+
+test('D22 : les libelles des QR et la premiere etape de l e-mail, dans les trois langues', () => {
+  const attendus = {
+    // « Decouvrir », pas « Reserver » : vrai avant comme apres B1 (decision de Thierry, 1er dec.)
+    fr: ['Découvrir ce logement', 'Infos et conditions', 'Scannez sur la carte le QR code du logement choisi, ou ouvrez le lien ci-dessous.', 'Choisissez vos dates.'],
+    es: ['Descubrir este alojamiento', 'Información y condiciones', 'Escanee en la tarjeta el código QR del alojamiento elegido o abra el enlace de abajo.', 'Elija sus fechas.'],
+    en: ['Discover this place', 'Information and terms', 'Scan the QR code of your chosen place on the gift card, or open the link below.', 'Choose your dates.']
+  }
+  for (const [lang, [bien, infos, etape, etape2]] of Object.entries(attendus)) {
+    const c = K.contenuDuBon({ bon: { ...BON, lang }, offre: OFFRE, biens: BIENS, code: 'X' })
+    assert.equal(c.scanner_bien, bien)
+    assert.equal(c.scanner_infos, infos)
+    assert.ok(!('scanner' in c), 'l ancien libelle du QR unique a disparu')
+    const { html } = K.emailAcheteur({ bon: { ...BON, lang }, offre: OFFRE, biens: BIENS, code: 'X', urlBon: 'https://hote.test/bon#x' })
+    assert.ok(html.includes(K.libelles(lang).email_etapes[0]), 'l e-mail porte la premiere etape')
+    assert.equal(K.libelles(lang).email_etapes[0], etape)
+    assert.equal(K.libelles(lang).email_etapes[1], etape2)
+    // le lien de l'e-mail porte le meme nom que le petit QR du bon : la meme page
+    assert.equal(K.libelles(lang).email_reserver_lien, infos)
+    assert.ok(html.includes(`>${infos}</a>`))
+  }
+})
+
+// ─── « Carte cadeau », plus jamais « bon cadeau » (Thierry, 1er decembre 2026) ─
+// Tout texte FRANCAIS montre a l'acheteur, au beneficiaire, a l'hote ou au
+// fondateur (alertes). Les adresses (/bon, /utiliser), les noms du code et de
+// la base ne changent pas. ⚠ Le mot est interdit AUSSI comme adjectif
+// (« Bon sejour ! » rougirait) : voulu, pour qu'aucun « bon » ne se relise
+// comme l'ancien nom de l'objet.
+test('LE TEST QUI COMPTE : aucun texte francais visible ne dit « bon », il dit « carte »', () => {
+  const fs = require('fs')
+  const path = require('path')
+  const MOT_BON = /(?<![\w.$-])bons?(?![\w.(:])/i
+  const textes = []
+  const parSource = {}
+  const lire = (source, quoi, t) => { textes.push([`${source} ${quoi}`, t]); parSource[source] = (parSource[source] || 0) + 1 }
+  for (const [cle, v] of Object.entries(K.libelles('fr'))) {
+    const vals = typeof v === 'function' ? [v('X', 'Y')] : Array.isArray(v) ? v : [v]
+    for (const x of vals) lire('contenu', cle, String(x))
+  }
+  // les deux e-mails tels qu'envoyes (balises retirees ; les textes de la fixture ne disent pas « bon »)
+  const sansBalises = h => h.replace(/<[^>]+>/g, ' ')
+  const acheteur = K.emailAcheteur({ bon: BON, offre: OFFRE, biens: BIENS, code: 'X', urlBon: 'https://hote.test/bon#x' })
+  lire('email', 'acheteur sujet', acheteur.sujet); lire('email', 'acheteur corps', sansBalises(acheteur.html))
+  const hote = K.emailHote({ bon: { ...BON, code_fin: 'X9HTA', buyer_name: 'Marie', buyer_email: 'm@x.fr' }, offre: OFFRE })
+  lire('email', 'hote sujet', hote.sujet); lire('email', 'hote corps', sansBalises(hote.html))
+  // les dictionnaires FR des trois pages publiques, et leur titre d'onglet
+  for (const page of ['offrir.html', 'bon.html', 'utiliser.html']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'pages', page), 'utf8')
+    lire(page, '<title>', src.match(/<title>([^<]*)<\/title>/)[1])
+    const fr = src.match(/\bfr: \{[\s\S]*?\n\s*\}/)[0]
+    for (const m of fr.matchAll(/'([^'\\]*(?:\\.[^'\\]*)*)'/g)) lire(page, 'fr', m[1])
+  }
+  // les alertes du module : leurs titres (founder-notify) et leurs details (les
+  // appels a `alerter(`), lus dans le source — le module charge un client a l'import
+  const titres = fs.readFileSync(path.join(__dirname, '..', 'lib', 'founder-notify.js'), 'utf8')
+  for (const [, cle, v] of titres.matchAll(/^\s*(bon_[a-z_]+):\s*'((?:[^'\\]|\\.)*)'/gm)) lire('alertes', cle, v)
+  for (const f of ['lib/bons-cadeaux/webhook.js', 'api/book-webhook.js']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8')
+    let i = 0
+    while ((i = src.indexOf('alerter(', i)) !== -1) {
+      let j = i + 8; let prof = 1
+      while (prof && j < src.length) { if (src[j] === '(') prof++; else if (src[j] === ')') prof--; j++ }
+      const appel = src.slice(i, j)
+      if (!/function|=>/.test(appel.slice(0, 40))) {
+        for (const m of appel.matchAll(/`(?:[^`\\]|\\.)*`|'(?:[^'\\\n]|\\.)*'/g)) {
+          const t = m[0].slice(1, -1).replace(/\$\{[^}]*\}/g, '')
+          if (!/^bon_[a-z_]+$/.test(t)) lire('details', f, t)
+        }
+      }
+      i = j
+    }
+  }
+  const fautifs = textes.filter(([, t]) => MOT_BON.test(t))
+  assert.deepEqual(fautifs, [], 'un texte visible dit encore « bon »')
+  // (review D23, constat 5) un minimum PAR source : une page sortie du balayage rougit
+  const minimum = { contenu: 25, email: 4, 'offrir.html': 30, 'bon.html': 2, 'utiliser.html': 8, alertes: 10, details: 15 }
+  for (const [src, n] of Object.entries(minimum)) assert.ok((parSource[src] || 0) >= n, `${src} : ${parSource[src] || 0} textes lus, ${n} attendus`)
+  assert.equal(K.libelles('fr').bon_cadeau, 'Carte cadeau')
+  assert.equal(K.libelles('fr').annule, 'Cette carte a été annulée.')
 })

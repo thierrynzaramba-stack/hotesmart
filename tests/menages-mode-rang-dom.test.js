@@ -123,7 +123,7 @@ function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServe
     .replace(/^\s*import\s+[\s\S]*?from\s*'[^']*'\s*$/gm, '')
     .replace(/^\s*init\(\)[\s\S]*?$/gm, '')
   src += `
-    globalThis.__c = { ouvrirConfig, brancherConfig, cfg, renderConfig, etat,
+    globalThis.__c = { ouvrirConfig, brancherConfig, cfg, renderConfig, etat, htmlGestesAssignation,
                     marquerEquipeChargee: () => { equipeChargee = true } }
   `
   w.eval(`(async () => {${src}})()`)
@@ -381,4 +381,53 @@ test('volet Équipe illisible (panne) : on ne dit RIEN plutôt que d\'inventer',
   const w = ctx.w
   await ouvrir(ctx)
   assert.doesNotMatch(texteBien(w, LA_BULLE), /av_renfort/)
+})
+
+// ─── UN MÉNAGE PASSÉ NE SE PROPOSE PLUS (décision de Thierry, 30 novembre 2026) ──
+// docs/specs/spec-menages-passes-et-annules.md §3.6 et §7. La fabrique des gestes
+// sert la bulle ET la fiche : une seule vérification couvre les deux surfaces.
+// Le serveur refuse aussi (tests/menages-reassignation.test.js) : ceci n'est que
+// le confort de ne pas offrir un bouton qui échouerait.
+
+function gestes (ctx, date) {
+  const c = ctx.__c()
+  c.etat.prestataires = [{ id: 'p-lola', prenom: 'Lola' }, { id: 'p-ana', prenom: 'Ana' }]
+  const div = ctx.w.document.createElement('div')
+  div.innerHTML = c.htmlGestesAssignation({ bienId: LA_BULLE, bookingId: 'b1', date,
+                                            qui: { id: 'p-regina', prenom: 'Régina' } })
+  return div
+}
+const decale = n => iso(new Date(Date.now() + n * 86400000))
+
+test('PASSÉ : la fiche n’offre plus « Proposer » sur un ménage passé — « Assigner » reste, avec l’aide qui le dit', async () => {
+  const ctx = monter()
+  await souffler(5)
+  const div = gestes(ctx, decale(-3))
+  assert.equal(div.querySelectorAll('[data-mode="proposer"]').length, 0)
+  assert.equal(div.querySelectorAll('[data-mode="assigner"]').length, 2, 'une par prestataire')
+  assert.match(div.textContent, /menages\.passe_assigner/)
+  assert.ok(div.querySelector('[data-personne]'), '« Personne » reste possible')
+})
+
+test('PASSÉ : un ménage À VENIR garde ses deux gestes', async () => {
+  const ctx = monter()
+  await souffler(5)
+  const div = gestes(ctx, decale(3))
+  assert.equal(div.querySelectorAll('[data-mode="proposer"]').length, 2)
+  assert.equal(div.querySelectorAll('[data-mode="assigner"]').length, 2)
+  assert.doesNotMatch(div.textContent, /passe_assigner/)
+})
+
+test('PASSÉ : « Retirer la proposition » reste offert sur un ménage passé qui en porte une (inventaire §7)', async () => {
+  // Une proposition posée avant ce lot peut encore courir sur un ménage d'hier :
+  // l'hôte doit pouvoir la retirer.
+  const ctx = monter()
+  await souffler(5)
+  const c = ctx.__c()
+  c.etat.prestataires = [{ id: 'p-lola', prenom: 'Lola' }]
+  const div = ctx.w.document.createElement('div')
+  div.innerHTML = c.htmlGestesAssignation({ bienId: LA_BULLE, bookingId: 'b1', date: decale(-1),
+                                            qui: { id: 'p-regina', prenom: 'Régina' }, proposeesA: ['p-lola'] })
+  assert.ok(div.querySelector('[data-retirer-offre]'))
+  assert.equal(div.querySelectorAll('[data-mode="proposer"]').length, 0)
 })
