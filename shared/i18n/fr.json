@@ -1084,6 +1084,7 @@
   "messages.channel_email": "E-mail",
   "messages.channel_sms": "SMS",
   "messages.cleaning_done": "ménage fait",
+  "messages.quality_control_pending": "contrôle qualité à faire",
   "messages.close": "Fermer",
   "messages.code_pending": "code créé, pas encore envoyé",
   "messages.code_sent": "code envoyé",

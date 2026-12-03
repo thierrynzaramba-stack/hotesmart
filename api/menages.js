@@ -30,6 +30,8 @@ const { echeanceOffre, chargerLiaisons, chargerDisponibilites,
 const { notifierAssignation, notifierProposition, notifierRetrait } = require('../lib/cleaning/notifier-prestataire')
 const { aEtePrevenue } = require('../lib/cleaning/bilan-notification')
 const { perdants, aVenir } = require('../lib/cleaning/menage-perdants')
+const menageHote = require('../lib/cleaning/menage-hote')
+const { colonneAbsente } = require('../lib/colonne-absente')
 const { ratioProprete } = require('../lib/stats-avis')
 const abonnementsPrestataires = require('../lib/push/abonnements-prestataires')
 
@@ -60,8 +62,14 @@ module.exports = async function handler(req, res) {
   // `menages`. Consulter le planning et decider QUI le fait ne sont pas le meme
   // droit : un membre `menages: read` voit les menages sans pouvoir toucher aux
   // affectations. Meme separation que celle deja posee sur `public_tokens`.
+  // ⚠ DONNEE DE COMPTE : `private, no-store`, pose AVANT le premier refus — le
+  // 405 de methode compris (regle 4 du chargement rapide, dette 90).
+  res.setHeader('Cache-Control', 'private, no-store')
   if (req.method === 'POST') {
     const action = req.body && req.body.action
+    if (action === 'creer_hote') return await creerMenageHote(req, res)
+    if (action === 'modifier_hote') return await modifierMenageHote(req, res)
+    if (action === 'supprimer_hote') return await supprimerMenageHote(req, res)
     if (action === 'liaisons') return await ecrireLiaisons(req, res)
     if (action === 'fait' || action === 'defaire') return await marquerDepuisLHote(req, res, action === 'fait')
     if (action === 'note') return await ecrireNote(req, res)
@@ -1039,6 +1047,347 @@ async function ecrireNote (req, res) {
   return res.status(200).json({ ok: true, transmise: true })
 }
 
+// ===== MENAGE SANS RESERVATION (spec menage-sans-reservation) =====
+//
+// Controle, supplementaire, controle qualite : un menage que l'hote pose
+// lui-meme, sans reservation derriere (decisions de Thierry des 30 novembre et
+// 1er decembre 2026). Trois gestes, l'hote seul : creer, modifier, supprimer.
+//
+// ⚠ LA GARDE EST CELLE D'« ASSIGNER » (`prestataires: write`) : chacun de ces
+// gestes decide QUI fait un menage. Un membre `menages: write` sans ce droit
+// ecrit des notes, il ne distribue pas le travail.
+//
+// ⚠ LE MOTEUR N'Y TOUCHE JAMAIS (§3.5) : le menage nait `accepted` et
+// `assigned_by = 'manual'`, l'etat exact qu'ecrit « Assigner », et chaque
+// chemin du moteur l'ecarte par `lib/cleaning/menage-hote`.
+
+const LIEN_PRESTATAIRE = () =>
+  `${(process.env.PUBLIC_BASE_URL || 'https://hotesmart.vercel.app').replace(/\/+$/, '')}/apps/menages/public`
+
+// Celle a qui l'hote confie le menage. ⚠ SON LIEN DOIT COUVRIR LE BIEN : la
+// page de la prestataire ne lit que les biens de son lien. Un menage confie a
+// quelqu'un qui ne voit pas ce logement serait un menage que personne ne voit
+// — l'hote croirait l'avoir donne, elle ne le saurait jamais.
+// `property_ids` VIDE = TOUS LES BIENS (convention de `public_tokens`).
+async function prestataireDuBien (userId, providerId, propertyId) {
+  const { data: prof, error: eProf } = await supabase.from('profiles')
+    .select('id, first_name, active, pwa_token').eq('id', String(providerId))
+    .eq('account_user_id', userId).eq('access_mode', 'lien').maybeSingle()
+  if (eProf) {
+    console.error('[menages] menage de l hote : verification profil echec', eProf.message)
+    return { erreur: true }
+  }
+  if (!prof) return { refus: 'Prestataire inconnu' }
+  if (prof.active === false) return { refus: 'Ce prestataire est désactivé' }
+  const sansAcces = `${prof.first_name || 'Cette personne'} n'a pas accès à ce logement sur sa page.`
+  if (!prof.pwa_token) return { refus: sansAcces }
+  const { data: pt, error: ePt } = await supabase.from('public_tokens')
+    .select('property_ids').eq('user_id', userId).eq('token', prof.pwa_token).maybeSingle()
+  if (ePt) {
+    console.error('[menages] menage de l hote : lecture du lien echec', ePt.message)
+    return { erreur: true }
+  }
+  if (!pt) return { refus: sansAcces }
+  const ids = Array.isArray(pt.property_ids) ? pt.property_ids.map(String) : []
+  if (ids.length && !ids.includes(String(propertyId))) return { refus: sansAcces }
+  return { prof }
+}
+
+// Le nom du bien, pour les notifications. Best-effort : sans lui, le message
+// part sans nom de logement, il ne part pas moins.
+async function nomDuBien (userId, propertyId) {
+  const { data, error } = await supabase.from('properties')
+    .select('name').eq('user_id', userId).eq('provider_property_id', String(propertyId)).maybeSingle()
+  if (error) console.error('[menages] nom du bien illisible', error.message)
+  return (data && data.name) || null
+}
+
+// Le debut commun aux trois gestes : session, garde, champs, perimetre.
+// Rend `null` quand une reponse est deja partie.
+async function ouvrirGesteHote (req, res, { avecMenage }) {
+  const appelant = await verifierSession(req, res)
+  if (!appelant) return null
+  const garde = await requirePermission(req, res, {
+    domaine: 'prestataires', niveau: 'write', userId: appelant, compteDelegue: true })
+  if (!garde.ok) return null
+  const corps = req.body || {}
+  const { property_id, departure_date } = corps
+  if (!property_id || !departure_date || (avecMenage && !corps.booking_id)) {
+    res.status(400).json({ error: 'Champs requis manquants' })
+    return null
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(departure_date))) {
+    res.status(400).json({ error: 'Format departure_date invalide, attendu YYYY-MM-DD' })
+    return null
+  }
+  const refs = refsDuPerimetre(garde.contexte)
+  if (Array.isArray(refs) && !refs.map(String).includes(String(property_id))) {
+    res.status(403).json({ error: 'Bien hors périmètre' })
+    return null
+  }
+  // ⚠ CES GESTES NE TOUCHENT QU'UN MENAGE DE L'HOTE. Sans ce refus, « supprimer »
+  // annulerait le menage d'une vraie reservation — que le writer ressusciterait
+  // au cycle suivant, sans sa prestataire.
+  if (avecMenage && !menageHote.estMenageDeLHote(corps.booking_id)) {
+    res.status(400).json({ error: 'Ce ménage vient d\'une réservation : il ne se modifie pas ici.' })
+    return null
+  }
+  return { userId: garde.accountUserId, corps }
+}
+
+async function creerMenageHote (req, res) {
+  const g = await ouvrirGesteHote(req, res, { avecMenage: false })
+  if (!g) return
+  const { userId, corps } = g
+  const propertyId = String(corps.property_id)
+  const jour = String(corps.departure_date)
+  const type = String(corps.type || '')
+  const consigne = String(corps.consigne ?? '').trim()
+  if (!menageHote.typeValide(type)) return res.status(400).json({ error: 'Type de ménage inconnu' })
+  // ⚠ LA PERSONNE EST OBLIGATOIRE (decision de Thierry du 1er decembre 2026) :
+  // pas de « Personne ». Un menage de l'hote sans porteuse, aucun chemin ne le
+  // donnerait a quelqu'un — le moteur n'y touche pas.
+  if (!corps.provider_id) return res.status(400).json({ error: 'Choisissez la personne' })
+  // Meme borne que la note de la fiche : elle part dans un SMS et un fil.
+  if (consigne.length > 2000) return res.status(400).json({ error: 'Consigne trop longue (2000 caractères)' })
+  // ⚠ PAS DE MENAGE DANS LE PASSE, en heure de Paris : il naitrait « Non
+  // terminé » dans la bulle, et personne ne le ferait.
+  if (jour < todayEnParis()) return res.status(400).json({ error: 'Ce jour est passé' })
+
+  // ⚠ UN BIEN ARCHIVE NE RECOIT PLUS DE MENAGE : il quitte le planning de
+  // l'hote et celui de la prestataire des que ses departs sont epuises — le
+  // menage y deviendrait invisible.
+  const { data: bien, error: eBien } = await supabase.from('properties')
+    .select('name, archive_le').eq('user_id', userId)
+    .eq('provider_property_id', propertyId).maybeSingle()
+  if (eBien) {
+    console.error('[menages] menage de l hote : lecture du bien echec', eBien.message)
+    return res.status(503).json({ error: 'Service temporairement indisponible' })
+  }
+  if (!bien) return res.status(404).json({ error: 'Logement introuvable' })
+  if (bien.archive_le) return res.status(409).json({ error: 'Ce logement est archivé' })
+
+  const qui = await prestataireDuBien(userId, corps.provider_id, propertyId)
+  if (qui.erreur) return res.status(503).json({ error: 'Service temporairement indisponible' })
+  if (qui.refus) return res.status(400).json({ error: qui.refus })
+  const choisie = qui.prof
+
+  const bookingId = menageHote.nouvelIdentifiant()
+  const libelle = menageHote.libelleDuType(type)
+  const maintenant = new Date().toISOString()
+  const { data: cree, error: eIns } = await supabase.from('menages').insert({
+    user_id: userId, property_id: propertyId, booking_id: bookingId, departure_date: jour,
+    provider_id: choisie.id, status: 'accepted', assigned_by: 'manual', accepted_at: maintenant,
+    type,
+    assignment_reason: `Ménage ajouté par l'hôte (${libelle.texte}), confié à ${choisie.first_name}.`
+  }).select('id').single()
+  if (eIns) {
+    // ⚠ LA COLONNE PEUT MANQUER : la migration se colle a la main apres le
+    // push. On le dit, plutot qu'un 500 qui ferait reessayer en vain.
+    if (colonneAbsente(eIns)) {
+      console.warn('[menages] menages.type absente : migration 2026-12-03-menages-sans-reservation non appliquee')
+      return res.status(503).json({ error: 'Fonction pas encore disponible' })
+    }
+    console.error('[menages] menage de l hote : creation echec', eIns.message)
+    return res.status(500).json({ error: 'Création impossible' })
+  }
+
+  // La consigne : LA NOTE DU MENAGE (spec §3.4), meme table et meme forme que
+  // `ecrireNote`. ⚠ LE MENAGE EST DEJA CREE : un echec ici ne le defait pas
+  // (le recreer en ferait deux), il se DIT, pour que l'ecran propose de
+  // l'ecrire depuis la fiche.
+  let consigneEcrite = true
+  if (consigne) {
+    const { error: eNote } = await supabase.from('menage_comments').upsert({
+      user_id: userId, booking_id: bookingId, departure_date: jour, property_id: propertyId,
+      comment: consigne, updated_at: maintenant
+    }, { onConflict: 'user_id,booking_id,departure_date' })
+    if (eNote) {
+      console.error('[menages] menage de l hote : consigne non enregistree', eNote.message)
+      consigneEcrite = false
+    }
+  }
+
+  await supabase.from('menage_assignment_log').insert({
+    user_id: userId, menage_id: cree.id, event: 'manual_assign',
+    from_provider_id: null, to_provider_id: choisie.id, actor: 'host',
+    reason: `Menage ajoute par l'hote (${libelle.sms}), vers ${choisie.first_name}.`
+  })
+
+  // ⚠ NOTIFIER APRES AVOIR ECRIT, et ne rien defaire sur un echec d'envoi :
+  // meme regle que « Assigner ». On dit a l'hote ce qui est REELLEMENT parti.
+  let notification = { push: 0, sms: false, email: false }
+  try {
+    notification = await notifierAssignation({
+      userId, providerId: choisie.id, propertyName: bien.name, propertyId,
+      departureDate: jour, lien: LIEN_PRESTATAIRE(), nature: libelle
+    })
+  } catch (e) { console.error('[menages] notification menage de l hote echec', e.message) }
+
+  return res.status(200).json({
+    ok: true, booking_id: bookingId, property_id: propertyId, departure_date: jour,
+    provider_id: choisie.id, prenom: choisie.first_name, type,
+    consigne: consigneEcrite, notification
+  })
+}
+
+// Le menage de l'hote tel qu'il est en base, ou une reponse deja partie.
+async function lireMenageHote (res, userId, corps) {
+  const { data: m, error } = await supabase.from('menages')
+    .select('id, provider_id, status, type')
+    .eq('user_id', userId).eq('property_id', String(corps.property_id))
+    .eq('booking_id', String(corps.booking_id)).eq('departure_date', String(corps.departure_date))
+    .maybeSingle()
+  if (error) {
+    console.error('[menages] menage de l hote : lecture echec', error.message)
+    res.status(503).json({ error: 'Service temporairement indisponible' })
+    return null
+  }
+  if (!m) { res.status(404).json({ error: 'Ménage introuvable' }); return null }
+  if (m.status === 'cancelled') { res.status(409).json({ error: 'Ce ménage a été supprimé' }); return null }
+  return m
+}
+
+async function modifierMenageHote (req, res) {
+  const g = await ouvrirGesteHote(req, res, { avecMenage: true })
+  if (!g) return
+  const { userId, corps } = g
+  const propertyId = String(corps.property_id)
+  const ancienJour = String(corps.departure_date)
+  const nouveauJour = corps.nouveau_jour ? String(corps.nouveau_jour) : ancienJour
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(nouveauJour)) return res.status(400).json({ error: 'Format du nouveau jour invalide' })
+  if (corps.type !== undefined && !menageHote.typeValide(corps.type)) {
+    return res.status(400).json({ error: 'Type de ménage inconnu' })
+  }
+
+  const avant = await lireMenageHote(res, userId, corps)
+  if (!avant) return
+  const type = corps.type !== undefined ? String(corps.type) : avant.type
+  const changeJour = nouveauJour !== ancienJour
+  const changePersonne = !!corps.provider_id && String(corps.provider_id) !== String(avant.provider_id || '')
+
+  // ⚠ PAS DE DEPLACEMENT VERS LE PASSE, en heure de Paris (meme regle qu'a la
+  // creation). Changer la personne ou l'etiquette d'un menage passe reste
+  // possible : quelqu'un d'autre l'a fait, l'hote le corrige.
+  if (changeJour && nouveauJour < todayEnParis()) return res.status(400).json({ error: 'Ce jour est passé' })
+  // ⚠ UN MENAGE FAIT NE CHANGE PAS DE JOUR : sa ligne `menage_done` porte
+  // l'ancien jour. Le deplacer le ferait redevenir « a faire » au nouveau jour,
+  // et laisserait un « fait » orphelin que plus aucun ecran ne montre.
+  if (changeJour) {
+    const { data: fait, error: eFait } = await supabase.from('menage_done')
+      .select('id').eq('user_id', userId).eq('property_id', propertyId)
+      .eq('booking_id', String(corps.booking_id)).eq('departure_date', ancienJour).limit(1)
+    if (eFait) {
+      console.error('[menages] menage de l hote : lecture du fait echec', eFait.message)
+      return res.status(503).json({ error: 'Service temporairement indisponible' })
+    }
+    if ((fait || []).length) return res.status(409).json({ error: 'Ce ménage est déjà fait : il ne change plus de jour' })
+  }
+
+  let choisie = null
+  if (changePersonne) {
+    const qui = await prestataireDuBien(userId, corps.provider_id, propertyId)
+    if (qui.erreur) return res.status(503).json({ error: 'Service temporairement indisponible' })
+    if (qui.refus) return res.status(400).json({ error: qui.refus })
+    choisie = qui.prof
+  }
+  if (!changeJour && !changePersonne && type === avant.type) return res.status(200).json({ ok: true, inchange: true })
+
+  const libelle = menageHote.libelleDuType(type)
+  const maj = { type, updated_at: new Date().toISOString() }
+  if (changePersonne) {
+    Object.assign(maj, { provider_id: choisie.id, status: 'accepted', accepted_at: maj.updated_at,
+                         assignment_reason: `Ménage de l'hôte (${libelle.texte}) confié à ${choisie.first_name}.` })
+  }
+  // ⚠ « VU » TOMBE AVEC LE JOUR : elle a lu un autre jour. Un changement de
+  // personne, lui, le fait tomber tout seul (une validation ne vaut que pour
+  // qui l'a posee, `vu_par`).
+  if (changeJour) Object.assign(maj, { departure_date: nouveauJour, vu_le: null, vu_par: null })
+  const { error: eMaj } = await supabase.from('menages').update(maj).eq('id', avant.id)
+  if (eMaj) {
+    console.error('[menages] menage de l hote : modification echec', eMaj.message)
+    return res.status(500).json({ error: 'Modification impossible' })
+  }
+  // ⚠ LA CONSIGNE SUIT LE JOUR : `menage_comments` est cle sur le jour. Sans ce
+  // deplacement, la consigne resterait accrochee a l'ancien jour et la fiche du
+  // nouveau s'ouvrirait vide — le premier enregistrement l'effacerait.
+  if (changeJour) {
+    const { error: eNote } = await supabase.from('menage_comments')
+      .update({ departure_date: nouveauJour, updated_at: maj.updated_at })
+      .eq('user_id', userId).eq('booking_id', String(corps.booking_id)).eq('departure_date', ancienJour)
+    if (eNote) console.error('[menages] menage de l hote : consigne non deplacee', eNote.message)
+  }
+
+  await supabase.from('menage_assignment_log').insert({
+    user_id: userId, menage_id: avant.id, event: 'manual_assign',
+    from_provider_id: avant.provider_id, to_provider_id: changePersonne ? choisie.id : avant.provider_id,
+    actor: 'host',
+    reason: `Menage de l'hote modifie (${libelle.sms})` +
+            (changeJour ? `, deplace du ${ancienJour} au ${nouveauJour}` : '') +
+            (changePersonne ? `, vers ${choisie.first_name}` : '') + '.'
+  })
+
+  // Qui prevenir. Celle qui le PERD (personne changee), celle qui le RECOIT, et
+  // la meme personne quand seul le jour change. Rien pour un changement
+  // d'etiquette seul : sa page l'affiche, un SMS pour un mot serait du bruit.
+  const notifications = {}
+  const aVenirApres = aVenir(nouveauJour)
+  if (changePersonne || changeJour) {
+    const nom = await nomDuBien(userId, propertyId)
+    try {
+      if (changePersonne && avant.provider_id && aVenir(ancienJour)) {
+        notifications.retrait = await notifierRetrait({
+          userId, providerId: avant.provider_id, propertyName: nom, propertyId,
+          departureDate: ancienJour, lien: LIEN_PRESTATAIRE() })
+      }
+      const porteuse = changePersonne ? choisie.id : avant.provider_id
+      if (porteuse && aVenirApres) {
+        notifications.assignation = await notifierAssignation({
+          userId, providerId: porteuse, propertyName: nom, propertyId,
+          departureDate: nouveauJour, lien: LIEN_PRESTATAIRE(), nature: libelle,
+          // Elle le portait deja : on lui dit qu'il a BOUGE, pas qu'il est neuf.
+          deplaceDu: (changeJour && !changePersonne) ? ancienJour : null })
+      }
+    } catch (e) { console.error('[menages] notification menage de l hote echec', e.message) }
+  }
+  return res.status(200).json({ ok: true, departure_date: nouveauJour, type,
+    provider_id: changePersonne ? choisie.id : avant.provider_id,
+    prenom: changePersonne ? choisie.first_name : null, notifications })
+}
+
+async function supprimerMenageHote (req, res) {
+  const g = await ouvrirGesteHote(req, res, { avecMenage: true })
+  if (!g) return
+  const { userId, corps } = g
+  const avant = await lireMenageHote(res, userId, corps)
+  if (!avant) return
+  const jour = String(corps.departure_date)
+  // ⚠ ANNULE, PAS SUPPRIME : la ligne garde son journal, et un `menage_done`
+  // eventuel garde son menage. C'est le statut que tous les ecrans ecartent deja.
+  const { error } = await supabase.from('menages')
+    .update({ status: 'cancelled', updated_at: new Date().toISOString(),
+              assignment_reason: 'Ménage supprimé par l\'hôte.' })
+    .eq('id', avant.id)
+  if (error) {
+    console.error('[menages] menage de l hote : suppression echec', error.message)
+    return res.status(500).json({ error: 'Suppression impossible' })
+  }
+  await supabase.from('menage_assignment_log').insert({
+    user_id: userId, menage_id: avant.id, event: 'cancelled',
+    from_provider_id: avant.provider_id, to_provider_id: null, actor: 'host',
+    reason: 'Menage de l\'hote supprime par l\'hote.'
+  })
+  let notification = null
+  if (avant.provider_id && aVenir(jour)) {
+    try {
+      notification = await notifierRetrait({
+        userId, providerId: avant.provider_id, propertyName: await nomDuBien(userId, corps.property_id),
+        propertyId: String(corps.property_id), departureDate: jour, lien: LIEN_PRESTATAIRE() })
+    } catch (e) { console.error('[menages] notification suppression echec', e.message) }
+  }
+  return res.status(200).json({ ok: true, notification })
+}
+
 // Le jour courant A PARIS : la meme regle que `api/garde.js` et la PWA — un
 // menage se juge sur le calendrier de l'hote, pas sur UTC.
 function todayEnParis () {
@@ -1159,6 +1508,15 @@ async function reassigner (req, res) {
   const refs = refsDuPerimetre(garde.contexte)
   if (Array.isArray(refs) && !refs.map(String).includes(String(property_id))) {
     return res.status(403).json({ error: 'Bien hors périmètre' })
+  }
+
+  // ⚠ UN MENAGE DE L'HOTE NE PASSE PAS PAR LES GESTES D'ASSIGNATION (spec
+  // menage-sans-reservation §3.7). « Proposer » lui poserait un tour que le
+  // moteur reprendrait, « Personne » le laisserait sans porteuse alors que
+  // l'hote a choisi la personne. La fiche ne montre pas ces gestes ; ce refus
+  // est ce qui tient si elle les montrait. Il se modifie par `modifierMenageHote`.
+  if (menageHote.estMenageDeLHote(booking_id)) {
+    return res.status(409).json({ error: 'Ce ménage a été ajouté par vous : modifiez-le depuis sa fiche.' })
   }
 
   // Le prestataire vise doit etre un profil `lien` ACTIF DU MEME COMPTE. Un
@@ -1751,8 +2109,8 @@ async function rattraperMenagesSansPersonne (userId, refs) {
     // `assigned_by = null` : `.neq('assigned_by','manual')` l'aurait ECARTE (en
     // SQL, `null <> 'manual'` ne vaut pas vrai), c'est-a-dire exclu du rattrapage
     // precisement le cas que ce rattrapage existe pour traiter.
-    const { data: menages, error: errLire } = await supabase.from('menages')
-      .select('id, user_id, property_id, departure_date')
+    const { data: menagesLus, error: errLire } = await supabase.from('menages')
+      .select('id, user_id, property_id, booking_id, departure_date')
       .eq('user_id', userId).in('property_id', biens)
       .eq('status', 'unassigned').is('provider_id', null).is('proposee_a', null)
       .or('assigned_by.is.null,assigned_by.neq.manual')
@@ -1760,7 +2118,12 @@ async function rattraperMenagesSansPersonne (userId, refs) {
       .order('departure_date', { ascending: true })
       .limit(500)
     if (errLire) { bilan.erreur = errLire.message; return bilan }
-    if (!menages || !menages.length) return bilan
+    // ⚠ JAMAIS UN MENAGE DE L'HOTE (spec menage-sans-reservation §3.5) : le
+    // rattraper, c'est le faire proposer par le moteur alors que l'hote a
+    // choisi la personne. Aucun geste ne le laisse `unassigned` aujourd'hui ;
+    // cette garde ne depend pas de ce fait.
+    const menages = menageHote.sansMenagesDeLHote(menagesLus)
+    if (!menages.length) return bilan
 
     const liaisonsParBien = await chargerLiaisons(supabase, menages.map(m => ({
       userId, propertyId: m.property_id

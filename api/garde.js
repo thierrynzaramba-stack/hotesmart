@@ -40,6 +40,7 @@ const { chargerLiaisons, chargerDisponibilites,
         dansLaFenetreDeProposition, proposeesDe } = require('../lib/cleaning/assign')
 const { extraitVerifie } = require('../lib/extrait-verifie')
 const { colonneAbsente } = require('../lib/colonne-absente')
+const menageHote = require('../lib/cleaning/menage-hote')
 const { archivesEpuisees } = require('../lib/biens-vivants')
 const { isActiveStatus } = require('../lib/bookings-snapshot-status')
 const traductionAvis = require('../lib/avis/traduction')
@@ -252,7 +253,14 @@ module.exports = async function handler (req, res) {
     // validation ne peut pas etre rattachee a quelqu'un, et le repli doit
     // alors se taire ENTIEREMENT plutot que de servir une date dont on ne sait
     // pas de qui elle est.
-    let { data: menagesRows, error: errMen } = await lireMenages(`${COLONNES_MENAGE}, vu_le, vu_par`)
+    // ⚠ `type` (menage de l'hote, migration 2026-12-03) se degrade A PART et
+    // EN PREMIER : la colonne la plus recente ne doit pas emporter « Vu ».
+    // Sans elle, un menage de l'hote ne peut pas exister (sa creation l'ecrit).
+    let { data: menagesRows, error: errMen } = await lireMenages(`${COLONNES_MENAGE}, type, vu_le, vu_par`)
+    if (errMen && colonneAbsente(errMen)) {
+      console.warn('[garde] menages.type absente : migration 2026-12-03-menages-sans-reservation non appliquee')
+      ;({ data: menagesRows, error: errMen } = await lireMenages(`${COLONNES_MENAGE}, vu_le, vu_par`))
+    }
     if (errMen && colonneAbsente(errMen)) {
       console.warn('[garde] menages.vu_le / vu_par absente : migrations 2026-10-14-menage-vu-le et -vu-par non appliquees')
       ;({ data: menagesRows, error: errMen } = await lireMenages(COLONNES_MENAGE))
@@ -548,6 +556,11 @@ module.exports = async function handler (req, res) {
       // TOUT en silence (revue de 4235a21).
       date: String(m.departure_date).slice(0, 10),
       status: m.status,
+      // ⚠ UN MENAGE DE L'HOTE, SANS RESERVATION (spec menage-sans-reservation) :
+      // l'ecran remplace les gestes d'assignation par Modifier / Supprimer, et
+      // le voyageur par l'etiquette. `null` = menage de reservation.
+      hote: menageHote.estMenageDeLHote(m),
+      type: m.type || null,
       // La consigne de l'hote pour CE menage (vide = aucune).
       note: notes[`${String(m.booking_id)}|${String(m.departure_date).slice(0, 10)}`] || '',
       // Quand la consigne a change pour la derniere fois (null = aucune note).

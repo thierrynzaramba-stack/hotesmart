@@ -21,17 +21,29 @@ const Module = require('node:module')
 // d'arrivee resterait bloque pour toujours. Un double qui ignorerait cette
 // seconde lecture rendrait la garde indetectable : on pourrait la retirer sans
 // qu'un test bronche.
+// ⚠ `controles` / `faits` : les menages « controle qualite » de l'hote et les
+// lignes `menage_done` (spec menage-sans-reservation §3.9). La lecture des
+// controles est capturee dans `req.controles` : un test qui ne regarderait que
+// le verdict passerait aussi avec une requete sans borne ni filtre de type.
 function charger({ snapshots = [], tokens = [], profils = null, statut = null,
-                   erreurProfils = null, erreurTokens = null, erreurStatut = null }) {
-  const req = { order: null, lte: null, limit: null }
+                   erreurProfils = null, erreurTokens = null, erreurStatut = null,
+                   controles = [], faits = [], erreurControles = null, erreurFaits = null }) {
+  const req = { order: null, lte: null, limit: null, controles: null, faits: null }
   // Par defaut, chaque jeton a un profil actif derriere lui : c'est l'etat
   // normal, et les tests ecrits AVANT cette garde doivent continuer de decrire
   // ce qu'ils decrivaient.
   const vivants = profils !== null ? profils
     : (tokens || []).map(t => ({ pwa_token: t.token })).filter(x => x.pwa_token)
   const table = (nom) => {
+    const f = { eq: [], like: null, neq: null, gte: null, lte: null, in: null }
+    if (nom === 'menages') req.controles = f
+    if (nom === 'menage_done') req.faits = f
     const q = {
-      select() { return q }, eq() { return q }, // ⚠ `is` COMPLETE CE DOUBLE depuis le filtre des biens archives :
+      select() { return q }, eq(c, v) { f.eq.push([c, v]); return q },
+      like(c, v) { f.like = [c, v]; return q },
+      neq(c, v) { f.neq = [c, v]; return q },
+      gte(c, v) { f.gte = [c, v]; return q },
+      in(c, v) { f.in = [c, v]; return q }, // ⚠ `is` COMPLETE CE DOUBLE depuis le filtre des biens archives :
         // `sansArchives` (lib/biens-vivants.js) LEVE sur une chaine qui n'a pas
         // `.is`, et c'est VOULU — un double incomplet doit echouer bruyamment
         // plutot que de valider du code qui ne peut pas tourner.
@@ -42,9 +54,18 @@ function charger({ snapshots = [], tokens = [], profils = null, statut = null,
         // double qui APPLIQUE le filtre.
  is () { return q },
  not() { return q },
-      lte(col, val) { req.lte = { col, val }; return q },
+      lte(col, val) {
+        if (nom === 'bookings_snapshot') req.lte = { col, val }
+        f.lte = [col, val]; return q
+      },
       order(col, opts) { req.order = { col, ...opts }; return q },
-      limit(n) { req.limit = n; return Promise.resolve({ data: snapshots }) },
+      limit(n) {
+        if (nom === 'menages') {
+          f.limit = n
+          return Promise.resolve(erreurControles ? { data: null, error: erreurControles } : { data: controles, error: null })
+        }
+        req.limit = n; return Promise.resolve({ data: snapshots })
+      },
       maybeSingle: async () => (nom === 'property_status' && erreurStatut)
         ? { data: null, error: erreurStatut }
         : { data: nom === 'property_status' ? statut : null, error: null },
@@ -55,8 +76,12 @@ function charger({ snapshots = [], tokens = [], profils = null, statut = null,
         if (nom === 'public_tokens' && erreurTokens) {
           return Promise.resolve({ data: null, error: erreurTokens }).then(res, rej)
         }
+        if (nom === 'menage_done' && erreurFaits) {
+          return Promise.resolve({ data: null, error: erreurFaits }).then(res, rej)
+        }
         const data = nom === 'public_tokens' ? tokens
-                   : nom === 'profiles' ? vivants : []
+                   : nom === 'profiles' ? vivants
+                   : nom === 'menage_done' ? faits : []
         return Promise.resolve({ data, error: null }).then(res, rej)
       }
     }
@@ -250,4 +275,105 @@ test('lignes anterieures a l\'unification : le provider par defaut s\'applique',
 test('la reservation en cours ne se compte pas elle-meme', async () => {
   const { mod } = charger({ snapshots: [{ snapshot: { provider: 'beds24', status: 'confirmed', departure: '2026-09-10', id: '77' } }] })
   assert.strictEqual(await mod.isMenageValidated('u1', '12345', { arrival: '2026-09-10', id: '77' }, 'beds24'), true)
+})
+
+
+// ─── CONTROLE QUALITE DE L'HOTE (spec menage-sans-reservation §3.9) ─────────
+// Decision de Thierry du 1er decembre 2026 : un controle qualite prevu entre le
+// depart precedent et l'arrivee retient le code jusqu'a ce que LES DEUX soient
+// faits. « Controle » et « Supplementaire » ne retiennent rien (la lecture ne
+// cherche que `controle_qualite`).
+
+const ARR = { arrival: '2026-09-10', id: '77' }
+const DEPART_FAIT = {
+  snapshots: [snap('2026-09-08')],
+  tokens: [{ token: 'tk-1', property_ids: ['12345'] }],
+  statut: { last_menage_at: '2026-09-09T10:00:00Z' }
+}
+const QC = { booking_id: 'hote-0a1b', departure_date: '2026-09-09' }
+
+test('controle qualite prevu, PAS fait, depart fait -> le code ATTEND', async () => {
+  const { mod } = charger({ ...DEPART_FAIT, controles: [QC], faits: [] })
+  assert.strictEqual(await mod.etatMenage('u1', '12345', ARR, 'beds24'), 'controle_a_faire')
+  assert.strictEqual(await mod.isMenageValidated('u1', '12345', ARR, 'beds24'), false,
+    'le depart seul ne suffit plus quand l hote a prevu un controle qualite')
+})
+
+test('controle qualite FAIT et depart fait -> le code part', async () => {
+  const { mod } = charger({ ...DEPART_FAIT, controles: [QC],
+    faits: [{ booking_id: 'hote-0a1b', departure_date: '2026-09-09' }] })
+  assert.strictEqual(await mod.etatMenage('u1', '12345', ARR, 'beds24'), 'fait')
+  assert.strictEqual(await mod.isMenageValidated('u1', '12345', ARR, 'beds24'), true)
+})
+
+test('le « fait » se lit PAR IDENTITE : un autre jour du meme controle ne compte pas', async () => {
+  const { mod } = charger({ ...DEPART_FAIT, controles: [QC],
+    faits: [{ booking_id: 'hote-0a1b', departure_date: '2026-09-02' }] })
+  assert.strictEqual(await mod.etatMenage('u1', '12345', ARR, 'beds24'), 'controle_a_faire')
+})
+
+test('deux controles dans la fenetre : TOUS doivent etre faits', async () => {
+  const autre = { booking_id: 'hote-9z9z', departure_date: '2026-09-10' }
+  const { mod } = charger({ ...DEPART_FAIT, controles: [QC, autre],
+    faits: [{ booking_id: 'hote-0a1b', departure_date: '2026-09-09' }] })
+  assert.strictEqual(await mod.etatMenage('u1', '12345', ARR, 'beds24'), 'controle_a_faire')
+})
+
+test('le menage de DEPART manque : c est lui qu on nomme, sans lire les controles', async () => {
+  const { mod, req } = charger({ ...DEPART_FAIT, statut: { last_menage_at: '2026-09-05T10:00:00Z' },
+    controles: [QC] })
+  assert.strictEqual(await mod.etatMenage('u1', '12345', ARR, 'beds24'), 'a_faire')
+  assert.strictEqual(req.controles, null, 'aucune lecture de plus quand le depart suffit a retenir le code')
+})
+
+test('un controle qualite retient le code MEME sur un bien sans suivi menage', async () => {
+  const { mod } = charger({ snapshots: [snap('2026-09-08')], tokens: [], statut: null,
+    controles: [QC] })
+  assert.strictEqual(await mod.etatMenage('u1', '12345', ARR, 'beds24'), 'controle_a_faire')
+})
+
+test('premier sejour : pas de fenetre, pas de lecture des controles', async () => {
+  const { mod, req } = charger({ snapshots: [], controles: [QC] })
+  assert.strictEqual(await mod.etatMenage('u1', '12345', ARR, 'beds24'), 'premier_sejour')
+  assert.strictEqual(req.controles, null)
+})
+
+test('la lecture des controles : bien, menages de l hote, type, non annules, fenetre bornes comprises', async () => {
+  const { mod, req } = charger({ ...DEPART_FAIT, controles: [] })
+  await mod.etatMenage('u1', '12345', ARR, 'beds24')
+  const f = req.controles
+  assert.ok(f, 'les controles doivent etre lus')
+  assert.ok(f.eq.some(([c, v]) => c === 'property_id' && v === '12345'))
+  assert.ok(f.eq.some(([c, v]) => c === 'type' && v === 'controle_qualite'),
+    '« Controle » et « Supplementaire » ne retiennent rien')
+  assert.deepStrictEqual(f.like, ['booking_id', 'hote-%'])
+  assert.deepStrictEqual(f.neq, ['status', 'cancelled'])
+  assert.deepStrictEqual(f.gte, ['departure_date', '2026-09-08'], 'borne basse = le depart precedent')
+  assert.deepStrictEqual(f.lte, ['departure_date', '2026-09-10'], 'borne haute = l arrivee')
+})
+
+test('PANNE de lecture des controles : le code ATTEND', async () => {
+  const { mod } = charger({ ...DEPART_FAIT, erreurControles: { message: 'timeout' } })
+  assert.strictEqual(await mod.etatMenage('u1', '12345', ARR, 'beds24'), 'inconnu')
+  assert.strictEqual(await mod.isMenageValidated('u1', '12345', ARR, 'beds24'), false)
+})
+
+test('PANNE de lecture des faits : le code ATTEND', async () => {
+  const { mod } = charger({ ...DEPART_FAIT, controles: [QC], erreurFaits: { message: 'timeout' } })
+  assert.strictEqual(await mod.etatMenage('u1', '12345', ARR, 'beds24'), 'inconnu')
+})
+
+test('colonne `type` ABSENTE (migration pas collee) : rien ne change, le code part', async () => {
+  // Sans la colonne, aucun menage de l'hote n'a pu naitre. Lire « inconnu »
+  // retiendrait tous les codes de tous les biens entre le push et le collage.
+  const { mod } = charger({ ...DEPART_FAIT,
+    erreurControles: { code: '42703', message: 'column menages.type does not exist' } })
+  assert.strictEqual(await mod.etatMenage('u1', '12345', ARR, 'beds24'), 'fait')
+})
+
+test('un lot de controles PLEIN est un doute : le code attend', async () => {
+  const plein = Array.from({ length: 50 }, (_, i) => ({ booking_id: `hote-${i}`, departure_date: '2026-09-09' }))
+  const { mod } = charger({ ...DEPART_FAIT, controles: plein,
+    faits: plein.map(c => ({ ...c })) })
+  assert.strictEqual(await mod.etatMenage('u1', '12345', ARR, 'beds24'), 'inconnu')
 })
