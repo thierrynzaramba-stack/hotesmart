@@ -111,7 +111,7 @@ sans nouvelle review.
 | constat | suite |
 |---|---|
 | 1 suppression incomplète | **Tranché par Thierry le 2 décembre 2026 : option 2**, publier en disant ce qui reste plutôt que corriger avant. La rubrique 6 liste ce que la suppression laisse et renvoie à une demande écrite. **Dette 171.** Le test exige la phrase, et rougit si `ORPHAN_TABLES` change dans la fonction de suppression : la page se met à jour dans le lot qui solde la dette. |
-| 2 pièces comptables | **Question produit à Thierry.** La phrase « durée imposée par la loi » est retirée, remplacée par une marque « À COMPLÉTER » qui dit l'état réel (les factures fournisseurs partent avec le compte). |
+| 2 pièces comptables | **Tranché par Thierry le 3 décembre 2026 : option 1.** L'hôte conserve lui-même ses pièces comptables : la rubrique 6 lui dit de les télécharger exercice par exercice (« Télécharger l'exercice », page Charges) avant de supprimer son compte, et que leur enregistrement part avec lui. Option écartée : garder les factures pendant la durée légale après la suppression. Le test rougit si le libellé du bouton change, si l'export disparaît, ou si une migration rompt le lien en cascade entre `charges` et le compte. |
 | 3 prestataire retirée | Corrigé : la page dit que le retrait coupe l'accès sans effacer, et renvoie à une demande écrite. |
 | 4 clés lues par le navigateur | Corrigé dans la page : les clés de HôteSmart restent sur le serveur, celles que l'hôte saisit lui-même ne sont lisibles que par lui. Le code (`components/sidebar.js`, `pages/connexions.html`) n'est pas touché : hors périmètre de ce lot. |
 | 5 cloisonnement | Corrigé : base de données ET contrôle à chaque accès serveur. |

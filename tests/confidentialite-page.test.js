@@ -80,6 +80,29 @@ test('elle ne promet pas ce que le code ne fait pas (review du 2 décembre 2026)
   assert.doesNotMatch(TEXTE, /conservées pendant la durée imposée par la loi/)
 })
 
+test('l’hôte conserve lui-même ses pièces comptables, et la page dit comment (décision de Thierry, 3 décembre 2026)', () => {
+  assert.match(TEXTE, /Vos pièces comptables restent sous votre responsabilité/)
+  // Le bouton nommé par la page existe, sous ce libellé, sur la page Charges.
+  const fr = JSON.parse(lire('shared/i18n/fr.json'))
+  assert.equal(fr['charges.exporter'], 'Télécharger l\'exercice',
+    'le libellé du bouton d\'export a changé : mettez à jour la rubrique 6 de la page')
+  assert.equal(fr['nav.charges'], 'Charges')
+  assert.ok(TEXTE.includes(`« ${fr['charges.exporter']} » de la page ${fr['nav.charges']}`))
+  assert.ok(fs.existsSync(path.join(RACINE, 'shared/charges-export.js')), 'l’export des charges a disparu')
+  // La phrase « supprimé avec votre compte » tient tant que les factures
+  // fournisseurs partent en cascade avec l'utilisateur. Une migration qui
+  // romprait ce lien (pour les garder après la suppression) fait rougir.
+  const migration = lire('migrations/2026-11-09-compte-de-charges.sql')
+  assert.match(migration, /create table if not exists public\.charges \([\s\S]*?user_id uuid not null\s+references auth\.users \(id\) on delete cascade/)
+  const suivantes = fichiers('migrations', ['.sql']).filter(f => f > 'migrations/2026-11-09-compte-de-charges.sql')
+  for (const f of suivantes) {
+    // Seul le lien du compte compte : les contraintes CHECK de la table
+    // (charges_type_ck, charges_periode_ck…) se remplacent sans le toucher.
+    assert.doesNotMatch(lire(f), /alter table\s+(public\.)?charges\b[^;]*(drop constraint[^;]*user_id|alter column\s+user_id|user_id[^;]*on delete\s+(set null|restrict|no action))/i,
+      `${f} change le lien entre les factures et le compte : mettez à jour la rubrique 6 de la page`)
+  }
+})
+
 test('elle dit ce que la suppression du compte laisse, tant que le code le laisse (dette 171)', () => {
   // Constat 1, option 2 de Thierry (2 décembre 2026) : la page dit ce qui
   // reste, et l'effacement se fait sur demande écrite.
