@@ -76,11 +76,27 @@ test('elle ne promet pas ce que le code ne fait pas (review du 2 décembre 2026)
   assert.doesNotMatch(TEXTE, /ne sont jamais envoyées à votre navigateur/)
   // Constat 6 : aucune caution n'est encaissée par Stripe.
   assert.doesNotMatch(TEXTE, /cautions/)
-  // Constats 1 et 2 : la suppression est incomplète, et aucune durée légale
-  // n'est appliquée par le code. Tant que le code n'est pas corrigé, la page
-  // le DIT, dans une marque qui bloque la publication.
-  assert.match(SANS_COMMENTAIRES, /class="a-completer">\[À COMPLÉTER après correction : aujourd'hui, la suppression ne couvre pas encore/)
+  // Constat 2 : aucune durée légale n'est appliquée par le code.
   assert.doesNotMatch(TEXTE, /conservées pendant la durée imposée par la loi/)
+})
+
+test('elle dit ce que la suppression du compte laisse, tant que le code le laisse (dette 171)', () => {
+  // Constat 1, option 2 de Thierry (2 décembre 2026) : la page dit ce qui
+  // reste, et l'effacement se fait sur demande écrite.
+  assert.doesNotMatch(TEXTE, /votre compte et les données qui lui sont rattachées sont supprimés/,
+    'la page ne promet pas une suppression totale')
+  assert.match(TEXTE, /pas encore supprimés automatiquement/)
+  for (const reste of ['demandes de facture de vos voyageurs', 'offres de cartes cadeaux',
+    'journal technique des appels d\'intelligence artificielle', 'photos et factures que vous avez envoyées',
+    'copies gardées par nos prestataires (Channex, Stripe, Brevo)', 'Pour les faire effacer, écrivez-nous']) {
+    assert.ok(TEXTE.includes(reste), `la page ne dit plus : « ${reste} »`)
+  }
+  // La phrase est vraie tant que la fonction de suppression ne purge que
+  // `messages`. Le jour où la dette 171 est soldée, ce test rougit : c'est le
+  // signal de mettre la page à jour dans le même lot.
+  const fonction = lire('supabase/functions/delete-account/index.ts')
+  assert.match(fonction, /const ORPHAN_TABLES = \['messages'\]/,
+    'la suppression du compte a changé : mettez à jour la rubrique 6 de la page, puis ce test')
 })
 
 test('elle est lisible sans connexion et ne charge rien d’extérieur', () => {

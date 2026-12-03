@@ -110,7 +110,7 @@ sans nouvelle review.
 
 | constat | suite |
 |---|---|
-| 1 suppression incomplète | **Question produit à Thierry.** La page ne promet plus une suppression totale : une marque « À COMPLÉTER » dit ce qui reste aujourd'hui, et bloque la publication. Le test exige cette marque tant que la phrase n'est pas tranchée. |
+| 1 suppression incomplète | **Tranché par Thierry le 2 décembre 2026 : option 2**, publier en disant ce qui reste plutôt que corriger avant. La rubrique 6 liste ce que la suppression laisse et renvoie à une demande écrite. **Dette 171.** Le test exige la phrase, et rougit si `ORPHAN_TABLES` change dans la fonction de suppression : la page se met à jour dans le lot qui solde la dette. |
 | 2 pièces comptables | **Question produit à Thierry.** La phrase « durée imposée par la loi » est retirée, remplacée par une marque « À COMPLÉTER » qui dit l'état réel (les factures fournisseurs partent avec le compte). |
 | 3 prestataire retirée | Corrigé : la page dit que le retrait coupe l'accès sans effacer, et renvoie à une demande écrite. |
 | 4 clés lues par le navigateur | Corrigé dans la page : les clés de HôteSmart restent sur le serveur, celles que l'hôte saisit lui-même ne sont lisibles que par lui. Le code (`components/sidebar.js`, `pages/connexions.html`) n'est pas touché : hors périmètre de ce lot. |
