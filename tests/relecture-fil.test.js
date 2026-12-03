@@ -242,3 +242,28 @@ test('getPropertyMessages (review 1, constat 7) : rend le fil de chaque message,
     delete require.cache[require.resolve('../lib/channels/channex')]
   }
 })
+
+test('channelCall (dette 169, review 2, constat 4) : `delaiMaxMs` seul suffit a couper les rejeux — l appel entier tient dans le temps donne', async () => {
+  const ch = channexFrais()
+  await avecFetch(() => ({ status: 429, headers: { 'retry-after': '30' }, json: { errors: { code: 'http_too_many_requests' } } }), async (appels) => {
+    const t0 = Date.now()
+    const r = await ch.channelCall('GET', '/message_threads/F1/messages', undefined, 0, { delaiMaxMs: 5000 })
+    assert.ok(Date.now() - t0 < 1000)
+    assert.equal(appels.length, 1)
+    assert.equal(r.ok, false)
+  })
+})
+
+test('channelCall : SANS options, le comportement d avant — un 429 est rejoue', async () => {
+  process.env.CHANNEL_BACKOFF_MS = '0'
+  const ch = channexFrais()
+  try {
+    await avecFetch((url, n) => n === 1
+      ? { status: 429, json: { errors: { code: 'http_too_many_requests' } } }
+      : { json: { data: [] } }, async (appels) => {
+      const r = await ch.channelCall('GET', '/message_threads/F1/messages')
+      assert.equal(appels.length, 2, 'rejoue une fois, puis reussit')
+      assert.equal(r.ok, true)
+    })
+  } finally { delete process.env.CHANNEL_BACKOFF_MS }
+})

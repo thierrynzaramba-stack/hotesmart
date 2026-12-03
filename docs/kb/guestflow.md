@@ -1485,9 +1485,12 @@ comme « en attente ».
 - **Où** : dans `classifyAndHandle`, APRÈS l'anti-rejeu et APRÈS le garde-fou
   des appels, AVANT d'écarter les propositions périmées. Seul le chemin Channex
   passe une relecture (`relecteurPour`, `lib/cron-classify.js`). Gardent le
-  comportement d'avant : Beds24, les fils sans réservation (`'unknown'`), et les
-  fils dont aucun message ne porte d'identifiant de fil — une résa directe par
-  e-mail n'est pas un fil Channex (compteur `results.relecturesSansFil`).
+  comportement d'avant : Beds24, les fils sans réservation (`'unknown'`), et une
+  résa DIRECTE (`Offline`, règle `estDirecte`) dont aucun message ne porte
+  d'identifiant de fil — l'e-mail n'est pas un fil Channex (compteur
+  `results.relecturesSansFil`, compté au lot qui attend vraiment). Une résa OTA
+  sans identifiant, elle, attend (`fil_inconnu`, 10 minutes au plus) : la
+  classer tout de suite rouvrirait le défaut.
 - **Quoi** : `relireFil` (`lib/channels/channex.js`) lit
   `/message_threads/:id/messages` page par page jusqu'à la page VIDE, et écrit
   par `recordMessage` les messages postérieurs au premier message en attente
@@ -1512,6 +1515,14 @@ comme « en attente ».
   un cycle ne paie qu'une attente, et les codes d'accès, qui passent après la
   classification, ne sont jamais privés de leur temps. Une écriture refusée au
   cœur ne coupe rien : ce n'est pas le partenaire.
+- **Et un budget pour tout le cycle** : 8 secondes de relectures au plus,
+  comptées depuis la première (`BUDGET_CYCLE_RELECTURES_MS`) — un partenaire
+  lent mais qui répond ne déclenche pas le disjoncteur, et faisait payer près
+  de 5 s à chaque lot. Budget épuisé : motif `budget_relecture_epuise`, règle
+  des 10 minutes.
+- **`channelCall` avec `delaiMaxMs` ne rejoue jamais**, pas même une coupure
+  réseau isolée : la relecture échoue et le lot attend le passage suivant — un
+  retard, jamais un envoi à tort. Sans options, `channelCall` est inchangé.
 - **Coût** : une relecture par lot à classer — deux appels, la page puis la
   page vide qui prouve la fin —, et aucune quand rien n'attend,
   quand le lot est déjà traité, ou quand le fil est retenu par le garde-fou

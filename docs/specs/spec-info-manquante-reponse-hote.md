@@ -186,11 +186,12 @@ main ». Désormais, il la clôt.
     les codes d'accès passent après la classification ;
   - un **disjoncteur par cycle** : après un refus du partenaire, les lots
     suivants du même cycle ne l'appellent plus et suivent la règle des
-    10 minutes ;
+    10 minutes ; et un **budget de 8 s** de relectures par cycle (review 2) ;
   - une **écriture refusée au cœur** est un échec de relecture, pas un fil
     complet ;
-  - un fil dont **aucun message ne porte d'identifiant** (résa directe par
-    e-mail) n'est pas relu : il se classe comme avant.
+  - une **résa directe** dont aucun message ne porte d'identifiant de fil
+    (l'e-mail) n'est pas relue : elle se classe comme avant. Une résa OTA sans
+    identifiant attend l'import (10 minutes au plus).
 - Le lot qui change après relecture est reclassé une seule fois, sans seconde
   relecture.
 - Tests : `tests/relecture-fil.test.js` (connecteur), `tests/guestflow-boucle.test.js`

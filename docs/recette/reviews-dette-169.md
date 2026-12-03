@@ -34,3 +34,29 @@ gardent un comportement déjà juste sont prouvés par mutation sur une copie :
 anti-rejeu retiré du second tour, message déjà au cœur traité en échec, lecture
 du cœur sans filtre de réservation — chacune rougit son test.
 
+## Review 2 — 3 décembre 2026 (diff des correctifs seul)
+
+Arbre `/home/claude/hotesmart-d169`, branche `dette-169-relecture-fil`, plage
+`1bd75c428e1428b6c1ca50c550d55164e0dfcdb2..d3b78dcf9abde76fcf83514c7617b1fb1e570744`
+(8 fichiers, tous dans le diff ; tête constatée par le relecteur). Suite
+complète 9763 / 9763. Le relecteur a mesuré `AbortSignal.timeout` avec le vrai
+`fetch` de Node 22 : en-têtes jamais envoyés et corps bloqué, tous deux coupés
+à l'échéance ; un 429 en HTML rendu en 6 ms, statut 429, disjoncteur armé.
+
+**Verdict : aucun constat de sécurité, aucun constat bloquant. Six mineurs,
+corrigés sans nouvelle review (deux reviews sans constat de sécurité : on
+pousse).**
+
+| # | Gravité | Où | Constat | Suite donnée |
+|---|---|---|---|---|
+| 1 | MINEUR | `lib/cron-classify.js` | Le disjoncteur ne coupe qu'après un échec : un partenaire lent qui répond fait payer près de 5 s à chaque lot — mesuré, quatre relectures, 18,4 s. | Corrigé : budget de 8 s de relectures par cycle (`BUDGET_CYCLE_RELECTURES_MS`), l'échéance d'un lot ne le dépasse jamais ; épuisé, motif `budget_relecture_epuise`. |
+| 2 | MINEUR (tests) | `tests/guestflow-boucle.test.js` | Le disjoncteur n'était testé que sur le 429 : le réduire au 429, ou ne plus l'armer sur une exception, laissait tout vert. | Corrigé : un test par motif (échéance, 5xx, fil interrompu, exception), un appel pour deux lots. Les deux mutations rougissent. |
+| 3 | MINEUR | `lib/channels/channex.js` | `sansRejeu` supprime aussi le rejeu réseau : un ECONNRESET isolé reporte le cycle. | Assumé et écrit (commentaire et KB) : un retard de 5 minutes, jamais un envoi à tort. |
+| 4 | MINEUR | `lib/channels/channex.js` | `delaiMaxMs` sans `sansRejeu` ne bornait pas l'appel entier (chaque rejeu recréait un délai). | Corrigé : `delaiMaxMs` coupe aussi les rejeux. Test : `delaiMaxMs` seul → un appel ; sans options → le 429 est rejoué comme avant. |
+| 5 | MINEUR | `lib/cron-classify.js` (`relecteurPour`) | Le critère était l'absence de fil, pas la nature de la réservation : une résa OTA dont le webhook n'aurait pas posé le fil se classait sans relecture. | Corrigé : seule une résa directe (`estDirecte`, `lib/notif-hote-resa.js`) sans fil saute la relecture ; une OTA sans fil attend (`fil_inconnu`). |
+| 6 | MINEUR | `lib/cron-classify.js` | `relecturesSansFil` comptait des passages, y compris un fil retenu par le garde-fou. | Corrigé : compté au moment où la relecture aurait lieu. |
+
+**Correctifs de la review 2.** Contre-épreuve contre `d3b78dcf` : 5 rouges
+(constats 1 ×2, 4, 5, 6). Mutations sur une copie : disjoncteur réduit au 429
+→ 3 rouges ; disjoncteur non armé sur exception → 1 rouge.
+
