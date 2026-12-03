@@ -25,13 +25,24 @@ function channexFrais () {
 function avecFetch (repondre, fn) {
   const avant = global.fetch
   const appels = []
-  global.fetch = async (url) => {
+  global.fetch = async (url, opts = {}) => {
     appels.push(String(url))
-    const { status = 200, json } = repondre(String(url), appels.length)
-    return { ok: status >= 200 && status < 300, status, headers: { get: () => null }, text: async () => JSON.stringify(json) }
+    const rep = repondre(String(url), appels.length, opts)
+    if (rep && typeof rep.then === 'function') return rep
+    const { status = 200, json, headers = {} } = rep
+    return { ok: status >= 200 && status < 300, status, headers: { get: (k) => headers[String(k).toLowerCase()] ?? null }, text: async () => JSON.stringify(json) }
   }
   return Promise.resolve(fn(appels)).finally(() => { global.fetch = avant })
 }
+// Un partenaire qui ne répond jamais : seule l'échéance (le signal) l'arrête.
+// Le minuteur d'`AbortSignal.timeout` ne retient pas la boucle d'événements ;
+// en production, la socket ouverte la retient : le double tient donc la sienne,
+// plafonnée à 3 s (un test qui échoue ne pend pas).
+const pendu = (opts) => new Promise((_, rej) => {
+  const socket = setTimeout(() => rej(new Error('jamais coupe')), 3000)
+  if (!opts.signal) return
+  opts.signal.addEventListener('abort', () => { clearTimeout(socket); rej(opts.signal.reason) })
+})
 
 const msg = (id, sender, inserted_at, message = 'texte ' + id) => ({ id, attributes: { sender, message, inserted_at } })
 const CTX = { userId: 'u1', propertyId: 'P1' }
@@ -51,7 +62,7 @@ test('LE TEST QUI COMPTE : la reponse de l hote, absente du cœur, est ECRITE pa
     }
     return { json: { data: [] } }
   }, async (appels) => {
-    const r = await ch.relireFil(CTX, { filId: 'F1', bookingId: 'B1', ota: 'airbnb', depuis: '2026-11-23T15:45:33Z' })
+    const r = await ch.relireFil(CTX, { filId: 'F1', bookingId: 'B1', ota: 'BookingCom', depuis: '2026-11-23T15:45:33Z' })
     assert.deepEqual(r, { ok: true, complet: true, lus: 3, ecrits: 3 })
     assert.ok(appels[0].includes('/message_threads/F1/messages?'))
     const hote = ecrits.find(e => e.providerMsgId === 'm2')
@@ -64,7 +75,7 @@ test('LE TEST QUI COMPTE : la reponse de l hote, absente du cœur, est ECRITE pa
     assert.equal(hote.sentAt, '2026-11-23T15:57:03.000000Z', 'l instant rendu en UTC, comme l import')
     assert.equal(hote.provider, 'channex')
     assert.equal(hote.kind, 'message')
-    assert.equal(hote.ota, 'airbnb', 'le canal transmis par l appelant')
+    assert.equal(hote.ota, 'booking', 'le canal de l appelant, normalise comme l import (review 1, constat 8)')
   })
 })
 
@@ -94,13 +105,65 @@ test('relireFil : une page COURTE n est pas une fin — on lit jusqu a la page v
   })
 })
 
-test('relireFil : un refus du partenaire (429) rend `ok: false` — rien n est declare relu', async () => {
+test('LE TEST QUI COMPTE (review 1, constat 1) : un 429 avec Retry-After est un echec IMMEDIAT — un seul appel, aucune attente', async () => {
   const ch = channexFrais()
-  await avecFetch(() => ({ status: 429, json: { errors: { code: 'http_too_many_requests' } } }), async () => {
-    const r = await ch.relireFil(CTX, { filId: 'F1', bookingId: 'B1' })
+  await avecFetch(() => ({ status: 429, headers: { 'retry-after': '30' }, json: { errors: { code: 'http_too_many_requests' } } }), async (appels) => {
+    const t0 = Date.now()
+    const r = await ch.relireFil(CTX, { filId: 'F1', bookingId: 'B1', echeance: Date.now() + 5000 })
+    assert.ok(Date.now() - t0 < 1000, 'aucune attente de Retry-After')
+    assert.equal(appels.length, 1, 'aucun rejeu')
     assert.equal(r.ok, false)
     assert.equal(r.complet, false)
     assert.equal(r.erreur, 'http_too_many_requests')
+    assert.equal(r.status, 429)
+  })
+})
+
+test('relireFil (review 1, constat 1) : un 503 non plus n est pas rejoue', async () => {
+  const ch = channexFrais()
+  await avecFetch(() => ({ status: 503, json: { errors: { code: 'service_unavailable' } } }), async (appels) => {
+    const t0 = Date.now()
+    const r = await ch.relireFil(CTX, { filId: 'F1', bookingId: 'B1', echeance: Date.now() + 5000 })
+    assert.ok(Date.now() - t0 < 1000)
+    assert.equal(appels.length, 1)
+    assert.equal(r.ok, false)
+  })
+})
+
+test('LE TEST QUI COMPTE (review 1, constat 1) : un partenaire qui ne repond pas est coupe a l echeance', async () => {
+  const ch = channexFrais()
+  await avecFetch((url, n, opts) => pendu(opts), async (appels) => {
+    const t0 = Date.now()
+    const r = await ch.relireFil(CTX, { filId: 'F1', bookingId: 'B1', echeance: Date.now() + 150 })
+    const duree = Date.now() - t0
+    assert.ok(duree < 1500, 'coupe a l echeance, pas apres : ' + duree + ' ms')
+    assert.equal(appels.length, 1)
+    assert.equal(r.ok, false)
+    assert.equal(r.erreur, 'timeout')
+  })
+})
+
+test('LE TEST QUI COMPTE (review 1, constat 3) : une ecriture REFUSEE au cœur n est pas une relecture — `ok: false`, `ecriture_coeur`', async () => {
+  const ch = channexFrais()
+  reponseEcriture = (o) => (o.sender === 'host' ? { ok: false, reason: 'insert_failed' } : { ok: true })
+  await avecFetch(url => /page\]=1&/.test(url)
+    ? { json: { data: [msg('m1', 'guest', '2026-11-23T16:00:00'), msg('m2', 'property', '2026-11-23T16:05:00')] } }
+    : { json: { data: [] } }, async () => {
+    const r = await ch.relireFil(CTX, { filId: 'F1', bookingId: 'B1' })
+    assert.equal(r.ok, false)
+    assert.equal(r.complet, false)
+    assert.equal(r.erreur, 'ecriture_coeur')
+  })
+})
+
+test('relireFil : un message deja au cœur (ignore par le writer) ne fait pas echouer la relecture', async () => {
+  const ch = channexFrais()
+  reponseEcriture = () => ({ ok: true, skipped: true, reason: 'duplicate' })
+  await avecFetch(url => /page\]=1&/.test(url)
+    ? { json: { data: [msg('m1', 'guest', '2026-11-23T16:00:00')] } }
+    : { json: { data: [] } }, async () => {
+    const r = await ch.relireFil(CTX, { filId: 'F1', bookingId: 'B1' })
+    assert.deepEqual(r, { ok: true, complet: true, lus: 1, ecrits: 0 })
   })
 })
 
@@ -144,4 +207,38 @@ test('versLeCoeur : UNE traduction pour l import et la relecture — l import l 
   const a = ch.versLeCoeur(msg('x', 'guest', '2026-11-23T16:00:00'), { userId: 'u', propId: 'p', bookingId: 'b', filId: 'f', ota: 'airbnb' })
   assert.deepEqual(a, { userId: 'u', provider: 'channex', propertyId: 'p', bookingId: 'b', direction: 'inbound', sender: 'guest',
     body: 'texte x', providerMsgId: 'x', threadId: 'f', ota: 'airbnb', sentAt: '2026-11-23T16:00:00Z', kind: 'message' })
+})
+
+test('getPropertyMessages (review 1, constat 7) : rend le fil de chaque message, et se limite a UNE reservation quand on la demande', async () => {
+  const filtres = []
+  const lignes = [
+    { booking_id: 'B1', direction: 'inbound', sender: 'guest', body: 'q', sent_at: '2026-11-23T15:00:00Z', provider_thread_id: 'F1' },
+    { booking_id: 'B1', direction: 'outbound', sender: 'host', body: 'r', sent_at: '2026-11-23T15:05:00Z', provider_thread_id: null }
+  ]
+  const sb = require.resolve('@supabase/supabase-js')
+  const avant = require.cache[sb]
+  require.cache[sb] = { id: sb, filename: sb, loaded: true, exports: { createClient: () => ({
+    from (table) {
+      const q = { select (c) { filtres.push(['select', table, c]); return q },
+        eq (c, v) { filtres.push(['eq', c, v]); return q }, gte (c, v) { filtres.push(['gte', c]); return q },
+        order () { return q }, limit () { return q },
+        then (res) { return res({ data: lignes, error: null }) } }
+      return q
+    }
+  }) } }
+  try {
+    const ch = channexFrais()
+    const r = await ch.getPropertyMessages({ userId: 'u1', providerPropertyId: 'P1', bookingId: 'B1' })
+    assert.ok(filtres.some(f => f[0] === 'select' && /provider_thread_id/.test(f[2])))
+    assert.ok(filtres.some(f => f[0] === 'eq' && f[1] === 'user_id' && f[2] === 'u1'), 'cloisonne par compte')
+    assert.ok(filtres.some(f => f[0] === 'eq' && f[1] === 'property_id' && f[2] === 'P1'))
+    assert.ok(filtres.some(f => f[0] === 'eq' && f[1] === 'booking_id' && f[2] === 'B1'), 'une seule reservation')
+    assert.deepEqual(r.map(m => m.threadId).sort(), [null, 'F1'].sort())
+    filtres.length = 0
+    await ch.getPropertyMessages({ userId: 'u1', providerPropertyId: 'P1' })
+    assert.ok(!filtres.some(f => f[0] === 'eq' && f[1] === 'booking_id'), 'sans reservation demandee, tout le bien')
+  } finally {
+    if (avant) require.cache[sb] = avant; else delete require.cache[sb]
+    delete require.cache[require.resolve('../lib/channels/channex')]
+  }
 })

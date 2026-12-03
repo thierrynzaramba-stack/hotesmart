@@ -1484,8 +1484,10 @@ comme « en attente ».
 
 - **Où** : dans `classifyAndHandle`, APRÈS l'anti-rejeu et APRÈS le garde-fou
   des appels, AVANT d'écarter les propositions périmées. Seul le chemin Channex
-  passe une relecture (`relecteurDuFil`, `lib/cron-classify.js`) ; Beds24 et les
-  fils sans réservation (`'unknown'`) gardent le comportement d'avant.
+  passe une relecture (`relecteurPour`, `lib/cron-classify.js`). Gardent le
+  comportement d'avant : Beds24, les fils sans réservation (`'unknown'`), et les
+  fils dont aucun message ne porte d'identifiant de fil — une résa directe par
+  e-mail n'est pas un fil Channex (compteur `results.relecturesSansFil`).
 - **Quoi** : `relireFil` (`lib/channels/channex.js`) lit
   `/message_threads/:id/messages` page par page jusqu'à la page VIDE, et écrit
   par `recordMessage` les messages postérieurs au premier message en attente
@@ -1497,12 +1499,21 @@ comme « en attente ».
   relu, une fois, sans seconde relecture ; le lot est le même — classement
   normal.
 - **Relecture impossible** (refus du partenaire, pagination ignorée, échéance de
-  5 secondes, fil inconnu) : aucun classement ni trace pendant ce passage, le
-  lot sera repris ; au-delà de **10 minutes** après le dernier message du
-  voyageur (`ATTENTE_RELECTURE_MS`), on classe quand même. Les deux cas sont
-  journalisés `relecture_fil` dans le rapport du cycle (`suite` :
+  5 secondes, écriture refusée au cœur) : aucun classement ni trace pendant ce
+  passage, le lot sera repris ; au-delà de **10 minutes** après le dernier
+  message du voyageur (`ATTENTE_RELECTURE_MS`), on classe quand même. Les deux
+  cas sont journalisés `relecture_fil` dans le rapport du cycle (`suite` :
   `reporte` ou `classe_quand_meme`).
-- **Coût** : une relecture par lot à classer, et aucune quand rien n'attend,
+- **Sans rejeu, et un disjoncteur** : la relecture appelle `channelCall` avec
+  `sansRejeu` et `delaiMaxMs` — un 429 ou un 5xx est un échec immédiat, jamais
+  une attente de `Retry-After`. Le premier refus du partenaire dans un cycle
+  (429, 5xx, réseau, échéance) coupe les relectures suivantes de ce cycle
+  (`results.relecturePartenaireEnPanne`, motif `partenaire_en_panne_ce_cycle`) :
+  un cycle ne paie qu'une attente, et les codes d'accès, qui passent après la
+  classification, ne sont jamais privés de leur temps. Une écriture refusée au
+  cœur ne coupe rien : ce n'est pas le partenaire.
+- **Coût** : une relecture par lot à classer — deux appels, la page puis la
+  page vide qui prouve la fin —, et aucune quand rien n'attend,
   quand le lot est déjà traité, ou quand le fil est retenu par le garde-fou
   (délai après un échec, plafond) — la limite de débit Channex est ce qui a
   coûté un code d'accès le 1er décembre (dette 162). Compteur :

@@ -174,15 +174,28 @@ main ». Désormais, il la clôt.
   jusqu'à la page vide (une page courte n'est pas une fin), dédoublonne, et ne
   réécrit pas ce qui précède le lot.
 - `relecteurDuFil` et la relecture dans `classifyAndHandle`
-  (`lib/cron-classify.js`). **Écart assumé avec « un appel par lot »** : la
-  relecture se place APRÈS le garde-fou des appels, pas avant — un fil retenu
-  (délai après un échec, jusqu'à 6 h) ne relit pas à chaque cycle. Au plafond,
-  la tâche d'arrêt est posée sans relecture ; l'import y apporte la réponse de
-  l'hôte ensuite.
+  (`lib/cron-classify.js`). La relecture se place APRÈS le garde-fou des
+  appels, pas avant — un fil retenu (délai après un échec, jusqu'à 6 h) ne
+  relit pas à chaque cycle. Au plafond, la tâche d'arrêt est posée sans
+  relecture ; l'import y apporte la réponse de l'hôte ensuite.
+- **Écarts assumés avec la spec** (review 1) :
+  - le coût est de **deux appels** par lot, pas un : la page, puis la page vide
+    qui prouve la fin (une page courte n'en est pas une) ;
+  - un appel **sans rejeu, borné à 5 s** : un 429 ou un 5xx est un échec
+    immédiat, jamais une attente de `Retry-After` — le cycle a un mur à 60 s et
+    les codes d'accès passent après la classification ;
+  - un **disjoncteur par cycle** : après un refus du partenaire, les lots
+    suivants du même cycle ne l'appellent plus et suivent la règle des
+    10 minutes ;
+  - une **écriture refusée au cœur** est un échec de relecture, pas un fil
+    complet ;
+  - un fil dont **aucun message ne porte d'identifiant** (résa directe par
+    e-mail) n'est pas relu : il se classe comme avant.
 - Le lot qui change après relecture est reclassé une seule fois, sans seconde
   relecture.
 - Tests : `tests/relecture-fil.test.js` (connecteur), `tests/guestflow-boucle.test.js`
   (branchement, dont le test de la spec). KB : `docs/kb/guestflow.md`.
+  Reviews : `docs/recette/reviews-dette-169.md`.
 
 ### C. Une heure fixée par la base répond à « quand ? » (prompt de classification)
 
