@@ -92,6 +92,28 @@
    maquette : filtres a gauche, bouton a droite. */
 .yfe-barre-liste { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--gap-s); }
 .yfe-barre-liste > .yfe-ajouter { margin-left: auto; }
+
+/* ─── 4d : le panneau « Nouvel événement » et le pied de l'événement ouvert ── */
+.yfe-nouvel { background: var(--surface); border: 1px solid var(--ink); border-radius: var(--radius-card); padding: var(--gap-l); display: flex; flex-direction: column; gap: var(--gap-m); }
+.yfe-nouvel__titre { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-bold); }
+.yfe-nouvel p { margin: 0; }
+.yfe-nouvel__champs { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap-s); }
+.yfe-nouvel__champ { display: flex; flex-direction: column; gap: var(--gap-xs); font-size: var(--fs-small); font-weight: var(--fw-semibold); }
+.yfe-nouvel__champ input { height: 40px; border: 1px solid var(--border); border-radius: var(--radius-card); padding: 0 10px; font-size: var(--fs-body); font-weight: normal; background: var(--surface); color: var(--ink); min-width: 0; }
+.yfe-nouvel__champ input:focus { border-color: var(--ink); outline: none; }
+.yfe-nouvel__case, .yfe-nouvel__choix { display: flex; align-items: center; gap: var(--gap-s); font-size: var(--fs-small); min-height: 32px; cursor: pointer; }
+.yfe-nouvel__case input, .yfe-nouvel__choix input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--ink); }
+.yfe-nouvel__case { font-weight: var(--fw-semibold); }
+.yfe-nouvel__sorte { border: 0; margin: 0; padding: 0 0 0 26px; display: flex; flex-direction: column; gap: var(--gap-xs); }
+.yfe-nouvel__sorte legend { padding: 0; margin-bottom: var(--gap-xs); color: var(--muted); }
+.yfe-nouvel .btn:disabled, .yfe-nouvel input:disabled { opacity: .55; cursor: default; }
+.yfe-message--refus { color: var(--danger-ink); }
+.yfe-annonce { margin: 0; font-size: var(--fs-small); font-weight: var(--fw-semibold); }
+.yfe-pied { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-m); border-top: 1px solid var(--line); padding-top: var(--gap-s); }
+.yfe-pied.yfe-geste { border-top: 0; }
+.yfe-pied__lien { border: 0; background: transparent; color: var(--muted); text-decoration: underline; cursor: pointer; font: inherit; font-size: var(--fs-small); padding: 8px 0; min-height: 40px; }
+.yfe-pied__lien:hover { color: var(--ink); }
+.yfe-pied__lien:disabled { opacity: .55; cursor: default; }
 .yfe-filtre {
   min-height: var(--control); padding: 0 14px; border-radius: var(--radius-pill);
   border: 1px solid var(--border); background: var(--surface);
@@ -284,6 +306,13 @@
   .yfe-editeur__niv { flex: 1 1 calc(50% - 6px); }
   .yfe-cal__sep { display: block; font-size: 11px; color: var(--muted); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: 0.04em; padding: 6px 2px 0; }
   .yfe-frise { padding: 12px; }
+  /* 4d : le panneau passe sur une colonne, ses gestes au pouce (44 px). */
+  .yfe-nouvel { padding: var(--gap-m); }
+  .yfe-nouvel__champs { grid-template-columns: minmax(0, 1fr); }
+  .yfe-nouvel__champ input { height: 44px; }
+  .yfe-nouvel__case, .yfe-nouvel__choix { min-height: 44px; }
+  .yfe-nouvel .yfe-geste__actions .btn { flex: 1 1 auto; min-height: 44px; }
+  .yfe-pied__lien { min-height: 44px; }
   /* Les noms des mois s'espacent d'eux-mêmes : le rendu n'écrit que ceux qui
      tiennent (spec §18.1, point 5 ; il remplace le « un mois sur deux »). */
 }
