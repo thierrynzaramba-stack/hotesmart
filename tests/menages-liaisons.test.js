@@ -1013,3 +1013,32 @@ test('un bien archive que l hote ENVOIE reste une liaison voulue (pas de double 
   const maj = etat.majs.find(m => m.table === 'property_cleaning_providers')
   assert.strictEqual(String(maj.not.v), '("169567")')
 })
+
+test('ÉCHÉANCE NULLE : le rattrapage ne pose JAMAIS un tour sans échéance', async () => {
+  // Review du lot menages-passes-et-annules, constat 2 : si `echeanceOffre` rend
+  // `null` (jour de départ fini) alors que le moteur a désigné un tour, écrire
+  // `proposee_a` sans `offer_expires_at` viole `menages_offre_datee`. On force
+  // ce cas : `echeanceOffre` rend null, le reste est réel.
+  const proche = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10)
+  const { etat } = preparer({
+    apres: [{ user_id: PROD, property_id: '209413', provider_id: MARIE, rang: 1, requires_ack: true, weekdays: TOUS_LES_JOURS }],
+    aRattraper: [MENAGE({ departure_date: proche })],
+    rattrapables: [{ id: 'm1', user_id: PROD, departure_date: proche }]
+  })
+  const assign = require('../lib/cleaning/assign')
+  const vraie = assign.echeanceOffre
+  assign.echeanceOffre = () => null
+  try {
+    delete require.cache[require.resolve('../api/menages')]
+    const handler = require('../api/menages')
+    const res = reponse()
+    await handler(post({ provider_id: MARIE, liaisons: [{ property_id: '209413', rang: 1 }] }), res)
+    const fautive = etat.majs.find(m => m.row && Array.isArray(m.row.proposee_a) && m.row.proposee_a.length &&
+                                        !m.row.offer_expires_at)
+    assert.strictEqual(fautive, undefined, 'jamais un tour sans échéance')
+    assert.strictEqual(etat.notifs.length, 0, 'personne n’est prévenu d’une proposition qui n’existe pas')
+  } finally {
+    assign.echeanceOffre = vraie
+    delete require.cache[require.resolve('../api/menages')]
+  }
+})
