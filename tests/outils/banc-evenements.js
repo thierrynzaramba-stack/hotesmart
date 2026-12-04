@@ -158,9 +158,11 @@ function i18nFr () {
  * @param o.url     adresse de la page
  * @param o.cache   données à poser dans le cache de l'écran avant l'amorce
  * @param o.compteDelegue  si vrai, `enteteCompte()` rend un X-Compte
- * @param o.ecriture (methode, corps, w) → { status, corps } — `PUT` / `PATCH
- *                   /api/yield-evenements` (étape 3). Sans elle, l'écriture
- *                   répond 404 : un test qui ne l'attend pas le verra.
+ * @param o.ecriture (methode, corps, w, url) → { status, corps } — `PUT` /
+ *                   `PATCH` / `POST` / `DELETE /api/yield-evenements` (étape 3,
+ *                   puis 4d ; `url` porte la requête, `?bien=…&id=…` du
+ *                   DELETE). Sans elle, l'écriture répond 404 : un test qui ne
+ *                   l'attend pas le verra.
  * @param o.couchesEcriture (corps, w) → { status, corps } — `PUT
  *                   /api/ecran/evenements` (4b). Sans elle : 200, le choix rendu.
  */
@@ -173,8 +175,8 @@ async function monter (o = {}) {
   w.fetch = async (url, opts = {}) => {
     const entree = { url: String(url), entetes: opts.headers || {}, methode: opts.method || 'GET', corps: opts.body ? JSON.parse(opts.body) : null }
     journal.fetch.push(entree)
-    if (entree.url === '/api/yield-evenements' && o.ecriture) {
-      const r = await o.ecriture(entree.methode, entree.corps, w)
+    if (entree.url.split('?')[0] === '/api/yield-evenements' && o.ecriture) {
+      const r = await o.ecriture(entree.methode, entree.corps, w, entree.url)
       const status = r && r.status ? r.status : 200
       return { ok: status >= 200 && status < 300, status, json: async () => (r && r.corps) || {} }
     }

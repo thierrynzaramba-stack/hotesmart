@@ -1097,6 +1097,133 @@ function rendreCransDAvant (e, ui, fmt) {
   return `<div class="yfe-crans">${texte}<button type="button" class="btn btn--secondary" data-crans-retirer${desactive(ui.occupe)}>${esc(fmt.t('yfe.remettre_auto'))}</button></div>`
 }
 
+// ─── 4d : les gestes sur l'événement lui-même (spec §19) ─────────────────────
+// Ajouter, ne plus appliquer / appliquer à nouveau, supprimer. Le serveur
+// existe (`POST`, `PATCH { segment, actif }`, `DELETE` de
+// `/api/yield-evenements`) ; la page ne fait que le rendre atteignable ici.
+
+/** Le brouillon du formulaire « Nouvel événement », vide. */
+export const BROUILLON_VIDE = Object.freeze({ ouvert: false, nom: '', recurrent: false, sorte: 'fixe', debut: '', fin: '', message: null, invalide: null })
+
+/**
+ * L'interrupteur et la sorte de dates, traduits en récurrence du writer
+ * (`lib/yield/evenements.js`, `RECURRENCES`) — décision de Thierry du
+ * 2 décembre 2026 (spec §19.1, 3) : désactivé → une seule fois ; date fixe →
+ * `annuelle_fixe` ; date variable (un festival) → `annuelle_ajustable`.
+ */
+export function recurrenceDuBrouillon (b) {
+  if (!b || !b.recurrent) return 'ponctuelle'
+  return b.sorte === 'variable' ? 'annuelle_ajustable' : 'annuelle_fixe'
+}
+
+const JOUR_ISO = /^\d{4}-\d{2}-\d{2}$/
+
+/**
+ * Le corps du `POST`, ou la raison de ne pas l'envoyer. Ce contrôle est un
+ * confort : le writer revalide tout (nom, dates, durée, doublon), et son refus
+ * se dit par `erreurDAjout`. ⚠ Ni le logement ni le compte ne sont ici : la
+ * page ajoute le logement affiché, le serveur tranche le compte.
+ * @returns { corps } ou { erreur, valeurs, champ } — `champ` : 'nom' ou
+ *          'dates', celui à marquer invalide.
+ */
+export function corpsDeLAjout (b, limites = {}) {
+  const nom = String((b && b.nom) || '').trim()
+  if (!nom) return { erreur: 'yfe.ajout_err_nom', champ: 'nom' }
+  const max = Number.isInteger(limites && limites.nom_max) ? limites.nom_max : 80
+  if (nom.length > max) return { erreur: 'yfe.ajout_err_nom_long', valeurs: { max }, champ: 'nom' }
+  if (!JOUR_ISO.test(String(b.debut || '')) || !JOUR_ISO.test(String(b.fin || ''))) return { erreur: 'yfe.ajout_err_dates', champ: 'dates' }
+  if (b.fin < b.debut) return { erreur: 'yfe.ajout_err_ordre', champ: 'dates' }
+  return { corps: { nom, debut: b.debut, fin: b.fin, recurrence: recurrenceDuBrouillon(b) } }
+}
+
+/**
+ * Le refus du writer, dit à l'hôte. Les codes sont ceux de
+ * `api/yield-evenements.js` (POST) : `evenement_en_double`,
+ * `periode_trop_longue`, ou le message nu du writer (« nom requis »,
+ * « periode invalide », « nom trop long »…).
+ */
+export function erreurDAjout (r, t, limites = {}) {
+  if (!r) return t('yfe.err_reseau')
+  if (r.status === 401) return t('yfe.err_session')
+  if (r.status === 403) return t('yfe.err_refus')
+  const code = String((r.data && r.data.error) || '')
+  if (code === 'evenement_en_double') return t('yfe.ajout_err_doublon')
+  if (code === 'periode_trop_longue') return t('yfe.ajout_err_trop_long', { max: (limites && limites.duree_max_jours) || 200 })
+  if (/^nom requis/.test(code)) return t('yfe.ajout_err_nom')
+  if (/^nom trop long/.test(code)) return t('yfe.ajout_err_nom_long', { max: (limites && limites.nom_max) || 80 })
+  if (/^periode invalide/.test(code)) return t('yfe.ajout_err_dates')
+  return t('yfe.err_ecriture')
+}
+
+/**
+ * Le panneau « Nouvel événement » (maquette). `ui` : { occupe }.
+ * ⚠ LE BROUILLON SURVIT À UN REFUS : le panneau est redessiné depuis lui, et
+ * un refus ne le vide pas (règle de l'ancienne fenêtre, review du 28 octobre
+ * 2026 : « le texte n'est jamais perdu »).
+ */
+export function rendreNouvelEvenement (b, limites, ui, fmt) {
+  const t = fmt.t
+  const max = Number.isInteger(limites && limites.nom_max) ? limites.nom_max : 80
+  const occ = desactive(ui && ui.occupe)
+  // Le champ fautif le dit à qui ne voit pas la couleur : `aria-invalid`, et
+  // le message relié par `aria-describedby`.
+  const fautif = (quoi) => (b.message && b.invalide === quoi ? ' aria-invalid="true" aria-describedby="yfe-nouvel-message"' : '')
+  const radio = (valeur, cle) => `<label class="yfe-nouvel__choix"><input type="radio" name="yfe-nouvel-sorte" value="${valeur}" data-nouvel-champ="sorte"${b.sorte === valeur ? ' checked' : ''}${occ}>`
+    + `<span>${esc(t(cle))}</span></label>`
+  return `<section class="yfe-nouvel" aria-labelledby="yfe-nouvel-titre">`
+    + `<h2 id="yfe-nouvel-titre" class="yfe-nouvel__titre">${esc(t('yfe.nouvel_titre'))}</h2>`
+    + `<p class="small muted">${esc(t('yfe.nouvel_aide'))}</p>`
+    + `<div class="yfe-nouvel__champs">`
+    + `<label class="yfe-nouvel__champ yfe-nouvel__champ--nom"><span>${esc(t('yfe.nouvel_nom'))}</span>`
+    + `<input type="text" data-nouvel-champ="nom" maxlength="${max}" value="${esc(b.nom || '')}" placeholder="${esc(t('yfe.nouvel_nom_exemple'))}" autocomplete="off" required${fautif('nom')}${occ}></label>`
+    + `<label class="yfe-nouvel__champ"><span>${esc(t('yfe.nouvel_du'))}</span><input type="date" data-nouvel-champ="debut" value="${esc(b.debut || '')}" required${fautif('dates')}${occ}></label>`
+    + `<label class="yfe-nouvel__champ"><span>${esc(t('yfe.nouvel_au'))}</span><input type="date" data-nouvel-champ="fin" value="${esc(b.fin || '')}" required${fautif('dates')}${occ}></label>`
+    + `</div>`
+    + `<label class="yfe-nouvel__case"><input type="checkbox" data-nouvel-champ="recurrent"${b.recurrent ? ' checked' : ''}${occ}><span>${esc(t('yfe.nouvel_recurrent'))}</span></label>`
+    + `<fieldset class="yfe-nouvel__sorte" data-nouvel-sorte${b.recurrent ? '' : ' hidden'}><legend class="small">${esc(t('yfe.nouvel_sorte'))}</legend>`
+    + radio('fixe', 'yfe.nouvel_fixe') + radio('variable', 'yfe.nouvel_variable') + `</fieldset>`
+    + (b.message ? `<p class="yfe-message yfe-message--refus" id="yfe-nouvel-message" role="alert">${esc(b.message)}</p>` : '')
+    + `<div class="yfe-geste__actions">`
+    + `<button type="button" class="btn btn--primary" data-nouvel-creer${occ}>${esc(t('yfe.nouvel_creer'))}</button>`
+    + `<button type="button" class="btn btn--secondary" data-nouvel-annuler${occ}>${esc(t('yfe.annuler'))}</button>`
+    + `</div></section>`
+}
+
+/**
+ * Le pied de l'événement ouvert : les gestes que son ORIGINE permet
+ * (`DROITS`, `lib/yield/calendrier-pilotage.js`) — une date commerciale se
+ * coupe et se reprend, un événement déclaré se supprime, un officiel ni l'un
+ * ni l'autre. `ui` : { ecrire, occupe, pied: { ev, quoi } | null }.
+ * ⚠ MASQUER N'EST PAS PROTÉGER : sans `ecrire`, rien ne s'affiche, et le
+ * serveur refuse de toute façon en 403 (`reglages: write`).
+ */
+export function rendrePied (e, ui, fmt) {
+  if (!ui || !ui.ecrire || !e) return ''
+  const t = fmt.t
+  const d = e.droits || {}
+  const id = idEvenement(e)
+  const occ = desactive(ui.occupe)
+  const nom = nomDe(e, fmt)
+  const conf = ui.pied && ui.pied.ev === id ? ui.pied.quoi : null
+  // La confirmation remplace les boutons : un seul geste à la fois.
+  if (conf === 'couper' || conf === 'supprimer') {
+    // Le groupe est nommé par son avertissement, et le bouton qui reçoit le
+    // focus y renvoie : « leurs prix vont changer » est lu avant de confirmer.
+    return `<div class="yfe-geste yfe-pied" role="group" aria-labelledby="yfe-pied-avertir">`
+      + `<p class="small" id="yfe-pied-avertir">${esc(t(conf === 'couper' ? 'yfe.pied_couper_avertir' : 'yfe.pied_supprimer_avertir', { nom }))}</p>`
+      + `<div class="yfe-geste__actions">`
+      + `<button type="button" class="btn btn--primary" data-pied-confirmer aria-describedby="yfe-pied-avertir"${occ}>${esc(t(conf === 'couper' ? 'yfe.pied_couper_ok' : 'yfe.pied_supprimer_ok'))}</button>`
+      + `<button type="button" class="btn btn--secondary" data-pied-annuler${occ}>${esc(t('yfe.annuler'))}</button>`
+      + `</div></div>`
+  }
+  const boutons = []
+  if (d.desactivable) boutons.push(e.actif
+    ? `<button type="button" class="yfe-pied__lien" data-pied="couper"${occ}>${esc(t('yfe.pied_couper'))}</button>`
+    : `<button type="button" class="yfe-pied__lien" data-pied="reprendre"${occ}>${esc(t('yfe.pied_reprendre'))}</button>`)
+  if (d.supprimable && e.id) boutons.push(`<button type="button" class="yfe-pied__lien" data-pied="supprimer"${occ}>${esc(t('yfe.pied_supprimer'))}</button>`)
+  return boutons.length ? `<div class="yfe-pied">${boutons.join('')}</div>` : ''
+}
+
 /**
  * La liste, par mois. `ui` : { filtre, ouvert (id d'événement ou null),
  * nuit (date touchée dans l'événement ouvert, ou null), ecrire (bool),
@@ -1125,7 +1252,7 @@ export function rendreListe (data, idx, ui, fmt, jourLong) {
       if (!e.actif) badges.push(`<span class="yfe-badge">${esc(fmt.t('yfe.coupe'))}</span>`)
       let detail = ''
       if (ouvert) {
-        // Une date coupée ne se règle pas (sa reprise est en 4d), et un
+        // Une date coupée ne se règle pas (elle se reprend au pied, 4d), et un
         // événement que son origine dirait non ajustable non plus.
         const reglable = ecrire && e.actif && !(e.droits && e.droits.ajustable === false)
         const g2 = ui.geste && ui.geste.ev === id ? ui.geste : null
@@ -1146,6 +1273,9 @@ export function rendreListe (data, idx, ui, fmt, jourLong) {
           + rendreCransDAvant(e, { ...uiCarte, ecrire: ecrire && e.actif }, fmt)
           + rendreSansNuit(e, data, fmt, jourLong, uiCarte)
           + rendreGeste(g2 && g2.source === 'ligne' ? g2 : null, fmt)
+          // 4d : le pied — couper, reprendre, supprimer. `ecrire` (droits frais
+          // du serveur), pas `reglable` : une date coupée se REPREND.
+          + rendrePied(e, { ecrire, occupe: ui.occupe, pied: ui.pied || null }, fmt)
           + `</div>`
       }
       return `<article class="yfe-ev${ouvert ? ' yfe-ev--ouvert' : ''}" data-ev="${esc(id)}">`

@@ -601,6 +601,40 @@ dans le fichier.
 liste exhaustive et échoue si elle change — y compris pour un appel qui ne serait pas un
 envoi : on veut le voir passer et le qualifier, pas le découvrir en production.
 
+### Un refus « trop de requêtes » repart 5 minutes plus tard (1er décembre 2026)
+
+Un 429 du canal (`http_too_many_requests`) est un refus **certain et passager** : rien n'est
+parti, et la limite se lève. Décision de Thierry du 1er décembre 2026 : « renvoyer 5 min plus
+tard ». Vécu les 26 novembre et 1er décembre : la réponse différée de l'IA était rendue à
+l'hôte « NON DÉLIVRÉE », SMS compris, pour un refus qui se levait dans les minutes suivantes.
+
+- **Réponse différée** (`lib/guestflow/brouillons-dus.js`) : sur un 429, le brouillon redevient
+  dû au passage suivant (`send_after` posé à 5 minutes moins une minute de marge, pour qu'un passage
+  en avance d'une seconde le trouve dû), sans alerte ni notification. Au passage suivant il
+  repasse par le claim et `encoreLegitime` : pause, retour en validation manuelle, annulation et
+  fin de séjour sont relus, et l'hôte peut toujours cliquer « Ne pas envoyer ». Au bout de
+  **6 refus** (clé `OTAKEY:<réservation>:reponse-ia:<tâche>;`), une heure après le premier refus,
+  ou si le refus n'a pas pu être compté, on retombe sur le chemin d'avant : « NON DÉLIVRÉE » et
+  l'alerte. Le compte et la durée portent sur l'**épisode** en cours — les refus séparés de moins
+  de 15 minutes — : une réponse refusée la veille au soir puis reportée par les heures calmes
+  repart avec un budget neuf le matin.
+- **Réponse immédiate** (`lib/cron-classify.js`, délai 0) : sur un 429, elle devient un brouillon
+  différé, dû au passage suivant, que la passe ci-dessus renvoie et compte. Son identifiant est posé
+  à l'insert : le premier refus est compté sous sa clé, et si l'insert rend une erreur, le brouillon
+  est relu avant de poser une « NON DÉLIVRÉE » (sinon deux réponses pouvaient partir). Si la
+  relecture tombe aussi en panne, la « NON DÉLIVRÉE » porte le même identifiant : en base, les deux
+  lignes s'excluent, et un conflit de clé veut dire « le brouillon partira seul ». Si le brouillon
+  n'est vraiment pas posé, chemin d'avant.
+- **Seul le statut 429 compte** : un code texte « trop de requêtes » sur un 2xx (peut-être traité)
+  ou nos propres codes d'échec (`call_error`, `missing_params`, `network_error`) ne se rejouent pas.
+- **Les autres refus** ne bougent pas : une réservation sans messagerie ne se rejoue pas.
+- **Un envoi incertain** (coupure pendant l'envoi) n'est jamais rejoué, même porteur d'un 429.
+- **La mesure** : chaque 429 consigne le `Retry-After` du canal (`lib/channels/channex.js`
+  le fait remonter, `lib/limite-debit.js` l'écrit dans la raison). Les 429 de novembre (52) sont
+  tous tombés dans la première minute d'une heure pleine ; leur cause n'est pas encore établie.
+
+Le code d'accès suit la même règle : `docs/kb/codes-acces.md`.
+
 ## Kill switch (pause par bien) — détail dans `alertes.md`
 Bouton **Couper l'IA / Réactiver** sur `/biens` (miroir dans la config GuestFlow). Coupé = plus de
 réponses auto **et plus de codes d'accès créés** (ni création serrure, ni envoi) ; la **réception**

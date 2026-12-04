@@ -4,11 +4,14 @@
 // Constat de Thierry : la page (lot 4, en production depuis 4a et 4b) n'était
 // atteignable que par son adresse ; « Quand vos prix bougent » du calendrier
 // et « Vos événements » du menu YieldFlow ouvraient encore l'ancienne pop-up.
-// Ils ouvrent maintenant la page. L'ancienne pop-up reste en service jusqu'au
-// sous-lot 4d — elle seule sait encore ajouter, supprimer et « ne plus tenir
-// compte » d'un événement — : la page y mène par « + Ajouter un événement »,
-// sur le même logement, et la Prédiction de prix garde son bouton.
-// Spec : docs/specs/spec-yf-ecran-evenements.md §17.
+// Ils ouvrent maintenant la page. L'ancienne pop-up reste en service jusqu'à
+// l'étape 4 du sous-lot 4d (sa redirection, sur go de Thierry) : la Prédiction
+// de prix garde son bouton.
+// ⚠ DEPUIS L'ÉTAPE 1 DE 4d (2 décembre 2026, spec §19), « + Ajouter un
+// événement » N'Y MÈNE PLUS : il ouvre le panneau « Nouvel événement » dans la
+// page. Ses gestes sont gardés par tests/yf-evenements-gerer.test.js ; ce
+// fichier garde ce qui reste du lien — qui voit le bouton, et quand.
+// Spec : docs/specs/spec-yf-ecran-evenements.md §17 et §19.
 
 process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'http://localhost:54321'
 process.env.SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || 'test-key'
@@ -22,16 +25,13 @@ const { reponseEcran, monter } = require('./outils/banc-evenements')
 const lire = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')
 const AUTRE = '33333333-3333-4333-8333-333333333333'
 const lienAjouter = (b) => b.$('[data-bind="ajouter"]')
-const cible = (b) => new URL(lienAjouter(b).getAttribute('href'), 'https://hs.test')
 
-test('LE TEST QUI COMPTE : « + Ajouter un événement » mène à l’ancienne fenêtre DU LOGEMENT AFFICHÉ', async () => {
+test('LE TEST QUI COMPTE : « + Ajouter un événement » est un bouton de la page, plus un lien vers l’ancienne fenêtre (4d)', async () => {
   const d = await reponseEcran()
   const b = await monter({ ecran: async () => d })
   assert.equal(lienAjouter(b).hidden, false, 'le bouton paraît pour qui peut écrire')
-  const u = cible(b)
-  assert.equal(u.pathname, '/apps/yield/prix')
-  assert.equal(u.searchParams.get('evenements'), '1', 'il ouvre la fenêtre des événements')
-  assert.equal(u.searchParams.get('bien'), d.bien, 'sur le logement affiché')
+  assert.equal(lienAjouter(b).tagName, 'BUTTON', 'un bouton, pas un lien')
+  assert.equal(lienAjouter(b).getAttribute('href'), null, 'il ne mène nulle part ailleurs')
   assert.match(lienAjouter(b).textContent, /Ajouter un événement/)
   // La classe du bouton principal V5 (`ui.css`) : `btn-primary` n'existe que
   // dans l'ancienne feuille, que cette page ne charge pas (review du lien).
@@ -39,10 +39,10 @@ test('LE TEST QUI COMPTE : « + Ajouter un événement » mène à l’ancienne 
   assert.doesNotMatch(lienAjouter(b).className, /\bbtn-primary\b/)
 })
 
-test('LE TEST QUI COMPTE : changer de logement — masqué pendant la lecture, puis il suit le logement choisi', async () => {
+test('LE TEST QUI COMPTE : changer de logement — masqué pendant la lecture, puis il revient, panneau fermé et brouillon oublié', async () => {
   // Pendant la lecture du nouveau logement, la page ne se repeint pas : un
-  // bouton resté visible porterait l'adresse de l'ANCIEN logement, sous un
-  // sélecteur qui dit le nouveau (review du lien, constat 2).
+  // bouton resté visible ajouterait sur l'ANCIEN logement, sous un sélecteur
+  // qui dit le nouveau (review du lien, constat 2 ; vaut toujours en 4d).
   const d = await reponseEcran()
   let liberer
   const attente = new Promise(r => { liberer = r })
@@ -52,12 +52,21 @@ test('LE TEST QUI COMPTE : changer de logement — masqué pendant la lecture, p
     return { ...d, bien: AUTRE }
   } })
   assert.equal(lienAjouter(b).hidden, false)
+  // Un brouillon tapé sur le premier logement…
+  await b.cliquer(lienAjouter(b))
+  const nom = b.$('[data-nouvel-champ="nom"]')
+  nom.value = 'Festival de jazz'
+  nom.dispatchEvent(new b.w.Event('input', { bubbles: true }))
   await b.choisir(b.$('[data-bind="bien"]'), AUTRE)
   assert.equal(lienAjouter(b).hidden, true, 'masqué tant que le nouveau logement n est pas lu')
+  assert.equal(b.$('[data-nouvel-champ="nom"]'), null, 'et le panneau avec lui')
   liberer()
   await b.attendre(6)
   assert.equal(lienAjouter(b).hidden, false)
-  assert.equal(cible(b).searchParams.get('bien'), AUTRE, 'puis il mène au logement choisi')
+  // … n'appartient qu'à ce logement-là.
+  assert.equal(b.$('[data-nouvel-champ="nom"]'), null, 'le panneau ne se rouvre pas sur l autre logement')
+  await b.cliquer(lienAjouter(b))
+  assert.equal(b.$('[data-nouvel-champ="nom"]').value, '', 'le brouillon de l autre logement est oublié')
 })
 
 test('sans droit d’écriture, ou sans écran calculé, pas de bouton', async () => {
@@ -84,12 +93,12 @@ test('LE TEST QUI COMPTE : le calendrier et le menu YieldFlow ouvrent la PAGE, p
   assert.doesNotMatch(menu, /prix\?evenements=1/)
 })
 
-test('LE TEST QUI COMPTE : l’ancienne fenêtre reste atteignable jusqu’à 4d — ajouter, supprimer, ne plus en tenir compte', () => {
+test('LE TEST QUI COMPTE : l’ancienne fenêtre reste atteignable jusqu’à l’étape 4 de 4d, par la Prédiction de prix seule', () => {
   const prix = lire('apps/yield/prix.html')
   assert.match(prix, /id="yp-ouvrir-ev"/, 'la Prédiction de prix garde son bouton « Quand vos prix bougent »')
-  assert.match(prix, /id="ev-ajouter"/, 'la fenêtre garde son geste d’ajout')
+  assert.match(prix, /id="ev-ajouter"/, 'la fenêtre garde son geste d’ajout (reconductions comprises) jusqu’à sa redirection')
   const page = lire('apps/yield/evenements.html')
-  assert.match(page, /data-bind="ajouter" href="\/apps\/yield\/prix\?evenements=1"/, 'la page y mène')
+  assert.doesNotMatch(page, /prix\?evenements=1/, 'la page n’y mène plus : elle ajoute chez elle (4d)')
   // Et à l'arrivée, la Prédiction de prix OUVRE la fenêtre et prend le
   // logement demandé : c'est tout l'intérêt du bouton (review du lien,
   // constat 3) — sans ces deux lectures, il mènerait sur une page sans fenêtre.
@@ -97,6 +106,8 @@ test('LE TEST QUI COMPTE : l’ancienne fenêtre reste atteignable jusqu’à 4d
   assert.match(prix, /get\('bien'\)\s*\n\s*if \(voulu && data\.some\(b => b\.id === voulu\)\) el\('yp-bien'\)\.value = voulu/, '?bien= choisit le logement')
 })
 
+// (La relecture au retour arrière reste : l'ancienne fenêtre ajoute encore,
+// depuis la Prédiction de prix, jusqu'à l'étape 4 de 4d.)
 test('revenu par le bouton retour depuis la fenêtre, la page se relit (cache de pages du navigateur)', async () => {
   const d = await reponseEcran()
   const b = await monter({ ecran: async () => d })

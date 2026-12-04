@@ -8,6 +8,7 @@
 //   GET  ?offre=<jeton>&page=offrir|utiliser  -> l'offre, pour la page
 //   POST { action: 'acheter', ... }            -> Checkout Session, chez l'HOTE
 //   POST { action: 'lire', jeton }             -> le bon imprimable
+//   POST { action: 'verifier', code, lien? }   -> ce que vaut une carte (lot B1)
 //
 // ⚠ L'ARGENT VA CHEZ L'HOTE. La Session est creee avec la cle restreinte du
 // PROPRIETAIRE DE L'OFFRE (lib/stripe-hote.js) — jamais un compte plateforme.
@@ -20,7 +21,10 @@
 // le compte (celui de l'offre), les URL de retour (bâties ici, REVIEW.md
 // regle 11), le montant (controle contre l'offre).
 //
-// ⚠ AUCUN EN-TETE CORS : meme domaine que les pages, comme /book (KB moteur §6).
+// ⚠ CORS : SEULE L'ACTION `verifier` EN PORTE, et seulement pour les sites
+// declares dans une offre (D27 : les sites vitrines verifient eux-memes une
+// carte). Les autres actions restent au meme domaine que les pages, comme /book
+// (KB moteur §6) : une page d'un autre site ne lit pas leur reponse.
 
 const crypto = require('crypto')
 const { createClient } = require('@supabase/supabase-js')
@@ -28,14 +32,19 @@ const { cleDeLHote, API_VERSION } = require('../lib/stripe-hote')
 const { sansSecrets, dechiffrer } = require('../lib/chiffrement')
 const R = require('../lib/bons-cadeaux/regles')
 const { JETON_FORME, hacherJeton } = require('../lib/bons-cadeaux/code')
-const { contenuDuBon, libelles, texteOffre, cartesDesBiens, dateLongue } = require('../lib/bons-cadeaux/contenu')
+const { contenuDuBon, libelles, texteOffre, cartesDesBiens, dateLongue, urlDuSite } = require('../lib/bons-cadeaux/contenu')
+const U = require('../lib/bons-cadeaux/utilisation')
+const { resoudreLien } = require('../lib/moteur-coeur')
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 
-// La reservation par bon ouvre avec le lot B1 (le code dans le moteur).
-// ⚠ TANT QU'ELLE EST FERMEE, la page « Utiliser mon bon » ne montre AUCUN lien
-// de reservation : le beneficiaire paierait le plein prix (spec §4.4).
-const RESERVATION_PAR_BON_OUVERTE = false
+// La reservation par carte OUVRE avec le lot B1 : le moteur accepte le code a
+// l'etape du paiement (api/book-pay.js). La page « Utiliser ma carte » et la
+// verification des sites vitrines rendent alors le lien de reservation de
+// chaque logement, le code dans le FRAGMENT.
+// ⚠ A REMETTRE A `false` si le moteur cesse d'accepter le code : un lien vers le
+// moteur ferait alors payer le plein prix (spec §4.4).
+const RESERVATION_PAR_BON_OUVERTE = true
 
 // ⚠ UNE SEULE CHAINE LITTERALE, pas une concatenation : c'est la forme que
 // tests/outils/colonnes-selectionnees sait resoudre, et une lecture d'une ligne
@@ -60,12 +69,64 @@ async function offreParJeton (jeton) {
   return { offre: data }
 }
 
+// `lien` : le jeton du lien de reservation du logement (`booking_links.token`),
+// public par nature — c'est celui que les sites vitrines publient deja. Un lien
+// desactive n'est pas rendu : il menerait a « ce lien n'est plus valide ».
 async function biensDeLOffre (offre) {
   const { data, error } = await supabase.from('gift_card_offer_properties')
-    .select('property_id, properties(name)')
+    .select('property_id, properties(name), booking_links(token, active)')
     .eq('offer_id', offre.id).eq('user_id', offre.user_id)
   if (error) throw new Error(error.message)
-  return (data || []).map(r => ({ property_id: r.property_id, name: (r.properties && r.properties.name) || '' }))
+  return (data || []).map(r => ({
+    property_id: r.property_id,
+    name: (r.properties && r.properties.name) || '',
+    lien: (r.booking_links && r.booking_links.active === true && r.booking_links.token) || null
+  }))
+}
+
+// ─── Les sites qui peuvent verifier une carte (D27) ──────────────────────────
+// Ceux que les offres DECLARENT, par le site de chacun de leurs logements
+// (`site`, passe par urlDuSite : https sur seulement). Aucune liste a tenir a
+// la main : un hote qui ajoute son site a une offre (lot C) l'ouvre du meme
+// coup. Le nom avec et sans `www.` : le site declare est l'un, le visiteur
+// arrive souvent par l'autre.
+// Lu par pages de 500 (REVIEW performance, regle 6 : jamais de lecture
+// tronquee en silence), et garde 5 minutes par instance de la fonction.
+const ORIGINES_TTL_MS = 5 * 60 * 1000
+let originesEnCache = { a: 0, hotes: null }
+
+async function hotesDesSites () {
+  if (originesEnCache.hotes && Date.now() - originesEnCache.a < ORIGINES_TTL_MS) return originesEnCache.hotes
+  const hotes = new Set()
+  const PAGE = 500
+  for (let depuis = 0; ; depuis += PAGE) {
+    const { data, error } = await supabase.from('gift_card_offers')
+      .select('id, content').order('id').range(depuis, depuis + PAGE - 1)
+    if (error) throw new Error(`sites des offres : ${error.message}`)
+    for (const o of data || []) {
+      for (const l of R.LANGUES) {
+        const biens = (o.content && o.content[l] && o.content[l].biens) || {}
+        for (const b of Object.values(biens)) {
+          const url = urlDuSite(b && b.site)
+          if (!url) continue
+          const h = new URL(url).hostname.toLowerCase()
+          const nu = h.replace(/^www\./, '')
+          hotes.add(nu)
+          hotes.add(`www.${nu}`)
+        }
+      }
+    }
+    if (!data || data.length < PAGE) break
+  }
+  originesEnCache = { a: Date.now(), hotes }
+  return hotes
+}
+
+async function origineAutorisee (origine) {
+  let u
+  try { u = new URL(String(origine || '')) } catch (e) { return false }
+  if (u.protocol !== 'https:' || u.port || u.origin !== String(origine)) return false
+  return (await hotesDesSites()).has(u.hostname.toLowerCase())
 }
 
 // ─── Peut-on payer, et dans quel mode ? ──────────────────────────────────────
@@ -94,7 +155,10 @@ function offrePublique (offre, biens, page, paiement) {
     const o = texteOffre(offre, l)
     contenu[l] = {
       marque: o.marque || '', titre: o.titre || offre.name, sous_titre: o.sous_titre || '',
-      biens: cartesDesBiens(offre, biens, l)
+      // Le lien de reservation de chaque logement, pour « Utiliser ma carte »
+      // seulement, et seulement une fois la reservation par carte ouverte.
+      biens: cartesDesBiens(offre, biens, l).map((c, i) =>
+        page === 'utiliser' && RESERVATION_PAR_BON_OUVERTE && biens[i] && biens[i].lien ? { ...c, lien: biens[i].lien } : c)
     }
   }
   const pub = {
@@ -125,7 +189,13 @@ module.exports = async function handler (req, res) {
   // ⚠ AVANT LE PREMIER REFUS (regle 4 de la performance) : la lecture d'un bon
   // porte un code qui vaut de l'argent et le nom de l'acheteur.
   res.setHeader('Cache-Control', 'private, no-store')
-  if (req.method === 'OPTIONS') return res.status(204).end()
+  const origine = req.headers && req.headers.origin
+  if (req.method === 'OPTIONS') {
+    // Le pre-vol d'un site vitrine : il ne dit pas l'action, la reponse au
+    // POST, elle, ne portera l'autorisation que pour `verifier`.
+    if (origine && await origineAutoriseeSure(origine)) poserCors(res, origine)
+    return res.status(204).end()
+  }
 
   if (req.method === 'GET') return lireOffre(req, res)
   if (req.method !== 'POST') return res.status(405).json({ error: 'methode_non_autorisee' })
@@ -134,7 +204,96 @@ module.exports = async function handler (req, res) {
   if (!body) return res.status(400).json({ error: 'corps_illisible' })
   if (body.action === 'acheter') return acheter(body, res)
   if (body.action === 'lire') return lireBon(body, res)
+  if (body.action === 'verifier') {
+    if (origine && origine !== R.base() && await origineAutoriseeSure(origine)) poserCors(res, origine)
+    return verifierCarte(req, body, res)
+  }
   return res.status(400).json({ error: 'action_inconnue' })
+}
+
+// Une panne de lecture ferme la porte aux autres sites, sans casser la page :
+// la verification elle-meme reste servie aux pages d'HoteSmart.
+async function origineAutoriseeSure (origine) {
+  try { return await origineAutorisee(origine) } catch (e) {
+    console.error('[bon-public] sites des offres', sansSecrets(e.message))
+    return false
+  }
+}
+
+function poserCors (res, origine) {
+  res.setHeader('Access-Control-Allow-Origin', origine)
+  res.setHeader('Vary', 'Origin')
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+  res.setHeader('Access-Control-Max-Age', '600')
+}
+
+// ─── POST verifier : ce que vaut une carte (lot B1, D27) ─────────────────────
+// Deux portes, un seul compteur d'essais faux (lib/bons-cadeaux/utilisation.js) :
+//   - avec `lien` : la page de reservation — la carte doit valoir pour CE
+//     logement, ce compte et ce mode ;
+//   - sans : un site vitrine — la carte et ses logements.
+// La reponse ne dit jamais rien d'un code faux ; d'un code reel, elle dit le
+// solde, les dates, l'etat, et ou reserver.
+// ⚠ CE N'EST QU'UN AFFICHAGE : le paiement (api/book-pay.js) re-verifie tout,
+// et la part de la carte y est recalculee sous verrou.
+async function verifierCarte (req, body, res) {
+  const lang = R.langueValide(body.lang)
+  let ici = {}
+  let scope = 'site'
+  if (body.lien !== undefined && body.lien !== null && body.lien !== '') {
+    const { bien, erreur } = await resoudreLien(supabase, body.lien)
+    if (erreur) return res.status(erreur === 'indisponible' ? 500 : 404).json({ error: erreur === 'indisponible' ? 'indisponible' : 'lien_inconnu' })
+    scope = 'moteur'
+    try {
+      ici = { userId: bien.user_id, propertyId: bien.id, devise: bien.currency || 'EUR', livemode: (await U.modeDeLHote(supabase, bien.user_id)) === 'live' }
+    } catch (e) {
+      console.error('[bon-public] mode de l hote', sansSecrets(e.message))
+      return res.status(500).json({ error: 'indisponible' })
+    }
+  }
+
+  let r
+  try {
+    r = await U.verifier(supabase, { saisie: body.code, ipHash: U.empreinteIp(req), scope, ici })
+  } catch (e) {
+    console.error('[bon-public] verification de carte', sansSecrets(e.message))
+    return res.status(500).json({ error: 'indisponible' })
+  }
+  if (r.erreur === 'trop_d_essais') return res.status(429).json({ error: 'trop_d_essais' })
+  if (r.erreur === 'code_invalide') return res.status(404).json({ error: 'code_invalide' })
+
+  const carte = r.carte
+  try {
+    const { data: offre, error } = await supabase.from('gift_card_offers')
+      .select(CHAMPS_OFFRE).eq('id', carte.offer_id).eq('user_id', carte.user_id).maybeSingle()
+    if (error) throw new Error(error.message)
+    const biens = offre ? await biensDeLOffre(offre) : []
+    const code = U.codeLisible(body.code)
+    const logements = offre
+      ? cartesDesBiens(offre, biens, lang).map((c, i) => ({
+        nom: c.nom, etiquette: c.etiquette, site: c.site, site_url: c.site_url,
+        // Le code voyage dans le FRAGMENT : il n'atteint aucun serveur, ni nos
+        // journaux, ni l'en-tete Referer (meme regle que /bon#).
+        reservation_url: RESERVATION_PAR_BON_OUVERTE && biens[i].lien
+          ? `${R.base()}/book/${encodeURIComponent(biens[i].lien)}#code=${encodeURIComponent(code)}`
+          : null
+      }))
+      : []
+    return res.status(200).json({
+      etat: r.ok ? 'actif' : r.erreur,
+      solde_cents: carte.balance_cents,
+      devise: carte.currency,
+      valable_du: carte.starts_on,
+      valable_au: carte.expires_on,
+      code,
+      titre: offre ? (texteOffre(offre, lang).titre || offre.name) : '',
+      logements
+    })
+  } catch (e) {
+    console.error('[bon-public] offre de la carte', sansSecrets(e.message))
+    return res.status(500).json({ error: 'indisponible' })
+  }
 }
 
 // ─── GET : l'offre ───────────────────────────────────────────────────────────

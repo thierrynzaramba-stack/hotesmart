@@ -1148,3 +1148,186 @@ docs/recette/reviews-frise-lisible.md.
 
 Suite complète : **9 529 / 9 529**. Horloge décalée (J+60, J+200) : 67/67 sur
 les fichiers touchés.
+
+---
+
+## 19. Sous-lot 4d — gérer les événements dans la page (2 décembre 2026, branche `yf-evenements-gerer`)
+
+Partie de `main` `dfa0a4cab5b1c8851cbc755eda2db023c1b2a8f6`. Domaine yield.
+
+### 19.1 Décisions de Thierry — 2 décembre 2026
+
+| # | question | réponse |
+|---|---|---|
+| 1 | Découpage | **quatre étapes**, chacune avec sa recette (§19.3) |
+| 2 | « Supprimer » (absent de la maquette) | **gardé** : au pied de l'événement ouvert, sur les seuls événements déclarés par l'hôte, avec confirmation |
+| 3 | La récurrence | **un interrupteur « Revient chaque année »** par événement de l'hôte, et deux sortes d'événements : **date fixe** (comme une date du calendrier) — tant qu'il est activé, l'événement **revient tout seul** l'année suivante, aux mêmes dates ; **date variable** (un festival) — voir 4 ; désactivé, l'événement ne vaut qu'une fois |
+| 4 | Date variable | **anticiper le prix sur une large période, et programmer une date à laquelle on aura l'information pour ajuster le prix** (mot de Thierry). Mise en œuvre acceptée : l'occurrence de l'an prochain est saisie sur la **période probable**, son niveau se règle avec l'éditeur existant (« tout l'événement » + un niveau) ; elle porte une **date de rappel** ; ce jour-là, l'hôte resserre l'événement sur ses vraies dates avec « Modifier les dates » |
+| 5 | Canal du rappel | **les trois** : notification téléphone (appli installée), alerte sur Aujourd'hui (jusqu'à ce que l'hôte ait agi), e-mail |
+| 6 | « Tant qu'il n'a pas d'historique, se comporte comme » | **pas construit : mis en dette** — « on utilisera les données marché, plus comparables ». Un événement neuf part du choix de HôteSmart (`parent_segment` nul) ; la dette est au registre (§19.5) |
+
+### 19.2 Ce que le serveur sait déjà, et ce qui manque
+
+| geste | serveur | étape |
+|---|---|---|
+| ajouter (nom, dates, récurrence) | `POST /api/yield-evenements` — existe | 1 |
+| ne plus appliquer / appliquer à nouveau une date commerciale | `PATCH` `{ segment, actif }` — existe | 1 |
+| supprimer un événement déclaré | `DELETE ?id=` — existe | 1 |
+| modifier les dates d'un événement déclaré | **n'existe pas** — un writer à écrire, l'identifiant et la clé de l'événement gardés (les réglages par position le suivent) | 2 |
+| changer la récurrence d'un événement existant (l'interrupteur) | **n'existe pas** | 2 |
+| retour automatique des dates fixes | **n'existe pas** — aujourd'hui une reconduction se CONFIRME (`reconductionsAProposer`) ; le cron créera l'occurrence de l'an prochain | 2 |
+| période probable + date de rappel, et le rappel sur trois canaux | **n'existe pas** — une colonne de date sur l'événement, une tâche du cron | 3 |
+
+⚠ **Les droits par origine ne changent pas** (`DROITS`, `lib/yield/calendrier-pilotage.js`) :
+un événement **déclaré** se supprime (il ne se « coupe » pas) ; une **date
+commerciale** se coupe et se reprend (elle ne se supprime pas) ; un événement
+**officiel** (vacances, fériés) ne se coupe ni ne se supprime. La page ne
+montre que les gestes permis. Le serveur, lui, refuse tout geste sans
+`reglages: write` sur le logement (403) ; et depuis la review de l'étape 1, il
+refuse aussi de couper (`actif`) autre chose qu'une date commerciale (400
+`actif_reserve_aux_dates_commerciales`). Supprimer ne vise que la table des
+événements déclarés, filtrée sur le logement : un officiel n'y est pas.
+
+### 19.3 Les quatre étapes
+
+1. **Ajouter, ne plus appliquer / appliquer à nouveau, supprimer**, dans la
+   page, sur le serveur existant. « + Ajouter un événement » ouvre le panneau
+   « Nouvel événement » de la maquette au lieu de l'ancienne fenêtre.
+   L'interrupteur « Revient chaque année » et « date fixe / date variable »
+   sont dans le formulaire (correspondance : désactivé → `ponctuelle` ; date
+   fixe → `annuelle_fixe` ; date variable → `annuelle_ajustable`).
+2. **Modifier les dates** et **l'interrupteur** sur un événement existant ;
+   **retour automatique** des dates fixes par le cron.
+3. **Les dates variables** : période probable, date de rappel, rappel sur les
+   trois canaux.
+4. **L'ancienne fenêtre redirige vers la page**, sur go de Thierry, une fois
+   l'inventaire (§7 et §19.4) couvert ; la **dette 138** soldée avant.
+
+### 19.4 Inventaire (complète le §7)
+
+| fonction de l'ancienne fenêtre | devient | étape |
+|---|---|---|
+| « + Ajouter une période » : nom, première / dernière nuit | **conservé** : panneau « Nouvel événement », nom, du / au | 1 |
+| « Revient-elle ? » (trois choix) | **conservé, reformulé** : « Revient chaque année » + « date fixe / date variable » | 1 |
+| « Ressemble à » | **retiré, avec raison** : décision 6 de Thierry, dette au registre | 1 |
+| brouillon gardé après un refus | **conservé** | 1 |
+| menu ⋯ « Ne plus en tenir compte / Reprendre en compte » (dates commerciales) | **conservé** au pied de l'événement ouvert : « Ne pas appliquer à ce logement » / « Appliquer à ce logement » (mots de la maquette) | 1 |
+| menu ⋯ « Supprimer », avec confirmation | **conservé** (décision 2) | 1 |
+| **« Revient l'an prochain ? »** — les reconductions à confirmer, dates proposées (absent du §7, ajouté ici) | **remplacé** : date fixe → retour automatique (étape 2) ; date variable → période probable et rappel (étape 3). L'ancienne fenêtre les garde jusqu'à l'étape 4 | 2 et 3 |
+| l'horizon du calendrier scolaire | **déjà dans la page** (4a, `vacances_incertaines_apres`) | — |
+
+### 19.5 Dettes
+
+- **Dette 170 — « se comporte comme » n'est pas proposé à l'ajout d'un
+  événement** (décision 6). L'ancienne fenêtre le proposait (« Ressemble à »,
+  cinq modèles du moteur) ; la page ne le propose pas. Quand l'ancienne
+  fenêtre redirigera (étape 4), un hôte ne pourra plus le choisir : un
+  événement sans historique partira du choix de HôteSmart. Thierry : les
+  données du marché, plus comparables, prendront le relais.
+- **Dette 138** (une panne de calcul fait perdre la liste) : à solder avant
+  l'étape 4.
+- **Dette 143** (niveaux calculés à l'ouverture, autour d'une seconde) :
+  inchangée par 4d.
+
+### 19.6 PERFORMANCE (case obligatoire) — étape 1
+
+1. Un écran = un endpoint : **inchangé**, `GET /api/ecran/evenements` porte
+   en plus les limites de saisie (constantes, aucune requête). Les gestes
+   passent par l'endpoint d'écriture existant.
+2. Non urgent = résumé : **sans objet**, aucune donnée nouvelle.
+3. Cache navigateur : **inchangé** ; après un geste, l'écran est **relu au
+   serveur**, jamais servi depuis le cache.
+4. `private, no-store` : **inchangé** (`/api/yield-evenements` le pose déjà).
+5. Fichiers statiques versionnés : **inchangé**.
+6. Lecture tronquée : **sans objet**.
+7. Budget : **un appel de plus par geste, aucun au chargement** ; le test qui
+   compte les appels de l'écran reste à un.
+8. Avant / après : **0 appel, 0 requête de plus au chargement** ; quelques
+   centaines d'octets de constantes.
+
+### 19.7 Téléphone
+
+Le panneau « Nouvel événement » passe sur une colonne ; les gestes du pied de
+l'événement ouvert restent atteignables au pouce (44 px).
+
+### 19.8 Réalisé — étape 1 (2 décembre 2026)
+
+**Ce qui change dans la page** (`apps/yield/evenements.html`, rendu dans
+`shared/yield-evenements-rendu.js`) :
+- « + Ajouter un événement » est un **bouton** de la page ; il ouvre le panneau
+  « Nouvel événement » (nom, première et dernière nuit, « Revient chaque année »,
+  et, s'il est coché, « Ses dates : les mêmes chaque année / elles changent
+  chaque année »). Le bouton ne paraît que pour qui peut régler **maintenant**
+  (`peutRegler` : droits du serveur, réponse fraîche, pas de changement de
+  logement) — plus seulement `droits_ecriture` : un écran du cache ne l'a pas.
+- L'ajout envoie `POST /api/yield-evenements` `{ bien, nom, debut, fin,
+  recurrence }`, sans compte ni « ressemble à » ; le brouillon **survit à un
+  refus** et se vide après un ajout réussi ou sur « Annuler » ; l'écran est
+  **relu**, l'événement créé s'**ouvre** (ou l'annonce dit qu'il est hors des
+  mois affichés). Un autre logement oublie le brouillon.
+- Au pied de l'événement ouvert, selon son origine (`DROITS`) : une date
+  commerciale → « Ne pas appliquer à ce logement » (confirmation, puis
+  `PATCH { segment, actif: false }`) ou « Appliquer à ce logement » (sans
+  confirmation) ; un événement déclaré → « Supprimer » (confirmation, puis
+  `DELETE ?bien=…&id=…`, l'événement sort de la liste et l'annonce le dit) ; un
+  officiel → rien.
+- `GET /api/ecran/evenements` rend `limites` (`nom_max`, `duree_max_jours`),
+  lues du writer.
+
+**Ce que l'ancienne fenêtre garde jusqu'à l'étape 4** : tout, dont « Ressemble
+à » et les reconductions ; la page n'y mène plus, la Prédiction de prix si.
+
+**Performance** (§19.6) : au chargement, **0 appel et 0 requête de plus** —
+`limites` sont deux constantes ; `tests/budget-ecran.test.js` reste vert.
+
+**Preuves.**
+- `tests/yf-evenements-gerer.test.js` (13 tests). Contre-épreuve sur `main`
+  (`dfa0a4ca`, `git archive`) : **12 rouges**, chacun pour sa raison (pas de
+  panneau, pas de pied, pas de limites, bouton visible sur l'écran du cache).
+  Le 13e garde une absence (aucun geste sur un officiel, aucun pour un lecteur)
+  et ne peut pas rougir contre `main` : il est prouvé par mutation.
+- Mutations, chacune rouge : « couper » offert à tout événement ; pied sans
+  droit d'écrire ; « supprimer » offert à tout événement ; interrupteur ignoré
+  (toujours « une seule fois ») ; ordre des dates non contrôlé. Témoin vert.
+- Gardes réécrits : `tests/yf-evenements-lien.test.js` (le bouton n'est plus
+  un lien ; un changement de logement ferme le panneau et oublie le
+  brouillon ; l'ancienne fenêtre reste atteignable par la Prédiction de prix
+  seule) et `tests/prix-hote.test.js` ; le banc
+  (`tests/outils/banc-evenements.js`) accepte une adresse d'écriture avec ses
+  paramètres (le `DELETE`).
+- Suite complète : **9 890 / 9 890**. Horloge décalée (J+60, J+200) : 32/32
+  sur les fichiers touchés.
+
+**Recette (Thierry, sur staging, ordinateur et téléphone)** :
+1. « + Ajouter un événement » ouvre le panneau ; créer « Festival de test »,
+   « Revient chaque année », « elles changent chaque année » : il apparaît dans
+   la liste, ouvert, avec « est ajouté ».
+2. Laisser le nom vide puis créer : le panneau le dit, rien n'est perdu.
+3. Ouvrir la Saint-Valentin : « Ne pas appliquer à ce logement », confirmer ;
+   puis « Appliquer à ce logement ».
+4. Ouvrir « Festival de test » : « Supprimer », confirmer ; il sort de la liste.
+
+**Review de l'étape 1** (`dfa0a4cab5b1c8851cbc755eda2db023c1b2a8f6..05e44360a5ec245505ae6b30d79e4cd22c775d20`,
+arbre `/home/claude/hotesmart-4d`) : **aucun constat de sécurité** ; trois « à
+corriger » et huit mineurs, tous corrigés sans nouvelle review — trace :
+`docs/recette/reviews-yf-evenements-gerer.md`. Ce que les correctifs ajoutent :
+- une date commerciale qui perd son samedi rattaché en étant coupée reste
+  ouverte (retrouvée par sa clé), avec son message et le focus ;
+- le brouillon s'oublie dès qu'un autre logement est choisi (et sur un 404) ;
+- un geste qui revient pendant un changement de logement ne dit rien sur le
+  nouveau (`memeLogement`) ; une relecture ratée après un ajout le dit ;
+- « déjà supprimé » seulement sur `evenement_introuvable` ; une saisie qui en
+  cache une autre du même nom, toute proche, dit ce qui reste ; un ajout sans
+  réponse ou en doublon relit l'écran ;
+- une seule confirmation à la fois (pied, niveau, crans d'avant) ; le focus
+  suit le succès ou l'échec ; champ fautif en `aria-invalid`, confirmation
+  reliée à son avertissement ; l'annonce n'est plus jamais `hidden` ;
+- **serveur** : `PATCH` refuse `actif` hors des dates commerciales
+  (`api/yield-evenements.js`, test dans `tests/yf-reglages-position.test.js`).
+
+Tests : `tests/yf-evenements-gerer.test.js` passe à **21** ; contre-épreuve sur
+`05e44360` : **8 rouges** sur les tests ajoutés ou changés, plus le test
+serveur ; le test « l'ajout part sur le logement choisi » (protection reprise
+de l'ancien test du lien) est prouvé par mutation. Suite complète :
+**9 899 / 9 899** ; horloge décalée (J+60, J+200) : 90/90 sur les fichiers
+touchés.
