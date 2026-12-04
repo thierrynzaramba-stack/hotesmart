@@ -828,7 +828,18 @@ sur `booking_attempts`).
   par nous, ou à la main après une alarme — est déduit, et seul le reste part.
   Une clé d'idempotence seule n'y suffisait pas : elle ne vit que 24 h chez
   Stripe et ne voit pas un remboursement fait à la main. Clé
-  `bkan_<tentative>_<essai>`, distincte de `bkrf_` (échec de création).
+  `bkan_<tentative>_<rendu vu>`, distincte de `bkrf_` (échec de création) et
+  **dérivée de l'état relu** : deux essais qui ont vu le même état fusionnent
+  chez Stripe (review 2, constat A). Et un essai meurt avant qu'un autre puisse
+  commencer : appel Stripe borné (20 s, un rejeu) et `api/reservation-directe.js`
+  à `maxDuration: 60` dans `vercel.json`, sous le délai de 3 min. Contrepartie :
+  Stripe garde 24 h le refus d'une clé, donc « Réessayer » sur le même état
+  rejoue le même refus — l'alarme demande déjà de rembourser à la main.
+- **Une écriture d'état en panne n'est pas « un autre essai a la main »** : après
+  le canal, elle déclenche l'alarme (« à rembourser à la main ») et la réponse
+  « annulée, remboursement en échec » — jamais « patientez » (review 2, constat B).
+- **L'e-mail « remboursé » ne part que si cet essai a rendu de l'argent** (ou au
+  premier passage) ; l'alarme dit si l'e-mail au voyageur est parti.
 - **Chaque transition est conditionnelle** (état + `refund_updated_at` lus) : deux
   « Réessayer » simultanés ne passent pas tous deux, et un `echec` ne recouvre
   jamais un `fait`. Le délai d'un « en cours » (3 min) court depuis le dernier

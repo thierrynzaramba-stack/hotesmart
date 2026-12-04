@@ -21,10 +21,12 @@ process.env.CHANNEL_API_KEY = process.env.CHANNEL_API_KEY || 'k'
 const stripeAppels = []
 // Les remboursements DEJA faits chez Stripe sur le paiement : un test les pose.
 const stripeExistants = []
+const stripeOptions = []
 const origine = Module._load
 Module._load = function (d) {
   if (d === 'stripe') {
-    return function FauxStripe (cle) {
+    return function FauxStripe (cle, options) {
+      stripeOptions.push(options)
       return { refunds: {
         list: async (params) => { stripeAppels.push({ cle, liste: params }); return { data: stripeExistants.slice(), has_more: false } },
         create: async (params, opts) => { stripeAppels.push({ cle, params, opts }); stripeExistants.push({ amount: params.amount, status: 'succeeded' }); return { id: 're_1' } }
@@ -65,14 +67,17 @@ const RAW = { meta: { source: 'hotesmart-engine', link_label: 'site' }, customer
 // ─── Un faux Supabase en memoire : filtres eq / is, update, select ───────────
 function fauxSupabase (lignes) {
   const journal = []
+  const panne = { si: null }
   return {
     journal,
     lignes,
+    panne,
     from (table) {
       const filtres = []
       let op = 'select'; let maj = null; let retour = false
       const exec = async () => {
         journal.push({ table, op, maj })
+        if (op === 'update' && panne.si && panne.si(maj)) return { data: null, error: { message: 'panne passagere' } }
         const cibles = (table === 'booking_attempts' ? lignes : []).filter(r => filtres.every(f => f(r)))
         if (op === 'update') {
           cibles.forEach(r => Object.assign(r, maj))
@@ -102,7 +107,7 @@ function deps (o = {}) {
     annulerCRS: async (bien, id, resa) => { ordre.push('crs'); d.crs.push({ id, resa }); if (o.crsLeve) throw new Error('reseau'); return o.crs || { ok: true } },
     lireStripe: async () => { d.lus++; return o.lecture || { ok: true, rendu: o.rendu || 0 } },
     rembourser: async (sb, t, cents, opts) => { ordre.push('stripe'); d.remb.push({ t, cents, opts }); if (o.stripeLeve) throw new Error('lecture stripe_accounts'); return o.stripe || { ok: true } },
-    prevenir: async (sb, t, bien, opts) => { ordre.push('email'); d.emails.push(opts.annulation) },
+    prevenir: async (sb, t, bien, opts) => { ordre.push('email'); d.emails.push(opts.annulation); return o.mail || { ok: true } },
     alerter: async (t, bien, cause) => { d.alarmes.push(cause) },
     maintenant: () => o.maintenant || AUJ
   }
@@ -511,4 +516,60 @@ test('apercu d\'un geste commence : son etat et son montant, sans relire Stripe'
 test('refusCertain : 4xx du canal, hors « reessayez »', () => {
   for (const s of [400, 403, 404, 409, 422]) assert.strictEqual(A.refusCertain(s), true, String(s))
   for (const s of [0, undefined, 408, 425, 429, 500, 502, 503]) assert.strictEqual(A.refusCertain(s), false, String(s))
+})
+
+
+// ═══ 8. Seconde review ════════════════════════════════════════════════════════
+
+test('REVIEW 2, CONSTAT A (SECURITE) : la cle derive de l\'etat RELU, et l\'essai est borne sous le delai de 3 min', async () => {
+  stripeAppels.length = 0; stripeExistants.length = 0; stripeOptions.length = 0
+  stripeExistants.push({ amount: 1500, status: 'succeeded' })
+  const sb = fauxSupabase([commence('echec', '2027-01-04T09:00:00Z', { refund_base_cents: 1500 })])
+  await A.annuler(sb, { compte: COMPTE, identite: MEMBRE, bien: BIEN, snapshot: snapshot({ status: 'cancelled' }), raw: RAW, bookingId: 'bk-1', montantCents: 7000 },
+    parDefaut(deps()))
+  const c = stripeAppels.filter(a => a.params)
+  assert.strictEqual(c[0].opts.idempotencyKey, 'bkan_att-1_1500', 'deux essais qui voient le meme etat envoient la meme cle')
+  assert.ok(stripeOptions.every(o => o.timeout <= 20000 && o.maxNetworkRetries <= 1), 'un appel Stripe borne')
+  const vercel = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'vercel.json'), 'utf8'))
+  const duree = vercel.functions['api/reservation-directe.js'].maxDuration
+  assert.ok(duree * 1000 < A.EN_COURS_TTL_MS, `la fonction (${duree} s) meurt avant qu'un rejeu ne puisse commencer`)
+})
+
+test('REVIEW 2, CONSTAT B : l\'etat ne s\'ecrit pas apres le canal — alarme, « annulee », aucun remboursement a l\'aveugle', async () => {
+  const sb = fauxSupabase([tentative()]); const d = deps()
+  sb.panne.si = (maj) => maj && maj.refund_status === 'remboursement_en_cours'
+  const r = await annuler(sb, d)
+  assert.strictEqual(r.ok, true)
+  assert.deepStrictEqual([r.annulee, r.remboursement], [true, 'echec'])
+  assert.deepStrictEqual(d.remb, [])
+  assert.strictEqual(d.alarmes.length, 1)
+  assert.match(d.alarmes[0], /l'etat n'a pas pu s'ecrire.*A REMBOURSER A LA MAIN/)
+})
+
+test('REVIEW 2, CONSTAT D : un rejeu qui trouve l\'argent deja rendu ne renvoie pas l\'e-mail', async () => {
+  const sb = fauxSupabase([commence('remboursement_en_cours', '2027-01-05T09:00:00Z')])
+  const d = deps({ stripe: { ok: true, rendu: 0, deja: 7000 } })
+  const r = await annuler(sb, d)
+  assert.strictEqual(r.remboursement, 'fait')
+  assert.deepStrictEqual(d.emails, [])
+})
+
+test('REVIEW 2, CONSTAT E : l\'alarme dit ce qui est arrive au voyageur', async () => {
+  const sb1 = fauxSupabase([tentative()]); const d1 = deps({ stripe: { ok: false, raison: 'x' } })
+  await annuler(sb1, d1)
+  assert.match(d1.alarmes[0], /Le voyageur a ete prevenu que le remboursement est en cours/)
+  const sb2 = fauxSupabase([tentative()]); const d2 = deps({ stripe: { ok: false, raison: 'x' }, mail: { ok: false } })
+  await annuler(sb2, d2)
+  assert.match(d2.alarmes[0], /L'e-mail au voyageur N'EST PAS parti/)
+  const sb3 = fauxSupabase([commence('echec', '2027-01-05T09:00:00Z')]); const d3 = deps({ stripe: { ok: false, raison: 'x' } })
+  await annuler(sb3, d3)
+  assert.match(d3.alarmes[0], /Aucun e-mail au voyageur pour ce rejeu/)
+})
+
+test('rejeu dont la reservation de l\'essai echoue : erreur dite, rien ne part', async () => {
+  const sb = fauxSupabase([commence('echec', '2027-01-05T09:00:00Z')]); const d = deps()
+  sb.panne.si = () => true
+  const r = await annuler(sb, d)
+  assert.strictEqual(r.code, 'etat_illisible')
+  assert.deepStrictEqual(d.ordre, [])
 })
