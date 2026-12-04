@@ -87,13 +87,14 @@ garder et appeler.
    déjà fait chez Stripe : on annule sans rembourser, et on le dit).
 2. **Calculer** minimum, maximum (§4) ; refuser un montant hors bornes.
 3. **Réserver le geste** : `update booking_attempts set cancelled_at, cancelled_by,
-   refund_cents, refund_status = 'a_faire' where id = … and cancelled_at is null`.
+   refund_cents, refund_status = 'annulation_en_cours' where id = … and cancelled_at is null`.
    Zéro ligne = un autre clic est passé : on relit et on rend son état, jamais un
    second remboursement.
 4. **Annuler chez le canal (CRS)**, même appel que l'annulation manuelle. Échec →
    le geste est **rendu** (`cancelled_at` remis à `null`), rien n'est remboursé,
    l'hôte lit « L'annulation n'a pas pu être transmise. Rien n'a été remboursé. »
-5. **Rembourser chez Stripe** `refund_cents` (si > 0 et `payment_intent_id`), clé
+5. **Rembourser chez Stripe** `refund_cents` (si > 0 ; statut
+   `remboursement_en_cours` pendant l'appel), clé
    d'idempotence **`bkan_<tentative>`** — distincte de `bkrf_` (remboursement
    d'échec de création). Même clé + autre montant = Stripe refuse : un second
    montant ne peut pas partir.
@@ -111,7 +112,10 @@ répare, pas le premier.
 
 **Rejeu.** Un second `DELETE` sur une tentative en `refund_status = 'echec'`
 saute le CRS (déjà annulée) et rejoue le remboursement **avec le montant
-enregistré** — le montant envoyé par la page est alors ignoré.
+enregistré** — le montant envoyé par la page est alors ignoré. Un geste « en
+cours » depuis moins de 3 minutes répond 409 `en_cours` ; au-delà (fonction morte
+en route), le rejeu refait le canal si la réservation est encore active, puis
+rembourse. `fait` ou `aucun` : 409 `deja_annulee`.
 
 **Le webhook Stripe ne change pas.** Un remboursement complet de la part bancaire
 fait passer la tentative `booked → refunded` (transition déjà permise) ; un
@@ -127,12 +131,15 @@ Sur `booking_attempts` :
 | `cancelled_at` | timestamptz | moment du geste ; `null` = pas annulée par ce chemin |
 | `cancelled_by` | uuid | **identité** de qui a cliqué (titulaire ou membre), pas le compte |
 | `refund_cents` | integer | montant décidé, part bancaire, figé au geste |
-| `refund_status` | text | `a_faire`, `fait`, `echec`, `aucun` (montant 0 ou rien chez Stripe) |
+| `refund_status` | text | `annulation_en_cours`, `remboursement_en_cours`, `fait`, `echec`, `aucun` (montant 0) |
 | `refund_error` | text | raison de l'échec, sans secret |
 
-Contrainte : `refund_cents >= 0`. Writer unique : `lib/moteur-annulation.js`.
-Appliquée sur staging puis prod, prouvée par un script de vérification (modèle des
-lots précédents).
+Contrainte `booking_attempts_annulation` : `refund_cents >= 0`, statut connu, et un
+statut toujours daté. Writer unique : `lib/moteur-annulation.js`. Contrôle :
+`migrations/2026-12-04-controle-annulation-moteur.sql` (3 lignes ok à
+l'application). Éprouvée sur un vrai Postgres (PGlite) :
+`tests/annulation-moteur-sql.test.js`. À appliquer sur staging puis prod
+**avant** le code.
 
 ## 7. Serveur — `api/reservation-directe.js`
 
@@ -212,15 +219,21 @@ Textes : `shared/i18n/{fr,en,es}.json`, `node scripts/i18n-check.js`.
    mis en cache, la réponse porte `no-store`.
 4. **`private, no-store`** sur le GET et le DELETE, posé avant le premier refus,
    405 compris.
-5. **Statiques versionnés** : les fichiers touchés gardent leur `?v=` ; empreintes
-   remises à jour.
+5. **Statiques versionnés** : sans objet dans ce lot — `pages/calendrier.html`
+   charge `shared/ui.css` et ses modules sans empreinte aujourd'hui (état
+   antérieur, inchangé ici).
 6. **Lecture tronquée à 1000 lignes** : sans objet, lectures par identifiant
    unique.
 7. **Budget** : chargement du calendrier inchangé ; un test compte les appels de
    la page à l'ouverture d'une fiche de vente du moteur (aucun appel de plus).
-8. **Mesure avant / après** : chargement du calendrier mesuré avant et après le
-   lot (appels, requêtes, octets) — attendu identique ; le geste coûte 2 appels
-   (aperçu, annulation), mesurés en recette.
+8. **Mesure avant / après** : à l'ouverture d'une fiche, **2 appels avant, 2
+   après** (`/api/calendar?booking=`, `/api/messages`), prouvé par
+   `tests/annulation-moteur-fiche.test.js`. Octets ajoutés au chargement :
+   `pages/calendrier.html` +7 406, `shared/calendrier-resa.js` +1 752,
+   `shared/ui.css` +629, `shared/i18n/fr.json` +1 868. Le geste coûte 2 appels
+   (aperçu, annulation) ; leurs requêtes se mesurent en recette sur staging.
+   L'inventaire de `tests/budget-ecran.test.js` passe de 3 à 5 appels pour
+   `/api/reservation-directe`, tous deux au clic.
 
 ## 11. Inventaire de la fiche
 
@@ -231,16 +244,16 @@ Textes : `shared/i18n/{fr,en,es}.json`, `node scripts/i18n-check.js`.
 | Annulation d'une saisie manuelle (`confirm()` + DELETE) | conservée, inchangée |
 | Modification d'une vente du moteur | toujours refusée (§12) |
 
-## 12. Hors lot, au registre des dettes
+## 12. Hors lot, au registre des dettes (171, 172, 173)
 
 - **Modifier** dates ou prix d'une vente du moteur (complément ou remboursement
   partiel) : reste refusé (`reservation_moteur` sur le PUT).
 - **Carte cadeau hors délai quand l'hôte annule de son fait** : la carte ne
   remonte pas (règle du consommateur 5) ; seule la banque peut être rendue.
   Décision 4 assumée.
-- **Fonction interrompue entre le CRS et Stripe** (`refund_status = 'a_faire'`
+- **Fonction interrompue entre le CRS et Stripe** (`refund_status` « en cours »
   qui reste) : rare ; pas de reprise par le cron dans ce lot (`api/cron.js` se
-  régénère en entier) — alarme et rejeu manuel.
+  régénère en entier), et aucune alarme ne sonne : rejeu depuis la fiche seulement (dette 173).
 
 ## 13. Tests
 

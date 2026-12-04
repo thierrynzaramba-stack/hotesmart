@@ -798,3 +798,49 @@ que le moteur doit savoir :
   que la Session n'offre que des moyens immédiats ; un moyen différé (SEPA)
   activé chez l'hôte ferait créer la réservation avant l'encaissement. À
   inscrire au registre des dettes.
+
+## 15. Annuler et rembourser une vente du moteur (4 décembre 2026)
+
+Spec : `docs/specs/spec-annuler-rembourser.md`. Writer unique :
+`lib/moteur-annulation.js`. Migration `2026-12-04-annulation-moteur` (colonnes
+`cancelled_at`, `cancelled_by`, `refund_cents`, `refund_status`, `refund_error`
+sur `booking_attempts`).
+
+- **Le geste vit dans la fiche du calendrier** : « Annuler et rembourser », pour
+  une vente du moteur, jusqu'au **lendemain de l'arrivée** (décision de Thierry :
+  le voyageur qui ne s'est pas présenté). L'aperçu (`GET
+  /api/reservation-directe`) se lit **au clic**, jamais à l'ouverture de la fiche.
+- **Le montant** : la part **bancaire** seule (`amount_cents − gift_card_cents`).
+  La politique figée sur la vente est un **minimum** (tout dans le délai, 0
+  hors délai) ; l'hôte peut rendre plus, jamais moins. Le délai se juge par
+  `annulationDansLeDelai` des cartes cadeaux — **une seule règle** pour la carte
+  et la banque. Le serveur refuse tout montant qui n'est pas un entier de
+  centimes dans les bornes.
+- **L'ordre** : réserver le geste (`update … where cancelled_at is null`), puis
+  **le canal**, puis **Stripe**, puis l'e-mail. Canal refusé → geste rendu, rien
+  remboursé. Stripe refusé → `refund_status = 'echec'`, `alerterReveil`, fiche
+  ouverte avec « Réessayer ». Le rejeu rembourse **le montant du geste**, jamais
+  celui de la page.
+- **Clé Stripe `bkan_<tentative>`**, distincte de `bkrf_` (échec de création) :
+  même clé et autre montant, Stripe refuse — un second montant ne part pas.
+- **La carte cadeau n'est pas touchée ici.** Le consommateur 5
+  (`lib/booking-changes-dispatch.js`) la recrédite quand Channex renvoie
+  l'annulation, dans le délai. L'e-mail la dit donc **au futur**. Un test garde
+  qu'aucun `bon_*` ni `gift_card_movements` n'est appelé depuis ce chemin.
+- **Le webhook ne change pas** : un remboursement complet de la part bancaire
+  fait passer la tentative `booked → refunded` (transition permise), un partiel
+  est ignoré, comme avant.
+- **La garde qui manquait** : `DELETE /api/reservation-directe` sur une vente du
+  moteur **sans** `remboursementCents` rend 409 `reservation_moteur`. Elle se
+  fonde sur `raw.meta.source` **ou** sur une tentative rattachée : elle tient
+  quand la colonne `raw` manque.
+- **Le payload d'annulation** (`payloadAnnulation`) reprend, pour une vente du
+  moteur, le **client complet** et `meta` depuis `raw` : sans eux, l'annulation
+  effaçait chez Channex le mail du voyageur et la marque `hotesmart-engine`. La
+  saisie manuelle garde son payload d'avant (nom et prénom seuls).
+- **Droits** : `reservations: write` (décision de Thierry : l'équipe aussi), avec
+  `compteDelegue` et le bien exigé. `cancelled_by` garde **l'identité** de qui a
+  cliqué.
+- **Dettes ouvertes par ce lot** : 171 (modifier une vente du moteur), 172 (carte
+  non recréditée quand l'hôte annule de son fait hors délai), 173 (fonction
+  interrompue entre le canal et Stripe).

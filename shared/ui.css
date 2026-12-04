@@ -853,6 +853,15 @@ a.menu__item:hover, button.menu__item:hover { background: var(--surface-2); }
 .cal-chip:has(input:checked) { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
 .cal-chip input { position: absolute; opacity: 0; }
 .cal-fiche__ligne { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-small); }
+/* Annuler et rembourser une vente du moteur (spec annuler-rembourser §9) */
+.cal-annul { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.cal-annul__panneau { display: flex; flex-direction: column; gap: 8px; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-card); padding: 12px 14px; }
+.cal-annul__panneau p { margin: 0; }
+.cal-annul__actions { gap: 12px; flex-wrap: wrap; align-items: center; }
+@media (max-width: 720px) {
+  .cal-annul .btn, .cal-annul .link, .cal-annul input { min-height: 44px; }
+  .cal-annul__actions { flex-direction: column; align-items: stretch; }
+}
 
 /* Toasts */
 .cal-toasts { position: fixed; bottom: calc(18px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 60; max-width: min(92vw, 480px); }
