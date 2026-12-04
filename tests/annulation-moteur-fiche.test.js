@@ -233,3 +233,49 @@ test('centimesSaisis : entier de centimes ou rien', async () => {
   for (const [e, s] of Object.entries(cas)) assert.equal(R.centimesSaisis(e), s, e)
   for (const e of ['', 'abc', '70,123', '-5', '7e3', null]) assert.equal(R.centimesSaisis(e), null, String(e))
 })
+
+test('REVIEW 1, CONSTAT 7 : un geste en ECHEC se reprend au montant ENREGISTRE, sans nouveau champ', async () => {
+  const b = banc({ apercu: APERCU({ etat: 'echec', rembourse_cents: 4200 }) })
+  try {
+    const corps = await ouvrirFiche(b)
+    corps.querySelector('[data-annul-ouvrir]').click(); await vider()
+    assert.equal(corps.querySelector('[data-annul-montant]'), null, 'aucun second montant propose')
+    assert.match(n(corps.textContent), /Le remboursement de 42,00 € n’a pas pu partir\./)
+    corps.querySelector('[data-annul-reessayer]').click(); await vider()
+    assert.equal(b.envois.find(e => e.methode === 'DELETE').corps.remboursementCents, 4200)
+  } finally { b.fermer() }
+})
+
+test('un geste EN COURS se reprend (« Reprendre l’annulation »), au montant enregistre', async () => {
+  const b = banc({ apercu: APERCU({ etat: 'annulation_en_cours', rembourse_cents: 7000 }) })
+  try {
+    const corps = await ouvrirFiche(b)
+    corps.querySelector('[data-annul-ouvrir]').click(); await vider()
+    assert.match(n(corps.textContent), /Une annulation est déjà en cours pour cette réservation \(remboursement décidé : 70,00 €\)\./)
+    const reprendre = corps.querySelector('[data-annul-reprendre]')
+    assert.equal(b.doc.activeElement, reprendre)
+    reprendre.click(); await vider()
+    assert.equal(b.envois.find(e => e.methode === 'DELETE').corps.remboursementCents, 7000)
+  } finally { b.fermer() }
+})
+
+test('un geste deja conclu : la fiche le dit, sans panneau', async () => {
+  const b = banc({ apercu: APERCU({ etat: 'fait', rembourse_cents: 7000 }) })
+  try {
+    const corps = await ouvrirFiche(b)
+    corps.querySelector('[data-annul-ouvrir]').click(); await vider()
+    assert.equal(corps.querySelector('[data-annul-panneau]').hidden, true)
+    assert.match(corps.querySelector('[data-annul-etat]').textContent, /déjà annulée/)
+  } finally { b.fermer() }
+})
+
+test('REVIEW 1, CONSTAT 6 : ce que Stripe a deja rendu est dit, et borne le montant', async () => {
+  const b = banc({ apercu: APERCU({ deja_rendu_cents: 2000, minimum_cents: 5000, maximum_cents: 5000 }) })
+  try {
+    const corps = await ouvrirFiche(b)
+    corps.querySelector('[data-annul-ouvrir]').click(); await vider()
+    const t = n(corps.textContent)
+    assert.match(t, /Déjà remboursé chez Stripe : 20,00 €\./)
+    assert.match(t, /de 50,00 € à 50,00 €/)
+  } finally { b.fermer() }
+})

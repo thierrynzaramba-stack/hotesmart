@@ -34,6 +34,22 @@ alter table public.booking_attempts
   add column if not exists refund_cents
     integer;
 
+-- Ce que Stripe avait DEJA rendu sur ce
+-- paiement au moment du geste (un geste
+-- commercial fait a la main). Un rejeu ne
+-- rend que la difference : jamais deux fois.
+alter table public.booking_attempts
+  add column if not exists refund_base_cents
+    integer;
+
+-- Dernier changement d'etat : le delai d'un
+-- geste « en cours » court depuis lui, et
+-- chaque transition le compare (un seul
+-- essai a la fois).
+alter table public.booking_attempts
+  add column if not exists refund_updated_at
+    timestamptz;
+
 -- annulation_en_cours : geste reserve, canal
 --   pas encore confirme
 -- remboursement_en_cours : canal a confirme
@@ -59,6 +75,8 @@ alter table public.booking_attempts
   add constraint booking_attempts_annulation
   check ((refund_cents is null
       or refund_cents >= 0)
+    and (refund_base_cents is null
+      or refund_base_cents >= 0)
     and (refund_status is null
       or refund_status in (
         'annulation_en_cours',

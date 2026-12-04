@@ -19,11 +19,16 @@ process.env.CHANNEL_API_KEY = process.env.CHANNEL_API_KEY || 'k'
 // Stripe et la cle de l'hote : doubles, pour lire ce que `rembourserParDefaut`
 // envoie vraiment (montant, cle d'idempotence).
 const stripeAppels = []
+// Les remboursements DEJA faits chez Stripe sur le paiement : un test les pose.
+const stripeExistants = []
 const origine = Module._load
 Module._load = function (d) {
   if (d === 'stripe') {
     return function FauxStripe (cle) {
-      return { refunds: { create: async (params, opts) => { stripeAppels.push({ cle, params, opts }); return { id: 're_1' } } } }
+      return { refunds: {
+        list: async (params) => { stripeAppels.push({ cle, liste: params }); return { data: stripeExistants.slice(), has_more: false } },
+        create: async (params, opts) => { stripeAppels.push({ cle, params, opts }); stripeExistants.push({ amount: params.amount, status: 'succeeded' }); return { id: 're_1' } }
+      } }
     }
   }
   if (d === './stripe-hote') return { API_VERSION: 'test', cleDeLHote: async () => ({ ok: true, cle: 'rk_test_hote', mode: 'test' }) }
@@ -43,9 +48,13 @@ const tentative = (extra = {}) => ({
   amount_cents: 12000, gift_card_id: 'gc-1', gift_card_cents: 5000, currency: 'EUR',
   cancellation_policy: 'j7', payment_intent_id: 'pi_1', provider_booking_id: 'bk-1',
   guest_first_name: 'Thierry', guest_email: 'v@exemple.fr', lang: 'fr', paid_at: '2026-12-04T10:00:00Z',
-  cancelled_at: null, cancelled_by: null, refund_cents: null, refund_status: null, refund_error: null,
+  cancelled_at: null, cancelled_by: null, refund_cents: null, refund_base_cents: null, refund_status: null, refund_error: null,
+  refund_updated_at: null,
   ...extra
 })
+// Un geste deja commence : `refund_updated_at` porte son dernier etat.
+const commence = (etat, il, extra = {}) => tentative({ cancelled_at: il, refund_updated_at: il, refund_cents: 7000,
+  refund_base_cents: 0, refund_status: etat, ...extra })
 const snapshot = (extra = {}) => ({
   provider: 'channex', status: 'confirmed', source: 'Offline',
   arrival: '2027-01-19', departure: '2027-01-20', amount: 120, currency: 'EUR',
@@ -89,9 +98,10 @@ function deps (o = {}) {
   const ordre = []
   const d = {
     ordre,
-    emails: [], alarmes: [], crs: [], remb: [],
-    annulerCRS: async (bien, id, resa) => { ordre.push('crs'); d.crs.push({ id, resa }); return o.crs || { ok: true } },
-    rembourser: async (sb, t, cents) => { ordre.push('stripe'); d.remb.push({ t, cents }); return o.stripe || { ok: true } },
+    emails: [], alarmes: [], crs: [], remb: [], lus: 0,
+    annulerCRS: async (bien, id, resa) => { ordre.push('crs'); d.crs.push({ id, resa }); if (o.crsLeve) throw new Error('reseau'); return o.crs || { ok: true } },
+    lireStripe: async () => { d.lus++; return o.lecture || { ok: true, rendu: o.rendu || 0 } },
+    rembourser: async (sb, t, cents, opts) => { ordre.push('stripe'); d.remb.push({ t, cents, opts }); if (o.stripeLeve) throw new Error('lecture stripe_accounts'); return o.stripe || { ok: true } },
     prevenir: async (sb, t, bien, opts) => { ordre.push('email'); d.emails.push(opts.annulation) },
     alerter: async (t, bien, cause) => { d.alarmes.push(cause) },
     maintenant: () => o.maintenant || AUJ
@@ -153,24 +163,55 @@ test('le canal d\'ABORD, Stripe ensuite, l\'e-mail a la fin ; le geste est trace
   assert.deepStrictEqual(d.emails[0], { rembourse: '70.00 EUR', carte_remonte: true, deja_rembourse: false, remboursement_en_attente: false })
 })
 
-test('canal en echec : RIEN n\'est rembourse, et le geste est rendu', async () => {
+test('canal qui REFUSE (4xx) : rien n\'est rembourse, et le geste est rendu', async () => {
   const sb = fauxSupabase([tentative()]); const d = deps({ crs: { ok: false, status: 422 } })
   const r = await annuler(sb, d)
   assert.strictEqual(r.ok, false)
   assert.strictEqual(r.code, 'echec_crs')
-  assert.match(r.error, /Rien n'a été remboursé/)
+  assert.match(r.error, /Rien n'a été annulé ni remboursé/)
   assert.deepStrictEqual(d.remb, [])
   assert.deepStrictEqual(d.emails, [])
   const t = sb.lignes[0]
   assert.deepStrictEqual([t.cancelled_at, t.refund_status, t.refund_cents], [null, null, null])
 })
 
-test('canal en exception : meme issue qu\'un refus', async () => {
-  const sb = fauxSupabase([tentative()]); const d = deps()
-  d.annulerCRS = async () => { throw new Error('reseau') }
+test('REVIEW 1, CONSTAT 5 : canal sans reponse claire (coupure, 5xx) — le geste RESTE, l\'alarme sonne, rien n\'est rembourse', async () => {
+  for (const o of [{ crsLeve: true }, { crs: { ok: false, status: 0 } }, { crs: { ok: false, status: 503 } }, { crs: { ok: false, status: 429 } }]) {
+    const sb = fauxSupabase([tentative()]); const d = deps(o)
+    const r = await annuler(sb, d)
+    assert.strictEqual(r.code, 'annulation_incertaine', JSON.stringify(o))
+    assert.deepStrictEqual(d.remb, [])
+    assert.strictEqual(d.alarmes.length, 1)
+    assert.match(d.alarmes[0], /SANS REPONSE CLAIRE.*70\.00 EUR restent a rembourser/)
+    const t = sb.lignes[0]
+    assert.deepStrictEqual([t.refund_status, t.refund_cents], ['annulation_en_cours', 7000], 'le geste n\'est PAS rendu')
+  }
+})
+
+test('incertain puis rejeu (plus de 3 min) : reservation deja annulee chez le canal -> on rembourse sans re-annuler', async () => {
+  const sb = fauxSupabase([commence('annulation_en_cours', '2027-01-05T09:00:00Z')]); const d = deps()
+  const r = await annuler(sb, d, { snapshot: snapshot({ status: 'cancelled' }) })
+  assert.strictEqual(r.remboursement, 'fait')
+  assert.deepStrictEqual(d.ordre, ['stripe', 'email'])
+  assert.strictEqual(d.emails.length, 1, 'premier vrai passage : le voyageur est prevenu')
+})
+
+test('au REJEU, un refus du canal ne rend jamais le geste (il a peut-etre deja annule)', async () => {
+  const sb = fauxSupabase([commence('annulation_en_cours', '2027-01-05T09:00:00Z')]); const d = deps({ crs: { ok: false, status: 422 } })
   const r = await annuler(sb, d)
-  assert.strictEqual(r.code, 'echec_crs')
-  assert.deepStrictEqual(d.remb, [])
+  assert.strictEqual(r.code, 'annulation_incertaine')
+  assert.deepStrictEqual([sb.lignes[0].refund_status, sb.lignes[0].refund_cents], ['annulation_en_cours', 7000])
+})
+
+test('REVIEW 1, CONSTAT 2 : une exception APRES le canal ne fait pas dire « rien n\'a ete annule »', async () => {
+  const sb = fauxSupabase([tentative()]); const d = deps({ stripeLeve: true })
+  const r = await annuler(sb, d)
+  assert.strictEqual(r.ok, true)
+  assert.strictEqual(r.annulee, true)
+  assert.strictEqual(r.remboursement, 'echec')
+  assert.strictEqual(sb.lignes[0].refund_status, 'echec')
+  assert.strictEqual(d.alarmes.length, 1)
+  assert.strictEqual(d.emails.length, 1, 'le voyageur apprend l\'annulation')
 })
 
 test('Stripe en echec : annulee quand meme, alarme qui reveille, e-mail sans montant', async () => {
@@ -188,18 +229,19 @@ test('Stripe en echec : annulee quand meme, alarme qui reveille, e-mail sans mon
 })
 
 test('rejeu apres echec : le MONTANT DU GESTE, pas celui de la page ; pas de second appel au canal', async () => {
-  const sb = fauxSupabase([tentative({ cancelled_at: '2027-01-05T09:00:00Z', refund_cents: 7000, refund_status: 'echec' })])
+  const sb = fauxSupabase([commence('echec', '2027-01-05T09:59:00Z')])
   const d = deps()
   const r = await annuler(sb, d, { montantCents: 1 })
   assert.strictEqual(r.remboursement, 'fait')
   assert.deepStrictEqual(d.crs, [], 'le canal a deja annule')
   assert.strictEqual(d.remb[0].cents, 7000)
+  assert.deepStrictEqual(d.remb[0].opts.base, 0, 'la base du geste part avec l\'essai')
   assert.strictEqual(d.emails.length, 1, 'le voyageur apprend que l\'argent est parti')
   assert.strictEqual(d.emails[0].rembourse, '70.00 EUR')
 })
 
 test('rejeu qui echoue encore : aucun second e-mail au voyageur', async () => {
-  const sb = fauxSupabase([tentative({ cancelled_at: '2027-01-05T09:00:00Z', refund_cents: 7000, refund_status: 'echec' })])
+  const sb = fauxSupabase([commence('echec', '2027-01-05T09:00:00Z')])
   const d = deps({ stripe: { ok: false, raison: 'x' } })
   await annuler(sb, d)
   assert.deepStrictEqual(d.emails, [])
@@ -207,7 +249,7 @@ test('rejeu qui echoue encore : aucun second e-mail au voyageur', async () => {
 })
 
 test('double geste : le second clic ne lance ni canal ni remboursement', async () => {
-  const sb = fauxSupabase([tentative({ cancelled_at: new Date(AUJ.getTime() - 30000).toISOString(), refund_cents: 7000, refund_status: 'annulation_en_cours' })])
+  const sb = fauxSupabase([commence('annulation_en_cours', new Date(AUJ.getTime() - 30000).toISOString())])
   const d = deps()
   const r = await annuler(sb, d)
   assert.strictEqual(r.status, 409)
@@ -236,7 +278,7 @@ test('deux gestes simultanes : la reservation conditionnelle n\'en laisse passer
 })
 
 test('annulation morte en route (plus de 3 min) : le rejeu refait le canal puis rembourse', async () => {
-  const sb = fauxSupabase([tentative({ cancelled_at: '2027-01-05T09:00:00Z', refund_cents: 7000, refund_status: 'annulation_en_cours' })])
+  const sb = fauxSupabase([commence('annulation_en_cours', '2027-01-05T09:00:00Z')])
   const d = deps()
   const r = await annuler(sb, d)
   assert.strictEqual(r.remboursement, 'fait')
@@ -244,7 +286,7 @@ test('annulation morte en route (plus de 3 min) : le rejeu refait le canal puis 
 })
 
 test('deja annulee et remboursee : refus, rien ne repart', async () => {
-  const sb = fauxSupabase([tentative({ cancelled_at: '2027-01-04T09:00:00Z', refund_cents: 7000, refund_status: 'fait' })])
+  const sb = fauxSupabase([commence('fait', '2027-01-04T09:00:00Z')])
   const d = deps()
   const r = await annuler(sb, d)
   assert.strictEqual(r.code, 'deja_annulee')
@@ -353,30 +395,120 @@ test('payload d\'une vente du moteur : client complet et marque `meta` conserves
 
 // ═══ 6. Le remboursement Stripe par defaut ════════════════════════════════════
 
-test('Stripe : montant du geste, cle `bkan_` distincte de `bkrf_`, marque d\'origine', async () => {
-  stripeAppels.length = 0
+const parDefaut = (d) => ({ annulerCRS: d.annulerCRS, prevenir: d.prevenir, alerter: d.alerter, maintenant: d.maintenant })
+
+test('Stripe : relu AVANT, puis le montant du geste, cle `bkan_` par essai, marque d\'origine', async () => {
+  stripeAppels.length = 0; stripeExistants.length = 0
   const sb = fauxSupabase([tentative()])
-  const d = deps(); delete d.rembourser
   const r = await A.annuler(sb, { compte: COMPTE, identite: MEMBRE, bien: BIEN, snapshot: snapshot(), raw: RAW, bookingId: 'bk-1', montantCents: 7000 },
-    { annulerCRS: d.annulerCRS, prevenir: d.prevenir, alerter: d.alerter, maintenant: d.maintenant })
+    parDefaut(deps()))
   assert.strictEqual(r.remboursement, 'fait')
-  assert.strictEqual(stripeAppels.length, 1)
-  const a = stripeAppels[0]
+  const creations = stripeAppels.filter(a => a.params)
+  assert.strictEqual(creations.length, 1)
+  assert.ok(stripeAppels.findIndex(a => a.liste) < stripeAppels.findIndex(a => a.params), 'Stripe est RELU avant de rendre')
+  const a = creations[0]
   assert.strictEqual(a.cle, 'rk_test_hote')
   assert.deepStrictEqual(a.params, { payment_intent: 'pi_1', amount: 7000, reason: 'requested_by_customer',
     metadata: { source: 'hotesmart-annulation', tentative: 'att-1' } })
-  assert.deepStrictEqual(a.opts, { idempotencyKey: 'bkan_att-1' })
+  assert.match(a.opts.idempotencyKey, /^bkan_att-1_\d+$/)
+  assert.doesNotMatch(a.opts.idempotencyKey, /^bkrf_/)
+})
+
+test('REVIEW 1, CONSTAT 1 (SECURITE) : un remboursement fait A LA MAIN apres l\'alarme n\'est jamais rendu une seconde fois', async () => {
+  stripeAppels.length = 0; stripeExistants.length = 0
+  // Le geste a decide 7000 ; Stripe avait rendu 0 a ce moment. L'essai a
+  // echoue, l'alarme est partie, Thierry a rendu 7000 a la main chez Stripe.
+  stripeExistants.push({ amount: 7000, status: 'succeeded' })
+  const sb = fauxSupabase([commence('echec', '2027-01-04T09:00:00Z')])
+  const d = deps()
+  const r = await A.annuler(sb, { compte: COMPTE, identite: MEMBRE, bien: BIEN, snapshot: snapshot({ status: 'cancelled' }), raw: RAW, bookingId: 'bk-1', montantCents: 7000 },
+    parDefaut(d))
+  assert.strictEqual(r.remboursement, 'fait')
+  assert.strictEqual(stripeAppels.filter(a => a.params).length, 0, 'RIEN ne repart')
+})
+
+test('rendu a la main EN PARTIE : seul le reste part', async () => {
+  stripeAppels.length = 0; stripeExistants.length = 0
+  stripeExistants.push({ amount: 2000, status: 'succeeded' }, { amount: 9999, status: 'failed' })
+  const sb = fauxSupabase([commence('echec', '2027-01-04T09:00:00Z')])
+  await A.annuler(sb, { compte: COMPTE, identite: MEMBRE, bien: BIEN, snapshot: snapshot({ status: 'cancelled' }), raw: RAW, bookingId: 'bk-1', montantCents: 7000 },
+    parDefaut(deps()))
+  const c = stripeAppels.filter(a => a.params)
+  assert.strictEqual(c.length, 1)
+  assert.strictEqual(c[0].params.amount, 5000, 'un remboursement REFUSE ne compte pas comme rendu')
+})
+
+test('la base du geste : ce que Stripe avait DEJA rendu avant n\'est pas pris pour un rendu du geste', async () => {
+  stripeAppels.length = 0; stripeExistants.length = 0
+  stripeExistants.push({ amount: 2000, status: 'succeeded' })   // geste commercial d'avant l'annulation
+  const sb = fauxSupabase([commence('echec', '2027-01-04T09:00:00Z', { refund_cents: 5000, refund_base_cents: 2000 })])
+  await A.annuler(sb, { compte: COMPTE, identite: MEMBRE, bien: BIEN, snapshot: snapshot({ status: 'cancelled' }), raw: RAW, bookingId: 'bk-1', montantCents: 5000 },
+    parDefaut(deps()))
+  assert.strictEqual(stripeAppels.filter(a => a.params)[0].params.amount, 5000)
+})
+
+test('REVIEW 1, CONSTAT 3 : deux rejeux simultanes — un seul essai part', async () => {
+  const sb = fauxSupabase([commence('echec', '2027-01-04T09:00:00Z')])
+  const d1 = deps(); const d2 = deps()
+  const [r1, r2] = await Promise.all([annuler(sb, d1), annuler(sb, d2)])
+  assert.strictEqual(d1.remb.length + d2.remb.length, 1)
+  assert.deepStrictEqual([r1, r2].map(r => r.code || r.remboursement).sort(), ['en_cours', 'fait'])
+  assert.strictEqual(sb.lignes[0].refund_status, 'fait')
+  assert.deepStrictEqual(d1.alarmes.concat(d2.alarmes), [], 'aucune fausse alarme')
+})
+
+test('REVIEW 1, CONSTAT 6 : un geste commercial deja rendu chez Stripe reduit le maximum', async () => {
+  const sb = fauxSupabase([tentative()]); const d = deps({ rendu: 2000 })
+  const trop = await annuler(sb, d, { montantCents: 7000 })
+  assert.strictEqual(trop.code, 'montant_hors_bornes')
+  assert.deepStrictEqual([trop.minimum_cents, trop.maximum_cents], [5000, 5000])
+  const ok = await annuler(sb, deps({ rendu: 2000 }), { montantCents: 5000 })
+  assert.strictEqual(ok.remboursement, 'fait')
+  assert.strictEqual(sb.lignes[0].refund_base_cents, 2000)
+})
+
+test('Stripe illisible au geste : refus AVANT tout, rien n\'est annule', async () => {
+  const sb = fauxSupabase([tentative()]); const d = deps({ lecture: { ok: false, raison: 'panne' } })
+  const r = await annuler(sb, d)
+  assert.strictEqual(r.code, 'stripe_illisible')
+  assert.deepStrictEqual(d.ordre, [])
+  assert.strictEqual(sb.lignes[0].cancelled_at, null)
+})
+
+test('un « en cours » se compte depuis son DERNIER etat, pas depuis le geste', async () => {
+  const sb = fauxSupabase([commence('remboursement_en_cours', '2027-01-05T08:00:00Z',
+    { refund_updated_at: new Date(AUJ.getTime() - 60000).toISOString() })])
+  const d = deps()
+  const r = await annuler(sb, d)
+  assert.strictEqual(r.code, 'en_cours')
+  assert.deepStrictEqual(d.ordre, [])
 })
 
 // ═══ 7. L'apercu ══════════════════════════════════════════════════════════════
 
 test('apercu : bornes, parts et etat du geste', async () => {
   const sb = fauxSupabase([tentative()])
-  const a = await A.apercu(sb, { compte: COMPTE, bookingId: 'bk-1' }, { maintenant: () => AUJ })
+  const a = await A.apercu(sb, { compte: COMPTE, bookingId: 'bk-1' }, { maintenant: () => AUJ, lireStripe: async () => ({ ok: true, rendu: 0 }) })
   assert.strictEqual(a.ok, true)
   assert.deepStrictEqual(
     [a.total_cents, a.carte_cents, a.banque_cents, a.minimum_cents, a.maximum_cents, a.carte_remonte, a.politique, a.annulable, a.etat],
     [12000, 5000, 7000, 7000, 7000, true, 'j7', true, null])
   const vide = await A.apercu(fauxSupabase([]), { compte: COMPTE, bookingId: 'bk-1' }, { maintenant: () => AUJ })
   assert.strictEqual(vide.status, 404)
+})
+
+test('apercu d\'un geste commence : son etat et son montant, sans relire Stripe', async () => {
+  let lus = 0
+  const a = await A.apercu(fauxSupabase([commence('echec', '2027-01-05T09:00:00Z')]), { compte: COMPTE, bookingId: 'bk-1' },
+    { maintenant: () => AUJ, lireStripe: async () => { lus++; return { ok: true, rendu: 0 } } })
+  assert.deepStrictEqual([a.etat, a.rembourse_cents], ['echec', 7000])
+  assert.strictEqual(lus, 0)
+  const illisible = await A.apercu(fauxSupabase([tentative()]), { compte: COMPTE, bookingId: 'bk-1' },
+    { maintenant: () => AUJ, lireStripe: async () => ({ ok: false }) })
+  assert.strictEqual(illisible.code, 'stripe_illisible')
+})
+
+test('refusCertain : 4xx du canal, hors « reessayez »', () => {
+  for (const s of [400, 403, 404, 409, 422]) assert.strictEqual(A.refusCertain(s), true, String(s))
+  for (const s of [0, undefined, 408, 425, 429, 500, 502, 503]) assert.strictEqual(A.refusCertain(s), false, String(s))
 })

@@ -821,8 +821,31 @@ sur `booking_attempts`).
   remboursé. Stripe refusé → `refund_status = 'echec'`, `alerterReveil`, fiche
   ouverte avec « Réessayer ». Le rejeu rembourse **le montant du geste**, jamais
   celui de la page.
-- **Clé Stripe `bkan_<tentative>`**, distincte de `bkrf_` (échec de création) :
-  même clé et autre montant, Stripe refuse — un second montant ne part pas.
+- **On ne rend jamais deux fois : Stripe est RELU avant chaque essai** (review 1,
+  constat 1, sécurité). Au geste, ce que Stripe a déjà rendu sur le paiement
+  (un geste commercial fait à la main) réduit le maximum et devient
+  `refund_base_cents`. À chaque essai, ce qui a été rendu **depuis** le geste —
+  par nous, ou à la main après une alarme — est déduit, et seul le reste part.
+  Une clé d'idempotence seule n'y suffisait pas : elle ne vit que 24 h chez
+  Stripe et ne voit pas un remboursement fait à la main. Clé
+  `bkan_<tentative>_<essai>`, distincte de `bkrf_` (échec de création).
+- **Chaque transition est conditionnelle** (état + `refund_updated_at` lus) : deux
+  « Réessayer » simultanés ne passent pas tous deux, et un `echec` ne recouvre
+  jamais un `fait`. Le délai d'un « en cours » (3 min) court depuis le dernier
+  changement d'état.
+- **Un canal sans réponse claire n'est pas un refus** : 4xx du canal (hors 408,
+  425, 429) = refus certain, geste rendu ; coupure ou 5xx = issue incertaine, le
+  geste reste, l'alarme sonne, et le rejeu relit la réservation (active : on
+  ré-annule ; annulée : on rembourse). Au rejeu, jamais « certain ».
+- **Après le canal, rien ne lève** : une exception (clé Stripe illisible…)
+  devient un échec du remboursement, alarme comprise — l'hôte ne lit jamais
+  « rien n'a été annulé » quand le canal a annulé.
+- **Un geste commencé se reprend** : l'aperçu rend son état et son montant, la
+  fiche propose « Réessayer » ou « Reprendre l'annulation » au montant enregistré.
+- **Écart connu, mineur** : le délai de la carte se juge au jour du geste ici, et
+  au `created_at` de l'événement de synchro chez le consommateur 5 (jusqu'à
+  5 min plus tard). Un geste à 23:58 le dernier jour du délai peut annoncer une
+  carte qui ne sera pas recréditée (review 1, constat 8).
 - **La carte cadeau n'est pas touchée ici.** Le consommateur 5
   (`lib/booking-changes-dispatch.js`) la recrédite quand Channex renvoie
   l'annulation, dans le délai. L'e-mail la dit donc **au futur**. Un test garde

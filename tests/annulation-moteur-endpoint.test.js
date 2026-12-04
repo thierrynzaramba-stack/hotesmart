@@ -36,7 +36,8 @@ const remise = (o = {}) => {
     booking_attempts: o.sansTentative ? [] : [{ id: 'att-1', user_id: COMPTE, status: 'booked', arrival: ARRIVEE, departure: DEPART,
       amount_cents: 12000, gift_card_id: 'gc-1', gift_card_cents: 5000, currency: 'EUR', cancellation_policy: 'j7',
       payment_intent_id: 'pi_1', provider_booking_id: 'bk-1', guest_email: 'v@exemple.fr', lang: 'fr',
-      cancelled_at: null, cancelled_by: null, refund_cents: null, refund_status: null, refund_error: null }]
+      cancelled_at: null, cancelled_by: null, refund_cents: null, refund_base_cents: null, refund_status: null, refund_error: null,
+      refund_updated_at: null }]
   }
   etat.sansRaw = !!o.sansRaw
 }
@@ -85,7 +86,14 @@ Module._load = function (d) {
   }
   if (d === '../lib/channels' || d === './channels') return canal
   if (d === './stripe-hote') return { API_VERSION: 'test', cleDeLHote: async () => ({ ok: true, cle: 'rk_test', mode: 'test' }) }
-  if (d === 'stripe') return function () { return { refunds: { create: async (p, o) => { etat.stripe.push({ p, o }); return { id: 're_1' } } } } }
+  if (d === 'stripe') {
+    return function () {
+      return { refunds: {
+        list: async () => ({ data: etat.stripe.map(x => ({ amount: x.p.amount, status: 'succeeded' })), has_more: false }),
+        create: async (p, o) => { etat.stripe.push({ p, o }); return { id: 're_1' } }
+      } }
+    }
+  }
   if (d === './moteur-creation') {
     return {
       prevenirVoyageur: async (sb, t, bien, sorte, ref, opts) => { etat.emails.push({ sorte, ref, ...opts.annulation }) },

@@ -15,12 +15,12 @@ const Module = require('node:module')
 process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'http://localhost'
 process.env.SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || 'test'
 
-const etat = { hote: null, plateforme: [] }
+const etat = { hote: null, plateforme: [], incidents: [], reponseHote: null }
 const origine = Module._load
 Module._load = function (d, ...reste) {
-  if (d === './email-guestflow') return { envoyerHtml: async o => { etat.hote = o; return { ok: true, id: 'm' } } }
+  if (d === './email-guestflow') return { envoyerHtml: async o => { etat.hote = o; return etat.reponseHote || { ok: true, id: 'm' } } }
   if (d === './platform-notify') return { sendPlatformEmail: async (to, sujet, html) => { etat.plateforme.push({ sujet }); return { ok: true } } }
-  if (d === './founder-notify') return { reportIncident: async () => {} }
+  if (d === './founder-notify') return { reportIncident: async (type, o) => { etat.incidents.push({ type, ...o }) } }
   return origine.apply(this, [d, ...reste])
 }
 const { envoyerAnnulation, envoyerConfirmation, T } = require('../lib/email-voyageur')
@@ -101,4 +101,17 @@ test('le relais de la creation : `prevenirVoyageur(..., \'annulation\')` porte c
   assert.match(corps, /70\.00 EUR vous ont été remboursés/)
   assert.match(corps, /Payé par carte bancaire 70\.00 EUR/)
   assert.match(corps, /\+33 6 00 00 00 00/)
+})
+
+test('REVIEW 1, CONSTAT 9 : l\'alerte de repli NOMME l\'e-mail d\'annulation (et la confirmation garde ses mots)', async () => {
+  etat.incidents = []; etat.reponseHote = { ok: false, raison: 'brevo_non_configure' }
+  try {
+    const r = await envoyerAnnulation({ ...RESA, rembourse: '70.00 EUR' })
+    assert.strictEqual(r.canal, 'plateforme')
+    assert.match(etat.incidents[0].detail, /^L'e-mail d'annulation est PARTI, mais sous l'identite HoteSmart/)
+    assert.doesNotMatch(etat.incidents[0].detail, /confirmation/i)
+    etat.incidents = []
+    await envoyerConfirmation(RESA)
+    assert.match(etat.incidents[0].detail, /^La confirmation est PARTIE/)
+  } finally { etat.reponseHote = null }
 })

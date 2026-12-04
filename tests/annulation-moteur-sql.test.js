@@ -53,9 +53,11 @@ test('la contrainte : montant positif, statut connu, statut toujours date', asyn
     await db.query('update booking_attempts set refund_status = $2 where id = $1', [id, st])
   }
   await leve('update booking_attempts set refund_cents = -1 where id = $1', [id], /booking_attempts_annulation/)
+  await leve('update booking_attempts set refund_base_cents = -1 where id = $1', [id], /booking_attempts_annulation/)
+  await db.query('update booking_attempts set refund_base_cents = 2000, refund_updated_at = now() where id = $1', [id])
   await leve(`update booking_attempts set refund_status = 'rembourse' where id = $1`, [id], /booking_attempts_annulation/)
   await leve('update booking_attempts set cancelled_at = null where id = $1', [id], /booking_attempts_annulation/)
   // Le geste RENDU (canal en echec) : tout a null ensemble, c'est permis.
   await db.query(`update booking_attempts set cancelled_at = null, cancelled_by = null, refund_cents = null,
-    refund_status = null, refund_error = null where id = $1`, [id])
+    refund_base_cents = null, refund_status = null, refund_error = null, refund_updated_at = null where id = $1`, [id])
 })

@@ -94,14 +94,18 @@ garder et appeler.
    le geste est **rendu** (`cancelled_at` remis à `null`), rien n'est remboursé,
    l'hôte lit « L'annulation n'a pas pu être transmise. Rien n'a été remboursé. »
 5. **Rembourser chez Stripe** `refund_cents` (si > 0 ; statut
-   `remboursement_en_cours` pendant l'appel), clé
-   d'idempotence **`bkan_<tentative>`** — distincte de `bkrf_` (remboursement
-   d'échec de création). Même clé + autre montant = Stripe refuse : un second
-   montant ne peut pas partir.
+   `remboursement_en_cours` pendant l'appel). **Stripe est relu avant chaque
+   essai** : ce qui a été rendu depuis le geste (par nous ou à la main) est
+   déduit, seul le reste part — jamais deux fois. Clé d'idempotence
+   `bkan_<tentative>_<essai>`, distincte de `bkrf_` (échec de création).
    - Succès → `refund_status = 'fait'`.
    - Échec → `refund_status = 'echec'`, `refund_error`, **alarme qui réveille**
      (`alerterReveil`, pas `alerter` : l'anti-spam d'une heure ferait taire le
-     second cas), et la fiche propose « Réessayer le remboursement ».
+     second cas) qui demande de rembourser à la main chez Stripe, et la fiche
+     restée ouverte propose « Réessayer le remboursement ».
+   - Le canal sans réponse claire (coupure, 5xx) n'est pas un refus : le geste
+     reste, l'alarme sonne, le rejeu relit la réservation. Seul un 4xx du canal
+     rend le geste.
 6. **E-mail au voyageur** — ne bloque jamais (§8).
 
 **Pourquoi le canal avant Stripe.** Rembourser d'abord puis rater l'annulation
@@ -131,7 +135,9 @@ Sur `booking_attempts` :
 | `cancelled_at` | timestamptz | moment du geste ; `null` = pas annulée par ce chemin |
 | `cancelled_by` | uuid | **identité** de qui a cliqué (titulaire ou membre), pas le compte |
 | `refund_cents` | integer | montant décidé, part bancaire, figé au geste |
+| `refund_base_cents` | integer | ce que Stripe avait déjà rendu au moment du geste |
 | `refund_status` | text | `annulation_en_cours`, `remboursement_en_cours`, `fait`, `echec`, `aucun` (montant 0) |
+| `refund_updated_at` | timestamptz | dernier changement d'état : délai de 3 min et transitions conditionnelles |
 | `refund_error` | text | raison de l'échec, sans secret |
 
 Contrainte `booking_attempts_annulation` : `refund_cents >= 0`, statut connu, et un
@@ -144,8 +150,10 @@ l'application). Éprouvée sur un vrai Postgres (PGlite) :
 ## 7. Serveur — `api/reservation-directe.js`
 
 - **`GET ?propertyId=…&bookingId=…` (nouveau) : l'aperçu.** Rend `{ politique,
-  dansDelai, total, carte, banque, minimum, maximum, devise, carteRemonte }` pour
-  une vente du moteur ; 404 sinon. Lu **au clic**, jamais au chargement de la
+  dansDelai, total, carte, banque, dejaRendu, minimum, maximum, devise,
+  carteRemonte, etat, rembourse }` pour une vente du moteur ; 404 sinon. Il relit
+  Stripe (ce qui a déjà été rendu) tant que le geste n'a pas commencé ; un
+  geste commencé rend son état et son montant. Lu **au clic**, jamais au chargement de la
   page. `Cache-Control: private, no-store` posé avant le premier refus.
 - **`DELETE`** :
   - vente du moteur **sans** `remboursementCents` → **409 `reservation_moteur`** :
