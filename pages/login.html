@@ -14,6 +14,11 @@
     .tabs { display: flex; gap: 0; margin-bottom: 24px; border-bottom: 0.5px solid var(--border); }
     .tab { padding: 8px 16px; font-size: 13px; cursor: pointer; color: var(--text2); border-bottom: 2px solid transparent; margin-bottom: -1px; }
     .tab.active { color: var(--text); border-bottom-color: var(--green); font-weight: 500; }
+    /* Lien vers la politique de confidentialité : exigé dans l'application par
+       le Play Store (règle « User Data »), visible avant toute connexion. */
+    .login-legal { text-align: center; margin-top: 24px; }
+    .login-legal a { font-size: 11px; color: var(--text2); text-decoration: none; }
+    .login-legal a:hover { text-decoration: underline; }
   </style>
 </head>
 <body>
@@ -83,6 +88,8 @@
     <button class="btn btn-primary" style="width:100%" id="btn-register">Créer mon compte</button>
     <div class="error" id="reg-error"></div>
   </div>
+
+  <div class="login-legal"><a href="/confidentialite">Politique de confidentialité</a></div>
 </div>
 
 <script type="module">

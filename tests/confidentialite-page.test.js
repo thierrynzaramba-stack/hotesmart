@@ -122,6 +122,51 @@ test('elle dit ce que la suppression du compte laisse, tant que le code le laiss
     'la suppression du compte a changé : mettez à jour la rubrique 6 de la page, puis ce test')
 })
 
+// Charge une page de l'application dans jsdom, SANS exécuter ses scripts,
+// avec ses feuilles locales (<link rel="stylesheet" href="/…">) injectées pour
+// que getComputedStyle voie les mêmes règles que le navigateur.
+function domDe (f) {
+  const { JSDOM } = require('jsdom')
+  let html = lire(f)
+  html = html.replace(/<link[^>]+rel="stylesheet"[^>]+href="(\/[^"?]+)[^"]*"[^>]*>/g, (tout, href) => {
+    const local = path.join(RACINE, href)
+    return fs.existsSync(local) ? `<style>${fs.readFileSync(local, 'utf8')}</style>` : tout
+  })
+  return new JSDOM(html).window
+}
+// Visible = ni l'élément ni AUCUN de ses ancêtres n'est masqué (attribut
+// `hidden`, ou `display: none` calculé, feuilles et style en ligne compris).
+function masquePar (win, el) {
+  for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+    if (n.hasAttribute('hidden') || win.getComputedStyle(n).display === 'none') {
+      return n.id ? `#${n.id}` : `<${n.tagName.toLowerCase()} class="${n.className}">`
+    }
+  }
+  return null
+}
+
+test('l’application mène à la page : écran de connexion et page Compte (règle « User Data » du Play Store)', () => {
+  // Google exige un lien vers la politique DANS l'application, en plus du
+  // champ de la Play Console (vérifié dans la doc le 4 décembre 2026, KB §4).
+  // Les zones qu'un geste de l'utilisateur masque ou montre : le lien ne doit
+  // vivre dans AUCUNE d'elles, sinon il disparaît d'un onglet ou d'un état.
+  const CAS = {
+    'pages/login.html': ['form-login', 'form-register'],
+    'pages/compte.html': ['del-step1', 'del-step2']
+  }
+  for (const [f, zones] of Object.entries(CAS)) {
+    const win = domDe(f)
+    const liens = [...win.document.querySelectorAll('a[href="/confidentialite"]')]
+    assert.equal(liens.length, 1, `${f} : un lien vers /confidentialite, et un seul`)
+    const lien = liens[0]
+    assert.equal(lien.textContent.trim(), 'Politique de confidentialité', `${f} : libellé du lien`)
+    assert.equal(masquePar(win, lien), null, `${f} : le lien est masqué par ${masquePar(win, lien)}`)
+    for (const id of zones) {
+      assert.equal(lien.closest(`#${id}`), null, `${f} : le lien est dans #${id}, qui se masque selon l'onglet ou l'état`)
+    }
+  }
+})
+
 test('elle est lisible sans connexion et ne charge rien d’extérieur', () => {
   assert.doesNotMatch(SANS_COMMENTAIRES, /<script/i, 'aucun script : rien à exécuter pour lire une politique')
   // Ressources : seules les polices hébergées chez nous. Un lien Google Fonts

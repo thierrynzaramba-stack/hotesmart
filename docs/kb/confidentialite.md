@@ -136,3 +136,75 @@ Contre-épreuves du test renforcé, chaque fichier restauré après : une
 dépendance `twilio` ajoutée → rouge ; Microsoft retiré de la page → rouge ;
 un `fetch` vers un hôte inconnu dans `components/sidebar.js` → rouge ; un
 `@import` externe dans `shared/ui.css` → rouge.
+
+## 4. Le lien dans l'application (constat 20) — vérifié dans la doc Google
+
+**Vérifié le 4 décembre 2026, à la demande de Thierry, avant d'avancer.** La
+règle « User Data » de Google Play (support.google.com, article 10144311)
+exige de TOUTES les applications un lien vers la politique dans le champ de la
+Play Console ET un lien ou le texte de la politique dans l'application
+elle-même ; l'aide de la Play Console (article 9815348) le répète, « même si
+l'application n'accède à aucune donnée personnelle ». Ne pas mettre de lien
+n'était donc pas une option.
+
+**Décision de Thierry (4 décembre 2026) : un lien discret** « Politique de
+confidentialité » :
+- en bas de l'écran de connexion (`pages/login.html`), HORS des deux
+  formulaires, donc visible sur l'onglet Connexion comme sur Inscription ;
+- sur la page Compte (`pages/compte.html`), dans le bloc « Supprimer mon
+  compte ».
+
+Le test charge chaque page dans jsdom (scripts non exécutés, feuilles locales
+injectées) et exige : un seul lien, son libellé, qu'il ne soit masqué ni par
+lui-même ni par AUCUN ancêtre (`hidden` ou `display: none` calculé), et qu'il
+ne vive dans aucune zone que l'interface masque selon l'onglet ou l'état
+(`#form-login`, `#form-register` ; `#del-step1`, `#del-step2`). Première
+version trop faible, relevée par la review ci-dessous ; contre-épreuves de la
+version corrigée, toutes rouges : lien dans `#form-register` ; `hidden` ou
+`display:none` en ligne sur le bloc du lien (Compte) ; lien dans `#del-step2` ;
+`display: none` dans la feuille (connexion) ; `<div hidden>` autour du bloc
+(connexion) ; lien retiré (Compte).
+
+**Case performance : sans objet.** Un lien statique, aucune requête, aucun
+fichier chargé en plus.
+
+⚠ **La même page Google pèse sur la dette 171.** La règle de suppression de
+compte exige qu'une suppression demandée efface les données liées au compte ;
+seules peuvent rester celles gardées pour une raison légitime (sécurité,
+fraude, obligation réglementaire), et il faut le dire. Les offres de cartes
+cadeaux encore valables peuvent relever de cette exception ; le journal des
+appels d'IA, les photos et les factures envoyées, non. **Recommandation faite
+à Thierry : solder la dette 171 avant la publication de l'application.**
+
+⚠ **Et la page Compte dit déjà plus que le code** : « Toutes vos données
+(réservations, messages, configurations, ménages) seront supprimées » — vrai
+pour ces quatre familles, faux pour ce que liste la dette 171. Non modifié dans
+ce lot (l'accord de Thierry portait sur le lien) : question posée.
+
+### Trace de la review du lien (4 décembre 2026)
+
+Sous-agent, arbre `/home/claude/hs-conf`, branche `pwa-lot-5-confidentialite`,
+diff non commité sur `f586708e54ec4b7cd3c6552b8612a2362c008905`. Les quatre
+fichiers qu'elle cite sont ceux du diff. Copiée telle quelle :
+
+> Le lien lui-même est correct sur les deux pages. Ce sont les tests qui sont trop faibles : ils peuvent passer au vert alors que le lien est masqué ou mal placé, et la KB les décrit comme plus solides qu'ils ne le sont. Aucun constat bloquant.
+>
+> **Arbre lu :** `/home/claude/hs-conf`, branche `pwa-lot-5-confidentialite`, tête `f586708e54ec4b7cd3c6552b8612a2362c008905`, diff non commité. Rien n'a été modifié dans l'arbre (`git status` identique avant et après).
+>
+> **Compte des tests** — 67 tests, 67 verts, 0 rouge.
+>
+> **1. Mineur — tests/confidentialite-page.test.js:139-140 — le test de placement passe si le lien est dans le formulaire d'inscription.** Le test vérifie seulement que `<div class="login-legal">` apparaît après `reg-error` dans le texte du fichier. Il ne vérifie pas que le lien est sorti de `#form-register`. Contre-épreuve sur une copie dans /tmp : lien placé entre `reg-error` et le `</div>` de fermeture de `#form-register`. Le lien n'est alors plus visible sur l'onglet Connexion, et le test reste vert. Correctif suggéré : vérifier l'élément parent du lien (`.login-box` direct, ou aucun ancêtre `#form-login` / `#form-register`) avec jsdom.
+>
+> **2. Mineur — tests/confidentialite-page.test.js:134 — le contrôle « lien masqué » ne regarde que la balise `<a>`.** Masquer un élément qui contient le lien n'est pas détecté. Contre-épreuves, toutes vertes : compte, `<div class="compte-legal" hidden>` ; compte, `style="display:none"` sur ce même div ; compte, lien déplacé dans `#del-step2` (masqué au chargement) ; login, `.login-legal { display: none; }` dans la feuille de style ; login, `<div hidden>` placé autour de `.login-legal`. Sur login, `hidden` ou `style` posés sur `.login-legal` lui-même font bien rougir le test, mais par hasard : la recherche du texte exact ne trouve plus rien. Ce n'est pas le contrôle de masquage qui agit.
+>
+> **3. Mineur — docs/kb/confidentialite.md:157 — la KB affirme plus que ce que le test vérifie.** « Le test vérifie … l'absence de masquage, et la place du lien » est faux au sens fort, d'après les constats 1 et 2. Les deux contre-épreuves citées dans la KB sont exactes. Il manque le cas symétrique, lien dans le formulaire d'inscription, qui reste vert.
+>
+> **Vérifié et juste.** Dans jsdom, la chaîne des parents est login : `a < div.login-legal < div.login-box` ; compte : `a < div.compte-legal < div.compte-card < div.compte-wrap`. Le code des onglets ne bascule que `#form-login` et `#form-register`. Sur compte.html, `del-step1` et `del-step2` sont des voisins du lien, pas des parents. Balises `<div>` équilibrées. Contraste `--text2` sur blanc ≈ 5,3:1. `href="/confidentialite"` absolu, marche depuis `/pages/login.html` comme depuis `/login` ; le service worker laisse passer la navigation au réseau. Le nouveau test rougit contre le code d'avant. Le reste du §4 est exact.
+>
+> **Hors du diff (existait déjà).** Dans pages/login.html, `?mode=signup` appelle `onglet.click()` avant que les écouteurs des onglets soient posés. Ce clic ne fait donc rien et l'onglet Inscription ne s'ouvre pas. À signaler à la session qui tient le parcours d'invitation.
+
+**Suite donnée.** Constats 1 et 2 : test réécrit sur jsdom (ancêtres et zones
+masquables), les cinq contre-épreuves de la review rougissent désormais. Constat
+3 : le §4 dit ce que le test vérifie vraiment. Aucun constat de sécurité : pas
+de nouvelle review. Le défaut hors du diff (`?mode=signup` sans effet) est
+signalé au chef de file.

@@ -21,6 +21,10 @@
     .compte-back:hover { color: var(--text); }
     .danger-btn { background: transparent; border: 0.5px solid var(--border); color: var(--text2); border-radius: var(--radius); padding: 8px 14px; cursor: pointer; font-size: 12px; font-family: inherit; }
     .danger-btn:hover { color: #E24B4A; border-color: #E24B4A; }
+    /* Lien vers la politique de confidentialité : exigé dans l'application par
+       le Play Store (règle « User Data »), à côté de la suppression du compte. */
+    .compte-legal { font-size: 12px; margin-bottom: 16px; }
+    .compte-legal a { color: var(--text2); }
   </style>
 </head>
 <body>
@@ -84,6 +88,7 @@
     <div class="compte-section-sub">
       Cette action est <strong>définitive</strong>. Toutes vos données (réservations, messages, configurations, ménages) seront supprimées. Aucune récupération possible.
     </div>
+    <div class="compte-legal"><a href="/confidentialite">Politique de confidentialité</a></div>
     <div id="del-step1">
       <button class="btn" id="btn-show-delete" style="border: 0.5px solid #FCA5A5; color: #991B1B; background: white;">Je veux supprimer mon compte</button>
     </div>
