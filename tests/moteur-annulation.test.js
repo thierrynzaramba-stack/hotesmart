@@ -546,18 +546,33 @@ test('REVIEW 2, CONSTAT B : l\'etat ne s\'ecrit pas apres le canal — alarme, �
   assert.match(d.alarmes[0], /l'etat n'a pas pu s'ecrire.*A REMBOURSER A LA MAIN/)
 })
 
-test('REVIEW 2, CONSTAT D : un rejeu qui trouve l\'argent deja rendu ne renvoie pas l\'e-mail', async () => {
+test('REVIEW 3, CONSTAT 1 : un rejeu qui trouve l\'argent deja rendu PREVIENT le voyageur (l\'essai mort n\'a peut-etre rien envoye)', async () => {
+  // Premier essai : canal annule, Stripe rend 7000, puis la fonction meurt
+  // avant `fait` et avant l'e-mail. Le rejeu trouve l'argent rendu.
   const sb = fauxSupabase([commence('remboursement_en_cours', '2027-01-05T09:00:00Z')])
   const d = deps({ stripe: { ok: true, rendu: 0, deja: 7000 } })
   const r = await annuler(sb, d)
   assert.strictEqual(r.remboursement, 'fait')
-  assert.deepStrictEqual(d.emails, [])
+  assert.strictEqual(d.emails.length, 1, 'un e-mail en double vaut mieux qu\'un voyageur jamais prevenu')
+  assert.strictEqual(d.emails[0].rembourse, '70.00 EUR')
+})
+
+test('un « en cours » fige qui echoue au rejeu : le voyageur recoit l\'annulation (« en cours de traitement »)', async () => {
+  const sb = fauxSupabase([commence('remboursement_en_cours', '2027-01-05T09:00:00Z')])
+  const d = deps({ stripe: { ok: false, raison: 'x' } })
+  await annuler(sb, d)
+  assert.strictEqual(d.emails.length, 1)
+  assert.strictEqual(d.emails[0].remboursement_en_attente, true)
 })
 
 test('REVIEW 2, CONSTAT E : l\'alarme dit ce qui est arrive au voyageur', async () => {
   const sb1 = fauxSupabase([tentative()]); const d1 = deps({ stripe: { ok: false, raison: 'x' } })
   await annuler(sb1, d1)
   assert.match(d1.alarmes[0], /Le voyageur a ete prevenu que le remboursement est en cours/)
+  assert.match(d1.alarmes[0], /REFUSE ou est SANS REPONSE.*VERIFIER chez Stripe/, 'review 3, constat 3 : verifier avant de rendre a la main')
+  const sbI = fauxSupabase([tentative()]); const dI = deps({ stripe: { ok: false, raison: 'x' }, mail: { ok: false, incertain: true } })
+  await annuler(sbI, dI)
+  assert.match(dI.alarmes[0], /PEUT-ETRE parti/, 'review 3, constat 2')
   const sb2 = fauxSupabase([tentative()]); const d2 = deps({ stripe: { ok: false, raison: 'x' }, mail: { ok: false } })
   await annuler(sb2, d2)
   assert.match(d2.alarmes[0], /L'e-mail au voyageur N'EST PAS parti/)

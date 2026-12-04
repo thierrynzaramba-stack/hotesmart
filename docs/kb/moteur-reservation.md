@@ -833,13 +833,17 @@ sur `booking_attempts`).
   chez Stripe (review 2, constat A). Et un essai meurt avant qu'un autre puisse
   commencer : appel Stripe borné (20 s, un rejeu) et `api/reservation-directe.js`
   à `maxDuration: 60` dans `vercel.json`, sous le délai de 3 min. Contrepartie :
-  Stripe garde 24 h le refus d'une clé, donc « Réessayer » sur le même état
-  rejoue le même refus — l'alarme demande déjà de rembourser à la main.
+  Stripe garde 24 h le résultat d'une clé (un refus, ou une erreur 5xx de
+  Stripe), donc « Réessayer » sur le même état rejoue ce résultat — l'alarme
+  fait déjà vérifier chez Stripe et rembourser à la main ce qui manque.
 - **Une écriture d'état en panne n'est pas « un autre essai a la main »** : après
   le canal, elle déclenche l'alarme (« à rembourser à la main ») et la réponse
   « annulée, remboursement en échec » — jamais « patientez » (review 2, constat B).
-- **L'e-mail « remboursé » ne part que si cet essai a rendu de l'argent** (ou au
-  premier passage) ; l'alarme dit si l'e-mail au voyageur est parti.
+- **L'e-mail « remboursé » part toujours quand l'argent est rendu**, même par un
+  rejeu qui n'a rien rendu lui-même : un essai mort a pu ne rien envoyer, et un
+  e-mail en double vaut mieux qu'un voyageur jamais prévenu (review 3,
+  constat 1). L'alarme dit si l'e-mail au voyageur est parti, peut-être parti,
+  ou non, et fait vérifier chez Stripe avant tout remboursement à la main.
 - **Chaque transition est conditionnelle** (état + `refund_updated_at` lus) : deux
   « Réessayer » simultanés ne passent pas tous deux, et un `echec` ne recouvre
   jamais un `fait`. Le délai d'un « en cours » (3 min) court depuis le dernier
