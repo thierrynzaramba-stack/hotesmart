@@ -235,3 +235,11 @@ demande d'effacement y serait perdue. Contre-épreuve : une adresse
 chez le bureau d'enregistrement de hotesmart.fr, à la main ; tant qu'il
 n'existe pas, la page promet une adresse morte. **Condition de mise en ligne :
 envoyer un e-mail à contact@hotesmart.fr et le voir arriver dans le Gmail.**
+
+**Renvoi créé et éprouvé le 6 décembre 2026.** Chez IONOS (pack E-mail Basic
+de hotesmart, contrat 92857811), redirection contact@hotesmart.fr →
+la boîte Gmail de Thierry, créée sur son « oui » ; redirections illimitées
+dans ce pack, aucun achat. Les e-mails renvoyés ne passent pas par le filtre
+anti-spam d'IONOS. Test de Thierry à 23:03 : un e-mail envoyé depuis une autre
+adresse est **reçu** dans le Gmail. La condition de mise en ligne de ce
+paragraphe est remplie.
