@@ -1827,5 +1827,8 @@
   "yfe.suppr_fait": "«{nom}» se ha eliminado.",
   "yfe.suppr_deja": "«{nom}» ya se había eliminado.",
   "yfe.ajout_fait_non_relu": "«{nom}» se ha añadido, pero no se ha podido volver a cargar la lista: recargue la página para verlo.",
-  "yfe.suppr_reste": "«{nom}» se ha eliminado en estas fechas, pero otra entrada con el mismo nombre, muy cercana, sigue en la lista."
+  "yfe.suppr_reste": "«{nom}» se ha eliminado en estas fechas, pero otra entrada con el mismo nombre, muy cercana, sigue en la lista.",
+  "nouveau.checkin": "Hora de llegada",
+  "nouveau.checkout": "Hora de salida",
+  "nouveau.heures_aide": "Se envían a sus huéspedes en sus mensajes. Podrá cambiarlas en la ficha del alojamiento."
 }

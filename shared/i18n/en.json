@@ -1827,5 +1827,8 @@
   "yfe.suppr_fait": "“{nom}” has been deleted.",
   "yfe.suppr_deja": "“{nom}” had already been deleted.",
   "yfe.ajout_fait_non_relu": "“{nom}” has been added, but the list could not be reloaded: reload the page to see it.",
-  "yfe.suppr_reste": "“{nom}” has been deleted on these dates, but another entry with the same name, very close by, remains in the list."
+  "yfe.suppr_reste": "“{nom}” has been deleted on these dates, but another entry with the same name, very close by, remains in the list.",
+  "nouveau.checkin": "Check-in time",
+  "nouveau.checkout": "Check-out time",
+  "nouveau.heures_aide": "Sent to your guests in your messages. You can change them later on the listing page."
 }
