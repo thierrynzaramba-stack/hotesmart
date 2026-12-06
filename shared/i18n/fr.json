@@ -1113,6 +1113,7 @@
   "messages.code_pending": "code créé, pas encore envoyé",
   "messages.code_sent": "code envoyé",
   "messages.deja_partie": "Cette réponse vient de partir.",
+  "messages.retiree_hote_a_repondu": "Retirée : vous avez déjà répondu au voyageur.",
   "messages.delai_aide": "Au premier passage suivant, vérifié toutes les 5 minutes.",
   "messages.delai_arriere_confirm": "{n} proposition(s) déjà en attente pourraient partir seules sans attendre le délai choisi. « Laisser partir » enregistre votre délai et les laisse partir. « Garder pour validation » enregistre votre délai et les désarme : elles ne partiront que sur votre clic Envoyer. Fermer cette fenêtre n’enregistre rien.",
   "messages.delai_autre": "Autre…",

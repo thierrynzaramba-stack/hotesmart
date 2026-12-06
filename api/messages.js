@@ -307,8 +307,11 @@ async function cloreProposition(req, res) {
 // ⚠ Rien ne part d'ici : l'envoi au voyageur a déjà eu lieu, par le chemin
 // d'envoi existant. Et rien n'est écrit dans le journal `conversations` : il
 // porte les réponses de l'AGENT, et celle-ci est celle de l'hôte.
-// ⚠ Le cron ne clôt jamais une tâche `pending` quand l'hôte répond : sans ce
-// geste, la carte et la ligne « À valider » d'Aujourd'hui resteraient.
+// ⚠ Depuis la dette 166 (2 décembre 2026), le cron CLÔT aussi la tâche quand
+// l'hôte répond (`fermerApresReponseHote`, lib/cron-classify.js) — mais au
+// passage suivant, et seulement pour une réponse de moins de deux heures. Ce
+// geste reste celui qui fait partir la carte et la ligne « À valider »
+// d'Aujourd'hui tout de suite.
 async function cloreInfo (req, res) {
   const garde = await requirePermission(req, res, {
     domaine: 'messages', niveau: 'write', compteDelegue: true })
@@ -787,10 +790,11 @@ async function lireEnDirect (req, res) {
       // `pending` ne doit JAMAIS sortir dans `taches`, que la page affiche en
       // proposition : « Envoyer » y partirait avec `suggested_reply`, qui est
       // une NOTE INTERNE pour l'hôte.
-      // ⚠ LES PLUS RÉCENTES D'ABORD, puis remises à l'endroit : une tâche
-      // `pending` n'est jamais close par le cron quand l'hôte répond à la main,
-      // donc un fil peut en accumuler — en ASC, la borne des 50 couperait
-      // justement la proposition du jour.
+      // ⚠ LES PLUS RÉCENTES D'ABORD, puis remises à l'endroit : un fil peut
+      // accumuler des tâches `pending` — la clôture par le cron quand l'hôte
+      // répond (dette 166) ne vaut que pour les réponses de moins de deux
+      // heures, et les anciennes tâches restent — en ASC, la borne des 50
+      // couperait justement la proposition du jour.
       let qt = supabase.from('agent_tasks')
         .select('id, book_id, property_id, guest_name, task_type, summary, suggested_reply, status, created_at, updated_at, send_after, suspendu_le, modifie_le, sub_tasks')
         .eq('user_id', userId).eq('book_id', fil).in('status', ['pending_validation', 'pending'])

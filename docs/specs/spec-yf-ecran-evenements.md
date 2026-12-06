@@ -1218,7 +1218,7 @@ refuse aussi de couper (`actif`) autre chose qu'une date commerciale (400
 
 ### 19.5 Dettes
 
-- **Dette 162 — « se comporte comme » n'est pas proposé à l'ajout d'un
+- **Dette 170 — « se comporte comme » n'est pas proposé à l'ajout d'un
   événement** (décision 6). L'ancienne fenêtre le proposait (« Ressemble à »,
   cinq modèles du moteur) ; la page ne le propose pas. Quand l'ancienne
   fenêtre redirigera (étape 4), un hôte ne pourra plus le choisir : un

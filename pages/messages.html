@@ -813,11 +813,20 @@ async function lancerEnvoi (c, entree) {
         entree.reservee = true
       } catch (err) {
         if (err.status === 409) {
-          noteReglage(t('messages.deja_partie'))
+          noteReglage(t(cleDuRefusDeReservation(err)))
           const liste = envoisDe(c.bookId)
           liste.splice(liste.indexOf(entree), 1)
           retirerTache(x)
           etat.enEdition = null
+          // ⚠ PROPOSITION RETIRÉE : LE TEXTE DE L'HÔTE N'EST PAS PERDU (review 2
+          // de la dette 166, constat 4). Il l'avait réécrit, rien n'est parti :
+          // il revient dans la saisie, l'hôte décide. Seulement dans le fil de
+          // cette entrée, et seulement si la saisie est vide — jamais par-dessus
+          // un autre texte.
+          if (err.body && err.body.statut === 'expired' && String(etat.ouverte) === String(c.bookId)) {
+            const saisie = $('[data-bind="texte"]')
+            if (saisie && !saisie.value.trim()) { saisie.value = entree.texte; ajusterHauteur(saisie) }
+          }
           renderFil()
           return
         }
@@ -1391,7 +1400,7 @@ async function envoyerProposition (id) {
     await cloreTache(x, 'done', texte, c)
   } catch (err) {
     if (err.status === 409) {
-      noteReglage(t('messages.deja_partie'))
+      noteReglage(t(cleDuRefusDeReservation(err)))
       retirerTache(x)
       return
     }
@@ -1406,6 +1415,16 @@ async function envoyerProposition (id) {
     x.etatEnvoi = 'echec'
     renderFil()
   }
+}
+// ⚠ UN 409 DE `reserver` NE VEUT PAS TOUJOURS DIRE « PARTIE » (review 1 de la
+// dette 166, constat 4). Depuis la dette 166, le cron RETIRE une proposition
+// quand l'hôte a répondu (`expired`) : la page encore ouverte, un clic sur
+// « Envoyer » annonçait alors un envoi qui n'avait pas eu lieu. Le serveur rend
+// le statut lu dans le corps (`statut`).
+function cleDuRefusDeReservation (err) {
+  return err && err.body && err.body.statut === 'expired'
+    ? 'messages.retiree_hote_a_repondu'
+    : 'messages.deja_partie'
 }
 function modifierProposition (id) {
   const x = tacheParId(id)

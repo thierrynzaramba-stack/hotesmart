@@ -1113,6 +1113,7 @@
   "messages.code_pending": "code created, not sent yet",
   "messages.code_sent": "code sent",
   "messages.deja_partie": "That reply has just gone out.",
+  "messages.retiree_hote_a_repondu": "Withdrawn: you have already replied to the guest.",
   "messages.delai_aide": "At the next pass, checked every 5 minutes.",
   "messages.delai_arriere_confirm": "{n} pending reply(ies) could go out on their own without waiting for the chosen delay. “Let them go out” saves your delay and lets them go. “Keep for my approval” saves your delay and disarms them: they will only go out when you click Send. Closing this window saves nothing.",
   "messages.delai_autre": "Other…",
