@@ -119,14 +119,6 @@
   const session = await getSession()
   if (session) window.location.href = APRES_CONNEXION
 
-  // ⚠ `mode=signup` ouvre l'onglet Inscription. Le parcours d'invitation propose
-  // « Créer un compte » : sans cela, les deux boutons menaient au meme onglet
-  // Connexion, et l'invite qui n'a pas encore de compte devait deviner.
-  if (new URLSearchParams(location.search).get('mode') === 'signup') {
-    const onglet = document.querySelector('.tab[data-tab="signup"]')
-    if (onglet) onglet.click()
-  }
-
   document.querySelectorAll('.tab').forEach(tab => {
     tab.addEventListener('click', function() {
       document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'))
@@ -136,6 +128,19 @@
       document.getElementById('form-register').style.display = isLogin ? 'none' : 'block'
     })
   })
+
+  // ⚠ `mode=signup` ouvre l'onglet Inscription. Le parcours d'invitation propose
+  // « Créer un compte » : sans cela, les deux boutons menaient au meme onglet
+  // Connexion, et l'invite qui n'a pas encore de compte devait deviner.
+  // ⚠ ET CE BLOC VIENT APRÈS LES ÉCOUTEURS DES ONGLETS, JAMAIS AVANT (dette 175,
+  // 6 décembre 2026) : posé au-dessus, `onglet.click()` partait sur un onglet
+  // qui n'écoutait encore rien, ne faisait donc rien, et « Créer un compte »
+  // ouvrait la Connexion depuis le 19 octobre (6754f48e). Le test
+  // tests/login-mode-signup.test.js exécute les deux blocs dans l'ordre du fichier.
+  if (new URLSearchParams(location.search).get('mode') === 'signup') {
+    const onglet = document.querySelector('.tab[data-tab="signup"]')
+    if (onglet) onglet.click()
+  }
 
   document.getElementById('btn-login').addEventListener('click', async () => {
     const email = document.getElementById('login-email').value
