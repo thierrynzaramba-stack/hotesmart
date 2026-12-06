@@ -37,6 +37,13 @@ const BORNE_HAUTE = /^and\(stay_end\.not\.is\.null,stay_end\.lte\.([^)]+)\),and\
 const BORNE_BASSE = /^and\(stay_end\.not\.is\.null,stay_end\.gte\.([^)]+)\),and\(stay_end\.is\.null,received_at\.gte\.([^)]+)\)$/
 const A_UNE_DATE = 'stay_end.not.is.null,received_at.not.is.null'
 
+// ⚠ LES DEUX ERES DE L'ATTRIBUTION (spec-attribution-avis-menage §2.4), ecrites
+// d'apres la semantique SQL et non recopiees du module : `stay_start` est un
+// `date` ; sans lui, `received_at` (un INSTANT) contre minuit UTC. Un avis sans
+// aucune date n'est d'aucune ere — les deux expressions sont fausses pour lui.
+const ERE_MENAGES = /^stay_start\.gte\.(\d{4}-\d{2}-\d{2}),and\(stay_start\.is\.null,received_at\.gte\.(\d{4}-\d{2}-\d{2})\)$/
+const ERE_AVANT = /^stay_start\.lt\.(\d{4}-\d{2}-\d{2}),and\(stay_start\.is\.null,received_at\.lt\.(\d{4}-\d{2}-\d{2})\)$/
+
 const VOYAGEUR_A_ECRIT = 'overall_score.gt.0,content.neq.,content_public.neq.'
 const TEXTE_SEUL = 'content.neq.,content_public.neq.'
 
@@ -56,6 +63,19 @@ function evaluerOr (ligne, expression) {
     if (ligne.stay_end) return String(ligne.stay_end).slice(0, 10) >= basse[1]
     if (!ligne.received_at) return false
     return instantDe(ligne.received_at) >= instantDe(basse[2])
+  }
+
+  const ereM = ERE_MENAGES.exec(e)
+  if (ereM) {
+    if (ligne.stay_start) return String(ligne.stay_start).slice(0, 10) >= ereM[1]
+    if (!ligne.received_at) return false
+    return instantDe(ligne.received_at) >= instantDe(ereM[2])
+  }
+  const ereA = ERE_AVANT.exec(e)
+  if (ereA) {
+    if (ligne.stay_start) return String(ligne.stay_start).slice(0, 10) < ereA[1]
+    if (!ligne.received_at) return false
+    return instantDe(ligne.received_at) < instantDe(ereA[2])
   }
 
   // ⚠ Un avis SANS aucune date n'est dans aucune periode, meme non bornee :
@@ -110,4 +130,19 @@ function passeEmbed (ligne, filtres, evenements) {
   return true
 }
 
-module.exports = { evaluerOr, passeEmbed }
+// L'embed `menages!inner(provider_id, user_id)` : la voie 0, le menage qui a
+// PREPARE le sejour. Jointure INTERNE sur `ota_reviews.menage_id`, et les deux
+// filtres de l'embed honores : la personne ET le compte (defense en profondeur).
+// ⚠ Sans filtre `menages.*`, la ligne passe : ce n'est pas cette voie.
+function passeEmbedMenage (ligne, filtres, menages) {
+  const presta = filtres['menages.provider_id']
+  const compte = filtres['menages.user_id']
+  if (presta === undefined && compte === undefined) return true
+  const m = (menages || []).find(x => x.id === ligne.menage_id)
+  if (!m) return false                        // `!inner` : pas de menage, pas de ligne
+  if (presta !== undefined && String(m.provider_id) !== String(presta)) return false
+  if (compte !== undefined && String(m.user_id) !== String(compte)) return false
+  return true
+}
+
+module.exports = { evaluerOr, passeEmbed, passeEmbedMenage }

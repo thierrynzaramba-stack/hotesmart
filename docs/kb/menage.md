@@ -310,8 +310,10 @@ séjour-là** — le seul retour qui aide à lire un planning.
 - **Seulement sur un ménage PASSÉ**, jugé en heure de Paris. Un avis ne peut pas concerner un
   séjour qui n'a pas eu lieu : ce serait au mieux l'avis d'un autre séjour du même bien, au pire
   un rattachement faux présenté comme un fait ;
-- **rattaché par le couple (bien, réservation)**, jamais sur le seul booking — ni `booking_uid`
-  ni `property_id_ref` n'ont d'unicité globale (REVIEW.md règle 1) ;
+- ⚠️ **rattaché au ménage qui a PRÉPARÉ le séjour** (`ota_reviews.menage_id`, depuis le
+  6 décembre 2026 — voir la section dédiée en fin de fichier). L'ancien rapprochement par le
+  couple (bien, réservation) posait le pouce sur le ménage du DÉPART du voyageur, donc sur le
+  mauvais ménage ;
 - **`statut = 'confirme'` seulement** : c'est la validation humaine. Une détection en attente
   n'est pas un fait, et l'afficher sur un planning en ferait un ;
 - **rien quand il n'y a rien.** Un ménage sans avis rattaché, ou dont le verdict est
@@ -1820,8 +1822,10 @@ Un second onglet apparaît à côté de « Planning » **quand l'hôte le permet
   rendu public**. À ne pas citer ailleurs.
 - **Jamais** : le nom du voyageur, le texte complet de l'avis, la note. Le serveur ne les envoie
   pas (`api/menages-public.js`, `action=avis`).
-- **Quels avis** : ceux des ménages qui lui sont attribués — soit par `menage_events`, soit par
-  une **période déclarée** (`prestataire_periodes`). Un avis non attribuable reste **non attribué**.
+- **Quels avis** : depuis la bascule du 3 septembre 2026, ceux des séjours qu'elle a
+  **préparés** (le ménage qu'elle porte, `ota_reviews.menage_id`) ; avant, ceux attribués par
+  `menage_events` ou par une **période déclarée** (`prestataire_periodes`). Un avis non
+  attribuable reste **non attribué** (section « Chaque avis va à la personne… », fin de fichier).
 - **Un avis sans extrait** (la règle de l'étage 1 n'en pose jamais ; la requalification par
   l'hôte l'efface) affiche **« sans détail rapporté »**, jamais une carte vide : un reproche
   muet ne peut être ni vérifié ni situé.
@@ -5474,3 +5478,22 @@ le code d'accès (KB codes-acces.md).
   À guetter au premier cycle de cron après le merge : `[arrival-code] lecture des sejours
   precedents echec` — un bien qui passerait alors de « code envoyé » à « code retenu ».
 
+## Chaque avis va à la personne du ménage qui a préparé le séjour (6 décembre 2026)
+
+Spec : `docs/specs/spec-attribution-avis-menage.md`. Question de Thierry : « pourquoi Lena Lou
+n'a pas de commentaire sur ses ménages faits ». Mesuré en production : 24 séjours préparés par
+elle sur Ofuro Futari avec un avis validé, 10 compliments, **0 attribué** — et Tiphaine les
+comptait tous par une période ouverte « sans fin ».
+
+- **Le lien** : `ota_reviews.menage_id`, le dernier ménage de départ du même bien (non annulé,
+  pas un ménage de l'hôte) au plus tard le jour d'arrivée du voyageur. Écrit par la seule
+  fonction SQL `rattacher_avis_au_menage()`, appelée chaque jour par
+  `lib/cron-rattacher-menages.js` ; la migration rattache l'historique au collage.
+- **La personne** : celle qui porte ce ménage (`menages.provider_id`), lue à chaque affichage.
+- **La bascule, le 3 septembre 2026** : un avis dont le séjour commence ce jour-là ou après (sans
+  séjour connu : reçu ce jour-là ou après) ne s'attribue QUE par son ménage. Avant : les deux
+  voies d'origine (`menage_events`, périodes déclarées), inchangées. Deux ères disjointes, aucun
+  avis compté deux fois.
+- **Non rattaché** reste non rattaché : sans date d'arrivée, sans ménage avant elle, ou deux
+  ménages de départ le même jour.
+- Le **pouce du planning** se pose sur le ménage qui a préparé le séjour.

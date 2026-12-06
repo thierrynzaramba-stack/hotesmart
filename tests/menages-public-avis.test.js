@@ -52,6 +52,11 @@ function preparer ({ avis = [AVIS_BASE], droits = { self_view_reviews: true },
                      // et le test ne pourrait pas distinguer « aucun avis par
                      // menage » de « la voie 1 ne marche plus ».
                      evenements = [],
+                     // ⚠ Les menages de `menages` (voie 0, le menage qui a
+                     // PREPARE le sejour). Sans eux l'embed `menages!inner` ne
+                     // retient rien — et sans `passeEmbedMenage` ci-dessous, ce
+                     // double rendrait a la voie 0 TOUS les avis du compte.
+                     menagesPrepares = [],
                      ratioPeriode = null,     // ce que porte public_tokens
                      erreurToken = null,      // panne de lecture du token
                      erreurProfil = null,     // panne de lecture du profil
@@ -125,6 +130,7 @@ function preparer ({ avis = [AVIS_BASE], droits = { self_view_reviews: true },
             (a.f.ai_clean_verdict == null || v.ai_clean_verdict === a.f.ai_clean_verdict) &&
             (a.f.property_id_ref == null || v.property_id_ref === a.f.property_id_ref) &&
             FAUX.passeEmbed(v, a.f, evenements) &&
+            FAUX.passeEmbedMenage(v, a.f, menagesPrepares) &&
             (a.ors || []).every(e => FAUX.evaluerOr(v, e)) &&
             a.ins.every(f => f.v.includes(String(v[f.c]))))
           return { data: a.head ? null : d, count: d.length, error: null }
@@ -386,6 +392,27 @@ test('la prestataire ne voit QUE les avis qui lui sont attribués', async () => 
   assert.strictEqual(res.body.avis.length, 1)
   assert.strictEqual(res.body.avis[0].id, 'avis-1')
   assert.ok(!JSON.stringify(res.body).includes('ne la concerne pas'))
+})
+
+test('elle voit les avis des séjours QU\'ELLE a préparés, jamais ceux d\'une collègue', async () => {
+  // ⚠ LE CAS RÉEL DU 6 DÉCEMBRE 2026 (spec-attribution-avis-menage) : depuis la
+  // bascule, une période ouverte ne lui donne plus le travail des autres, et
+  // le ménage préparé lui donne le sien, même sans période.
+  const apres = { stay_start: '2026-10-10', stay_end: '2026-10-12', received_at: '2026-10-15T00:00:00Z' }
+  preparer({
+    avis: [
+      { ...AVIS_BASE, ...apres, id: 'le-sien', menage_id: 'men-elle', ai_clean_excerpt: 'ménage impeccable' },
+      { ...AVIS_BASE, ...apres, id: 'collegue', menage_id: 'men-autre', ai_clean_excerpt: 'pas le sien' }
+    ],
+    menagesPrepares: [{ id: 'men-elle', user_id: U, provider_id: PROFIL },
+                      { id: 'men-autre', user_id: U, provider_id: 'profil-lena' }]
+  })
+  const handler = require('../api/menages-public')
+  const res = reponse()
+  await handler(req({ detail: '1' }), res)
+  assert.deepStrictEqual(res.body.avis.map(a => a.id), ['le-sien'])
+  assert.strictEqual(res.body.ratio.total, 1)
+  assert.ok(!JSON.stringify(res.body).includes('pas le sien'))
 })
 
 test('PANNE d\'ATTRIBUTION : 503, pas une liste vide silencieuse', async () => {

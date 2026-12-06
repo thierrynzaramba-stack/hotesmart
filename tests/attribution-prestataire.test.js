@@ -11,7 +11,7 @@ process.env.SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || 'test-key
 
 const test = require('node:test')
 const assert = require('node:assert')
-const { avisDuPrestataire, dateDeRattachement, dansLaPeriode } = require('../lib/attribution-prestataire')
+const { avisDuPrestataire, dateDeRattachement, dansLaPeriode, BASCULE } = require('../lib/attribution-prestataire')
 
 const U = 'compte-1', P_REGINA = 'profil-regina', P_TIPH = 'profil-tiphaine'
 
@@ -52,16 +52,21 @@ test('dansLaPeriode : un avis sans date n\'est JAMAIS attribué', () => {
 // La semantique PostgREST que ce double doit honorer (embed `!inner`), partagee.
 const FAUX = require('./faux-postgrest')
 function fauxClient (d = {}, journal = []) {
-  const { profils = [], menages = [], periodes = [], avis = [] } = d
+  // `menages` : les EVENEMENTS (voie 1, `menage_events`). `menagesEntite` : la
+  // table `menages` (voie 0, le menage qui a prepare le sejour).
+  const { profils = [], menages = [], menagesEntite = [], periodes = [], avis = [] } = d
   return {
     from (table) {
-      const a = { table, f: {}, ins: [] }
+      const a = { table, f: {}, ins: [], ors: [] }
       journal.push(a)
       const chain = {
         select () { return chain },
         eq (c, v) { a.f[c] = v; return chain },
         not () { return chain },
         in (c, v) { a.ins.push({ c, v: (v || []).map(String) }); return chain },
+        // ⚠ `or` EST EVALUE, et une expression inconnue LEVE (faux-postgrest) :
+        // le bornage par ere ne peut pas disparaitre sans qu'un test rougisse.
+        or (e) { a.ors.push(String(e)); return chain },
         // ⚠ `order` ET `limit` SONT HONORES. Le code TRONQUE apres avoir trie
         // cote base : un double qui rend les lignes dans l'ordre d'insertion
         // coupe les mauvaises, et le test echoue — ou pire, passe — pour une
@@ -76,18 +81,19 @@ function fauxClient (d = {}, journal = []) {
           // ⚠ Les colonnes de l'EMBED ne sont pas des colonnes d'`ota_reviews` :
           // `passeEmbed` les traite. Les comparer ici rendait le filtre toujours
           // faux — un test rouge pour la mauvaise raison.
-          c.startsWith('menage_events.') ? true
+          c.startsWith('menage_events.') || c.startsWith('menages.') ? true
           : c === 'statut' ? (l.statut || 'confirme') === v : String(l[c]) === String(v))
         const dansIn = (l) => a.ins.every(f => f.v.includes(String(l[f.c])))
         // ⚠ L'embed `menage_events!inner(token, user_id)` : jointure INTERNE et
         // cloisonnement par compte. Une seule implementation, partagee avec les
         // autres doubles d'`ota_reviews` — trois copies auraient diverge.
-        const embed = (l) => FAUX.passeEmbed(l, a.f, menages)
+        const embed = (l) => FAUX.passeEmbed(l, a.f, menages) && FAUX.passeEmbedMenage(l, a.f, menagesEntite)
+        const ors = (l) => a.ors.every(e => FAUX.evaluerOr(l, e))
         if (table === 'profiles') return { data: profils.filter(filtre), error: null }
         if (table === 'menage_events') return { data: menages.filter(filtre), error: null }
         if (table === 'prestataire_periodes') return { data: periodes.filter(filtre), error: null }
         if (table === 'ota_reviews') {
-          let d = avis.filter(l => filtre(l) && dansIn(l) && embed(l))
+          let d = avis.filter(l => filtre(l) && dansIn(l) && embed(l) && ors(l))
           if (a.order) {
             const k = a.order.c
             d = [...d].sort((x, y) => {
@@ -142,8 +148,8 @@ test('un avis HORS de la période déclarée n\'est pas attribué', async () => 
     profils: [TIPHAINE],
     periodes: [{ user_id: U, provider_id: P_TIPH, property_id_ref: 'COL', debut: null, fin: '2026-07-31' }],
     avis: [
-      { id: 'avant', user_id: U, property_id_ref: 'COL', stay_end: '2026-07-15' },
-      { id: 'apres', user_id: U, property_id_ref: 'COL', stay_end: '2026-08-10' }
+      { id: 'avant', user_id: U, property_id_ref: 'COL', stay_start: '2026-07-10', stay_end: '2026-07-15' },
+      { id: 'apres', user_id: U, property_id_ref: 'COL', stay_start: '2026-08-05', stay_end: '2026-08-10' }
     ]
   }), { userId: U, prestataireId: P_TIPH })
   assert.deepStrictEqual(r.ids, ['avant'])
@@ -153,7 +159,7 @@ test('un avis d\'un AUTRE bien n\'est pas attribué', async () => {
   const r = await avisDuPrestataire(fauxClient({
     profils: [TIPHAINE],
     periodes: [{ user_id: U, provider_id: P_TIPH, property_id_ref: 'COL', debut: null, fin: null }],
-    avis: [{ id: 'x', user_id: U, property_id_ref: 'AUTRE', stay_end: '2026-07-15' }]
+    avis: [{ id: 'x', user_id: U, property_id_ref: 'AUTRE', stay_start: '2026-07-10', stay_end: '2026-07-15' }]
   }), { userId: U, prestataireId: P_TIPH })
   assert.deepStrictEqual(r.ids, [])
 })
@@ -163,7 +169,7 @@ test('voie 1 : le ménage précis attribue, même sans période', async () => {
   const r = await avisDuPrestataire(fauxClient({
     profils: [REGINA],
     menages: [{ id: 'm1', user_id: U, token: 'regina-x' }],
-    avis: [{ id: 'a1', user_id: U, menage_event_id: 'm1', property_id_ref: '209413' }]
+    avis: [{ id: 'a1', user_id: U, menage_event_id: 'm1', property_id_ref: '209413', received_at: '2026-08-01T00:00:00Z' }]
   }), { userId: U, prestataireId: P_REGINA })
   assert.deepStrictEqual(r.ids, ['a1'])
   assert.strictEqual(r.parMenage, 1)
@@ -178,7 +184,7 @@ test('une prestataire SANS token n\'a aucun ménage — et c\'est correct', asyn
     profils: [TIPHAINE],
     menages: [{ id: 'm1', user_id: U, token: 'regina-x' }],
     periodes: [{ user_id: U, provider_id: P_TIPH, property_id_ref: 'COL', debut: null, fin: null }],
-    avis: [{ id: 'a1', user_id: U, property_id_ref: 'COL', stay_end: '2026-05-01' }]
+    avis: [{ id: 'a1', user_id: U, property_id_ref: 'COL', stay_start: '2026-04-28', stay_end: '2026-05-01' }]
   }, journal), { userId: U, prestataireId: P_TIPH })
   assert.deepStrictEqual(r.ids, ['a1'])
   assert.strictEqual(r.parPeriode, 1)
@@ -192,7 +198,7 @@ test('un avis pris par les DEUX voies n\'est compté qu\'une fois', async () => 
     profils: [REGINA],
     menages: [{ id: 'm1', user_id: U, token: 'regina-x' }],
     periodes: [{ user_id: U, provider_id: P_REGINA, property_id_ref: '209413', debut: null, fin: null }],
-    avis: [{ id: 'a1', user_id: U, menage_event_id: 'm1', property_id_ref: '209413', stay_end: '2026-05-01' }]
+    avis: [{ id: 'a1', user_id: U, menage_event_id: 'm1', property_id_ref: '209413', stay_start: '2026-04-28', stay_end: '2026-05-01' }]
   }), { userId: U, prestataireId: P_REGINA })
   assert.deepStrictEqual(r.ids, ['a1'])
   assert.strictEqual(r.parMenage, 1)
@@ -238,7 +244,7 @@ test('les ménages d\'un AUTRE compte ne sont jamais lus', async () => {
   const r = await avisDuPrestataire(fauxClient({
     profils: [REGINA],
     menages: [{ id: 'm-autre', user_id: AUTRE, token: 'regina-x' }],
-    avis: [{ id: 'a-autre', user_id: AUTRE, menage_event_id: 'm-autre', property_id_ref: '209413' }]
+    avis: [{ id: 'a-autre', user_id: AUTRE, menage_event_id: 'm-autre', property_id_ref: '209413', received_at: '2026-08-01T00:00:00Z' }]
   }), { userId: U, prestataireId: P_REGINA })
   assert.deepStrictEqual(r.ids, [], 'même token, autre compte : rien')
 })
@@ -247,7 +253,7 @@ test('les périodes d\'un AUTRE compte ne s\'appliquent pas', async () => {
   const r = await avisDuPrestataire(fauxClient({
     profils: [TIPHAINE],
     periodes: [{ user_id: AUTRE, provider_id: P_TIPH, property_id_ref: 'COL', debut: null, fin: null }],
-    avis: [{ id: 'a1', user_id: U, property_id_ref: 'COL', stay_end: '2026-05-01' }]
+    avis: [{ id: 'a1', user_id: U, property_id_ref: 'COL', stay_start: '2026-04-28', stay_end: '2026-05-01' }]
   }), { userId: U, prestataireId: P_TIPH })
   assert.deepStrictEqual(r.ids, [])
 })
@@ -258,8 +264,8 @@ test('les avis d\'un AUTRE compte ne sont jamais attribués', async () => {
     profils: [TIPHAINE],
     periodes: [{ user_id: U, provider_id: P_TIPH, property_id_ref: 'COL', debut: null, fin: null }],
     avis: [
-      { id: 'mien', user_id: U,     property_id_ref: 'COL', stay_end: '2026-05-01' },
-      { id: 'autre', user_id: AUTRE, property_id_ref: 'COL', stay_end: '2026-05-01' }
+      { id: 'mien', user_id: U,     property_id_ref: 'COL', stay_start: '2026-04-28', stay_end: '2026-05-01' },
+      { id: 'autre', user_id: AUTRE, property_id_ref: 'COL', stay_start: '2026-04-28', stay_end: '2026-05-01' }
     ]
   }), { userId: U, prestataireId: P_TIPH })
   assert.deepStrictEqual(r.ids, ['mien'])
@@ -332,7 +338,7 @@ test('la borne globale trie sur la MÊME clé que les requêtes', async () => {
   const recentMaisVieuxSejour = {
     id: 'recu-hier', user_id: U, statut: 'confirme', property_id_ref: 'COL',
     stay_end: '2020-01-01',                       // séjour très ancien
-    received_at: '2026-09-13T00:00:00Z'           // mais reçu hier
+    received_at: '2026-09-01T00:00:00Z'           // mais reçu en dernier (ère d'avant)
   }
   const r = await avisDuPrestataire(fauxClient({
     profils: [REGINA],
@@ -344,5 +350,120 @@ test('la borne globale trie sur la MÊME clé que les requêtes', async () => {
   assert.strictEqual(r.ids.length, MAX_IDS)
   assert.ok(r.ids.includes('recu-hier'),
     'l\'avis reçu hier doit entrer, même si son séjour est de 2020')
+  assert.strictEqual(r.tronque, true)
+})
+
+// ─── La voie 0 : le ménage qui a PRÉPARÉ le séjour (spec-attribution-avis-menage) ─
+// ⚠ LE CAS RÉEL DU 6 DÉCEMBRE 2026. Sur Ofuro Futari, Lena Lou avait préparé
+// 24 séjours notés, 10 compliments, et n'en voyait AUCUN ; Tiphaine, par une
+// période ouverte « sans fin », les comptait tous. Ces tests reproduisent ce
+// bien : trois personnes, une période ouverte, des ménages de la table `menages`.
+
+const P_LENA = 'profil-lena'
+const LENA = { id: P_LENA, account_user_id: U, pwa_token: 'lena-z', active: true }
+const TIPH_ACTIVE = { ...TIPHAINE, pwa_token: 'tiph-y', active: true }
+const OFURO = 'OFURO'
+const MEN_LENA = { id: 'men-lena', user_id: U, provider_id: P_LENA }
+const MEN_TIPH = { id: 'men-tiph', user_id: U, provider_id: P_TIPH }
+const PERIODE_OUVERTE = { user_id: U, provider_id: P_TIPH, property_id_ref: OFURO, debut: '2026-09-14', fin: null }
+const prepareePar = (id, menageId, jour = '2026-10-10') => ({
+  id, user_id: U, property_id_ref: OFURO, menage_id: menageId,
+  stay_start: jour, received_at: jour + 'T12:00:00Z'
+})
+const donneesOfuro = () => ({
+  profils: [LENA, TIPH_ACTIVE],
+  menagesEntite: [MEN_LENA, MEN_TIPH],
+  periodes: [PERIODE_OUVERTE],
+  avis: [prepareePar('par-lena', 'men-lena'), prepareePar('par-tiph', 'men-tiph', '2026-10-20')]
+})
+
+test('voie 0 : l\'avis va à la personne du ménage qui a PRÉPARÉ le séjour', async () => {
+  const r = await avisDuPrestataire(fauxClient(donneesOfuro()), { userId: U, prestataireId: P_LENA })
+  assert.deepStrictEqual(r.ids, ['par-lena'])
+  assert.strictEqual(r.parMenage, 1)
+})
+
+test('après la bascule, une période ouverte ne compte PLUS le travail des autres', async () => {
+  const r = await avisDuPrestataire(fauxClient(donneesOfuro()), { userId: U, prestataireId: P_TIPH })
+  assert.deepStrictEqual(r.ids, ['par-tiph'], 'Tiphaine garde le sien, pas celui de Lena Lou')
+  assert.strictEqual(r.parPeriode, 0)
+})
+
+test('voie 0 : SANS jeton, la personne garde ses ménages', async () => {
+  // Une prestataire qui n'a jamais ouvert sa page a quand même fait le ménage.
+  const r = await avisDuPrestataire(fauxClient({ ...donneesOfuro(), profils: [{ ...LENA, pwa_token: null }] }),
+    { userId: U, prestataireId: P_LENA })
+  assert.deepStrictEqual(r.ids, ['par-lena'])
+})
+
+test('après la bascule, le lien par ÉVÉNEMENT ne compte plus', async () => {
+  // Il visait le ménage d'APRÈS le séjour : la personne prévenue du départ.
+  const r = await avisDuPrestataire(fauxClient({
+    profils: [REGINA],
+    menages: [{ id: 'e1', user_id: U, token: 'regina-x' }],
+    avis: [{ id: 'a1', user_id: U, menage_event_id: 'e1', property_id_ref: '209413',
+             stay_start: '2026-10-01', received_at: '2026-10-08T00:00:00Z' }]
+  }), { userId: U, prestataireId: P_REGINA })
+  assert.deepStrictEqual(r.ids, [])
+})
+
+test('avant la bascule, la voie 0 ne compte pas : les deux ères sont DISJOINTES', async () => {
+  // Le même ménage, de part et d'autre de la bascule (en dur : la veille).
+  const r = await avisDuPrestataire(fauxClient({ ...donneesOfuro(),
+    avis: [prepareePar('vieux', 'men-lena', '2026-09-02'), prepareePar('nouveau', 'men-lena', '2026-09-03')] }),
+  { userId: U, prestataireId: P_LENA })
+  assert.deepStrictEqual(r.ids, ['nouveau'])
+  assert.strictEqual(BASCULE, '2026-09-03', 'la bascule est le jour où `menages` est née')
+})
+
+test('le jour de la bascule appartient à l\'ère des ménages', async () => {
+  const r = await avisDuPrestataire(fauxClient({ ...donneesOfuro(), avis: [prepareePar('pile', 'men-lena', BASCULE)] }),
+    { userId: U, prestataireId: P_LENA })
+  assert.deepStrictEqual(r.ids, ['pile'])
+})
+
+test('sans séjour connu, c\'est la RÉCEPTION qui situe l\'avis', async () => {
+  const sansSejour = (id, recu) => ({ id, user_id: U, property_id_ref: OFURO, menage_id: 'men-lena', stay_start: null, received_at: recu })
+  const r = await avisDuPrestataire(fauxClient({ ...donneesOfuro(), avis: [
+    sansSejour('recu-apres', '2026-09-03T00:00:00Z'), sansSejour('recu-avant', '2026-09-02T23:59:59Z')] }),
+  { userId: U, prestataireId: P_LENA })
+  assert.deepStrictEqual(r.ids, ['recu-apres'])
+})
+
+test('un avis SANS aucune date n\'est d\'aucune ère, donc à personne', async () => {
+  // Le même ménage, deux avis : celui qui a une date lui revient, l'autre non.
+  const r = await avisDuPrestataire(fauxClient({ ...donneesOfuro(),
+    avis: [{ id: 'muet', user_id: U, property_id_ref: OFURO, menage_id: 'men-lena' },
+           prepareePar('date', 'men-lena')] }),
+  { userId: U, prestataireId: P_LENA })
+  assert.deepStrictEqual(r.ids, ['date'])
+})
+
+test('voie 0 : le ménage d\'un AUTRE compte n\'attribue rien', async () => {
+  const r = await avisDuPrestataire(fauxClient({ ...donneesOfuro(),
+    menagesEntite: [{ ...MEN_LENA, user_id: AUTRE }, { id: 'men-lena-2', user_id: U, provider_id: P_LENA }],
+    avis: [prepareePar('autre-compte', 'men-lena'), prepareePar('le-sien', 'men-lena-2', '2026-10-12')] }),
+  { userId: U, prestataireId: P_LENA })
+  assert.deepStrictEqual(r.ids, ['le-sien'])
+})
+
+test('voie 0 : un ménage RÉASSIGNÉ emporte son avis', async () => {
+  // La personne se lit sur le ménage à chaque affichage, jamais figée sur l'avis.
+  // Sans période ici : seul le ménage peut attribuer.
+  const d = donneesOfuro()
+  d.periodes = []
+  d.menagesEntite = [{ ...MEN_LENA, provider_id: P_TIPH }, MEN_TIPH]
+  const lena = await avisDuPrestataire(fauxClient(d), { userId: U, prestataireId: P_LENA })
+  const tiph = await avisDuPrestataire(fauxClient(d), { userId: U, prestataireId: P_TIPH })
+  assert.deepStrictEqual(lena.ids, [])
+  assert.deepStrictEqual(tiph.ids.sort(), ['par-lena', 'par-tiph'])
+})
+
+test('voie 0 : la troncature lève le drapeau', async () => {
+  const { MAX_IDS } = require('../lib/attribution-prestataire')
+  const avis = Array.from({ length: MAX_IDS + 3 }, (_, i) => prepareePar('l' + i, 'men-lena',
+    '2026-1' + (i % 2) + '-' + String((i % 28) + 1).padStart(2, '0')))
+  const r = await avisDuPrestataire(fauxClient({ ...donneesOfuro(), avis }), { userId: U, prestataireId: P_LENA })
+  assert.strictEqual(r.ids.length, MAX_IDS)
   assert.strictEqual(r.tronque, true)
 })

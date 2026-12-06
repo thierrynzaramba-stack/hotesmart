@@ -41,7 +41,9 @@ function fauxClient (lignes = [], journal = [], erreur = null) {
       }
       const evaluerOr = (l, e) => FAUX.evaluerOr(l, e)
       const passeEmbed = (l) =>
-        FAUX.passeEmbed(l, appel.filtres, (fauxClient.attribution || {}).menage_events)
+        FAUX.passeEmbed(l, appel.filtres, (fauxClient.attribution || {}).menage_events) &&
+        // La voie 0 : l'embed `menages!inner(provider_id, user_id)`.
+        FAUX.passeEmbedMenage(l, appel.filtres, (fauxClient.attribution || {}).menages)
       const retenir = (l) =>
         Object.entries(appel.filtres).every(([c, v]) =>
           // ⚠ Les colonnes de l'EMBED ne sont pas des colonnes d'`ota_reviews` :
@@ -49,7 +51,7 @@ function fauxClient (lignes = [], journal = [], erreur = null) {
           // toutes fausses (`l['menage_events.user_id']` n'existe pas), et le
           // filtre n'aurait plus rien retenu — un test rouge pour la mauvaise
           // raison, ce qui est aussi trompeur qu'un test vert pour la mauvaise.
-          c.startsWith('menage_events.') ? true
+          c.startsWith('menage_events.') || c.startsWith('menages.') ? true
           : c === 'statut' ? (l.statut || 'confirme') === v
           // Un avis sans drapeau est visible, comme la colonne `is_hidden` (defaut false).
           : c === 'is_hidden' ? (l.is_hidden === true) === v : l[c] === v) &&
@@ -612,8 +614,11 @@ test('ratio : deux biens aux MÊMES bornes tiennent en une seule voie', async ()
   }
   try {
     const f = await filtresAttribution(fauxClient([]), { userId: 'u1', prestataireId: 'p1' })
-    assert.strictEqual(f.voies.length, 2,
+    // La voie 0 (le menage prepare, spec-attribution-avis-menage) est toujours
+    // la : on compte ici les voies de PERIODE, celles que le regroupement reduit.
+    assert.strictEqual(f.voies.filter(v => v.select === 'id').length, 2,
       'A et B partagent leurs bornes — une seule voie ; C en a d\'autres — la sienne')
+    assert.strictEqual(f.voies.length, 3, 'plus la voie 0, une seule')
 
     const r = await ratioProprete(fauxClient([
       L({ id: 'a', property_id_ref: 'A', stay_end: '2026-07-01', ai_clean_verdict: 'positif' }),
@@ -1269,4 +1274,34 @@ test("une erreur de lecture se DIT, elle ne devient pas une liste vide", async (
   const out = await derniersAvis(sb, { userId: 'moi', maintenant: T_AVIS })
   assert.deepEqual(out, { erreur: true },
     'une panne rendue comme `[]` ferait afficher « Pas encore d avis » a un hote qui en a')
+})
+
+// ─── La voie 0 dans le COMPTEUR (spec-attribution-avis-menage) ─────────────
+// ⚠ LE CAS RÉEL DU 6 DÉCEMBRE 2026, côté chiffre : le volet Équipe et l'en-tête
+// de la page de la prestataire passent par ce compteur. Lena Lou y lisait
+// « — » ; Tiphaine y comptait, par sa période ouverte, les compliments de Lena.
+test('ratio : chacune compte les séjours QU\'ELLE a préparés, et la période ouverte ne déborde plus', async () => {
+  const prepare = (id, menage, verdict) => L({ id, property_id_ref: 'OFURO', menage_id: menage,
+    stay_start: '2026-10-10', received_at: '2026-10-15T00:00:00Z', ai_clean_verdict: verdict })
+  const lignes = [
+    prepare('l1', 'men-lena', 'positif'), prepare('l2', 'men-lena', 'positif'),
+    prepare('t1', 'men-tiph', 'positif'),
+    // Ère d'avant, sur le même bien : la période de Tiphaine le couvre encore.
+    L({ id: 'vieux', property_id_ref: 'OFURO', stay_start: '2026-08-01', received_at: '2026-08-05T00:00:00Z', ai_clean_verdict: 'remarque' })
+  ]
+  const menages = [{ id: 'men-lena', user_id: 'u1', provider_id: 'lena' }, { id: 'men-tiph', user_id: 'u1', provider_id: 'tiph' }]
+  // ⚠ Ce double rend les tables d'attribution SANS les filtrer : une personne
+  // par appel, chacune avec SES lignes de profil et de période.
+  try {
+    fauxClient.attribution = { profiles: [{ id: 'lena', account_user_id: 'u1', pwa_token: 'z' }],
+      prestataire_periodes: [], menage_events: [], menages }
+    const lena = await ratioProprete(fauxClient(lignes), { userId: 'u1', prestataireId: 'lena', periode: 'toujours', maintenant: T0 })
+    assert.deepStrictEqual([lena.total, lena.positif, lena.remarque], [2, 2, 0])
+    fauxClient.attribution = { profiles: [{ id: 'tiph', account_user_id: 'u1', pwa_token: null }],
+      prestataire_periodes: [{ user_id: 'u1', provider_id: 'tiph', property_id_ref: 'OFURO', debut: null, fin: null }],
+      menage_events: [], menages }
+    const tiph = await ratioProprete(fauxClient(lignes), { userId: 'u1', prestataireId: 'tiph', periode: 'toujours', maintenant: T0 })
+    assert.deepStrictEqual([tiph.total, tiph.positif, tiph.remarque], [2, 1, 1],
+      'son séjour préparé, plus l\'avis d\'avant la bascule — jamais ceux de Lena Lou')
+  } finally { fauxClient.attribution = null }
 })
