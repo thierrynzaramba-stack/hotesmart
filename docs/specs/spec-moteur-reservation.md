@@ -654,17 +654,25 @@ suivant**, avec « ‹ » et « › » pour reculer ou avancer **d'un mois** (ch
 Thierry entre flèches et zone défilante : les flèches).
 
 **Comportement** (`pages/book.html`, `rendreCalendrier`, `barreMois`) :
-- deux mois rendus à partir du rang `premierMois` dans la liste des mois de la
-  fenêtre ; la barre « ‹ › » n'apparaît que s'il y a plus de deux mois ;
-- « ‹ » inactif au premier mois, « › » inactif au dernier ; le rang est **borné
-  à chaque rendu**, parce que la liste peut raccourcir (le mois de `depart_max`
-  ne s'ouvre que pendant le choix du départ) — un rang hors liste rendrait un
-  calendrier vide, sans erreur ;
+- deux mois rendus à partir du mois-ancre `premierMois` ('AAAA-MM') ; la barre
+  « ‹ › » n'apparaît que s'il y a plus de deux mois ;
+- « ‹ » inactif au premier mois, « › » inactif au dernier ;
+- **l'ancre est le mois, pas un rang** : la liste des mois change de longueur
+  (le mois de `depart_max` existe tant que l'arrivée choisie permet de partir ce
+  jour-là). Tant que l'ancre est dans la liste, elle reste en tête — quitte à
+  n'afficher qu'un mois au bout de la fenêtre — plutôt que de faire glisser
+  l'affichage sous les yeux du voyageur après un clic (constat de la review du
+  6 décembre 2026). Une ancre absente ou posée au-delà est ramenée au premier
+  mois, ou au dernier couple ;
 - changer de mois ne touche **ni l'arrivée ni le départ** : un séjour se choisit
   à cheval sur deux pages de mois ; le calendrier reste où le voyageur l'a laissé
   après un clic sur une date ;
 - libellés accessibles « Mois précédent / Mois suivant » dans les trois langues ;
-  la main revient au même bouton après le rendu (clavier).
+  la main revient au même bouton après le rendu, ou à l'autre quand il vient de
+  s'éteindre au bout ; les mois affichés sont annoncés au lecteur d'écran
+  (`#mois-annonce`, `aria-live="polite"`) ;
+- changer de mois ne relance aucun devis, et changer de langue garde les mois
+  affichés.
 
 **Inventaire** (la forme ne supprime pas le fond) : toutes les nuits de la
 fenêtre restent atteignables, y compris le départ `depart_max` ; rien d'autre ne
@@ -682,8 +690,8 @@ change sur la page (devis, carte cadeau, coordonnées, conditions d'annulation).
 6. Lecture tronquée à 1000 lignes : sans objet, aucune lecture ajoutée.
 7. Budget : l'affichage n'ajoute aucun appel ; il rend **moins** de cases.
 8. Mesure avant / après (fenêtre de 365 nuits) : appels **1 → 1**, requêtes
-   serveur **inchangées**, page **56 066 → 58 916 octets** ; éléments rendus dans
+   serveur **inchangées**, page **56 066 → 60 435 octets** ; éléments rendus dans
    le calendrier **557 → 90**.
 
-Tests : `tests/book-page-deux-mois.test.js` (11 des 12 rougissent contre la page
-d'avant ; le 12ᵉ garde qu'aucune barre n'apparaît pour deux mois ou moins).
+Tests : `tests/book-page-deux-mois.test.js` (15 des 16 rougissent contre la page
+d'avant ; le 16ᵉ garde qu'aucune barre n'apparaît pour deux mois ou moins).

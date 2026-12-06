@@ -805,11 +805,15 @@ La page de réservation n'affiche plus que **deux mois** (le mois en cours et le
 suivant), avec « ‹ » et « › » pour se déplacer d'un mois. Décision de Thierry ;
 spec `spec-moteur-reservation.md` §9.
 
-- L'état est `premierMois` (rang du premier mois affiché) et `MOIS_VISIBLES = 2`.
-  Le rang est **borné à chaque rendu** : la liste des mois peut raccourcir quand
-  le mois de `depart_max` se referme, et un rang hors liste rendrait un
-  calendrier vide sans erreur.
+- L'état est `premierMois`, le **mois** affiché en tête ('AAAA-MM'), et
+  `MOIS_VISIBLES = 2`. Une ancre sur le mois plutôt qu'un rang : la liste des
+  mois change de longueur (le mois de `depart_max` existe tant que l'arrivée
+  choisie permet de partir ce jour-là), et un rang fit glisser l'affichage après
+  un clic — constat de la review du 6 décembre 2026. Au bout de la fenêtre,
+  l'ancre peut n'afficher qu'un mois : c'est voulu.
 - Changer de mois ne touche pas `arrivee` / `depart` : un séjour se choisit à
   cheval sur deux pages.
+- Changer de mois ne relance aucun devis ; changer de langue garde les mois
+  affichés ; les mois affichés sont annoncés au lecteur d'écran.
 - Mesure : 557 éléments rendus dans le calendrier pour une fenêtre de 365 nuits
   avant, 90 après ; aucun appel serveur de plus.

@@ -7,8 +7,10 @@
 //
 // Ce que ces tests gardent, et pourquoi chacun :
 // - deux mois rendus, pas un de plus : c'est la demande ;
-// - les deux bouts bornes : un rang hors liste afficherait un calendrier VIDE,
-//   sans erreur, et le voyageur conclurait que tout est pris ;
+// - les deux bouts bornes : une ancre hors liste afficherait un mois seul, ou
+//   aucun, sans erreur — et le voyageur conclurait que tout est pris ;
+// - l'affichage ne glisse pas apres un clic quand la liste des mois raccourcit
+//   (constat 2 de la review du 6 decembre 2026) ;
 // - les dates choisies survivent au changement de mois : un sejour qui commence
 //   fin janvier et finit debut fevrier doit pouvoir se choisir ;
 // - le mois de `depart_max`, qui n'apparait que pendant le choix du depart, est
@@ -89,7 +91,7 @@ function poser (ctx, { debut, nuits, fermees = [] }) {
   ctx.arrivee = null
   ctx.depart = null
   ctx.bien = { nom: 'Test', devise: 'EUR', capacite: 2 }
-  ctx.premierMois = 0
+  ctx.premierMois = null
   ctx.rendreCalendrier()
 }
 
@@ -150,10 +152,10 @@ test('au dernier mois, « › » est inactif et le calendrier n est jamais vide'
   assert.deepStrictEqual(moisRendus(ctx), ['novembre 2027', 'décembre 2027'])
 })
 
-test('un rang laisse trop loin est ramene au dernier couple de mois', () => {
+test('une ancre posee au-dela de la fenetre est ramenee au dernier couple de mois', () => {
   const ctx = contexte()
   poser(ctx, { debut: '2026-12-03', nuits: 365 })
-  ctx.premierMois = 40
+  ctx.premierMois = '2031-01'
   ctx.rendreCalendrier()
   assert.strictEqual(moisRendus(ctx).length, 2)
   assert.deepStrictEqual(moisRendus(ctx), ['novembre 2027', 'décembre 2027'])
@@ -207,19 +209,51 @@ test('le mois de depart_max est atteignable pendant le choix du depart', () => {
   assert.ok(premierAvril && !premierAvril.disabled, 'le 1er avril doit etre un depart cliquable')
 })
 
-test('quand le mois de depart_max se referme, le calendrier ne reste pas vide', () => {
+test('le mois de depart_max apparait et disparait SANS faire glisser l affichage', () => {
   const ctx = contexte()
-  // Une nuit fermee le 15 janvier : une arrivee AVANT elle ne peut pas partir
-  // au-dela, donc le mois d'avril (depart_max) n'a plus lieu d'etre rendu.
-  poser(ctx, { debut: '2026-12-03', nuits: 119, fermees: ['2027-01-15'] })
-  ctx.choisir('2027-03-30')
+  // Scenario de la review du 6 decembre 2026 : une fenetre chargee le 1er du
+  // mois finit le dernier jour d'un mois, donc depart_max ouvre un mois de plus.
+  // Le 25 novembre est ferme : une arrivee avant lui ne peut pas partir au-dela.
+  poser(ctx, { debut: '2026-12-01', nuits: 365, fermees: ['2027-11-25'] })
+  assert.strictEqual(ctx.departMax, '2027-12-01')
   jusquAuBout(ctx)
-  assert.deepStrictEqual(moisRendus(ctx), ['mars 2027', 'avril 2027'])
-  // Nouvelle arrivee avant la nuit fermee : avril disparait de la liste, et le
-  // rang qui le montrait est ramene au dernier couple de mois qui existe.
-  ctx.choisir('2026-12-10')
-  assert.strictEqual(ctx.limiteDepart, '2027-01-15')
-  assert.deepStrictEqual(moisRendus(ctx), ['février 2027', 'mars 2027'])
+  assert.deepStrictEqual(moisRendus(ctx), ['octobre 2027', 'novembre 2027'])
+  // Arrivee le 27 novembre : decembre s'ajoute a la liste ; l'affichage reste
+  // en place, et « › » s'allume pour l'atteindre.
+  caseRendue(ctx, '2027-11-27').onclick()
+  assert.deepStrictEqual(moisRendus(ctx), ['octobre 2027', 'novembre 2027'])
+  assert.strictEqual(suivant(ctx).disabled, false)
+  suivant(ctx).onclick()
+  assert.deepStrictEqual(moisRendus(ctx), ['novembre 2027', 'décembre 2027'])
+  // Nouvelle arrivee le 20 novembre, dans le mois du HAUT : decembre sort de la
+  // liste. Novembre reste en tete, seul — il ne redescend pas sous octobre.
+  caseRendue(ctx, '2027-11-20').onclick()
+  assert.strictEqual(ctx.arrivee, '2027-11-20')
+  assert.strictEqual(ctx.limiteDepart, '2027-11-25')
+  assert.deepStrictEqual(moisRendus(ctx), ['novembre 2027'])
+  assert.strictEqual(suivant(ctx).disabled, true)
+  assert.strictEqual(precedent(ctx).disabled, false)
+  precedent(ctx).onclick()
+  assert.deepStrictEqual(moisRendus(ctx), ['octobre 2027', 'novembre 2027'])
+})
+
+test('changer de mois ne relance AUCUN devis', async () => {
+  const ctx = contexte()
+  poser(ctx, { debut: '2026-12-03', nuits: 365 })
+  let appels = 0
+  ctx.fetch = async () => { appels++; return { ok: false, status: 500 } }
+  ctx.jeton = 'a'.repeat(43)
+  ctx.choisir('2026-12-20')
+  ctx.choisir('2026-12-23')   // arrivee + depart : UN devis demande
+  await new Promise(r => setImmediate(r))
+  assert.strictEqual(appels, 1)
+  suivant(ctx).onclick()
+  suivant(ctx).onclick()
+  precedent(ctx).onclick()
+  await new Promise(r => setImmediate(r))
+  assert.strictEqual(appels, 1, 'une fleche ne doit jamais interroger le serveur')
+  assert.strictEqual(ctx.arrivee, '2026-12-20')
+  assert.strictEqual(ctx.depart, '2026-12-23')
 })
 
 // ─── Accessibilite et langues ───────────────────────────────────────────────
@@ -227,8 +261,7 @@ test('les fleches portent un libelle accessible, dans les trois langues', () => 
   for (const code of ['fr', 'es', 'en']) {
     const ctx = contexte()
     poser(ctx, { debut: '2026-12-03', nuits: 365 })
-    ctx.t = ctx.T[code]
-    ctx.rendreCalendrier()
+    ctx.appliquerLangue(code)
     assert.ok(ctx.T[code].mois_precedent && ctx.T[code].mois_suivant, code)
     assert.strictEqual(precedent(ctx).getAttribute('aria-label'), ctx.T[code].mois_precedent)
     assert.strictEqual(suivant(ctx).getAttribute('aria-label'), ctx.T[code].mois_suivant)
@@ -236,9 +269,34 @@ test('les fleches portent un libelle accessible, dans les trois langues', () => 
   }
 })
 
+test('changer de langue garde les mois affiches', () => {
+  const ctx = contexte()
+  poser(ctx, { debut: '2026-12-03', nuits: 365 })
+  suivant(ctx).onclick()
+  suivant(ctx).onclick()
+  ctx.appliquerLangue('es')
+  assert.deepStrictEqual(moisRendus(ctx), ['febrero 2027', 'marzo 2027'])
+})
+
 test('apres « › », la main revient au bouton « › » du nouveau rendu', () => {
   const ctx = contexte()
   poser(ctx, { debut: '2026-12-03', nuits: 365 })
   suivant(ctx).onclick()
   assert.strictEqual(suivant(ctx).focusee, true)
+})
+
+
+test('au bout, la main passe a l autre fleche au lieu de se perdre', () => {
+  const ctx = contexte()
+  poser(ctx, { debut: '2026-12-03', nuits: 365 })
+  jusquAuBout(ctx)
+  assert.strictEqual(suivant(ctx).disabled, true)
+  assert.strictEqual(precedent(ctx).focusee, true)
+})
+
+test('apres une fleche, les mois affiches sont annonces au lecteur d ecran', () => {
+  const ctx = contexte()
+  poser(ctx, { debut: '2026-12-03', nuits: 365 })
+  suivant(ctx).onclick()
+  assert.strictEqual(ctx.document.getElementById('mois-annonce').textContent, 'janvier 2027 – février 2027')
 })
