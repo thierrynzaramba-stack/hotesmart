@@ -208,3 +208,15 @@ masquables), les cinq contre-épreuves de la review rougissent désormais. Const
 3 : le §4 dit ce que le test vérifie vraiment. Aucun constat de sécurité : pas
 de nouvelle review. Le défaut hors du diff (`?mode=signup` sans effet) est
 signalé au chef de file.
+
+## 5. L'éditeur (6 décembre 2026)
+
+**Décision de Thierry : l'entreprise individuelle de Thierry**, « on modifiera
+après » — donc provisoire, à revoir si une société édite HôteSmart. La page
+dit : « Thierry Nzaramba, entrepreneur individuel (EI), SIREN 530 957 786 ».
+La mention « entrepreneur individuel » accompagne le nom sur les documents
+d'une entreprise individuelle. Le test exige la forme et vérifie la clé de
+contrôle du SIREN (contre-épreuves : un chiffre changé → rouge ; la forme
+retirée → rouge). Restent « À COMPLÉTER » : date de mise en ligne, adresse
+(domiciliation à souscrire, spec Q7), e-mail de contact, garanties des
+transferts hors UE.

@@ -57,6 +57,23 @@ test('elle s’intitule « Politique de confidentialité » et nomme l’applica
   assert.match(TEXTE, /com\.hotesmart\.app/, 'l’identifiant de l’application Android (spec Q5)')
 })
 
+test('elle nomme l’éditeur, avec sa forme et son SIREN (décision de Thierry, 6 décembre 2026)', () => {
+  // Une entreprise individuelle porte « entrepreneur individuel » ou « EI »
+  // sur ses documents. Le SIREN a 9 chiffres ; sa clé de Luhn est vérifiée
+  // pour qu'une faute de frappe rougisse.
+  const m = TEXTE.match(/Éditeur et responsable du traitement : ([^.]+), SIREN ([\d ]{9,11})\./)
+  assert.ok(m, 'éditeur absent, ou sans SIREN')
+  assert.match(m[1], /entrepreneur individuel \(EI\)/)
+  const siren = m[2].replace(/ /g, '')
+  assert.equal(siren.length, 9)
+  const somme = [...siren].reverse().reduce((s, c, i) => {
+    let d = Number(c) * (i % 2 ? 2 : 1)
+    if (d > 9) d -= 9
+    return s + d
+  }, 0)
+  assert.equal(somme % 10, 0, `SIREN ${siren} : clé de contrôle fausse`)
+})
+
 test('elle porte les rubriques que le Play Store exige', () => {
   for (const id of ['qui', 'donnees', 'finalites', 'destinataires', 'duree', 'suppression', 'droits', 'securite']) {
     assert.match(SANS_COMMENTAIRES, new RegExp(`<h2 id="${id}">`), `rubrique #${id} absente`)
