@@ -40,6 +40,7 @@ const { chargerLiaisons, chargerDisponibilites,
         dansLaFenetreDeProposition, proposeesDe } = require('../lib/cleaning/assign')
 const { extraitVerifie } = require('../lib/extrait-verifie')
 const { colonneAbsente } = require('../lib/colonne-absente')
+const menageHote = require('../lib/cleaning/menage-hote')
 const { archivesEpuisees } = require('../lib/biens-vivants')
 const { isActiveStatus } = require('../lib/bookings-snapshot-status')
 const traductionAvis = require('../lib/avis/traduction')
@@ -166,14 +167,34 @@ module.exports = async function handler (req, res) {
     const archivesLus = (propRows || []).filter(p => p.archive_le)
     if (archivesLus.length) {
       const aujourdhui = new Date().toISOString().slice(0, 10)
-      const { data: resas, error: eResas } = await supabase.from('bookings_snapshot')
-        .select('property_id, snapshot')
-        .eq('user_id', userId)
-        .in('property_id', archivesLus.map(p => String(p.provider_property_id)))
-        .gte('snapshot->>departure', aujourdhui)
-        .limit(LOT_MENAGES)
+      // ⚠ UN MENAGE DE L'HOTE A VENIR GARDE SON BIEN, COMME UN DEPART (review 1
+      // du lot menage-sans-reservation, constat 7) — la meme regle que la page
+      // de la prestataire (`api/menages-public.js`). Sans lui, un bien archive
+      // sans plus aucune reservation quittait le planning de l'hote, qui ne
+      // pouvait plus ni modifier ni supprimer un controle que la prestataire
+      // voyait toujours. Une panne ou un lot plein : on ne retire rien.
+      // ⚠ LES DEUX LECTURES EN PARALLELE (review 2, constat 5) : elles sont
+      // independantes, et la regle d'ecran le demande.
+      const refsArchives = archivesLus.map(p => String(p.provider_property_id))
+      const [{ data: resas, error: eResas }, { data: menagesHote, error: eHote }] = await Promise.all([
+        supabase.from('bookings_snapshot')
+          .select('property_id, snapshot')
+          .eq('user_id', userId)
+          .in('property_id', refsArchives)
+          .gte('snapshot->>departure', aujourdhui)
+          .limit(LOT_MENAGES),
+        supabase.from('menages')
+          .select('property_id, booking_id, departure_date')
+          .eq('user_id', userId)
+          .in('property_id', refsArchives)
+          .like('booking_id', `${menageHote.PREFIXE}%`)
+          .neq('status', 'cancelled')
+          .gte('departure_date', aujourdhui)
+          .limit(LOT_MENAGES)
+      ])
+      if (eHote) console.error('[garde] lecture des menages de l hote des biens archives echec', eHote.message)
       if (eResas) console.error('[garde] lecture des departs des biens archives echec', eResas.message)
-      else if ((resas || []).length < LOT_MENAGES) {
+      else if (!eHote && (resas || []).length < LOT_MENAGES && (menagesHote || []).length < LOT_MENAGES) {
         const providerDe = new Map(archivesLus.map(p => [String(p.provider_property_id), p.provider || null]))
         const departs = {}
         for (const r of (resas || [])) {
@@ -181,6 +202,10 @@ module.exports = async function handler (req, res) {
           if (!r.snapshot || !r.snapshot.departure) continue
           if (!isActiveStatus(r.snapshot, providerDe.get(cle))) continue
           ;(departs[cle] = departs[cle] || []).push(String(r.snapshot.departure))
+        }
+        for (const m of (menagesHote || [])) {
+          const cle = String(m.property_id)
+          ;(departs[cle] = departs[cle] || []).push(String(m.departure_date).slice(0, 10))
         }
         epuises = archivesEpuisees({
           biens: archivesLus.map(p => ({ cle: String(p.provider_property_id), archive_le: p.archive_le })),
@@ -252,7 +277,14 @@ module.exports = async function handler (req, res) {
     // validation ne peut pas etre rattachee a quelqu'un, et le repli doit
     // alors se taire ENTIEREMENT plutot que de servir une date dont on ne sait
     // pas de qui elle est.
-    let { data: menagesRows, error: errMen } = await lireMenages(`${COLONNES_MENAGE}, vu_le, vu_par`)
+    // ⚠ `type` (menage de l'hote, migration 2026-12-03) se degrade A PART et
+    // EN PREMIER : la colonne la plus recente ne doit pas emporter « Vu ».
+    // Sans elle, un menage de l'hote ne peut pas exister (sa creation l'ecrit).
+    let { data: menagesRows, error: errMen } = await lireMenages(`${COLONNES_MENAGE}, type, vu_le, vu_par`)
+    if (errMen && colonneAbsente(errMen)) {
+      console.warn('[garde] menages.type absente : migration 2026-12-03-menages-sans-reservation non appliquee')
+      ;({ data: menagesRows, error: errMen } = await lireMenages(`${COLONNES_MENAGE}, vu_le, vu_par`))
+    }
     if (errMen && colonneAbsente(errMen)) {
       console.warn('[garde] menages.vu_le / vu_par absente : migrations 2026-10-14-menage-vu-le et -vu-par non appliquees')
       ;({ data: menagesRows, error: errMen } = await lireMenages(COLONNES_MENAGE))
@@ -548,6 +580,11 @@ module.exports = async function handler (req, res) {
       // TOUT en silence (revue de 4235a21).
       date: String(m.departure_date).slice(0, 10),
       status: m.status,
+      // ⚠ UN MENAGE DE L'HOTE, SANS RESERVATION (spec menage-sans-reservation) :
+      // l'ecran remplace les gestes d'assignation par Modifier / Supprimer, et
+      // le voyageur par l'etiquette. `null` = menage de reservation.
+      hote: menageHote.estMenageDeLHote(m),
+      type: m.type || null,
       // La consigne de l'hote pour CE menage (vide = aucune).
       note: notes[`${String(m.booking_id)}|${String(m.departure_date).slice(0, 10)}`] || '',
       // Quand la consigne a change pour la derniere fois (null = aucune note).
@@ -616,6 +653,10 @@ module.exports = async function handler (req, res) {
 
     return res.status(200).json({
       jours, biens, garde: gardeParBien, menages, prestataires,
+      // Les types d'un menage de l'hote, DANS L'ORDRE DE L'ECRAN — servis par le
+      // module qui les connait (lib/cleaning/menage-hote), jamais recopies dans
+      // la page : deux listes divergent.
+      types_hote: menageHote.TYPES,
       // `{ profilId: instant | null }` — null = ce lien n'a jamais ete ouvert.
       // Une personne ABSENTE de la carte est une personne dont on ne sait
       // rien ; `vues_lues: false` dit que la lecture a echoue, et l'ecran se

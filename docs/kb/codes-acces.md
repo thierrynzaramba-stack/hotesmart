@@ -151,6 +151,29 @@ attendre le ménage**.
 ⚠️ Ne jamais réintroduire de tri par `updated_at` ici : ce champ ne porte aucune
 sémantique métier pour cette recherche.
 
+## Le contrôle qualité de l'hôte (3 décembre 2026)
+
+Spec : docs/specs/spec-menage-sans-reservation.md §3.9. Décision de Thierry du
+1er décembre 2026 : si un ménage de l'hôte de type **contrôle qualité**, non
+annulé, est prévu sur le bien entre le départ précédent et l'arrivée (**bornes
+comprises**), le code n'est envoyé qu'une fois **les deux** faits — le ménage
+de départ (règle ci-dessus, inchangée) ET le contrôle qualité.
+
+- `etatMenage` rend `'controle_a_faire'` ; `isMenageValidated` le traite comme
+  bloquant (liste blanche : tout état neuf bloque). Le ménage de départ manquant
+  est nommé en premier (`'a_faire'`, sans lire les contrôles).
+- Le « fait » du contrôle se lit **par identité** dans `menage_done`, jamais par
+  `last_menage_at` : un ménage de l'hôte n'écrit pas cette date
+  (`lib/cleaning/menage-fait`), et elle ne dit pas QUEL ménage a été fait.
+- Retient aussi sur un bien `sans_suivi` ; rien pour un premier séjour (pas de
+  fenêtre). Panne de lecture, ou lot de 50 contrôles plein : `'inconnu'`, le
+  code attend. Colonne `menages.type` absente (migration pas collée) : rien ne
+  change — sans elle, aucun ménage de l'hôte n'a pu naître.
+- « Contrôle » et « Supplémentaire » ne retiennent rien.
+- Coût : deux lectures de plus au plus (les contrôles de la fenêtre, puis leurs
+  faits), seulement quand le départ est réglé. `LECTURES_ETAT_MENAGE` de
+  l'accueil passe à 6.
+
 ## Interaction avec le kill switch / la pause auto
 Si l'IA est **coupée** (kill switch) ou le bien **en pause automatique** (coupe-circuit), **aucun
 code n'est créé ni envoyé** ; le **code déjà en place reste valable**. Voir `alertes.md`.

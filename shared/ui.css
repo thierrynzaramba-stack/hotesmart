@@ -1116,6 +1116,14 @@ body.men-volet-ouvert { overflow: hidden; }
 .men-fiche__bloc { padding: 16px 0; border-top: 1px solid var(--line); }
 .men-fiche__note { width: 100%; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); color: var(--ink); padding: 10px 12px; font-size: var(--fs-small); font-family: inherit; resize: vertical; margin-top: 6px; }
 .men-fiche__presta { height: 36px; padding: 0 14px; font-size: var(--fs-caption); }
+/* Ménage sans réservation (spec menage-sans-reservation) : l'ajout et la
+   modification, dans le volet de la fiche. 44 px tapables au doigt, comme le
+   reste de l'écran ; une colonne, qui tient au téléphone. */
+.men-hote { display: grid; gap: 12px; }
+.men-hote__champ { display: grid; gap: 4px; }
+.men-hote__champ select, .men-hote__champ input { min-height: 44px; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); color: var(--ink); padding: 0 12px; font-size: var(--fs-small); font-family: inherit; }
+.men-hote__types { display: grid; gap: 6px; border: 0; margin: 0; padding: 0; }
+.men-hote__types label { min-height: 36px; align-items: center; }
 .men-fiche__retour { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-small); color: var(--ok); }
 .men-fiche__retour--mauvais { color: var(--danger); }
 .men-fiche__extrait { margin: 6px 0 0; font-style: italic; color: var(--muted); }
