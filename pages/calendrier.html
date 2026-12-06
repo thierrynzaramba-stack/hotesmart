@@ -132,7 +132,7 @@ import { toISO, computeDays, buildStateFromInventory, loadCalendarData, PARAMS }
   from '/shared/calendar-core.js'
 import { mapResa, familleSource, LIBELLE_CANAL, libelleStatut, droitsResa, badgeSansEmailVisible,
   TEXTE_SANS_EMAIL, urlConversation, messageCapacite, nuitsEntre, brancherEvaluation,
-  presentationFacture, cleRetourEnvoiFacture, cleRefusFacture }
+  presentationFacture, cleRetourEnvoiFacture, cleRefusFacture, centimesSaisis }
   from '/shared/calendrier-resa.js'
 import { ACTIONS_BARRE, RUBRIQUES_POPUP, CHAMPS_FICHE, etatDeNuit, prixIntl, dateIntl }
   from '/shared/calendrier-contrat.js'
@@ -2191,6 +2191,11 @@ function ouvrirFicheResa (bienId, resaId) {
         <button type="button" class="link" data-f-annuler-resa>${esc(t('cal.cancel_booking'))}</button>
       </span>
       <p class="caption" data-f-etat></p>
+    </div>` : droits.annulableEnLigne ? `<div class="msg-tiroir__bloc cal-annul" data-annul>
+      <p class="caption muted">${esc(droits.note || '')}</p>
+      <button type="button" class="btn btn--secondary" data-annul-ouvrir aria-expanded="false" aria-controls="cal-annul-panneau">${esc(t('cal.annul_ouvrir'))}</button>
+      <div id="cal-annul-panneau" class="cal-annul__panneau" role="group" aria-labelledby="cal-annul-titre" data-annul-panneau hidden></div>
+      <p class="caption" data-annul-etat role="status" aria-live="polite"></p>
     </div>` : `<p class="caption muted" style="padding: 0 18px 14px">${esc(droits.note || '')}</p>`}`)
   const corps = $('[data-bind="feuille-corps"]')
   // « Ouvrir la conversation » : nait DESACTIVE, resolu par booking_id —
@@ -2511,6 +2516,7 @@ function ouvrirFicheResa (bienId, resaId) {
   // Evaluation du voyageur : par le BUS, des le JOUR du depart (module commun).
   brancherEvaluation({ resa: { id: r.id, checkout: r.checkout }, cible: corps.querySelector('[data-fiche-evaluation]'), encoreAffichee: () => !$('[data-bind="feuille"]').hidden && encoreCetteResa() })
     .catch(e => logger.error('Calendrier', 'evaluation', e))
+  if (droits.annulableEnLigne) brancherAnnulationEnLigne({ corps, bien, r, encoreCetteResa })
   if (!droits.modifiable) return
   const majTotal = () => {
     const a = corps.querySelector('[data-f="arrivee"]').value
@@ -2580,6 +2586,166 @@ function ouvrirFicheResa (bienId, resaId) {
       toast(t('cal.booking_cancelled'), { duree: 9000 })
       setTimeout(() => charger(), 8000)
     } catch (e) { etatEl.textContent = e.message || t('cal.save_error') }
+  })
+}
+// ─── Annuler et rembourser une vente du moteur (spec annuler-rembourser §9) ──
+// ⚠ L'APERCU EST LU AU CLIC, jamais a l'ouverture de la fiche : des montants
+// payes se relisent, ils ne se servent pas d'un cache, et la fiche n'ajoute
+// aucun appel a son ouverture (case performance, point 1).
+// ⚠ LE SERVEUR REVERIFIE TOUT — bornes, delai, droit, vente. Le champ borne et
+// le bouton qui dit le montant ne sont qu'un confort.
+// Un remboursement refuse par Stripe laisse la fiche OUVERTE, avec le message
+// et « Reessayer » : l'annulation est faite, l'argent reste du au voyageur, et
+// la barre disparaitra du calendrier au prochain rafraichissement.
+function brancherAnnulationEnLigne ({ corps, bien, r, encoreCetteResa }) {
+  const bloc = corps.querySelector('[data-annul]')
+  if (!bloc) return
+  const ouvrir = bloc.querySelector('[data-annul-ouvrir]')
+  const panneau = bloc.querySelector('[data-annul-panneau]')
+  const etatEl = bloc.querySelector('[data-annul-etat]')
+  const requete = `propertyId=${encodeURIComponent(bien.provider_property_id)}&bookingId=${encodeURIComponent(r.id)}`
+  let a = null
+  const montant = (cents) => {
+    try {
+      return new Intl.NumberFormat(langue(), { style: 'currency', currency: (a && a.devise) || r.currency || bien.currency || 'EUR', minimumFractionDigits: 2 }).format(cents / 100)
+    } catch (e) { return (cents / 100).toFixed(2) }
+  }
+  const dire = (texte) => { etatEl.textContent = texte || '' }
+  const fermer = () => {
+    panneau.hidden = true; panneau.innerHTML = ''
+    ouvrir.hidden = false; ouvrir.setAttribute('aria-expanded', 'false'); ouvrir.focus()
+  }
+  const envoyer = async (cents) => {
+    const res = await fetch('/api/reservation-directe', { method: 'DELETE', headers: await entetesJson(),
+      body: JSON.stringify({ propertyId: bien.provider_property_id, bookingId: r.id, remboursementCents: cents }) })
+    const rep = await res.json().catch(() => ({}))
+    if (!res.ok) { const e = new Error(rep.error || rep.message || t('cal.save_error')); e.code = rep.code; throw e }
+    return rep
+  }
+  const conclure = (rep) => {
+    if (rep.remboursement === 'echec') {
+      panneau.innerHTML = `<p class="caption msg-echec" id="cal-annul-titre">${esc(t('cal.annul_echec_remb', { montant: montant(rep.montant_cents) }))}</p>
+        <button type="button" class="btn btn--primary" data-annul-reessayer>${esc(t('cal.annul_reessayer'))}</button>`
+      dire('')
+      const bouton = panneau.querySelector('[data-annul-reessayer]')
+      bouton.focus()
+      bouton.addEventListener('click', async () => {
+        bouton.disabled = true
+        dire(t('cal.annul_envoi'))
+        try {
+          const rep2 = await envoyer(rep.montant_cents)
+          if (!encoreCetteResa()) return
+          conclure(rep2)
+        } catch (e) {
+          if (!encoreCetteResa()) return
+          dire(e.message); bouton.disabled = false
+        }
+      })
+      return
+    }
+    fermerFeuille()
+    toast(rep.remboursement === 'fait'
+      ? t('cal.annul_fait', { montant: montant(rep.montant_cents) })
+      : t('cal.annul_fait_sans'), { duree: 9000 })
+    setTimeout(() => charger(), 8000)
+  }
+  const peindre = () => {
+    const politique = t('cal.annul_pol_' + a.politique) + ' — ' + t(a.dans_delai ? 'cal.annul_dans_delai' : 'cal.annul_hors_delai')
+    const paye = a.carte_cents > 0
+      ? t('cal.annul_paye_parts', { total: montant(a.total_cents), carte: montant(a.carte_cents), banque: montant(a.banque_cents) })
+      : t('cal.annul_paye', { total: montant(a.total_cents) })
+    const carte = a.carte_cents > 0
+      ? `<p class="caption">${esc(a.carte_remonte ? t('cal.annul_carte_remonte', { montant: montant(a.carte_cents) }) : t('cal.annul_carte_non'))}</p>` : ''
+    const dejaRendu = a.deja_rendu_cents > 0 && !a.deja_rembourse
+      ? `<p class="caption">${esc(t('cal.annul_deja_rendu', { montant: montant(a.deja_rendu_cents) }))}</p>` : ''
+    const banque = a.deja_rembourse
+      ? `<p class="caption">${esc(t('cal.annul_deja_rembourse'))}</p>`
+      : a.maximum_cents > 0
+        ? `<label class="caption muted" for="cal-annul-montant">${esc(t('cal.annul_montant'))}</label>
+           <input type="text" inputmode="decimal" id="cal-annul-montant" data-annul-montant aria-describedby="cal-annul-bornes"
+             value="${esc((a.minimum_cents / 100).toFixed(2).replace('.', ','))}">
+           <span class="caption muted" id="cal-annul-bornes">${esc(t('cal.annul_bornes', { min: montant(a.minimum_cents), max: montant(a.maximum_cents) }))}</span>`
+        : `<p class="caption">${esc(t('cal.annul_rien_banque'))}</p>`
+    panneau.innerHTML = `<strong id="cal-annul-titre">${esc(t('cal.annul_ouvrir'))}</strong>
+      <p class="caption">${esc(politique)}</p>
+      <p class="caption">${esc(paye)}</p>
+      ${carte}${dejaRendu}${banque}
+      <span class="row cal-annul__actions">
+        <button type="button" class="btn btn--primary" data-annul-confirmer></button>
+        <button type="button" class="link" data-annul-retour>${esc(t('cal.annul_retour'))}</button>
+      </span>`
+    const champ = panneau.querySelector('[data-annul-montant]')
+    const confirmer = panneau.querySelector('[data-annul-confirmer]')
+    const lu = () => champ ? centimesSaisis(champ.value) : 0
+    const libeller = () => {
+      const c = lu()
+      confirmer.textContent = c > 0 ? t('cal.annul_confirmer', { montant: montant(c) }) : t('cal.annul_confirmer_sans')
+    }
+    if (champ) champ.addEventListener('input', () => { champ.removeAttribute('aria-invalid'); libeller() })
+    libeller()
+    panneau.querySelector('[data-annul-retour]').addEventListener('click', fermer)
+    confirmer.addEventListener('click', async () => {
+      const c = lu()
+      if (c === null || c < a.minimum_cents || c > a.maximum_cents) {
+        if (champ) { champ.setAttribute('aria-invalid', 'true'); champ.focus() }
+        dire(t('cal.annul_montant_invalide', { min: montant(a.minimum_cents), max: montant(a.maximum_cents) }))
+        return
+      }
+      confirmer.disabled = true
+      dire(t('cal.annul_envoi'))
+      try {
+        const rep = await envoyer(c)
+        if (!encoreCetteResa()) return
+        conclure(rep)
+      } catch (e) {
+        if (!encoreCetteResa()) return
+        dire(e.message); confirmer.disabled = false
+      }
+    })
+    ;(champ || confirmer).focus()
+  }
+  ouvrir.addEventListener('click', async () => {
+    ouvrir.disabled = true
+    dire(t('cal.annul_lecture'))
+    try {
+      a = await appel(`/api/reservation-directe?${requete}`)
+    } catch (e) {
+      if (!encoreCetteResa()) return
+      ouvrir.disabled = false
+      dire(e.message || t('cal.save_error'))
+      return
+    }
+    if (!encoreCetteResa()) return
+    ouvrir.disabled = false
+    // ⚠ UN GESTE DEJA COMMENCE SE REPREND, IL NE SE RECOMMENCE PAS : le serveur
+    // rejoue le montant ENREGISTRE, donc la fiche le montre au lieu d'en
+    // proposer un autre (review 1, constat 7).
+    if (a.etat === 'fait' || a.etat === 'aucun') { dire(t('cal.annul_deja_faite')); return }
+    const deplier = () => { dire(''); ouvrir.hidden = true; ouvrir.setAttribute('aria-expanded', 'true'); panneau.hidden = false }
+    if (a.etat === 'echec') { deplier(); conclure({ remboursement: 'echec', montant_cents: a.rembourse_cents || 0 }); return }
+    if (a.etat) {
+      deplier()
+      panneau.innerHTML = `<p class="caption" id="cal-annul-titre">${esc(t('cal.annul_en_cours', { montant: montant(a.rembourse_cents || 0) }))}</p>
+        <button type="button" class="btn btn--primary" data-annul-reprendre>${esc(t('cal.annul_reprendre'))}</button>`
+      const reprendre = panneau.querySelector('[data-annul-reprendre]')
+      reprendre.focus()
+      reprendre.addEventListener('click', async () => {
+        reprendre.disabled = true
+        dire(t('cal.annul_envoi'))
+        try {
+          const rep = await envoyer(a.rembourse_cents || 0)
+          if (!encoreCetteResa()) return
+          conclure(rep)
+        } catch (e) {
+          if (!encoreCetteResa()) return
+          dire(e.message); reprendre.disabled = false
+        }
+      })
+      return
+    }
+    if (!a.annulable) { dire(t('cal.annul_trop_tard')); return }
+    deplier()
+    peindre()
   })
 }
 async function entetesJson () {

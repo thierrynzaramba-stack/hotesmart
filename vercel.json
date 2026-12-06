@@ -29,6 +29,9 @@
     "api/diagnostic.js": {
       "maxDuration": 60
     },
+    "api/reservation-directe.js": {
+      "maxDuration": 60
+    },
     "api/pwa.js": {
       "includeFiles": "shared/{theme.css,pwa/service-worker.js}"
     },
