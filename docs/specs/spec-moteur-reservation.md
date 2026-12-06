@@ -693,5 +693,7 @@ change sur la page (devis, carte cadeau, coordonnées, conditions d'annulation).
    serveur **inchangées**, page **56 066 → 60 435 octets** ; éléments rendus dans
    le calendrier **557 → 90**.
 
+KB : `docs/kb/moteur-reservation.md` §16.
+
 Tests : `tests/book-page-deux-mois.test.js` (15 des 16 rougissent contre la page
 d'avant ; le 16ᵉ garde qu'aucune barre n'apparaît pour deux mois ou moins).

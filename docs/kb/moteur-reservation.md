@@ -799,7 +799,7 @@ que le moteur doit savoir :
   activé chez l'hôte ferait créer la réservation avant l'encaissement. À
   inscrire au registre des dettes.
 
-## 15. Le calendrier à deux mois (6 décembre 2026)
+## 16. Le calendrier à deux mois (6 décembre 2026)
 
 La page de réservation n'affiche plus que **deux mois** (le mois en cours et le
 suivant), avec « ‹ » et « › » pour se déplacer d'un mois. Décision de Thierry ;
