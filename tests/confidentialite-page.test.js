@@ -197,6 +197,27 @@ test('elle donne une adresse de contact sur hotesmart.fr, la même partout (déc
   assert.doesNotMatch(TEXTE, /\[À COMPLÉTER : adresse e-mail\]/)
 })
 
+test('elle dit, pour chaque prestataire serveur, où vont les données et sur quelle garantie (KB §7)', () => {
+  // Chaque prestataire appelé par le serveur figure dans UNE rubrique de la
+  // liste des transferts — ou dans la marque « À COMPLÉTER » tant que sa
+  // garantie n'est pas vérifiée. Un prestataire ajouté au tableau sans être
+  // rangé ici fait rougir le test.
+  const bloc = SANS_COMMENTAIRES.slice(SANS_COMMENTAIRES.indexOf('Où vont les données'), SANS_COMMENTAIRES.indexOf('<h2 id="duree">'))
+  assert.ok(bloc.length > 100, 'liste des transferts introuvable')
+  const tableau = SANS_COMMENTAIRES.slice(SANS_COMMENTAIRES.indexOf('<h2 id="destinataires">'), SANS_COMMENTAIRES.indexOf('Où vont les données'))
+  const serveur = [...tableau.matchAll(/<tr><td>([^<(]+?)\s*(?:\(|<)/g)].map(m => m[1].trim())
+    // Contactés par le NAVIGATEUR, pas par le serveur : couverts par la phrase
+    // qui suit la liste (adresse IP, politique propre à chaque service).
+    .filter(n => !/^Services de notification|^jsDelivr|^Google Fonts/.test(n))
+  assert.ok(serveur.length >= 10, `tableau des prestataires mal lu : ${serveur}`)
+  for (const nom of serveur) assert.ok(bloc.includes(nom), `${nom} : garantie de transfert non indiquée`)
+  // Les garanties citées existent : Royaume-Uni (décision d'adéquation
+  // renouvelée en décembre 2025), cadre UE–États-Unis, clauses types.
+  assert.match(bloc, /protection adéquate : Channex/)
+  assert.match(bloc, /contactés directement par votre navigateur : ils reçoivent l'adresse IP/)
+  assert.match(bloc, /cadre de protection des données UE–États-Unis[^<]*: Vercel, Stripe/)
+})
+
 test('elle est lisible sans connexion et ne charge rien d’extérieur', () => {
   assert.doesNotMatch(SANS_COMMENTAIRES, /<script/i, 'aucun script : rien à exécuter pour lire une politique')
   // Ressources : seules les polices hébergées chez nous. Un lien Google Fonts

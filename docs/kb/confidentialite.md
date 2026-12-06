@@ -243,3 +243,33 @@ dans ce pack, aucun achat. Les e-mails renvoyés ne passent pas par le filtre
 anti-spam d'IONOS. Test de Thierry à 23:03 : un e-mail envoyé depuis une autre
 adresse est **reçu** dans le Gmail. La condition de mise en ligne de ce
 paragraphe est remplie.
+
+## 7. Les transferts hors de l'Union européenne (vérifiés le 6 décembre 2026)
+
+Go de Thierry pour chercher, prestataire par prestataire, où vont les données
+et sur quelle garantie. Sources lues le 6 décembre 2026 :
+
+| prestataire | où | garantie | source |
+|---|---|---|---|
+| Brevo | France, serveurs dans l'UE (Google Cloud) | aucun transfert | help.brevo.com, « Data storage location » |
+| Beds24 | Beds24 GmbH, Berlin | aucun transfert | beds24.com/dataprocessingagreement.html |
+| Base Adresse Nationale | service public français | aucun transfert | — |
+| Supabase | base à Paris (eu-west-3) ; assistance et sous-traitants aux États-Unis et à Singapour | clauses contractuelles types (SCC) incorporées au DPA | supabase.com, « Data Residency and Transfers FAQ » (6 octobre 2026) |
+| Vercel | fonctions à Paris (cdg1) ; Vercel Inc. aux États-Unis | certifiée au cadre UE–États-Unis (DPF) + SCC | vercel.com/kb/guide/is-vercel-certified-under-dpf |
+| Stripe | États-Unis | DPF en premier, puis SCC (ordre de précédence du Data Transfers Addendum) | stripe.com/legal/dta, stripe.com/legal/dpa/faqs |
+| Anthropic | États-Unis (contrat avec Anthropic Ireland pour un client de l'EEE) | SCC incorporées au DPA, accepté avec les conditions commerciales | anthropic.com/legal/data-processing-addendum, support.claude.com 7996862 |
+| Channex | Channex.io LTD, Royaume-Uni | décision d'adéquation de la Commission, renouvelée en décembre 2025 jusqu'en 2031 | channex.io/policy ; cnil.fr (23 décembre 2025) |
+| **Seam** | Seam Labs, Inc., États-Unis | **non trouvée** : aucun DPA public ni mécanisme de transfert dans sa politique | seam.co/legal |
+| **AirROI** | AirROI LLC | **non trouvée** : conditions d'utilisation seulement | airroi.com/tos |
+| **OpenRouter** | OpenRouter, Inc., États-Unis | **incertaine** : un DPA avec SCC existe, mais son aide indique qu'il se signe séparément (offre entreprise) | openrouter.ai/data-processing-agreement ; aide OpenRouter |
+
+La page dit ce qui est vérifié, et garde une seule marque « À COMPLÉTER » pour
+les trois dernières lignes. Les services contactés directement par le
+navigateur (notifications, Google Fonts, jsDelivr, cdnjs, OpenStreetMap) sont
+couverts par une phrase : ils reçoivent l'adresse IP et appliquent leur propre
+politique. Le test exige que chaque prestataire serveur du tableau soit rangé
+dans la liste des transferts (contre-épreuve : Stripe retiré → rouge).
+
+⚠ **Vérifié sur pièces publiques, pas sur les comptes de Thierry** : que le
+DPA de chaque prestataire s'applique bien à SON compte (offre gratuite ou
+payante, date d'acceptation) n'a pas été vérifié ici.
