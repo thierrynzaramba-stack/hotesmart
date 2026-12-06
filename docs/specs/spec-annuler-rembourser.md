@@ -252,7 +252,7 @@ Textes : `shared/i18n/{fr,en,es}.json`, `node scripts/i18n-check.js`.
 | Annulation d'une saisie manuelle (`confirm()` + DELETE) | conservée, inchangée |
 | Modification d'une vente du moteur | toujours refusée (§12) |
 
-## 12. Hors lot, au registre des dettes (171, 172, 173)
+## 12. Hors lot, au registre des dettes (172, 173, 174)
 
 - **Modifier** dates ou prix d'une vente du moteur (complément ou remboursement
   partiel) : reste refusé (`reservation_moteur` sur le PUT).

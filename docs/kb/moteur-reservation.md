@@ -879,6 +879,6 @@ sur `booking_attempts`).
 - **Droits** : `reservations: write` (décision de Thierry : l'équipe aussi), avec
   `compteDelegue` et le bien exigé. `cancelled_by` garde **l'identité** de qui a
   cliqué.
-- **Dettes ouvertes par ce lot** : 171 (modifier une vente du moteur), 172 (carte
-  non recréditée quand l'hôte annule de son fait hors délai), 173 (fonction
-  interrompue entre le canal et Stripe).
+- **Dettes ouvertes par ce lot** : 172 (carte non recréditée quand l'hôte annule
+  de son fait hors délai), 173 (remboursement en suspens non relancé), 174
+  (modifier une vente du moteur).
