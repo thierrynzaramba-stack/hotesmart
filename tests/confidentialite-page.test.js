@@ -184,6 +184,19 @@ test('l’application mène à la page : écran de connexion et page Compte (rè
   }
 })
 
+test('elle donne une adresse de contact sur hotesmart.fr, la même partout (décision de Thierry, 6 décembre 2026)', () => {
+  const adresses = [...SANS_COMMENTAIRES.matchAll(/<a href="mailto:([^"]+)">([^<]+)<\/a>/g)]
+  assert.equal(adresses.length, 3, 'contact, suppression sans accès au compte, exercice des droits')
+  for (const [, cible, texte] of adresses) {
+    assert.equal(cible, 'contact@hotesmart.fr')
+    assert.equal(texte, cible, 'le texte affiché est l’adresse elle-même')
+  }
+  // ⚠ Jamais une adresse sur reply.hotesmart.fr : ce sous-domaine est lu par
+  // /api/inbound-email (réponses des voyageurs), personne n'y lirait la demande.
+  assert.doesNotMatch(SANS_COMMENTAIRES, /@reply\.hotesmart\.fr/)
+  assert.doesNotMatch(TEXTE, /\[À COMPLÉTER : adresse e-mail\]/)
+})
+
 test('elle est lisible sans connexion et ne charge rien d’extérieur', () => {
   assert.doesNotMatch(SANS_COMMENTAIRES, /<script/i, 'aucun script : rien à exécuter pour lire une politique')
   // Ressources : seules les polices hébergées chez nous. Un lien Google Fonts

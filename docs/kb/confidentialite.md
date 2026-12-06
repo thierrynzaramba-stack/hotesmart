@@ -220,3 +220,18 @@ contrôle du SIREN (contre-épreuves : un chiffre changé → rouge ; la forme
 retirée → rouge). Restent « À COMPLÉTER » : date de mise en ligne, adresse
 (domiciliation à souscrire, spec Q7), e-mail de contact, garanties des
 transferts hors UE.
+
+## 6. L'adresse de contact (6 décembre 2026)
+
+**Décision de Thierry : contact@hotesmart.fr, renvoyée vers sa boîte Gmail.**
+Écrite aux trois endroits de la page (contact pour les données, suppression
+sans accès au compte, exercice des droits), en lien `mailto:`. Le test exige
+la même adresse partout et refuse toute adresse sur `reply.hotesmart.fr` : ce
+sous-domaine est lu par `/api/inbound-email` (réponses des voyageurs), une
+demande d'effacement y serait perdue. Contre-épreuve : une adresse
+`@reply.hotesmart.fr` → rouge.
+
+⚠ **Le test ne peut pas vérifier que l'adresse REÇOIT.** Le renvoi se crée
+chez le bureau d'enregistrement de hotesmart.fr, à la main ; tant qu'il
+n'existe pas, la page promet une adresse morte. **Condition de mise en ligne :
+envoyer un e-mail à contact@hotesmart.fr et le voir arriver dans le Gmail.**
