@@ -488,6 +488,52 @@ test('LE TEST QUI COMPTE : 409 a l envoi, puis le cron REND la proposition a l h
   } finally { v.fermer() }
 })
 
+test('LE TEST QUI COMPTE (review 1 de la dette 166, constat 4) : 409 sur une proposition RETIREE (expired) — la page dit « retirée », pas « partie »', async () => {
+  const tache = { id: 'x1', book_id: 'B1', property_id: '209413', suggested_reply: 'A 18h', summary: '',
+    status: 'pending_validation', created_at: il(MIN) }
+  const v = monterDirect({
+    conversations: [conv('B1', [entrant('Bonjour', T1)])], taches: [{ ...tache }],
+    repondre: (chemin, corps) => {
+      if (chemin.startsWith('/api/messages?direct=1')) return { messages: [], taches: [], dernier: T1, complet: true, curseur: 'C' }
+      if (corps && corps.action === 'reserver') return { __statut: 409, __corps: { error: 'deja_prise', statut: 'expired' } }
+      return { ok: true }
+    }
+  })
+  try {
+    v.doc.querySelector('[data-envoyer-prop="x1"]').click()
+    for (let i = 0; i < 50 && v.msg.etat.taches.length; i++) await attendre(5)
+    assert.equal(v.msg.etat.taches.length, 0, 'la proposition retiree quitte l ecran')
+    const note = v.doc.querySelector('[data-bind="saisie-etat"]')
+    assert.match(note.textContent, /vous avez déjà répondu|already replied|ya ha respondido/)
+    assert.doesNotMatch(note.textContent, /vient de partir|just gone out|acaba de salir/)
+  } finally { v.fermer() }
+})
+
+test('LE TEST QUI COMPTE (review 2 de la dette 166, constat 4) : « Modifier puis Envoyer » sur une proposition RETIREE — rien ne part, et le texte de l hote revient dans la saisie', async () => {
+  const envois = []
+  const tache = { id: 'x1', book_id: 'B1', property_id: '209413', suggested_reply: 'Texte IA', summary: '',
+    status: 'pending_validation', created_at: il(MIN) }
+  const v = monterDirect({
+    conversations: [conv('B1', [entrant('Bonjour', T1)])], taches: [{ ...tache }],
+    repondre: (chemin, corps) => {
+      if (chemin.startsWith('/api/messages?direct=1')) return { messages: [], taches: [], dernier: T1, complet: true, curseur: 'C' }
+      if (corps && corps.action === 'reserver') return { __statut: 409, __corps: { error: 'deja_prise', statut: 'expired' } }
+      if (corps && corps.message) { envois.push(corps.message); return { success: true } }
+      return { ok: true }
+    }
+  })
+  try {
+    v.msg.modifierProposition('x1')
+    v.doc.querySelector('[data-bind="texte"]').value = 'Texte retouche par l hote'
+    v.banc.window.envoyer()
+    for (let i = 0; i < 50 && v.msg.etat.taches.length; i++) await attendre(5)
+    await attendre(10)
+    assert.deepEqual(envois, [], 'rien ne part')
+    assert.equal(v.doc.querySelector('[data-bind="texte"]').value, 'Texte retouche par l hote', 'le texte de l hote n est pas perdu')
+    assert.match(v.doc.querySelector('[data-bind="saisie-etat"]').textContent, /vous avez déjà répondu|already replied|ya ha respondido/)
+  } finally { v.fermer() }
+})
+
 test('LE TEST QUI COMPTE : pendant la cloture d une proposition SANS echeance, aucun bouton « Envoyer » — un seul envoi', async () => {
   // Review 2, constat 1 : sur ce chemin la tache reste pending_validation en
   // base jusqu'a la cloture ; un cycle la remettait a l'ecran avec « Envoyer ».

@@ -1417,3 +1417,60 @@ attend en file quand la réponse est partie, et prévient l'hôte quand elle lui
 est rendue (non délivrée, annulée, vide) ; injectable par `opts.notifications`,
 ne lève jamais. Jamais le texte du message, seulement le bien et le prénom. Les
 listes d'`agent_alert_config` restent servies jusqu'au lot 2c-3.
+
+## La réponse de l'hôte ferme tout (dette 166, 2 décembre 2026)
+
+Spec : `docs/specs/spec-info-manquante-reponse-hote.md` §2 A, validée par Thierry
+le 23 novembre 2026. **Elle remplace la règle du 10 novembre** (« le cron ne clôt
+jamais une tâche `pending` quand l'hôte répond à la main »).
+
+- **Vaut réponse** : un message sortant `sender = 'host'`, quel que soit son
+  chemin (HôteSmart, appli Airbnb, Booking). **Ne valent pas réponse** : `ai`
+  (un « 👍 » de l'agent ne répond pas à une question) ni `auto` (un modèle). Une
+  seule définition, `lib/guestflow/reponse-hote.js` ; côté écran,
+  `estReponseHote` (`shared/info-manquante.js`), plus le message affiché
+  localement après un envoi depuis la page.
+- **À chaque passage du cron** (`fermerApresReponseHote`, à côté de
+  `fermerTachesPause`, avant les gardes, sur les deux chemins) : les questions
+  `info_unknown` passent en `done` si l'hôte a répondu après leur création OU
+  après le dernier message du voyageur qu'elles portent (les deux : le retard
+  d'import de l'appli produit l'un et l'autre cas) ;
+  les réponses de l'IA en attente (`sympathy` / `info_known` en
+  `pending_validation`) dont le voyageur n'a rien écrit depuis passent en
+  `expired`, résumé « Retirée : vous avez répondu au voyageur. ». Intactes : les
+  interventions, les tâches système (pause, arrêt de l'agent), les modèles à
+  valider (`auto_message`).
+- **Seulement si la réponse de l'hôte a moins de deux heures**
+  (`FENETRE_REPONSE_HOTE_MS`) : une lecture du fil par passage, et seulement
+  pour ces fils. Au-delà, c'est l'écran qui ne montre plus la carte.
+- **À l'échéance d'un brouillon différé** (`encoreLegitime`), la même règle est
+  relue sur `messages` (une lecture pour le lot) : motif `hote_a_repondu`, le
+  brouillon EXPIRE et personne n'est sonné. Lecture en panne ou au plafond de
+  1000 lignes : `reponses_hote_illisibles`, rien ne part, le brouillon revient à
+  l'hôte.
+- **La carte** « Information manquante » se compare à `created_at` de la
+  question, plus à `maj` : une tâche complétée après la réponse de l'hôte ne la
+  fait plus revenir. Elle se cache aussi quand l'hôte a le dernier mot sur le
+  voyageur. Un « Envoyer » sur une proposition retirée dit « Retirée : vous
+  avez déjà répondu au voyageur. », pas « Cette réponse vient de partir. ».
+- **Pas d'émoji sous l'hôte** : un lot classé `sympathy` dont le message qui le
+  précède IMMÉDIATEMENT est une réponse `host` ne reçoit aucune réponse
+  automatique, ni proposée ni envoyée ; le lot est marqué traité. Hors pause :
+  en pause, la tâche « reçu pendant la pause » reste la règle. Après un message
+  de l'IA ou un modèle, rien ne change.
+- **Beds24** : `host` n'y est fiable que si l'index de nos envois l'est
+  (`nosEnvoisBeds24`, `lisible` ; lecture bornée aux réservations du fil lu).
+  Index en panne ou au plafond — tracé dans le rapport du cycle,
+  `index_envois_beds24` — : **dans le doute, on désarme, on n'envoie pas**.
+  Aucune question fermée ; les brouillons différés dépassés par ce `host`
+  incertain sont rendus à l'hôte, échéance vidée (« Envoi différé suspendu… ») ;
+  un remerciement qui le suit devient une proposition à valider, jamais un
+  envoi. Limite connue : un message automatique configuré DANS Beds24 (pas chez
+  nous) reste lu comme `host`, même avec un index complet.
+- **Un remerciement** cherche, en remontant depuis le lot, le premier message
+  `host`, `ai` ou `auto`, en sautant les messages `system` (« Booking
+  modified » de Beds24) : c'est lui qui décide.
+- **Un message d'attente ferme aussi la question** (« je reviens vers vous ») :
+  l'hôte qui écrit a pris le fil en main.
+- Limite connue : l'écho d'un de nos envois importé avant notre propre trace est
+  écrit `host` (dette 163) et compterait comme une réponse de l'hôte.

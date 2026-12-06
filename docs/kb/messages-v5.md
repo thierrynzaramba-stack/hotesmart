@@ -304,8 +304,12 @@ apprend : réponse prête à créer ou à modifier) vient après sa recette.
   tâche quand le voyageur écrit encore : des choix pris sur l'ancienne carte,
   appliqués par position, répondraient à des questions jamais lues.
   Écart : `409 questions_changees`.
-- **La carte ne se montre que si l'hôte n'a pas répondu depuis la tâche** : le
-  cron ne clôt jamais une tâche `pending` quand l'hôte répond à la main. Après
+- **La carte ne se montre que si l'hôte n'a pas répondu depuis la question**
+  (`created_at`), ou s'il a le dernier mot sur le voyageur. ⚠ **Depuis la
+  dette 166 (2 décembre 2026, décision de Thierry du 23 novembre), le cron
+  CLÔT la tâche quand l'hôte répond à la main** (`fermerApresReponseHote`,
+  docs/kb/guestflow.md « La réponse de l'hôte ferme tout ») ; la règle
+  inverse, « le cron ne clôt jamais une tâche `pending` », est retirée. Après
   un envoi depuis la carte, `POST /api/messages { action: 'info_traitee' }`
   la clôt (`pending` → `done`, sous condition de statut).
 - **L'alerte n'est pas retirée par la clôture** : elle part dans le tour de
@@ -335,9 +339,12 @@ apprend : réponse prête à créer ou à modifier) vient après sa recette.
   la note demande ajoutait la réponse au texte de l'autre voyageur.
 - **L'engagement de clôture tombe** quand on quitte le fil de la réponse
   rédigée, quand la saisie est vidée, ou quand une rédaction suivante est
-  jetée (review 3, constat 2) : un « je reviens vers vous » ne clôt jamais la
-  question. Laisser une question ouverte ne coûte rien ; la clore à tort la
-  fait disparaître d'« À valider ».
+  jetée (review 3, constat 2) : la PAGE ne clôt pas la question sur un autre
+  message que celui né de la carte. ⚠ **Mais depuis la dette 166, le CRON la
+  clôt sur tout message de l'hôte**, « je reviens vers vous » compris : le
+  message de l'hôte du cas mesuré le 23 novembre (« je vous dis dès que c'est
+  terminé ») était lui-même un message d'attente, et Thierry a demandé que la
+  carte parte. L'hôte qui écrit au voyageur a pris le fil en main.
 - Une clôture refusée parce que le voyageur a posé une nouvelle question
   entre-temps se DIT dans le fil (« elle reste dans À valider »).
 - **Une rédaction ne tient pas la page** : délai de 30 s
