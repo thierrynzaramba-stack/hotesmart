@@ -116,14 +116,13 @@
   }
   const APRES_CONNEXION = destination()
 
-  const session = await getSession()
-  if (session) window.location.href = APRES_CONNEXION
-
   document.querySelectorAll('.tab').forEach(tab => {
     tab.addEventListener('click', function() {
       document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'))
       this.classList.add('active')
-      const isLogin = this.textContent.trim() === 'Connexion'
+      // Par son identifiant, jamais par son texte : une traduction automatique
+      // du navigateur changeait « Connexion » et inversait les formulaires.
+      const isLogin = this.dataset.tab === 'login'
       document.getElementById('form-login').style.display = isLogin ? 'block' : 'none'
       document.getElementById('form-register').style.display = isLogin ? 'none' : 'block'
     })
@@ -135,12 +134,19 @@
   // ⚠ ET CE BLOC VIENT APRÈS LES ÉCOUTEURS DES ONGLETS, JAMAIS AVANT (dette 175,
   // 6 décembre 2026) : posé au-dessus, `onglet.click()` partait sur un onglet
   // qui n'écoutait encore rien, ne faisait donc rien, et « Créer un compte »
-  // ouvrait la Connexion depuis le 19 octobre (6754f48e). Le test
-  // tests/login-mode-signup.test.js exécute les deux blocs dans l'ordre du fichier.
+  // ouvrait la Connexion depuis la naissance de ce bloc, le 2 septembre 2026
+  // (60de191e). Le test tests/login-mode-signup.test.js exécute le module entier.
   if (new URLSearchParams(location.search).get('mode') === 'signup') {
     const onglet = document.querySelector('.tab[data-tab="signup"]')
     if (onglet) onglet.click()
   }
+
+  // ⚠ LA SESSION SE LIT APRÈS LES ONGLETS, PAS AVANT : les onglets n'en
+  // dépendent pas, et `getSession` peut attendre un rafraîchissement de jeton
+  // sur un réseau lent — ou échouer. Posés derrière, les onglets restaient
+  // inertes pendant l'attente, et pour toujours si elle levait.
+  const session = await getSession()
+  if (session) window.location.href = APRES_CONNEXION
 
   document.getElementById('btn-login').addEventListener('click', async () => {
     const email = document.getElementById('login-email').value
