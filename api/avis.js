@@ -558,11 +558,12 @@ async function evaluationsLister (req, res, garde) {
 }
 
 // Les sejours d'une liste de reservations : voyageur, dates, et qui a fait le
-// menage. Lectures GROUPEES par paquets (une liste `in` de plusieurs centaines
+// menage qui les a PREPARES. Lectures GROUPEES par paquets (une liste `in` de plusieurs centaines
 // d'identifiants depasserait la longueur d'URL), toutes cloisonnees au compte.
 // ⚠ UNE PANNE ICI N'EMPECHE PAS LA LISTE : les champs manquent, l'hote voit ses
 // cartes — la raison va au journal.
 const PAQUET_UIDS = 100
+const LOT_PREPARES = 500
 async function sejoursDe (userId, uidsBruts) {
   const parSejour = new Map()
   const uids = [...new Set((uidsBruts || []).filter(Boolean).map(String))]
@@ -574,16 +575,9 @@ async function sejoursDe (userId, uidsBruts) {
     const ko = rs.find(r => r.error)
     return ko ? { data: null, error: ko.error } : { data: rs.flatMap(r => r.data || []), error: null }
   }
-  const [snaps, menages] = await Promise.all([
-    lire(p => supabase.from('bookings_snapshot').select('booking_id, snapshot').eq('user_id', userId).in('booking_id', p)),
-    // Le menage le plus RECENT d'un depart donne le nom (un ordre, pour que ce
-    // soit le meme a chaque lecture).
-    lire(p => supabase.from('menages').select('booking_id, provider_id, status, created_at').eq('user_id', userId).in('booking_id', p).neq('status', 'cancelled')
-      .order('created_at', { ascending: true })),
-  ])
-  for (const [nom, r] of [['reservations', snaps], ['menages', menages]]) {
-    if (r.error) console.error(`[avis] liste : ${nom} illisibles`, r.error.message)
-  }
+  // ⚠ `property_id` : le bien du sejour, pour trouver le menage qui l'a PREPARE.
+  const snaps = await lire(p => supabase.from('bookings_snapshot').select('booking_id, property_id, snapshot').eq('user_id', userId).in('booking_id', p))
+  if (snaps.error) console.error('[avis] liste : reservations illisibles', snaps.error.message)
   for (const s of snaps.data || []) {
     const sp = s.snapshot || {}
     const prenom = String(sp.firstName || '').trim()
@@ -594,8 +588,32 @@ async function sejoursDe (userId, uidsBruts) {
       depart: sp.departure ? String(sp.departure).slice(0, 10) : null,
     })
   }
-  // Qui a fait le menage : la prestataire du menage de ce depart.
-  const menagesTries = (menages.data || []).slice().sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')))
+  // ⚠ QUI A FAIT LE MENAGE = CELLE QUI A PREPARE LE SEJOUR (decision de Thierry
+  // du 6 decembre 2026 : « l'avis proprete compte pour la personne qui a fait le
+  // menage avant l'arrivee du locataire, point »). Ce n'est plus la personne du
+  // menage du DEPART de ce voyageur : celle-la nettoyait apres lui, et la carte
+  // aurait nomme Regina pendant que le compteur attribuait l'avis a Ana.
+  // ⚠ LA REGLE N'EST PAS RECOPIEE ICI : `preparateurs_des_sejours` passe par
+  // `menage_prepare`, la fonction meme qui pose `ota_reviews.menage_id`
+  // (migrations/2026-12-06-avis-menage-prepare.sql). Une lecture pour la page.
+  // ⚠ UNE PANNE, OU LA MIGRATION ABSENTE, N'EMPECHE PAS LA LISTE : la carte perd
+  // seulement le nom — elle ne retombe pas sur la personne du depart, qui serait
+  // fausse.
+  const aPreparer = (snaps.data || [])
+    .map(s => ({ booking_id: String(s.booking_id), bien: s.property_id == null ? null : String(s.property_id),
+                 arrivee: (s.snapshot && s.snapshot.arrival) ? String(s.snapshot.arrival).slice(0, 10) : null }))
+    .filter(x => x.bien && x.arrivee)
+  // ⚠ PAR LOTS DE 500 SEJOURS : une fonction qui rend des lignes est bornee par
+  // `db-max-rows` (1000) comme une table, SANS erreur. Un lot rend au plus une
+  // ligne par sejour, donc il ne peut pas atteindre la borne.
+  const lotsPrep = []
+  for (let i = 0; i < aPreparer.length; i += LOT_PREPARES) lotsPrep.push(aPreparer.slice(i, i + LOT_PREPARES))
+  const rsPrep = await Promise.all(lotsPrep.map(l => supabase.rpc('preparateurs_des_sejours', { p_user: userId, p_sejours: l })))
+  const ePrep = (rsPrep.find(r => r.error) || {}).error || null
+  const prepares = ePrep ? [] : rsPrep.flatMap(r => r.data || [])
+  if (ePrep) console.error('[avis] liste : menages prepares illisibles', ePrep.message)
+  const menagesTries = (ePrep ? [] : (prepares || []))
+    .map(r => ({ booking_id: r.reservation, provider_id: r.prestataire }))
   const prov = [...new Set(menagesTries.map(m => m.provider_id).filter(Boolean))]
   const { data: personnes, error: eP } = prov.length
     ? await supabase.from('profiles').select('id, first_name, last_name').eq('account_user_id', userId).in('id', prov)

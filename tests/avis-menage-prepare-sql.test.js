@@ -59,11 +59,11 @@ test('le controle ECHOUE sur une base qui n a pas recu la migration', async () =
   await assert.rejects(db.query(CONTROLE))
 })
 
-test('la migration s applique, se REJOUE, et son controle rend 6 lignes ok', async () => {
+test('la migration s applique, se REJOUE, et son controle rend 7 lignes ok', async () => {
   await db.exec(MIGRATION)
   await db.exec(MIGRATION)
   const r = await db.query(CONTROLE)
-  assert.equal(r.rows.length, 6)
+  assert.equal(r.rows.length, 7)
   for (const l of r.rows) assert.equal(l.ok, true, `${l.controle} : ${l.detail}`)
 })
 
@@ -110,14 +110,58 @@ test('CLOISONNEMENT : le menage d un autre compte, meme reference de bien, est i
   assert.equal(await menageDe(deB), null)
 })
 
-test('un lien pose n est jamais reecrit, et un second passage ne rattache rien', async () => {
-  const ancien = await menage('2027-01-01', { bien: 'FIXE' })
+test('un lien juste est STABLE : un second passage ne le touche pas', async () => {
+  const m = await menage('2027-01-01', { bien: 'FIXE' })
   const a = await avis('2027-01-10', { bien: 'FIXE' })
   await rattacher()
-  assert.equal(await menageDe(a), ancien)
-  await menage('2027-01-05', { bien: 'FIXE' })
+  assert.equal(await menageDe(a), m)
   assert.equal(await rattacher(), 0)
+  assert.equal(await menageDe(a), m)
+})
+
+test('un menage ANNULE apres coup : le lien est defait et repris sur le bon (constat 1 de la revue)', async () => {
+  // Le depart du voyageur precedent avance : la sync annule M1 et cree M2 plus tot.
+  const m1 = await menage('2027-05-10', { bien: 'BOUGE', provider: LENA })
+  const a = await avis('2027-05-10', { bien: 'BOUGE' })
+  await rattacher()
+  assert.equal(await menageDe(a), m1)
+  await db.query("update menages set status = 'cancelled' where id = $1", [m1])
+  const m2 = await menage('2027-05-08', { bien: 'BOUGE', provider: TIPH })
+  assert.equal(await rattacher(), 1)
+  assert.equal(await menageDe(a), m2)
+})
+
+test('un menage PLUS PROCHE de l arrivee apparu apres coup : le lien le suit', async () => {
+  const ancien = await menage('2027-06-01', { bien: 'PROCHE' })
+  const a = await avis('2027-06-10', { bien: 'PROCHE' })
+  await rattacher()
   assert.equal(await menageDe(a), ancien)
+  const proche = await menage('2027-06-05', { bien: 'PROCHE' })
+  await rattacher()
+  assert.equal(await menageDe(a), proche)
+})
+
+test('un second menage valide LE MEME JOUR : le lien est defait, l avis redevient non rattache', async () => {
+  const m = await menage('2027-07-01', { bien: 'DOUBLE' })
+  const a = await avis('2027-07-02', { bien: 'DOUBLE' })
+  await rattacher()
+  assert.equal(await menageDe(a), m)
+  await menage('2027-07-01', { bien: 'DOUBLE' })
+  await rattacher()
+  assert.equal(await menageDe(a), null)
+})
+
+test('un lien pose A LA MAIN vers un autre compte ou un autre menage est repris', async () => {
+  const bon = await menage('2027-08-01', { bien: 'MAIN' })
+  const ailleurs = await menage('2027-08-01', { user: B, bien: 'MAIN' })
+  const vieux = await menage('2027-07-20', { bien: 'MAIN' })
+  const a = await avis('2027-08-03', { bien: 'MAIN' })
+  const b = await avis('2027-08-04', { bien: 'MAIN' })
+  await db.query('update ota_reviews set menage_id = $1 where id = $2', [ailleurs, a])
+  await db.query('update ota_reviews set menage_id = $1 where id = $2', [vieux, b])
+  await rattacher()
+  assert.equal(await menageDe(a), bon)
+  assert.equal(await menageDe(b), bon)
 })
 
 test('la fonction rend le nombre d avis rattaches par CE passage', async () => {
@@ -145,4 +189,43 @@ test('le controle passe au ROUGE sur un lien hors regle', async () => {
   const l6 = r.rows.find(l => l.controle.startsWith('6'))
   assert.equal(l6.ok, false)
   await db.query('update ota_reviews set menage_id = null where id = $1', [a])
+})
+
+// ─── La carte de la page Avis : la MÊME règle, une lecture par page ─────────
+// ⚠ Décision de Thierry du 6 décembre 2026 : « l'avis propreté compte pour la
+// personne qui a fait le ménage avant l'arrivée du locataire, point. » La carte
+// nomme donc la personne du ménage PRÉPARÉ, par la même fonction que le writer.
+const preparateurs = async (user, sejours) =>
+  (await db.query('select reservation, prestataire from public.preparateurs_des_sejours($1, $2::jsonb) order by reservation',
+    [user, JSON.stringify(sejours)])).rows
+
+test('la carte nomme la personne du menage qui a PREPARE le sejour, pas celle du depart', async () => {
+  await menage('2027-09-01', { bien: 'CARTE', provider: LENA })          // prepare l'arrivee du 3
+  await menage('2027-09-06', { bien: 'CARTE', provider: TIPH })          // le depart de ce voyageur
+  assert.deepStrictEqual(await preparateurs(A, [{ booking_id: 'BK', bien: 'CARTE', arrivee: '2027-09-03' }]),
+    [{ reservation: 'BK', prestataire: LENA }])
+})
+
+test('la carte : rien pour un sejour sans arrivee, ambigu, sans personne, ou d un autre compte', async () => {
+  await menage('2027-10-01', { bien: 'VIDE', provider: null })
+  await menage('2027-10-05', { bien: 'AMBI', provider: LENA })
+  await menage('2027-10-05', { bien: 'AMBI', provider: TIPH })
+  await menage('2027-10-01', { bien: 'AUTRUI', provider: LENA })
+  const r = await preparateurs(B, [{ booking_id: 'X1', bien: 'AUTRUI', arrivee: '2027-10-02' }])
+  assert.deepStrictEqual(r, [], 'p_user d un autre compte : rien du mien')
+  assert.deepStrictEqual(await preparateurs(A, [
+    { booking_id: 'S1', bien: 'VIDE', arrivee: '2027-10-02' },
+    { booking_id: 'S2', bien: 'AMBI', arrivee: '2027-10-06' },
+    { booking_id: 'S3', bien: 'AUTRUI', arrivee: null },
+    { booking_id: 'S4', bien: 'AUTRUI', arrivee: '2027-10-02' }
+  ]), [{ reservation: 'S4', prestataire: LENA }])
+})
+
+test('la carte et le compteur disent la MEME personne : le lien pose egale la lecture', async () => {
+  await menage('2027-11-01', { bien: 'PAREIL', provider: LENA })
+  const a = await avis('2027-11-02', { bien: 'PAREIL' })
+  await rattacher()
+  const lien = (await db.query('select m.provider_id from ota_reviews r join menages m on m.id = r.menage_id where r.id = $1', [a])).rows[0].provider_id
+  const carte = (await preparateurs(A, [{ booking_id: 'P', bien: 'PAREIL', arrivee: '2027-11-02' }]))[0].prestataire
+  assert.equal(lien, carte)
 })

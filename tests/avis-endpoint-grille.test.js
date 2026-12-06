@@ -43,6 +43,22 @@ function preparer ({
 
   const client = {
     auth: { getUser: async () => (user ? { data: { user: { id: user } }, error: null } : { data: null, error: { message: 'x' } }) },
+    // La personne du menage qui a PREPARE chaque sejour (fonction SQL
+    // `preparateurs_des_sejours`, prouvee sur un vrai Postgres dans
+    // tests/avis-menage-prepare-sql.test.js). Le double honore le compte et la
+    // liste des sejours demandes.
+    rpc (nom, args) {
+      etat.rpcs = etat.rpcs || []
+      etat.rpcs.push({ nom, args })
+      if (nom === 'preparateurs_des_sejours' && sejours) {
+        if (sejours.erreurPrepares) return Promise.resolve({ data: null, error: sejours.erreurPrepares })
+        const demandes = new Set((args.p_sejours || []).map(x => x.booking_id))
+        return Promise.resolve({ data: (sejours.prepares || [])
+          .filter(p => p.user_id === args.p_user && demandes.has(p.reservation))
+          .map(({ reservation, prestataire }) => ({ reservation, prestataire })), error: null })
+      }
+      return Promise.resolve({ data: [], error: null })
+    },
     from (nom) {
       const q = { _f: {}, table: nom, _is: {}, _not: null }
       etat.requetes.push(q)
@@ -121,7 +137,10 @@ function preparer ({
         if (sejours && ['bookings_snapshot', 'menages', 'ota_reviews'].includes(nom)) {
           etat.lecturesSejours = etat.lecturesSejours || []
           etat.lecturesSejours.push({ nom, user_id: q._f.user_id })
-          return Promise.resolve({ data: (sejours[nom] || []).filter(x => x.user_id === q._f.user_id), error: null })
+          // ⚠ `in` HONORE : la lecture va par paquets, et un double qui rend tout a
+          // chaque paquet multiplierait les sejours.
+          return Promise.resolve({ data: (sejours[nom] || []).filter(x => x.user_id === q._f.user_id &&
+            (!q._in || q._in.v.map(String).includes(String(x[q._in.c])))), error: null })
         }
         if (sejours && nom === 'profiles' && q._f.account_user_id && !q._f.member_user_id) {
           return Promise.resolve({ data: (sejours.profiles || []).filter(p => p.account_user_id === q._f.account_user_id), error: null })
@@ -594,9 +613,15 @@ test('config-maj n’ecrit plus la publication automatique (writer unique : auto
 
 // ─── Une carte par sejour (demande de Thierry du 2 octobre 2026 au soir) ────
 const SEJOURS = {
-  bookings_snapshot: [{ user_id: PROD, booking_id: 'BK-1', snapshot: { firstName: 'Camille', lastName: 'Martin', arrival: '2026-09-21', departure: '2026-09-22' } }],
-  menages: [{ user_id: PROD, booking_id: 'BK-1', provider_id: 'p-regina', status: 'done' }],
-  profiles: [{ id: 'p-regina', account_user_id: PROD, first_name: 'Régina', last_name: null }],
+  bookings_snapshot: [{ user_id: PROD, booking_id: 'BK-1', property_id: 'REF-A', snapshot: { firstName: 'Camille', lastName: 'Martin', arrival: '2026-09-21', departure: '2026-09-22' } }],
+  // ⚠ Le menage du DEPART de ce voyageur, porte par Ana : la carte ne doit PLUS
+  // le nommer (decision de Thierry du 6 decembre 2026).
+  menages: [{ user_id: PROD, booking_id: 'BK-1', provider_id: 'p-ana', status: 'accepted' }],
+  // Celle qui a PREPARE le sejour.
+  prepares: [{ user_id: PROD, reservation: 'BK-1', prestataire: 'p-regina' },
+             { user_id: 'autre-compte', reservation: 'BK-1', prestataire: 'p-intruse' }],
+  profiles: [{ id: 'p-regina', account_user_id: PROD, first_name: 'Régina', last_name: null },
+             { id: 'p-ana', account_user_id: PROD, first_name: 'Ana', last_name: null }],
   ota_reviews: [
     { id: 'o-1', user_id: PROD, content_public: 'Super séjour', overall_score: 10, cache: false, guest_name: 'Camille' },
     { id: 'o-2', user_id: PROD, content_public: 'TEXTE-CACHE', overall_score: 9, cache: true, guest_name: 'Léo' },
@@ -620,6 +645,28 @@ test('LE TEST QUI COMPTE : chaque evaluation porte le voyageur, ses dates, le me
   assert.ok(etat.lecturesSejours.every(l => l.user_id === PROD), 'toutes les lectures cloisonnees au compte')
 })
 
+test('la carte nomme celle qui a PRÉPARÉ le séjour, par la règle commune, pour ce compte', async () => {
+  // « L'avis propreté compte pour la personne qui a fait le ménage avant
+  // l'arrivée du locataire, point » (Thierry, 6 décembre 2026).
+  const etat = preparer({ evaluations: [EVAL()], sejours: SEJOURS })
+  const res = reponse()
+  await require('../api/avis')(req({ action: 'evaluations' }, null, 'GET'), res)
+  assert.strictEqual(res.body.evaluations[0].menage_par, 'Régina', 'pas Ana, qui a nettoyé après le départ')
+  const appel = (etat.rpcs || []).find(r => r.nom === 'preparateurs_des_sejours')
+  assert.ok(appel, 'la règle commune est lue')
+  assert.strictEqual(appel.args.p_user, PROD)
+  assert.deepStrictEqual(appel.args.p_sejours, [{ booking_id: 'BK-1', bien: 'REF-A', arrivee: '2026-09-21' }])
+  assert.ok(!etat.requetes.some(q => q.table === 'menages'), 'plus aucune lecture du ménage du départ')
+})
+
+test('la règle commune en PANNE : la carte perd le nom, sans retomber sur le ménage du départ', async () => {
+  preparer({ evaluations: [EVAL()], sejours: { ...SEJOURS, erreurPrepares: { code: 'PGRST202', message: 'absente' } } })
+  const res = reponse()
+  await require('../api/avis')(req({ action: 'evaluations' }, null, 'GET'), res)
+  assert.strictEqual(res.code, 200)
+  assert.strictEqual(res.body.evaluations[0].menage_par, null)
+})
+
 test('LE TEST QUI COMPTE : un avis du voyageur CACHE chez Airbnb ne se montre pas ici non plus', async () => {
   preparer({ evaluations: [EVAL({ ota_review_id: 'o-2' })], sejours: SEJOURS })
   const res = reponse()
@@ -635,4 +682,18 @@ test('SECURITE (revue de 5497a67) : sans preuve dans le brut, l’avis reste cac
   assert.deepStrictEqual(res.body.evaluations[0].avis_voyageur, { visible: false })
   assert.ok(!JSON.stringify(res.body).includes('TEXTE-SANS-PREUVE'))
   assert.deepStrictEqual(res.body.evaluations[0].voyageur, { prenom: 'Zoé', nom: 'Dupont' }, 'le nom de l avis, coupe en prenom et nom')
+})
+
+test('la règle commune se lit par LOTS de 500 séjours : jamais tronquée à 1000 en silence', async () => {
+  const n = 600
+  const snaps = Array.from({ length: n }, (_, i) => ({ user_id: PROD, booking_id: 'BK-' + i, property_id: 'REF-A',
+    snapshot: { firstName: 'V' + i, arrival: '2026-09-21', departure: '2026-09-22' } }))
+  const evals = Array.from({ length: n }, (_, i) => EVAL({ id: 'e' + i, booking_uid: 'BK-' + i, ota_review_id: null }))
+  const etat = preparer({ evaluations: evals, sejours: { ...SEJOURS, bookings_snapshot: snaps,
+    prepares: [{ user_id: PROD, reservation: 'BK-599', prestataire: 'p-regina' }] } })
+  const res = reponse()
+  await require('../api/avis')(req({ action: 'evaluations' }, null, 'GET'), res)
+  const tailles = (etat.rpcs || []).filter(r => r.nom === 'preparateurs_des_sejours').map(r => r.args.p_sejours.length)
+  assert.deepStrictEqual(tailles, [500, 100])
+  assert.strictEqual(res.body.evaluations.find(e => e.booking_uid === 'BK-599').menage_par, 'Régina', 'le dernier lot est lu')
 })

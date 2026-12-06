@@ -72,6 +72,7 @@ function preparer ({ avis = [AVIS_BASE], droits = { self_view_reviews: true },
       const chain = {
         select (c, opts) { a.colonnes = c; a.head = !!(opts && opts.head); a.count = opts && opts.count; return chain },
         eq (c, v) { a.f[c] = v; return chain },
+        neq (c, v) { (a.neqs = a.neqs || {})[c] = v; return chain },
         gte (c, v) { a.gte = [c, v]; if (table === 'ota_reviews') periodesDemandees.push(v); return chain },
         in (c, v) { a.ins.push({ c, v: (v || []).map(String) }); return chain },
         or (e) { (a.ors = a.ors || []).push(String(e)); return chain },
@@ -130,7 +131,7 @@ function preparer ({ avis = [AVIS_BASE], droits = { self_view_reviews: true },
             (a.f.ai_clean_verdict == null || v.ai_clean_verdict === a.f.ai_clean_verdict) &&
             (a.f.property_id_ref == null || v.property_id_ref === a.f.property_id_ref) &&
             FAUX.passeEmbed(v, a.f, evenements) &&
-            FAUX.passeEmbedMenage(v, a.f, menagesPrepares) &&
+            FAUX.passeEmbedMenage(v, a.f, menagesPrepares, { select: a.colonnes, neqs: a.neqs }) &&
             (a.ors || []).every(e => FAUX.evaluerOr(v, e)) &&
             a.ins.every(f => f.v.includes(String(v[f.c]))))
           return { data: a.head ? null : d, count: d.length, error: null }
@@ -404,8 +405,8 @@ test('elle voit les avis des séjours QU\'ELLE a préparés, jamais ceux d\'une 
       { ...AVIS_BASE, ...apres, id: 'le-sien', menage_id: 'men-elle', ai_clean_excerpt: 'ménage impeccable' },
       { ...AVIS_BASE, ...apres, id: 'collegue', menage_id: 'men-autre', ai_clean_excerpt: 'pas le sien' }
     ],
-    menagesPrepares: [{ id: 'men-elle', user_id: U, provider_id: PROFIL },
-                      { id: 'men-autre', user_id: U, provider_id: 'profil-lena' }]
+    menagesPrepares: [{ id: 'men-elle', user_id: U, provider_id: PROFIL, status: 'accepted' },
+                      { id: 'men-autre', user_id: U, provider_id: 'profil-lena', status: 'accepted' }]
   })
   const handler = require('../api/menages-public')
   const res = reponse()

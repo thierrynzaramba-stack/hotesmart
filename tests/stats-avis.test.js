@@ -43,7 +43,8 @@ function fauxClient (lignes = [], journal = [], erreur = null) {
       const passeEmbed = (l) =>
         FAUX.passeEmbed(l, appel.filtres, (fauxClient.attribution || {}).menage_events) &&
         // La voie 0 : l'embed `menages!inner(provider_id, user_id)`.
-        FAUX.passeEmbedMenage(l, appel.filtres, (fauxClient.attribution || {}).menages)
+        FAUX.passeEmbedMenage(l, appel.filtres, (fauxClient.attribution || {}).menages,
+          { select: appel.select, neqs: appel.neqs })
       const retenir = (l) =>
         Object.entries(appel.filtres).every(([c, v]) =>
           // ⚠ Les colonnes de l'EMBED ne sont pas des colonnes d'`ota_reviews` :
@@ -86,6 +87,7 @@ function fauxClient (lignes = [], journal = [], erreur = null) {
       const chain = {
         select (c, opts) { appel.select = c; appel.head = !!(opts && opts.head); appel.count = opts && opts.count; return chain },
         eq (c, v) { appel.filtres[c] = v; return chain },
+        neq (c, v) { (appel.neqs = appel.neqs || {})[c] = v; return chain },
         // ⚠ LE DOUBLE EVALUE `or()`, IL NE L'IGNORE PAS — et il REFUSE ce qu'il
         // ne sait pas evaluer. Un double qui laisserait passer une expression
         // inconnue rendrait le bornage par dates indetectable : on pourrait le
@@ -173,6 +175,11 @@ function fauxClient (lignes = [], journal = [], erreur = null) {
             return Promise.resolve({ data: d, count: d.length, error: null }).then(r)
           }
           if (erreur) return Promise.resolve({ data: null, count: null, error: erreur }).then(r)
+          // La voie 0 en panne, ou sa migration absente.
+          const ePrep = (fauxClient.attribution || {}).erreurPrepare
+          if (ePrep && /menages!inner\(/.test(String(appel.select || ''))) {
+            return Promise.resolve({ data: null, count: null, error: ePrep }).then(r)
+          }
           const d = lignes.filter(retenir)
           return Promise.resolve({ data: appel.head ? null : d, count: d.length, error: null }).then(r)
         }
@@ -1289,7 +1296,7 @@ test('ratio : chacune compte les séjours QU\'ELLE a préparés, et la période 
     // Ère d'avant, sur le même bien : la période de Tiphaine le couvre encore.
     L({ id: 'vieux', property_id_ref: 'OFURO', stay_start: '2026-08-01', received_at: '2026-08-05T00:00:00Z', ai_clean_verdict: 'remarque' })
   ]
-  const menages = [{ id: 'men-lena', user_id: 'u1', provider_id: 'lena' }, { id: 'men-tiph', user_id: 'u1', provider_id: 'tiph' }]
+  const menages = [{ id: 'men-lena', user_id: 'u1', provider_id: 'lena', status: 'accepted' }, { id: 'men-tiph', user_id: 'u1', provider_id: 'tiph', status: 'accepted' }]
   // ⚠ Ce double rend les tables d'attribution SANS les filtrer : une personne
   // par appel, chacune avec SES lignes de profil et de période.
   try {
@@ -1303,5 +1310,29 @@ test('ratio : chacune compte les séjours QU\'ELLE a préparés, et la période 
     const tiph = await ratioProprete(fauxClient(lignes), { userId: 'u1', prestataireId: 'tiph', periode: 'toujours', maintenant: T0 })
     assert.deepStrictEqual([tiph.total, tiph.positif, tiph.remarque], [2, 1, 1],
       'son séjour préparé, plus l\'avis d\'avant la bascule — jamais ceux de Lena Lou')
+  } finally { fauxClient.attribution = null }
+})
+
+test('ratio : migration ABSENTE, la voie 0 compte zéro et le reste du compteur tient', async () => {
+  fauxClient.attribution = { profiles: [{ id: 'tiph', account_user_id: 'u1', pwa_token: null }],
+    prestataire_periodes: [{ user_id: 'u1', provider_id: 'tiph', property_id_ref: 'OFURO', debut: null, fin: null }],
+    menage_events: [], menages: [],
+    erreurPrepare: { code: '42703', message: 'column ota_reviews.menage_id does not exist' } }
+  try {
+    const r = await ratioProprete(fauxClient([
+      L({ id: 'vieux', property_id_ref: 'OFURO', stay_start: '2026-08-01', ai_clean_verdict: 'positif' })
+    ]), { userId: 'u1', prestataireId: 'tiph', periode: 'toujours', maintenant: T0 })
+    assert.strictEqual(r.erreur, undefined)
+    assert.deepStrictEqual([r.total, r.positif], [1, 1])
+  } finally { fauxClient.attribution = null }
+})
+
+test('ratio : une AUTRE panne de la voie 0 reste une panne', async () => {
+  fauxClient.attribution = { profiles: [{ id: 'lena', account_user_id: 'u1', pwa_token: null }],
+    prestataire_periodes: [], menage_events: [], menages: [],
+    erreurPrepare: { code: '57014', message: 'timeout' } }
+  try {
+    const r = await ratioProprete(fauxClient([]), { userId: 'u1', prestataireId: 'lena', periode: 'toujours', maintenant: T0 })
+    assert.strictEqual(r.erreur, true)
   } finally { fauxClient.attribution = null }
 })

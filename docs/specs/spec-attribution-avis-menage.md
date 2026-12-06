@@ -53,11 +53,16 @@ Trois défauts, qui s'additionnent :
    ménage sans personne n'attribue l'avis à personne.
 4. **La bascule est le 3 septembre 2026**, jour où la liste des ménages
    (`menages`) est née et où chaque ménage a reçu sa personne. Un avis dont le
-   séjour commence ce jour-là ou après — ou, sans séjour connu, reçu ce jour-là
-   ou après — ne s'attribue QUE par son ménage. Avant : les deux voies d'avant,
+   séjour commence ce jour-là ou après — à défaut d'arrivée connue, dont le
+   séjour finit ce jour-là ou après ; à défaut, reçu ce jour-là ou après — ne
+   s'attribue QUE par son ménage. Avant : les deux voies d'avant,
    inchangées (événement du ménage, périodes déclarées). Les deux ères sont
    disjointes, donc aucun avis n'est compté deux fois.
 5. **Le pouce du planning se pose sur le ménage qui a préparé le séjour.**
+6. **La carte de la page Avis nomme la même personne** (« ménage : … »).
+   Décision de Thierry du 6 décembre 2026, après la review : « l'avis propreté
+   compte pour la personne qui a fait le ménage avant l'arrivée du locataire,
+   point. » Elle ne nomme plus celle du ménage du départ du voyageur.
 
 ## 3. Données — `migrations/2026-12-06-avis-menage-prepare.sql`
 
@@ -65,9 +70,17 @@ Trois défauts, qui s'additionnent :
   est un fait : il redevient non rattaché, il ne disparaît pas), et son index
   partiel. La relation déclarée permet à PostgREST de compter par
   `menages!inner(provider_id)` côté base, sans rapatrier d'identifiants.
-- **Writer unique** : la fonction `rattacher_avis_au_menage()`, ensembliste,
-  exécutable par `service_role` seul. Elle ne remplit que les `menage_id` vides
-  et ne touche aucune autre colonne.
+- **La règle, écrite une fois** : `menage_prepare(compte, bien, jour)`. Le
+  writer et la carte passent par elle.
+- **Writer unique** : `rattacher_avis_au_menage()`, ensembliste. À chaque
+  passage, il remet CHAQUE lien d'accord avec la règle : il pose les vides, et
+  il défait ou reprend ceux qui ne la tiennent plus (ménage annulé — la sync
+  annule, elle ne supprime pas —, ménage plus proche apparu, second ménage le
+  même jour, arrivée qui a bougé, lien posé à la main). Il ne touche aucune
+  autre colonne.
+- **Lecture de la carte** : `preparateurs_des_sejours(compte, séjours)`, une
+  lecture par lot de 500 séjours (borne `db-max-rows`).
+- Les trois fonctions sont exécutables par `service_role` seul.
 - La migration l'appelle une fois à la fin : l'historique est rattaché au
   collage, sans script ni attente du cron.
 - Contrôle : `2026-12-06-controle-avis-menage-prepare.sql`, lecture seule.
@@ -79,15 +92,23 @@ Trois défauts, qui s'additionnent :
 | `lib/cron-rattacher-menages.js` | appelle la fonction à chaque passage (cadence quotidienne inchangée) ; l'ancienne boucle sur les événements reste, pour l'ère d'avant |
 | `lib/attribution-prestataire.js` | nouvelle voie « ménage préparé » dans `filtresAttribution` (comptage) et `avisDuPrestataire` (liste) ; l'ancienne voie et les périodes bornées à l'ère d'avant |
 | `api/garde.js` | le retour d'un ménage se lit par `menage_id` |
+| `api/avis.js` | « ménage : … » de la carte = `preparateurs_des_sejours` (plus le ménage du départ) |
+| `lib/stats-avis.js` | une voie `optionnelle` dont la relation manque compte zéro (migration absente) |
 
-Inchangés, parce qu'ils consomment ces deux fonctions : `lib/stats-avis.js`
-(`ratioProprete`), le volet Équipe (`api/menages.js`), la vue Avis de la
-prestataire (`api/menages-public.js`).
+Inchangés, parce qu'ils consomment ces fonctions : le volet Équipe
+(`api/menages.js`), la vue Avis de la prestataire (`api/menages-public.js`).
+
+**Migration absente** (déploiement avant le collage) : la voie 0 est sautée
+avec un avertissement unique ; les voies d'avant la bascule continuent ; la
+carte perd le nom sans retomber sur le ménage du départ. L'ordre reste :
+migration d'abord.
 
 ## 5. Inventaire
 
 Rien n'est retiré. Les périodes déclarées et l'ancienne voie restent, bornées
-aux séjours d'avant la bascule. Les données des périodes (celles de Tiphaine
+aux séjours d'avant la bascule. Le nom de la carte change de sens (décision
+§2.6) : il disait qui avait nettoyé après le voyageur, il dit qui avait préparé
+son arrivée. Les données des périodes (celles de Tiphaine
 ouvertes « sans fin ») ne sont pas modifiées : la règle 4 suffit à les borner.
 
 ## 6. Performance
@@ -108,16 +129,18 @@ Aucun écran ne change : ni HTML, ni appel ajouté depuis le navigateur.
 - Un ménage manquant entre deux séjours (réservation importée sans ménage)
   ferait rattacher l'avis au ménage d'avant. La couche sync crée un ménage par
   réservation : non observé.
-- Un `menage_id` posé n'est pas recalculé si un ménage plus proche apparaît
-  plus tard. Il l'est s'il disparaît (`set null`, repris le lendemain).
+- Le lien suit la règle au passage quotidien du cron : entre une annulation et
+  ce passage, la voie 0 écarte déjà le ménage annulé (`status <> cancelled`),
+  mais un ménage plus proche apparu n'est pris en compte que le lendemain.
 - 8 avis reçus après la bascule n'ont pas de séjour connu : non attribués.
 - La personne est celle qui porte le ménage, pas celle qui l'a marqué fait.
 
 ## 8. Recette
 
 Staging puis production, migration d'abord (le code lit la colonne) :
-1. coller la migration, puis le contrôle — toutes les lignes `ok = true` ;
+1. coller la migration, puis le contrôle — 7 lignes `ok = true` ;
 2. volet Équipe de `/menages` : Lena Lou a des pouces ; Tiphaine n'a plus ceux
    de Lena Lou ;
 3. page de Lena Lou, onglet Avis : ses avis listés ;
-4. planning : le pouce d'un séjour est sur le ménage d'avant l'arrivée.
+4. planning : le pouce d'un séjour est sur le ménage d'avant l'arrivée ;
+5. page Avis : « ménage : … » nomme la même personne que le compteur.

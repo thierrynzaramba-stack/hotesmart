@@ -31,7 +31,8 @@ comment on column public.ota_reviews.menage_id is
 
 -- ⚠ ON DELETE SET NULL, PAS CASCADE : un avis est
 -- un fait. Sans son menage, il redevient non
--- rattache, et la fonction le reprend.
+-- rattache, et la fonction le reprend. (Un
+-- menage ANNULE, lui, est defait par la fonction.)
 do $$
 begin
   if not exists (
@@ -54,16 +55,66 @@ create index if not exists
   on public.ota_reviews (menage_id)
   where menage_id is not null;
 
--- ── 2. Le writer unique ───────────────────────
--- Ne remplit QUE les menage_id vides. Un avis non
--- rattachable reste vide : sans date d'arrivee,
--- sans menage avant elle, ou DEUX menages de
--- depart le meme jour sur le bien (on ne choisit
--- pas « le plus probable »).
+-- ── 2. La regle, ecrite UNE fois ─────────────
+-- Le menage qui a PREPARE un sejour : le dernier
+-- menage de depart du bien et du compte, non
+-- annule, pas de l'hote, au plus tard le jour
+-- d'arrivee. NULL s'il n'y en a pas, ou s'il y en
+-- a DEUX ce jour-la (on ne choisit pas « le plus
+-- probable »), ou si l'arrivee est inconnue.
+-- Le writer ET la carte de la page Avis passent
+-- par elle : deux copies de la regle finiraient
+-- par nommer deux personnes pour le meme sejour.
 -- ⚠ Meme compte ET meme bien : property_id seul
 -- n'a aucune unicite entre comptes (REVIEW.md
 -- regle 1). Les deux colonnes sont du TEXT
 -- (reference provider), aucun cast.
+-- ⚠ `hote-%` : le prefixe des menages de l'hote
+-- (lib/cleaning/menage-hote.js, PREFIXE), tenu en
+-- base par la contrainte menages_type_hote.
+create or replace function
+  public.menage_prepare(
+    p_user uuid, p_bien text, p_jour date)
+returns uuid
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  with veille as (
+    select max(m.departure_date) as jour
+      from menages m
+     where m.user_id = p_user
+       and m.property_id = p_bien
+       and m.departure_date <= p_jour
+       and m.status <> 'cancelled'
+       and m.booking_id not like 'hote-%'
+  )
+  select case when count(*) = 1
+              then (array_agg(m.id))[1] end
+    from veille v
+    join menages m
+      on m.user_id = p_user
+     and m.property_id = p_bien
+     and m.departure_date = v.jour
+     and m.status <> 'cancelled'
+     and m.booking_id not like 'hote-%';
+$$;
+
+-- ── 3. Le writer unique ───────────────────────
+-- Remet CHAQUE lien d'accord avec la regle, a
+-- chaque passage : il pose les liens vides, et il
+-- DEFAIT ou REPREND ceux qui ne la tiennent plus.
+-- Un menage n'est jamais supprime : la sync
+-- l'ANNULE (et en cree un autre quand un depart
+-- bouge). Le SET NULL ne jouerait donc jamais, et
+-- l'avis resterait compte a la personne d'un
+-- menage annule (constat 1 de la revue). Meme
+-- sort pour un menage plus proche apparu, un
+-- second menage le meme jour, une arrivee qui a
+-- bouge, ou un lien pose a la main par un PATCH :
+-- la fonction est la seule source.
+-- Rend le nombre de liens CHANGES par ce passage.
 create or replace function
   public.rattacher_avis_au_menage()
 returns integer
@@ -72,64 +123,81 @@ volatile
 security invoker
 set search_path = public
 as $$
-  with cand as (
-    select r.id, r.user_id,
-           r.property_id_ref, r.stay_start
+  with calc as (
+    select r.id,
+           public.menage_prepare(r.user_id,
+             r.property_id_ref, r.stay_start) as m
       from ota_reviews r
-     where r.menage_id is null
-       and r.stay_start is not null
-  ), veille as (
-    select c.id, c.user_id, c.property_id_ref,
-      (select max(m.departure_date)
-         from menages m
-        where m.user_id = c.user_id
-          and m.property_id = c.property_id_ref
-          and m.departure_date <= c.stay_start
-          and m.status <> 'cancelled'
-          and m.booking_id not like 'hote-%'
-      ) as jour
-      from cand c
-  ), choix as (
-    select v.id,
-           (array_agg(m.id))[1] as menage,
-           count(*) as n
-      from veille v
-      join menages m
-        on m.user_id = v.user_id
-       and m.property_id = v.property_id_ref
-       and m.departure_date = v.jour
-       and m.status <> 'cancelled'
-       and m.booking_id not like 'hote-%'
-     group by v.id
+     where r.menage_id is not null
+        or r.stay_start is not null
   ), maj as (
     update ota_reviews r
-       set menage_id = c.menage
-      from choix c
+       set menage_id = c.m
+      from calc c
      where r.id = c.id
-       and c.n = 1
-       and r.menage_id is null
+       and r.menage_id is distinct from c.m
     returning 1
   )
   select count(*)::integer from maj;
 $$;
 
--- Le cron tourne en service_role. Personne
--- d'autre n'ecrit ce lien : un utilisateur
--- connecte ne doit pas pouvoir declencher une
--- ecriture sur tous les comptes.
+-- ── 4. La lecture de la carte (page Avis) ─────
+-- Qui a prepare chacun des sejours demandes :
+-- [{booking_id, bien, arrivee}] -> la personne du
+-- menage. Une seule lecture pour toute la page.
+-- p_user vient du serveur (le compte de la
+-- session), jamais du navigateur.
+create or replace function
+  public.preparateurs_des_sejours(
+    p_user uuid, p_sejours jsonb)
+returns table (reservation text,
+               prestataire uuid)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select s.booking_id, m.provider_id
+    from jsonb_to_recordset(
+           coalesce(p_sejours, '[]'::jsonb))
+           as s(booking_id text, bien text,
+                arrivee date)
+    join menages m
+      on m.id = public.menage_prepare(
+           p_user, s.bien, s.arrivee)
+   where m.provider_id is not null;
+$$;
+
+-- Le cron et l'API tournent en service_role.
+-- Personne d'autre : un utilisateur connecte ne
+-- doit ni declencher une ecriture sur tous les
+-- comptes, ni lire les menages d'un autre compte
+-- en passant un p_user qui n'est pas le sien.
+revoke execute on function
+  public.menage_prepare(uuid, text, date)
+  from public, anon, authenticated;
 revoke execute on function
   public.rattacher_avis_au_menage()
   from public, anon, authenticated;
+revoke execute on function
+  public.preparateurs_des_sejours(uuid, jsonb)
+  from public, anon, authenticated;
+grant execute on function
+  public.menage_prepare(uuid, text, date)
+  to service_role;
 grant execute on function
   public.rattacher_avis_au_menage()
+  to service_role;
+grant execute on function
+  public.preparateurs_des_sejours(uuid, jsonb)
   to service_role;
 
 -- PostgREST doit voir la relation tout de suite :
 -- le comptage par prestataire l'emprunte.
 notify pgrst, 'reload schema';
 
--- ── 3. L'historique, rattache au collage ──────
--- Rend le nombre d'avis rattaches par CE passage
+-- ── 5. L'historique, rattache au collage ──────
+-- Rend le nombre de liens poses par CE passage
 -- (0 a la seconde execution).
 select public.rattacher_avis_au_menage()
   as avis_rattaches;

@@ -54,14 +54,16 @@ const FAUX = require('./faux-postgrest')
 function fauxClient (d = {}, journal = []) {
   // `menages` : les EVENEMENTS (voie 1, `menage_events`). `menagesEntite` : la
   // table `menages` (voie 0, le menage qui a prepare le sejour).
-  const { profils = [], menages = [], menagesEntite = [], periodes = [], avis = [] } = d
+  // `erreurPrepare` : la lecture de la voie 0 en panne (ou sa migration absente).
+  const { profils = [], menages = [], menagesEntite = [], periodes = [], avis = [], erreurPrepare = null } = d
   return {
     from (table) {
       const a = { table, f: {}, ins: [], ors: [] }
       journal.push(a)
       const chain = {
-        select () { return chain },
+        select (c) { a.select = c; return chain },
         eq (c, v) { a.f[c] = v; return chain },
+        neq (c, v) { (a.neqs = a.neqs || {})[c] = v; return chain },
         not () { return chain },
         in (c, v) { a.ins.push({ c, v: (v || []).map(String) }); return chain },
         // ⚠ `or` EST EVALUE, et une expression inconnue LEVE (faux-postgrest) :
@@ -71,7 +73,10 @@ function fauxClient (d = {}, journal = []) {
         // cote base : un double qui rend les lignes dans l'ordre d'insertion
         // coupe les mauvaises, et le test echoue — ou pire, passe — pour une
         // raison qui n'existe pas en production.
-        order (c, o) { a.order = { c, asc: !(o && o.ascending === false) }; return chain },
+        // ⚠ ET `nullsFirst` : en Postgres, un tri DESC met les NULL en TETE
+        // par defaut. Un double qui les range toujours a la fin rendrait
+        // invisible l'oubli de `nullsFirst: false`.
+        order (c, o) { a.order = { c, asc: !(o && o.ascending === false), nullsFirst: o && o.nullsFirst }; return chain },
         limit (n) { a.limit = n; return Promise.resolve(rep()) },
         maybeSingle () { const r = rep(); return Promise.resolve({ data: (r.data || [])[0] || null, error: r.error }) },
         then (r) { return Promise.resolve(rep()).then(r) }
@@ -87,16 +92,21 @@ function fauxClient (d = {}, journal = []) {
         // ⚠ L'embed `menage_events!inner(token, user_id)` : jointure INTERNE et
         // cloisonnement par compte. Une seule implementation, partagee avec les
         // autres doubles d'`ota_reviews` — trois copies auraient diverge.
-        const embed = (l) => FAUX.passeEmbed(l, a.f, menages) && FAUX.passeEmbedMenage(l, a.f, menagesEntite)
+        const embed = (l) => FAUX.passeEmbed(l, a.f, menages) &&
+          FAUX.passeEmbedMenage(l, a.f, menagesEntite, { select: a.select, neqs: a.neqs })
         const ors = (l) => a.ors.every(e => FAUX.evaluerOr(l, e))
         if (table === 'profiles') return { data: profils.filter(filtre), error: null }
         if (table === 'menage_events') return { data: menages.filter(filtre), error: null }
         if (table === 'prestataire_periodes') return { data: periodes.filter(filtre), error: null }
         if (table === 'ota_reviews') {
+          if (erreurPrepare && /menages!inner\(/.test(String(a.select || ''))) return { data: null, error: erreurPrepare }
           let d = avis.filter(l => filtre(l) && dansIn(l) && embed(l) && ors(l))
           if (a.order) {
             const k = a.order.c
+            const nullsEnTete = a.order.nullsFirst === undefined ? !a.order.asc : a.order.nullsFirst
             d = [...d].sort((x, y) => {
+              const nx = x[k] == null, ny = y[k] == null
+              if (nx !== ny) return (nx ? -1 : 1) * (nullsEnTete ? 1 : -1)
               const r = String(x[k] || '').localeCompare(String(y[k] || ''))
               return a.order.asc ? r : -r
             })
@@ -363,8 +373,9 @@ const P_LENA = 'profil-lena'
 const LENA = { id: P_LENA, account_user_id: U, pwa_token: 'lena-z', active: true }
 const TIPH_ACTIVE = { ...TIPHAINE, pwa_token: 'tiph-y', active: true }
 const OFURO = 'OFURO'
-const MEN_LENA = { id: 'men-lena', user_id: U, provider_id: P_LENA }
-const MEN_TIPH = { id: 'men-tiph', user_id: U, provider_id: P_TIPH }
+// `status` : la colonne est NOT NULL en base, et la voie 0 ecarte les annules.
+const MEN_LENA = { id: 'men-lena', user_id: U, provider_id: P_LENA, status: 'accepted' }
+const MEN_TIPH = { id: 'men-tiph', user_id: U, provider_id: P_TIPH, status: 'accepted' }
 const PERIODE_OUVERTE = { user_id: U, provider_id: P_TIPH, property_id_ref: OFURO, debut: '2026-09-14', fin: null }
 const prepareePar = (id, menageId, jour = '2026-10-10') => ({
   id, user_id: U, property_id_ref: OFURO, menage_id: menageId,
@@ -441,7 +452,7 @@ test('un avis SANS aucune date n\'est d\'aucune ère, donc à personne', async (
 
 test('voie 0 : le ménage d\'un AUTRE compte n\'attribue rien', async () => {
   const r = await avisDuPrestataire(fauxClient({ ...donneesOfuro(),
-    menagesEntite: [{ ...MEN_LENA, user_id: AUTRE }, { id: 'men-lena-2', user_id: U, provider_id: P_LENA }],
+    menagesEntite: [{ ...MEN_LENA, user_id: AUTRE }, { id: 'men-lena-2', user_id: U, provider_id: P_LENA, status: 'accepted' }],
     avis: [prepareePar('autre-compte', 'men-lena'), prepareePar('le-sien', 'men-lena-2', '2026-10-12')] }),
   { userId: U, prestataireId: P_LENA })
   assert.deepStrictEqual(r.ids, ['le-sien'])
@@ -465,5 +476,52 @@ test('voie 0 : la troncature lève le drapeau', async () => {
     '2026-1' + (i % 2) + '-' + String((i % 28) + 1).padStart(2, '0')))
   const r = await avisDuPrestataire(fauxClient({ ...donneesOfuro(), avis }), { userId: U, prestataireId: P_LENA })
   assert.strictEqual(r.ids.length, MAX_IDS)
+  assert.strictEqual(r.tronque, true)
+})
+
+// ─── Constats de la revue du 6 décembre 2026 ────────────────────────────────
+
+test('voie 0 : un ménage ANNULÉ n\'attribue plus rien, même avant le passage du cron', async () => {
+  const r = await avisDuPrestataire(fauxClient({ ...donneesOfuro(),
+    menagesEntite: [{ ...MEN_LENA, status: 'cancelled' }, MEN_TIPH] }),
+  { userId: U, prestataireId: P_LENA })
+  assert.deepStrictEqual(r.ids, [])
+})
+
+test('migration ABSENTE : la voie 0 est sautée, les voies d\'avant la bascule marchent encore', async () => {
+  const r = await avisDuPrestataire(fauxClient({
+    profils: [TIPHAINE],
+    periodes: [{ user_id: U, provider_id: P_TIPH, property_id_ref: 'COL', debut: null, fin: null }],
+    avis: [{ id: 'vieux', user_id: U, property_id_ref: 'COL', stay_start: '2026-05-01', stay_end: '2026-05-03' }],
+    erreurPrepare: { code: 'PGRST200', message: "Could not find a relationship between 'ota_reviews' and 'menages'" }
+  }), { userId: U, prestataireId: P_TIPH })
+  assert.strictEqual(r.erreur, undefined)
+  assert.deepStrictEqual(r.ids, ['vieux'])
+})
+
+test('une AUTRE panne de la voie 0 reste une panne', async () => {
+  const r = await avisDuPrestataire(fauxClient({ ...donneesOfuro(),
+    erreurPrepare: { code: '57014', message: 'timeout' } }), { userId: U, prestataireId: P_LENA })
+  assert.strictEqual(r.erreur, true)
+})
+
+test('l\'ère se lit sur la FIN du séjour quand l\'arrivée manque', async () => {
+  const finSeule = (id, fin) => ({ id, user_id: U, property_id_ref: OFURO, menage_id: 'men-lena', stay_start: null, stay_end: fin })
+  const r = await avisDuPrestataire(fauxClient({ ...donneesOfuro(),
+    avis: [finSeule('fin-apres', '2026-10-01'), finSeule('fin-avant', '2026-08-01')] }),
+  { userId: U, prestataireId: P_LENA })
+  assert.deepStrictEqual(r.ids, ['fin-apres'])
+})
+
+test('voie 0 : la borne garde les avis DATÉS les plus récents, pas les non datés', async () => {
+  const { MAX_IDS } = require('../lib/attribution-prestataire')
+  const dates = Array.from({ length: MAX_IDS }, (_, i) => prepareePar('d' + i, 'men-lena',
+    '2026-1' + (i % 2) + '-' + String((i % 28) + 1).padStart(2, '0')))
+  const sansDate = { id: 'sans-date', user_id: U, property_id_ref: OFURO, menage_id: 'men-lena',
+    stay_start: '2026-10-05', received_at: null }
+  const r = await avisDuPrestataire(fauxClient({ ...donneesOfuro(), avis: [sansDate, ...dates] }),
+    { userId: U, prestataireId: P_LENA })
+  assert.strictEqual(r.ids.length, MAX_IDS)
+  assert.ok(!r.ids.includes('sans-date'), 'un avis sans date de réception passe en dernier')
   assert.strictEqual(r.tronque, true)
 })

@@ -29,6 +29,7 @@ function fauxClient (d = {}, journal = []) {
         select () { return chain },
         eq (c, v) { a.f[c] = v; return chain },
         is () { return chain }, not () { return chain }, order () { return chain },
+        or (e) { a.or = e; return chain },
         range (d1, f1) { a.range = [d1, f1]; return Promise.resolve({ data: avis, error: null }) },
         limit () { return Promise.resolve({ data: menages.filter(m =>
           Object.entries(a.f).every(([c, v]) => String(m[c]) === String(v))), error: null }) },
@@ -195,4 +196,12 @@ test('le marqueur de cadence est posé AVANT la fonction : pas deux passages par
   const iMarq = journal.findIndex(j => j.table === 'cron_logs' && j.op === 'upsert')
   const iRpc = journal.findIndex(j => j.table === 'rpc')
   assert.ok(iMarq >= 0 && iMarq < iRpc)
+})
+
+test('l\'ancienne boucle ne lit que les avis d\'AVANT la bascule', async () => {
+  const { ERE_AVANT } = require('../lib/attribution-prestataire')
+  const journal = []
+  await rattacherMenages(null, { supabase: fauxClient({}, journal), forcer: true })
+  const lecture = journal.find(j => j.table === 'ota_reviews' && j.range)
+  assert.strictEqual(lecture.or, ERE_AVANT)
 })

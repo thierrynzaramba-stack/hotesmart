@@ -5496,4 +5496,10 @@ comptait tous par une période ouverte « sans fin ».
   avis compté deux fois.
 - **Non rattaché** reste non rattaché : sans date d'arrivée, sans ménage avant elle, ou deux
   ménages de départ le même jour.
-- Le **pouce du planning** se pose sur le ménage qui a préparé le séjour.
+- Le **pouce du planning** se pose sur le ménage qui a préparé le séjour, et la **carte de la
+  page Avis** nomme la même personne (décision de Thierry : « l'avis propreté compte pour la
+  personne qui a fait le ménage avant l'arrivée du locataire, point »).
+- **Une règle, une fonction** : `menage_prepare(compte, bien, jour)`. Le writer
+  (`rattacher_avis_au_menage()`) remet chaque jour CHAQUE lien d'accord avec elle — un ménage
+  n'est jamais supprimé, la sync l'annule : sans cette reprise, l'avis restait compté à la
+  personne d'un ménage annulé. La carte lit `preparateurs_des_sejours`.
