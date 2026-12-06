@@ -200,8 +200,14 @@ test('endpoint : les appels qui LEVENT sont entoures d\'un try', () => {
 
 test('endpoint : la somme des days vaut EXACTEMENT le montant', () => {
   // 100,00 sur 3 nuits : 33,33 x 3 = 99,99, que Channex rejetterait.
-  assert.match(API, /Math\.round\(Number\(s\.amount/)
-  assert.match(API, /total - base \* \(listeNuits\.length - 1\)/)
+  // Depuis le lot « annuler et rembourser » (4 decembre 2026), le calcul vit a
+  // UN endroit, partage par l'annulation manuelle et celle d'une vente du
+  // moteur : `payloadAnnulation`. Son comportement (33.33 + 33.33 + 33.34) est
+  // execute dans tests/moteur-annulation.test.js ; ici, on garde le lien.
+  const LIB_ANNUL = fs.readFileSync(path.join(__dirname, '..', 'lib', 'moteur-annulation.js'), 'utf8')
+  assert.match(LIB_ANNUL, /Math\.round\(Number\(s\.amount/)
+  assert.match(LIB_ANNUL, /total - base \* \(listeNuits\.length - 1\)/)
+  assert.match(API, /cancelBooking\(bookingId, bien\.provider_property_id,\s*annulationMoteur\.payloadAnnulation\(bien, s, bookingId\)\)/)
 })
 
 test('endpoint : un conflit de disponibilite rend 409, pas 400', () => {

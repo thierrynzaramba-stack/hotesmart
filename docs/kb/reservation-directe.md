@@ -359,7 +359,11 @@ pas une garde.
 portent `ota_name: "Offline"` — mais dans le second cas le voyageur a **payé par
 Stripe**. En déplacer dates ou prix depuis le planning ne déclencherait ni
 remboursement ni complément, et ne toucherait pas la ligne de vente. Refus 409
-`reservation_moteur` tant que ce raccordement n'existe pas. La distinction se lit
+`reservation_moteur` tant que ce raccordement n'existe pas. **Depuis le
+4 décembre 2026, l'ANNULATION est raccordée** (`docs/kb/moteur-reservation.md`
+§15) : un `DELETE` sur une vente du moteur exige `remboursementCents` et passe par
+`lib/moteur-annulation.js` — sans montant, 409 `reservation_moteur` (ce chemin
+n'avait jusque-là aucune garde). La **modification** reste refusée. La distinction se lit
 dans `raw.meta.source` (`hotesmart-engine` vs `hotesmart-manual`), servie au
 calendrier par extraction de chemin JSON — pas la colonne `raw` entière, qui
 serait un transfert inutile sur toute une fenêtre.
