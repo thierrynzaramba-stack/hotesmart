@@ -645,3 +645,45 @@ avant : on configure ce qui existe et qu'on a vu fonctionner.
   informative en v1 ou intégrée au prix ; rien de calculé automatiquement.
 - Multi-biens / panier ; photos et page de présentation riche du bien.
 - Codes promo, tarifs dégressifs.
+
+## 9. Le calendrier à deux mois (décision de Thierry, 6 décembre 2026)
+
+**Demande** : sur la page de réservation (celle des sites de vente en direct),
+ne plus afficher les douze mois à la suite, mais **le mois en cours et le
+suivant**, avec « ‹ » et « › » pour reculer ou avancer **d'un mois** (choix de
+Thierry entre flèches et zone défilante : les flèches).
+
+**Comportement** (`pages/book.html`, `rendreCalendrier`, `barreMois`) :
+- deux mois rendus à partir du rang `premierMois` dans la liste des mois de la
+  fenêtre ; la barre « ‹ › » n'apparaît que s'il y a plus de deux mois ;
+- « ‹ » inactif au premier mois, « › » inactif au dernier ; le rang est **borné
+  à chaque rendu**, parce que la liste peut raccourcir (le mois de `depart_max`
+  ne s'ouvre que pendant le choix du départ) — un rang hors liste rendrait un
+  calendrier vide, sans erreur ;
+- changer de mois ne touche **ni l'arrivée ni le départ** : un séjour se choisit
+  à cheval sur deux pages de mois ; le calendrier reste où le voyageur l'a laissé
+  après un clic sur une date ;
+- libellés accessibles « Mois précédent / Mois suivant » dans les trois langues ;
+  la main revient au même bouton après le rendu (clavier).
+
+**Inventaire** (la forme ne supprime pas le fond) : toutes les nuits de la
+fenêtre restent atteignables, y compris le départ `depart_max` ; rien d'autre ne
+change sur la page (devis, carte cadeau, coordonnées, conditions d'annulation).
+
+**Mobile** : une seule page, déjà adaptative ; rien de séparé à reporter.
+
+**Case performance** :
+1. Un écran = un endpoint : sans objet, page publique inchangée — un seul appel
+   `GET /api/book-public` au chargement, comme avant.
+2. Donnée non urgente en résumé : sans objet (disponibilités et prix = temps réel).
+3. Cache navigateur : sans objet (page publique, rien de nouveau à cacher).
+4. `private, no-store` : sans objet, aucun endpoint touché.
+5. Fichiers statiques versionnés : sans objet, la page reste autonome (marque blanche).
+6. Lecture tronquée à 1000 lignes : sans objet, aucune lecture ajoutée.
+7. Budget : l'affichage n'ajoute aucun appel ; il rend **moins** de cases.
+8. Mesure avant / après (fenêtre de 365 nuits) : appels **1 → 1**, requêtes
+   serveur **inchangées**, page **56 066 → 58 916 octets** ; éléments rendus dans
+   le calendrier **557 → 90**.
+
+Tests : `tests/book-page-deux-mois.test.js` (11 des 12 rougissent contre la page
+d'avant ; le 12ᵉ garde qu'aucune barre n'apparaît pour deux mois ou moins).

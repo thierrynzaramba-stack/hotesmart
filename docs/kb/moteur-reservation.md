@@ -798,3 +798,18 @@ que le moteur doit savoir :
   que la Session n'offre que des moyens immédiats ; un moyen différé (SEPA)
   activé chez l'hôte ferait créer la réservation avant l'encaissement. À
   inscrire au registre des dettes.
+
+## 15. Le calendrier à deux mois (6 décembre 2026)
+
+La page de réservation n'affiche plus que **deux mois** (le mois en cours et le
+suivant), avec « ‹ » et « › » pour se déplacer d'un mois. Décision de Thierry ;
+spec `spec-moteur-reservation.md` §9.
+
+- L'état est `premierMois` (rang du premier mois affiché) et `MOIS_VISIBLES = 2`.
+  Le rang est **borné à chaque rendu** : la liste des mois peut raccourcir quand
+  le mois de `depart_max` se referme, et un rang hors liste rendrait un
+  calendrier vide sans erreur.
+- Changer de mois ne touche pas `arrivee` / `depart` : un séjour se choisit à
+  cheval sur deux pages.
+- Mesure : 557 éléments rendus dans le calendrier pour une fenêtre de 365 nuits
+  avant, 90 après ; aucun appel serveur de plus.

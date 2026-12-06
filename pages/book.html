@@ -54,6 +54,14 @@
   /* ─── Calendrier ─────────────────────────────────────────────────────── */
   .mois + .mois { margin-top: 22px; }
   .mois-titre { font-size: 14px; font-weight: 600; margin-bottom: 8px; text-transform: capitalize; }
+  /* Deux mois a la fois, « ‹ » et « › » pour se deplacer (6 decembre 2026). */
+  .nav-mois { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  .nav-mois button {
+    border: 1px solid var(--trait); border-radius: 8px; background: var(--carte); color: var(--texte);
+    font: inherit; font-size: 18px; line-height: 1; width: 40px; height: 34px; padding: 0; cursor: pointer;
+  }
+  .nav-mois button:hover { background: var(--accent-doux); }
+  .nav-mois button[disabled] { color: #c3bfb8; background: var(--carte); cursor: not-allowed; }
   .grille { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
   .entete-jour { font-size: 10px; color: var(--texte2); text-align: center; padding-bottom: 4px; text-transform: uppercase; letter-spacing: 0.04em; }
   .jour {
@@ -212,6 +220,7 @@ var T = {
     titre_dates: 'Vos dates', titre_sejour: 'Votre séjour', titre_coordonnees: 'Vos coordonnées',
     voyageurs: 'Voyageurs', voyageur_un: 'voyageur', voyageur_n: 'voyageurs',
     aide_selection: 'Choisissez la date d’arrivée, puis la date de départ.',
+    mois_precedent: 'Mois précédent', mois_suivant: 'Mois suivant',
     prenom: 'Prénom', nom: 'Nom', email: 'E-mail', telephone: 'Téléphone',
     arrivee: 'Arrivée', depart: 'Départ', nuits_un: 'nuit', nuits_n: 'nuits',
     supplement: 'Supplément voyageurs', total: 'Total',
@@ -276,6 +285,7 @@ var T = {
     titre_dates: 'Sus fechas', titre_sejour: 'Su estancia', titre_coordonnees: 'Sus datos',
     voyageurs: 'Huéspedes', voyageur_un: 'huésped', voyageur_n: 'huéspedes',
     aide_selection: 'Elija la fecha de llegada y después la de salida.',
+    mois_precedent: 'Mes anterior', mois_suivant: 'Mes siguiente',
     prenom: 'Nombre', nom: 'Apellidos', email: 'Correo electrónico', telephone: 'Teléfono',
     arrivee: 'Llegada', depart: 'Salida', nuits_un: 'noche', nuits_n: 'noches',
     supplement: 'Suplemento por huésped', total: 'Total',
@@ -340,6 +350,7 @@ var T = {
     titre_dates: 'Your dates', titre_sejour: 'Your stay', titre_coordonnees: 'Your details',
     voyageurs: 'Guests', voyageur_un: 'guest', voyageur_n: 'guests',
     aide_selection: 'Pick your arrival date, then your departure date.',
+    mois_precedent: 'Previous month', mois_suivant: 'Next month',
     prenom: 'First name', nom: 'Last name', email: 'Email', telephone: 'Phone',
     arrivee: 'Arrival', depart: 'Departure', nuits_un: 'night', nuits_n: 'nights',
     supplement: 'Extra guest fee', total: 'Total',
@@ -404,6 +415,11 @@ var jeton = null, bien = null, nuits = [], parDate = {}, departMax = null, paiem
 // de langue : elle est ecrite en innerHTML, donc invisible a `appliquerLangue`.
 var confirmation = null;
 var limiteDepart = null;   // recalculee a chaque rendu du calendrier
+// Le calendrier n'affiche que MOIS_VISIBLES mois, a partir du rang `premierMois`
+// dans la liste des mois rendus (6 decembre 2026, decision de Thierry : le mois
+// en cours et le suivant, puis « ‹ » et « › »). Les dates choisies ne dependent
+// pas de ce rang : changer de mois ne touche ni l'arrivee ni le depart.
+var MOIS_VISIBLES = 2, premierMois = 0, boutonsMois = {};
 var arrivee = null, depart = null, devis = null;
 // Lot B1 : la carte cadeau VERIFIEE — { code, solde_cents } — ou null, et le
 // dernier message de la case (gardes pour le re-rendre dans une autre langue).
@@ -636,7 +652,8 @@ function remplirVoyageurs() {
 }
 
 // ─── Calendrier ─────────────────────────────────────────────────────────────
-// Ne sont rendus que les mois qui portent au moins une nuit de la fenetre.
+// Ne sont rendus que les mois qui portent au moins une nuit de la fenetre, et
+// parmi eux MOIS_VISIBLES a la fois, a partir de `premierMois`.
 function rendreCalendrier() {
   limiteDepart = calculerLimiteDepart();
   var hote = $('calendrier');
@@ -654,7 +671,16 @@ function rendreCalendrier() {
     mois[departMax.slice(0, 7)] = [];
   }
 
-  Object.keys(mois).sort().forEach(function (cle) {
+  // Deux mois a la fois. Le rang est BORNE ici, a chaque rendu : la liste des
+  // mois peut raccourcir (le mois de `departMax` ne s'ouvre que pendant le choix
+  // du depart), et un rang laisse au-dela afficherait un calendrier vide.
+  var cles = Object.keys(mois).sort();
+  var dernierPremier = Math.max(0, cles.length - MOIS_VISIBLES);
+  premierMois = Math.min(Math.max(0, premierMois), dernierPremier);
+  boutonsMois = {};
+  if (cles.length > MOIS_VISIBLES) hote.appendChild(barreMois(dernierPremier));
+
+  cles.slice(premierMois, premierMois + MOIS_VISIBLES).forEach(function (cle) {
     var premier = jourUTC(cle + '-01');
     var bloc = document.createElement('div');
     bloc.className = 'mois';
@@ -686,6 +712,35 @@ function rendreCalendrier() {
     bloc.appendChild(grille);
     hote.appendChild(bloc);
   });
+}
+
+// « ‹ » et « › » : un mois a la fois, inactifs aux deux bouts. Le libelle
+// accessible suit la langue (le signe seul ne dit rien a un lecteur d'ecran).
+function barreMois(dernierPremier) {
+  var barre = document.createElement('div');
+  barre.className = 'nav-mois';
+  barre.appendChild(boutonMois('‹', t.mois_precedent, premierMois <= 0, -1));
+  barre.appendChild(boutonMois('›', t.mois_suivant, premierMois >= dernierPremier, 1));
+  return barre;
+}
+
+function boutonMois(signe, libelle, inactif, pas) {
+  var b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = signe;
+  b.disabled = inactif;
+  b.title = libelle;
+  b.setAttribute('aria-label', libelle);
+  b.onclick = function () {
+    premierMois += pas;
+    rendreCalendrier();
+    // Le rendu recree les boutons : on rend la main au meme bouton, pour qu'on
+    // puisse avancer de plusieurs mois au clavier sans chercher le bouton.
+    var meme = boutonsMois[pas];
+    if (meme && !meme.disabled && typeof meme.focus === 'function') meme.focus();
+  };
+  boutonsMois[pas] = b;
+  return b;
 }
 
 function caseJour(iso, numero) {
