@@ -43,8 +43,11 @@ function preparer ({ user = PROD, profil = null, permissions = null, avis = [], 
       etat.rpcs.push({ nom, args })
       if (nom !== 'preparateurs_des_sejours') return Promise.resolve({ data: [], error: null })
       const demandes = new Set((args.p_sejours || []).map(x => x.booking_id))
-      return Promise.resolve({ data: prepares.filter(p => p.user_id === args.p_user && demandes.has(p.reservation))
-        .map(({ reservation, prestataire }) => ({ reservation, prestataire })), error: null })
+      // Comme la fonction : le nom vient du profil DU COMPTE.
+      const profil = id => prestataires.find(p => p.id === id && p.account_user_id === args.p_user)
+      return Promise.resolve({ data: prepares.filter(p => p.user_id === args.p_user && demandes.has(p.reservation) && profil(p.prestataire))
+        .map(({ reservation, prestataire }) => ({ reservation, prestataire,
+          prenom: profil(prestataire).first_name, nom: profil(prestataire).last_name })), error: null })
     },
     from (nom) {
       const q = { table: nom, _f: {}, _ins: [], _neq: {} }

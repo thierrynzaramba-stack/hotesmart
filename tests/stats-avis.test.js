@@ -154,6 +154,11 @@ function fauxClient (lignes = [], journal = [], erreur = null) {
             const d = attrib && attrib[table] ? attrib[table] : []
             return Promise.resolve({ data: d, error: null })
           }
+          // La SONDE de la voie 0 est un GET : l'erreur y garde son code.
+          const ePrepG = (fauxClient.attribution || {}).erreurPrepare
+          if (ePrepG && /menages!inner\(/.test(String(appel.select || ''))) {
+            return Promise.resolve({ data: null, count: null, error: appel.head ? { message: '' } : ePrepG })
+          }
           if (erreur) return Promise.resolve({ data: null, count: null, error: erreur })
           const tous = retenues()
           return Promise.resolve({
@@ -175,10 +180,14 @@ function fauxClient (lignes = [], journal = [], erreur = null) {
             return Promise.resolve({ data: d, count: d.length, error: null }).then(r)
           }
           if (erreur) return Promise.resolve({ data: null, count: null, error: erreur }).then(r)
-          // La voie 0 en panne, ou sa migration absente.
+          // La voie 0 en panne, ou sa migration absente. ⚠ COMME LE VRAI CLIENT :
+          // une erreur sur un HEAD arrive SANS corps, donc sans code
+          // (`{ message: '' }`) — c'est ce qui rendait le premier repli inerte
+          // (constat 1 de la seconde revue).
           const ePrep = (fauxClient.attribution || {}).erreurPrepare
           if (ePrep && /menages!inner\(/.test(String(appel.select || ''))) {
-            return Promise.resolve({ data: null, count: null, error: ePrep }).then(r)
+            const e = appel.head ? { message: '' } : ePrep
+            return Promise.resolve({ data: null, count: null, error: e }).then(r)
           }
           const d = lignes.filter(retenir)
           return Promise.resolve({ data: appel.head ? null : d, count: d.length, error: null }).then(r)
@@ -1313,11 +1322,11 @@ test('ratio : chacune compte les séjours QU\'ELLE a préparés, et la période 
   } finally { fauxClient.attribution = null }
 })
 
-test('ratio : migration ABSENTE, la voie 0 compte zéro et le reste du compteur tient', async () => {
+test('ratio : migration ABSENTE, la voie 0 est sautée par la SONDE et le reste du compteur tient', async () => {
   fauxClient.attribution = { profiles: [{ id: 'tiph', account_user_id: 'u1', pwa_token: null }],
     prestataire_periodes: [{ user_id: 'u1', provider_id: 'tiph', property_id_ref: 'OFURO', debut: null, fin: null }],
     menage_events: [], menages: [],
-    erreurPrepare: { code: '42703', message: 'column ota_reviews.menage_id does not exist' } }
+    erreurPrepare: { code: 'PGRST200', message: "Could not find a relationship between 'ota_reviews' and 'menages' in the schema cache" } }
   try {
     const r = await ratioProprete(fauxClient([
       L({ id: 'vieux', property_id_ref: 'OFURO', stay_start: '2026-08-01', ai_clean_verdict: 'positif' })

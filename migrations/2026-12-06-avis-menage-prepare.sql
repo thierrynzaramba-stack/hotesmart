@@ -144,20 +144,30 @@ $$;
 -- ── 4. La lecture de la carte (page Avis) ─────
 -- Qui a prepare chacun des sejours demandes :
 -- [{booking_id, bien, arrivee}] -> la personne du
--- menage. Une seule lecture pour toute la page.
+-- menage, avec son nom. Une seule lecture par lot.
 -- p_user vient du serveur (le compte de la
--- session), jamais du navigateur.
-create or replace function
+-- session), jamais du navigateur. Le compte est
+-- filtre DEUX fois : dans menage_prepare, et ici
+-- sur le menage et sur le profil (defense en
+-- profondeur, constat 6 de la seconde revue).
+-- `drop` d'abord : la forme de la sortie a change
+-- pendant le lot, et `create or replace` refuse
+-- un autre type de retour.
+drop function if exists
+  public.preparateurs_des_sejours(uuid, jsonb);
+create function
   public.preparateurs_des_sejours(
     p_user uuid, p_sejours jsonb)
 returns table (reservation text,
-               prestataire uuid)
+               prestataire uuid,
+               prenom text, nom text)
 language sql
 stable
 security invoker
 set search_path = public
 as $$
-  select s.booking_id, m.provider_id
+  select s.booking_id, m.provider_id,
+         p.first_name, p.last_name
     from jsonb_to_recordset(
            coalesce(p_sejours, '[]'::jsonb))
            as s(booking_id text, bien text,
@@ -165,7 +175,10 @@ as $$
     join menages m
       on m.id = public.menage_prepare(
            p_user, s.bien, s.arrivee)
-   where m.provider_id is not null;
+     and m.user_id = p_user
+    join profiles p
+      on p.id = m.provider_id
+     and p.account_user_id = p_user;
 $$;
 
 -- Le cron et l'API tournent en service_role.

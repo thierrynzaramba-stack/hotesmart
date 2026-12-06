@@ -53,9 +53,14 @@ function preparer ({
       if (nom === 'preparateurs_des_sejours' && sejours) {
         if (sejours.erreurPrepares) return Promise.resolve({ data: null, error: sejours.erreurPrepares })
         const demandes = new Set((args.p_sejours || []).map(x => x.booking_id))
+        // Un lot qui contient ce sejour tombe en panne (les autres, non).
+        if (sejours.lotEnPanne && demandes.has(sejours.lotEnPanne)) return Promise.resolve({ data: null, error: { message: 'timeout' } })
+        // Comme la fonction : le nom vient du profil DU COMPTE.
+        const profil = id => (sejours.profiles || []).find(p => p.id === id && p.account_user_id === args.p_user)
         return Promise.resolve({ data: (sejours.prepares || [])
-          .filter(p => p.user_id === args.p_user && demandes.has(p.reservation))
-          .map(({ reservation, prestataire }) => ({ reservation, prestataire })), error: null })
+          .filter(p => p.user_id === args.p_user && demandes.has(p.reservation) && profil(p.prestataire))
+          .map(({ reservation, prestataire }) => ({ reservation, prestataire,
+            prenom: profil(prestataire).first_name, nom: profil(prestataire).last_name })), error: null })
       }
       return Promise.resolve({ data: [], error: null })
     },
@@ -696,4 +701,21 @@ test('la règle commune se lit par LOTS de 500 séjours : jamais tronquée à 10
   const tailles = (etat.rpcs || []).filter(r => r.nom === 'preparateurs_des_sejours').map(r => r.args.p_sejours.length)
   assert.deepStrictEqual(tailles, [500, 100])
   assert.strictEqual(res.body.evaluations.find(e => e.booking_uid === 'BK-599').menage_par, 'Régina', 'le dernier lot est lu')
+})
+
+test('une date d\'arrivée INVALIDE n\'est pas envoyée, et un lot en panne n\'efface pas les autres', async () => {
+  const snaps = Array.from({ length: 600 }, (_, i) => ({ user_id: PROD, booking_id: 'BK-' + i, property_id: 'REF-A',
+    snapshot: { firstName: 'V' + i, arrival: i === 7 ? '2026-02-30' : '2026-09-21', departure: '2026-09-22' } }))
+  const evals = Array.from({ length: 600 }, (_, i) => EVAL({ id: 'e' + i, booking_uid: 'BK-' + i, ota_review_id: null }))
+  const etat = preparer({ evaluations: evals, sejours: { ...SEJOURS, bookings_snapshot: snaps, lotEnPanne: 'BK-0',
+    prepares: [{ user_id: PROD, reservation: 'BK-1', prestataire: 'p-regina' },
+               { user_id: PROD, reservation: 'BK-599', prestataire: 'p-regina' }] } })
+  const res = reponse()
+  await require('../api/avis')(req({ action: 'evaluations' }, null, 'GET'), res)
+  assert.strictEqual(res.code, 200)
+  const envoyes = (etat.rpcs || []).flatMap(r => r.args.p_sejours.map(x => x.booking_id))
+  assert.ok(!envoyes.includes('BK-7'), 'le 30 février ne part pas')
+  const par = id => res.body.evaluations.find(e => e.booking_uid === id).menage_par
+  assert.strictEqual(par('BK-1'), null, 'son lot est en panne : pas de nom, et pas un autre')
+  assert.strictEqual(par('BK-599'), 'Régina', 'l\'autre lot garde ses noms')
 })

@@ -599,31 +599,35 @@ async function sejoursDe (userId, uidsBruts) {
   // ⚠ UNE PANNE, OU LA MIGRATION ABSENTE, N'EMPECHE PAS LA LISTE : la carte perd
   // seulement le nom — elle ne retombe pas sur la personne du depart, qui serait
   // fausse.
+  // ⚠ UNE DATE INVALIDE FAIT LEVER LA LECTURE ENTIERE (`jsonb_to_recordset`
+  // vers `date`, constat 5 de la seconde revue) : une seule arrivee corrompue
+  // effacait tous les noms de la page. On n'envoie que des jours qui font
+  // l'aller-retour — « 2026-02-30 » devient « 2026-03-02 » en JS, il est ecarte.
+  const jourValide = (x) => /^\d{4}-\d{2}-\d{2}$/.test(x) &&
+    !Number.isNaN(Date.parse(x + 'T00:00:00Z')) && new Date(x + 'T00:00:00Z').toISOString().slice(0, 10) === x
   const aPreparer = (snaps.data || [])
     .map(s => ({ booking_id: String(s.booking_id), bien: s.property_id == null ? null : String(s.property_id),
                  arrivee: (s.snapshot && s.snapshot.arrival) ? String(s.snapshot.arrival).slice(0, 10) : null }))
-    .filter(x => x.bien && x.arrivee)
+    .filter(x => x.bien && x.arrivee && jourValide(x.arrivee))
   // ⚠ PAR LOTS DE 500 SEJOURS : une fonction qui rend des lignes est bornee par
   // `db-max-rows` (1000) comme une table, SANS erreur. Un lot rend au plus une
   // ligne par sejour, donc il ne peut pas atteindre la borne.
   const lotsPrep = []
   for (let i = 0; i < aPreparer.length; i += LOT_PREPARES) lotsPrep.push(aPreparer.slice(i, i + LOT_PREPARES))
   const rsPrep = await Promise.all(lotsPrep.map(l => supabase.rpc('preparateurs_des_sejours', { p_user: userId, p_sejours: l })))
-  const ePrep = (rsPrep.find(r => r.error) || {}).error || null
-  const prepares = ePrep ? [] : rsPrep.flatMap(r => r.data || [])
-  if (ePrep) console.error('[avis] liste : menages prepares illisibles', ePrep.message)
-  const menagesTries = (ePrep ? [] : (prepares || []))
-    .map(r => ({ booking_id: r.reservation, provider_id: r.prestataire }))
-  const prov = [...new Set(menagesTries.map(m => m.provider_id).filter(Boolean))]
-  const { data: personnes, error: eP } = prov.length
-    ? await supabase.from('profiles').select('id, first_name, last_name').eq('account_user_id', userId).in('id', prov)
-    : { data: [], error: null }
-  if (eP) console.error('[avis] liste : prestataires illisibles', eP.message)
-  const nomDePersonne = new Map((personnes || []).map(p => [p.id, [p.first_name, p.last_name].filter(Boolean).join(' ')]))
-  for (const m of menagesTries) {
-    const c = parSejour.get(String(m.booking_id)) || {}
-    if (m.provider_id && nomDePersonne.get(m.provider_id)) c.menagePar = nomDePersonne.get(m.provider_id)
-    parSejour.set(String(m.booking_id), c)
+  // ⚠ UN LOT EN PANNE N'EFFACE PAS LES AUTRES : ses cartes perdent seulement
+  // le nom, et la raison va au journal.
+  for (const r of rsPrep) {
+    if (r.error) console.error('[avis] liste : menages prepares illisibles', r.error.message)
+  }
+  // Le nom vient de la fonction elle-meme (jointure sur le profil du compte) :
+  // un aller-retour de moins, et la meme mise en forme qu'avant.
+  for (const r of rsPrep.filter(x => !x.error).flatMap(x => x.data || [])) {
+    const nom = [r.prenom, r.nom].filter(Boolean).join(' ')
+    if (!r.reservation || !nom) continue
+    const c = parSejour.get(String(r.reservation)) || {}
+    c.menagePar = nom
+    parSejour.set(String(r.reservation), c)
   }
   return parSejour
 }

@@ -28,6 +28,8 @@ const SOCLE = `
     user_id uuid not null, property_id text not null, booking_id text not null,
     departure_date date not null, status text not null default 'accepted',
     provider_id uuid);
+  create table public.profiles (
+    id uuid primary key, account_user_id uuid, first_name text, last_name text);
   create table public.ota_reviews (
     id uuid primary key default gen_random_uuid(),
     user_id uuid not null, property_id_ref text not null,
@@ -53,6 +55,7 @@ test.before(async () => {
   const { PGlite } = await import('@electric-sql/pglite')
   db = new PGlite()
   await db.exec(SOCLE)
+  await db.query(`insert into profiles values ($1, $2, 'Lena', 'Lou'), ($3, $2, 'Tiphaine', null)`, [LENA, A, TIPH])
 })
 
 test('le controle ECHOUE sur une base qui n a pas recu la migration', async () => {
@@ -196,14 +199,14 @@ test('le controle passe au ROUGE sur un lien hors regle', async () => {
 // personne qui a fait le ménage avant l'arrivée du locataire, point. » La carte
 // nomme donc la personne du ménage PRÉPARÉ, par la même fonction que le writer.
 const preparateurs = async (user, sejours) =>
-  (await db.query('select reservation, prestataire from public.preparateurs_des_sejours($1, $2::jsonb) order by reservation',
+  (await db.query('select reservation, prestataire, prenom, nom from public.preparateurs_des_sejours($1, $2::jsonb) order by reservation',
     [user, JSON.stringify(sejours)])).rows
 
 test('la carte nomme la personne du menage qui a PREPARE le sejour, pas celle du depart', async () => {
   await menage('2027-09-01', { bien: 'CARTE', provider: LENA })          // prepare l'arrivee du 3
   await menage('2027-09-06', { bien: 'CARTE', provider: TIPH })          // le depart de ce voyageur
   assert.deepStrictEqual(await preparateurs(A, [{ booking_id: 'BK', bien: 'CARTE', arrivee: '2027-09-03' }]),
-    [{ reservation: 'BK', prestataire: LENA }])
+    [{ reservation: 'BK', prestataire: LENA, prenom: 'Lena', nom: 'Lou' }])
 })
 
 test('la carte : rien pour un sejour sans arrivee, ambigu, sans personne, ou d un autre compte', async () => {
@@ -218,7 +221,7 @@ test('la carte : rien pour un sejour sans arrivee, ambigu, sans personne, ou d u
     { booking_id: 'S2', bien: 'AMBI', arrivee: '2027-10-06' },
     { booking_id: 'S3', bien: 'AUTRUI', arrivee: null },
     { booking_id: 'S4', bien: 'AUTRUI', arrivee: '2027-10-02' }
-  ]), [{ reservation: 'S4', prestataire: LENA }])
+  ]), [{ reservation: 'S4', prestataire: LENA, prenom: 'Lena', nom: 'Lou' }])
 })
 
 test('la carte et le compteur disent la MEME personne : le lien pose egale la lecture', async () => {
@@ -228,4 +231,17 @@ test('la carte et le compteur disent la MEME personne : le lien pose egale la le
   const lien = (await db.query('select m.provider_id from ota_reviews r join menages m on m.id = r.menage_id where r.id = $1', [a])).rows[0].provider_id
   const carte = (await preparateurs(A, [{ booking_id: 'P', bien: 'PAREIL', arrivee: '2027-11-02' }]))[0].prestataire
   assert.equal(lien, carte)
+})
+
+test('la carte : le profil d un AUTRE compte ne donne pas de nom', async () => {
+  const INTRUS = '55555555-5555-4555-8555-555555555555'
+  await db.query(`insert into profiles values ($1, $2, 'Intruse', null)`, [INTRUS, B])
+  await menage('2028-01-01', { bien: 'PROFIL', provider: INTRUS })
+  assert.deepStrictEqual(await preparateurs(A, [{ booking_id: 'Z', bien: 'PROFIL', arrivee: '2028-01-02' }]), [])
+})
+
+test('une date d arrivee INVALIDE fait lever la lecture entiere : le serveur doit la filtrer avant', async () => {
+  // Constat 5 de la seconde revue, mesure ici : c'est pour cela que api/avis.js
+  // ecarte toute date qui ne fait pas l'aller-retour.
+  await assert.rejects(preparateurs(A, [{ booking_id: 'M', bien: 'CARTE', arrivee: '2026-13-01' }]))
 })

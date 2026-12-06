@@ -79,7 +79,10 @@ Trois défauts, qui s'additionnent :
   même jour, arrivée qui a bougé, lien posé à la main). Il ne touche aucune
   autre colonne.
 - **Lecture de la carte** : `preparateurs_des_sejours(compte, séjours)`, une
-  lecture par lot de 500 séjours (borne `db-max-rows`).
+  lecture par lot de 500 séjours (borne `db-max-rows`), qui rend aussi le nom
+  (jointure sur le profil du compte). Le compte est filtré deux fois. Une date
+  d'arrivée invalide est écartée côté serveur avant l'envoi : elle ferait lever
+  le lot entier. Un lot en panne n'efface pas les noms des autres.
 - Les trois fonctions sont exécutables par `service_role` seul.
 - La migration l'appelle une fois à la fin : l'historique est rattaché au
   collage, sans script ni attente du cron.
@@ -98,10 +101,13 @@ Trois défauts, qui s'additionnent :
 Inchangés, parce qu'ils consomment ces fonctions : le volet Équipe
 (`api/menages.js`), la vue Avis de la prestataire (`api/menages-public.js`).
 
-**Migration absente** (déploiement avant le collage) : la voie 0 est sautée
-avec un avertissement unique ; les voies d'avant la bascule continuent ; la
-carte perd le nom sans retomber sur le ménage du départ. L'ordre reste :
-migration d'abord.
+**Migration absente** (déploiement avant le collage) : une SONDE en GET
+(zéro ligne, une fois par client, re-sondée toutes les 5 minutes si absente)
+dit si la relation existe — les comptages sont des HEAD, dont l'erreur arrive
+sans code. Absente (PGRST200 nommant `menages`, et rien d'autre), la voie 0
+est sautée avec un avertissement ; les voies d'avant la bascule continuent ;
+la carte perd le nom sans retomber sur le ménage du départ. Toute autre erreur
+reste une panne. L'ordre reste : migration d'abord.
 
 ## 5. Inventaire
 
@@ -123,6 +129,13 @@ Aucun écran ne change : ni HTML, ni appel ajouté depuis le navigateur.
   d'URL), en parallèle.
 - Le rattachement est une donnée non urgente : calculé une fois par jour par le
   cron, jamais à la lecture.
+- ⚠ Coût à surveiller : le writer recalcule `menage_prepare` pour TOUS les avis
+  datés, tous comptes confondus, à chaque passage (deux lectures d'index par
+  avis, `menages_bien_idx`). Négligeable aujourd'hui (~800 avis) ; à l'échelle
+  visée, borner le recalcul aux séjours récents (les ménages passés ne bougent
+  plus) — c'est le geste à faire, pas une table de plus.
+- La carte de la page Avis : un appel `preparateurs_des_sejours` par lot de 500
+  séjours, et plus de lecture des profils (le nom vient de la fonction).
 
 ## 7. Limites assumées
 
@@ -134,6 +147,14 @@ Aucun écran ne change : ni HTML, ni appel ajouté depuis le navigateur.
   mais un ménage plus proche apparu n'est pris en compte que le lendemain.
 - 8 avis reçus après la bascule n'ont pas de séjour connu : non attribués.
 - La personne est celle qui porte le ménage, pas celle qui l'a marqué fait.
+  Si une autre l'a fait à sa place, réassigner le ménage suffit, même après
+  coup : l'avis suit.
+- La carte calcule en direct ; le compteur lit le lien posé chaque jour. Entre
+  l'apparition d'un ménage plus proche et le passage suivant du cron, ils
+  peuvent nommer deux personnes différentes, pour au plus un jour.
+- Avant la bascule, la carte nomme la personne du ménage de la reprise
+  historique du 3 septembre 2026 (le rang 1 du bien à cette date), comme
+  l'ancienne carte ; le compteur, lui, suit les voies d'avant.
 
 ## 8. Recette
 

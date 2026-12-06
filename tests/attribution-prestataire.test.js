@@ -231,8 +231,11 @@ test('les avis NON confirmés ne sont jamais attribués', async () => {
     periodes: [{ user_id: U, provider_id: P_TIPH, property_id_ref: 'COL', debut: null, fin: null }],
     avis: [{ id: 'a1', user_id: U, property_id_ref: 'COL', stay_end: '2026-05-01', statut: 'detecte' }]
   }, journal), { userId: U, prestataireId: P_TIPH })
-  const lecture = journal.find(j => j.table === 'ota_reviews')
-  assert.strictEqual(lecture.f.statut, 'confirme')
+  // ⚠ Hors la SONDE de la voie 0 (`limit(0)`, zéro ligne lue) : chaque lecture
+  // d'avis filtre les confirmés.
+  const lectures = journal.filter(j => j.table === 'ota_reviews' && j.limit !== 0)
+  assert.ok(lectures.length >= 2)
+  for (const l of lectures) assert.strictEqual(l.f.statut, 'confirme')
 })
 
 test('une panne se signale, elle ne rend pas « aucun avis »', async () => {
@@ -524,4 +527,21 @@ test('voie 0 : la borne garde les avis DATÉS les plus récents, pas les non dat
   assert.strictEqual(r.ids.length, MAX_IDS)
   assert.ok(!r.ids.includes('sans-date'), 'un avis sans date de réception passe en dernier')
   assert.strictEqual(r.tronque, true)
+})
+
+test('une colonne MANQUANTE dans l\'embed n\'est pas une migration absente : c\'est une panne', async () => {
+  // Constat 2 de la seconde revue : seule l'absence de la RELATION saute la
+  // voie 0. Une colonne renommée la sauterait pour toujours, en silence.
+  const r = await avisDuPrestataire(fauxClient({ ...donneesOfuro(),
+    erreurPrepare: { code: '42703', message: 'column menages_1.status does not exist' } }), { userId: U, prestataireId: P_LENA })
+  assert.strictEqual(r.erreur, true)
+})
+
+test('la voie 0 n\'est sondée qu\'UNE fois par client', async () => {
+  const journal = []
+  const sb = fauxClient(donneesOfuro(), journal)
+  await avisDuPrestataire(sb, { userId: U, prestataireId: P_LENA })
+  await avisDuPrestataire(sb, { userId: U, prestataireId: P_TIPH })
+  const sondes = journal.filter(j => j.table === 'ota_reviews' && j.limit === 0)
+  assert.strictEqual(sondes.length, 1)
 })

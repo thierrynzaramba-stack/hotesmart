@@ -205,3 +205,16 @@ test('l\'ancienne boucle ne lit que les avis d\'AVANT la bascule', async () => {
   const lecture = journal.find(j => j.table === 'ota_reviews' && j.range)
   assert.strictEqual(lecture.or, ERE_AVANT)
 })
+
+test('une page VIDE au-delà du début remet le curseur à zéro : la file fermée ne se bloque pas', async () => {
+  const journal = []
+  await rattacherMenages(null, { supabase: fauxClient({ avis: [], curseur: 400 }, journal), forcer: true })
+  const ecritures = journal.filter(j => j.table === 'cron_logs' && j.op === 'upsert')
+  assert.strictEqual(ecritures[ecritures.length - 1].row.total_messages, 0)
+})
+
+test('une page vide AU DÉBUT ne réécrit rien de plus', async () => {
+  const journal = []
+  await rattacherMenages(null, { supabase: fauxClient({ avis: [], curseur: 0 }, journal), forcer: true })
+  assert.strictEqual(journal.filter(j => j.table === 'cron_logs' && j.op === 'upsert').length, 1, 'le seul marqueur de cadence')
+})
