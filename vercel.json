@@ -234,6 +234,12 @@
   ],
   "redirects": [
     {
+      "source": "/:chemin((?!api/).*)",
+      "has": [{ "type": "host", "value": "hotesmart.vercel.app" }],
+      "destination": "https://www.hotesmart.com/:chemin",
+      "permanent": false
+    },
+    {
       "source": "/m/calendrier",
       "destination": "/calendrier",
       "permanent": false

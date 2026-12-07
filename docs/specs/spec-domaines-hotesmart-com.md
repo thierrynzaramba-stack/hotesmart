@@ -154,6 +154,31 @@ domaine, et réactiver ses notifications : **à décider** (§5, Q-D3).
    lien prestataire, notification.
 6. Le domaine se communique (site public, e-mails, Play Store).
 
+## 6 bis. Ce qui est codé (étape 1, branche `domaines-hotesmart-com`)
+
+- **`lib/adresse-publique.js`** : `adressePublique()` lit `APP_URL`, puis
+  `PUBLIC_BASE_URL` (adresse http(s) seulement, normalisée sans slash final),
+  sinon `https://www.hotesmart.com`. Les quinze fichiers serveur du §3.1 la
+  consomment ; `lib/push/cles.js` garde sa règle (sujet VAPID en https) avec
+  ce domaine comme repli.
+- Effet de bord voulu : les fichiers qui ne lisaient que `PUBLIC_BASE_URL`
+  (liens des prestataires, invitation d'un membre) lisent maintenant `APP_URL`
+  d'abord — staging, qui ne porte que `APP_URL`, cesse de fabriquer des liens
+  vers la production (même défaut que B5 de la facture voyageur).
+  L'invitation ne retombe plus sur l'en-tête `host` de la requête.
+- **`vercel.json`**, en tête des `redirects` : pages de
+  `hotesmart.vercel.app` → `https://www.hotesmart.com/:chemin`, **sauf
+  `/api/`**, en temporaire (`permanent: false`) jusqu'à la recette. La chaîne
+  de requête suit. Motif éprouvé avec `path-to-regexp` 6.3 : `/`, `/login`,
+  `/apps/menages/public`, `/.well-known/…` renvoyés ; `/api/cron`,
+  `/api/book-webhook/…` non.
+- Restent volontairement sur l'ancienne adresse : `DOMAINES_APP` (garde des
+  webhooks Channex), l'enregistrement du webhook dans `pages/diagnostic.html`,
+  et les scripts locaux de `scripts/`.
+- `tests/adresse-publique.test.js` : ordre de lecture, aucune adresse recopiée
+  dans `api/` et `lib/` hors des deux gardes, la règle de renvoi en tête et son
+  motif. Contre-épreuve : les deux tests de garde rougissent contre `main`.
+
 ## 7. Case performance
 
 Sans objet pour les huit points : aucune requête ni aucun fichier en plus. La
