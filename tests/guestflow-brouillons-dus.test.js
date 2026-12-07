@@ -1312,3 +1312,21 @@ test('dette 166, review 1, constat 8 : sans les reponses de l hote, encoreLegiti
     reservations: { parTache: new Map(), echec: false }, echecLecture: { biens: false, reglages: false } })
   assert.deepStrictEqual(r, { ok: false, motif: 'reponses_hote_illisibles' })
 })
+
+// ─── Dette 176 : le pseudo-fil sans réservation n'est pas un fil ───────────
+
+test('LE TEST QUI COMPTE (dette 176, A2 a l echeance) : sur le pseudo-fil sans reservation, une reponse de l hote ne fait PAS expirer le brouillon d un autre voyageur', async () => {
+  const b = bancNominal({ taches: [tache({ book_id: 'unknown', source_thread: filDu(20) })],
+    messages: [msgHote(5, { booking_id: 'unknown' })] })
+  const bilan = await lancer(b, { envoyer: async () => ({ ok: true, canal: 'ota' }),
+    notifications: { notifierBrouillon: async () => {} } })
+  assert.strictEqual(bilan.expirees, 0, 'rien n expire sur le pseudo-fil')
+  assert.notStrictEqual(b.etat.taches[0].status, 'expired')
+  assert.doesNotMatch(String(b.etat.taches[0].summary), /vous avez répondu/)
+})
+
+test('dette 176 : la meme scene SUR UNE RESERVATION expire toujours — la regle de la dette 166 est intacte', async () => {
+  const b = bancNominal({ taches: [tache({ source_thread: filDu(20) })], messages: [msgHote(5)] })
+  const bilan = await lancer(b, { envoyer: async () => ({ ok: true, canal: 'ota' }) })
+  assert.strictEqual(bilan.expirees, 1)
+})

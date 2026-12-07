@@ -1474,3 +1474,16 @@ jamais une tâche `pending` quand l'hôte répond à la main »).
   l'hôte qui écrit a pris le fil en main.
 - Limite connue : l'écho d'un de nos envois importé avant notre propre trace est
   écrit `host` (dette 163) et compterait comme une réponse de l'hôte.
+
+### Le pseudo-fil sans réservation n'est pas un fil (dette 176, 6 décembre 2026)
+
+Le cron range sous une seule clé, `'unknown'`, tous les messages SANS
+réservation d'un bien — donc les demandes avant réservation de voyageurs
+différents. Au premier passage de la dette 166 en production, une réponse de
+l'hôte à UNE demande a fermé ou retiré 9 tâches de trois conversations du même
+bien. Depuis la dette 176, aucune des règles ci-dessus (A1, A2 au passage du
+cron et à l'échéance, A4) ne s'applique à ce pseudo-fil : il garde le
+comportement d'avant. La règle vit à un seul endroit, `filSansReservation`
+(`lib/guestflow/reponse-hote.js`). Le remède durable — regrouper ces messages
+par `provider_thread_id` — est au registre, rattaché à la dette 129.
+
