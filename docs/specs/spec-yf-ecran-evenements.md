@@ -1331,3 +1331,161 @@ serveur ; le test « l'ajout part sur le logement choisi » (protection reprise
 de l'ancien test du lien) est prouvé par mutation. Suite complète :
 **9 899 / 9 899** ; horloge décalée (J+60, J+200) : 90/90 sur les fichiers
 touchés.
+
+## 19.9 Étape 2 — modifier les dates, l'interrupteur, le retour automatique (7 décembre 2026, branche `yf-evenements-etape2`)
+
+### 19.9.1 Décisions de Thierry — 7 décembre 2026
+
+| # | question | réponse |
+|---|---|---|
+| 7 | Quand l'édition de l'an prochain d'un événement à date fixe apparaît-elle ? | **dès qu'elle entre dans les 12 prochains mois** — la fenêtre de la page et de la Prédiction de prix |
+| 8 | L'hôte coupe « Revient chaque année » alors que l'édition suivante a déjà été créée toute seule | **elle est retirée**, et la confirmation le dit ; les éditions passées restent |
+| 9 | L'hôte modifie les dates d'une édition alors que la suivante existe déjà | **la suivante suit** si elle a été créée toute seule (mêmes jours, l'année d'après) ; une édition saisie ou retouchée par l'hôte ne bouge pas |
+
+⚠ **Ce que la décision 3 du 2 décembre remplace.** Le writer portait depuis le
+13 septembre 2026 l'arbitrage « aucune reconduction silencieuse » : une
+reconduction se proposait, l'hôte la confirmait. Pour un événement **à date
+fixe** avec « Revient chaque année », c'est désormais l'inverse : il revient
+seul. Le reste ne change pas — un événement à date variable ne revient pas seul
+(étape 3 : période probable et rappel), un événement « une seule fois » non plus.
+
+### 19.9.2 Ce qui se construit
+
+**Une colonne** — `yield_events.reconduit_auto boolean not null default false`
+(migration `2026-12-07-yield-evenements-retour-auto`) : l'édition a été créée
+par le retour automatique. Elle repasse à `false` dès que l'hôte touche ses
+dates : c'est ce qui distingue, pour la décision 9, une édition qui suit d'une
+édition que l'hôte a fixée lui-même.
+
+**Le writer** (`lib/yield/evenements.js`, seul writer de `yield_events`) :
+- `prochaineEditionFixe(serie, aujourdHui)` — **pur**. La dernière édition de la
+  série décide : si elle n'est pas à date fixe, rien. Sinon, les mêmes jours
+  l'année suivante (la durée se conserve, comme à la reconduction proposée),
+  **en sautant les années révolues** — une édition dont la dernière nuit est
+  passée n'a plus d'intérêt —, et seulement si elle commence **au plus tard le
+  même jour un an plus tard** (décision 7 : douze mois de calendrier, la borne
+  de la page — 365 jours laissaient dehors, en année bissextile, l'édition du
+  jour anniversaire). Un 29 février se reporte à la prochaine année qui en a
+  un, jamais au 1er mars.
+- `faireRevenirLaSerie(...)` — crée cette édition (`reconduit_auto = true`,
+  `reconduit_de` = la dernière), par `creerEvenement`, donc avec ses contrôles.
+  Un doublon (deux passages concurrents) n'est pas une erreur : l'édition est là.
+- `modifierDates({ id, debut, fin })` — les mêmes contrôles qu'à la création ;
+  refus si les nouvelles dates **chevauchent une autre édition** du même
+  événement ; l'identifiant et le nom restent, donc la clé de segment et les
+  réglages par position suivent. L'édition modifiée devient « fixée par
+  l'hôte » (`reconduit_auto = false`). **Décision 9** : sur un événement à date
+  fixe, chaque édition **postérieure créée toute seule** reprend les nouveaux
+  jours, au même écart d'années ; celle qui n'a pas de date l'année visée
+  (29 février) ne bouge pas, et la réponse le dit.
+- `changerRecurrence({ id, recurrence, confirme })` — l'interrupteur vaut pour
+  **l'événement**, pas pour une édition : la récurrence est posée sur **toutes**
+  ses éditions. **Décision 8** : en coupant (ou en passant à « date variable »,
+  qui ne revient pas seule), les éditions **créées toutes seules, postérieures à
+  celle qu'on règle et pas encore commencées** sont retirées ; une édition en
+  cours ne l'est jamais. Ce retrait se **confirme** : sans `confirme.retirees`
+  égal au nombre calculé au moment du clic, le serveur répond 409 avec la liste.
+  En rallumant « date fixe », l'édition suivante est créée **tout de suite** si
+  elle tombe dans les 12 mois, sans attendre le cron.
+
+**L'endpoint** — `PATCH /api/yield-evenements` avec `id` : `{ id, debut, fin }`
+ou `{ id, recurrence }`. `segment` et `id` ensemble sont refusés (400) : deux
+ressources, une par geste. Mêmes gardes que les autres écritures
+(`reglages: write` sur le logement, 403 sinon) ; le logement et le compte ne
+viennent jamais du corps. Codes : `evenement_introuvable` (404),
+`chevauche_une_autre_edition`, `evenement_en_double`, `periode_trop_longue`,
+`periode invalide` (400), `a_confirmer` (409, avec `retirees`).
+
+**Le cron** — tâche `retour_evenements`, **une fois par jour (heure de
+Paris)**, avant le pilote YieldFlow pour que l'édition créée soit tarifée dans
+le même passage. Une lecture de `yield_events` paginée par curseur (règle 6),
+les biens archivés écartés, puis `faireRevenirLaSerie` sur chaque série à date
+fixe. Les séries d'avant ce lot sont concernées aussi : c'est la décision 3.
+
+**L'écran** — chaque événement déclaré porte en plus sa récurrence, sa marque
+`reconduit_auto` et les dates de **sa** ligne (l'occurrence affichée peut en
+fusionner deux, ou être coupée au bord de la fenêtre). Au pied de l'événement
+ouvert : « Modifier les dates » (du / au, pré-remplis, Enregistrer / Annuler)
+et l'interrupteur « Revient chaque année » avec « Ses dates : les mêmes chaque
+année / elles changent chaque année ». Une édition créée toute seule le dit
+(« Revenu tout seul »). Après chaque geste, l'écran est **relu** ; l'événement
+reste ouvert.
+
+### 19.9.3 Inventaire (complète le §19.4)
+
+| fonction | devient |
+|---|---|
+| reconduction **à date fixe** à confirmer (ancienne fenêtre) | **remplacée** : retour automatique ; l'ancienne fenêtre ne la propose plus, puisque l'édition existe déjà (elle garde le 29 février qu'elle ne sait pas proposer) |
+| reconduction **à date variable** à confirmer (ancienne fenêtre) | **inchangée** jusqu'à l'étape 3 |
+| corriger les dates d'un événement : supprimer puis recréer (seul moyen jusqu'ici) | **remplacé** : « Modifier les dates » — l'identifiant, le nom et les réglages restent |
+| changer la récurrence d'un événement | **nouveau** (n'existait nulle part) |
+
+### 19.9.4 PERFORMANCE (case obligatoire) — étape 2
+
+1. Un écran = un endpoint : **inchangé**. `GET /api/ecran/evenements` porte
+   quatre champs de plus par événement déclaré, lus dans la requête qu'il fait
+   déjà ; les gestes passent par `PATCH /api/yield-evenements`.
+2. Non urgent = résumé : **sans objet** — des réglages de l'hôte, lus tels quels.
+3. Cache navigateur : **inchangé** ; aucun geste depuis un écran du cache, et
+   l'écran est relu après chaque geste.
+4. `private, no-store` : **inchangé**, posé avant le premier refus.
+5. Fichiers statiques versionnés : **inchangé**.
+6. Lecture tronquée : **le cron lit `yield_events` par curseur**, par pages de
+   1000. Le writer lit les éditions d'UN logement (`toutesLesOccurrences`,
+   lecture existante).
+7. Budget : **aucun appel de plus au chargement** ; un appel par geste (deux
+   quand une confirmation de retrait est demandée).
+8. Avant / après : mesuré sur le banc de la page, consigné au §19.10.
+
+### 19.9.5 Téléphone
+
+Le formulaire des dates passe sur une colonne, comme le panneau « Nouvel
+événement » ; l'interrupteur et ses deux choix gardent des cibles de 44 px.
+
+### 19.9.6 Migration, à appliquer AVANT le merge
+
+Staging puis production, par Thierry, avec son contrôle
+(`2026-12-07-controle-yield-evenements-retour-auto.sql`). Le code lit la
+colonne : sans elle, l'écran des événements ne se charge plus.
+
+## 19.10 Réalisé — étape 2 (7 décembre 2026)
+
+**Mesure avant / après** (banc de la page, réponse fabriquée par la vraie
+assemblée, deux événements déclarés) : **1 appel → 1 appel** au chargement,
+**aucune requête de plus** (la lecture des événements déclarés prend une colonne
+de plus), **112 966 → 113 158 octets** (+192, soit environ 96 par événement
+déclaré). Un geste : un appel ; deux quand un retrait se confirme.
+
+**Preuves.**
+- `tests/yf-evenements-etape2.test.js` (**32 tests**) : le writer sur une base en
+  mémoire qui applique ses filtres et l'index unique (bien, nom, début) ;
+  l'endpoint de bout en bout sur cette base ; la tâche du cron, dont la lecture
+  par curseur au-delà de 1000 lignes ; l'écran ; la page (banc jsdom) ; la
+  migration sur un Postgres embarqué (rejouable, contrôle faux sans elle).
+- Contre-épreuve sur `main` (`fd22b553`, `git archive`) : **27 rouges sur 32**.
+  Les cinq verts gardent une absence ou un existant : la création de l'hôte
+  n'envoie pas la colonne et la lecture se replie sans elle — **prouvés par
+  mutation** (chacun rouge seul) ; le 403, l'absence de gestes sur une date
+  commerciale, la migration.
+- Écart trouvé par le test et corrigé avant le commit : l'horizon de 365 jours
+  laissait dehors, en année bissextile, l'édition du jour anniversaire — il est
+  devenu « le même jour un an plus tard ».
+- `tests/cron-taches.test.js` : `retour_evenements` déclarée, juste avant
+  `pilote_yieldflow`.
+- Suite complète : **10 376 / 10 376**. Horloge décalée (J+60, J+200) : 99/99 sur
+  les fichiers touchés.
+
+**Recette (Thierry, sur staging, ordinateur et téléphone)** — après la migration
+sur staging :
+1. Créer « Fête de test », du 20 au 22 décembre 2026, « Revient chaque année »,
+   « les mêmes chaque année » : l'édition 2027 apparaît aussitôt (« revenu tout
+   seul »).
+2. Ouvrir l'édition 2026, « Modifier les dates » : 21 au 23 décembre. L'édition
+   2027 suit (21 au 23 décembre 2027) ; le message le dit.
+3. Ouvrir l'édition 2027, la modifier (22 au 24) ; puis remodifier 2026 :
+   l'édition 2027, fixée par l'hôte, ne bouge plus.
+4. Sur une série avec une édition revenue seule : couper « Revient chaque
+   année » ; la confirmation nomme l'édition retirée ; « Annuler » ne change
+   rien ; « Confirmer » la retire.
+5. Staging n'a pas de cron : le retour quotidien s'y éprouve en lançant la
+   tâche à la main (je donne la commande), pas en attendant le lendemain.

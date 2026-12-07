@@ -22,7 +22,8 @@ const { createClient } = require('@supabase/supabase-js')
 const { estJourISO } = require('../lib/yield/capacite')
 const {
   evenementsDuBien, toutesLesOccurrences, creerEvenement, supprimerEvenement,
-  reconductionsAProposer, RECURRENCES, PARENTS_AUTORISES, NOM_MAX, DUREE_MAX_JOURS
+  reconductionsAProposer, RECURRENCES, PARENTS_AUTORISES, NOM_MAX, DUREE_MAX_JOURS,
+  modifierDates, changerRecurrence
 } = require('../lib/yield/evenements')
 const { datesCommerciales, DATES, PREFIXE: PREFIXE_COMMERCIAL } = require('../lib/yield/dates-commerciales')
 const { reglagesDuBien, poserReglage, NIVEAUX_VALIDES, CRANS_MAX } =
@@ -340,11 +341,70 @@ module.exports = async (req, res) => {
     }
   }
 
+  // ─── PATCH { id } : modifier UNE OCCURRENCE (sous-lot 4d, etape 2) ───────
+  // { id, debut, fin } : ses dates ; { id, recurrence, confirme? } :
+  // l'interrupteur « Revient chaque annee ». Spec §19.9.
+  // ⚠ DEUX RESSOURCES SOUS LE MEME VERBE, DONC LA CLE DU CORPS LES SEPARE, ET
+  // ELLES NE SE MELENT JAMAIS : `id` vise une occurrence, `segment` un contexte
+  // (bloc suivant). Les deux ensemble sont refuses, et un seul geste par appel :
+  // c'est ce qui garde vraie la raison pour laquelle POST et PATCH etaient
+  // separes. Pas un fichier de plus : le projet compte ses fonctions Vercel.
+  if (req.method === 'PATCH' && Object.prototype.hasOwnProperty.call(body, 'id')) {
+    const a = (k) => Object.prototype.hasOwnProperty.call(body, k)
+    if (a('segment')) return res.status(400).json({ error: 'id_ou_segment' })
+    const id = body.id
+    if (!UUID_RE.test(String(id || ''))) return res.status(400).json({ error: 'id_invalide' })
+    const surLesDates = a('debut') || a('fin')
+    if (surLesDates && a('recurrence')) return res.status(400).json({ error: 'un_geste_a_la_fois' })
+    if (!surLesDates && !a('recurrence')) return res.status(400).json({ error: 'geste_requis' })
+    try {
+      if (surLesDates) {
+        // ⚠ NI LE BIEN NI LE COMPTE NE VIENNENT DU CORPS. La garde a tranche,
+        // et le writer filtre chaque ecriture sur ce bien.
+        const r = await modifierDates(supabase, { userId: compte, propertyId: bien.id, id, debut: body.debut, fin: body.fin })
+        console.log(`[yield-evenements] ${bien.name} : « ${r.evenement.nom} » -> ${r.evenement.date_debut}..${r.evenement.date_fin}` +
+          `, ${r.suivies.length} edition(s) suivent, ${r.non_suivies.length} non`)
+        return res.status(200).json(r)
+      }
+      const r = await changerRecurrence(supabase, {
+        userId: compte, propertyId: bien.id, id, recurrence: body.recurrence,
+        aujourdHui: jourLocal(new Date()), confirme: body.confirme
+      })
+      // ⚠ UN RETRAIT SE CONFIRME (decision 8) : la liste revient, rien n'est ecrit.
+      if (r.a_confirmer) return res.status(409).json({ error: 'a_confirmer', retirees: r.retirees })
+      console.log(`[yield-evenements] ${bien.name} : recurrence ${r.recurrence} sur ${r.editions} edition(s),` +
+        ` ${r.retirees.length} retiree(s)${r.creee ? `, ${r.creee.date_debut} creee` : ''}`)
+      return res.status(200).json({
+        recurrence: r.recurrence,
+        editions: r.editions,
+        retirees: r.retirees,
+        // L'edition creee, sans ce que la ligne porte du compte.
+        creee: r.creee ? { id: r.creee.id, nom: r.creee.nom, debut: r.creee.date_debut, fin: r.creee.date_fin } : null,
+        ...(r.retour_differe ? { retour_differe: true } : {})
+      })
+    } catch (e) {
+      if (/evenement introuvable/.test(e.message)) return res.status(404).json({ error: 'evenement_introuvable' })
+      const validation = /periode invalide|periode trop longue|recurrence inconnue|doublon|chevauche une autre edition/
+        .test(e.message)
+      if (!validation) console.error('[yield-evenements] PATCH id', e.message)
+      if (!validation) return res.status(503).json({ error: 'ecriture_impossible' })
+      const code = /doublon/.test(e.message) ? 'evenement_en_double'
+        : /periode trop longue/.test(e.message) ? 'periode_trop_longue'
+          : /chevauche une autre edition/.test(e.message) ? 'chevauche_une_autre_edition'
+            : /recurrence inconnue/.test(e.message) ? 'recurrence_inconnue' : null
+      return res.status(400).json({
+        error: code || e.message.replace('[yield-events] ', ''),
+        ...(code ? { detail: e.message.replace('[yield-events] ', '') } : {})
+      })
+    }
+  }
+
   // ─── PATCH : ajuster un positionnement, ou (des)activer un contexte ──────
   // ⚠ UN VERBE A PART, ET CE N'EST PAS DU STYLE. POST cree une occurrence ;
   // PATCH regle un SEGMENT — deux ressources differentes. Les fondre aurait
   // fait un endpoint dont le corps decide de la nature de l'ecriture, donc un
-  // endroit de plus ou se tromper.
+  // endroit de plus ou se tromper. (Le bloc ci-dessus, `id`, est l'exception
+  // assumee de l'etape 2 du sous-lot 4d — voir son commentaire.)
   if (req.method === 'PATCH') {
     const { segment, crans, actif, weekends_avant: wAvant, weekends_apres: wApres } = body
     // ⚠ SEULE UNE DATE COMMERCIALE SE COUPE (`DROITS`, lib/yield/calendrier-pilotage.js :
