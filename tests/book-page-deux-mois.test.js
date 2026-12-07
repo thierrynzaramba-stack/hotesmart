@@ -1,5 +1,5 @@
 // tests/book-page-deux-mois.test.js
-// Spec : docs/specs/spec-moteur-reservation.md §9 — KB : docs/kb/moteur-reservation.md §15
+// Spec : docs/specs/spec-moteur-reservation.md §9 — KB : docs/kb/moteur-reservation.md §16
 //
 // Decision de Thierry du 6 decembre 2026 : la page de reservation n'affiche plus
 // les douze mois a la suite, mais le mois en cours et le suivant, avec « ‹ » et

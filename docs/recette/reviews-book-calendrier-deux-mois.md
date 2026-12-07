@@ -1,6 +1,6 @@
 # Review — calendrier à deux mois de la page de réservation
 
-Spec : `docs/specs/spec-moteur-reservation.md` §9. KB : `docs/kb/moteur-reservation.md` §15.
+Spec : `docs/specs/spec-moteur-reservation.md` §9. KB : `docs/kb/moteur-reservation.md` §16.
 
 ## Review 1 (6 décembre 2026) — aucun constat de sécurité
 

@@ -883,7 +883,7 @@ sur `booking_attempts`).
   de son fait hors délai), 173 (remboursement en suspens non relancé), 174
   (modifier une vente du moteur).
 
-## 15. Le calendrier à deux mois (6 décembre 2026)
+## 16. Le calendrier à deux mois (6 décembre 2026)
 
 La page de réservation n'affiche plus que **deux mois** (le mois en cours et le
 suivant), avec « ‹ » et « › » pour se déplacer d'un mois. Décision de Thierry ;
