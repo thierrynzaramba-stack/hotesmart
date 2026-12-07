@@ -17,6 +17,8 @@ ligne. Les questions se posent une par une (§5).
 | D0 ter | Le chantier est porté par le fil PWA. | 7 déc. 2026 |
 | D1 | **`hotesmart.vercel.app` : ses pages renvoient vers `www.hotesmart.com`, `/api` reste servi** pour les webhooks (Stripe, Channex, Brevo). Chaque hôte se reconnecte une fois. Choix de Thierry : « le plus propre » (option 1 de la question, celle recommandée). | 7 déc. 2026 |
 | D2 | **`hotesmart.fr` et `www.hotesmart.fr` renvoient vers `www.hotesmart.com`.** Les e-mails ne bougent pas (`contact@hotesmart.fr`, `reply.hotesmart.fr`). | 7 déc. 2026 |
+| D3 | **Une seule adresse partout, prestataires compris** : `/apps/menages` suit la redirection ; les prestataires qui ont installé l'app ménage sont prévenus de la réinstaller depuis le nouveau lien et de réactiver leurs notifications. | 7 déc. 2026 |
+| — | Adresse par langue (`fr.hotesmart.com`) écartée pour l'application : chaque sous-domaine serait une session à part ; la langue se règle dans l'application. Pour un futur site public multilingue, des dossiers (`www.hotesmart.com/en/`) suffiront. | 7 déc. 2026 |
 
 ## 2. État mesuré (7 décembre 2026, 22 h)
 
@@ -132,9 +134,7 @@ domaine, et réactiver ses notifications : **à décider** (§5, Q-D3).
 
 - **Q-D1** : tranchée (D1).
 - **Q-D2** : tranchée (D2).
-- **Q-D3 — Les prestataires qui ont installé l'app ménage** : les prévenir de
-  la réinstaller, ou garder leur lien sur l'ancien domaine (sans redirection
-  pour `/apps/menages`) ?
+- **Q-D3** : tranchée (D3).
 - **Q-D4 — Quand basculer.** Le basculement touche la connexion et le
   paiement : Thierry présent pour la recette juste après (règle 5 de la file).
 
