@@ -71,7 +71,7 @@ Le doublon disparaît : la clé Brevo se saisit aujourd'hui à deux endroits
 |---|---|---|
 | Générer un code d'accès à la main (voyageur, début, fin) ; voir les codes | `/apps/serrures` | **déplacé sur la fiche du logement** (Q1) |
 | Envoyer un SMS à la main (destinataire, logement, modèles rapides) | `/apps/sms` | **retiré** (Q2, décision de Thierry) |
-| Historique des SMS (manuels et alertes automatiques) | `/apps/sms` | Q2 bis |
+| Historique des SMS (manuels et alertes automatiques) | `/apps/sms` | **déplacé en lecture** sous la carte Brevo de Connexions (Q2 bis) |
 | Carte « Mes plateformes (Booking, Airbnb…) » | `/connexions` | Q5 : les connexions par logement sont déjà sur la fiche de chaque logement (spec V5). |
 | Cartes « Stripe — Bientôt » et « Airbnb — Bientôt » | `/connexions` | Q5 : elles n'ont aucune fonction. |
 
@@ -110,9 +110,13 @@ liste des rubriques, puis rubrique en plein écran avec retour à la liste
   de fonction en double, pas de porte sans écran).
 - **Q2 bis — L'historique des SMS** : il liste aussi les SMS d'alerte
   automatiques envoyés à l'hôte (`sms_logs`, écrit par `lib/cron-alerting.js`).
-  Retiré avec l'outil, ou gardé en lecture ?
-- **Q3 — La clé Stripe des réservations directes** : dans Connexions, comme
-  le veut D3 ?
+  Retiré avec l'outil, ou gardé en lecture ? **Tranchée le 8 décembre 2026 :
+  gardé en lecture**, dans Réglages › Connexions sous la carte Brevo
+  (« Derniers SMS envoyés »), pour vérifier qu'une alerte est bien partie.
+- **Q3 — La clé Stripe des réservations directes** : **tranchée le
+  8 décembre 2026 : dans Réglages › Connexions** (carte Stripe, clé restreinte
+  `rk_`, la clé secrète `sk_` toujours refusée). Elle quitte l'app Réservation
+  directe.
 - **Q4 — Réservation directe** dans le menu ≡ : retirée (elle est sur la fiche
   de chaque logement) ?
 - **Q5 — Les cartes sans fonction** (« Mes plateformes », « Stripe — Bientôt »,
