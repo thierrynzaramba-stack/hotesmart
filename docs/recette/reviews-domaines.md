@@ -67,3 +67,51 @@ Copiée telle quelle :
 > **Sécurité.** Aucun constat bloquant de sécurité. Pas de secret exposé, pas de fuite entre comptes, pas de garde contournée, et `DOMAINES_APP` est intact. Le constat 1 refuse au lieu d'ouvrir, mais il bloque la rotation du secret.
 >
 > **Vérifié et juste.** Les 15 fichiers serveur se comportent comme avant, sauf le repli final et l'ordre `APP_URL` puis `PUBLIC_BASE_URL`, voulus par la spec ; les constantes lues au chargement (`api/stripe.js`, `api/channel-airbnb-connect.js`) l'étaient déjà ; le nouveau module ne dépend de rien : pas de cycle, chaque `require` est placé avant son usage ; le slash final est retiré partout (gain pour `api/stripe.js` et la connexion Airbnb). La règle de renvoi, compilée par `@vercel/routing-utils`, passe après les 308 de `cleanUrls` et `trailingSlash` (même hôte) et avant les autres renvois ; `/api/cron` et `/api/book-webhook/x` sont servis sans renvoi ; la chaîne de requête suit ; le `#` de `/facture#jeton` est gardé par le navigateur ; la condition sur l'hôte est ancrée : staging, previews et crons ne sont pas touchés. Aucune autre construction d'URL absolue dans `api/` ou `lib/`, hors `DOMAINES_APP`. Tests : les 5 fichiers demandés 151/151 ; les 73 fichiers qui chargent les modules modifiés 1994/1994 ; la suite complète 10348/10348.
+
+## Review 2 (re-review des correctifs, unique : la garde des webhooks a changé) — 7 décembre 2026
+
+- Arbre : `/home/claude/hs-dom` ; branche `domaines-hotesmart-com` ; plage :
+  `3d01917bd66f3256aebfa66db98f45a9f2636568..e21cc430363c3ac7e61aeff07cc3b747693c8c17`
+  (10 fichiers).
+- Contrôle de l'arbre : chaque fichier cité comme lieu d'un défaut est dans la
+  plage.
+- **Aucun constat de sécurité** : ses constats se corrigent sans nouvelle
+  review (règle « une review par commit »).
+
+Copiée telle quelle :
+
+> 1. **Mineur (test manquant) : aucun test ne vérifie que le jeton de bypass reste absent quand l'appel vient de www.**
+>    - Fichiers : `tests/channel-webhook-register.test.js:213` et `tests/channel-events-avis.test.js:643`.
+>    - Le code est juste : `request_params` est calculé sur la cible (`parametresDeRequete(callbackUrl)`).
+>    - Mais j'ai faussé le code pour qu'il calcule ce paramètre sur l'hôte appelant, dans les deux fichiers. Avec ce code faux, les 87 tests restent verts. Les tests depuis www ne vérifient pas le paramètre du bypass, et le test du bypass n'appelle que depuis `hotesmart.vercel.app`.
+>    - Correction : dans les deux tests depuis www, poser `VERCEL_BYPASS_TOKEN` et vérifier `assert.deepStrictEqual(<corps>.webhook.request_params, {})`.
+>
+> 2. **Mineur (test manquant) : rien ne garantit que la liste des appelants ignore `APP_URL`.**
+>    - Fichiers : les mêmes tests de refus, `tests/channel-webhook-register.test.js:228` et `tests/channel-events-avis.test.js:661`.
+>    - `HOTES_APPELANTS` part de la constante `ADRESSE_PUBLIQUE_PAR_DEFAUT`, et c'est juste.
+>    - J'ai remplacé la constante par `adressePublique()`, qui lit `APP_URL` : 0 rouge.
+>    - Avec ce changement, staging, dont `APP_URL` vaut sa propre adresse, deviendrait appelant accepté. On retrouverait le défaut que la garde a fermé : webhook de prod portant le secret de staging.
+>    - Correction : un test qui pose `APP_URL` sur l'adresse de staging avant un `require` neuf, et attend toujours 409 depuis staging.
+>
+> 3. **Mineur : `lib/adresse-publique.js:32,41` ne corrige que `hotesmart.com`.**
+>    - `http://www.hotesmart.com` est rendu tel quel. Or Vercel renvoie http vers https en 308, `/api` compris : c'est le même défaut que le constat 2 de la review 1.
+>    - `https://hotesmart.com.` (point final) passe aussi tel quel.
+>    - `hotesmart.fr` et `www.hotesmart.fr` passent aussi ; ils seront renvoyés vers www dès que la décision D2 sera appliquée.
+>    - Rien ne casse sur staging : son adresse est rendue telle quelle.
+>    - Une adresse invalide passe désormais à la variable suivante ou à l'adresse par défaut. C'est acceptable.
+>    - Correction : forcer https pour tout hôte non local, et ramener à www toute la famille `hotesmart.com` et `hotesmart.fr`, avec ou sans www, avec ou sans point final.
+>
+> 4. **Mineur, sans effet : message incohérent dans `api/channel-webhook.js:152-154`.**
+>    - La condition teste maintenant `HOTES_APPELANTS`, mais le message dit encore « hors de DOMAINES_APP ».
+>    - Cette branche n'est plus atteignable : la garde de la ligne 457 refuse avant.
+>    - Le choix de la cible (ligne 156) utilise toujours `DOMAINES_APP`, ce qui est juste.
+>    - Correction : aligner le texte du message.
+>
+> 5. **Mineur (documents) : quelques phrases en disent plus que la mesure.**
+>    - `docs/specs/spec-domaines-hotesmart-com.md:138` dit « Les deux rougissent contre le code d'avant ». En réalité, seuls les tests depuis www rougissent. Les tests de refus (`hotesmart.com`, staging) passent contre l'ancien code, ce qui est normal : ils empêchent d'élargir la liste. Mes versions faussées du code (point 6) prouvent qu'ils mordent.
+>    - Ligne 224 : « les quatre tests neufs ». Il y a 6 tests neufs et 1 modifié ; 4 rougissent.
+>    - `tests/adresse-publique.test.js:72` dit « Toute forme de lecture compte ». Échappent pourtant `process.env?.APP_URL`, une déstructuration écrite sur plusieurs lignes, et `const e = process.env; e.APP_URL`.
+>
+> **Sécurité : aucun constat de sécurité.** La cible du webhook ne peut devenir ni www ni un hôte fourni par le client. Aucun hôte non voulu n'est accepté comme appelant. Le bypass ne peut pas partir vers la cible. Les constats 1 et 2 sont des tests manquants, pas des défauts du code.
+>
+> **Vérifié et juste.** Cible du webhook : dans les deux fichiers, `callback_url` envoyée au gestionnaire = `urlWebhookDeCeFichier`, qui ne rend que `DOMAINES_APP[0]` pour www ; l'URL du client est comparée à cette cible serveur et refusée en 400 si elle diffère. Bypass : `request_params` vaut `{}`, puisque la cible est dans `DOMAINES_APP` ; `DOMAINES_APP` n'est élargi nulle part ; `HOTES_APPELANTS` ne sert qu'à la garde 409, au champ `attendu` et au message d'avertissement. Hôte appelant : mis en minuscules, port retiré ; restent refusés `hotesmart.com`, staging, les previews, l'hôte vide et un hôte avec point final ; `www.hotesmart.com` est bien sur le projet de production (spec §2). Page de diagnostic : l'étape 4 n'envoie plus de `callback_url`, l'étape 8 envoie `https://hotesmart.vercel.app/api/channel-events`, égale à la cible ; la rotation repasse donc depuis www. Chargement du module : `lib/adresse-publique.js` ne charge aucun autre module, donc pas de cycle ni d'effet au chargement ; `new URL(ADRESSE_PUBLIQUE_PAR_DEFAUT).hostname` vaut `www.hotesmart.com` ; `stripe-hote.urlWebhook` lit l'adresse au moment de l'appel. Règle `vercel.json` : compilée par `@vercel/routing-utils` 6.6.1, `^(?:/((?!api(?:/|$)).*))$`, en 307 ; `/api`, `/api/`, `/api/cron` et `/api/book-webhook/x` servis ; `/`, `/login`, `/apicole` et `/pages/diagnostic` renvoyés ; la règle passe après les seules règles de `cleanUrls` et `trailingSlash`. Commentaire de `api/membres.js` : juste. Tests lancés : les 3 fichiers de tests de la plage 87/87 ; contre-épreuve (code d'avant `3d01917…` dans `/tmp`, tests d'après) : 4 rouges, exactement les 4 attendus ; 12 versions volontairement faussées du code : celles qui font viser www, accepter `hotesmart.com` ou staging, ou envoyer toujours le bypass sont toutes attrapées, survivent les quatre des constats 1 et 2 ; les 45 fichiers de tests qui chargent les modules touchés 1333/1333 ; suite complète 10354/10354.

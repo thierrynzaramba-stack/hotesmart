@@ -150,7 +150,7 @@ function parametresDeRequete (cible) {
 function urlWebhookDeCeFichier (req) {
   const host = String(req.headers?.host || '').toLowerCase().split(':')[0]
   if (host && !HOTES_APPELANTS.includes(host)) {
-    console.warn(`[channel-webhook] register appele depuis « ${host} », hors de DOMAINES_APP :`
+    console.warn(`[channel-webhook] register appele depuis « ${host} », hors de HOTES_APPELANTS :`
       + ` la cible reste ${DOMAINES_APP[0]}. Si vous attendiez un webhook pour CET hote, il n'en sera pas cree.`)
   }
   const domaine = DOMAINES_APP.includes(host) ? host : DOMAINES_APP[0]

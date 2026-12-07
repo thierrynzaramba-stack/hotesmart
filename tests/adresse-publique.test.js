@@ -39,9 +39,19 @@ test('APP_URL d’abord, puis PUBLIC_BASE_URL, normalisées ; une valeur malform
 test('l’adresse sans www est ramenée à www : Vercel la renvoie en 308, /api compris (review 1, constat 2)', () => {
   // Un webhook (Stripe des hôtes, lib/stripe-hote.js) ne suit pas une
   // redirection : enregistré sur hotesmart.com, il n'aboutirait jamais.
-  for (const v of ['https://hotesmart.com', 'https://hotesmart.com/', 'https://HoteSmart.com', 'http://hotesmart.com']) {
+  for (const v of ['https://hotesmart.com', 'https://hotesmart.com/', 'https://HoteSmart.com', 'http://hotesmart.com',
+    'http://www.hotesmart.com', 'https://hotesmart.com.', 'https://www.hotesmart.com./',
+    'https://hotesmart.fr', 'https://www.hotesmart.fr', 'http://WWW.HOTESMART.FR/']) {
     assert.equal(adressePublique({ APP_URL: v }), 'https://www.hotesmart.com', v)
   }
+  // http est forcé en https hors du banc local (review 2, constat 3) ; le banc
+  // local garde son http ; une autre adresse (staging) est rendue telle quelle.
+  assert.equal(adressePublique({ APP_URL: 'http://hotesmart-staging.vercel.app/' }), 'https://hotesmart-staging.vercel.app')
+  assert.equal(adressePublique({ APP_URL: 'https://hotesmart-staging.vercel.app' }), 'https://hotesmart-staging.vercel.app')
+  assert.equal(adressePublique({ APP_URL: 'http://127.0.0.1:3000' }), 'http://127.0.0.1:3000')
+  // Un domaine qui CONTIENT le nom n'est pas de la famille.
+  assert.equal(adressePublique({ APP_URL: 'https://hotesmart.com.example' }), 'https://hotesmart.com.example')
+  assert.equal(adressePublique({ APP_URL: 'https://faux-hotesmart.com' }), 'https://faux-hotesmart.com')
   const { urlWebhook } = require('../lib/stripe-hote')
   const avant = process.env.APP_URL
   process.env.APP_URL = 'https://hotesmart.com'
@@ -69,16 +79,18 @@ test('LE TEST QUI COMPTE : plus aucune adresse du site recopiée dans le code se
   assert.deepEqual(trouves.filter(t => !permis.has(t)), [],
     'adresse du site recopiée : passer par lib/adresse-publique.js')
   // Et les variables d'adresse ne se lisent qu'à un endroit (plus le sujet
-  // VAPID, qui exige une adresse https et a sa propre règle). Toute forme de
-  // lecture compte : `env.APP_URL`, `env['APP_URL']`, `const { APP_URL } =
-  // process.env`. Le nom `APP_URL` reste permis comme simple constante locale
+  // VAPID, qui exige une adresse https et a sa propre règle). Formes
+  // attrapées : `env.APP_URL`, `env?.APP_URL`, `env['APP_URL']`,
+  // `const { APP_URL } = process.env` sur une ligne. ⚠ Échappent encore une
+  // déstructuration sur plusieurs lignes et un alias (`const e = process.env;
+  // e.APP_URL`) : la review les relit (review 2, constat 5). Le nom `APP_URL` reste permis comme simple constante locale
   // remplie par adressePublique() (api/stripe.js, api/channel-airbnb-connect.js).
   const lectures = []
   for (const f of [...fichiers('api'), ...fichiers('lib')]) {
     if (f === 'lib/adresse-publique.js') continue
     lire(f).split('\n').forEach(l => {
       if (/^\s*\/\//.test(l)) return
-      const lit = /env\s*(\.\s*|\[\s*['"`])(APP_URL|PUBLIC_BASE_URL)\b/.test(l) ||
+      const lit = /env\s*(\??\.\s*|(\?\.)?\[\s*['"`])(APP_URL|PUBLIC_BASE_URL)\b/.test(l) ||
         (/\{[^}]*\b(APP_URL|PUBLIC_BASE_URL)\b[^}]*\}\s*=\s*(process\.)?env\b/.test(l))
       if (lit) lectures.push(`${f}:${l.trim()}`)
     })

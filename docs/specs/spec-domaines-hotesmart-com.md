@@ -134,9 +134,13 @@ les refusait en 409. Correctif : deux listes distinctes dans
   l'action peut être lancée. C'est le même déploiement de production, avec les
   mêmes secrets. `hotesmart.com` sans www, staging et les previews restent
   refusés.
-Tests : depuis www, l'action passe et rien ne vise www ; depuis
-`hotesmart.com` et staging, 409 et aucun appel. Les deux rougissent contre le
-code d'avant le correctif.
+Tests : depuis www, l'action passe, rien ne vise www et le jeton de bypass ne
+part pas ; depuis `hotesmart.com` et staging, 409 et aucun appel — y compris
+quand `APP_URL` vaut l'adresse de staging (la liste des appelants part de la
+constante, jamais de `APP_URL`). Les tests depuis www rougissent contre le code
+d'avant le correctif ; les tests de refus, eux, passent contre lui, et c'est
+normal : ils empêchent d'ÉLARGIR la liste (la review 2 l'a prouvé sur des
+versions faussées du code).
 
 ### 4.4 Les prestataires
 
@@ -191,10 +195,12 @@ autorisation CORS. Passager : un rechargement règle tout. Noté, pas corrigé.
 
 - **`lib/adresse-publique.js`** : `adressePublique()` lit `APP_URL`, puis
   `PUBLIC_BASE_URL` (adresse http(s) seulement, normalisée sans slash final),
-  sinon `https://www.hotesmart.com`. ⚠ `hotesmart.com` **sans www** est ramené
-  à www (review 1, constat 2) : Vercel renvoie l'adresse nue en 308, `/api`
-  compris, et Stripe ne suit pas une redirection — une variable posée sans www
-  ferait enregistrer des webhooks d'hôte qui n'aboutissent jamais. Les quinze fichiers serveur du §3.1 la
+  sinon `https://www.hotesmart.com`. ⚠ **Toute la famille** `hotesmart.com` /
+  `hotesmart.fr`, avec ou sans www, avec ou sans point final, est ramenée à
+  `https://www.hotesmart.com`, et http est forcé en https hors du banc local
+  (reviews 1 et 2) : Vercel renvoie ces formes en 308, `/api` compris, et
+  Stripe ne suit pas une redirection — une variable posée ainsi ferait
+  enregistrer des webhooks d'hôte qui n'aboutissent jamais. Les quinze fichiers serveur du §3.1 la
   consomment ; `lib/push/cles.js` garde sa règle (sujet VAPID en https) avec
   ce domaine comme repli.
 - Effet de bord voulu : les fichiers qui ne lisaient que `PUBLIC_BASE_URL`
@@ -221,10 +227,11 @@ autorisation CORS. Passager : un rechargement règle tout. Noté, pas corrigé.
   hors des deux gardes ; l'adresse nue ramenée à www, jusqu'à l'URL du webhook
   Stripe ; la règle de renvoi en tête et le motif compilé. Chemins en `/` (le
   PC est sous Windows). Contre-épreuves : contre `main`, les tests de garde
-  rougissent ; contre l'état d'avant les correctifs de la review 1, les quatre
-  tests neufs rougissent (adresse nue, motif `/api`, appelant www ×2) ; une
-  copie plantée de l'adresse ou une lecture `env['APP_URL']` / `{ APP_URL } =
-  process.env` fait rougir le test.
+  rougissent ; contre l'état d'avant les correctifs de la review 1 (`3d01917`),
+  quatre des tests neufs ou modifiés rougissent (adresse nue, motif `/api`,
+  appelant www ×2) — les tests de refus passent contre lui, ils gardent la
+  liste de s'élargir ; une copie plantée de l'adresse ou une lecture
+  `env['APP_URL']` / `{ APP_URL } = process.env` fait rougir le test.
 - Reviews : `docs/recette/reviews-domaines.md`.
 
 ## 7. Case performance
