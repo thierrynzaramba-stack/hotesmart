@@ -86,9 +86,76 @@ Le doublon disparaît : la clé Brevo se saisit aujourd'hui à deux endroits
 
 ## 4. Case performance
 
-À remplir avant le code, avec les mesures AVANT faites en production
-(appels, requêtes, octets) sur `/settings`, `/connexions`, `/abonnement`,
-`/pages/compte.html`.
+### 4.0 Mesure AVANT (production, 8 décembre 2026 vers 00 h 30, lecture seule)
+
+Mesurée dans Chrome par Resource Timing, compte titulaire, page rechargée.
+
+| Page | Appels réseau | Détail | Octets | Chargement |
+|---|---|---|---|---|
+| `/settings` (onglet Équipe) | 10 | 2 `/api/membres` (`mes_comptes`, `list`) + 8 lectures Supabase directes | 71 044 | 692 ms |
+| `/connexions` | 14 | 4 `/api` + 10 Supabase | 42 142 | 594 ms |
+| `/abonnement` | 3 | Supabase | 20 838 | 370 ms |
+| `/pages/compte.html` | 1 | — | 15 759 | 369 ms |
+
+⚠ **Deux limites de la mesure, dites telles quelles.** Les octets des lectures
+Supabase ne sont pas mesurables par Resource Timing (domaine tiers sans
+`Timing-Allow-Origin` : `transferSize` rend 0) ; les colonnes « octets » ne
+comptent donc que le même domaine. Et l'onglet Notifications n'a pas été
+mesuré : Chrome s'est déconnecté pendant la mesure (ordinateur en veille). Ses
+appels se lisent dans le code : `/api/push` en lecture (`P.etatServeur`), plus
+une relecture à chaque geste sur un appareil.
+
+Des 8 lectures Supabase de `/settings`, trois viennent de l'ancienne barre
+latérale (`components/sidebar.js` : `api_keys`, `properties`, `subscriptions`)
+et disparaissent avec la coquille V5, qui n'a pas de barre latérale.
+
+### 4.1 Les huit points (étape 1 : coquille, Mon compte, Équipe, Notifications)
+
+1. **Un écran = un endpoint d'écran.** La page ne charge QUE la rubrique
+   ouverte, et chaque rubrique a déjà UN endpoint : Équipe → `/api/membres`
+   (`list`), Notifications → `/api/push` (lecture), Mon compte → aucun (la
+   session suffit). Pas de `/api/ecran/reglages` : il assemblerait trois
+   rubriques dont une seule est visible, et le dépôt est à 79 fonctions sur
+   100. Les écritures restent des actions de l'hôte, hors premier affichage.
+2. **Donnée non urgente** : sans objet. Aucun chiffre calculé : profils,
+   droits, réglages de notification et identité sont de la configuration lue
+   telle quelle.
+3. **Cache navigateur** : aucun cache d'écran. Les deux rubriques à données
+   portent des droits et des réglages qu'on MODIFIE sur place ; afficher un
+   état périmé puis enregistrer depuis lui écraserait la version à jour (un
+   droit retiré entre-temps reviendrait). Le seul cache est celui de la
+   coquille (`hs.ctx.comptes` en `sessionStorage`, existant, vidé à la
+   déconnexion).
+4. **`private, no-store` avant le premier refus** : déjà tenu par les deux
+   endpoints (`api/push.js` le pose avant le 405, dette 90 ; `/api/membres`
+   passe par la garde, `tests/cache-prive-endpoints.test.js`). Ce lot ne
+   touche aucun endpoint.
+5. **Fichiers statiques versionnés** : la page charge `theme.css`, `ui.css`,
+   `icons.svg` et `i18n.js` comme les autres pages V5 ; le versionnement des
+   dictionnaires est celui du socle (`api/i18n.js`). Rien de neuf.
+6. **Lecture tronquée à 1000 lignes** : les deux lectures existantes sont
+   bornées par la réalité d'un compte (profils de l'équipe, logements du
+   compte : quelques dizaines au plus) ; `/api/push` borne les logements
+   (`PLAFOND_BIENS = 1000`, refus au-delà), les contacts (100) et les appareils
+   (10). Ce lot ne touche aucune lecture.
+7. **Budget** : un test compte les appels de la page au chargement, par
+   rubrique — Mon compte : 0 appel métier ; Équipe : 1 (`membres.list`) ;
+   Notifications : 1 (`/api/push`). Attendu chiffré, pas borné.
+8. **Mesure APRÈS** : faite en recette sur staging, mêmes conditions (Chrome,
+   rechargement, rubrique Équipe puis Notifications), et reportée ici avant le
+   go prod. Attendu de la lecture du code, à confirmer par la mesure :
+   `/settings` passe de 10 appels à 7 (les trois lectures de la barre latérale
+   disparaissent).
+
+### 4.2 Coordination : les branches `integration-v5-lot-*` non mergées
+
+Cinq branches du 15 novembre (`origin/integration-v5-lot-1` `fb93b24e` à
+`-lot-2d` `b8ba068a`) passent en V5 `pages/connexions.html`,
+`pages/abonnement.html`, `apps/serrures`, `apps/sms` et touchent
+`shared/nav.js` (avec un `shared/page-outil.js` absent de `main`). Aucune
+n'est dans `main`. **L'étape 1 ne touche aucun de ces fichiers.** L'étape 2
+(Connexions, Abonnement) les recouvre : avant de la commencer, le chef de file
+dit si ces branches vivent encore ou si l'étape 2 repart de `main`.
 
 ## 5. Mobile
 
@@ -123,8 +190,7 @@ liste des rubriques, puis rubrique en plein écran avec retour à la liste
 - **Q5 — Les cartes sans fonction** : **tranchée le 8 décembre 2026 :
   retirées** (« Mes plateformes », « Stripe — Bientôt », « Airbnb — Bientôt »).
 
-Toutes les questions sont tranchées. Reste la case performance (§4), mesurée
-avant le premier code.
+Toutes les questions sont tranchées, et la case performance (§4) est remplie.
 
 ## 7. Découpage proposé (après les questions)
 
