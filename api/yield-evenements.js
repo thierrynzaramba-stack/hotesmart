@@ -23,7 +23,7 @@ const { estJourISO } = require('../lib/yield/capacite')
 const {
   evenementsDuBien, toutesLesOccurrences, creerEvenement, supprimerEvenement,
   reconductionsAProposer, RECURRENCES, PARENTS_AUTORISES, NOM_MAX, DUREE_MAX_JOURS,
-  modifierDates, changerRecurrence
+  modifierDates, changerRecurrence, faireRevenirLaSerie
 } = require('../lib/yield/evenements')
 const { datesCommerciales, DATES, PREFIXE: PREFIXE_COMMERCIAL } = require('../lib/yield/dates-commerciales')
 const { reglagesDuBien, poserReglage, NIVEAUX_VALIDES, CRANS_MAX } =
@@ -322,7 +322,21 @@ module.exports = async (req, res) => {
         reconduitDe: source
       })
       console.log(`[yield-evenements] ${bien.name} : « ${cree.nom} » ${cree.date_debut} -> ${cree.date_fin}`)
-      return res.status(201).json({ evenement: cree })
+      // ⚠ UNE DATE FIXE REVIENT TOUT DE SUITE (decision 7, constat 4 de la
+      // review du 7 decembre 2026) : si son edition suivante tombe deja dans
+      // les 12 mois, elle est creee maintenant, pas au passage du cron du
+      // lendemain. Un echec ici ne defait pas la creation : le cron la rattrape.
+      let revenue = null
+      if (cree.recurrence === RECURRENCES.FIXE) {
+        try {
+          const serie = (await toutesLesOccurrences(supabase, bien.id)).filter(e => e.segment === cree.segment)
+          const r = await faireRevenirLaSerie(supabase, { userId: compte, propertyId: bien.id, serie, aujourdHui: jourLocal(new Date()) })
+          if (r.creee) revenue = { id: r.creee.id, debut: r.creee.date_debut, fin: r.creee.date_fin }
+        } catch (e) {
+          console.error('[yield-evenements] retour immediat non cree', bien.id, e.message)
+        }
+      }
+      return res.status(201).json({ evenement: cree, ...(revenue ? { revenue } : {}) })
     } catch (e) {
       // ⚠ UNE SAISIE INVALIDE EST UNE ERREUR D'APPELANT (400), PAS UNE PANNE.
       // La liste est ANCREE sur les messages reels du writer : une alternative
@@ -361,7 +375,8 @@ module.exports = async (req, res) => {
       if (surLesDates) {
         // ⚠ NI LE BIEN NI LE COMPTE NE VIENNENT DU CORPS. La garde a tranche,
         // et le writer filtre chaque ecriture sur ce bien.
-        const r = await modifierDates(supabase, { userId: compte, propertyId: bien.id, id, debut: body.debut, fin: body.fin })
+        const r = await modifierDates(supabase, { userId: compte, propertyId: bien.id, id, debut: body.debut, fin: body.fin,
+          aujourdHui: jourLocal(new Date()) })
         console.log(`[yield-evenements] ${bien.name} : « ${r.evenement.nom} » -> ${r.evenement.date_debut}..${r.evenement.date_fin}` +
           `, ${r.suivies.length} edition(s) suivent, ${r.non_suivies.length} non`)
         return res.status(200).json(r)
@@ -549,9 +564,11 @@ module.exports = async (req, res) => {
     // l'appelant recevait 503 et l'incident partait en panne d'infra.
     if (!UUID_RE.test(String(id))) return res.status(400).json({ error: 'id_invalide' })
     try {
-      const r = await supprimerEvenement(supabase, { propertyId: bien.id, id })
+      // Le jour a Paris : supprimer une edition a venir d'une date fixe arrete
+      // son retour (decision 10, spec §19.9).
+      const r = await supprimerEvenement(supabase, { propertyId: bien.id, id, aujourdHui: jourLocal(new Date()) })
       if (!r.supprimees) return res.status(404).json({ error: 'evenement_introuvable' })
-      return res.status(200).json({ supprimees: r.supprimees })
+      return res.status(200).json({ supprimees: r.supprimees, ...(r.retour_arrete ? { retour_arrete: true } : {}) })
     } catch (e) {
       console.error('[yield-evenements] DELETE', e.message)
       return res.status(503).json({ error: 'suppression_impossible' })

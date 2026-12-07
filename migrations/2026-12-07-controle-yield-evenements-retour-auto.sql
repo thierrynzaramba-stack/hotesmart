@@ -5,6 +5,9 @@
 -- ⚠ Chaque ligne est FAUSSE si l'objet manque :
 -- un controle vert sur une colonne absente ne
 -- prouve rien (REVIEW.md regle 16).
+-- ⚠ La ligne 2 n'est vraie qu'a l'application :
+-- des le premier passage du cron, des editions
+-- sont marquees, et c'est normal.
 select '1 colonne reconduit_auto'
   as controle,
   count(*) = 1 as ok,

@@ -139,13 +139,19 @@ Spec : `docs/specs/spec-yf-ecran-evenements.md` §19.9. Writer unique :
 - **La dernière édition décide.** Une édition fixée par l'hôte pour l'an
   prochain devient la dernière : on vise l'année d'après. Les années révolues se
   sautent ; une édition dont des nuits sont encore à venir revient.
-- **`reconduit_auto`** marque une édition créée seule. Elle **suit** l'édition
-  qu'on modifie (décision 9) ; dès que l'hôte touche ses dates, elle devient la
-  sienne et ne suit plus.
+- **À la création** d'un événement à date fixe, et au rallumage de
+  l'interrupteur, l'édition suivante revient tout de suite si elle tombe dans
+  les 12 mois ; sinon, le cron la crée le jour où elle y entre.
+- **`reconduit_auto`** marque une édition créée seule. La **chaîne** d'éditions
+  revenues seules qui suit l'édition modifiée la suit (décision 9), jusqu'à la
+  première édition de l'hôte et jamais une édition commencée ; dès que l'hôte
+  touche les dates d'une édition, elle devient la sienne et ne suit plus.
 - **L'interrupteur vaut pour l'événement**, posé sur toutes ses éditions. Couper,
   ou passer à « date variable », **retire après confirmation** les éditions
-  revenues seules, postérieures et **pas commencées** (décision 8) ; une édition
-  en cours n'est jamais retirée. Ordre d'écriture : la récurrence d'abord, le
+  revenues seules et **pas commencées**, celle qu'on règle comprise (décision 8) ;
+  une édition en cours n'est jamais retirée.
+- **Supprimer une édition à venir d'une date fixe arrête le retour**
+  (décision 10) : sans cela, le cron la recréait le lendemain. Ordre d'écriture : la récurrence d'abord, le
   retrait ensuite — l'inverse laisserait le cron recréer ce que l'hôte vient de
   retirer.
 - **La colonne peut manquer** (code parti avant la migration) : les lectures du
@@ -153,3 +159,5 @@ Spec : `docs/specs/spec-yf-ecran-evenements.md` §19.9. Writer unique :
   ne tombe pas pour une colonne d'affichage.
 - **Le cron lit la table par curseur** : une série coupée à la 1000ᵉ ligne
   verrait la mauvaise « dernière édition », et recréerait une édition existante.
+  Et il **relit la série juste avant d'écrire** : un geste de l'hôte entre-temps
+  n'est pas défait.

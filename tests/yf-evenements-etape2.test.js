@@ -32,7 +32,7 @@ const uuid = () => crypto.randomUUID()
 // Elle APPLIQUE ses filtres (eq, in, gt, gte, lte, is), son ordre, sa borne, et
 // l'index unique de la table (bien, nom, début) : une écriture qui oublierait le
 // bien, ou un doublon, s'y voit.
-function base ({ evenements = [], biens = null, sansColonne = false, panneInsert = null } = {}) {
+function base ({ evenements = [], biens = null, sansColonne = false, panneInsert = null, crochet = null } = {}) {
   const tables = {
     yield_events: evenements.map(e => ({ id: uuid(), user_id: COMPTE, property_id: BIEN, recurrence: 'ponctuelle',
       parent_segment: null, reconduit_de: null, reconduit_auto: false, ...e })),
@@ -63,6 +63,11 @@ function base ({ evenements = [], biens = null, sansColonne = false, panneInsert
     }
     function executer () {
       journal.push(st)
+      const rendu = executerSansCrochet()
+      if (crochet) crochet(st, tables)
+      return rendu
+    }
+    function executerSansCrochet () {
       const veutColonne = (st.colonnes || '').includes('reconduit_auto') ||
         (st.charge && !Array.isArray(st.charge) && 'reconduit_auto' in st.charge)
       if (table === 'yield_events' && sansColonne && veutColonne) {
@@ -217,7 +222,7 @@ test('LE TEST QUI COMPTE : modifier les dates garde l’identifiant et le nom ; 
     { nom: 'Fête', date_debut: '2027-07-14', date_fin: '2027-07-16', recurrence: 'annuelle_fixe', reconduit_auto: true }
   ] })
   const [x, y] = de(db, 'Fête')
-  const r = await E.modifierDates(db, { userId: COMPTE, propertyId: BIEN, id: x.id, debut: '2026-07-20', fin: '2026-07-23' })
+  const r = await E.modifierDates(db, { userId: COMPTE, propertyId: BIEN, id: x.id, debut: '2026-07-20', fin: '2026-07-23', aujourdHui: '2026-07-01' })
   assert.equal(r.evenement.id, x.id)
   assert.equal(r.evenement.segment, 'evenement:fete', 'la clé de segment — donc les réglages par position — reste')
   assert.deepEqual([x.date_debut, x.date_fin, x.reconduit_auto], ['2026-07-20', '2026-07-23', false])
@@ -337,6 +342,13 @@ test('une récurrence inconnue est refusée ; un id mal formé aussi', async () 
 
 // ─── 5. L'endpoint, de bout en bout sur la base en mémoire ───────────────────
 
+// ⚠ L'ENDPOINT LIT L'HORLOGE (`jourLocal(new Date())`) : ses tests datent leurs
+// éditions RELATIVEMENT à aujourd'hui (constat 5 de la review du 7 décembre
+// 2026 : des dates figées en 2027 rougissaient le 14 juillet 2027).
+const JOUR = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())
+const plus = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10)
+const anSuivant = (iso) => E.unAnPlusTard(iso)
+
 function chargerApi (db, { refus = null } = {}) {
   const stubs = {
     '@supabase/supabase-js': { createClient: () => db },
@@ -372,16 +384,17 @@ async function appeler (api, corps, methode = 'PATCH') {
 }
 
 test('LE TEST QUI COMPTE : PATCH { id, debut, fin } modifie l’édition du bien de la GARDE, et dit ce qui suit', async () => {
+  const d0 = plus(JOUR, 10)
   const db = base({ evenements: [
-    { nom: 'Fête', date_debut: '2026-07-14', date_fin: '2026-07-16', recurrence: 'annuelle_fixe' },
-    { nom: 'Fête', date_debut: '2027-07-14', date_fin: '2027-07-16', recurrence: 'annuelle_fixe', reconduit_auto: true }
+    { nom: 'Fête', date_debut: d0, date_fin: plus(d0, 2), recurrence: 'annuelle_fixe' },
+    { nom: 'Fête', date_debut: anSuivant(d0), date_fin: plus(anSuivant(d0), 2), recurrence: 'annuelle_fixe', reconduit_auto: true }
   ] })
   const [x] = de(db, 'Fête')
   const api = chargerApi(db)
-  const r = await appeler(api, { id: x.id, debut: '2026-07-20', fin: '2026-07-22', property_id: AUTRE_BIEN })
+  const r = await appeler(api, { id: x.id, debut: plus(d0, 5), fin: plus(d0, 7), property_id: AUTRE_BIEN })
   assert.equal(r.code, 200)
   assert.equal(r.entetes['cache-control'], 'private, no-store')
-  assert.equal(r.corps.evenement.date_debut, '2026-07-20')
+  assert.equal(r.corps.evenement.date_debut, plus(d0, 5))
   assert.equal(r.corps.suivies.length, 1)
   assert.equal(r.corps.evenement.user_id, undefined, 'la réponse ne porte pas le compte')
 })
@@ -406,15 +419,16 @@ test('PATCH { id } : un geste à la fois, jamais avec `segment`, un id valide ; 
 })
 
 test('LE TEST QUI COMPTE : PATCH { id, recurrence } — 409 avec la liste, puis la confirmation retire', async () => {
+  const d0 = plus(JOUR, -20)
   const db = base({ evenements: [
-    { nom: 'Fête', date_debut: '2026-07-14', date_fin: '2026-07-16', recurrence: 'annuelle_fixe' },
-    { nom: 'Fête', date_debut: '2027-07-14', date_fin: '2027-07-16', recurrence: 'annuelle_fixe', reconduit_auto: true }
+    { nom: 'Fête', date_debut: d0, date_fin: plus(d0, 2), recurrence: 'annuelle_fixe' },
+    { nom: 'Fête', date_debut: anSuivant(d0), date_fin: plus(anSuivant(d0), 2), recurrence: 'annuelle_fixe', reconduit_auto: true }
   ] })
   const [x, y] = de(db, 'Fête')
   const api = chargerApi(db)
   const a = await appeler(api, { id: x.id, recurrence: 'ponctuelle', confirme: { retirees: 0 } })
   assert.equal(a.code, 409)
-  assert.deepEqual(a.corps, { error: 'a_confirmer', retirees: [{ id: y.id, debut: '2027-07-14', fin: '2027-07-16' }] })
+  assert.deepEqual(a.corps, { error: 'a_confirmer', retirees: [{ id: y.id, debut: y.date_debut, fin: y.date_fin }] })
   const b = await appeler(api, { id: x.id, recurrence: 'ponctuelle', confirme: { retirees: 1 } })
   assert.equal(b.code, 200)
   assert.deepEqual([b.corps.recurrence, b.corps.retirees.length, b.corps.creee], ['ponctuelle', 1, null])
@@ -468,19 +482,29 @@ test('le cron écarte les biens archivés, et la colonne absente l’arrête san
   assert.equal(res.errors.length, 1)
 })
 
-test('LE TEST QUI COMPTE : le cron lit la table PAR CURSEUR — une série au-delà de la 1000e ligne garde sa vraie dernière édition', async () => {
+test('LE TEST QUI COMPTE : le cron lit la table PAR CURSEUR — une série au-delà de la 1000e ligne revient, une autre garde sa vraie dernière édition', async () => {
   // 1100 éditions « une seule fois » d'autres événements, puis une série dont
   // la dernière édition est fixée par l'hôte pour l'an prochain. Coupée à 1000
   // lignes, la lecture verrait l'édition 2026 comme la dernière et recréerait 2027.
   const bruit = Array.from({ length: 1100 }, (_, i) => ({ nom: `Ev ${i}`, date_debut: '2026-01-01', date_fin: '2026-01-01' }))
   const db = base({ evenements: [...bruit,
     { nom: 'Fête', date_debut: '2026-07-14', date_fin: '2026-07-16', recurrence: 'annuelle_fixe' },
-    { nom: 'Fête', date_debut: '2027-07-10', date_fin: '2027-07-12', recurrence: 'annuelle_fixe' }] })
-  // Les ids triés mettent la série au-delà de la première page.
-  for (const l of lignes(db)) if (l.nom === 'Fête') l.id = 'ffffffff-ffff-4fff-8fff-' + String(lignes(db).indexOf(l)).padStart(12, '0')
+    { nom: 'Fête', date_debut: '2027-07-10', date_fin: '2027-07-12', recurrence: 'annuelle_fixe' },
+    { nom: 'Salon', date_debut: '2026-07-20', date_fin: '2026-07-21', recurrence: 'annuelle_fixe' }] })
+  // ⚠ 2026 EN PREMIÈRE PAGE, 2027 EN SECONDE (constat 6 de la review du
+  // 7 décembre 2026) : une lecture coupée à 1000 lignes ne verrait que 2026,
+  // la croirait dernière, et recréerait 2027. Avant, les deux étaient en
+  // seconde page : une lecture coupée n'en voyait aucune, et rendait 0 aussi.
+  const [f26, f27] = de(db, 'Fête')
+  f26.id = '00000000-0000-4000-8000-000000000001'
+  f27.id = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
+  // Et une série TOUT ENTIÈRE en seconde page : une lecture coupée ne la
+  // verrait jamais, donc elle ne reviendrait jamais.
+  de(db, 'Salon')[0].id = 'ffffffff-ffff-4fff-8fff-fffffffffffe'
   const b = await R.faireRevenirLesEvenements({ errors: [] }, { supabase: db, now: () => midiParis('2026-08-01') })
-  assert.equal(b.creees, 0)
-  assert.equal(de(db, 'Fête').length, 2)
+  assert.equal(b.creees, 1)
+  assert.deepEqual(de(db, 'Salon').map(l => l.date_debut), ['2026-07-20', '2027-07-20'])
+  assert.equal(de(db, 'Fête').length, 2, 'la dernière édition, fixée par l’hôte, est bien vue')
   assert.ok(db.journal.filter(s => s.table === 'yield_events' && s.op === 'select').length >= 2, 'au moins deux pages')
 })
 
@@ -571,15 +595,17 @@ test('un refus garde les dates tapées et marque le champ ; sans dates valides r
 
 test('LE TEST QUI COMPTE : couper l’interrupteur — 409, la confirmation NOMME l’édition retirée, puis la confirmation renvoie son nombre', async () => {
   const d = await reponseEcran({ evenementsEnPlus: [FETE] })
-  const apres = avec(d, { recurrence: 'ponctuelle' })
+  const apres = { ...d, evenements: d.evenements.filter(e => e.cle !== CLE) }
   let lu = 0
   const corps = []
   const b = await monter({
     ecran: async () => (++lu === 1 ? d : apres),
     ecriture: async (methode, c) => {
       corps.push(c)
-      if (!c.confirme || c.confirme.retirees !== 1) return { status: 409, corps: { error: 'a_confirmer', retirees: [{ id: 'ev-2028', debut: '2028-06-11', fin: '2028-06-13' }] } }
-      return { status: 200, corps: { recurrence: 'ponctuelle', editions: 2, retirees: [{ id: 'ev-2028', debut: '2028-06-11', fin: '2028-06-13' }], creee: null } }
+      // Ce que le vrai writer rend : l'édition ouverte, revenue seule et pas
+      // commencée, est elle-même retirée (décision 8).
+      if (!c.confirme || c.confirme.retirees !== 1) return { status: 409, corps: { error: 'a_confirmer', retirees: [{ id: 'ev-fete', debut: '2027-06-11', fin: '2027-06-13' }] } }
+      return { status: 200, corps: { recurrence: 'ponctuelle', editions: 2, retirees: [{ id: 'ev-fete', debut: '2027-06-11', fin: '2027-06-13' }], creee: null } }
     }
   })
   await b.cliquer(entete(b, CLE))
@@ -589,15 +615,15 @@ test('LE TEST QUI COMPTE : couper l’interrupteur — 409, la confirmation NOMM
   await basculer(b, '[data-pied-rec="recurrent"]')
   assert.deepEqual(corps[0], { bien: d.bien, id: 'ev-fete', recurrence: 'ponctuelle', confirme: { retirees: 0 } })
   assert.match(carte(b, CLE).textContent, /ne reviendra plus tout seul/)
-  assert.match(carte(b, CLE).textContent, /11 juin 2028/)
+  assert.match(carte(b, CLE).textContent, /11 juin 2027/)
   assert.equal(b.d.activeElement, b.$('[data-pied-confirmer]'))
   assert.equal(lectures(b).length, 1, 'rien n’est relu : rien n’est écrit')
   await b.cliquer(b.$('[data-pied-confirmer]'))
   await b.attendre(6)
   assert.deepEqual(corps[1], { bien: d.bien, id: 'ev-fete', recurrence: 'ponctuelle', confirme: { retirees: 1 } })
   assert.equal(lectures(b).length, 2)
-  assert.match(carte(b, CLE).textContent, /« Fête de la ville » ne vaut plus qu’une fois\./)
-  assert.equal(b.$('[data-pied-rec="recurrent"]').checked, false)
+  assert.equal(carte(b, CLE), undefined, 'retirée, elle sort de la liste')
+  assert.match(b.$('[data-bind="annonce"]').textContent, /« Fête de la ville » ne vaut plus qu’une fois\. Retirée\(s\) : 11 juin 2027/)
 })
 
 test('annuler la confirmation de retrait n’écrit rien et remet l’interrupteur à l’état du serveur', async () => {
@@ -620,8 +646,19 @@ test('passer à « date variable » envoie la récurrence du writer ; la date fi
   })
   await b.cliquer(entete(b, CLE))
   assert.equal(b.$('[data-pied-rec-sorte]').hidden, true)
+  // ⚠ ALLUMER DEMANDE D'ABORD LA SORTE (constat 10) : rien ne part encore.
   await basculer(b, '[data-pied-rec="recurrent"]')
-  assert.equal(corps[0].recurrence, 'annuelle_fixe', 'allumé : date fixe par défaut')
+  assert.equal(corps.length, 0, 'rien n’est envoyé avant le choix de la sorte')
+  assert.equal(b.$('[data-pied-rec-sorte]').hidden, false)
+  assert.equal(b.$$('[data-pied-rec="sorte"]').some(x => x.checked), false, 'aucune sorte n’est choisie d’office')
+  assert.equal(b.d.activeElement, b.$('[data-pied-rec="sorte"]'))
+  // Décocher avant de choisir : rien n'est parti, rien ne part.
+  await basculer(b, '[data-pied-rec="recurrent"]')
+  assert.equal(corps.length, 0)
+  assert.equal(b.$('[data-pied-rec-sorte]').hidden, true)
+  await basculer(b, '[data-pied-rec="recurrent"]')
+  await basculer(b, '[data-pied-rec="sorte"]', 'fixe')
+  assert.equal(corps[0].recurrence, 'annuelle_fixe')
   assert.match(carte(b, CLE).textContent, /revient chaque année, aux mêmes dates : l’édition .*2028.* est créée/)
   // La sorte, sur un événement dont l'interrupteur est allumé.
   const d2 = avec(d, { recurrence: 'annuelle_fixe' })
@@ -651,6 +688,167 @@ test('un écran sans récurrence (serveur d’avant l’étape 2) ne montre pas 
   await b.cliquer(entete(b, 'evenement:salon_du_chocolat'))
   assert.ok(b.$('[data-pied="dates"]'))
   assert.equal(b.$('[data-pied-rec]'), null)
+})
+
+// ─── 8. Les correctifs de la review du 7 décembre 2026 ───────────────────────
+
+test('LE TEST QUI COMPTE (review 1) : couper DEPUIS l’édition revenue seule la retire elle-même — le cas le plus courant', async () => {
+  // L'écran ne montre que les 12 prochains mois : l'édition saisie par l'hôte
+  // est passée, la seule visible est celle revenue seule.
+  const db = base({ evenements: [
+    { nom: 'Fête', date_debut: '2026-07-14', date_fin: '2026-07-16', recurrence: 'annuelle_fixe' },
+    { nom: 'Fête', date_debut: '2027-07-14', date_fin: '2027-07-16', recurrence: 'annuelle_fixe', reconduit_auto: true }
+  ] })
+  const [, y] = de(db, 'Fête')
+  const a = await E.changerRecurrence(db, { userId: COMPTE, propertyId: BIEN, id: y.id, recurrence: 'ponctuelle', aujourdHui: '2026-12-07' })
+  assert.deepEqual(a, { a_confirmer: true, retirees: [{ id: y.id, debut: '2027-07-14', fin: '2027-07-16' }] })
+  const r = await E.changerRecurrence(db, { userId: COMPTE, propertyId: BIEN, id: y.id, recurrence: 'ponctuelle', aujourdHui: '2026-12-07', confirme: { retirees: 1 } })
+  assert.equal(r.retirees.length, 1)
+  assert.deepEqual(de(db, 'Fête').map(l => [l.date_debut, l.recurrence]), [['2026-07-14', 'ponctuelle']])
+  // Et le cron du lendemain ne la recrée pas.
+  const b = await R.faireRevenirLesEvenements({ errors: [] }, { supabase: db, now: () => midiParis('2026-12-08') })
+  assert.equal(b.creees, 0)
+})
+
+test('LE TEST QUI COMPTE (review 3) : la chaîne qui suit s’arrête à la première édition de l’hôte, et une édition commencée ne bouge pas', async () => {
+  const db = base({ evenements: [
+    { nom: 'Fête', date_debut: '2025-07-14', date_fin: '2025-07-16', recurrence: 'annuelle_fixe' },
+    { nom: 'Fête', date_debut: '2026-07-14', date_fin: '2026-07-16', recurrence: 'annuelle_fixe' },
+    { nom: 'Fête', date_debut: '2027-07-14', date_fin: '2027-07-16', recurrence: 'annuelle_fixe', reconduit_auto: true }
+  ] })
+  const [a, b, c] = de(db, 'Fête')
+  await E.modifierDates(db, { userId: COMPTE, propertyId: BIEN, id: a.id, debut: '2025-07-20', fin: '2025-07-22', aujourdHui: '2026-12-07' })
+  assert.deepEqual([b.date_debut, c.date_debut], ['2026-07-14', '2027-07-14'], '2027 descend de 2026, fixée par l’hôte : elle ne suit pas 2025')
+
+  const db2 = base({ evenements: [
+    { nom: 'Fête', date_debut: '2025-12-01', date_fin: '2025-12-20', recurrence: 'annuelle_fixe' },
+    { nom: 'Fête', date_debut: '2026-12-01', date_fin: '2026-12-20', recurrence: 'annuelle_fixe', reconduit_auto: true }
+  ] })
+  const [x, y] = de(db2, 'Fête')
+  const r = await E.modifierDates(db2, { userId: COMPTE, propertyId: BIEN, id: x.id, debut: '2025-12-02', fin: '2025-12-21', aujourdHui: '2026-12-07' })
+  assert.equal(y.date_debut, '2026-12-01', 'en cours : ses prix vivent déjà')
+  assert.deepEqual(r.non_suivies.map(n => n.motif), ['deja_commencee'])
+})
+
+test('LE TEST QUI COMPTE (décision 10) : supprimer une édition À VENIR d’une date fixe arrête son retour — le cron ne la recrée pas', async () => {
+  const db = base({ evenements: [
+    { nom: 'Fête', date_debut: '2026-07-14', date_fin: '2026-07-16', recurrence: 'annuelle_fixe' },
+    { nom: 'Fête', date_debut: '2027-07-14', date_fin: '2027-07-16', recurrence: 'annuelle_fixe', reconduit_auto: true }
+  ] })
+  const [x, y] = de(db, 'Fête')
+  const r = await E.supprimerEvenement(db, { propertyId: BIEN, id: y.id, aujourdHui: '2026-12-07' })
+  assert.deepEqual(r, { supprimees: 1, retour_arrete: true })
+  assert.equal(x.recurrence, 'ponctuelle')
+  const ordre = db.journal.filter(s2 => s2.op === 'update' || s2.op === 'delete').map(s2 => s2.op)
+  assert.deepEqual(ordre, ['update', 'delete'], 'la récurrence d’abord : un échec entre les deux ne laisse rien revenir')
+  const b = await R.faireRevenirLesEvenements({ errors: [] }, { supabase: db, now: () => midiParis('2026-12-08') })
+  assert.equal(b.creees, 0)
+  assert.equal(de(db, 'Fête').length, 1)
+})
+
+test('supprimer une édition FINIE (correction de l’historique) ne touche pas au retour ; sans jour, la suppression d’avant', async () => {
+  const db = base({ evenements: [
+    { nom: 'Fête', date_debut: '2025-07-14', date_fin: '2025-07-16', recurrence: 'annuelle_fixe' },
+    { nom: 'Fête', date_debut: '2026-07-14', date_fin: '2026-07-16', recurrence: 'annuelle_fixe' }
+  ] })
+  const [a, b] = de(db, 'Fête')
+  const r = await E.supprimerEvenement(db, { propertyId: BIEN, id: a.id, aujourdHui: '2026-12-07' })
+  assert.deepEqual(r, { supprimees: 1 })
+  assert.equal(b.recurrence, 'annuelle_fixe')
+  const db2 = base({ evenements: [{ nom: 'Fête', date_debut: '2027-07-14', date_fin: '2027-07-16', recurrence: 'annuelle_fixe' }] })
+  assert.deepEqual(await E.supprimerEvenement(db2, { propertyId: BIEN, id: de(db2, 'Fête')[0].id }), { supprimees: 1 })
+})
+
+test('LE TEST QUI COMPTE (review 4) : créer un événement à date fixe fait revenir l’édition suivante TOUT DE SUITE si elle tombe dans les 12 mois', async () => {
+  const db = base()
+  const api = chargerApi(db)
+  const d0 = plus(JOUR, -5)
+  const r = await appeler(api, { nom: 'Fête', debut: d0, fin: plus(d0, 2), recurrence: 'annuelle_fixe' }, 'POST')
+  assert.equal(r.code, 201)
+  assert.deepEqual(r.corps.revenue && [r.corps.revenue.debut, r.corps.revenue.fin], [anSuivant(d0), plus(anSuivant(d0), 2)])
+  assert.deepEqual(de(db, 'Fête').map(l => l.reconduit_auto), [false, true])
+  const p = await appeler(api, { nom: 'Salon', debut: d0, fin: plus(d0, 1), recurrence: 'ponctuelle' }, 'POST')
+  assert.equal(p.corps.revenue, undefined)
+  assert.equal(de(db, 'Salon').length, 1)
+})
+
+test('l’endpoint DELETE dit quand le retour est arrêté', async () => {
+  const d0 = plus(JOUR, 30)
+  const db = base({ evenements: [{ nom: 'Fête', date_debut: d0, date_fin: plus(d0, 2), recurrence: 'annuelle_fixe' }] })
+  const [x] = de(db, 'Fête')
+  const api = chargerApi(db)
+  const rep = { code: null, corps: null, entetes: {} }
+  const res = { setHeader (k, v) { rep.entetes[k] = v }, status (c) { rep.code = c; return res }, json (o) { rep.corps = o; return res } }
+  await api({ method: 'DELETE', query: { bien: BIEN, id: x.id }, body: {} }, res)
+  assert.deepEqual([rep.code, rep.corps], [200, { supprimees: 1, retour_arrete: true }])
+})
+
+test('LE TEST QUI COMPTE (review 8) : le cron relit la série avant d’écrire — un geste de l’hôte entre-temps n’est pas défait', async () => {
+  let fait = false
+  const db = base({
+    evenements: [{ nom: 'Fête', date_debut: '2026-07-14', date_fin: '2026-07-16', recurrence: 'annuelle_fixe' }],
+    // Juste après la lecture de TOUTE la table (ordonnée par id), l'hôte coupe.
+    crochet: (st, tables) => {
+      if (!fait && st.table === 'yield_events' && st.op === 'select' && st.ordre === 'id') {
+        fait = true
+        for (const l of tables.yield_events) l.recurrence = 'ponctuelle'
+      }
+    }
+  })
+  const b = await R.faireRevenirLesEvenements({ errors: [] }, { supabase: db, now: () => midiParis('2026-08-01') })
+  assert.equal(fait, true)
+  assert.equal(b.creees, 0)
+  assert.equal(de(db, 'Fête').length, 1)
+})
+
+test('page : supprimer un événement à date fixe prévient qu’il ne reviendra plus, et l’annonce le confirme', async () => {
+  const d = await reponseEcran({ evenementsEnPlus: [FETE] })
+  let lu = 0
+  const b = await monter({
+    ecran: async () => (++lu === 1 ? d : { ...d, evenements: d.evenements.filter(e => e.cle !== CLE) }),
+    ecriture: async () => ({ status: 200, corps: { supprimees: 1, retour_arrete: true } })
+  })
+  await b.cliquer(entete(b, CLE))
+  await b.cliquer(b.$('[data-pied="supprimer"]'))
+  assert.match(carte(b, CLE).textContent, /Il ne reviendra plus tout seul chaque année/)
+  await b.cliquer(b.$('[data-pied-confirmer]'))
+  await b.attendre(6)
+  assert.match(b.$('[data-bind="annonce"]').textContent, /« Fête de la ville » est supprimé, et ne reviendra plus tout seul chaque année\./)
+})
+
+test('page : un ajout à date fixe dit l’édition déjà revenue', async () => {
+  const d = await reponseEcran()
+  const JAZZ = { cle: 'evenement:festival_de_jazz', type: 'evenement', famille: 'mien', nom: 'Festival de jazz', origine: 'declare',
+    droits: { supprimable: true, desactivable: false, ajustable: true }, id: 'ev-jazz', actif: true, debut: '2027-07-02', fin: '2027-07-04',
+    nuits: ['2027-07-02', '2027-07-03', '2027-07-04'], date_fixe: false, complete: true, largeur: { avant: null, apres: null },
+    reglage_d_avant: null, positions: [], week_ends: [], annee: 2027, annees: [] }
+  let lu = 0
+  const b = await monter({
+    ecran: async () => (++lu === 1 ? d : { ...d, evenements: [...d.evenements, JAZZ].sort((a, x) => a.debut.localeCompare(x.debut)) }),
+    ecriture: async () => ({ status: 201, corps: { evenement: { id: 'ev-jazz' }, revenue: { id: 'r', debut: '2028-07-02', fin: '2028-07-04' } } })
+  })
+  await b.cliquer(b.$('[data-bind="ajouter"]'))
+  for (const [k, v] of [['nom', 'Festival de jazz'], ['debut', '2027-07-02'], ['fin', '2027-07-04']]) {
+    const el = b.$(`[data-nouvel-champ="${k}"]`); el.value = v; el.dispatchEvent(new b.w.Event('input', { bubbles: true }))
+  }
+  await b.cliquer(b.$('[data-nouvel-creer]'))
+  await b.attendre(6)
+  assert.match(carte(b, 'evenement:festival_de_jazz').textContent, /est ajouté\. Il revient chaque année : l’édition .*2028.* est déjà créée\./)
+})
+
+test('LE TEST QUI COMPTE (review 9) : une panne sur l’interrupteur relit l’écran — il montre ce que le serveur a vraiment', async () => {
+  const d = await reponseEcran({ evenementsEnPlus: [FETE] })
+  let lu = 0
+  const b = await monter({
+    ecran: async () => (++lu === 1 ? d : avec(d, { recurrence: 'ponctuelle' })),
+    ecriture: async () => ({ status: 503, corps: { error: 'ecriture_impossible' } })
+  })
+  await b.cliquer(entete(b, CLE))
+  await basculer(b, '[data-pied-rec="recurrent"]')
+  await b.attendre(6)
+  assert.equal(lectures(b).length, 2, 'relu après la panne')
+  assert.equal(b.$('[data-pied-rec="recurrent"]').checked, false, 'la récurrence avait été écrite : l’écran le montre')
+  assert.match(carte(b, CLE).textContent, /panne : l’écran est relu/)
 })
 
 test('la migration est rejouable et son contrôle est vert ; sans elle, il ne l’est pas', async () => {

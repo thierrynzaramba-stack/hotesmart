@@ -1904,6 +1904,10 @@
   "yfe.rec_fait_retirees": "Removed: {periodes}.",
   "yfe.rec_differe": "The next edition will be created at the next daily run.",
   "yfe.non_relu": "The list could not be reloaded: refresh the page to see it up to date.",
+  "yfe.err_panne_relue": "The server ran into a failure: the screen has been reloaded, check what was saved before trying again.",
+  "yfe.pied_supprimer_avertir_fixe": "Delete “{nom}”? Its nights become ordinary again for the engine, and their prices will change. It will no longer come back on its own every year: to bring it back, turn “Comes back every year” on again.",
+  "yfe.suppr_fait_retour": "“{nom}” has been deleted, and will no longer come back on its own every year.",
+  "yfe.ajout_revenue": "It comes back every year: the {periode} edition has already been created.",
   "nouveau.checkin": "Check-in time",
   "nouveau.checkout": "Check-out time",
   "nouveau.heures_aide": "Sent to your guests in your messages. You can change them later on the listing page."

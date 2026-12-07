@@ -1223,6 +1223,8 @@ export function erreurDeModif (r, t, limites = {}) {
   if (!r) return t('yfe.err_reseau')
   if (r.status === 401) return t('yfe.err_session')
   if (r.status === 403) return t('yfe.err_refus')
+  // Une panne : la page a relu l'écran — « rien n'a changé » serait faux.
+  if (r.status >= 500) return t('yfe.err_panne_relue')
   const code = String((r.data && r.data.error) || '')
   if (code === 'evenement_introuvable') return t('yfe.dates_err_introuvable')
   if (code === 'chevauche_une_autre_edition') return t('yfe.dates_err_chevauche')
@@ -1260,7 +1262,13 @@ export function messageRecurrence (data, nom, fmt) {
 // (une confirmation s'intercale seulement quand une édition serait retirée).
 function rendreRecurrence (e, ui, fmt) {
   const t = fmt.t
-  const s = etatRecurrence(e.recurrence)
+  // ⚠ ALLUMER DEMANDE D'ABORD LA SORTE (constat 10 de la review du 7 décembre
+  // 2026) : appliquer « date fixe » d'office créait l'édition suivante, qu'un
+  // hôte voulant « date variable » devait ensuite confirmer de retirer. Tant que
+  // la sorte n'est pas choisie, la case est cochée, aucun choix ne l'est, et
+  // rien ne part au serveur.
+  const enAttente = !!(ui.rec && ui.rec.ev === idEvenement(e))
+  const s = enAttente ? { recurrent: true, sorte: null } : etatRecurrence(e.recurrence)
   const occ = desactive(ui.occupe)
   const radio = (valeur, cle) => `<label class="yfe-nouvel__choix"><input type="radio" name="yfe-pied-sorte" value="${valeur}" data-pied-rec="sorte"${s.sorte === valeur ? ' checked' : ''}${occ}>`
     + `<span>${esc(t(cle))}</span></label>`
@@ -1308,6 +1316,9 @@ export function rendrePied (e, ui, fmt) {
   const occ = desactive(ui.occupe)
   const nom = nomDe(e, fmt)
   const conf = ui.pied && ui.pied.ev === id ? ui.pied.quoi : null
+  // Décision 10 (7 décembre 2026) : supprimer une édition à date fixe arrête son
+  // retour — l'avertissement le dit.
+  const avertirSuppr = e.recurrence === 'annuelle_fixe' ? 'yfe.pied_supprimer_avertir_fixe' : 'yfe.pied_supprimer_avertir'
   // Un événement DÉCLARÉ, avec sa ligne : le seul qui se modifie.
   const declare = !!(d.supprimable && e.id)
   if (conf === 'retrait') {
@@ -1325,7 +1336,7 @@ export function rendrePied (e, ui, fmt) {
     // Le groupe est nommé par son avertissement, et le bouton qui reçoit le
     // focus y renvoie : « leurs prix vont changer » est lu avant de confirmer.
     return `<div class="yfe-geste yfe-pied" role="group" aria-labelledby="yfe-pied-avertir">`
-      + `<p class="small" id="yfe-pied-avertir">${esc(t(conf === 'couper' ? 'yfe.pied_couper_avertir' : 'yfe.pied_supprimer_avertir', { nom }))}</p>`
+      + `<p class="small" id="yfe-pied-avertir">${esc(t(conf === 'couper' ? 'yfe.pied_couper_avertir' : avertirSuppr, { nom }))}</p>`
       + `<div class="yfe-geste__actions">`
       + `<button type="button" class="btn btn--primary" data-pied-confirmer aria-describedby="yfe-pied-avertir"${occ}>${esc(t(conf === 'couper' ? 'yfe.pied_couper_ok' : 'yfe.pied_supprimer_ok'))}</button>`
       + `<button type="button" class="btn btn--secondary" data-pied-annuler${occ}>${esc(t('yfe.annuler'))}</button>`
@@ -1396,7 +1407,7 @@ export function rendreListe (data, idx, ui, fmt, jourLong) {
           + rendreGeste(g2 && g2.source === 'ligne' ? g2 : null, fmt)
           // 4d : le pied — couper, reprendre, supprimer. `ecrire` (droits frais
           // du serveur), pas `reglable` : une date coupée se REPREND.
-          + rendrePied(e, { ecrire, occupe: ui.occupe, pied: ui.pied || null, dates: ui.dates || null }, fmt)
+          + rendrePied(e, { ecrire, occupe: ui.occupe, pied: ui.pied || null, dates: ui.dates || null, rec: ui.rec || null }, fmt)
           + `</div>`
       }
       return `<article class="yfe-ev${ouvert ? ' yfe-ev--ouvert' : ''}" data-ev="${esc(id)}">`

@@ -1904,6 +1904,10 @@
   "yfe.rec_fait_retirees": "Retirada(s): {periodes}.",
   "yfe.rec_differe": "La siguiente edición se creará en la próxima pasada diaria.",
   "yfe.non_relu": "No se ha podido volver a leer la lista: recargue la página para verla actualizada.",
+  "yfe.err_panne_relue": "El servidor ha tenido un fallo: la pantalla se ha vuelto a leer, compruebe lo que se ha guardado antes de volver a intentarlo.",
+  "yfe.pied_supprimer_avertir_fixe": "¿Eliminar «{nom}»? Sus noches vuelven a ser ordinarias para el motor, y sus precios van a cambiar. Ya no volverá solo cada año: para que vuelva, habrá que volver a activar «Vuelve cada año».",
+  "yfe.suppr_fait_retour": "«{nom}» se ha eliminado, y ya no volverá solo cada año.",
+  "yfe.ajout_revenue": "Vuelve cada año: la edición {periode} ya está creada.",
   "nouveau.checkin": "Hora de llegada",
   "nouveau.checkout": "Hora de salida",
   "nouveau.heures_aide": "Se envían a sus huéspedes en sus mensajes. Podrá cambiarlas en la ficha del alojamiento."
