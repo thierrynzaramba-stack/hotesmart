@@ -561,4 +561,8 @@ test('B2 : la part carte ne fait jamais entrer un sejour sans montant', () => {
   const r = revenusDuMois([venteDirecte('F', 5000, { amount: null })], DELAIS, '2026-11', AUJOURDHUI)
   assert.equal(r.total.recu_cents, 0)
   assert.equal(r.total.a_venir_cents, 0)
+  // ⚠ Le sejour est bien COMPTE, et refuse pour son montant : sans ces deux
+  // lignes, le test resterait vert si la ligne disparaissait du calcul.
+  assert.equal(r.total.sejours, 1)
+  assert.equal(r.total.refuses.montant, 1)
 })

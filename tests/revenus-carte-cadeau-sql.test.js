@@ -124,14 +124,22 @@ test('deux tentatives pour la meme reservation ne doublent pas le sejour', async
   assert.deepStrictEqual([n(r.recu_cents), n(r.a_venir_cents)], [5000, 7000])
 })
 
-test('une tentative sans reference provider ne se rattache a rien', async () => {
-  const db = await base()
-  await sejour(db, { ref: 'H' })
-  await db.query(`insert into booking_attempts (user_id, provider_booking_id, status, gift_card_cents)
-    values ($1, null, 'booked', 5000)`, [MOI])
-  const r = await mois(db)
-  assert.deepStrictEqual([n(r.recu_cents), n(r.a_venir_cents)], [0, 12000])
-})
+// ⚠ PAS DE TEST « tentative sans reference provider » : `NULL = 'H'` n'est
+// jamais vrai, donc un tel test resterait vert contre n'importe quelle jointure
+// par egalite (constat de review, REVIEW.md regle 19). Le filtre
+// `provider_booking_id is not null` de la sous-requete n'est pas une garde de
+// justesse : il reprend le predicat de l'index partiel, pour que le planificateur
+// puisse s'en servir.
+
+// ─── La vue Annee : les memes cas limites que la vue Mois ──────────────────
+// Le SQL du partage est RECOPIE dans les deux fonctions, et le script de parite
+// ne compare que `revenus_du_mois` : sans ces cas, une divergence de la copie
+// `revenus_annee` ne rougirait nulle part. Un mois de versement par cas.
+
+async function annee (db) {
+  const { rows } = await db.query('select * from revenus_annee($1, $2, $3)', [MOI, 2027, AUJOURDHUI])
+  return new Map(rows.map(l => [n(l.mois), l]))
+}
 
 test('la vue Annee fait le meme partage', async () => {
   const db = await base()
@@ -141,6 +149,28 @@ test('la vue Annee fait le meme partage', async () => {
   assert.strictEqual(rows.length, 1)
   assert.deepStrictEqual([n(rows[0].annee), n(rows[0].mois)], [2027, 1])
   assert.deepStrictEqual([n(rows[0].recu_cents), n(rows[0].a_venir_cents), n(rows[0].total_cents)], [5000, 7000, 12000])
+})
+
+test('vue Annee : montant inconnu, autre compte, deux tentatives, carte bornee', async () => {
+  const db = await base()
+  await sejour(db, { ref: 'J', net: null, verse: '2027-02-10' })        // montant inconnu
+  await tentative(db, { ref: 'J', carte: 5000 })
+  await sejour(db, { ref: 'K', verse: '2027-03-10' })                   // carte d'un autre compte
+  await tentative(db, { ref: 'K', carte: 5000, user: AUTRE })
+  await sejour(db, { ref: 'L', verse: '2027-04-10' })                   // deux tentatives
+  await tentative(db, { ref: 'L', carte: 3000, statut: 'refunded' })
+  await tentative(db, { ref: 'L', carte: 5000 })
+  await sejour(db, { ref: 'M', verse: '2027-05-10' })                   // carte > sejour
+  await tentative(db, { ref: 'M', carte: 20000 })
+  const parMois = await annee(db)
+  const v = m => {
+    const l = parMois.get(m)
+    return [n(l.sejours), n(l.recu_cents), n(l.a_venir_cents), n(l.total_cents), n(l.sans_montant)]
+  }
+  assert.deepStrictEqual(v(2), [1, 0, 0, 0, 1])
+  assert.deepStrictEqual(v(3), [1, 0, 12000, 12000, 0])
+  assert.deepStrictEqual(v(4), [1, 5000, 7000, 12000, 0])
+  assert.deepStrictEqual(v(5), [1, 12000, 0, 12000, 0])
 })
 
 test('le controle rend 4 lignes ok a l application', async () => {
@@ -157,6 +187,27 @@ test('le controle est FAUX sans la migration (il ne prouve pas une absence)', as
   const { rows } = await vide.query(CONTROLE)
   assert.strictEqual(rows.length, 4)
   assert.ok(rows.every(l => l.ok === false), JSON.stringify(rows))
+})
+
+test('le controle est FAUX sur les versions du 27 octobre encore en place', async () => {
+  // Le cas reel avant application : les fonctions EXISTENT deja, dans leur
+  // version d'avant B2. Un controle qui ne verifierait que leur presence serait
+  // vert ici — c'est ce que la review a mesure sur la premiere version.
+  const { PGlite } = await import('@electric-sql/pglite')
+  const avant = new PGlite()
+  await avant.exec(SCHEMA)
+  await avant.exec(lire('2026-10-27-est-blocage.sql'))
+  await avant.exec(lire('2026-10-27-revenus-annee.sql'))
+  // Les droits tels qu'ils sont en base avant B2 : posés pour `revenus_du_mois`
+  // par les migrations `revenus-derives` et `revenus-droits-anon` (qui portent
+  // aussi d'autres fonctions, absentes de ce schema minimal), et par sa propre
+  // migration pour `revenus_annee`. La ligne 4 doit donc y etre VRAIE.
+  await avant.exec(`
+    revoke all on function public.revenus_du_mois(uuid, text, date, uuid[]) from public, anon, authenticated;
+    grant execute on function public.revenus_du_mois(uuid, text, date, uuid[]) to service_role;`)
+  const { rows } = await avant.query(CONTROLE)
+  const ok = Object.fromEntries(rows.map(l => [l.controle.slice(0, 1), l.ok]))
+  assert.deepStrictEqual(ok, { 1: false, 2: false, 3: false, 4: true }, JSON.stringify(rows))
 })
 
 test('les deux fonctions restent fermees au navigateur (anon, authenticated)', async () => {

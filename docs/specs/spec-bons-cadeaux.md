@@ -1385,13 +1385,20 @@ faire valider par son comptable.
 | fichier | changement |
 |---|---|
 | `migrations/2026-12-07-revenus-carte-cadeau.sql` | `revenus_du_mois` et `revenus_annee` lisent la part carte (`booking_attempts.gift_card_cents`, par `provider_booking_id`, même compte, la plus grande si deux tentatives) ; un index partiel ; droits rejoués (service seul) |
-| `migrations/2026-12-07-controle-revenus-carte-cadeau.sql` | contrôle en 4 lignes, chacune fausse si l'objet manque |
+| `migrations/2026-12-07-controle-revenus-carte-cadeau.sql` | contrôle en 4 lignes, chacune fausse si l'objet manque ; les lignes 1 à 3 lisent la DÉFINITION (prédicat de l'index, garde du NULL, `security invoker`, `search_path`), donc elles sont fausses sur les versions du 27 octobre encore en place ; la ligne 4 exige aussi l'exécution par `service_role` |
 | `lib/revenus/mois.js` | l'oracle fait le même partage, avec `carte_cadeau_cents` posé par l'appelant (illisible → 0) |
 | `scripts/verifier-parite-revenus.js` | lit les parts carte dans `booking_attempts` et les passe à l'oracle |
-| tests | `tests/revenus-carte-cadeau-sql.test.js` (PGlite, 12), `tests/revenus-mois.test.js` (+6) |
+| tests | `tests/revenus-carte-cadeau-sql.test.js` (PGlite, 13), `tests/revenus-mois.test.js` (+6) |
 
 Ce qui ne change pas : `total_cents`, le cœur (`bookings_snapshot` et son
-writer), `revenus_hors_mois`, `revenus_reserve_a_date`, les écrans.
+writer), `revenus_hors_mois`, `revenus_reserve_a_date`, le CODE des écrans.
+
+⚠ Ce que les écrans AFFICHENT, lui, change d'un détail (relevé en review) : la
+courbe de la vue Année reste en trait plein jusqu'au dernier mois qui porte du
+« reçu » (`pages/aujourdhui.html`). Avec B2, le mois en cours peut passer en
+trait plein grâce à la seule part carte, quelques jours (une vente directe est
+versée à la réservation + 3 jours). C'est cohérent avec la décision ; à regarder
+en recette.
 
 ⚠ Piège trouvé par le test : `least(5000, NULL)` vaut 5000 en Postgres. La part
 est donc écrite `least(greatest(carte, 0), greatest(net, 0))` : un séjour sans
@@ -1423,6 +1430,38 @@ montant n'a aucune part « reçue ».
   ses fichiers en même temps.
 - **Page des bons : chaque utilisation renvoie à sa réservation** (§7.2) : avec
   le lot A3 (page des bons), qui n'existe pas encore.
+- **Question produit pour le lot C, à poser à Thierry avant de le coder** (relevé
+  en review) : la part carte est comptée « reçue » quelle que soit
+  `gift_cards.origin`. Aujourd'hui seul `'stripe'` est écrit
+  (`lib/bons-cadeaux/webhook.js`), donc c'est juste. Quand le lot C émettra des
+  cartes `origin = 'hote'` (cadeau, geste commercial, sans paiement), leur part
+  s'afficherait « reçue » alors que rien n'a été encaissé.
+- **Le script de parité ne compare que `revenus_du_mois`** : la copie du partage
+  dans `revenus_annee` n'est tenue que par les tests PGlite (cas limites
+  repris un par un sur la vue Année).
+
+### 17.4 bis Review
+
+Une review indépendante, arbre `/home/claude/hotesmart-b2`, plage
+`fd22b5537678cfd4ded91c0605c7092b4bc52dc7..b5d35931a06bd7018b2e2d53fefc975da7f7f611` :
+aucun défaut bloquant, aucun constat de sécurité ni de fuite entre comptes,
+partage juste dans tous les cas essayés. Six constats mineurs, corrigés sans
+nouvelle review (règle « une review par commit ») :
+
+1. le test du contrôle ne comparait qu'à une base vide → nouveau test sur les
+   versions du 27 octobre en place (lignes 1 à 3 fausses, 4 vraie) ;
+2. le test « tentative sans référence » ne pouvait pas rougir (`NULL = 'H'`) →
+   retiré, le rôle du filtre (prédicat de l'index) est écrit à sa place ;
+3. la vue Année n'avait que le cas nominal → montant inconnu, autre compte,
+   deux tentatives et carte bornée ajoutés ;
+4. l'oracle « séjour sans montant » vérifie aussi `sejours` et
+   `refuses.montant` ;
+5. le contrôle vérifie la définition, plus seulement les noms ;
+6. cartes `origin = 'hote'` : question produit pour le lot C (§17.4).
+
+Mutants tués après correctifs : contrôle réduit à l'existence, garde du NULL
+retirée de `revenus_annee`, filtre de compte retiré de `revenus_annee`,
+`sum` au lieu de `max`.
 
 ### 17.5 Recette
 
