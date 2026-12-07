@@ -19,7 +19,7 @@ const JETON = 'o'.repeat(43)
 const page = nom => fs.readFileSync(path.join(__dirname, '..', 'pages', nom), 'utf8')
 const attendre = () => new Promise(r => setTimeout(r, 30))
 
-function charger (nom, url, repondre) {
+function charger (nom, url, repondre, preparer) {
   const appels = []
   // jsdom ne navigue pas : une redirection se lit dans ses erreurs « Not
   // implemented: navigation », qu'on recueille au lieu de les afficher.
@@ -36,6 +36,7 @@ function charger (nom, url, repondre) {
       }
       Object.defineProperty(w.navigator, 'language', { value: 'fr-FR' })
       w.print = () => { appels.push({ u: 'print' }) }
+      if (preparer) preparer(w)
     }
   })
   return { dom, w: dom.window, d: dom.window.document, appels, navigations }
@@ -274,4 +275,149 @@ test('LE TEST QUI COMPTE : le bon porte un QR par logement, seulement vers un si
     assert.ok(p.d.querySelector('#qr img[src^="data:image/svg+xml"]'), 'le petit QR reste')
     assert.equal(p.d.querySelectorAll('#qr svg').length, 0)
   }
+})
+
+// ─── D24 (Thierry, 2 decembre 2026) : le petit QR en bas de la carte, au centre ─
+test('D24 : le petit QR « Infos et conditions » est SOUS les conditions, hors de la rangee des logements', async () => {
+  const p = charger('bon.html', `https://hote.test/bon#${'j'.repeat(43)}`, () => ({ status: 200, corps: { bon: { ...BON, biens: [{ ...SITES[0], qr_svg: '<svg></svg>' }] } } }))
+  await attendre()
+  const infos = p.d.getElementById('qr').closest('.qr')
+  const conditions = p.d.getElementById('conditions')
+  assert.equal(infos.parentElement, p.d.getElementById('bon'), 'le bloc est un enfant direct de la carte')
+  assert.equal(infos.closest('.bas'), null, 'il n est plus dans la rangee des logements')
+  assert.ok(conditions.compareDocumentPosition(infos) & p.w.Node.DOCUMENT_POSITION_FOLLOWING, 'il vient apres les conditions')
+  assert.equal(infos.nextElementSibling, null, 'il est le dernier element de la carte')
+  assert.equal(p.d.getElementById('scanner').textContent, 'Infos et conditions')
+})
+
+// jsdom ne calcule aucune mise en page : on lui donne celle du navigateur.
+// `exces({ taille, serre, compacte, polices })` rend de combien de pixels le
+// petit QR entrerait dans la marge du bas. Ce que le double lit, il le lit
+// comme le navigateur l'appliquerait (review D24, constat 2) :
+//   - `serre` : le `white-space` CALCULE du texte d'une ligne (jsdom resout la
+//     cascade), pas la classe que le code a posee ;
+//   - `compacte` : le `gap` CALCULE de la carte ;
+//   - `taille` : la variable posee sur les lignes — jsdom ne resout pas var(),
+//     d'ou l'assertion `cssDeLaTaille` qui exige que le texte l'utilise ;
+//   - un element sous `[hidden]` n'a aucune boite (rectangle vide) ;
+//   - `polices` : faux jusqu'a ce que `document.fonts.ready` se resolve.
+function chargerMesure (exces, { polices } = {}) {
+  const etat = { polices: !polices }
+  return charger('bon.html', `https://hote.test/bon#${'j'.repeat(43)}`, () => ({ status: 200, corps: { bon: BON } }), (w) => {
+    if (polices) {
+      const ready = new Promise(r => setTimeout(() => { etat.polices = true; r() }, 5))
+      Object.defineProperty(w.document, 'fonts', { value: { ready }, configurable: true })
+    }
+    const vide = { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }
+    w.Element.prototype.getBoundingClientRect = function () {
+      if (this.closest('[hidden]')) return vide
+      const d = this.ownerDocument
+      const bon = d.getElementById('bon')
+      if (this === bon) return { ...vide, top: 76, bottom: 870, height: 794 }
+      if (this.classList.contains('qr') && this.parentElement === bon) {
+        const lignes = d.getElementById('lignes')
+        const v = lignes.querySelector('.ligne .v')
+        const mesure = {
+          taille: parseFloat(lignes.style.getPropertyValue('--taille-lignes')) || 18,
+          serre: w.getComputedStyle(v).whiteSpace === 'normal',
+          compacte: w.getComputedStyle(bon).gap === '10px',
+          polices: etat.polices
+        }
+        const limite = 870 - (parseFloat(w.getComputedStyle(bon).paddingBottom) || 0)
+        return { ...vide, top: limite - 92, bottom: limite + exces(mesure), height: 92 }
+      }
+      return vide
+    }
+  })
+}
+const tailleLue = p => p.d.getElementById('lignes').style.getPropertyValue('--taille-lignes')
+const serre = p => p.w.getComputedStyle(p.d.querySelector('#lignes .ligne .v')).whiteSpace === 'normal'
+const compacte = p => p.w.getComputedStyle(p.d.getElementById('bon')).gap === '10px'
+function cssDeLaTaille (p) {
+  // Le texte des lignes PREND sa taille de la variable que pose `ajuster` :
+  // sans elle, la variable changerait et le texte, non.
+  assert.match(p.w.getComputedStyle(p.d.querySelector('#lignes .ligne .v')).fontSize, /^var\(--taille-lignes\b/)
+}
+
+test('D24 : un message ordinaire garde ses 18 px', async () => {
+  const p = chargerMesure(() => -10)
+  await attendre()
+  assert.equal(tailleLue(p), '18px')
+  assert.equal(serre(p), false)
+  assert.equal(compacte(p), false)
+})
+
+test('LE TEST QUI COMPTE (D24) : un long message reduit le texte des lignes jusqu a ce que le petit QR tienne', async () => {
+  // 3 px par palier : un depassement de moins d'un palier doit suffire a reduire
+  const p = chargerMesure(({ taille }) => (taille - 14) * 3)
+  await attendre()
+  cssDeLaTaille(p)
+  assert.equal(tailleLue(p), '14px', 'la plus grande taille ou le QR tient')
+  assert.equal(serre(p), false, 'les retours a la ligne restent')
+  assert.equal(compacte(p), false)
+})
+
+test('D24 : un message en nombreuses lignes courtes est fondu en un paragraphe', async () => {
+  const p = chargerMesure(({ taille, serre }) => serre ? (taille - 16) * 10 : 100)
+  await attendre()
+  assert.equal(serre(p), true, 'le texte est bien rendu en paragraphe')
+  assert.equal(tailleLue(p), '16px', 'on recommence a 18 px une fois fondu')
+  assert.equal(compacte(p), false)
+})
+
+test('D24 (review, constat 1) : dernier palier, les espacements de la carte se resserrent', async () => {
+  const p = chargerMesure(({ taille, compacte }) => compacte ? (taille - 15) * 10 : 100)
+  await attendre()
+  assert.equal(compacte(p), true)
+  assert.equal(serre(p), true)
+  assert.equal(tailleLue(p), '15px', 'on recommence a 18 px une fois resserre')
+})
+
+test('D24 : jamais sous 12 px, meme si rien ne tient', async () => {
+  const p = chargerMesure(() => 100)
+  await attendre()
+  assert.equal(tailleLue(p), '12px')
+  assert.equal(compacte(p), true)
+  assert.equal(p.d.getElementById('vue').hidden, false, 'la carte reste affichee')
+})
+
+test('D24 (review, constat 2) : la mesure est refaite quand les polices arrivent, et repart de zero', async () => {
+  // Avant les polices, le texte demande le paragraphe ; avec elles, tout tient a 18 px.
+  const a = chargerMesure(({ serre, polices }) => polices ? -10 : (serre ? -10 : 100), { polices: true })
+  await attendre()
+  assert.equal(tailleLue(a), '18px')
+  assert.equal(serre(a), false, 'le paragraphe de la premiere passe est defait')
+  // Avant les polices, tout tient ; avec elles, il faut 14 px.
+  const b = chargerMesure(({ taille, polices }) => polices ? (taille - 14) * 10 : -10, { polices: true })
+  await attendre()
+  assert.equal(tailleLue(b), '14px', 'la seconde passe a eu lieu')
+  // Avant les polices, il faut resserrer la carte ; avec elles, tout tient.
+  const c = chargerMesure(({ compacte, polices }) => polices ? -10 : (compacte ? -10 : 100), { polices: true })
+  await attendre()
+  assert.equal(compacte(c), false, 'le resserrement de la premiere passe est defait')
+  assert.equal(tailleLue(c), '18px')
+})
+
+test('D24 (review, constat 3) : une carte masquee ne se mesure pas', async () => {
+  const p = chargerMesure(() => -10)
+  await attendre()
+  assert.equal(tailleLue(p), '18px')
+  p.d.getElementById('vue').hidden = true
+  p.w.ajuster()
+  assert.equal(tailleLue(p), '18px', 'rien n est reduit sur des rectangles vides')
+  assert.equal(serre(p), false)
+  assert.equal(compacte(p), false)
+})
+
+test('D24 : les reglages de mise en page mesures en navigateur sont en place', async () => {
+  // Mesures faites dans Chrome (spec §15 quater) : avec 40 px de marge en bas,
+  // une carte ordinaire debordait ; le bandeau de test dans le flux faisait
+  // sortir le petit QR ; sans `margin-top: auto`, il ne serait pas en bas.
+  const p = charger('bon.html', `https://hote.test/bon#${'j'.repeat(43)}`, () => ({ status: 200, corps: { bon: { ...BON, test: 'CARTE DE TEST' } } }))
+  await attendre()
+  const cs = e => p.w.getComputedStyle(e)
+  assert.equal(cs(p.d.getElementById('bon')).paddingBottom, '28px')
+  assert.equal(cs(p.d.getElementById('qr').closest('.qr')).marginTop, 'auto')
+  assert.equal(cs(p.d.getElementById('test')).position, 'absolute', 'le bandeau de test est hors du flux')
+  assert.equal(cs(p.d.querySelector('#lignes .ligne .v')).overflowWrap, 'anywhere', 'review D24, constat 5 : un long mot revient a la ligne')
 })

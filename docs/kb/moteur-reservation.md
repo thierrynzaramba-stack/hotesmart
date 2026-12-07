@@ -798,3 +798,106 @@ que le moteur doit savoir :
   que la Session n'offre que des moyens immédiats ; un moyen différé (SEPA)
   activé chez l'hôte ferait créer la réservation avant l'encaissement. À
   inscrire au registre des dettes.
+
+## 15. Annuler et rembourser une vente du moteur (4 décembre 2026)
+
+Spec : `docs/specs/spec-annuler-rembourser.md`. Writer unique :
+`lib/moteur-annulation.js`. Migration `2026-12-04-annulation-moteur` (colonnes
+`cancelled_at`, `cancelled_by`, `refund_cents`, `refund_status`, `refund_error`
+sur `booking_attempts`).
+
+- **Le geste vit dans la fiche du calendrier** : « Annuler et rembourser », pour
+  une vente du moteur, jusqu'au **lendemain de l'arrivée** (décision de Thierry :
+  le voyageur qui ne s'est pas présenté). L'aperçu (`GET
+  /api/reservation-directe`) se lit **au clic**, jamais à l'ouverture de la fiche.
+- **Le montant** : la part **bancaire** seule (`amount_cents − gift_card_cents`).
+  La politique figée sur la vente est un **minimum** (tout dans le délai, 0
+  hors délai) ; l'hôte peut rendre plus, jamais moins. Le délai se juge par
+  `annulationDansLeDelai` des cartes cadeaux — **une seule règle** pour la carte
+  et la banque. Le serveur refuse tout montant qui n'est pas un entier de
+  centimes dans les bornes.
+- **L'ordre** : réserver le geste (`update … where cancelled_at is null`), puis
+  **le canal**, puis **Stripe**, puis l'e-mail. Canal refusé → geste rendu, rien
+  remboursé. Stripe refusé → `refund_status = 'echec'`, `alerterReveil`, fiche
+  ouverte avec « Réessayer ». Le rejeu rembourse **le montant du geste**, jamais
+  celui de la page.
+- **On ne rend jamais deux fois : Stripe est RELU avant chaque essai** (review 1,
+  constat 1, sécurité). Au geste, ce que Stripe a déjà rendu sur le paiement
+  (un geste commercial fait à la main) réduit le maximum et devient
+  `refund_base_cents`. À chaque essai, ce qui a été rendu **depuis** le geste —
+  par nous, ou à la main après une alarme — est déduit, et seul le reste part.
+  Une clé d'idempotence seule n'y suffisait pas : elle ne vit que 24 h chez
+  Stripe et ne voit pas un remboursement fait à la main. Clé
+  `bkan_<tentative>_<rendu vu>`, distincte de `bkrf_` (échec de création) et
+  **dérivée de l'état relu** : deux essais qui ont vu le même état fusionnent
+  chez Stripe (review 2, constat A). Et un essai meurt avant qu'un autre puisse
+  commencer : appel Stripe borné (20 s, un rejeu) et `api/reservation-directe.js`
+  à `maxDuration: 60` dans `vercel.json`, sous le délai de 3 min. Contrepartie :
+  Stripe garde 24 h le résultat d'une clé (un refus, ou une erreur 5xx de
+  Stripe), donc « Réessayer » sur le même état rejoue ce résultat — l'alarme
+  fait déjà vérifier chez Stripe et rembourser à la main ce qui manque.
+- **Une écriture d'état en panne n'est pas « un autre essai a la main »** : après
+  le canal, elle déclenche l'alarme (« à rembourser à la main ») et la réponse
+  « annulée, remboursement en échec » — jamais « patientez » (review 2, constat B).
+- **L'e-mail « remboursé » part toujours quand l'argent est rendu**, même par un
+  rejeu qui n'a rien rendu lui-même : un essai mort a pu ne rien envoyer, et un
+  e-mail en double vaut mieux qu'un voyageur jamais prévenu (review 3,
+  constat 1). L'alarme dit si l'e-mail au voyageur est parti, peut-être parti,
+  ou non, et fait vérifier chez Stripe avant tout remboursement à la main.
+- **Chaque transition est conditionnelle** (état + `refund_updated_at` lus) : deux
+  « Réessayer » simultanés ne passent pas tous deux, et un `echec` ne recouvre
+  jamais un `fait`. Le délai d'un « en cours » (3 min) court depuis le dernier
+  changement d'état.
+- **Un canal sans réponse claire n'est pas un refus** : 4xx du canal (hors 408,
+  425, 429) = refus certain, geste rendu ; coupure ou 5xx = issue incertaine, le
+  geste reste, l'alarme sonne, et le rejeu relit la réservation (active : on
+  ré-annule ; annulée : on rembourse). Au rejeu, jamais « certain ».
+- **Après le canal, rien ne lève** : une exception (clé Stripe illisible…)
+  devient un échec du remboursement, alarme comprise — l'hôte ne lit jamais
+  « rien n'a été annulé » quand le canal a annulé.
+- **Un geste commencé se reprend** : l'aperçu rend son état et son montant, la
+  fiche propose « Réessayer » ou « Reprendre l'annulation » au montant enregistré.
+- **Écart connu, mineur** : le délai de la carte se juge au jour du geste ici, et
+  au `created_at` de l'événement de synchro chez le consommateur 5 (jusqu'à
+  5 min plus tard). Un geste à 23:58 le dernier jour du délai peut annoncer une
+  carte qui ne sera pas recréditée (review 1, constat 8).
+- **La carte cadeau n'est pas touchée ici.** Le consommateur 5
+  (`lib/booking-changes-dispatch.js`) la recrédite quand Channex renvoie
+  l'annulation, dans le délai. L'e-mail la dit donc **au futur**. Un test garde
+  qu'aucun `bon_*` ni `gift_card_movements` n'est appelé depuis ce chemin.
+- **Le webhook ne change pas** : un remboursement complet de la part bancaire
+  fait passer la tentative `booked → refunded` (transition permise), un partiel
+  est ignoré, comme avant.
+- **La garde qui manquait** : `DELETE /api/reservation-directe` sur une vente du
+  moteur **sans** `remboursementCents` rend 409 `reservation_moteur`. Elle se
+  fonde sur `raw.meta.source` **ou** sur une tentative rattachée : elle tient
+  quand la colonne `raw` manque.
+- **Le payload d'annulation** (`payloadAnnulation`) reprend, pour une vente du
+  moteur, le **client complet** et `meta` depuis `raw` : sans eux, l'annulation
+  effaçait chez Channex le mail du voyageur et la marque `hotesmart-engine`. La
+  saisie manuelle garde son payload d'avant (nom et prénom seuls).
+- **Droits** : `reservations: write` (décision de Thierry : l'équipe aussi), avec
+  `compteDelegue` et le bien exigé. `cancelled_by` garde **l'identité** de qui a
+  cliqué.
+- **Dettes ouvertes par ce lot** : 172 (carte non recréditée quand l'hôte annule
+  de son fait hors délai), 173 (remboursement en suspens non relancé), 174
+  (modifier une vente du moteur).
+
+## 16. Le calendrier à deux mois (6 décembre 2026)
+
+La page de réservation n'affiche plus que **deux mois** (le mois en cours et le
+suivant), avec « ‹ » et « › » pour se déplacer d'un mois. Décision de Thierry ;
+spec `spec-moteur-reservation.md` §9.
+
+- L'état est `premierMois`, le **mois** affiché en tête ('AAAA-MM'), et
+  `MOIS_VISIBLES = 2`. Une ancre sur le mois plutôt qu'un rang : la liste des
+  mois change de longueur (le mois de `depart_max` existe tant que l'arrivée
+  choisie permet de partir ce jour-là), et un rang fit glisser l'affichage après
+  un clic — constat de la review du 6 décembre 2026. Au bout de la fenêtre,
+  l'ancre peut n'afficher qu'un mois : c'est voulu.
+- Changer de mois ne touche pas `arrivee` / `depart` : un séjour se choisit à
+  cheval sur deux pages.
+- Changer de mois ne relance aucun devis ; changer de langue garde les mois
+  affichés ; les mois affichés sont annoncés au lecteur d'écran.
+- Mesure : 557 éléments rendus dans le calendrier pour une fenêtre de 365 nuits
+  avant, 90 après ; aucun appel serveur de plus.

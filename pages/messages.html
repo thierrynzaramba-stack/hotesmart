@@ -577,6 +577,11 @@ function renderFil () {
   const extras = $('[data-bind="fil-extras"]')
   extras.innerHTML = [
     c.arrivee?.menage === 'fait' ? `<span class="row caption muted" style="gap: 5px">${icone('i-cleaning', 'icon')}${esc(t('messages.cleaning_done'))}</span>` : '',
+    // ⚠ LE CODE ATTEND UN CONTRÔLE QUALITÉ (spec menage-sans-reservation §3.10) :
+    // sans cette ligne, l'hôte voit « ménage fait » ailleurs et un code qui ne
+    // part pas, sans savoir pourquoi. Dans le fil seulement : la liste ne porte
+    // que des pastilles POSITIVES (règle de l'ancienne page).
+    c.arrivee?.menage === 'controle_a_faire' ? `<span class="row caption muted" style="gap: 5px">${icone('i-cleaning', 'icon')}${esc(t('messages.quality_control_pending'))}</span>` : '',
     lienTelephone(c)
   ].filter(Boolean).join('')
   const resa = $('[data-bind="fil-resa"]')

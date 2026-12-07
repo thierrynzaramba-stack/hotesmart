@@ -9,6 +9,7 @@ const { avisDuPrestataire, filtresAttribution, MAX_IDS } = require('../lib/attri
 const { alertMenageRefuse, alertReglesModifiees, alertPlageModifiee } = require('../lib/alert-notify')
 const { extraitVerifie } = require('../lib/extrait-verifie')
 const { colonneAbsente } = require('../lib/colonne-absente')
+const menageHote = require('../lib/cleaning/menage-hote')
 const traductionAvis = require('../lib/avis/traduction')
 // Le moteur de garde (lot 3.3) : c'est LUI qui dit qui remplace, jamais un
 // « rang 2 » lu en dur — un rang 2 en conge ou non attitre ce jour-la n'est pas
@@ -849,7 +850,16 @@ module.exports = async function handler(req, res) {
     // aussi, et chacune ne voit que SA proposition.
     const lireMesMenages = (colonnes) => requeteMenages(colonnes)
       .or(`provider_id.eq.${profilPresta.id},proposee_a.cs.{${profilPresta.id}}`)
-    let { data: mn, error: errMen } = await lireMesMenages(`${COLONNES_MENAGE}, ${COLONNES_VALIDATION}`)
+    // ⚠ `type` (menage de l'hote, migration 2026-12-03) SE DEGRADE A PART, et
+    // AVANT `vu_le` : la plus recente des deux colonnes est la plus susceptible
+    // de manquer, et elle ne doit pas emporter le bouton « Vu » avec elle. Sans
+    // `type`, un menage de l'hote ne peut pas exister (sa creation l'ecrit) :
+    // la page reste juste.
+    let { data: mn, error: errMen } = await lireMesMenages(`${COLONNES_MENAGE}, type, ${COLONNES_VALIDATION}`)
+    if (errMen && colonneAbsente(errMen)) {
+      console.warn('[menages-public] menages.type absente : migration 2026-12-03-menages-sans-reservation non appliquee')
+      ;({ data: mn, error: errMen } = await lireMesMenages(`${COLONNES_MENAGE}, ${COLONNES_VALIDATION}`))
+    }
     if (errMen && colonneAbsente(errMen)) {
       console.warn('[menages-public] menages.vu_le absente : migration 2026-10-14-menage-vu-le non appliquee')
       ;({ data: mn, error: errMen } = await lireMesMenages(COLONNES_MENAGE))
@@ -876,6 +886,36 @@ module.exports = async function handler(req, res) {
     // suffisait a rouvrir la fuite ; il n'y en a plus.
     allBookings = allBookings.filter(b =>
       siens.has(`${b.propId}|${String(b.id)}|${b.departure}`))
+
+    // ─── LES MENAGES DE L'HOTE (spec menage-sans-reservation §3.8) ──────────
+    // ⚠ AUCUNE RESERVATION NE LES PORTE : sans ce bloc, la jointure ci-dessus
+    // les effacait, et la prestataire ne voyait pas un menage que l'hote venait
+    // de lui confier. On les sert SOUS LA FORME D'UNE RESERVATION, parce que
+    // l'ecran fabrique chaque menage a partir d'une reservation
+    // (`enrichirMenage`) — mais SANS AUCUNE DONNEE DE SEJOUR : ni voyageur, ni
+    // arrivee, ni occupation. `origine` et `type` disent a l'ecran ce qu'il
+    // affiche a la place.
+    // ⚠ CEUX QU'ELLE PORTE, SUR SES BIENS SEULEMENT. La lecture des menages ne
+    // filtre pas par bien (la jointure le faisait pour les autres) : un menage
+    // confie avant que l'hote ne retire ce logement de son lien ne doit pas
+    // sortir par ici.
+    const biensDuLien = new Set(propIds.map(String))
+    for (const m of menagesAssignes) {
+      if (!menageHote.estMenageDeLHote(m)) continue
+      if (m.provider_id !== profilPresta.id) continue
+      if (!biensDuLien.has(String(m.property_id))) continue
+      allBookings.push({
+        id: String(m.booking_id), propId: String(m.property_id),
+        propName: propNameById[String(m.property_id)] || '',
+        arrival: null, departure: m.departure_date,
+        firstName: '', lastName: '', numAdult: null, numChild: null,
+        status: STATUS.CONFIRMED,
+        origine: 'hote', type: m.type || null,
+        // Le libelle, en francais comme toute sa page : il y remplace le nom du
+        // voyageur. Sans `type` lisible, un libelle neutre plutot qu'un vide.
+        libelle: (menageHote.libelleDuType(m.type) || {}).titre || 'Ménage de votre hôte'
+      })
+    }
 
     const bookingIds = allBookings.map(b => String(b.id))
     let comments = []
@@ -974,6 +1014,12 @@ module.exports = async function handler(req, res) {
         // (`assigned_by <> 'manual'` en SQL vaut NULL, donc faux, quand la colonne
         // est nulle : il faut nommer le NULL explicitement.)
         .or('status.eq.orphaned,assigned_by.is.null,assigned_by.neq.manual')
+        // ⚠ JAMAIS UN MENAGE DE L'HOTE (spec menage-sans-reservation §3.8) :
+        // l'hote a choisi la personne. Celle qui s'en retire le lui rend, pas a
+        // ses collegues. Filtre EN BASE, avant la borne : sinon des menages de
+        // l'hote occuperaient le lot et pousseraient de vrais menages libres
+        // hors de la liste.
+        .not('booking_id', 'like', `${menageHote.PREFIXE}%`)
         .gte('departure_date', debutPrise > dateFrom ? debutPrise : dateFrom)
         .lte('departure_date', dateTo)
         .order('departure_date', { ascending: true })
@@ -1101,6 +1147,10 @@ module.exports = async function handler(req, res) {
       ;(departsParBien[cle] = departsParBien[cle] || []).push(String(dep))
     }
     for (const b of sejoursDesBiens) if (b) noterDepart(b.propId, b.departure)
+    // ⚠ UN MENAGE DE L'HOTE A VENIR GARDE SON BIEN, comme un depart : sans lui,
+    // un logement archive sans plus aucune reservation emportait le controle
+    // qualite que l'hote avait confie — un menage a faire qui disparait.
+    for (const b of allBookings) if (b && b.origine === 'hote') noterDepart(b.propId, b.departure)
     for (const m of (aPrendre || [])) if (m) noterDepart(String(m.propId || m.property_id), m.departure_date)
     const biensEpuises = archivesEpuisees({
       biens: properties.map(p => ({ cle: p.id, archive_le: p.archive_le })),
@@ -1303,6 +1353,20 @@ async function menageDeCePorteur (userId, token, { propertyId, bookingId, depart
     .eq('booking_id', String(bookingId)).eq('departure_date', departureDate)
     .maybeSingle()
   if (errMen) return { erreur: true }
+
+  // ⚠ UN MENAGE DE L'HOTE N'APPARTIENT QU'A SA PORTEUSE (review 1 du lot
+  // menage-sans-reservation, constats 2 et 8). Les deux replis ci-dessous —
+  // « aucune ligne : perimetre du lien » et « personne ne le porte : tout le
+  // monde » — ont ete ecrits pour des menages de RESERVATION. Ici, l'hote a
+  // choisi la personne : une collegue qui marquerait fait un CONTROLE QUALITE
+  // retire par sa porteuse liberait le code d'arrivee du voyageur sans que la
+  // personne choisie l'ait fait. Et sans ligne, ce menage a ete deplace ou
+  // supprime : un « fait » rejoue sur l'ancien jour creerait une ligne
+  // orpheline. Supprime (`cancelled`) : rien a marquer non plus.
+  if (menageHote.estMenageDeLHote(bookingId)) {
+    if (!menage || menage.status === 'cancelled') return { autorise: false }
+    return { autorise: menage.provider_id === profil.id }
+  }
 
   // ⚠ Aucun menage en base : on LAISSE PASSER, en repli sur le perimetre du
   // token. La table vient d'etre creee et le writer ne couvre que J-30/J+180 ;
@@ -2065,6 +2129,13 @@ async function prendreUnMenage (req, res, token, { propertyId, bookingId, depart
   // REFUSE, auquel l'hote n'avait jamais touche — une phrase fausse, sur le cas
   // meme que cette fonctionnalite existe pour resoudre.
   if (menage.assigned_by === 'manual' && menage.status === 'unassigned') {
+    return res.status(403).json({ error: 'Votre hôte gère ce ménage lui-même.' })
+  }
+  // ⚠ UN MENAGE DE L'HOTE NE SE PREND PAS (spec menage-sans-reservation §3.8 ;
+  // review 1, constat 2). La liste « a prendre » l'ecarte deja ; cette garde
+  // est ce qui tient devant une requete faite a la main : l'hote a choisi la
+  // personne, celle qui s'en retire le lui rend.
+  if (menageHote.estMenageDeLHote(bookingId)) {
     return res.status(403).json({ error: 'Votre hôte gère ce ménage lui-même.' })
   }
   if (menage.provider_id) return res.status(409).json({ error: 'Quelqu\'un s\'occupe déjà de ce ménage.' })

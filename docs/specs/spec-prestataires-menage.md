@@ -546,6 +546,11 @@ par l'automate — verrou du §3, conservé.
 
 ### 11.7 Attribution des avis
 
+⚠ **Réalisé le 6 décembre 2026** — sous la forme d'une colonne `ota_reviews.menage_id` vers
+`menages`, et non d'une réécriture de la voie 1 : voir
+`docs/specs/spec-attribution-avis-menage.md`. Les voies d'origine restent pour les séjours
+d'avant la bascule du 3 septembre 2026.
+
 `lib/attribution-prestataire.js` voie 1 passe du `pwa_token` au
 `menages.provider_id`. `lib/cron-rattacher-menages.js` cesse de renoncer sur deux
 tokens : l'avis pointe le ménage, le ménage porte la prestataire.

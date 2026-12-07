@@ -79,17 +79,47 @@ export function libelleCanal (resa) {
  * de leurs reservations. `note` dit pourquoi il n'y a pas de bouton.
  * @param ecriture  peutEcrire('reservations') && !lectureSeule
  */
-export function droitsResa (bien, resa, ecriture) {
+export function droitsResa (bien, resa, ecriture, aujourdhui = jourLocal()) {
   const channex = bien.provider === 'channex' || bien.provider === 'channel'
   const venteEnLigne = resa.metaSource === 'hotesmart-engine'
   const modifiable = !!(resa.offline && channex && !venteEnLigne && ecriture)
+  // ANNULER ET REMBOURSER (spec annuler-rembourser §9) : une vente du moteur,
+  // payee en ligne, s'annule avec son remboursement — jusqu'au LENDEMAIN de
+  // l'arrivee (decision de Thierry : le voyageur qui ne s'est pas presente).
+  // Le serveur refait chacun de ces tests : ce drapeau n'est qu'un confort.
+  const tropTard = !!(resa.startISO && aujourdhui > jourSuivant(resa.startISO))
+  const annulableEnLigne = !!(venteEnLigne && channex && resa.offline && ecriture && !tropTard)
   const canal = libelleCanal(resa)
   let note
   if (modifiable) note = 'Réservation directe : modifiable depuis HôteSmart.'
+  else if (annulableEnLigne) note = 'Vendue par votre moteur de réservation et payée en ligne : elle s\'annule avec son remboursement. Ses dates et son prix ne se modifient pas.'
+  else if (venteEnLigne && channex && ecriture && tropTard) note = 'Vendue par votre moteur de réservation et payée en ligne : elle ne s\'annule plus après le lendemain de l\'arrivée.'
   else if (venteEnLigne && channex) note = 'Vendue par votre moteur de réservation et payée en ligne : toute modification passe par un remboursement ou un complément.'
   else if (resa.offline && channex) note = 'Réservation directe — vous n\'avez pas le droit de la modifier.'
   else note = channex ? 'Réservation venue de ' + canal + ' : modifiable uniquement chez ' + canal + '.' : 'Bien synchronisé hors HôteSmart : consultation seule.'
-  return { channex, venteEnLigne, modifiable, note }
+  return { channex, venteEnLigne, modifiable, annulableEnLigne, note }
+}
+
+function jourLocal () {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+function jourSuivant (iso) {
+  const d = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + 1)
+  return d.toISOString().slice(0, 10)
+}
+
+/**
+ * Un montant saisi par l'hote (« 70 », « 70,5 », « 70.50 ») en CENTIMES
+ * entiers ; `null` s'il n'est pas lisible ou a plus de deux decimales. Le
+ * serveur reverifie les bornes : ceci ne sert qu'a envoyer un entier.
+ */
+export function centimesSaisis (texte) {
+  const s = String(texte == null ? '' : texte).trim().replace(/\s/g, '').replace(',', '.')
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null
+  const [ent, dec = ''] = s.split('.')
+  return Number(ent) * 100 + Number((dec + '00').slice(0, 2))
 }
 
 // Une reservation sans messagerie OTA (directe) ne recoit rien sans e-mail.

@@ -310,8 +310,10 @@ séjour-là** — le seul retour qui aide à lire un planning.
 - **Seulement sur un ménage PASSÉ**, jugé en heure de Paris. Un avis ne peut pas concerner un
   séjour qui n'a pas eu lieu : ce serait au mieux l'avis d'un autre séjour du même bien, au pire
   un rattachement faux présenté comme un fait ;
-- **rattaché par le couple (bien, réservation)**, jamais sur le seul booking — ni `booking_uid`
-  ni `property_id_ref` n'ont d'unicité globale (REVIEW.md règle 1) ;
+- ⚠️ **rattaché au ménage qui a PRÉPARÉ le séjour** (`ota_reviews.menage_id`, depuis le
+  6 décembre 2026 — voir la section dédiée en fin de fichier). L'ancien rapprochement par le
+  couple (bien, réservation) posait le pouce sur le ménage du DÉPART du voyageur, donc sur le
+  mauvais ménage ;
 - **`statut = 'confirme'` seulement** : c'est la validation humaine. Une détection en attente
   n'est pas un fait, et l'afficher sur un planning en ferait un ;
 - **rien quand il n'y a rien.** Un ménage sans avis rattaché, ou dont le verdict est
@@ -1820,8 +1822,10 @@ Un second onglet apparaît à côté de « Planning » **quand l'hôte le permet
   rendu public**. À ne pas citer ailleurs.
 - **Jamais** : le nom du voyageur, le texte complet de l'avis, la note. Le serveur ne les envoie
   pas (`api/menages-public.js`, `action=avis`).
-- **Quels avis** : ceux des ménages qui lui sont attribués — soit par `menage_events`, soit par
-  une **période déclarée** (`prestataire_periodes`). Un avis non attribuable reste **non attribué**.
+- **Quels avis** : depuis la bascule du 3 septembre 2026, ceux des séjours qu'elle a
+  **préparés** (le ménage qu'elle porte, `ota_reviews.menage_id`) ; avant, ceux attribués par
+  `menage_events` ou par une **période déclarée** (`prestataire_periodes`). Un avis non
+  attribuable reste **non attribué** (section « Chaque avis va à la personne… », fin de fichier).
 - **Un avis sans extrait** (la règle de l'étage 1 n'en pose jamais ; la requalification par
   l'hôte l'efface) affiche **« sans détail rapporté »**, jamais une carte vide : un reproche
   muet ne peut être ni vérifié ni situé.
@@ -5418,3 +5422,84 @@ tests/menages-liaisons.test.js (rattrapage, échéance nulle), tests/pwa-prendre
 (`minuitParis` lu à sa nouvelle place), tests/menages-mode-rang-dom.test.js (« Proposer »
 absent sur un ménage passé, « Retirer la proposition » conservé, dans un vrai DOM). Review :
 docs/recette/reviews-menages-passes-et-annules.md.
+
+## Ménage sans réservation : contrôle, supplémentaire, contrôle qualité (3 décembre 2026)
+
+Spec : docs/specs/spec-menage-sans-reservation.md. Décisions de Thierry des 30 novembre et
+1er décembre 2026 : l'hôte ajoute un ménage sans réservation depuis la page Ménages seule ; il
+choisit la personne, obligatoire ; étiquette (Contrôle · Supplémentaire · Contrôle qualité) et
+consigne libre visibles par la prestataire ; un jour, sans heure ; un contrôle qualité retient
+le code d'accès (KB codes-acces.md).
+
+- **Identité** : `booking_id` synthétique `hote-<uuid>`. Un seul module connaît le préfixe :
+  `lib/cleaning/menage-hote.js` (`estMenageDeLHote`, `sansMenagesDeLHote`, `TYPES`,
+  `libelleDuType`). **Pas de colonne `origine`** : elle aurait fait tomber le writer du cron en
+  42703 entre le push et la migration. Colonne `menages.type`, et la contrainte
+  `menages_type_hote` : `type` existe si et seulement si le `booking_id` est de l'hôte.
+- **La consigne est la note du ménage** (`menage_comments`) : même champ dans la fiche, même
+  lecture côté PWA, même alerte « Pas vu ».
+- **Le moteur n'y touche jamais** : une garde explicite, au plus près de la lecture, sur
+  `synchroniserMenages` (sans elle : annulé au premier passage), `expirerPropositions`,
+  `rattraperBascule`, `poserNouveauxTours`, `elargirToursEnCours`,
+  `rattraperMenagesSansPersonne`, `menagesAReprendre`. Un test par chemin, chacun avec son témoin.
+- **Gestes** (`api/menages.js`, garde `prestataires: write`, celle d'« Assigner ») :
+  `creer_hote` (naît `accepted` + `manual`, porté par la personne choisie, dont le lien doit
+  couvrir le bien ; pas de jour passé ; pas de bien archivé), `modifier_hote` (personne, type,
+  jour — un ménage fait ne change plus de jour ; le jour déplace la consigne et efface « Vu »),
+  `supprimer_hote` (`cancelled`, porteuse prévenue s'il est à venir). Les gestes d'assignation
+  (`reassigner`) sont refusés en 409 sur un ménage de l'hôte.
+- **PWA** : servi sous la forme d'une réservation **sans donnée de séjour** (`origine: 'hote'`,
+  `type`, `libelle` en français à la place du voyageur), seulement à sa porteuse et sur les
+  biens de son lien. Jamais « à prendre » : retiré par elle, il revient à l'hôte. Un ménage de
+  l'hôte fait plus tard ne rend pas « obsolète » un ménage de départ.
+- **« Fait »** : jamais `property_status` (ni « prêt », ni `last_menage_at`) — un
+  « supplémentaire » fait le jour d'un départ, avant le ménage de départ, aurait fait partir le
+  code. `defaireFait` ne recale `last_menage_at` que sur des ménages de réservation.
+- `api/menages.js` pose `private, no-store` avant le 405 (`posterEnTetesPrives`) ;
+  `verifierSession` le posait déjà pour le reste.
+- **Review 1 (3 décembre 2026)** — aucun constat de sécurité ; corrigés :
+  (1) la PWA ne rend jamais « obsolète » un ménage de l'hôte (un contrôle qualité fait le jour
+  de l'arrivée restait grisé, et le code retenu) ; (2) `prendreMenage` refuse un ménage de
+  l'hôte, et « fait » n'est permis qu'à sa porteuse ; (3) la panne de lecture des séjours
+  précédents de `etatMenage` n'est plus lue « premier séjour » (défaut antérieur) ; (4) un
+  changement de jour ou de personne remet les relances « Vu » à zéro ; (5) un INSERT sur colonne
+  absente rend `PGRST204`, reconnu ; (6) pas de personne présélectionnée par le navigateur ;
+  (7) un ménage de l'hôte à venir garde un bien archivé au planning de l'hôte ; (8) « fait »
+  rejoué sur l'ancien jour refusé ; (9) `estMenageDeLHote` ne se replie plus sur `id`, et le
+  double du moteur rend les seules colonnes demandées (mutation vérifiée : retirer `booking_id`
+  d'un `select` fait rougir) ; (10) clé d'idempotence à la création ; (11) la consigne exige
+  `menages: write` ; (12) écritures bornées par `user_id`.
+- **Question ouverte à Thierry** (constat 13) : un contrôle qualité prévu avant le TOUT PREMIER
+  voyageur d'un bien ne retient rien (pas de départ précédent, donc pas de fenêtre).
+- **Review 2 (dernière, limitée aux correctifs)** — aucun constat de sécurité ; corrigés : la clé
+  d'idempotence se relit tous biens et jours confondus (une clé = un ménage dans le compte, sinon
+  consignes et « faits » se mêlaient) et un geste rejoué rend la ligne en base ; `peutEcrire`
+  reçoit le bien en objet ; lectures du bien archivé en parallèle, panne et lot plein testés.
+  À guetter au premier cycle de cron après le merge : `[arrival-code] lecture des sejours
+  precedents echec` — un bien qui passerait alors de « code envoyé » à « code retenu ».
+
+## Chaque avis va à la personne du ménage qui a préparé le séjour (6 décembre 2026)
+
+Spec : `docs/specs/spec-attribution-avis-menage.md`. Question de Thierry : « pourquoi Lena Lou
+n'a pas de commentaire sur ses ménages faits ». Mesuré en production : 24 séjours préparés par
+elle sur Ofuro Futari avec un avis validé, 10 compliments, **0 attribué** — et Tiphaine les
+comptait tous par une période ouverte « sans fin ».
+
+- **Le lien** : `ota_reviews.menage_id`, le dernier ménage de départ du même bien (non annulé,
+  pas un ménage de l'hôte) au plus tard le jour d'arrivée du voyageur. Écrit par la seule
+  fonction SQL `rattacher_avis_au_menage()`, appelée chaque jour par
+  `lib/cron-rattacher-menages.js` ; la migration rattache l'historique au collage.
+- **La personne** : celle qui porte ce ménage (`menages.provider_id`), lue à chaque affichage.
+- **La bascule, le 3 septembre 2026** : un avis dont le séjour commence ce jour-là ou après (sans
+  séjour connu : reçu ce jour-là ou après) ne s'attribue QUE par son ménage. Avant : les deux
+  voies d'origine (`menage_events`, périodes déclarées), inchangées. Deux ères disjointes, aucun
+  avis compté deux fois.
+- **Non rattaché** reste non rattaché : sans date d'arrivée, sans ménage avant elle, ou deux
+  ménages de départ le même jour.
+- Le **pouce du planning** se pose sur le ménage qui a préparé le séjour, et la **carte de la
+  page Avis** nomme la même personne (décision de Thierry : « l'avis propreté compte pour la
+  personne qui a fait le ménage avant l'arrivée du locataire, point »).
+- **Une règle, une fonction** : `menage_prepare(compte, bien, jour)`. Le writer
+  (`rattacher_avis_au_menage()`) remet chaque jour CHAQUE lien d'accord avec elle — un ménage
+  n'est jamais supprimé, la sync l'annule : sans cette reprise, l'avis restait compté à la
+  personne d'un ménage annulé. La carte lit `preparateurs_des_sejours`.

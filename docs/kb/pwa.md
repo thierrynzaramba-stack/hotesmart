@@ -3452,3 +3452,55 @@ Le texte est garanti par le test d'égalité stricte
 file (staging sert `apps/menages/public` identique à l'arbre) ; la relecture
 de la carte au retour sur la page a été validée le 1er décembre (§13.28).
 Notifications de Chrome et du site à réactiver sur le Samsung.
+
+### 13.32 Mise en production (2 décembre 2026)
+
+Go prod ouvert par Thierry au chef de file (2 décembre, 13:52).
+
+1. **Migration d'abord** : `migrations/2026-11-17-push-abonnements-prestataires.sql`
+   appliquée par Thierry dans l'éditeur SQL de PRODUCTION (`cjmrizpdyhrcurmgyrhs`)
+   vers 14:35 (Paris), en lignes courtes — même SQL que le fichier,
+   comparaison automatique hors commentaires : identique. « Success. No rows
+   returned ». Contrôle `2026-11-17-controle-push-abonnements-prestataires` :
+   **13 lignes sur 13 `true`**, détail identique à staging (ligne 8 : anon et
+   authenticated gardent SELECT sur le papier, fermés par la RLS sans
+   politique ; ligne 11 : EXECUTE par défaut pour anon/authenticated, sans
+   portée sur une fonction qui rend un trigger).
+2. **Puis le code** : `main` à `c36d2c3da83a76b1ef8470291df4026714f01f41`
+   (spec `a2c416f3` mergée en `d2ce2805`, puis la branche à `251c6cee`).
+   Déploiement Production – hotesmart à 14:12:06Z ; `apps/menages/public` et
+   `pages/menages` servis identiques à l'arbre (chef de file).
+3. **Vérification en prod (Thierry)** : ménage du 6 décembre assigné à Lola,
+   abonnée → notification reçue ; réattribué à une autre personne → le ménage
+   a quitté Lola. « Proposer » non joué en prod (Thierry a choisi de ne pas
+   faire de test dédié).
+4. **Cron après le déploiement** (carte 20, fenêtre 24 h, lue le 2 décembre
+   vers 15:10Z) : `DERNIER PASSAGE cron — 2026-12-02T15:05:24.31+00:00 —
+   10.6 s, 143 requête(s), 5 appel(s) externe(s)` ; `propositions_dues`
+   15 req / 0.9 s, `sync_menages` 8 req / 0.5 s. Sur 24 h :
+   `propositions_dues` 287 passages, 2817 requêtes (9.8 par passage).
+
+**Lot 3 clos.** Restent ouverts : la page hôte (`pages/settings.html`) et le
+guide (`pages/guide.html`) ne citent pas le réglage du téléphone (§13.26,
+constat 7 — question à Thierry) ; la recette iPhone (lots 1 à 3, pas d'iPhone).
+
+### 13.33 Dette : le texte « bloquées » de l'HÔTE (2 décembre 2026)
+
+**Décision de Thierry (2 décembre 2026) : dette, pour un prochain lot.**
+`pages/settings.html` (`texteNotifBloquees` de l'hôte, branches `android` et
+`android-autre`) et `pages/guide.html` (« Les notifications sont bloquées »)
+ne citent que le réglage du SITE dans le navigateur. Ils ne parlent pas du
+réglage du TÉLÉPHONE pour le navigateur, cause vécue en recette (§13.16) —
+relevé par la review du 1er décembre, constat 7 (§13.26).
+
+**Le geste attendu** : reprendre pour l'hôte le texte général choisi pour la
+prestataire (§13.29) — « Les notifications sont bloquées. Autorisez-les pour
+votre navigateur dans les réglages du téléphone, et pour cette page dans les
+réglages du navigateur, puis revenez ici. » — et la relecture de la carte au
+retour sur la page (§13.27). Mettre la règle dans un module partagé plutôt que
+de la recopier (la page prestataire et /settings portent aujourd'hui chacune
+leur `texteNotifBloquees`). `tests/notifications-ecran.test.js` fige
+aujourd'hui « Paramètres des sites » côté hôte : il changera avec le lot.
+
+**Inscrite au registre : dette 165** (`docs/kb/dettes-v1.md`, numéro donné
+par le chef de file le 2 décembre 2026).

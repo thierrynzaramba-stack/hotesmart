@@ -42,6 +42,9 @@ function preparer ({ user = PROD, profil = null, permissions = null,
                      // La migration pas encore collee : le `select` qui nomme
                      // `vu_le` echoue, celui qui ne la nomme pas passe.
                      erreurColonneMenages = null,
+                     // Menage sans reservation : la lecture des menages de
+                     // l'hote des biens archives, en panne.
+                     erreurMenagesHote = null,
                      // Les reservations, lues pour les seuls biens ARCHIVES
                      // (dernier depart a venir, constat 5 de la revue du
                      // 7 novembre 2026).
@@ -65,6 +68,16 @@ function preparer ({ user = PROD, profil = null, permissions = null,
         if (table === 'provider_availability_rules') return { data: regles, error: null }
         if (table === 'provider_availability_exceptions') return { data: exceptions, error: null }
         if (table === 'menages') {
+          // ⚠ `like` EST HONORE (menage sans reservation, 3 decembre 2026) : la
+          // lecture des menages de l'hote d'un bien archive ne doit rendre QUE
+          // ceux-la, sans quoi un menage de reservation garderait le bien.
+          if (a.f.like_booking_id) {
+            if (erreurMenagesHote) return { data: null, error: erreurMenagesHote }
+            const pre = String(a.f.like_booking_id).replace(/%$/, '')
+            return { data: menages.filter(m => String(m.booking_id).startsWith(pre) &&
+              (!a.f.neq_status || m.status !== a.f.neq_status) &&
+              (!a.f.departure_date_gte || String(m.departure_date) >= a.f.departure_date_gte)), error: null }
+          }
           const demandeValidation = /vu_le/.test(String(a.cols || ''))
           if (erreurColonneMenages && demandeValidation) {
             return { data: null, error: erreurColonneMenages }
@@ -84,8 +97,15 @@ function preparer ({ user = PROD, profil = null, permissions = null,
           if (embarquee && !relationTraduction) {
             return { data: null, error: { code: 'PGRST200', message: "Could not find a relationship between 'ota_reviews' and 'avis_traductions'" } }
           }
+          // ⚠ `in('menage_id', …)` EST HONORE (spec-attribution-avis-menage) :
+          // sans lui, un avis sans `menage_id` et un menage sans `id` se
+          // rejoignaient sur la cle « undefined », et le rattachement passait
+          // au vert sans exister.
+          const ids = a.f.in_menage_id ? a.f.in_menage_id.map(String) : null
+          ;(etat.lots = etat.lots || []).push(ids ? ids.length : null)
+          const retenus = avis.filter(x => !ids || ids.includes(String(x.menage_id)))
           // Comme PostgREST : la traduction n'arrive que si la lecture l'embarque.
-          return { data: erreurAvis ? null : avis.map(x => { const l = { ...x }; if (!embarquee) delete l.traduction; return l }), error: erreurAvis }
+          return { data: erreurAvis ? null : retenus.map(x => { const l = { ...x }; if (!embarquee) delete l.traduction; return l }), error: erreurAvis }
         }
         if (table === 'menage_done') return { data: erreurDone ? null : done, error: erreurDone }
         if (table === 'conges_plages') return { data: conges, error: null }
@@ -98,6 +118,7 @@ function preparer ({ user = PROD, profil = null, permissions = null,
         eq (c, v) { a.f[c] = v; return chain },
         neq (c, v) { a.f['neq_' + c] = v; return chain },
         in (c, v) { a.f['in_' + c] = v; return chain },
+        like (c, v) { a.f['like_' + c] = v; return chain },
         is () { return chain }, not () { return chain }, or (e) { a.or = e; return chain },
         gte (c, v) { a.f[c + '_gte'] = v; return chain },
         lte (c, v) { a.f[c + '_lte'] = v; return chain },
@@ -135,7 +156,7 @@ const get = (q = {}) => ({ method: 'GET', query: { du: DU, au: AU, ...q },
 
 const LIAISON = (o = {}) => ({ user_id: PROD, property_id: BIEN, provider_id: REGINA,
                                rang: 1, weekdays: null, requires_ack: false, active: true, ...o })
-const MENAGE = (o = {}) => ({ property_id: BIEN, booking_id: 'b1', departure_date: '2026-09-12',
+const MENAGE = (o = {}) => ({ id: 'men-1', property_id: BIEN, booking_id: 'b1', departure_date: '2026-09-12',
                               status: 'accepted', provider_id: REGINA, offered_to: null,
                               offer_expires_at: null, assignment_reason: null, ...o })
 
@@ -458,7 +479,7 @@ test('le retour de propreté du SÉJOUR, sur un ménage passé', async () => {
   const { handler } = preparer({
     liaisons: [LIAISON()],
     menages: [MENAGE({ departure_date: HIER })],
-    avis: [{ booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'remarque',
+    avis: [{ menage_id: 'men-1', booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'remarque',
              ai_clean_excerpt: 'la douche était sale', content_public: 'séjour correct mais la douche était sale',
              content_private: null, verdict_source: 'auto' }]
   })
@@ -478,7 +499,7 @@ test('un ménage À VENIR n\'affiche AUCUN retour', async () => {
   const { handler } = preparer({
     liaisons: [LIAISON()],
     menages: [MENAGE({ departure_date: '2099-09-08' })],
-    avis: [{ booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'positif',
+    avis: [{ menage_id: 'men-1', booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'positif',
              ai_clean_excerpt: 'impeccable', content_public: 'impeccable', content_private: null }]
   })
   const res = reponse()
@@ -497,7 +518,7 @@ test('un ménage SANS avis rattaché ne rend rien — pas « pas encore d\'avis 
 test('« rien_signalé » n\'est pas un retour à montrer', async () => {
   const { handler } = preparer({
     liaisons: [LIAISON()], menages: [MENAGE({ departure_date: HIER })],
-    avis: [{ booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'rien_signale',
+    avis: [{ menage_id: 'men-1', booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'rien_signale',
              ai_clean_excerpt: null, content_public: 'très bon séjour', content_private: null }]
   })
   const res = reponse()
@@ -511,7 +532,7 @@ test('un extrait venu du PRIVÉ est étiqueté « retour privé »', async () =>
   // phrase que le voyageur n'avait pas rendue publique.
   const { handler } = preparer({
     liaisons: [LIAISON()], menages: [MENAGE({ departure_date: HIER })],
-    avis: [{ booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'remarque',
+    avis: [{ menage_id: 'men-1', booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'remarque',
              ai_clean_excerpt: 'poussière sous le lit',
              content_public: 'séjour agréable',
              content_private: 'je ne l\'ai pas mis dans l\'avis mais poussière sous le lit' }]
@@ -524,7 +545,7 @@ test('un extrait venu du PRIVÉ est étiqueté « retour privé »', async () =>
 test('une REQUALIFICATION humaine se voit', async () => {
   const { handler } = preparer({
     liaisons: [LIAISON()], menages: [MENAGE({ departure_date: HIER })],
-    avis: [{ booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'positif',
+    avis: [{ menage_id: 'men-1', booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'positif',
              ai_clean_excerpt: 'très propre', content_public: 'très propre',
              content_private: null, verdict_source: 'humain' }]
   })
@@ -536,7 +557,7 @@ test('une REQUALIFICATION humaine se voit', async () => {
 test('aucun NOM DE VOYAGEUR ni texte complet ne sort avec le retour', async () => {
   const { handler, etat } = preparer({
     liaisons: [LIAISON()], menages: [MENAGE({ departure_date: HIER })],
-    avis: [{ booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'remarque',
+    avis: [{ menage_id: 'men-1', booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'remarque',
              ai_clean_excerpt: 'la douche', guest_name: 'Jean Voyageur',
              content_public: 'la douche était sale, sinon parfait',
              content_private: 'entre nous, la douche était sale' }]
@@ -558,7 +579,7 @@ test('sans `avis: read`, aucun retour ne sort', async () => {
     profil: { id: 'pr1', account_user_id: PROD, member_user_id: MEMBRE, active: true, accepted_at: '2026-01-01' },
     permissions: { menages: 'read', prestataires: 'read', avis: 'none', property_scope: 'all' },
     liaisons: [LIAISON()], menages: [MENAGE({ departure_date: HIER })],
-    avis: [{ booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'remarque',
+    avis: [{ menage_id: 'men-1', booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'remarque',
              ai_clean_excerpt: 'la douche était sale', content_public: 'la douche était sale' }]
   })
   const res = reponse()
@@ -567,20 +588,52 @@ test('sans `avis: read`, aucun retour ne sort', async () => {
   assert.strictEqual(res.body.avec_avis, false)
 })
 
-test('le rattachement exige le BIEN ET la réservation', async () => {
-  // ⚠ Ni `booking_uid` ni `property_id_ref` n'ont d'unicité globale : un avis
-  // rapproché sur le seul booking tomberait sur le ménage d'un autre bien.
+test('le pouce se lit par le ménage qui a PRÉPARÉ le séjour, plus par la réservation', async () => {
+  // ⚠ DÉCISION DE THIERRY DU 6 DÉCEMBRE 2026 (spec-attribution-avis-menage).
+  // Lu par la réservation, l'avis du voyageur qui part se posait sur le ménage
+  // de son DÉPART — il jugeait pourtant celui d'avant son arrivée, souvent fait
+  // par une autre personne. Même réservation, autre ménage : rien ne s'affiche.
   const { handler, etat } = preparer({
     liaisons: [LIAISON()], menages: [MENAGE({ departure_date: HIER })],
-    avis: [{ booking_uid: 'b1', property_id_ref: 'AUTRE-BIEN', ai_clean_verdict: 'remarque',
-             ai_clean_excerpt: 'sale', content_public: 'sale' }]
+    avis: [{ menage_id: 'men-du-voyageur-suivant', booking_uid: 'b1', property_id_ref: BIEN,
+             ai_clean_verdict: 'remarque', ai_clean_excerpt: 'sale', content_public: 'sale' }]
   })
   const res = reponse()
   await handler(get(PASSE), res)
-  assert.strictEqual(res.body.menages[0].retour, null, 'même booking, autre bien : aucun rattachement')
+  assert.strictEqual(res.body.menages[0].retour, null, 'même réservation, autre ménage : aucun pouce')
   const l = etat.lectures.find(x => x.table === 'ota_reviews')
   assert.strictEqual(l.f.user_id, PROD)
   assert.strictEqual(l.f.statut, 'confirme', 'seul un avis VALIDÉ par un humain est un fait')
+  assert.deepStrictEqual(l.f.in_menage_id, ['men-1'])
+  assert.strictEqual(l.f.in_booking_uid, undefined, 'plus aucune lecture par la réservation')
+})
+
+test('deux ménages passés : chacun porte l\'avis du séjour QU\'IL a préparé', async () => {
+  const { handler } = preparer({
+    liaisons: [LIAISON()],
+    menages: [MENAGE({ id: 'men-a', booking_id: 'ba', departure_date: HIER }),
+              MENAGE({ id: 'men-b', booking_id: 'bb', departure_date: HIER, provider_id: SECONDE })],
+    avis: [{ menage_id: 'men-b', ai_clean_verdict: 'positif', ai_clean_excerpt: 'impeccable',
+             content_public: 'impeccable', content_private: null }]
+  })
+  const res = reponse()
+  await handler(get(PASSE), res)
+  const avecRetour = res.body.menages.filter(m => m.retour)
+  assert.strictEqual(avecRetour.length, 1, 'un seul ménage a préparé ce séjour')
+  assert.strictEqual(avecRetour[0].porteur.id, SECONDE)
+  assert.strictEqual(avecRetour[0].retour.extrait, 'impeccable')
+})
+
+test('les ménages passés se lisent par TRANCHES de 100 identifiants', async () => {
+  // Un UUID pèse ~37 octets en query string ; 250 ménages en une seule URL
+  // dépasseraient ce que les passerelles laissent passer.
+  const beaucoup = Array.from({ length: 250 }, (_, i) => MENAGE({ id: 'men-' + i, booking_id: 'b' + i, departure_date: HIER }))
+  const { handler, etat } = preparer({ liaisons: [LIAISON()], menages: beaucoup,
+    avis: [{ menage_id: 'men-249', ai_clean_verdict: 'remarque', ai_clean_excerpt: 'tache', content_public: 'tache', content_private: null }] })
+  const res = reponse()
+  await handler(get(PASSE), res)
+  assert.deepStrictEqual(etat.lots.filter(n => n !== null), [100, 100, 50])
+  assert.ok(res.body.menages.some(m => m.retour && m.retour.extrait === 'tache'), 'la dernière tranche est lue')
 })
 
 test('une panne de lecture des avis ne coupe PAS le planning', async () => {
@@ -758,9 +811,9 @@ test('deux avis sur le même séjour : la REMARQUE n\'est pas masquée', async (
   // compliment d'un appel à l'autre.
   const { handler } = preparer({
     liaisons: [LIAISON()], menages: [MENAGE({ departure_date: HIER })],
-    avis: [{ booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'positif',
+    avis: [{ menage_id: 'men-1', booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'positif',
              ai_clean_excerpt: 'très propre', content_public: 'très propre' },
-           { booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'remarque',
+           { menage_id: 'men-1', booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'remarque',
              ai_clean_excerpt: 'sauf la douche', content_public: 'très propre sauf la douche' }]
   })
   const res = reponse()
@@ -771,9 +824,9 @@ test('deux avis sur le même séjour : la REMARQUE n\'est pas masquée', async (
 test('une requalification HUMAINE prime sur tout', async () => {
   const { handler } = preparer({
     liaisons: [LIAISON()], menages: [MENAGE({ departure_date: HIER })],
-    avis: [{ booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'remarque',
+    avis: [{ menage_id: 'men-1', booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'remarque',
              ai_clean_excerpt: 'la douche', content_public: 'la douche' },
-           { booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'positif',
+           { menage_id: 'men-1', booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'positif',
              ai_clean_excerpt: 'impeccable', content_public: 'impeccable',
              verdict_source: 'humain' }]
   })
@@ -1467,6 +1520,37 @@ test('un bien archive AVEC un depart a venir reste au planning (meme hors de la 
   assert.deepStrictEqual(res.body.biens.map(b => b.id).sort(), [BIEN, 'B2'].sort())
 })
 
+test('un MENAGE DE L\'HOTE a venir garde le bien archive — la meme regle que la page de la prestataire', async () => {
+  // Review 1 du lot menage-sans-reservation, constat 7 : sans lui, l'hote ne
+  // pouvait plus modifier ni supprimer un controle que la prestataire voyait.
+  const HOTE_ID = 'hote-5d0b9c1e-0000-4000-8000-000000000042'
+  const avec = preparer({ biens: BIENS_AV, resas: [],
+    menages: [MENAGE({ booking_id: HOTE_ID, departure_date: dansJours(4), type: 'controle' })] })
+  const r1 = reponse(); await avec.handler(get(), r1)
+  assert.deepStrictEqual(r1.body.biens.map(b => b.id).sort(), [BIEN, 'B2'].sort())
+  // Témoins : supprimé, ou passé, il ne garde rien.
+  for (const m of [MENAGE({ booking_id: HOTE_ID, departure_date: dansJours(4), status: 'cancelled' }),
+                   MENAGE({ booking_id: HOTE_ID, departure_date: dansJours(-4) })]) {
+    const sans = preparer({ biens: BIENS_AV, resas: [], menages: [m] })
+    const r2 = reponse(); await sans.handler(get(), r2)
+    assert.deepStrictEqual(r2.body.biens.map(b => b.id), ['B2'])
+  }
+})
+
+test('lecture des menages de l\'hote en PANNE, ou au PLAFOND : on ne retire pas le bien archive', async () => {
+  // Review 2, constat 4 : « une panne ou un lot plein ne retire rien » n'etait
+  // pas teste — on pouvait retirer la garde sans faire rougir ce fichier.
+  const panne = preparer({ biens: BIENS_AV, resas: [], menages: [], erreurMenagesHote: { message: 'timeout' } })
+  const r1 = reponse(); await panne.handler(get(), r1)
+  assert.deepStrictEqual(r1.body.biens.map(b => b.id).sort(), [BIEN, 'B2'].sort(), 'une panne ne retire rien')
+  // Au plafond (500) : des menages passes ou d'un autre bien ne disent rien du
+  // bien archive — mais un lot plein peut cacher celui qui compte.
+  const plein = Array.from({ length: 500 }, (_, i) => MENAGE({ booking_id: `hote-${i}`, property_id: 'AUTRE', departure_date: dansJours(4) }))
+  const lot = preparer({ biens: BIENS_AV, resas: [], menages: plein })
+  const r2 = reponse(); await lot.handler(get(), r2)
+  assert.deepStrictEqual(r2.body.biens.map(b => b.id).sort(), [BIEN, 'B2'].sort(), 'un lot plein ne retire rien')
+})
+
 test('un depart a venir ANNULE ne garde pas le bien archive', async () => {
   const { handler } = preparer({
     biens: BIENS_AV,
@@ -1481,7 +1565,7 @@ test('un depart a venir ANNULE ne garde pas le bien archive', async () => {
 // l'hôte montre l'extrait dans SA langue, l'original à un clic.
 const { empreinteAvis } = require('../lib/avis/traduction')
 const avisAnglais = (extra = {}) => {
-  const a = { booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'positif', statut: 'confirme',
+  const a = { menage_id: 'men-1', booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'positif', statut: 'confirme',
     ai_clean_excerpt: 'very clean', content_public: 'Very clean flat, lovely host', content: null,
     content_private: null, verdict_source: 'auto', ...extra }
   return { ...a, traduction: { empreinte: empreinteAvis(a), textes: {

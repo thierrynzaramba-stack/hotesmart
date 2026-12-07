@@ -65,7 +65,7 @@ function preparer ({ snaps = [], menages = [], liaisons = [], erreurSnaps = null
       const a = { table, f: {}, gte: null, lte: null, ins: null }
       etat.requetes.push(a)
       const chain = {
-        select () { return chain },
+        select (cols) { a.cols = cols; return chain },
         eq (c, v) { a.f[c] = v; return chain },
         neq (c, v) { a.neq = { c, v }; return chain },
         in (c, v) { a.ins = { c, v }; return chain },
@@ -86,7 +86,7 @@ function preparer ({ snaps = [], menages = [], liaisons = [], erreurSnaps = null
         // `.limit()`. Un double qui rendait une Promise ici faisait echouer les
         // tests, pas le code.
         order (c) { a.order = c; return chain },
-        limit () { return Promise.resolve(rep()) },
+        limit () { return Promise.resolve(projeterLecture(rep())) },
         // ⚠ Les disponibilités et le journal se lisent PAGINÉS (`.range()`) :
         // seule la première page porte des lignes, la suivante clôt la boucle.
         range (from) { return Promise.resolve(from === 0 ? rep() : { data: [], error: null }) },
@@ -128,6 +128,15 @@ function preparer ({ snaps = [], menages = [], liaisons = [], erreurSnaps = null
           return suite
         }
         return c2
+      }
+      // ⚠ LES LECTURES DE `menages` RENDENT LES SEULES COLONNES DEMANDÉES, comme
+      // PostgREST (review 1 du lot menage-sans-reservation, constat 9) : sans
+      // cela, retirer `booking_id` d'un `select` éteignait la garde des ménages
+      // de l'hôte en production sans faire rougir un seul test.
+      function projeterLecture (r) {
+        if (table !== 'menages' || !r || !Array.isArray(r.data) || typeof a.cols !== 'string' || a.cols.trim() === '*') return r
+        const garder = a.cols.split(',').map(c => c.trim())
+        return { ...r, data: r.data.map(o => Object.fromEntries(Object.entries(o).filter(([k]) => garder.includes(k)))) }
       }
       function repUpsert (rows, cols) {
         if (erreurUpsert) return { data: null, error: erreurUpsert }
@@ -2244,4 +2253,120 @@ test('borne au bien A, un menage DU BIEN A dont la reservation a disparu reste a
   const { synchroniserMenages } = require('../lib/cleaning/sync-menages-entite')
   await synchroniserMenages(null, BORNE_A)
   assert.deepStrictEqual(annulesDe(etat), ['mA'])
+})
+
+// ─── LE MOTEUR NE TOUCHE JAMAIS UN MÉNAGE DE L'HÔTE ────────────────────────
+// Spec menage-sans-reservation §3.5 (décisions de Thierry des 30 novembre et
+// 1er décembre 2026). Un ménage posé par l'hôte n'a pas de réservation : sans
+// garde, `synchroniserMenages` l'annulait au premier passage. Chaque chemin a
+// SON test, et chacun a son TÉMOIN — le même ménage de réservation, qui doit,
+// lui, être traité : sans témoin, un chemin qui ne ferait plus rien du tout
+// passerait pour une garde.
+const HOTE_ID = 'hote-7f3c2a10-0000-4000-8000-000000000001'
+
+test('MÉNAGE DE L\'HÔTE : aucune réservation ne le porte, il n\'est PAS annulé', async () => {
+  // La réservation `b9` du témoin est annulée : le writer lit le bien, et ce
+  // qu'il annule se voit. Le ménage de l'hôte, lui, n'a AUCUNE réservation.
+  const etat = preparer({
+    snaps: [{ ...SNAP({ status: 'cancelled' }), booking_id: 'b9' }],
+    menages: [
+      { id: 'mh', user_id: U, property_id: '209413', booking_id: HOTE_ID, departure_date: jour(3),
+        status: 'accepted', provider_id: REGINA, assigned_by: 'manual' },
+      // Le témoin : un ménage de réservation sans réservation vivante.
+      { id: 'mr', user_id: U, property_id: '209413', booking_id: 'b9', departure_date: jour(3),
+        status: 'accepted', provider_id: REGINA }
+    ],
+    liaisons: [{ user_id: U, property_id: '209413', provider_id: REGINA, rang: 1, requires_ack: false }]
+  })
+  const { synchroniserMenages } = require('../lib/cleaning/sync-menages-entite')
+  const bilan = await synchroniserMenages()
+  assert.strictEqual(bilan.annules, 1, 'le témoin est annulé : le chemin tourne')
+  assert.ok(etat.majs.every(m => !(m.ids || []).includes('mh')), 'le ménage de l\'hôte n\'est jamais écrit')
+  assert.ok(!etat.journal.some(l => l.menage_id === 'mh'))
+  assert.ok(!etat.inseres.some(r => String(r.booking_id).startsWith('hote-')))
+})
+
+test('MÉNAGE DE L\'HÔTE : sans personne, le writer ne le réattribue pas', async () => {
+  const etat = preparer({
+    snaps: [SNAP()],
+    menages: [
+      { id: 'mh', user_id: U, property_id: '209413', booking_id: HOTE_ID, departure_date: jour(3),
+        status: 'unassigned', provider_id: null, assigned_by: null },
+      // Le témoin : un ménage de réservation sans personne, réservation vivante.
+      { id: 'mr', user_id: U, property_id: '209413', booking_id: 'b1', departure_date: jour(3),
+        status: 'unassigned', provider_id: null, assigned_by: null }
+    ],
+    liaisons: [{ user_id: U, property_id: '209413', provider_id: REGINA, rang: 1, requires_ack: false }]
+  })
+  const { synchroniserMenages } = require('../lib/cleaning/sync-menages-entite')
+  await synchroniserMenages()
+  assert.ok(etat.majs.some(m => (m.ids || [m.id]).includes('mr')) || etat.majs.some(m => m.f && m.f.id === 'mr'),
+    'le témoin est réattribué : le chemin tourne')
+  assert.ok(etat.majs.every(m => !(m.ids || []).includes('mh') && !(m.f && m.f.id === 'mh')))
+})
+
+test('MÉNAGE DE L\'HÔTE : une proposition échue ne le fait pas passer « orphelin »', async () => {
+  const etat = preparer({ expirees: [
+    { id: 'mh', user_id: U, property_id: '209413', booking_id: HOTE_ID, departure_date: jour(8),
+      provider_id: null, proposee_a: [NOUVELLE] },
+    { id: 'mr', user_id: U, property_id: '209413', booking_id: 'b1', departure_date: jour(8),
+      provider_id: null, proposee_a: [NOUVELLE] }
+  ] })
+  const { expirerPropositions } = require('../lib/cleaning/sync-menages-entite')
+  const bilan = await expirerPropositions()
+  assert.strictEqual(bilan.orphelins, 1, 'le témoin expire')
+  assert.ok(etat.majs.every(m => !(m.ids || []).includes('mh')))
+})
+
+test('MÉNAGE DE L\'HÔTE : aucun tour ne lui est posé', async () => {
+  const etat = preparer({
+    liaisons: BAGNERES, regles: REGLES_SECONDE,
+    propositions: [
+      { id: 'mh', user_id: U, property_id: '209413', booking_id: HOTE_ID,
+        departure_date: '2026-09-05', provider_id: REGINA, status: 'accepted' },
+      { id: 'mr', user_id: U, property_id: '209413', booking_id: 'b1',
+        departure_date: '2026-09-05', provider_id: REGINA, status: 'accepted' }
+    ]
+  })
+  const { poserPropositionsDues } = require('../lib/cleaning/sync-menages-entite')
+  const bilan = await poserPropositionsDues(null, { maintenant: T0 })
+  assert.strictEqual(bilan.proposees, 1, 'le témoin reçoit son tour')
+  assert.ok(etat.majs.every(m => !(m.ids || []).includes('mh')))
+  assert.ok(etat.notifs.every(n => n.departureDate !== undefined))
+})
+
+test('MÉNAGE DE L\'HÔTE : un tour en cours n\'est pas élargi', async () => {
+  const etat = preparer({ liaisons: OFURO(), propositions: [],
+    toursEnCours: [TOUR_LENA({ id: 'mh', booking_id: HOTE_ID }), TOUR_LENA({ id: 'm7', booking_id: 'b7' })],
+    offresJournal: [LIGNE(LENA), LIGNE(LENA, { menage_id: 'mh' })] })
+  const { elargirToursEnCours } = require('../lib/cleaning/sync-menages-entite')
+  const bilan = await elargirToursEnCours(null, { maintenant: T0 })
+  assert.strictEqual(bilan.elargis, 1, 'le témoin est élargi')
+  assert.ok(etat.majs.every(m => !(m.ids || []).includes('mh')))
+})
+
+test('MÉNAGE DE L\'HÔTE : le filtre se fait à la SOURCE, par le module partagé', () => {
+  // Une garde recopiée à la main (`startsWith('hote-')`) divergerait au premier
+  // changement de préfixe : le writer passe par `lib/cleaning/menage-hote`.
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'lib/cleaning/sync-menages-entite.js'), 'utf8')
+  assert.ok(!src.includes("'hote-'"), 'aucun préfixe en dur dans le writer')
+  for (const nom of ['existantsLus', 'expireesLues', 'menagesLus', 'toursLus']) {
+    assert.ok(src.includes(`sansMenagesDeLHote(${nom})`), `le chemin qui lit ${nom} filtre`)
+  }
+  assert.ok(src.includes('sansMenagesDeLHote(data)'), 'rattraperBascule filtre')
+})
+
+test('MÉNAGE DE L\'HÔTE : la reprise des propositions d\'avant la bascule ne le touche pas', async () => {
+  // Review 1, constat 9 : cette garde n'était vérifiée que par une recherche
+  // dans le source. Ici, elle s'exécute, avec son témoin.
+  const etat = preparer({ menages: [
+    { id: 'mh', user_id: U, property_id: '209413', booking_id: HOTE_ID, departure_date: jour(3),
+      status: 'accepted', provider_id: REGINA, offered_to: NOUVELLE, proposee_a: null },
+    { id: 'mr', user_id: U, property_id: '209413', booking_id: 'b1', departure_date: jour(3),
+      status: 'accepted', provider_id: REGINA, offered_to: NOUVELLE, proposee_a: null }
+  ] })
+  const { rattraperBascule } = require('../lib/cleaning/sync-menages-entite')
+  const n = await rattraperBascule(Date.now())
+  assert.strictEqual(n, 1, 'le témoin est repris')
+  assert.deepStrictEqual(etat.majs.map(m => m.ids[0]), ['mr'])
 })

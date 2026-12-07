@@ -47,12 +47,16 @@ function fichiersServis () {
 // l'ancienne exemption rangeait un écran VIVANT avec deux écrans morts).
 const MORTS = new Set([
   'pages/biens.html',          // l'ancienne liste, redirigée
-  'pages/biens-detail.html'    // l'ancienne fiche (iframe dormante), redirigée
+  'pages/biens-detail.html',   // l'ancienne fiche (iframe dormante), redirigée
+  // ⚠ MORT DEPUIS L'ÉTAPE 2 DES HEURES DU LOGEMENT (décision 8 de Thierry,
+  // 2 décembre 2026) : `/pages/biens-nouveau` est redirigée vers
+  // `/logements/nouveau` dans `vercel.json`. Elle créait un logement SANS ses
+  // deux heures, devenues obligatoires : il ne reste qu'une page de création.
+  'pages/biens-nouveau.html'
 ])
-// ⚠ `biens-nouveau` N'EST PAS MORT : c'est l'écran de création, servi sous
-// `/logements/nouveau`, au style d'avant jusqu'à l'étape 4. Ses liens, EUX,
-// doivent déjà être à jour : il fait partie du parcours V5.
-const VIVANTS_AU_STYLE_D_AVANT = new Set(['pages/biens-nouveau.html'])
+// Plus aucun écran vivant au style d'avant : l'écran de création V5
+// (`pages/logement-nouveau.html`) n'est exempté de rien.
+const VIVANTS_AU_STYLE_D_AVANT = new Set()
 const EXEMPTS = MORTS
 
 const sansCommentaires = (src) => src
@@ -91,8 +95,8 @@ test('LE TEST QUI COMPTE : aucun lien du site ne mène plus à l ancien écran',
 
 test('les exemptions sont COMPTÉES, et elles ne mélangent pas les morts et les vivants', () => {
   // Une exemption qui grossit en silence est une règle qui s éteint.
-  assert.equal(MORTS.size, 2)
-  assert.equal(VIVANTS_AU_STYLE_D_AVANT.size, 1)
+  assert.equal(MORTS.size, 3)
+  assert.equal(VIVANTS_AU_STYLE_D_AVANT.size, 0)
   for (const f of [...MORTS, ...VIVANTS_AU_STYLE_D_AVANT]) {
     assert.ok(fs.existsSync(path.join(racine, f)), `${f} : exemption pour un fichier disparu`)
   }
@@ -101,7 +105,8 @@ test('les exemptions sont COMPTÉES, et elles ne mélangent pas les morts et les
 test('LE TEST QUI COMPTE : l écran de CRÉATION, lui, n est pas exempté de ses liens', () => {
   // Il est servi sous `/logements/nouveau` et fait partie du parcours V5 : ses
   // propres liens ne doivent plus repasser par l ancienne URL.
-  for (const f of VIVANTS_AU_STYLE_D_AVANT) {
+  assert.ok(!EXEMPTS.has('pages/logement-nouveau.html'), 'l écran V5 de création ne s exempte pas')
+  for (const f of ['pages/logement-nouveau.html', ...VIVANTS_AU_STYLE_D_AVANT]) {
     const src = sansCommentaires(fs.readFileSync(path.join(racine, f), 'utf8'))
     for (const motif of MOTIFS) {
       assert.doesNotMatch(src, motif, `${f} mène encore à l ancien écran`)

@@ -167,7 +167,13 @@ const ATTENDU = {
   'pages/calendrier.html': {
     '/api/calendar': 3,              // GET l'ecran, POST save, POST fermetures
     '/api/messages': 1,              // la fiche d'une resa : le fil du sejour
-    '/api/reservation-directe': 3,   // creer, modifier, annuler — des ACTIONS
+    // creer, modifier, annuler — des ACTIONS ; puis, depuis le 4 decembre 2026
+    // (spec annuler-rembourser §10), l'APERCU et l'annulation remboursee d'une
+    // vente du moteur. Les deux partent AU CLIC, jamais a l'ouverture de la
+    // fiche : des montants payes se relisent au geste, ils n'entrent pas dans
+    // l'appel d'ecran (interdit de cache, point 3). Un test d'execution le
+    // garde : tests/annulation-moteur-fiche.test.js (« aucun appel de plus »).
+    '/api/reservation-directe': 5,
     '/api/yield-pilote': 1,          // la fenetre du pilote, par bien pilote
     // ⚠ ET CELUI-CI NE PART QUE SUR UN GESTE. C'est toute la condition de
     // l'exception datee du 28 octobre 2026 (spec-yf-bouton-calendrier §6 bis) :

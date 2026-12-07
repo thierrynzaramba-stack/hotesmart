@@ -1043,3 +1043,71 @@ for (const [nom, reponseRelecture] of [
   })
 }
 
+// ─── Dette 176 : le pseudo-fil sans réservation n'est pas un fil ───────────
+// Vécu le 6 décembre 2026 en production : une réponse de l'hôte à UNE demande
+// avant réservation a fermé 9 tâches de trois conversations du même bien.
+
+test('LE TEST QUI COMPTE (dette 176, A1 et A2) : sur le pseudo-fil SANS reservation, la reponse de l hote a un voyageur ne ferme ni ne retire rien', async () => {
+  const t = tables()
+  const sansResa = (x) => tacheIA({ book_id: 'unknown', ...x })
+  const filAutre = [{ source: 'guest', message: 'Le parking est gratuit ?', time: recent(90) }]
+  t.agent_tasks.push(sansResa({ id: 'q-autre', task_type: 'info_unknown', status: 'pending', summary: 'Parking ?', created_at: recent(85) }))
+  t.agent_tasks.push(sansResa({ id: 'prop-autre', task_type: 'info_known', status: 'pending_validation', summary: 's', suggested_reply: 'Oui', source_thread: filAutre, created_at: recent(85) }))
+  t.agent_tasks.push(sansResa({ id: 'diff-autre', task_type: 'sympathy', status: 'pending_validation', summary: 's', suggested_reply: '👍', source_thread: filAutre, created_at: recent(85), send_after: recent(-10) }))
+  // Deux demandes avant reservation du meme bien, rangees ensemble : l hote
+  // ne repond qu a la seconde.
+  const messages = [
+    { sender: 'guest', message: 'Le parking est gratuit ?', time: recent(90) },
+    { sender: 'guest', message: 'Disponible le 12 ?', time: recent(40) },
+    { sender: 'host', message: 'Oui, le 12 est libre.', time: recent(20) }
+  ]
+  const a = charger({ tables: t, messages, mode: 'test', reponse: { type: 'sympathy', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  const par = (id) => t.agent_tasks.find(x => x.id === id)
+  assert.strictEqual(par('q-autre').status, 'pending', 'la question d un AUTRE voyageur reste ouverte')
+  assert.strictEqual(par('prop-autre').status, 'pending_validation', 'sa proposition n est pas retiree')
+  assert.strictEqual(par('diff-autre').status, 'pending_validation', 'son brouillon differe non plus')
+  assert.ok(par('diff-autre').send_after, 'et garde son echeance')
+  assert.doesNotMatch(String(par('prop-autre').summary), /vous avez répondu/)
+})
+
+test('dette 176 : la meme scene SUR UNE RESERVATION ferme toujours — la regle de la dette 166 est intacte', async () => {
+  const t = tables()
+  t.agent_tasks.push(tacheIA({ id: 'q', task_type: 'info_unknown', status: 'pending', summary: 'Parking ?', created_at: recent(85) }))
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Le parking est gratuit ?', time: recent(90) },
+    { bookingId: B, sender: 'host', message: 'Oui.', time: recent(20) }
+  ]
+  const a = charger({ tables: t, messages, mode: 'test', reponse: { type: 'sympathy', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(t.agent_tasks.find(x => x.id === 'q').status, 'done')
+})
+
+test('LE TEST QUI COMPTE (dette 176, A4) : sur le pseudo-fil sans reservation, un « merci » apres une reponse de l hote n est pas ecarte par la regle du remerciement', async () => {
+  const t = tables()
+  const messages = [
+    { sender: 'guest', message: 'Le logement est-il libre le 12 ?', time: recent(60) },
+    { sender: 'host', message: 'Oui.', time: recent(40) },
+    { sender: 'guest', message: 'Merci beaucoup !', time: recent(30) }
+  ]
+  const a = charger({ tables: t, messages, mode: 'test', reponse: { type: 'sympathy', reason: 'merci', auto_reply: 'Avec plaisir !', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(a.appelsIA.length, 1)
+  assert.strictEqual(t.agent_tasks.filter(x => /Remerciement après votre réponse/.test(String(x.summary))).length, 0,
+    'aucune trace « remerciement apres votre reponse » : comportement d avant la dette 166')
+  assert.strictEqual(t.agent_tasks.filter(x => x.status === 'pending_validation').length, 1, 'la proposition est posee, comme avant')
+})
+
+test('dette 176 : fermerApresReponseHote ne lit rien pour un fil sans reservation, quelle que soit sa forme (unknown, vide, absent)', async () => {
+  for (const id of ['unknown', '', null, undefined]) {
+    const t = tables()
+    // Rangee sous la MEME cle que celle passee (review 1 de la dette 176,
+    // constat B) : sans la garde, la lecture la trouverait et la fermerait.
+    t.agent_tasks.push(tacheIA({ id: 'q', book_id: String(id), task_type: 'info_unknown', status: 'pending', summary: 'x', created_at: recent(85) }))
+    const a = charger({ tables: t, messages: [], mode: 'test', reponse: { type: 'sympathy', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+    await a.mod.fermerApresReponseHote(U, P, id, [
+      { source: 'guest', message: 'x', time: recent(90) }, { source: 'host', message: 'y', time: recent(20) }
+    ], bilan())
+    assert.strictEqual(t.agent_tasks[0].status, 'pending', `fil ${JSON.stringify(id)}`)
+  }
+})
