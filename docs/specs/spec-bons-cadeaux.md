@@ -1421,24 +1421,24 @@ montant n'a aucune part « reçue ».
 8. Avant / après : appels et requêtes identiques ; temps SQL des deux fonctions
    mesuré sur staging à la recette (`explain analyze`), écrit au §17.5.
 
-### 17.4 Dettes (numéros à demander au chef de file)
+### 17.4 Dettes (numéros donnés par le chef de file le 7 décembre 2026, inscrites au registre `docs/kb/dettes-v1.md`)
 
-- **Une carte jamais utilisée** devient un revenu à son expiration (montant
-  définitivement acquis) : le bloc Revenus ne le montre pas.
-- **La fiche de réservation** n'affiche pas encore « payé par carte cadeau » :
-  deuxième partie de B2, après le lot 4d du fil Calendrier, pour ne pas toucher
-  ses fichiers en même temps.
-- **Page des bons : chaque utilisation renvoie à sa réservation** (§7.2) : avec
-  le lot A3 (page des bons), qui n'existe pas encore.
-- **Question produit pour le lot C, à poser à Thierry avant de le coder** (relevé
-  en review) : la part carte est comptée « reçue » quelle que soit
-  `gift_cards.origin`. Aujourd'hui seul `'stripe'` est écrit
-  (`lib/bons-cadeaux/webhook.js`), donc c'est juste. Quand le lot C émettra des
-  cartes `origin = 'hote'` (cadeau, geste commercial, sans paiement), leur part
-  s'afficherait « reçue » alors que rien n'a été encaissé.
-- **Le script de parité ne compare que `revenus_du_mois`** : la copie du partage
-  dans `revenus_annee` n'est tenue que par les tests PGlite (cas limites
-  repris un par un sur la vue Année).
+- **178 — une carte jamais utilisée** devient un revenu à son expiration
+  (montant définitivement acquis) : le bloc Revenus ne le montre pas.
+- **179 — la fiche de réservation** n'affiche pas encore « payé par carte
+  cadeau » : deuxième partie de B2, après le lot 4d du fil Calendrier, pour ne
+  pas toucher ses fichiers en même temps.
+- **180 — page des bons : chaque utilisation renvoie à sa réservation** (§7.2) :
+  avec le lot A3 (page des bons), qui n'existe pas encore.
+- **181 — cartes `origin = 'hote'`** : question produit pour le lot C, à poser à
+  Thierry avant de le coder (relevé en review). La part carte est comptée
+  « reçue » quelle que soit `gift_cards.origin`. Aujourd'hui seul `'stripe'` est
+  écrit (`lib/bons-cadeaux/webhook.js`), donc c'est juste. Quand le lot C
+  émettra des cartes offertes par l'hôte (cadeau, geste commercial, sans
+  paiement), leur part s'afficherait « reçue » alors que rien n'a été encaissé.
+- **182 — le script de parité ne compare que `revenus_du_mois`** : la copie du
+  partage dans `revenus_annee` n'est tenue que par les tests PGlite (cas
+  limites repris un par un sur la vue Année).
 
 ### 17.4 bis Review
 
@@ -1457,7 +1457,7 @@ nouvelle review (règle « une review par commit ») :
 4. l'oracle « séjour sans montant » vérifie aussi `sejours` et
    `refuses.montant` ;
 5. le contrôle vérifie la définition, plus seulement les noms ;
-6. cartes `origin = 'hote'` : question produit pour le lot C (§17.4).
+6. cartes `origin = 'hote'` : question produit pour le lot C (§17.4, dette 181).
 
 Mutants tués après correctifs : contrôle réduit à l'existence, garde du NULL
 retirée de `revenus_annee`, filtre de compte retiré de `revenus_annee`,
