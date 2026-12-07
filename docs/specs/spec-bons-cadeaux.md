@@ -1469,3 +1469,21 @@ Sur staging : une vente du moteur payée en partie par carte, versement à venir
 → le bloc Revenus d'Aujourd'hui et la vue Année montrent la part carte en
 « reçu » et le reste en « à venir », total inchangé ; `explain analyze` des deux
 fonctions avant et après la migration.
+
+**Migration appliquée sur staging le 7 décembre 2026 (17:15 Paris), avec
+Thierry.** Fichier byte-identique au dépôt (7 133 caractères, blob `492545fc`).
+Contrôle AVANT : lignes 1 à 3 fausses, ligne 4 vraie — l'état que prévoyait le
+test PGlite des versions du 27 octobre. Contrôle APRÈS : **4/4 vrai**.
+
+Mesure (`explain (analyze, buffers)`, staging, compte de 87 séjours confirmés,
+`booking_attempts` sans carte) :
+
+| fonction | avant | après | lignes rendues |
+|---|---|---|---|
+| `revenus_du_mois` (2025-04) | 2,1 à 3,7 ms, 578 blocs | 3,3 à 3,8 ms, 905 blocs | 1 et 1 |
+| `revenus_annee` (2025) | 2,5 à 3,3 ms, 730 blocs | 3,6 à 4,9 ms, 1 046 blocs | 16 et 16 |
+
+Environ 1 ms et ~320 blocs de plus par appel (la sous-requête sur
+`booking_attempts`), contre ~70 ms de réseau par appel : rien de visible à
+l'écran. ⚠ La base de staging est petite ; la mesure de production se fait à
+l'application en production.
