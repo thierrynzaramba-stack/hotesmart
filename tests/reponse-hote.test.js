@@ -67,3 +67,15 @@ test('questionRepondue : une question posee APRES la reponse, dans une tache cre
   const t = { created_at: T(70), source_thread: [{ source: 'guest', time: T(65) }] }
   assert.equal(R.questionRepondue(t, Date.parse(T(60))), false)
 })
+
+test('dette 176 : filSansReservation reconnait le pseudo-fil sous toutes ses formes, et rien d autre', () => {
+  const { filSansReservation, FIL_SANS_RESERVATION } = require('../lib/guestflow/reponse-hote')
+  assert.equal(FIL_SANS_RESERVATION, 'unknown', 'la cle que le cron donne aux messages sans reservation')
+  for (const id of ['unknown', '', null, undefined]) assert.equal(filSansReservation(id), true, JSON.stringify(id))
+  for (const id of ['BK1', 'STG-RECETTE-GARDE-1', 0, 'Unknown-1', 'unknownX']) assert.equal(filSansReservation(id), false, JSON.stringify(id))
+})
+
+test('dette 176 : la cle du pseudo-fil du cron est bien celle de la regle (pas de seconde copie qui divergerait)', () => {
+  const src = require('node:fs').readFileSync(require.resolve('../lib/cron-classify.js'), 'utf8')
+  assert.match(src, /const bid = m\.bookingId \|\| 'unknown'/, 'le cron range les messages sans reservation sous « unknown »')
+})

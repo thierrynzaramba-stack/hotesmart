@@ -1312,3 +1312,32 @@ test('dette 166, review 1, constat 8 : sans les reponses de l hote, encoreLegiti
     reservations: { parTache: new Map(), echec: false }, echecLecture: { biens: false, reglages: false } })
   assert.deepStrictEqual(r, { ok: false, motif: 'reponses_hote_illisibles' })
 })
+
+// ─── Dette 176 : le pseudo-fil sans réservation n'est pas un fil ───────────
+
+// ⚠ GARDE DÉFENSIVE (review 1 de la dette 176, constat A). En production, une
+// réponse de l'hôte à une demande est stockée avec `booking_id` NUL, que la
+// lecture `.in('booking_id', ['unknown'])` ne trouve jamais : la règle A2 à
+// l'échéance n'a pas mordu sur le pseudo-fil, même sous la 166. Ce test pose la
+// scène qui la ferait mordre (un message rangé sous 'unknown'), SANS instantané
+// de réservation, comme en production : rien ne part, et le brouillon revient
+// à l'hôte pour le vrai motif — pas « expiré » pour un autre voyageur.
+test('LE TEST QUI COMPTE (dette 176, A2 a l echeance) : sur le pseudo-fil sans reservation, une reponse de l hote ne fait PAS expirer le brouillon d un autre voyageur', async () => {
+  const b = bancNominal({ taches: [tache({ book_id: 'unknown', source_thread: filDu(20) })],
+    snapshots: [], messages: [msgHote(5, { booking_id: 'unknown' })] })
+  const envois = []
+  const bilan = await lancer(b, { envoyer: async (...a) => { envois.push(a); return { ok: true, canal: 'ota' } },
+    notifications: { notifierBrouillon: async () => {} } })
+  assert.strictEqual(envois.length, 0, 'rien ne part : pas de reservation, pas de canal')
+  assert.strictEqual(bilan.expirees, 0, 'rien n expire sur le pseudo-fil')
+  const t = b.etat.taches[0]
+  assert.strictEqual(t.status, 'pending_validation', 'le brouillon revient a l hote')
+  assert.match(String(t.summary), /reservation_introuvable/, 'pour son vrai motif')
+  assert.doesNotMatch(String(t.summary), /vous avez répondu/)
+})
+
+test('dette 176 : la meme scene SUR UNE RESERVATION expire toujours — la regle de la dette 166 est intacte', async () => {
+  const b = bancNominal({ taches: [tache({ source_thread: filDu(20) })], messages: [msgHote(5)] })
+  const bilan = await lancer(b, { envoyer: async () => ({ ok: true, canal: 'ota' }) })
+  assert.strictEqual(bilan.expirees, 1)
+})
