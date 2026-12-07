@@ -35,14 +35,17 @@ le site en direct.
 | Q6 | **Périmètre : l'application de l'hôte seule.** Les prestataires gardent leur lien web (`/apps/menages/public`, installable avec son propre manifeste « Ménages »). Une seconde application pour elles pourra venir plus tard. | 2 déc. 2026 |
 | Q7 | **Adresse publique (statut de commerçant) : une adresse de domiciliation**, service payant à souscrire par Thierry avant la déclaration (au plus tard le 1er février 2027). Ni l'adresse personnelle, ni celle de Bagnères. À vérifier dans la Play Console au moment de la déclaration : si l'adresse affichée peut différer de l'adresse légale vérifiée avec la pièce d'identité (non confirmé sur une page officielle de Google). | 2 déc. 2026 |
 | Q7 bis | **Téléphone public : un numéro dédié à HôteSmart** (seconde ligne ou numéro virtuel, souvent fourni avec la domiciliation), pas le portable de Thierry. | 2 déc. 2026 |
+| Q2 bis | **Domaine principal d'HôteSmart : `hotesmart.com`** (réponse de Thierry au chef de file, relayée par ce fil). Cohérent avec Q2. Ce que devient `hotesmart.fr` (redirection vers `.com` ou non) et le fil qui porte le branchement des domaines restent à trancher. | 7 déc. 2026 |
+| Q8 | **Politique de confidentialité : page publique `/confidentialite`** (branche `pwa-lot-5-confidentialite`, PR 38), avec un lien dans l'application (écran de connexion, page Compte). Décisions et trous restants : `docs/kb/confidentialite.md` sur cette branche. | 2-7 déc. 2026 |
+| Q9 | **Reportée** : les 12 testeurs se réunissent quand l'application est construite (étape 4 du §7), pas avant. | 7 déc. 2026 |
 | — | Compte créé le 2 décembre 2026. Déclarations faites à la création : une application prévue ; revenus par **abonnements** ; aucune catégorie sensible ; site déclaré `https://hotesmart.vercel.app` (non public). Vérification d'identité et du téléphone : prévue le 3 décembre. | 2 déc. 2026 |
 
 ## 3. Questions ouvertes (posées à Thierry une par une)
 
-- **Q8 — La politique de confidentialité** : le Play Store exige une page
-  publique. **Il n'en existe aucune aujourd'hui** dans `pages/` ni `public/`.
-- **Q9 — Les 12 testeurs** : une liste d'au moins 12 adresses Gmail, de
-  préférence 15 pour absorber les abandons.
+- **Q9 — Les 12 testeurs** (reportée, voir le tableau) : une liste d'au moins
+  12 adresses Gmail, de préférence 15 pour absorber les abandons. Règle
+  revérifiée le 7 décembre 2026 : 12 testeurs inscrits sans interruption
+  pendant les 14 jours qui précèdent la demande (aide Google Play 14151465).
 - **Q10 — La fiche du Play Store** : description courte et longue, captures
   d'écran, icône 512 × 512, image de présentation 1024 × 500, classification du
   contenu, public cible, section « Sécurité des données ».
