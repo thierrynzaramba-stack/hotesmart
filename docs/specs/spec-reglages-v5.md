@@ -70,7 +70,8 @@ Le doublon disparaît : la clé Brevo se saisit aujourd'hui à deux endroits
 | Élément | Aujourd'hui | Question |
 |---|---|---|
 | Générer un code d'accès à la main (voyageur, début, fin) ; voir les codes | `/apps/serrures` | **déplacé sur la fiche du logement** (Q1) |
-| Envoyer un SMS à la main (destinataire, logement, modèles rapides) ; historique des SMS | `/apps/sms` | Q2 |
+| Envoyer un SMS à la main (destinataire, logement, modèles rapides) | `/apps/sms` | **retiré** (Q2, décision de Thierry) |
+| Historique des SMS (manuels et alertes automatiques) | `/apps/sms` | Q2 bis |
 | Carte « Mes plateformes (Booking, Airbnb…) » | `/connexions` | Q5 : les connexions par logement sont déjà sur la fiche de chaque logement (spec V5). |
 | Cartes « Stripe — Bientôt » et « Airbnb — Bientôt » | `/connexions` | Q5 : elles n'ont aucune fonction. |
 
@@ -102,7 +103,14 @@ liste des rubriques, puis rubrique en plein écran avec retour à la liste
   « Générer un code » (voyageur, début, fin) et la liste de ses codes. La
   serrure appartient au logement ; la clé Seam, elle, reste dans Réglages ›
   Connexions.
-- **Q2 — Le SMS manuel et son historique** : où vont-ils ?
+- **Q2 — Le SMS manuel** : **tranchée le 8 décembre 2026 : on le retire.**
+  Plus d'envoi de SMS à la main (destinataire libre, modèles rapides) ; les SMS
+  automatiques d'HôteSmart continuent. L'action serveur `send` de `/api/sms`
+  n'a alors plus d'écran : son retrait ou son maintien se décide au code (pas
+  de fonction en double, pas de porte sans écran).
+- **Q2 bis — L'historique des SMS** : il liste aussi les SMS d'alerte
+  automatiques envoyés à l'hôte (`sms_logs`, écrit par `lib/cron-alerting.js`).
+  Retiré avec l'outil, ou gardé en lecture ?
 - **Q3 — La clé Stripe des réservations directes** : dans Connexions, comme
   le veut D3 ?
 - **Q4 — Réservation directe** dans le menu ≡ : retirée (elle est sur la fiche
