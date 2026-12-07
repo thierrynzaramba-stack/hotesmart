@@ -318,6 +318,34 @@ const COMPAREES = COLONNES.filter(c => c !== 'derive_le')
   console.log(`\n── Etage 2 : revenus_du_mois / revenus_hors_mois contre lib/revenus/mois.js ──`)
   console.log(`  ${comptes.length} compte(s), mois ${moisAComparer[0]} → ${moisAComparer[moisAComparer.length - 1]}`)
 
+  // ⚠ LA PART CARTE CADEAU (lot B2, D14), LUE COMME LES AGREGATS LA LISENT :
+  // `booking_attempts.gift_card_cents` par `provider_booking_id`, compte par
+  // compte, la plus grande si deux tentatives portent la meme reference. Sans
+  // elle, l'oracle mettrait « a venir » ce que le SQL met « recu », et
+  // l'etage 2 rougirait sur chaque sejour paye en partie par carte.
+  // Peu de lignes (une par vente du moteur payee par carte), donc lecture
+  // unique ; bornee quand meme, et une page pleine est un ECHEC, pas un
+  // silence (PostgREST rend 1000 lignes sans erreur).
+  const { data: tentativesCarte, error: eCarte } = await sb.from('booking_attempts')
+    .select('user_id, provider_booking_id, gift_card_cents')
+    .gt('gift_card_cents', 0)
+    .not('provider_booking_id', 'is', null)
+    .range(0, 999)
+  if (eCarte) {
+    console.error(`\nECHEC : lecture des parts carte cadeau — ${eCarte.message}`)
+    process.exit(1)
+  }
+  if ((tentativesCarte || []).length >= 1000) {
+    console.error('\nECHEC : 1000 tentatives payees par carte ou plus — la lecture est a paginer.')
+    process.exit(1)
+  }
+  const carteParResa = new Map()
+  for (const t of tentativesCarte || []) {
+    const cle = `${t.user_id}|${t.provider_booking_id}`
+    carteParResa.set(cle, Math.max(carteParResa.get(cle) || 0, Number(t.gift_card_cents) || 0))
+  }
+  console.log(`  ${carteParResa.size} reservation(s) payee(s) en partie par carte cadeau`)
+
   let sejoursVus = 0
   let moisAvecSejours = 0
   let appels = 0
@@ -338,7 +366,8 @@ const COMPAREES = COLONNES.filter(c => c !== 'derive_le')
       const montant = netDuSejour(s, r, null)
       if (estUnBlocage(s, r, montant && montant.valeur != null)) { blocagesExclus++; continue }
       pourOracle.push({
-        booking_id: l.booking_id, property_id: l.property_id, snapshot: s, raw: r
+        booking_id: l.booking_id, property_id: l.property_id, snapshot: s, raw: r,
+        carte_cadeau_cents: carteParResa.get(`${compte}|${l.booking_id}`) || 0
       })
     }
 
