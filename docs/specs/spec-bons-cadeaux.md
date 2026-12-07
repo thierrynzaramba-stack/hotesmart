@@ -1487,3 +1487,29 @@ Environ 1 ms et ~320 blocs de plus par appel (la sous-requête sur
 `booking_attempts`), contre ~70 ms de réseau par appel : rien de visible à
 l'écran. ⚠ La base de staging est petite ; la mesure de production se fait à
 l'application en production.
+
+**Recette sur staging, 7 décembre 2026 (22 h 05 – 22 h 20), Thierry présent :
+conforme.** Choix de Thierry : un séjour de TEST écrit en base, plutôt qu'une
+vente réelle — staging n'est relié à aucun canal, donc une réservation par le
+moteur y est refusée et ne crée aucun séjour (§16, recette B1).
+
+- Séjour `RECETTE-B2-CARTE` sur « Recette — Studio Centre », 17 → 18 décembre,
+  120 € net, versement le 10 décembre (à venir) ; tentative `booked` qui porte
+  50 € de la carte de test `…PMZK` (dont le solde est resté à 200 € : une
+  tentative seule ne touche pas la carte).
+- ⚠ Le bloc restait d'abord sur « calcul en cours » : la sonde
+  `revenus_calcul_incomplet` refuse tout le bloc tant qu'une ligne du compte
+  n'est pas dérivée, et quatre séjours de test d'autres recettes
+  (`STG-RES-QC-AVANT`, `STG-RES-QC-APRES`, `STG-RECETTE-BALISES-1`,
+  `STG-RECETTE-GARDE-1`) ne l'étaient pas, en plus du mien. Marqués dérivés le
+  temps de la recette, puis remis à `NULL`.
+
+| # | pièce | attendu | constaté |
+|---|---|---|---|
+| 1 | Bloc Revenus, décembre 2026 | 120 €, reçu 50 €, à venir 70 € ; Studio Centre 1 séjour 50 / 70 / 120 | conforme (Thierry) |
+| 2 | Vue Année 2026 | Studio Centre 120 €, total 10 800 € ; courbe en trait plein jusqu'à décembre (50 € reçus) au lieu d'un pointillé après octobre | conforme ; le trait plein convient à Thierry |
+
+**Retour arrière fait** : séjour et tentative de test supprimés, les quatre
+lignes des autres recettes remises non dérivées (`non_derives = 4`, l'état
+d'avant), carte `…PMZK` à 200 €. La migration, elle, reste appliquée sur
+staging.
