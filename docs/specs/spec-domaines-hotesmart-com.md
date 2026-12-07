@@ -86,7 +86,8 @@ staging : rien à changer.
   tableau de bord (règle des secrets : on ne fait pas `vercel env pull`).
 - **Webhooks entrants** (Stripe, Channex, Brevo inbound) : configurés sur
   `hotesmart.vercel.app/api/...`. **Ils restent là** : ce domaine reste valide
-  et n'est jamais redirigé pour `/api` (§4.1).
+  et n'est jamais redirigé pour `/api` (§4.1). Les webhooks Stripe que le code
+  enregistre pour chaque hôte y restent aussi (§6 ter).
 
 ## 4. Ce qui casse si on bascule à moitié
 
@@ -209,14 +210,14 @@ autorisation CORS. Passager : un rechargement règle tout. Noté, pas corrigé.
   vers la production (même défaut que B5 de la facture voyageur).
   L'invitation ne retombe plus sur l'en-tête `host` de la requête.
 - **`vercel.json`**, en tête des `redirects` : pages de
-  `hotesmart.vercel.app` → `https://www.hotesmart.com/:chemin`, **sauf `/api`,
-  `/api/` et ses sous-chemins** (motif `/:chemin((?!api(?:/|$)).*)`), en
+  `hotesmart.vercel.app` → `https://www.hotesmart.com/:chemin`, **sauf toute
+  forme de `/api`** (motif `/:chemin((?!/*[aA][pP][iI](?:/|$)).*)`), en
   temporaire (`permanent: false`) jusqu'à la recette. La chaîne de requête
-  suit. Compilé par `@vercel/routing-utils` 6 : `^(?:/((?!api(?:/|$)).*))$`.
-  Renvoyés : `/`, `/login`, `/apicole`, `/apps/menages/public`,
-  `/.well-known/…`. Servis : `/api`, `/api/`, `/api/cron`,
-  `/api/book-webhook/…`. `/API/…` et `//api/…` restent renvoyés (la règle est
-  sensible à la casse) ; aucun appelant ne les emploie.
+  suit. Compilé par `@vercel/routing-utils` 6 :
+  `^(?:/((?!/*[aA][pP][iI](?:/|$)).*))$`. Renvoyés : `/`, `/login`,
+  `/apicole`, `/pages/diagnostic`, `/apps/menages/public`, `/.well-known/…`.
+  Servis : `/api`, `/api/`, `/api/cron`, `/api/book-webhook/…`, `/API/cron`,
+  `/Api/…`, `//api/cron`.
 - Restent volontairement sur l'ancienne adresse : `DOMAINES_APP` (CIBLE des
   webhooks Channex, §4.3), et les scripts locaux de `scripts/`.
   `pages/diagnostic.html`, elle, est renvoyée vers www comme les autres pages :
@@ -233,6 +234,42 @@ autorisation CORS. Passager : un rechargement règle tout. Noté, pas corrigé.
   liste de s'élargir ; une copie plantée de l'adresse ou une lecture
   `env['APP_URL']` / `{ APP_URL } = process.env` fait rougir le test.
 - Reviews : `docs/recette/reviews-domaines.md`.
+
+### 6 ter. Constats 2 et 3 de la review 1 : traitement écrit avant la prod
+
+Demandé par le chef de file le 7 décembre 2026, après le merge dans
+`staging` (`6b3dc22c`). Corrigés tous les deux, sur le go de Thierry du même
+soir : aucun n'est laissé à une acceptation.
+
+**Constat 2 (argent) — les webhooks Stripe des hôtes.** `lib/stripe-hote.js`
+fabriquait l'URL du webhook de chaque hôte sur l'adresse publique : dès
+l'étape 3 du §6 (`APP_URL` = www), les nouveaux webhooks se seraient
+enregistrés sur `www.hotesmart.com`, contre D1 et §3.3, et sur
+`hotesmart.com` sans www Stripe n'aurait pas suivi le 308.
+- `lib/adresse-publique.js` porte maintenant **deux** adresses :
+  `adressePublique()` pour les pages et les liens, `adresseDesWebhooks()` pour
+  les webhooks. En production (adresse publique = `www.hotesmart.com`, quelle
+  que soit la forme posée dans la variable), `adresseDesWebhooks()` rend
+  `https://hotesmart.vercel.app` : le même déploiement, sans DNS extérieur, là
+  où pointent déjà tous les webhooks enregistrés. Ailleurs (staging, banc
+  local), elle rend l'adresse publique, comme avant le lot.
+- `urlWebhook` (enregistrement chez Stripe ET repli manuel affiché à l'hôte)
+  la consomme. Les liens de retour du paiement restent sur www (§4.1).
+- C'est le **seul** webhook que le code fabrique depuis l'adresse publique
+  (mesuré : `git grep` sur `api/` et `lib/`) ; ceux de Channex ont leur cible
+  fixe (`DOMAINES_APP`), ceux de Stripe plateforme et Brevo se règlent hors du
+  dépôt (§3.3).
+- La famille `hotesmart.com` / `hotesmart.fr` est en plus ramenée à www, et
+  http forcé en https (reviews 1 et 2) : aucune forme posée dans une variable
+  ne fait plus viser une adresse renvoyée.
+
+**Constat 3 — les formes de `/api` renvoyées.** Le motif exclut maintenant
+`/api` seul, toute casse (`/API`, `/Api`) et les slashs doublés (`//api`). Le
+test reconstruit le motif depuis la règle de `vercel.json` (plus de copie à la
+main) et éprouve ces formes.
+
+Contre-épreuve : contre la tête d'avant (`b3104a7e`), les deux tests modifiés
+rougissent (webhooks en production, formes de `/api`).
 
 ## 7. Case performance
 

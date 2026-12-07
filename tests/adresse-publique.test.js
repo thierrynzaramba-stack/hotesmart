@@ -52,10 +52,39 @@ test('l’adresse sans www est ramenée à www : Vercel la renvoie en 308, /api 
   // Un domaine qui CONTIENT le nom n'est pas de la famille.
   assert.equal(adressePublique({ APP_URL: 'https://hotesmart.com.example' }), 'https://hotesmart.com.example')
   assert.equal(adressePublique({ APP_URL: 'https://faux-hotesmart.com' }), 'https://faux-hotesmart.com')
-  const { urlWebhook } = require('../lib/stripe-hote')
+})
+
+test('les webhooks Stripe des hôtes restent sur hotesmart.vercel.app en production (D1, review 1 constat 2)', () => {
+  // Les PAGES vont sur www ; les WEBHOOKS restent sur l'adresse du déploiement
+  // de production, qui ne dépend d'aucun DNS extérieur, et un webhook ne suit
+  // pas une redirection. Demandé par écrit par le chef de file avant la prod.
+  const { adresseDesWebhooks } = require('../lib/adresse-publique')
+  for (const env of [{}, { APP_URL: 'https://www.hotesmart.com' }, { APP_URL: 'https://hotesmart.com' },
+    { APP_URL: 'http://www.hotesmart.com/' }, { PUBLIC_BASE_URL: 'https://www.hotesmart.fr' }]) {
+    assert.equal(adresseDesWebhooks(env), 'https://hotesmart.vercel.app', JSON.stringify(env))
+  }
+  // Ailleurs, l'adresse publique sert aussi aux webhooks, comme avant : staging
+  // enregistre les siens chez lui, le banc local aussi.
+  assert.equal(adresseDesWebhooks({ APP_URL: 'https://hotesmart-staging.vercel.app' }), 'https://hotesmart-staging.vercel.app')
+  assert.equal(adresseDesWebhooks({ APP_URL: 'http://localhost:3000' }), 'http://localhost:3000')
+  assert.equal(adresseDesWebhooks({ APP_URL: 'https://hotesmart.vercel.app' }), 'https://hotesmart.vercel.app')
+
+  // Et c'est bien l'adresse que lib/stripe-hote.js enregistre chez Stripe, et
+  // affiche à l'hôte dans le repli manuel — pendant que les liens de retour du
+  // paiement, eux, vont sur www.
+  const S = require('../lib/stripe-hote')
   const avant = process.env.APP_URL
-  process.env.APP_URL = 'https://hotesmart.com'
-  try { assert.equal(urlWebhook('j'), 'https://www.hotesmart.com/api/book-webhook/j') } finally {
+  try {
+    for (const v of ['https://www.hotesmart.com', 'https://hotesmart.com']) {
+      process.env.APP_URL = v
+      assert.equal(S.urlWebhook('j'), 'https://hotesmart.vercel.app/api/book-webhook/j', v)
+      assert.equal(S.base(), 'https://www.hotesmart.com', v)
+    }
+    delete process.env.APP_URL
+    assert.equal(S.urlWebhook('j'), 'https://hotesmart.vercel.app/api/book-webhook/j')
+    process.env.APP_URL = 'https://hotesmart-staging.vercel.app'
+    assert.equal(S.urlWebhook('j'), 'https://hotesmart-staging.vercel.app/api/book-webhook/j')
+  } finally {
     if (avant === undefined) delete process.env.APP_URL; else process.env.APP_URL = avant
   }
 })
@@ -66,9 +95,11 @@ test('LE TEST QUI COMPTE : plus aucune adresse du site recopiée dans le code se
   // Channex : le webhook est enregistré sur cette adresse (ses /api restent
   // servies), et ajouter un domaine à cette liste est une décision de sécurité
   // (le corps du webhook porte le secret partagé).
+  // Et l'adresse des webhooks de production, dans la source unique (D1).
   const permis = new Set([
     "api/channel-events.js:const DOMAINES_APP = ['hotesmart.vercel.app']",
-    "api/channel-webhook.js:const DOMAINES_APP = ['hotesmart.vercel.app']"
+    "api/channel-webhook.js:const DOMAINES_APP = ['hotesmart.vercel.app']",
+    "lib/adresse-publique.js:const ADRESSE_WEBHOOKS_PRODUCTION = 'https://hotesmart.vercel.app'"
   ])
   const trouves = []
   for (const f of [...fichiers('api'), ...fichiers('lib')]) {
@@ -112,24 +143,27 @@ test('les pages de hotesmart.vercel.app renvoient vers www.hotesmart.com, jamais
   const regle = (v.redirects || [])[0]
   // En TÊTE : une règle plus haut capterait l'ancienne adresse avant elle.
   assert.deepEqual(regle, {
-    source: '/:chemin((?!api(?:/|$)).*)',
+    source: '/:chemin((?!/*[aA][pP][iI](?:/|$)).*)',
     has: [{ type: 'host', value: 'hotesmart.vercel.app' }],
     destination: 'https://www.hotesmart.com/:chemin',
     // Temporaire tant que la recette n'est pas faite : un 308 se garde en
     // cache chez le visiteur et ne se rattrape pas.
     permanent: false
   })
-  // Le motif, tel que Vercel le compile (@vercel/routing-utils 6.6, relevé en
-  // review 1) : /api, /api/ et ses sous-chemins ne sont jamais renvoyés —
-  // Stripe, Channex, Brevo et le cron appellent hotesmart.vercel.app/api, et un
-  // webhook ne suit pas une redirection. (`/API/…` et `//api/…`, formes
-  // qu'aucun appelant n'emploie, restent renvoyés : la règle est sensible à
-  // la casse.)
-  const motif = /^(?:\/((?!api(?:\/|$)).*))$/
-  for (const p of ['/', '/login', '/apicole', '/pages/abonnement.html', '/apps/menages/public', '/.well-known/assetlinks.json']) {
+  // Le motif, tel que Vercel le compile (@vercel/routing-utils 6.6 :
+  // `/:chemin(X)` devient `^(?:/(X))$`), reconstruit depuis la règle elle-même
+  // et non recopié. AUCUNE forme de /api n'est renvoyée — ni /api seul, ni en
+  // majuscules (la règle de Vercel est sensible à la casse), ni derrière des
+  // slashs doublés : Stripe, Channex, Brevo et le cron appellent
+  // hotesmart.vercel.app/api, et un webhook ne suit pas une redirection
+  // (review 1, constat 3, relancé par le chef de file avant la prod).
+  const interieur = regle.source.match(/^\/:chemin\((.*)\)$/)[1]
+  const motif = new RegExp(`^(?:/(${interieur}))$`)
+  for (const p of ['/', '/login', '/apicole', '/Apicole', '/pages/abonnement.html', '/pages/diagnostic', '/apps/menages/public', '/.well-known/assetlinks.json']) {
     assert.ok(motif.test(p), `${p} doit être renvoyé`)
   }
-  for (const p of ['/api', '/api/', '/api/cron', '/api/book-webhook/x', '/api/channel-events', '/api/inbound-email']) {
+  for (const p of ['/api', '/api/', '/api/cron', '/api/book-webhook/x', '/api/channel-events', '/api/inbound-email',
+    '/API', '/API/cron', '/Api/book-webhook/x', '//api/cron', '///API/']) {
     assert.ok(!motif.test(p), `${p} ne doit pas être renvoyé`)
   }
   // Seule l'ancienne adresse est visée : ni staging, ni les previews.
