@@ -1,6 +1,6 @@
 # Spec — Réglages V5 : la page à rubriques et le menu ≡ définitif
 
-Statut : **brouillon, en questions** (7 décembre 2026). Fil logements.
+Statut : **questions tranchées le 8 décembre 2026 ; case performance à mesurer**. Fil logements.
 Branche `reglages-v5`, partie de `main` `c95b146e`.
 Maquette validée : https://claude.ai/artifact/L7AGZ13oqBeDh53uaRLm6m (ordinateur,
 téléphone, menu ≡).
@@ -47,7 +47,7 @@ des six autres pages V5 (liste « Outils » recopiée sept fois) ;
 | Réglages (titulaire) | conservé | il mène à la nouvelle page. |
 | Avis, Charges, Aide, langue, Déconnexion | conservés | inchangés (maquette, cadre « Menu ≡ »). |
 | Outils › YieldFlow | **retiré du menu** | D2 : bouton de la page Calendrier. |
-| Outils › Réservation directe | à trancher (Q4) | la spec V5 la met sur la fiche de chaque logement. |
+| Outils › Réservation directe | **déplacée : entrée propre du menu ≡** | Q4 (décision de Thierry) : elle garde une entrée à elle, titulaire seul comme aujourd'hui. |
 | Outils › Serrures, SMS, Connexions, Abonnement | **déplacés** | rubriques de Réglages (D3). |
 | La liste « Outils » recopiée dans sept pages | **retirée** | plus de section Outils ; `renderMenu` n'en reçoit plus. |
 
@@ -72,8 +72,8 @@ Le doublon disparaît : la clé Brevo se saisit aujourd'hui à deux endroits
 | Générer un code d'accès à la main (voyageur, début, fin) ; voir les codes | `/apps/serrures` | **déplacé sur la fiche du logement** (Q1) |
 | Envoyer un SMS à la main (destinataire, logement, modèles rapides) | `/apps/sms` | **retiré** (Q2, décision de Thierry) |
 | Historique des SMS (manuels et alertes automatiques) | `/apps/sms` | **déplacé en lecture** sous la carte Brevo de Connexions (Q2 bis) |
-| Carte « Mes plateformes (Booking, Airbnb…) » | `/connexions` | Q5 : les connexions par logement sont déjà sur la fiche de chaque logement (spec V5). |
-| Cartes « Stripe — Bientôt » et « Airbnb — Bientôt » | `/connexions` | Q5 : elles n'ont aucune fonction. |
+| Carte « Mes plateformes (Booking, Airbnb…) » | `/connexions` | **retirée** (Q5) : la fiche de chaque logement porte « Connecter / Gérer les connexions » (`connecterHtml`, `shared/logement-fiche.js`), et la modale de la carte est marquée « EN SOMMEIL » dans la page. |
+| Cartes « Stripe — Bientôt » et « Airbnb — Bientôt » | `/connexions` | **retirées** (Q5) : aucune fonction. |
 
 ### 3.4 Ce qui reste hors du lot
 
@@ -117,18 +117,23 @@ liste des rubriques, puis rubrique en plein écran avec retour à la liste
   8 décembre 2026 : dans Réglages › Connexions** (carte Stripe, clé restreinte
   `rk_`, la clé secrète `sk_` toujours refusée). Elle quitte l'app Réservation
   directe.
-- **Q4 — Réservation directe** dans le menu ≡ : retirée (elle est sur la fiche
-  de chaque logement) ?
-- **Q5 — Les cartes sans fonction** (« Mes plateformes », « Stripe — Bientôt »,
-  « Airbnb — Bientôt ») : retirées ?
+- **Q4 — Réservation directe** : **tranchée le 8 décembre 2026 : une entrée à
+  elle dans le menu ≡** (l'app ne change pas dans ce lot ; sa clé Stripe passe
+  dans Connexions, Q3).
+- **Q5 — Les cartes sans fonction** : **tranchée le 8 décembre 2026 :
+  retirées** (« Mes plateformes », « Stripe — Bientôt », « Airbnb — Bientôt »).
+
+Toutes les questions sont tranchées. Reste la case performance (§4), mesurée
+avant le premier code.
 
 ## 7. Découpage proposé (après les questions)
 
 1. Coquille V5 + Mon compte, Équipe et droits, Notifications ; `/settings` et
    `/pages/compte.html` servis par la nouvelle page.
 2. Connexions et Abonnement.
-3. Menu ≡ sans Outils, redirections des anciennes pages, et ce que les
-   questions Q1-Q2 auront décidé.
+3. Menu ≡ sans Outils (Réservation directe en entrée propre), code d'accès
+   manuel sur la fiche du logement (Q1), retrait de l'envoi manuel de SMS (Q2),
+   redirections des anciennes pages.
 
 Chaque étape : desktop et mobile ensemble, une relecture, recette staging avec
 Thierry, prod sur son go.
