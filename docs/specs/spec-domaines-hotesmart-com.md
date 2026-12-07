@@ -1,0 +1,164 @@
+# Spec — HôteSmart servi sur www.hotesmart.com
+
+Chantier porté par le fil PWA (décision de Thierry du 7 décembre 2026).
+Prérequis du lot 5 PWA (application Android) : l'application ouvre le domaine
+définitif, inscrit en dur dans l'application (spec `spec-pwa-lot5-play-store.md`,
+Q2 et Q2 bis, branche `pwa-lot-5-play-store-spec`).
+
+**Rien de ce document n'est codé.** Il est soumis à Thierry avant la première
+ligne. Les questions se posent une par une (§5).
+
+## 1. Décisions déjà prises
+
+| # | Décision | Date |
+|---|---|---|
+| D0 | **Domaine principal : `hotesmart.com`.** | 7 déc. 2026 |
+| D0 bis | **Adresse canonique : `www.hotesmart.com`** ; `hotesmart.com` y renvoie (308, réglage Vercel, recommandation de Vercel suivie, comme `www.hotesmart.fr` déjà branché). | 7 déc. 2026 |
+| D0 ter | Le chantier est porté par le fil PWA. | 7 déc. 2026 |
+
+## 2. État mesuré (7 décembre 2026, 22 h)
+
+**Fait ce soir, sur « fais-le » puis « oui » de Thierry, dans son Chrome :**
+
+- Vercel, projet `hotesmart` : `www.hotesmart.com` ajouté en Production,
+  `hotesmart.com` en redirection 308 vers lui. Statut : *Valid Configuration*,
+  certificats émis.
+- IONOS, zone `hotesmart.com` : `A @` passé de `217.160.0.163` (parking IONOS)
+  à `216.150.1.1` ; supprimés `AAAA @`, `A www`, `AAAA www` (parking, anciennes
+  valeurs `217.160.0.163` et `2001:8d8:100f:f000::200`) ; ajouté `CNAME www →
+  d152dedee283ecd0.vercel-dns-017.com.` IONOS a désactivé de lui-même le TXT
+  `_dep_ws_mutex` (marqueur de son hébergement). **Enregistrements e-mail (MX,
+  SPF, DKIM, DMARC, autodiscover) intacts.**
+- Vérifié : `https://hotesmart.com/login` aboutit sur
+  `https://www.hotesmart.com/login`, écran de connexion d'HôteSmart.
+
+**Déjà en place avant ce soir :** `www.hotesmart.fr` en Production sur le
+projet (*Valid Configuration*). `reply.hotesmart.fr` (MX Brevo, réponses des
+voyageurs) et `contact@hotesmart.fr` (renvoi IONOS) ne sont pas touchés.
+
+**Ce qui n'est pas fait : HôteSmart ne connaît pas encore ce domaine.** Il
+sert les pages, mais tout ce que le serveur fabrique pointe encore vers
+`hotesmart.vercel.app`.
+
+## 3. Inventaire : ce qui écrit l'adresse du site
+
+### 3.1 Dans le code (`git grep hotesmart.vercel.app`, `origin/main` `fd22b55`)
+
+Toutes ces lignes suivent la même forme : variable d'environnement
+(`APP_URL`, `PUBLIC_BASE_URL`), sinon repli en dur sur `hotesmart.vercel.app`.
+
+| fichier | ce qui est construit |
+|---|---|
+| `api/stripe.js` | retours de paiement de l'abonnement, portail client |
+| `api/book-pay.js`, `lib/stripe-hote.js` | retours de paiement de la réservation directe |
+| `lib/bons-cadeaux/regles.js` | liens du bon cadeau, retours de paiement |
+| `lib/factures-voyageur.js` | lien de la demande de facture |
+| `api/booking-links.js` | liens de réservation directe |
+| `lib/notifications/textes.js` | liens des e-mails et SMS de notification |
+| `api/menages.js` (3), `api/menages-public.js`, `lib/cleaning/sync-menages-entite.js` (3), `lib/cleaning/relance-validation.js` | liens des prestataires (SMS, e-mails) |
+| `api/membres.js` | lien d'invitation d'un membre (repli sur l'en-tête `host`) |
+| `api/channel-airbnb-connect.js` | **page de retour de la connexion Airbnb** (voir §4.2) |
+| `lib/push/cles.js` | sujet VAPID (repli seulement : l'e-mail fondateur passe avant) |
+| `api/channel-events.js`, `api/channel-webhook.js` | `DOMAINES_APP` : hôtes autorisés pour l'adresse de webhook (garde de sécurité) |
+| `lib/ia/openrouter.js` | en-tête `HTTP-Referer` (sans effet fonctionnel) |
+| `pages/diagnostic.html` | adresse d'enregistrement du webhook Channex |
+| `scripts/*.js` (4) | outils locaux |
+
+### 3.2 Côté navigateur
+
+Le front construit ses liens avec `location.origin` (mot de passe oublié,
+lien prestataire, notifications) : il suit le domaine où il est ouvert.
+`shared/config.js` cible la base de production pour tout domaine hors
+staging : rien à changer.
+
+### 3.3 Hors du dépôt
+
+- **Supabase Auth** : *Site URL* et *Redirect URLs*. Le lien « mot de passe
+  oublié » demande `location.origin + /pages/reset-password.html` : refusé si
+  `www.hotesmart.com` n'est pas dans la liste, et Supabase renvoie alors vers
+  la *Site URL*.
+- **Variables Vercel** `APP_URL` et `PUBLIC_BASE_URL` (production) : leur
+  présence et leur valeur sont à lire **par leur nom seulement** dans le
+  tableau de bord (règle des secrets : on ne fait pas `vercel env pull`).
+- **Webhooks entrants** (Stripe, Channex, Brevo inbound) : configurés sur
+  `hotesmart.vercel.app/api/...`. **Ils restent là** : ce domaine reste valide
+  et n'est jamais redirigé pour `/api` (§4.1).
+
+## 4. Ce qui casse si on bascule à moitié
+
+### 4.1 Une seule origine pour l'utilisateur
+
+La session (Supabase), le cache d'écran, le service worker et les abonnements
+aux notifications sont **liés à l'origine**. Un hôte connecté sur
+`hotesmart.vercel.app` n'est pas connecté sur `www.hotesmart.com`.
+
+Conséquence : changer `APP_URL` seul enverrait l'hôte, après un paiement, sur
+une origine où il n'est pas connecté. Le basculement doit donc faire les deux
+en même temps :
+1. le serveur fabrique ses liens en `www.hotesmart.com` ;
+2. les **pages** de `hotesmart.vercel.app` renvoient vers `www.hotesmart.com`
+   (redirection par hôte dans `vercel.json`, `has: host`), **jamais `/api`** :
+   un webhook ne suit pas une redirection, et Stripe, Channex et Brevo
+   continuent d'appeler `hotesmart.vercel.app/api`.
+
+### 4.2 La connexion Airbnb
+
+La page de retour est construite sur `APP_URL`, et elle passe la main à la
+fenêtre qui l'a ouverte par `postMessage` limité à **sa propre origine**. Si
+l'hôte a ouvert l'assistant sur une autre origine que `APP_URL`, le message
+est perdu et la connexion Airbnb semble ne jamais aboutir. Le §4.1 ferme ce
+cas (une seule origine) ; le code peut aussi construire l'adresse de retour
+depuis l'origine de la page appelante, validée contre la liste des domaines
+de l'application.
+
+### 4.3 La garde des webhooks Channex
+
+`DOMAINES_APP` refuse d'enregistrer un webhook vers un hôte inconnu : c'est
+une garde de sécurité (le corps du webhook porte le secret partagé). Elle
+**reste** sur `hotesmart.vercel.app` : on n'y ajoute un domaine que si un
+webhook doit y être enregistré, et ce n'est pas le cas.
+
+### 4.4 Les prestataires
+
+Leurs liens partent par SMS et e-mail. Ceux déjà envoyés pointent vers
+`hotesmart.vercel.app/apps/menages/public?token=…` ; avec le §4.1, ils
+redirigent et continuent de marcher. Une prestataire qui a installé l'app
+ménage sur `hotesmart.vercel.app` devra la réinstaller depuis le nouveau
+domaine, et réactiver ses notifications : **à décider** (§5, Q-D3).
+
+## 5. Questions pour Thierry (une par une)
+
+- **Q-D1 — Que devient `hotesmart.vercel.app` ?** Proposition : ses pages
+  redirigent vers `www.hotesmart.com` (§4.1), `/api` reste servi pour les
+  webhooks. Chaque hôte se reconnecte une fois.
+- **Q-D2 — Que devient `hotesmart.fr` ?** `www.hotesmart.fr` sert aujourd'hui
+  le site directement. Proposition : redirection vers `www.hotesmart.com`,
+  sans toucher à `reply.hotesmart.fr` ni à `contact@hotesmart.fr` (la
+  redirection est un réglage du site, pas des e-mails).
+- **Q-D3 — Les prestataires qui ont installé l'app ménage** : les prévenir de
+  la réinstaller, ou garder leur lien sur l'ancien domaine (sans redirection
+  pour `/apps/menages`) ?
+- **Q-D4 — Quand basculer.** Le basculement touche la connexion et le
+  paiement : Thierry présent pour la recette juste après (règle 5 de la file).
+
+## 6. Ordre des gestes (après les réponses)
+
+1. Branche `domaines-hotesmart-com` partie de `main` : une constante unique
+   pour l'adresse publique (au lieu de 20 replis recopiés), la redirection par
+   hôte dans `vercel.json` (pages seulement), l'adresse de retour Airbnb, les
+   tests. Review, puis recette sur staging.
+2. Supabase Auth (prod) : *Site URL* `https://www.hotesmart.com`, *Redirect
+   URLs* : ajouter `https://www.hotesmart.com/**` (garder l'ancien domaine
+   pendant la transition).
+3. Vercel (prod) : `APP_URL` et `PUBLIC_BASE_URL` = `https://www.hotesmart.com`.
+4. Merge en production par le chef de file, sur le go de Thierry.
+5. Recette avec Thierry : connexion, mot de passe oublié, invitation d'un
+   membre, paiement de test de l'abonnement (Stripe TEST), connexion Airbnb,
+   lien prestataire, notification.
+6. Le domaine se communique (site public, e-mails, Play Store).
+
+## 7. Case performance
+
+Sans objet pour les huit points : aucune requête ni aucun fichier en plus. La
+redirection par hôte coûte un aller-retour une seule fois par ancien lien.
+Mesure avant/après : sans objet (aucun écran ne change).
