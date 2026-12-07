@@ -1481,9 +1481,11 @@ Le cron range sous une seule clé, `'unknown'`, tous les messages SANS
 réservation d'un bien — donc les demandes avant réservation de voyageurs
 différents. Au premier passage de la dette 166 en production, une réponse de
 l'hôte à UNE demande a fermé ou retiré 9 tâches de trois conversations du même
-bien. Depuis la dette 176, aucune des règles ci-dessus (A1, A2 au passage du
-cron et à l'échéance, A4) ne s'applique à ce pseudo-fil : il garde le
-comportement d'avant. La règle vit à un seul endroit, `filSansReservation`
+bien : une seule à raison, huit à tort. Depuis la dette 176, aucune des règles
+ci-dessus (A1 et A2 au passage du cron, A4) ne s'applique à ce pseudo-fil : il
+garde le comportement d'avant. À l'échéance (A2), la même garde est posée, mais
+elle est défensive : une réponse de l'hôte à une demande est stockée avec
+`booking_id` nul, que la lecture des réponses ne trouve pas. La règle vit à un seul endroit, `filSansReservation`
 (`lib/guestflow/reponse-hote.js`). Le remède durable — regrouper ces messages
 par `provider_thread_id` — est au registre, rattaché à la dette 129.
 

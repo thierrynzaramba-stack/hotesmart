@@ -766,7 +766,9 @@ test('LE TEST QUI COMPTE (dette 176, A4) : sur le pseudo-fil sans reservation, u
 test('dette 176 : fermerApresReponseHote ne lit rien pour un fil sans reservation, quelle que soit sa forme (unknown, vide, absent)', async () => {
   for (const id of ['unknown', '', null, undefined]) {
     const t = tables()
-    t.agent_tasks.push(tacheIA({ id: 'q', book_id: id == null ? 'unknown' : (id || 'unknown'), task_type: 'info_unknown', status: 'pending', summary: 'x', created_at: recent(85) }))
+    // Rangee sous la MEME cle que celle passee (review 1 de la dette 176,
+    // constat B) : sans la garde, la lecture la trouverait et la fermerait.
+    t.agent_tasks.push(tacheIA({ id: 'q', book_id: String(id), task_type: 'info_unknown', status: 'pending', summary: 'x', created_at: recent(85) }))
     const a = charger({ tables: t, messages: [], mode: 'test', reponse: { type: 'sympathy', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
     await a.mod.fermerApresReponseHote(U, P, id, [
       { source: 'guest', message: 'x', time: recent(90) }, { source: 'host', message: 'y', time: recent(20) }
