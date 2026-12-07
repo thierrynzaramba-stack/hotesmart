@@ -69,7 +69,7 @@ Le doublon disparaît : la clé Brevo se saisit aujourd'hui à deux endroits
 
 | Élément | Aujourd'hui | Question |
 |---|---|---|
-| Générer un code d'accès à la main (voyageur, début, fin) ; voir les codes | `/apps/serrures` | Q1 |
+| Générer un code d'accès à la main (voyageur, début, fin) ; voir les codes | `/apps/serrures` | **déplacé sur la fiche du logement** (Q1) |
 | Envoyer un SMS à la main (destinataire, logement, modèles rapides) ; historique des SMS | `/apps/sms` | Q2 |
 | Carte « Mes plateformes (Booking, Airbnb…) » | `/connexions` | Q5 : les connexions par logement sont déjà sur la fiche de chaque logement (spec V5). |
 | Cartes « Stripe — Bientôt » et « Airbnb — Bientôt » | `/connexions` | Q5 : elles n'ont aucune fonction. |
@@ -97,7 +97,11 @@ liste des rubriques, puis rubrique en plein écran avec retour à la liste
 
 ## 6. Questions à trancher (une par une)
 
-- **Q1 — Le code d'accès manuel** (Serrures) : où va-t-il ?
+- **Q1 — Le code d'accès manuel** (Serrures) : **tranchée le 8 décembre 2026 :
+  sur la fiche du logement.** Chaque logement équipé d'une serrure porte
+  « Générer un code » (voyageur, début, fin) et la liste de ses codes. La
+  serrure appartient au logement ; la clé Seam, elle, reste dans Réglages ›
+  Connexions.
 - **Q2 — Le SMS manuel et son historique** : où vont-ils ?
 - **Q3 — La clé Stripe des réservations directes** : dans Connexions, comme
   le veut D3 ?
