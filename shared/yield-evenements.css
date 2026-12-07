@@ -114,6 +114,13 @@
 .yfe-pied__lien { border: 0; background: transparent; color: var(--muted); text-decoration: underline; cursor: pointer; font: inherit; font-size: var(--fs-small); padding: 8px 0; min-height: 40px; }
 .yfe-pied__lien:hover { color: var(--ink); }
 .yfe-pied__lien:disabled { opacity: .55; cursor: default; }
+/* 4d, étape 2 : l'interrupteur « Revient chaque année » et « Modifier les dates »
+   au pied de l'événement déclaré (spec §19.9). */
+.yfe-pied-rec { display: flex; flex-direction: column; gap: var(--gap-xs); border-top: 1px solid var(--line); padding-top: var(--gap-s); }
+.yfe-pied-rec input:disabled { opacity: .55; cursor: default; }
+.yfe-pied-dates { display: flex; flex-direction: column; gap: var(--gap-s); border-top: 1px solid var(--line); padding-top: var(--gap-s); }
+.yfe-pied-dates p { margin: 0; }
+.yfe-pied-dates .yfe-nouvel__champs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .yfe-filtre {
   min-height: var(--control); padding: 0 14px; border-radius: var(--radius-pill);
   border: 1px solid var(--border); background: var(--surface);
@@ -313,6 +320,8 @@
   .yfe-nouvel__case, .yfe-nouvel__choix { min-height: 44px; }
   .yfe-nouvel .yfe-geste__actions .btn { flex: 1 1 auto; min-height: 44px; }
   .yfe-pied__lien { min-height: 44px; }
+  .yfe-pied-dates .yfe-nouvel__champs { grid-template-columns: minmax(0, 1fr); }
+  .yfe-pied-dates .yfe-geste__actions .btn { flex: 1 1 auto; min-height: 44px; }
   /* Les noms des mois s'espacent d'eux-mêmes : le rendu n'écrit que ceux qui
      tiennent (spec §18.1, point 5 ; il remplace le « un mois sur deux »). */
 }

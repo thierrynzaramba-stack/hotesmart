@@ -107,7 +107,8 @@ import {
   indexerNuits, rendreLegende, rendreFrise, rendreListe, jourLongPar, pourLeCache, idEvenement, positionsParDate,
   selectionTout, operationsPourNiveau, operationsPourRetrait, operationsPourLigne, phraseEnregistre, etiquetteNiveau,
   libellePosition, largeurAffichee, nuitsTenuesAilleurs, nomDeCle, POSITIONS_PAR_GESTE, ID_SANS_EVENEMENT,
-  estimerLargeur, BROUILLON_VIDE, corpsDeLAjout, erreurDAjout, rendreNouvelEvenement, nomEvenement
+  estimerLargeur, BROUILLON_VIDE, corpsDeLAjout, erreurDAjout, rendreNouvelEvenement, nomEvenement,
+  corpsDesDates, erreurDeModif, messageDates, messageRecurrence, periodeLisible
 } from '/shared/yield-evenements-rendu.js'
 
 initErrorHandler()
@@ -198,7 +199,12 @@ const etat = { data: null, idx: new Map(), filtre: 'tous', ouvert: null, nuit: n
   // 4d (spec §19) : le brouillon du formulaire « Nouvel événement » (il
   // survit à un refus), la confirmation en cours au pied de l'événement
   // ouvert (`{ ev, quoi }`), et l'annonce de ce qui sort de la liste.
-  ajout: { ...BROUILLON_VIDE }, pied: null, annonce: null }
+  ajout: { ...BROUILLON_VIDE }, pied: null, annonce: null,
+  // 4d, étape 2 (spec §19.9) : le formulaire « Modifier les dates » ouvert
+  // (`{ ev, debut, fin, message, invalide }`). Une confirmation de retrait
+  // passe par `pied` (`quoi: 'retrait'`, avec `retirees` et `recurrence`).
+  // `rec` : l'interrupteur allumé en attente du choix de la sorte (`{ ev }`).
+  dates: null, rec: null }
 
 // ⚠ UNE SEULE RÈGLE POUR METTRE UNE RÉPONSE EN CACHE (review de l'étape 2,
 // constat 13) : le chargement et le clic sur une année passent par elle. Une
@@ -226,6 +232,8 @@ function oublierGestes () {
   etat.cransConfirmer = null
   etat.pied = null
   etat.annonce = null
+  etat.dates = null
+  etat.rec = null
 }
 
 const evenementOuvert = () => (etat.data && etat.ouvert ? (etat.data.evenements || []).find(e => idEvenement(e) === etat.ouvert) || null : null)
@@ -317,7 +325,7 @@ function peindre () {
   $('[data-bind="liste"]').innerHTML = rendreListe(d, etat.idx, {
     filtre: etat.filtre, ouvert: etat.ouvert, nuit: etat.nuit, ecrire: peutRegler(), choix: etat.choix,
     geste: etat.geste, message: etat.message, occupe: etat.occupe, cransConfirmer: etat.cransConfirmer,
-    couches: etat.couches, couchesMessage: etat.couchesMessage, pied: etat.pied
+    couches: etat.couches, couchesMessage: etat.couchesMessage, pied: etat.pied, dates: etat.dates, rec: etat.rec
   }, fmt, jourLong)
 }
 
@@ -684,6 +692,10 @@ async function creerEvenement () {
   if (!memeLogement(bien)) { etat.occupe = false; peindre(); return }
   if (r && r.ok) {
     const cree = (r.data && r.data.evenement) || {}
+    // 4d, étape 2 : une date fixe dont l'édition suivante tombe dans les 12 mois
+    // revient tout de suite — on le dit.
+    const rv = r.data && r.data.revenue
+    const revenue = rv && rv.debut && rv.fin ? ' ' + t('yfe.ajout_revenue', { periode: periodeLisible(rv.debut, rv.fin, fmt) }) : ''
     // ⚠ LE BROUILLON NE SE VIDE QU'APRÈS UN AJOUT RÉUSSI.
     etat.ajout = { ...BROUILLON_VIDE }
     etat.perime = true
@@ -711,9 +723,9 @@ async function creerEvenement () {
     if (e) {
       etat.ouvert = idEvenement(e)
       etat.filtre = 'tous'
-      etat.message = { ev: etat.ouvert, texte: t('yfe.ajout_fait', { nom: v.corps.nom }) }
+      etat.message = { ev: etat.ouvert, texte: t('yfe.ajout_fait', { nom: v.corps.nom }) + revenue }
     } else {
-      etat.annonce = t('yfe.ajout_fait_hors', { nom: v.corps.nom })
+      etat.annonce = t('yfe.ajout_fait_hors', { nom: v.corps.nom }) + revenue
     }
     peindre()
     if (e) rendreLeFocus('data-ouvrir', etat.ouvert, false); else focusSur('[data-bind="ajouter"]')
@@ -764,7 +776,8 @@ async function supprimerEvenementOuvert () {
     // supprimer une laisse l'autre. On dit ce qui reste, plutôt qu'un
     // « supprimé » démenti par la liste.
     const reste = !etat.perime && (etat.data.evenements || []).some(x => x.cle === e.cle && x.debut <= e.fin && x.fin >= e.debut)
-    etat.annonce = t(reste ? 'yfe.suppr_reste' : (deja ? 'yfe.suppr_deja' : 'yfe.suppr_fait'), { nom })
+    etat.annonce = t(reste ? 'yfe.suppr_reste' : (deja ? 'yfe.suppr_deja'
+      : (r.data && r.data.retour_arrete ? 'yfe.suppr_fait_retour' : 'yfe.suppr_fait')), { nom })
     peindre()
     focusSur('[data-bind="ajouter"]')
     return
@@ -773,6 +786,205 @@ async function supprimerEvenementOuvert () {
   etat.message = { ev, texte: erreurDeGeste(r) }
   peindre()
   redonnerLeFocus('[data-pied="supprimer"]', ev)
+}
+
+// ─── 4d, étape 2 : modifier les dates, l'interrupteur (spec §19.9) ──────────
+// `PATCH { id, debut, fin }` et `PATCH { id, recurrence, confirme }`. Mêmes
+// règles que les autres gestes : un seul à la fois (`occupe`), jamais sur un
+// écran du cache ou périmé (`peutRegler`), l'écran RELU après l'écriture.
+// ⚠ APRÈS LA RELECTURE, L'ÉVÉNEMENT SE RETROUVE PAR L'IDENTIFIANT DE SA LIGNE :
+// changer ses dates change sa clé d'écran (`cle|debut`), et une recherche par
+// la seule clé ouvrirait une AUTRE édition du même événement.
+function rouvrirParLigne (idLigne) {
+  const evs = (etat.data && etat.data.evenements) || []
+  const e = (idLigne && evs.find(x => x.id === idLigne)) || null
+  etat.ouvert = e ? idEvenement(e) : null
+  return etat.ouvert
+}
+
+// Après un geste réussi : l'écran relu, l'événement rouvert, le message dit.
+async function apresModif (bien, idLigne, texte, focus) {
+  etat.perime = true
+  await charger()
+  etat.occupe = false
+  if (!memeLogement(bien)) { peindre(); return }
+  if (etat.perime) {
+    // ⚠ UNE RELECTURE RATÉE NE SE TAIT PAS : le geste est fait, la liste est
+    // celle d'avant.
+    etat.annonce = `${texte} ${t('yfe.non_relu')}`
+    peindre()
+    return
+  }
+  const id = rouvrirParLigne(idLigne)
+  etat.nuit = null
+  if (id) etat.message = { ev: id, texte }
+  else etat.annonce = texte
+  peindre()
+  if (id) redonnerLeFocus(focus, id); else focusSur('[data-bind="ajouter"]')
+}
+
+async function enregistrerDates () {
+  const e = evenementOuvert()
+  const b = etat.dates
+  if (!e || !e.id || !b || b.ev !== etat.ouvert || etat.occupe || !peutRegler()) return
+  const v = corpsDesDates(b)
+  if (v.erreur) {
+    b.message = t(v.erreur)
+    b.invalide = v.champ || null
+    peindre()
+    focusSur('[data-dates-champ="debut"]')
+    return
+  }
+  const bien = etat.data.bien
+  const idLigne = e.id
+  const nom = nomEvenement(e, t, fmt.francais)
+  etat.occupe = true
+  b.message = null
+  b.invalide = null
+  peindre()
+  let r = null
+  try { r = await ecrire('PATCH', { bien, id: idLigne, ...v.corps }) } catch (err) { logger.error('Événements', err && err.message, err) }
+  if (!memeLogement(bien)) { etat.occupe = false; peindre(); return }
+  if (r && r.ok) {
+    etat.dates = null
+    etat.choix = new Set()
+    etat.geste = null
+    await apresModif(bien, idLigne, messageDates(r.data, nom, fmt), '[data-pied="dates"]')
+    return
+  }
+  const code = r && r.data && r.data.error
+  // ⚠ SANS RÉPONSE OU SUR UNE PANNE, L'ÉCRAN SE RELIT : les dates ont pu être
+  // écrites. Le formulaire garde ce qui a été tapé.
+  if (!r || r.status >= 500) {
+    const garde = etat.dates
+    etat.perime = true
+    await charger()
+    if (!memeLogement(bien)) { etat.occupe = false; peindre(); return }
+    if (rouvrirParLigne(idLigne) && garde) etat.dates = { ...garde, ev: etat.ouvert }
+  }
+  // L'édition a disparu (un autre onglet) : l'écran se relit, le formulaire se ferme.
+  if (code === 'evenement_introuvable') {
+    etat.dates = null
+    etat.perime = true
+    await charger()
+    etat.occupe = false
+    if (!memeLogement(bien)) { peindre(); return }
+    etat.annonce = erreurDeModif(r, t, etat.data && etat.data.limites)
+    rouvrirParLigne(idLigne)
+    peindre()
+    return
+  }
+  etat.occupe = false
+  // ⚠ LES DATES TAPÉES SURVIVENT AU REFUS : le formulaire est redessiné depuis elles.
+  if (etat.dates) {
+    etat.dates.message = erreurDeModif(r, t, etat.data && etat.data.limites)
+    etat.dates.invalide = /^(periode|chevauche|evenement_en_double)/.test(String(code || '')) ? 'dates' : null
+  }
+  peindre()
+  focusSur('[data-dates-enregistrer]')
+}
+
+// La récurrence que l'interrupteur et ses deux choix désignent, lue à l'écran.
+function recurrenceVoulue () {
+  const c = document.querySelector('[data-pied-rec="recurrent"]')
+  if (!c || !c.checked) return 'ponctuelle'
+  const v = document.querySelector('[data-pied-rec="sorte"]:checked')
+  return v && v.value === 'variable' ? 'annuelle_ajustable' : 'annuelle_fixe'
+}
+
+// `retirees` : la liste que l'hôte vient de confirmer (décision 8), sinon null.
+async function reglerRecurrence (recurrence, retirees = null) {
+  const e = evenementOuvert()
+  if (!e || !e.id || etat.occupe || !peutRegler()) return
+  const bien = etat.data.bien
+  const ev = etat.ouvert
+  const idLigne = e.id
+  const nom = nomEvenement(e, t, fmt.francais)
+  etat.occupe = true
+  etat.message = null
+  etat.pied = null
+  etat.dates = null
+  peindre()
+  let r = null
+  try {
+    r = await ecrire('PATCH', { bien, id: idLigne, recurrence, confirme: { retirees: retirees ? retirees.length : 0 } })
+  } catch (err) { logger.error('Événements', err && err.message, err) }
+  if (!memeLogement(bien)) { etat.occupe = false; peindre(); return }
+  // ⚠ UN RETRAIT SE CONFIRME : le serveur n'a rien écrit et rend la liste. La
+  // case revient à l'état du serveur tant que l'hôte n'a pas confirmé.
+  if (r && r.status === 409 && r.data && r.data.error === 'a_confirmer') {
+    etat.occupe = false
+    etat.pied = { ev, quoi: 'retrait', retirees: r.data.retirees || [], recurrence }
+    peindre()
+    focusSur('[data-pied-confirmer]')
+    return
+  }
+  if (r && r.ok) {
+    await apresModif(bien, idLigne, messageRecurrence(r.data, nom, fmt), '[data-pied-rec="recurrent"]')
+    return
+  }
+  if (r && r.data && r.data.error === 'evenement_introuvable') {
+    etat.perime = true
+    await charger()
+    etat.occupe = false
+    if (!memeLogement(bien)) { peindre(); return }
+    etat.annonce = erreurDeModif(r, t, etat.data && etat.data.limites)
+    rouvrirParLigne(idLigne)
+    peindre()
+    return
+  }
+  // ⚠ SANS RÉPONSE OU SUR UNE PANNE, L'ÉCRAN SE RELIT (constat 9 de la review
+  // du 7 décembre 2026) : la récurrence a pu être écrite avant que le retrait
+  // n'échoue, et l'interrupteur montrerait l'état d'avant.
+  if (!r || r.status >= 500) {
+    etat.perime = true
+    await charger()
+    if (!memeLogement(bien)) { etat.occupe = false; peindre(); return }
+    rouvrirParLigne(idLigne)
+  }
+  etat.occupe = false
+  const ici = etat.ouvert || ev
+  etat.message = { ev: ici, texte: erreurDeModif(r, t, etat.data && etat.data.limites) }
+  peindre()
+  redonnerLeFocus('[data-pied-rec="recurrent"]', ici)
+}
+
+document.addEventListener('change', (ev) => {
+  const el = ev.target && ev.target.closest && ev.target.closest('[data-pied-rec]')
+  if (!el) return
+  // Un radio qu'on quitte ne déclenche rien ; seul celui qu'on choisit compte.
+  if (el.type === 'radio' && !el.checked) return
+  const e = evenementOuvert()
+  if (!e || etat.occupe || !peutRegler()) return
+  if (el.type === 'checkbox') {
+    const allume = e.recurrence === 'annuelle_fixe' || e.recurrence === 'annuelle_ajustable'
+    // ⚠ ALLUMER DEMANDE D'ABORD LA SORTE (constat 10) : rien ne part tant
+    // qu'elle n'est pas choisie.
+    if (el.checked && !allume) {
+      etat.rec = { ev: etat.ouvert }
+      etat.message = null
+      peindre()
+      focusSur('[data-pied-rec="sorte"]')
+      return
+    }
+    // Décocher un allumage en attente : rien n'avait été envoyé.
+    if (!el.checked && etat.rec && etat.rec.ev === etat.ouvert) {
+      etat.rec = null
+      peindre()
+      focusSur('[data-pied-rec="recurrent"]')
+      return
+    }
+  }
+  etat.rec = null
+  reglerRecurrence(recurrenceVoulue())
+})
+for (const type of ['input', 'change']) {
+  document.addEventListener(type, (ev) => {
+    const el = ev.target && ev.target.closest && ev.target.closest('[data-dates-champ]')
+    if (!el || !etat.dates) return
+    const champ = el.dataset.datesChamp
+    if (champ === 'debut' || champ === 'fin') etat.dates[champ] = el.value
+  })
 }
 
 function relever (el) {
@@ -827,9 +1039,23 @@ function surGestion (cible) {
         { dire: true, texte: t('yfe.reprendre_fait', { nom: nomEvenement(e, t, fmt.francais) }), focus: ['[data-pied="couper"]', '[data-pied="reprendre"]'] })
       return true
     }
+    if (quoi === 'dates') {
+      // Le formulaire part des dates de SA LIGNE (l'occurrence affichée peut
+      // en fusionner deux, ou être coupée au bord de la fenêtre).
+      const l = e.ligne || { debut: e.debut, fin: e.fin }
+      etat.dates = { ev: etat.ouvert, debut: l.debut, fin: l.fin, message: null, invalide: null }
+      etat.pied = null
+      etat.geste = null
+      etat.choix = new Set()
+      etat.cransConfirmer = null
+      peindre()
+      focusSur('[data-dates-champ="debut"]')
+      return true
+    }
     if (quoi === 'couper' || quoi === 'supprimer') {
       // ⚠ UNE SEULE CONFIRMATION À LA FOIS : celle d'un niveau ou des crans
       // d'avant s'efface (review du 2 décembre 2026).
+      etat.dates = null
       etat.pied = { ev: etat.ouvert, quoi }
       etat.geste = null
       etat.choix = new Set()
@@ -839,12 +1065,20 @@ function surGestion (cible) {
     }
     return true
   }
+  if (cible.closest('[data-dates-enregistrer]')) { enregistrerDates(); return true }
+  if (cible.closest('[data-dates-annuler]')) {
+    if (etat.occupe) return true
+    etat.dates = null
+    peindre()
+    redonnerLeFocus('[data-pied="dates"]', etat.ouvert)
+    return true
+  }
   if (cible.closest('[data-pied-annuler]')) {
     if (etat.occupe) return true
     const quoi = etat.pied && etat.pied.quoi
     etat.pied = null
     peindre()
-    redonnerLeFocus(quoi ? `[data-pied="${quoi}"]` : null, etat.ouvert)
+    redonnerLeFocus(quoi === 'retrait' ? '[data-pied-rec="recurrent"]' : (quoi ? `[data-pied="${quoi}"]` : null), etat.ouvert)
     return true
   }
   if (cible.closest('[data-pied-confirmer]')) {
@@ -852,6 +1086,8 @@ function surGestion (cible) {
     const quoi = etat.pied && etat.pied.ev === etat.ouvert ? etat.pied.quoi : null
     if (!e || !quoi || etat.occupe || !peutRegler()) return true
     if (quoi === 'supprimer') { supprimerEvenementOuvert(); return true }
+    // 4d, étape 2 : le retrait confirmé des éditions revenues toutes seules.
+    if (quoi === 'retrait') { reglerRecurrence(etat.pied.recurrence, etat.pied.retirees || []); return true }
     etat.pied = null
     reglerSegment(etat.ouvert, { segment: e.cle, actif: false },
       { dire: true, texte: t('yfe.couper_fait', { nom: nomEvenement(e, t, fmt.francais) }), focus: ['[data-pied="reprendre"]', '[data-pied="couper"]'] })
