@@ -536,9 +536,13 @@ test('register : à la création aussi, la réponse est nettoyée', async () => 
 // previews. L'etape 4 de la rotation 2 l'aurait depose chez le gestionnaire.
 // La variable est lue au CHARGEMENT du module : elle se pose avant `require`.
 
-for (const [chemin, webhooks, methode] of [
-  ['mise a jour', webhooksExistants(), 'PUT'],
-  ['creation', { data: [] }, 'POST']
+// L'appelant www.hotesmart.com (spec domaines, D1) est eprouve aussi : le bypass
+// depend de la CIBLE, jamais de l'hote appelant (review 2, constat 1).
+for (const [chemin, webhooks, methode, hote] of [
+  ['mise a jour', webhooksExistants(), 'PUT', 'hotesmart.vercel.app'],
+  ['creation', { data: [] }, 'POST', 'hotesmart.vercel.app'],
+  ['mise a jour, depuis www', webhooksExistants(), 'PUT', 'www.hotesmart.com'],
+  ['creation, depuis www', { data: [] }, 'POST', 'www.hotesmart.com']
 ]) {
   test(`register (${chemin}) : jeton de bypass present, request_params reste vide`, async () => {
     const avant = process.env.VERCEL_BYPASS_TOKEN
@@ -558,9 +562,10 @@ for (const [chemin, webhooks, methode] of [
       } })
       const handler = require('../api/channel-events')
       const res = reponse()
-      await handler(requeteRegister(URL_MOI), res)
+      await handler({ ...requeteRegister(URL_MOI), headers: { authorization: 'Bearer jeton', host: hote } }, res)
 
       assert.ok(corps, `le ${methode} doit etre parti`)
+      assert.strictEqual(corps.webhook.callback_url, URL_MOI, 'la cible reste hotesmart.vercel.app')
       assert.deepStrictEqual(corps.webhook.request_params, {},
         'aucun parametre de bypass vers un domaine de production')
       assert.ok(!JSON.stringify(corps).includes('jeton-bypass-de-test'),
@@ -638,6 +643,54 @@ test('register : depuis la production, avec un port, l action passe', async () =
 
   assert.strictEqual(res.code, 200)
   assert.ok(etat.appels.find(a => a.method === 'PUT'))
+})
+
+test('register : depuis www.hotesmart.com, l action passe et la CIBLE reste hotesmart.vercel.app', async () => {
+  // Spec domaines (D1, 7 dec. 2026) : les pages de l'ancienne adresse
+  // renvoient vers www.hotesmart.com, donc la page de diagnostic et la rotation
+  // du secret appellent depuis www — meme deploiement, memes secrets. L'appelant
+  // est accepte ; la cible ne bouge pas : le PUT vise NOTRE webhook existant
+  // (callback sur hotesmart.vercel.app), aucun nouveau webhook n'est cree.
+  const etat = preparerRegister({})
+  const handler = require('../api/channel-events')
+  const res = reponse()
+  await handler({ method: 'POST', headers: { authorization: 'Bearer jeton', host: 'www.hotesmart.com' },
+                  body: { action: 'register', callback_url: URL_MOI } }, res)
+
+  assert.strictEqual(res.code, 200)
+  assert.ok(etat.appels.find(a => a.method === 'PUT' && a.url.endsWith('/webhooks/wh-moi')),
+    'le webhook existant sur hotesmart.vercel.app est celui mis a jour')
+  assert.ok(!etat.appels.some(a => a.method === 'POST'), 'aucun webhook neuf vers www')
+})
+
+test('register : la liste des appelants ne lit PAS APP_URL (staging reste refuse)', async () => {
+  // Meme garde que channel-webhook.js (review 2, constat 2) : APP_URL vaut
+  // l'adresse de staging sur le projet staging, et ne doit jamais l'ouvrir.
+  const avant = process.env.APP_URL
+  process.env.APP_URL = 'https://hotesmart-staging.vercel.app'
+  try {
+    const etat = preparerRegister({})
+    const handler = require('../api/channel-events')
+    const res = reponse()
+    await handler({ method: 'POST', headers: { authorization: 'Bearer jeton', host: 'hotesmart-staging.vercel.app' },
+                    body: { action: 'register' } }, res)
+    assert.strictEqual(res.code, 409)
+    assert.strictEqual(etat.appels.length, 0)
+  } finally {
+    if (avant === undefined) delete process.env.APP_URL; else process.env.APP_URL = avant
+  }
+})
+
+test('register : l adresse sans www n est PAS un appelant accepte', async () => {
+  // Vercel la renvoie en 308 vers www avant toute fonction ; si une requete y
+  // arrivait quand meme, elle ne doit rien ouvrir de plus que la liste.
+  const etat = preparerRegister({})
+  const handler = require('../api/channel-events')
+  const res = reponse()
+  await handler({ method: 'POST', headers: { authorization: 'Bearer jeton', host: 'hotesmart.com' },
+                  body: { action: 'register' } }, res)
+  assert.strictEqual(res.code, 409)
+  assert.strictEqual(etat.appels.length, 0)
 })
 
 // ─── Un SUCCES de forme inattendue ne fait pas sortir le secret ─────────────

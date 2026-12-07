@@ -9,6 +9,7 @@
 // (GET /booking_revisions/:id) pour l'etat reel (les webhooks peuvent arriver
 // dans le desordre), on range dans bookings_snapshot, puis on ACK la revision.
 
+const { ADRESSE_PUBLIQUE_PAR_DEFAUT } = require('../lib/adresse-publique')
 const { createClient } = require('@supabase/supabase-js')
 
 const supabase = createClient(
@@ -95,6 +96,17 @@ const VERCEL_BYPASS = process.env.VERCEL_BYPASS_TOKEN  // bypass protection depl
 // ressource, on ne l'utilise pas.
 const DOMAINES_APP = ['hotesmart.vercel.app']
 
+// ⚠ D'OÙ L'ACTION PEUT ÊTRE LANCÉE, À NE PAS CONFONDRE AVEC SA CIBLE.
+// Depuis le 7 décembre 2026 (spec-domaines-hotesmart-com.md, D1), les pages de
+// hotesmart.vercel.app renvoient vers www.hotesmart.com : la page de diagnostic
+// et la rotation du secret (docs/specs/rotation-deroule.md, étapes 4 et 5)
+// appellent donc cette action depuis www.hotesmart.com — le même déploiement
+// de production, avec les mêmes secrets. On l'accepte comme APPELANT.
+// La CIBLE, elle, reste DOMAINES_APP[0] : `urlWebhookDeCeFichier` ne rend
+// qu'un domaine de DOMAINES_APP, et DOMAINES_APP n'est pas élargi. Staging et
+// les previews restent refusés comme avant.
+const HOTES_APPELANTS = [...DOMAINES_APP, new URL(ADRESSE_PUBLIQUE_PAR_DEFAUT).hostname]
+
 // ⚠ LE MASQUE DU WEBHOOK CERTIFIE, NOMME. Il etait un litteral en deux endroits
 // possibles ; `scripts/check-webhooks.js` en porte un troisieme, en dur lui
 // aussi. Une divergence entre eux ne serait vue par personne. Constat de review.
@@ -137,8 +149,8 @@ function parametresDeRequete (cible) {
 // `docs/specs/spec-garde-environnement.md` interdit dans le meme commit.
 function urlWebhookDeCeFichier (req) {
   const host = String(req.headers?.host || '').toLowerCase().split(':')[0]
-  if (host && !DOMAINES_APP.includes(host)) {
-    console.warn(`[channel-webhook] register appele depuis « ${host} », hors de DOMAINES_APP :`
+  if (host && !HOTES_APPELANTS.includes(host)) {
+    console.warn(`[channel-webhook] register appele depuis « ${host} », hors de HOTES_APPELANTS :`
       + ` la cible reste ${DOMAINES_APP[0]}. Si vous attendiez un webhook pour CET hote, il n'en sera pas cree.`)
   }
   const domaine = DOMAINES_APP.includes(host) ? host : DOMAINES_APP[0]
@@ -442,15 +454,15 @@ module.exports = async function handler(req, res) {
     // « depuis une preview » : c'etait une supposition de ma part, pas une
     // contrainte. Elle se lance depuis la PRODUCTION, et le runbook le dit.
     const hoteAppelant = String(req.headers?.host || '').toLowerCase().split(':')[0]
-    if (!DOMAINES_APP.includes(hoteAppelant)) {
-      console.error(`[channel-webhook] register refuse depuis « ${hoteAppelant} » : hors DOMAINES_APP`)
+    if (!HOTES_APPELANTS.includes(hoteAppelant)) {
+      console.error(`[channel-webhook] register refuse depuis « ${hoteAppelant} » : hors HOTES_APPELANTS`)
       return res.status(409).json({
         ok: false, registered: false, updated: false,
         error: 'Cette action ne s execute que depuis un domaine applicatif',
         reason: `Appele depuis « ${hoteAppelant} ». La cible du webhook est toujours ${DOMAINES_APP[0]} :`
           + ` lance d ailleurs, cet appel enregistrerait un webhook pointant sur la production`
           + ` avec le secret de l environnement appelant. Relancez depuis la production.`,
-        attendu: DOMAINES_APP,
+        attendu: HOTES_APPELANTS,
       })
     }
 
