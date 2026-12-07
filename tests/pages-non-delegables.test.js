@@ -40,7 +40,6 @@ const NON_DELEGABLES = [
   'pages/settings.html',            // équipe et droits du compte de l'appelant
   'pages/connexions.html',          // clés PMS — RLS `auth.uid()` stricte
   'pages/abonnement.html',          // facturation — domaine non délégable
-  'pages/compte.html',              // identité pure
   'pages/onboarding.html',          // l'onboarding est celui de la personne
   'pages/logement-nouveau.html',    // création d'un logement (V5, étape 4) :
                                     // geste de TITULAIRE, refusé en 403 à un
@@ -205,6 +204,9 @@ test('RECENSEMENT : toute page authentifiée est classée', () => {
     'pages/airbnb-retour.html', 'pages/guide.html', 'pages/invitation.html',
     'pages/diagnostic.html', 'pages/channels-test.html',
     'pages/index.html',          // simple redirection vers /pages/aujourdhui (refonte UI V5, lot 1)
+    'pages/compte.html',         // simple redirection vers /settings?onglet=compte (Réglages V5,
+                                 // étape 1) : « Mon compte » est une rubrique de
+                                 // pages/settings.html, non délégable, qui porte la garde
     'apps/menages/public.html',  // PWA prestataire : jeton, pas de session
     'apps/agent-ai/messagerie.html', // redirection vers /messages (lot 2 etape 4), aucune session
     'apps/agent-ai/config.html',     // redirection vers /messages (go de Thierry, 12 octobre, apres recette 2)

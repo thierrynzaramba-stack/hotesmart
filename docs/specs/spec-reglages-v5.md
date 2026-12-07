@@ -113,8 +113,11 @@ et disparaissent avec la coquille V5, qui n'a pas de barre latérale.
 
 1. **Un écran = un endpoint d'écran.** La page ne charge QUE la rubrique
    ouverte, et chaque rubrique a déjà UN endpoint : Équipe → `/api/membres`
-   (`list`), Notifications → `/api/push` (lecture), Mon compte → aucun (la
-   session suffit). Pas de `/api/ecran/reglages` : il assemblerait trois
+   (`list`), Notifications → `/api/push` (lecture), Mon compte → la relecture
+   de l'utilisateur (`supabase.auth.getUser`, comme l'ancienne page : une
+   adresse changée et confirmée doit servir à vérifier le mot de passe). Au
+   téléphone, la liste des rubriques n'appelle rien. Pas de
+   `/api/ecran/reglages` : il assemblerait trois
    rubriques dont une seule est visible, et le dépôt est à 79 fonctions sur
    100. Les écritures restent des actions de l'hôte, hors premier affichage.
 2. **Donnée non urgente** : sans objet. Aucun chiffre calculé : profils,
@@ -139,8 +142,9 @@ et disparaissent avec la coquille V5, qui n'a pas de barre latérale.
    (`PLAFOND_BIENS = 1000`, refus au-delà), les contacts (100) et les appareils
    (10). Ce lot ne touche aucune lecture.
 7. **Budget** : un test compte les appels de la page au chargement, par
-   rubrique — Mon compte : 0 appel métier ; Équipe : 1 (`membres.list`) ;
-   Notifications : 1 (`/api/push`). Attendu chiffré, pas borné.
+   rubrique — Mon compte : 1 (`getUser`) ; Équipe : 1 (`membres.list`) ;
+   Notifications : 1 (`/api/push`) ; la liste du téléphone : 0. Attendu
+   chiffré, pas borné (`tests/reglages-v5.test.js`).
 8. **Mesure APRÈS** : faite en recette sur staging, mêmes conditions (Chrome,
    rechargement, rubrique Équipe puis Notifications), et reportée ici avant le
    go prod. Attendu de la lecture du code, à confirmer par la mesure :
@@ -203,3 +207,35 @@ Toutes les questions sont tranchées, et la case performance (§4) est remplie.
 
 Chaque étape : desktop et mobile ensemble, une relecture, recette staging avec
 Thierry, prod sur son go.
+
+## 8. Étape 1 — ce qui est livré (branche `reglages-v5`)
+
+Une seule page, `pages/settings.html`, servie à `/settings` : la coquille V5
+(barre du haut, menu ≡, barre du bas), la liste des rubriques, et trois
+rubriques ouvertes sur place — Mon compte, Équipe et droits, Notifications.
+Connexions et Abonnement restent des liens vers leur page (étape 2).
+
+| Élément | Sort | Raison |
+|---|---|---|
+| Équipe et droits (liste, fenêtre d'un profil en quatre blocs, refus, lien, désactivation) | conservé, à l'identique | logique reprise ligne à ligne ; seuls les textes passent par les traductions |
+| Notifications (cet appareil, mes appareils, quand vous prévenir, heures calmes, contacts prévenus) | conservé, à l'identique | idem ; ses deux fichiers de test (58 tests) tournent inchangés dans leurs vérifications |
+| Mon compte (informations, mot de passe, e-mail, déconnexion, suppression) | déplacé de `/pages/compte.html` | D3 ; `/pages/compte` redirige vers `/settings?onglet=compte` (`vercel.json`), et le fichier n'est plus qu'un renvoi |
+| Le mot à taper pour supprimer le compte | traduit (SUPPRIMER, DELETE, ELIMINAR) | le texte qui le demande est traduit : le mot doit l'être aussi |
+| Les emoji (⚠️ du nom manquant), les hexas, le style d'avant | retirés | règles V5 |
+| `window._supabase` | retiré | il ne servait qu'à l'ancien onglet Avis, parti le 2 octobre 2026 (`core/avis/appel.js` n'est plus chargé ici) |
+| La barre latérale d'avant | remplacée par la coquille V5 | ses trois lectures (`api_keys`, `properties`, `subscriptions`) disparaissent |
+| Le menu ≡ « Outils » | conservé sur cette page | provisoire, comme sur les autres pages, jusqu'à l'étape 3 |
+
+**Liens laissés tels quels, et pourquoi.** `pages/abonnement.html` et
+`components/sidebar.js` pointent encore `/pages/compte.html` : la redirection
+les mène à la bonne rubrique. Ces deux fichiers sont recouverts par les
+branches `integration-v5-lot-*` (§4.2) et par l'étape 2 ; les toucher ici
+ouvrirait un conflit pour un lien qui marche.
+
+**Recette (staging, avec Thierry).** Ordinateur puis téléphone : ouvrir
+Réglages depuis le menu ≡ ; passer d'une rubrique à l'autre ; au téléphone, le
+retour ramène à la liste ; Mon compte affiche l'adresse et la date ; Équipe :
+ouvrir un profil, changer un droit, enregistrer ; Notifications : la page
+ouverte par la notification d'essai ; l'ancienne adresse `/pages/compte` ;
+puis la mesure APRÈS (§4.1, point 8).
+
