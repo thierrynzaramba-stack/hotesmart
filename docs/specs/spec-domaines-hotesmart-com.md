@@ -16,6 +16,7 @@ ligne. Les questions se posent une par une (§5).
 | D0 bis | **Adresse canonique : `www.hotesmart.com`** ; `hotesmart.com` y renvoie (308, réglage Vercel, recommandation de Vercel suivie, comme `www.hotesmart.fr` déjà branché). | 7 déc. 2026 |
 | D0 ter | Le chantier est porté par le fil PWA. | 7 déc. 2026 |
 | D1 | **`hotesmart.vercel.app` : ses pages renvoient vers `www.hotesmart.com`, `/api` reste servi** pour les webhooks (Stripe, Channex, Brevo). Chaque hôte se reconnecte une fois. Choix de Thierry : « le plus propre » (option 1 de la question, celle recommandée). | 7 déc. 2026 |
+| D2 | **`hotesmart.fr` et `www.hotesmart.fr` renvoient vers `www.hotesmart.com`.** Les e-mails ne bougent pas (`contact@hotesmart.fr`, `reply.hotesmart.fr`). | 7 déc. 2026 |
 
 ## 2. État mesuré (7 décembre 2026, 22 h)
 
@@ -130,10 +131,7 @@ domaine, et réactiver ses notifications : **à décider** (§5, Q-D3).
 ## 5. Questions pour Thierry (une par une)
 
 - **Q-D1** : tranchée (D1).
-- **Q-D2 — Que devient `hotesmart.fr` ?** `www.hotesmart.fr` sert aujourd'hui
-  le site directement. Proposition : redirection vers `www.hotesmart.com`,
-  sans toucher à `reply.hotesmart.fr` ni à `contact@hotesmart.fr` (la
-  redirection est un réglage du site, pas des e-mails).
+- **Q-D2** : tranchée (D2).
 - **Q-D3 — Les prestataires qui ont installé l'app ménage** : les prévenir de
   la réinstaller, ou garder leur lien sur l'ancien domaine (sans redirection
   pour `/apps/menages`) ?
