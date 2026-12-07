@@ -71,6 +71,9 @@ const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SER
 const MAX_JOURS = 92
 const LOT_MENAGES = 500
 const LOT_BIENS = 200
+// Identifiants de menages par lecture d'avis : un UUID pese ~37 octets en query
+// string, les passerelles coupent vers 8 Ko.
+const LOT_IDS_AVIS = 100
 
 const JOUR_RE = /^\d{4}-\d{2}-\d{2}$/
 
@@ -262,7 +265,7 @@ module.exports = async function handler (req, res) {
     // ⚠ ET LE REPLI SE TAIT PROPREMENT : sans `vuLe`, `nonVuPar` rend `null`
     // pour la porteuse (c'est exactement a cela que sert son `undefined`), donc
     // l'alerte « Non valide » disparait au lieu d'accuser tout le monde.
-    const COLONNES_MENAGE = 'property_id, booking_id, departure_date, status, provider_id, offered_to, proposee_a, offer_expires_at, assignment_reason, offered_at, accepted_at'
+    const COLONNES_MENAGE = 'id, property_id, booking_id, departure_date, status, provider_id, offered_to, proposee_a, offer_expires_at, assignment_reason, offered_at, accepted_at'
     const lireMenages = (colonnes) => supabase.from('menages')
       .select(colonnes)
       .eq('user_id', userId)
@@ -427,42 +430,56 @@ module.exports = async function handler (req, res) {
     // jour ou un ecran en aura besoin : les EXPOSER depuis `planningDeGarde`,
     // qui connait deja la disponibilite jour par jour, au lieu d'une
     // seconde passe (revue de 742fa7f).
-    // ===== LE RETOUR DE PROPRETE DU SEJOUR =====
+    // ===== LE RETOUR DE PROPRETE, SUR LE MENAGE QUI A PREPARE LE SEJOUR =====
     //
-    // ⚠ ATTACHE A UN MENAGE, PAS A UNE PERSONNE. C'est ce que le voyageur a dit
-    // de CE sejour-la — le seul retour qui aide a lire un planning.
+    // ⚠ ATTACHE A UN MENAGE, PAS A UNE PERSONNE : ce que le voyageur suivant a
+    // dit en arrivant dans le logement que CE menage a prepare.
     //
-    // ⚠ SEULEMENT SUR UN MENAGE PASSE. Un avis ne peut pas concerner un sejour
-    // qui n'a pas eu lieu : afficher quoi que ce soit sur un depart a venir
-    // serait au mieux un avis d'un AUTRE sejour du meme bien, au pire un
-    // rattachement faux qu'on presenterait comme un fait.
+    // ⚠ PAR `menage_id`, PLUS PAR LA RESERVATION (decision de Thierry du
+    // 6 decembre 2026, docs/specs/spec-attribution-avis-menage.md). Lu par la
+    // reservation, le pouce se posait sur le menage du DEPART du voyageur, donc
+    // jugeait le menage d'avant son arrivee — souvent celui d'une autre personne.
+    // Le lien est pose une fois par jour par `rattacher_avis_au_menage()`.
     //
-    // ⚠ RATTACHEMENT PAR LE COUPLE (bien, reservation), avec le compte en tete :
-    // ni `booking_uid` ni `property_id_ref` n'ont d'unicite globale (REVIEW.md
-    // regle 1). Le rapprochement final se fait sur les DEUX, jamais sur le seul
-    // booking.
+    // ⚠ SEULEMENT SUR UN MENAGE PASSE : un menage a venir n'a encore prepare
+    // personne.
+    //
+    // ⚠ CLOISONNEMENT : les identifiants viennent des menages de CE compte (lus
+    // plus haut avec `user_id`), et les avis sont relus avec `user_id` aussi
+    // (REVIEW.md regle 1).
     const avisParMenage = {}
     const passes = (menagesRows || []).filter(m => m.departure_date < todayEnParis())
     // La langue de lecture de l'hote, pour l'extrait traduit (spec avis-v5
     // spec-traduction-avis.md §3.4, Q4 = A). Une valeur inconnue vaut le francais.
     const langue = traductionAvis.LANGUES.includes(String(req.query.langue || '')) ? String(req.query.langue) : 'fr'
     if (avecAvis && avecNoms && passes.length) {
-      const lireAvis = (traduite) => supabase.from('ota_reviews')
+      // ⚠ PAR TRANCHES DE 100 : les identifiants repartent en query string, et
+      // un UUID pese ~37 octets — 500 menages passes feraient 18 Ko d'URL, au-dela
+      // de ce que les passerelles laissent passer (lib/attribution-prestataire.js,
+      // `MAX_IDS`). Les tranches partent en parallele.
+      const ids = [...new Set(passes.map(m => String(m.id)))]
+      const tranches = []
+      for (let i = 0; i < ids.length; i += LOT_IDS_AVIS) tranches.push(ids.slice(i, i + LOT_IDS_AVIS))
+      const lireTranche = (traduite, tranche) => supabase.from('ota_reviews')
         // ⚠ NI `guest_name`, NI `raw`. `content_private`, `content_public` et
         // `content` servent UNIQUEMENT ici, cote serveur — l'etiquette « retour
         // prive », et l'empreinte qui dit si la traduction est encore vraie. Ils
         // ne partent jamais au front. C'est la meme regle que la PWA prestataire.
         // ⚠ LA TRADUCTION EST EMBARQUEE DANS LA MEME LECTURE (aucune requete de
         // plus) ; avant la migration du 11 novembre 2026, on relit sans.
-        .select('booking_uid, property_id_ref, ai_clean_verdict, ai_clean_excerpt, content_private, content_public, verdict_source'
+        .select('menage_id, ai_clean_verdict, ai_clean_excerpt, content_private, content_public, verdict_source'
           + (traduite ? ', content, traduction:avis_traductions(empreinte, textes)' : ''))
         .eq('user_id', userId)
         // ⚠ `statut = 'confirme'` : c'est la VALIDATION HUMAINE. Une detection en
         // attente n'est pas un fait, et l'afficher sur un planning en ferait un.
         .eq('statut', 'confirme')
-        .in('property_id_ref', [...new Set(passes.map(m => String(m.property_id)))])
-        .in('booking_uid', [...new Set(passes.map(m => String(m.booking_id)))])
+        .in('menage_id', tranche)
         .limit(LOT_MENAGES)
+      const lireAvis = async (traduite) => {
+        const rs = await Promise.all(tranches.map(t => lireTranche(traduite, t)))
+        const ko = rs.find(r => r.error)
+        return ko ? { data: null, error: ko.error } : { data: rs.flatMap(r => r.data || []), error: null }
+      }
       let { data: avis, error: errAvis } = await lireAvis(true)
       if (errAvis && (String(errAvis.code) === 'PGRST200' || traductionAvis.migrationAbsente(errAvis))) {
         // Le repli se dit, une fois par instance (revue du lot, constat 6).
@@ -479,7 +496,7 @@ module.exports = async function handler (req, res) {
         // sans retour n'affiche rien du tout — pas de « pas encore d'avis », qui
         // remplirait l'ecran de vide et ferait douter d'un travail correct.
         if (a.ai_clean_verdict !== 'positif' && a.ai_clean_verdict !== 'remarque') continue
-        const cle = `${String(a.property_id_ref)}|${String(a.booking_uid)}`
+        const cle = String(a.menage_id)
         // ⚠ DEUX AVIS PEUVENT PORTER SUR LE MEME SEJOUR : un avis OTA et une
         // detection dans les messages entrants, tous deux confirmes. Ecraser sans
         // arbitrage laissait l'ordre de PostgREST decider — une « remarque »
@@ -630,7 +647,7 @@ module.exports = async function handler (req, res) {
       raison: avecNoms ? (m.assignment_reason || null) : null,
       // ⚠ ABSENT quand il n'y a rien à dire : un ménage sans retour n'affiche
       // rien, et surtout pas « pas encore d'avis ».
-      retour: avisParMenage[`${String(m.property_id)}|${String(m.booking_id)}`] || null,
+      retour: avisParMenage[String(m.id)] || null,
       // ⚠ « PERSONNE » ET « PAS ENCORE PROPOSE » NE SONT PAS LA MEME CHOSE.
       // Au-dela de la fenetre de proposition (§12.9b), un menage dont la
       // responsable doit confirmer reste `unassigned` SANS offre : le moteur dit
