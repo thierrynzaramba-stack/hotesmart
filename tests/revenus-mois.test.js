@@ -507,3 +507,58 @@ test('LE TEST QUI COMPTE : un BLOCAGE n est pas un sejour, et l oracle le sait t
   assert.strictEqual(avecCharge.total.total_cents, 32000,
     'le revenu de cette ligne n entre pas dans le total')
 })
+
+// ─── Lot B2 des cartes cadeaux (D14) ─────────────────────────────────────────
+// Spec : docs/specs/spec-bons-cadeaux.md §17. Decision de Thierry du
+// 7 decembre 2026 : la part payee par carte cadeau reste dans le total du
+// sejour, mais elle est « recue » tout de suite — l'argent a ete encaisse a la
+// vente de la carte. Seule la part carte bancaire attend le versement.
+// L'oracle doit faire EXACTEMENT ce que font `revenus_du_mois` et
+// `revenus_annee` (tests/revenus-carte-cadeau-sql.test.js) : c'est lui que
+// scripts/verifier-parite-revenus.js compare au SQL.
+
+// Une vente directe du moteur : reservee le 14 novembre, versee 3 jours plus
+// tard (le 17), donc encore « a venir » le 15 novembre.
+const venteDirecte = (id, carte, { amount = '120.00', reserveLe = '2026-11-14T10:00:00Z' } = {}) => ({
+  booking_id: id,
+  property_id: 'P1',
+  snapshot: { provider: 'channex', source: 'offline', status: 'new', arrival: '2027-01-19', departure: '2027-01-20' },
+  raw: { amount, inserted_at: reserveLe },
+  carte_cadeau_cents: carte
+})
+
+test('B2 : carte 50 € sur 120 € pas encore verses — 50 € recus, 70 € a venir, total intact', () => {
+  const r = revenusDuMois([venteDirecte('B', 5000)], DELAIS, '2026-11', AUJOURDHUI)
+  assert.equal(r.total.sejours, 1)
+  assert.deepEqual([r.total.recu_cents, r.total.a_venir_cents, r.total.total_cents], [5000, 7000, 12000])
+  // Et le partage est le meme bien par bien : l'ecran somme les biens.
+  assert.deepEqual([r.par_bien.P1.recu_cents, r.par_bien.P1.a_venir_cents], [5000, 7000])
+})
+
+test('B2 : sans carte cadeau, rien ne change', () => {
+  const r = revenusDuMois([venteDirecte('A', 0)], DELAIS, '2026-11', AUJOURDHUI)
+  assert.deepEqual([r.total.recu_cents, r.total.a_venir_cents, r.total.total_cents], [0, 12000, 12000])
+})
+
+test('B2 : une fois verse, tout est recu, carte comprise', () => {
+  const r = revenusDuMois([venteDirecte('C', 5000, { reserveLe: '2026-11-01T10:00:00Z' })], DELAIS, '2026-11', AUJOURDHUI)
+  assert.deepEqual([r.total.recu_cents, r.total.a_venir_cents, r.total.total_cents], [12000, 0, 12000])
+})
+
+test('B2 : la part carte est bornee au montant du sejour', () => {
+  const r = revenusDuMois([venteDirecte('D', 20000)], DELAIS, '2026-11', AUJOURDHUI)
+  assert.deepEqual([r.total.recu_cents, r.total.a_venir_cents], [12000, 0])
+})
+
+test('B2 : une part carte illisible vaut 0, jamais plus', () => {
+  for (const v of ['abc', -5000, 12.5, null, undefined, '']) {
+    const r = revenusDuMois([venteDirecte('E', v)], DELAIS, '2026-11', AUJOURDHUI)
+    assert.deepEqual([r.total.recu_cents, r.total.a_venir_cents], [0, 12000], `valeur ${JSON.stringify(v)}`)
+  }
+})
+
+test('B2 : la part carte ne fait jamais entrer un sejour sans montant', () => {
+  const r = revenusDuMois([venteDirecte('F', 5000, { amount: null })], DELAIS, '2026-11', AUJOURDHUI)
+  assert.equal(r.total.recu_cents, 0)
+  assert.equal(r.total.a_venir_cents, 0)
+})

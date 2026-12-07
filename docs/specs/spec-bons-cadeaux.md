@@ -1357,3 +1357,76 @@ Branche `bons-cadeaux-b1`, partie de `main` `57c96d62`, cinq commits
 3. la date `redeem_opens_on` des offres **n'a plus à bouger** : elle ne sert
    qu'au bandeau « ouvre le … » de « Utiliser ma carte », que la page masque
    dès que la réservation par carte est ouverte.
+
+## 17. Lot B2 — la part carte dans le bloc Revenus (7 décembre 2026)
+
+### 17.1 La décision
+
+D14 disait « la part bon : dans le CA, **pas** dans les paiements à venir ». Le
+7 décembre 2026, Thierry a demandé de vérifier où ranger cette part d'après les
+règles, avant de trancher :
+
+- en comptabilité, l'encaissement d'une carte cadeau n'est pas du chiffre
+  d'affaires : il reste un **produit constaté d'avance** jusqu'à l'utilisation
+  ou la péremption de la carte ;
+- à l'impôt (micro-BIC comme réel), les recettes à retenir correspondent aux
+  **créances acquises** (article 38, 2 bis, du CGI), donc pour une location à la
+  prestation, c'est-à-dire au séjour ;
+- TVA : sans objet, l'activité de Thierry n'y est pas assujettie.
+
+**Décision de Thierry (7 décembre 2026)** : le séjour reste rangé dans son mois
+pour son total ; la part carte bancaire est « à venir » jusqu'au versement ; la
+part carte cadeau est « reçue » tout de suite, l'argent étant déjà encaissé. Le
+bloc Revenus reste un outil de suivi, pas la comptabilité : la règle est à
+faire valider par son comptable.
+
+### 17.2 Ce que le lot change
+
+| fichier | changement |
+|---|---|
+| `migrations/2026-12-07-revenus-carte-cadeau.sql` | `revenus_du_mois` et `revenus_annee` lisent la part carte (`booking_attempts.gift_card_cents`, par `provider_booking_id`, même compte, la plus grande si deux tentatives) ; un index partiel ; droits rejoués (service seul) |
+| `migrations/2026-12-07-controle-revenus-carte-cadeau.sql` | contrôle en 4 lignes, chacune fausse si l'objet manque |
+| `lib/revenus/mois.js` | l'oracle fait le même partage, avec `carte_cadeau_cents` posé par l'appelant (illisible → 0) |
+| `scripts/verifier-parite-revenus.js` | lit les parts carte dans `booking_attempts` et les passe à l'oracle |
+| tests | `tests/revenus-carte-cadeau-sql.test.js` (PGlite, 12), `tests/revenus-mois.test.js` (+6) |
+
+Ce qui ne change pas : `total_cents`, le cœur (`bookings_snapshot` et son
+writer), `revenus_hors_mois`, `revenus_reserve_a_date`, les écrans.
+
+⚠ Piège trouvé par le test : `least(5000, NULL)` vaut 5000 en Postgres. La part
+est donc écrite `least(greatest(carte, 0), greatest(net, 0))` : un séjour sans
+montant n'a aucune part « reçue ».
+
+### 17.3 Case performance
+
+1. Un endpoint : sans objet, aucun appel ajouté ; `/api/ecran/aujourdhui` et
+   `/api/ecran/revenus-annee` appellent les mêmes fonctions.
+2. Donnée non urgente : le bloc Revenus reste calculé à la lecture — dette déjà
+   écrite dans `lib/revenus/mois.js` (lot (c) de la performance) ; le lot
+   n'ajoute qu'une sous-requête.
+3. Cache navigateur : inchangé.
+4. `private, no-store` : inchangé.
+5. Statiques : sans objet.
+6. Pas de troncature : sous-requête SQL, aucune page PostgREST ; le script de
+   parité borne sa lecture et échoue à 1000 lignes.
+7. Budget : 0 appel de plus ; la sous-requête lit `booking_attempts` du compte,
+   index partiel `booking_attempts_carte_resa_idx`.
+8. Avant / après : appels et requêtes identiques ; temps SQL des deux fonctions
+   mesuré sur staging à la recette (`explain analyze`), écrit au §17.5.
+
+### 17.4 Dettes (numéros à demander au chef de file)
+
+- **Une carte jamais utilisée** devient un revenu à son expiration (montant
+  définitivement acquis) : le bloc Revenus ne le montre pas.
+- **La fiche de réservation** n'affiche pas encore « payé par carte cadeau » :
+  deuxième partie de B2, après le lot 4d du fil Calendrier, pour ne pas toucher
+  ses fichiers en même temps.
+- **Page des bons : chaque utilisation renvoie à sa réservation** (§7.2) : avec
+  le lot A3 (page des bons), qui n'existe pas encore.
+
+### 17.5 Recette
+
+Sur staging : une vente du moteur payée en partie par carte, versement à venir
+→ le bloc Revenus d'Aujourd'hui et la vue Année montrent la part carte en
+« reçu » et le reste en « à venir », total inchangé ; `explain analyze` des deux
+fonctions avant et après la migration.
