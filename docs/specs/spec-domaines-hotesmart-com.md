@@ -122,6 +122,22 @@ une garde de sécurité (le corps du webhook porte le secret partagé). Elle
 **reste** sur `hotesmart.vercel.app` : on n'y ajoute un domaine que si un
 webhook doit y être enregistré, et ce n'est pas le cas.
 
+⚠ **Mais l'APPELANT change, et la review 1 l'a trouvé (constat 1, bloquant).**
+Après le renvoi des pages, `pages/diagnostic.html` — et avec elle la rotation
+du secret (`docs/specs/rotation-deroule.md`, étapes 4 et 5) — tourne sur
+`www.hotesmart.com`, et ses appels relatifs arrivent avec cet hôte. La garde
+les refusait en 409. Correctif : deux listes distinctes dans
+`api/channel-webhook.js` et `api/channel-events.js`.
+- `DOMAINES_APP` **inchangée** : c'est la CIBLE du webhook.
+- `HOTES_APPELANTS` = `DOMAINES_APP` + l'hôte de
+  `ADRESSE_PUBLIQUE_PAR_DEFAUT` (`www.hotesmart.com`, sans recopie) : d'où
+  l'action peut être lancée. C'est le même déploiement de production, avec les
+  mêmes secrets. `hotesmart.com` sans www, staging et les previews restent
+  refusés.
+Tests : depuis www, l'action passe et rien ne vise www ; depuis
+`hotesmart.com` et staging, 409 et aucun appel. Les deux rougissent contre le
+code d'avant le correctif.
+
 ### 4.4 Les prestataires
 
 Leurs liens partent par SMS et e-mail. Ceux déjà envoyés pointent vers
@@ -129,6 +145,23 @@ Leurs liens partent par SMS et e-mail. Ceux déjà envoyés pointent vers
 redirigent et continuent de marcher. Une prestataire qui a installé l'app
 ménage sur `hotesmart.vercel.app` devra la réinstaller depuis le nouveau
 domaine, et réactiver ses notifications : **à décider** (§5, Q-D3).
+
+### 4.5 Les anciens service workers sont figés (review 1, constat 4)
+
+`/sw.js`, `/manifest.webmanifest` et `/apps/menages/sw.js` de l'ancienne
+adresse sont renvoyés, et un navigateur refuse un script de service worker
+redirigé. Ceux déjà installés sur `hotesmart.vercel.app` ne seront donc **plus
+jamais mis à jour**, et aucun déploiement ne pourra plus les désactiver. Ce
+qui reste juste : la navigation (le service worker rend la redirection telle
+quelle au navigateur, qui la suit), et les notifications déjà abonnées
+s'affichent ; au toucher, la page s'ouvre sur www, hors connexion. C'est
+cohérent avec D3 (on réinstalle depuis le nouveau domaine) ; il faut le savoir.
+
+### 4.6 Un onglet ouvert au moment du déploiement (review 1, constat 7)
+
+Un onglet resté ouvert sur l'ancienne origine ne peut plus charger
+`/shared/i18n/<langue>.json` : la requête est renvoyée vers www, sans
+autorisation CORS. Passager : un rechargement règle tout. Noté, pas corrigé.
 
 ## 5. Questions pour Thierry (une par une)
 
@@ -158,7 +191,10 @@ domaine, et réactiver ses notifications : **à décider** (§5, Q-D3).
 
 - **`lib/adresse-publique.js`** : `adressePublique()` lit `APP_URL`, puis
   `PUBLIC_BASE_URL` (adresse http(s) seulement, normalisée sans slash final),
-  sinon `https://www.hotesmart.com`. Les quinze fichiers serveur du §3.1 la
+  sinon `https://www.hotesmart.com`. ⚠ `hotesmart.com` **sans www** est ramené
+  à www (review 1, constat 2) : Vercel renvoie l'adresse nue en 308, `/api`
+  compris, et Stripe ne suit pas une redirection — une variable posée sans www
+  ferait enregistrer des webhooks d'hôte qui n'aboutissent jamais. Les quinze fichiers serveur du §3.1 la
   consomment ; `lib/push/cles.js` garde sa règle (sujet VAPID en https) avec
   ce domaine comme repli.
 - Effet de bord voulu : les fichiers qui ne lisaient que `PUBLIC_BASE_URL`
@@ -167,17 +203,29 @@ domaine, et réactiver ses notifications : **à décider** (§5, Q-D3).
   vers la production (même défaut que B5 de la facture voyageur).
   L'invitation ne retombe plus sur l'en-tête `host` de la requête.
 - **`vercel.json`**, en tête des `redirects` : pages de
-  `hotesmart.vercel.app` → `https://www.hotesmart.com/:chemin`, **sauf
-  `/api/`**, en temporaire (`permanent: false`) jusqu'à la recette. La chaîne
-  de requête suit. Motif éprouvé avec `path-to-regexp` 6.3 : `/`, `/login`,
-  `/apps/menages/public`, `/.well-known/…` renvoyés ; `/api/cron`,
-  `/api/book-webhook/…` non.
-- Restent volontairement sur l'ancienne adresse : `DOMAINES_APP` (garde des
-  webhooks Channex), l'enregistrement du webhook dans `pages/diagnostic.html`,
-  et les scripts locaux de `scripts/`.
-- `tests/adresse-publique.test.js` : ordre de lecture, aucune adresse recopiée
-  dans `api/` et `lib/` hors des deux gardes, la règle de renvoi en tête et son
-  motif. Contre-épreuve : les deux tests de garde rougissent contre `main`.
+  `hotesmart.vercel.app` → `https://www.hotesmart.com/:chemin`, **sauf `/api`,
+  `/api/` et ses sous-chemins** (motif `/:chemin((?!api(?:/|$)).*)`), en
+  temporaire (`permanent: false`) jusqu'à la recette. La chaîne de requête
+  suit. Compilé par `@vercel/routing-utils` 6 : `^(?:/((?!api(?:/|$)).*))$`.
+  Renvoyés : `/`, `/login`, `/apicole`, `/apps/menages/public`,
+  `/.well-known/…`. Servis : `/api`, `/api/`, `/api/cron`,
+  `/api/book-webhook/…`. `/API/…` et `//api/…` restent renvoyés (la règle est
+  sensible à la casse) ; aucun appelant ne les emploie.
+- Restent volontairement sur l'ancienne adresse : `DOMAINES_APP` (CIBLE des
+  webhooks Channex, §4.3), et les scripts locaux de `scripts/`.
+  `pages/diagnostic.html`, elle, est renvoyée vers www comme les autres pages :
+  c'est pourquoi la garde accepte www comme APPELANT (§4.3).
+- `tests/adresse-publique.test.js` : ordre de lecture ; aucune lecture des
+  variables d'adresse hors du module (`env.X`, `env['X']`, déstructuration) ;
+  aucune copie de l'ancienne NI de la nouvelle adresse dans `api/` et `lib/`
+  hors des deux gardes ; l'adresse nue ramenée à www, jusqu'à l'URL du webhook
+  Stripe ; la règle de renvoi en tête et le motif compilé. Chemins en `/` (le
+  PC est sous Windows). Contre-épreuves : contre `main`, les tests de garde
+  rougissent ; contre l'état d'avant les correctifs de la review 1, les quatre
+  tests neufs rougissent (adresse nue, motif `/api`, appelant www ×2) ; une
+  copie plantée de l'adresse ou une lecture `env['APP_URL']` / `{ APP_URL } =
+  process.env` fait rougir le test.
+- Reviews : `docs/recette/reviews-domaines.md`.
 
 ## 7. Case performance
 

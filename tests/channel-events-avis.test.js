@@ -640,6 +640,36 @@ test('register : depuis la production, avec un port, l action passe', async () =
   assert.ok(etat.appels.find(a => a.method === 'PUT'))
 })
 
+test('register : depuis www.hotesmart.com, l action passe et la CIBLE reste hotesmart.vercel.app', async () => {
+  // Spec domaines (D1, 7 dec. 2026) : les pages de l'ancienne adresse
+  // renvoient vers www.hotesmart.com, donc la page de diagnostic et la rotation
+  // du secret appellent depuis www — meme deploiement, memes secrets. L'appelant
+  // est accepte ; la cible ne bouge pas : le PUT vise NOTRE webhook existant
+  // (callback sur hotesmart.vercel.app), aucun nouveau webhook n'est cree.
+  const etat = preparerRegister({})
+  const handler = require('../api/channel-events')
+  const res = reponse()
+  await handler({ method: 'POST', headers: { authorization: 'Bearer jeton', host: 'www.hotesmart.com' },
+                  body: { action: 'register', callback_url: URL_MOI } }, res)
+
+  assert.strictEqual(res.code, 200)
+  assert.ok(etat.appels.find(a => a.method === 'PUT' && a.url.endsWith('/webhooks/wh-moi')),
+    'le webhook existant sur hotesmart.vercel.app est celui mis a jour')
+  assert.ok(!etat.appels.some(a => a.method === 'POST'), 'aucun webhook neuf vers www')
+})
+
+test('register : l adresse sans www n est PAS un appelant accepte', async () => {
+  // Vercel la renvoie en 308 vers www avant toute fonction ; si une requete y
+  // arrivait quand meme, elle ne doit rien ouvrir de plus que la liste.
+  const etat = preparerRegister({})
+  const handler = require('../api/channel-events')
+  const res = reponse()
+  await handler({ method: 'POST', headers: { authorization: 'Bearer jeton', host: 'hotesmart.com' },
+                  body: { action: 'register' } }, res)
+  assert.strictEqual(res.code, 409)
+  assert.strictEqual(etat.appels.length, 0)
+})
+
 // ─── Un SUCCES de forme inattendue ne fait pas sortir le secret ─────────────
 // `webhookSansSecrets` masque par CLE, au premier niveau `attributes` : une
 // enveloppe differente, ou un corps non JSON (`{ raw }`), passait intact.

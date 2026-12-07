@@ -807,10 +807,9 @@ module.exports = async function handler (req, res) {
   const appelant = await verifierSession(req, res)
   if (!appelant) return
 
-  // Base publique pour construire les liens. L'en-tete `host` vient du client :
-  // on ne l'utilise QUE si aucune valeur d'environnement n'est fournie, et jamais
-  // pour decider de quoi que ce soit — seulement pour afficher une URL au
-  // titulaire, qui la reconnaitra.
+  // Base publique pour construire les liens : lib/adresse-publique.js. L'en-tete
+  // `host`, qui vient du client, n'est plus lu du tout (spec domaines, 7 dec.
+  // 2026). En local sans variable, le lien pointe vers la production.
   const base = adressePublique()
 
   // `accept` est hors du domaine `equipe` : celui qui l'appelle n'est pas encore
