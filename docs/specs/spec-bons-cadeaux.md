@@ -1513,3 +1513,24 @@ moteur y est refusée et ne crée aucun séjour (§16, recette B1).
 lignes des autres recettes remises non dérivées (`non_derives = 4`, l'état
 d'avant), carte `…PMZK` à 200 €. La migration, elle, reste appliquée sur
 staging.
+
+**Migration appliquée en PRODUCTION le 7 décembre 2026 (22 h 35 Paris), sur le
+go de Thierry, lui présent.** Fichier byte-identique au dépôt (7 133
+caractères). Aucune autre migration ne redéfinit les deux fonctions depuis le
+27 octobre (vérifié sur `origin/main` et `origin/staging`).
+
+- Contrôle AVANT : lignes 1 à 3 fausses, ligne 4 vraie. APRÈS : **4/4 vrai**.
+- **Aucun chiffre n'a bougé, et c'est attendu** : une seule tentative porte une
+  part carte (la recette B1, réservation annulée), aucun séjour confirmé payé
+  par carte. Empreinte des sorties de `revenus_annee` (2026 et 2027) et de
+  `revenus_du_mois` (2026-12 et 2027-01) sur le compte principal, 99 lignes :
+  `0e257ddd…` avant et après, totaux identiques (reçu 119 071,89 €, à venir
+  6 251,37 €).
+- Temps (`explain analyze`, compte de 1 450 séjours confirmés) :
+  `revenus_du_mois` 2,25 ms → 3,3 à 4,3 ms (634 → 943 blocs) ;
+  `revenus_annee` 4,0 à 5,0 ms → 5,2 à 5,6 ms (1 550 → 1 857 blocs), un pic
+  isolé à 16 ms au premier passage. Environ 1 à 2 ms de plus, contre ~70 ms de
+  réseau par appel.
+
+La vérification à l'écran avec Thierry suit le merge du chef de file ; elle ne
+montrera la part carte qu'à la première vente payée par carte.
