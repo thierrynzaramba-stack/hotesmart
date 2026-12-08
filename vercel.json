@@ -265,6 +265,11 @@
       "permanent": false
     },
     {
+      "source": "/pages/compte",
+      "destination": "/settings?onglet=compte",
+      "permanent": false
+    },
+    {
       "source": "/biens/:id",
       "destination": "/logements/:id",
       "permanent": false

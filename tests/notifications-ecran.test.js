@@ -11,22 +11,23 @@
 //      l'ouverture, avec le lien vers le guide (Q21) ;
 //   5. la langue : enregistrée sur le geste du menu ≡, jamais au chargement.
 //
-// Le script de la page est exécuté tel quel : seuls ses `import` statiques sont
-// retirés et remplacés par des doubles. Rien d'autre n'est réécrit.
+// Le script de la page est exécuté tel quel (tests/outils/banc-reglages.js) :
+// seuls ses `import` statiques sont retirés et remplacés par des doubles.
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { JSDOM } = require('jsdom')
+const { monter } = require('./outils/banc-reglages')
 
 const RACINE = path.join(__dirname, '..')
 const lire = (f) => fs.readFileSync(path.join(RACINE, f), 'utf8')
 const catalogue = require('../lib/notifications/catalogue')
 const reglages = require('../lib/notifications/reglages')
 
-const A = '11111111-1111-4111-8111-111111111111'
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
+
 
 // Ce que le serveur rend pour une personne sans réglage : les défauts (le même
 // calcul que l'endpoint, pas une liste recopiée).
@@ -46,14 +47,11 @@ function etatServeur (surcharge = {}) {
 }
 
 async function ouvrirSettings ({ plateforme = 'android', bloquee = false, etat = etatServeur(), reponseEnregistrer = null, enregistrer = null, lecture = null, confirmer = () => true, hote = 'hotesmart.vercel.app' } = {}) {
-  const html = lire('pages/settings.html')
-  const dom = new JSDOM(html, { url: `https://${hote}/settings?onglet=notifications`, pretendToBeVisual: true })
-  const w = dom.window
+  // ⚠ LE MODULE DE LA PAGE TOURNE DANS LE BANC DE LA PAGE RÉGLAGES V5
+  // (tests/outils/banc-reglages.js) : mêmes doubles qu'avant pour le module de
+  // notifications, et le VRAI module de traduction, puisque les textes vivent
+  // désormais dans les dictionnaires.
   const appels = []
-  const confirmations = []
-  w.confirm = (texte) => { confirmations.push(texte); return confirmer(texte) }
-  const module = /<script type="module">([\s\S]*?)<\/script>/.exec(html)[1]
-    .replace(/^\s*import\s.*$/gm, '')
   const Notification = { permission: bloquee ? 'denied' : 'default' }
   const P = {
     pris: () => true,
@@ -78,15 +76,11 @@ async function ouvrirSettings ({ plateforme = 'android', bloquee = false, etat =
       return { ok: true, evenements: corps.evenements ? etat.evenements.map(e => ({ ...e, ...corps.evenements[e.code] })) : etat.evenements, plages: corps.plages }
     }
   }
-  const supabase = { auth: { async getSession () { return { data: { session: { access_token: 'jeton-a', user: { id: A } } } } } } }
-  const api = { membres: { async list () { return { profils: [], biens: [] } } } }
-  const executer = new AsyncFunction('exigerCompteProprePage', 'peutEcrire', 'renderSidebar', 'supabase', 'api', 'P',
-    'window', 'document', 'location', 'Notification', 'navigator', 'setTimeout', module)
-  await executer(async () => {}, () => true, async () => {}, supabase, api, P,
-    w, w.document, w.location, Notification, w.navigator, () => 0)
-  for (let i = 0; i < 30; i++) await new Promise(r => setImmediate(r))
-  const $ = (id) => w.document.getElementById(id)
-  const attendre = async () => { for (let i = 0; i < 30; i++) await new Promise(r => setImmediate(r)) }
+  const b = await monter({ url: '/settings?onglet=notifications', hote, P, Notification, confirmer })
+  const w = b.w
+  const confirmations = b.journal.confirmations
+  const $ = b.$
+  const attendre = b.attendre
   const caseDe = (code, canal) => w.document.querySelector(`#n-tableau input[data-code="${code}"][data-canal="${canal}"]`)
   const changer = (el, valeur) => {
     if (el.type === 'checkbox') el.checked = valeur
