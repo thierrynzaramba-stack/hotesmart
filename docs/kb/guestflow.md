@@ -1489,3 +1489,58 @@ elle est défensive : une réponse de l'hôte à une demande est stockée avec
 (`lib/guestflow/reponse-hote.js`). Le remède durable — regrouper ces messages
 par `provider_thread_id` — est au registre, rattaché à la dette 129.
 
+## Le fil est relu chez Channex avant d'être classé (dette 169, 3 décembre 2026)
+
+Spec : `docs/specs/spec-info-manquante-reponse-hote.md` §2 B. La réponse que
+l'hôte écrit depuis l'appli Airbnb n'arrive au cœur qu'à l'import suivant
+(jusqu'à 10 minutes) : sans relecture, le modèle lisait encore la question
+comme « en attente ».
+
+- **Où** : dans `classifyAndHandle`, APRÈS l'anti-rejeu et APRÈS le garde-fou
+  des appels, AVANT d'écarter les propositions périmées. Seul le chemin Channex
+  passe une relecture (`relecteurPour`, `lib/cron-classify.js`). Gardent le
+  comportement d'avant : Beds24, les fils sans réservation (`'unknown'`), et une
+  résa DIRECTE (`Offline`, règle `estDirecte`) dont aucun message ne porte
+  d'identifiant de fil — l'e-mail n'est pas un fil Channex (compteur
+  `results.relecturesSansFil`, compté au lot qui attend vraiment). Une résa OTA
+  sans identifiant, elle, attend (`fil_inconnu`, 10 minutes au plus) : la
+  classer tout de suite rouvrirait le défaut.
+- **Quoi** : `relireFil` (`lib/channels/channex.js`) lit
+  `/message_threads/:id/messages` page par page jusqu'à la page VIDE, et écrit
+  par `recordMessage` les messages postérieurs au premier message en attente
+  (moins 2 minutes), avec la traduction de l'import (`versLeCoeur`, une seule
+  copie). Le fil du cœur est ensuite relu pour CETTE réservation
+  (`getPropertyMessages` avec `bookingId`).
+- **Trois issues** : l'hôte a répondu au dernier message — aucun appel, et
+  `fermerApresReponseHote` tout de suite ; le lot a changé — reclassé sur le fil
+  relu, une fois, sans seconde relecture ; le lot est le même — classement
+  normal.
+- **Relecture impossible** (refus du partenaire, pagination ignorée, échéance de
+  5 secondes, écriture refusée au cœur) : aucun classement ni trace pendant ce
+  passage, le lot sera repris ; au-delà de **10 minutes** après le dernier
+  message du voyageur (`ATTENTE_RELECTURE_MS`), on classe quand même. Les deux
+  cas sont journalisés `relecture_fil` dans le rapport du cycle (`suite` :
+  `reporte` ou `classe_quand_meme`).
+- **Sans rejeu, et un disjoncteur** : la relecture appelle `channelCall` avec
+  `sansRejeu` et `delaiMaxMs` — un 429 ou un 5xx est un échec immédiat, jamais
+  une attente de `Retry-After`. Le premier refus du partenaire dans un cycle
+  (429, 5xx, réseau, échéance) coupe les relectures suivantes de ce cycle
+  (`results.relecturePartenaireEnPanne`, motif `partenaire_en_panne_ce_cycle`) :
+  un cycle ne paie qu'une attente, et les codes d'accès, qui passent après la
+  classification, ne sont jamais privés de leur temps. Une écriture refusée au
+  cœur ne coupe rien : ce n'est pas le partenaire.
+- **Et un budget pour tout le cycle** : 8 secondes de relectures au plus,
+  comptées depuis la première (`BUDGET_CYCLE_RELECTURES_MS`) — un partenaire
+  lent mais qui répond ne déclenche pas le disjoncteur, et faisait payer près
+  de 5 s à chaque lot. Budget épuisé : motif `budget_relecture_epuise`, règle
+  des 10 minutes.
+- **`channelCall` avec `delaiMaxMs` ne rejoue jamais**, pas même une coupure
+  réseau isolée : la relecture échoue et le lot attend le passage suivant — un
+  retard, jamais un envoi à tort. Sans options, `channelCall` est inchangé.
+- **Coût** : une relecture par lot à classer — deux appels, la page puis la
+  page vide qui prouve la fin —, et aucune quand rien n'attend,
+  quand le lot est déjà traité, ou quand le fil est retenu par le garde-fou
+  (délai après un échec, plafond) — la limite de débit Channex est ce qui a
+  coûté un code d'accès le 1er décembre (dette 162). Compteur :
+  `results.relecturesFil`.
+
