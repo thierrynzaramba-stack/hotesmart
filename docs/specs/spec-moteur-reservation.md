@@ -386,8 +386,10 @@ la page de paiement — qui porte la **raison sociale de l'hôte**, son compte �
 le commerçant — puis revient sur la page de confirmation.
 
 Pourquoi hébergé plutôt qu'intégré, en v1 :
-- **Le 3DS, les moyens de paiement locaux et la conformité sont chez Stripe.**
-  Rien de sensible ne traverse notre page.
+- **Le 3DS et la conformité sont chez Stripe.** Rien de sensible ne traverse
+  notre page. Depuis la dette 187 (8 décembre 2026), la Session ne propose que
+  la carte (Apple Pay et Google Pay compris) — aucun moyen local ni différé
+  (KB moteur §14).
 - La réserve 3DS notée à l'étape 0 disparaît : plus de champ de carte chez nous,
   donc plus de question d'iframe.
 - **Payment Element intégré = v2**, si et seulement si la redirection gêne.

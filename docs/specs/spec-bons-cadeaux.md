@@ -199,8 +199,10 @@ réussi **sans lire `payment_status`**, et `api/book-pay.js` ne fixe pas
 confirmation différée (prélèvement SEPA par exemple), la Session se termine en
 `payment_status: 'unpaid'` : le moteur créerait la réservation **sans que
 l'argent soit arrivé**. Pour les bons : carte seule (Apple Pay et Google Pay
-inclus) et `payment_status === 'paid'` exigé. Pour le moteur : à ouvrir comme
-dette, à trancher par Thierry.
+inclus) et `payment_status === 'paid'` exigé. Pour le moteur : **dette 187**
+(inscrite au registre le 8 décembre 2026), **soldée le même jour** sur décision
+de Thierry : la Session du moteur ne propose plus que la carte, comme les bons
+(`api/book-pay.js`, KB moteur §14).
 
 ### 3.10 Une seule bibliothèque pour écrire des PDF
 
@@ -1342,7 +1344,7 @@ la dernière ») — 3 mutations, 3 tuées :
 
 Constat préexistant hors du lot, noté au KB moteur §14 : le webhook ne lit pas
 `payment_status` (sans effet tant que seuls des moyens de paiement immédiats
-sont proposés).
+sont proposés). Inscrit au registre le 8 décembre 2026 : **dette 187**.
 
 ### 16.10 Ce qui est livré, et ce qui attend Thierry
 
@@ -1487,3 +1489,50 @@ Environ 1 ms et ~320 blocs de plus par appel (la sous-requête sur
 `booking_attempts`), contre ~70 ms de réseau par appel : rien de visible à
 l'écran. ⚠ La base de staging est petite ; la mesure de production se fait à
 l'application en production.
+
+**Recette sur staging, 7 décembre 2026 (22 h 05 – 22 h 20), Thierry présent :
+conforme.** Choix de Thierry : un séjour de TEST écrit en base, plutôt qu'une
+vente réelle — staging n'est relié à aucun canal, donc une réservation par le
+moteur y est refusée et ne crée aucun séjour (§16, recette B1).
+
+- Séjour `RECETTE-B2-CARTE` sur « Recette — Studio Centre », 17 → 18 décembre,
+  120 € net, versement le 10 décembre (à venir) ; tentative `booked` qui porte
+  50 € de la carte de test `…PMZK` (dont le solde est resté à 200 € : une
+  tentative seule ne touche pas la carte).
+- ⚠ Le bloc restait d'abord sur « calcul en cours » : la sonde
+  `revenus_calcul_incomplet` refuse tout le bloc tant qu'une ligne du compte
+  n'est pas dérivée, et quatre séjours de test d'autres recettes
+  (`STG-RES-QC-AVANT`, `STG-RES-QC-APRES`, `STG-RECETTE-BALISES-1`,
+  `STG-RECETTE-GARDE-1`) ne l'étaient pas, en plus du mien. Marqués dérivés le
+  temps de la recette, puis remis à `NULL`.
+
+| # | pièce | attendu | constaté |
+|---|---|---|---|
+| 1 | Bloc Revenus, décembre 2026 | 120 €, reçu 50 €, à venir 70 € ; Studio Centre 1 séjour 50 / 70 / 120 | conforme (Thierry) |
+| 2 | Vue Année 2026 | Studio Centre 120 €, total 10 800 € ; courbe en trait plein jusqu'à décembre (50 € reçus) au lieu d'un pointillé après octobre | conforme ; le trait plein convient à Thierry |
+
+**Retour arrière fait** : séjour et tentative de test supprimés, les quatre
+lignes des autres recettes remises non dérivées (`non_derives = 4`, l'état
+d'avant), carte `…PMZK` à 200 €. La migration, elle, reste appliquée sur
+staging.
+
+**Migration appliquée en PRODUCTION le 7 décembre 2026 (22 h 35 Paris), sur le
+go de Thierry, lui présent.** Fichier byte-identique au dépôt (7 133
+caractères). Aucune autre migration ne redéfinit les deux fonctions depuis le
+27 octobre (vérifié sur `origin/main` et `origin/staging`).
+
+- Contrôle AVANT : lignes 1 à 3 fausses, ligne 4 vraie. APRÈS : **4/4 vrai**.
+- **Aucun chiffre n'a bougé, et c'est attendu** : une seule tentative porte une
+  part carte (la recette B1, réservation annulée), aucun séjour confirmé payé
+  par carte. Empreinte des sorties de `revenus_annee` (2026 et 2027) et de
+  `revenus_du_mois` (2026-12 et 2027-01) sur le compte principal, 99 lignes :
+  `0e257ddd…` avant et après, totaux identiques (reçu 119 071,89 €, à venir
+  6 251,37 €).
+- Temps (`explain analyze`, compte de 1 450 séjours confirmés) :
+  `revenus_du_mois` 2,25 ms → 3,3 à 4,3 ms (634 → 943 blocs) ;
+  `revenus_annee` 4,0 à 5,0 ms → 5,2 à 5,6 ms (1 550 → 1 857 blocs), un pic
+  isolé à 16 ms au premier passage. Environ 1 à 2 ms de plus, contre ~70 ms de
+  réseau par appel.
+
+La vérification à l'écran avec Thierry suit le merge du chef de file ; elle ne
+montrera la part carte qu'à la première vente payée par carte.

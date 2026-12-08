@@ -190,6 +190,20 @@ test('sans code : rien ne change — aucune verification, aucune fonction de car
   assert.equal(res.corps.carte_cents, 0)
 })
 
+test('dette 187 : la Session du moteur ne propose QUE la carte (Apple Pay et Google Pay compris), avec ou sans carte cadeau', async () => {
+  // Un moyen a confirmation differee (SEPA) terminerait la Session sans argent,
+  // et le webhook creerait la reservation avant l'encaissement.
+  remise()
+  assert.equal((await payer()).code, 200)
+  assert.deepEqual(etat.sessions[0].p.payment_method_types, ['card'], 'sans carte cadeau')
+  assert.equal(etat.sessions[0].cle, `bkcs_tent-1_24000_${Date.parse(etat.tentative.hold_expires_at)}`,
+    'la cle d idempotence ne change pas (effet au deploiement borne, KB moteur §14)')
+  remise()
+  etat.rpc.bon_tenir = () => ({ data: { hold_id: 'h1', montant: 8000, disponible: 8000 }, error: null })
+  assert.equal((await payer({ code: 'rqnd 7kq2m x9hta', carte_attendue_cents: 8000 })).code, 200)
+  assert.deepEqual(etat.sessions[0].p.payment_method_types, ['card'], 'avec une part carte cadeau')
+})
+
 test('LE TEST QUI COMPTE : la part de la carte est TENUE sous verrou, ecrite sur la tentative, et la Session ne porte que le reste', async () => {
   remise()
   etat.rpc.bon_tenir = () => ({ data: { hold_id: 'h1', montant: 8000, disponible: 8000 }, error: null })
