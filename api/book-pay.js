@@ -43,6 +43,7 @@ const {
 } = require('../lib/moteur-paiement')
 const U = require('../lib/bons-cadeaux/utilisation')
 const { creerDepuisTentative, alerterReveil } = require('../lib/moteur-creation')
+const { adressePublique } = require('../lib/adresse-publique')
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 
@@ -58,8 +59,7 @@ function aujourdhui () { return new Date().toISOString().slice(0, 10) }
 // ⚠ Normalise : `APP_URL` est concatenee telle quelle ailleurs dans le depot, et
 // un slash final y produirait `//book/...`.
 function base () {
-  const b = process.env.APP_URL || process.env.PUBLIC_BASE_URL || 'https://hotesmart.vercel.app'
-  return String(b).trim().replace(/\/+$/, '')
+  return adressePublique()
 }
 
 // Le corps peut arriver deja parse (Vercel) ou en chaine. On ne suppose ni l'un
