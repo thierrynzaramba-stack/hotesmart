@@ -559,6 +559,18 @@ module.exports = async function handler (req, res) {
   try {
     session = await stripe.checkout.sessions.create({
       mode: 'payment',
+      // ⚠ CARTE SEULE (Apple Pay et Google Pay compris), comme les bons
+      // cadeaux — dette 187, decision de Thierry du 8 decembre 2026. Le webhook
+      // cree la reservation a `checkout.session.completed` ; un moyen a
+      // confirmation differee (prelevement SEPA) active chez l'hote terminerait
+      // la Session SANS argent, et le sejour serait vendu avant l'encaissement.
+      // Avec la carte seule, une Session terminee est une Session payee.
+      // La cle d'idempotence ne change PAS : la changer creerait une seconde
+      // Session payable pour une tentative dont la premiere n'a pas ete
+      // rattachee. Au deploiement, un rejeu de la cle d'avant rend au pire un
+      // 400 de Stripe (« paiement indisponible »), et la tentative suivante
+      // passe.
+      payment_method_types: ['card'],
       line_items: [{
         quantity: 1,
         price_data: {

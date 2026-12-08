@@ -797,8 +797,15 @@ que le moteur doit savoir :
   `payment_status`**, et ne traite pas `async_payment_failed`. Sans effet tant
   que la Session n'offre que des moyens immédiats ; un moyen différé (SEPA)
   activé chez l'hôte ferait créer la réservation avant l'encaissement.
-  Inscrite au registre le 8 décembre 2026 : **dette 187** (correction à
-  trancher par Thierry).
+  Inscrite au registre le 8 décembre 2026 : **dette 187**, **soldée le même
+  jour** sur décision de Thierry (option 1) : `api/book-pay.js` fixe
+  `payment_method_types: ['card']` (Apple Pay et Google Pay compris), comme
+  les bons cadeaux. Une Session terminée est donc une Session payée. La clé
+  d'idempotence de la Session ne change pas : la changer créerait une seconde
+  Session payable pour une tentative dont la première n'aurait pas été
+  rattachée ; au déploiement, le rejeu d'une clé d'avant rend au pire un 400 de
+  Stripe (« paiement indisponible ») et la tentative suivante passe. Garde-fou :
+  `tests/book-pay-carte.test.js` (« dette 187 »).
 
 ## 15. Annuler et rembourser une vente du moteur (4 décembre 2026)
 

@@ -200,7 +200,9 @@ confirmation différée (prélèvement SEPA par exemple), la Session se termine 
 `payment_status: 'unpaid'` : le moteur créerait la réservation **sans que
 l'argent soit arrivé**. Pour les bons : carte seule (Apple Pay et Google Pay
 inclus) et `payment_status === 'paid'` exigé. Pour le moteur : **dette 187**
-(inscrite au registre le 8 décembre 2026), à trancher par Thierry.
+(inscrite au registre le 8 décembre 2026), **soldée le même jour** sur décision
+de Thierry : la Session du moteur ne propose plus que la carte, comme les bons
+(`api/book-pay.js`, KB moteur §14).
 
 ### 3.10 Une seule bibliothèque pour écrire des PDF
 
