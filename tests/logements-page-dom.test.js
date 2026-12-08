@@ -172,7 +172,9 @@ test('LE TEST QUI COMPTE : l état VIDE ne propose rien à un membre délégué'
   const titulaire = monter({ titulaire: true, reponse: { biens: [] } })
   await titulaire.ctx.__charger()
   const liens = [...titulaire.doc.querySelectorAll('[data-bind="etat"] a')].map(a => a.getAttribute('href'))
-  assert.deepEqual(liens, ['/settings?onglet=connexions', '/logements/nouveau'])
+  // « Relier Airbnb ou Booking.com » mène aussi à la création (décision de
+  // Thierry, 8 décembre 2026) : une plateforme se relie depuis la fiche.
+  assert.deepEqual(liens, ['/logements/nouveau', '/logements/nouveau'])
 })
 
 test('LE TEST QUI COMPTE (MU-D) : « Réessayer » rappelle la lecture, et prend le focus', async () => {

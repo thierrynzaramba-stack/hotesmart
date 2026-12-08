@@ -810,7 +810,7 @@
   "logements.refus": "You do not have access to this account’s properties.",
   "logements.signal_pause": "Assistant paused",
   "logements.title": "Properties",
-  "logements.vide_aide": "Connect your listings, or enter a property manually.",
+  "logements.vide_aide": "Create the listing, then link it to Airbnb or Booking from its page.",
   "logements.vide_aide_membre": "No property is shared with you on this account.",
   "logements.vide_connecter": "Connect Airbnb or Booking.com",
   "logements.vide_manuel": "Add manually",

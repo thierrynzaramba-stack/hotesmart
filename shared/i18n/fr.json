@@ -810,7 +810,7 @@
   "logements.refus": "Vous n’avez pas accès aux logements de ce compte.",
   "logements.signal_pause": "Assistant en pause",
   "logements.title": "Logements",
-  "logements.vide_aide": "Reliez vos annonces, ou saisissez un logement à la main.",
+  "logements.vide_aide": "Créez le logement, puis reliez-le à Airbnb ou Booking depuis sa fiche.",
   "logements.vide_aide_membre": "Aucun logement ne vous est confié sur ce compte.",
   "logements.vide_connecter": "Relier Airbnb ou Booking.com",
   "logements.vide_manuel": "Ajouter manuellement",

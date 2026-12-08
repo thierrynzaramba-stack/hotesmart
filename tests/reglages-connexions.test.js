@@ -476,10 +476,9 @@ test('LE TEST QUI COMPTE (Q3) : l\'ancienne page des paiements renvoie à la car
   assert.ok(!/\bimport\b|supabase|stripe-hote|fetch\(/.test(html))
 })
 
-test('les liens vers l\'assistant mènent à la rubrique : fiche du logement, retour Airbnb, logements vides, Notifications', () => {
+test('les liens vers l\'assistant mènent à la rubrique : fiche du logement, retour Airbnb, Notifications', () => {
   assert.match(lire('shared/logement-fiche.js'), /href="\/settings\?onglet=connexions&amp;bien=\$\{esc\(id\)\}"/)
   assert.match(lire('pages/airbnb-retour.html'), /location\.replace\('\/settings\?onglet=connexions&airbnb_return=1'\)/)
-  assert.match(lire('shared/logements-liste.js'), /href="\/settings\?onglet=connexions" data-i18n="logements\.vide_connecter"/)
   assert.match(lire('pages/settings.html'), /<a href="\/settings\?onglet=connexions">\$\{esc\(t\('reglages\.connecter_brevo'\)\)\}<\/a>/)
   // Plus aucun lien vers les anciennes pages, hors menu provisoire (étape 3).
   for (const f of ['shared/logement-fiche.js', 'pages/airbnb-retour.html', 'shared/logements-liste.js']) {
@@ -668,4 +667,17 @@ test('le lien « Connecter Brevo » des Notifications ouvre la rubrique Connexio
   assert.equal(b.$('volet-titre').textContent, 'Connexions')
   assert.ok(urls(b).includes('/api/ecran/connexions'))
   assert.equal(b.w.location.search, '?onglet=connexions')
+})
+
+test('décision de Thierry (8 décembre 2026) : sur /logements vide, « Relier Airbnb ou Booking.com » mène à la CRÉATION d\'un logement, et l\'aide dit pourquoi', async () => {
+  // La rubrique Connexions ne porte plus Airbnb ni Booking (Q5) : une
+  // plateforme se relie depuis la fiche d'un logement, qui doit exister.
+  const M = await import('../shared/logements-liste.js')
+  const { JSDOM } = require('jsdom')
+  const d = new JSDOM(`<div id="c">${M.etatHtml('vide', { peutAjouter: true })}</div>`).window.document
+  const relier = d.querySelector('[data-i18n="logements.vide_connecter"]')
+  assert.equal(relier.getAttribute('href'), '/logements/nouveau')
+  const fr = JSON.parse(lire('shared/i18n/fr.json'))
+  assert.equal(fr['logements.vide_aide'], 'Créez le logement, puis reliez-le à Airbnb ou Booking depuis sa fiche.')
+  assert.equal(fr['logements.vide_connecter'], 'Relier Airbnb ou Booking.com')
 })

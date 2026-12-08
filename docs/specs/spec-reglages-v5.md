@@ -762,6 +762,7 @@ Thierry juste après le merge).
 | Seam : les étapes, l'état, la clé (`seam_`) et la bascule « Activer les serrures » ; les serrures supportées (Igloo Home, Nuki, Yale, August, Schlage, Tedee…) et le tarif de Seam (gratuit jusqu'à 1000 appels par mois), repris tels quels | `/connexions` (état, étapes) et `/apps/serrures` (clé, bascule, serrures, tarif) | **regroupés ici** | D3 et Q1. `/apps/serrures` garde sa propre saisie jusqu'à l'étape 3, qui la retire avec le reste de la page. Serrures et tarif ajoutés après la relecture 1 (constat 12) |
 | Stripe des réservations directes : l'état (connecté, mode réel ou test, webhook manquant, les 4 derniers caractères de la clé), le guide en 5 étapes avec les 4 droits exacts, le champ `rk_` qui refuse une `sk_` avant l'envoi, « Connecter », « Remplacer la clé » / « Annuler », « Déconnecter » (avec confirmation), et le repli « webhook manuel » (adresse, événements, secret `whsec_`) | `/apps/reservation-directe/paiements` | **déplacé** | Q3. La clé ne se réaffiche jamais, comme avant |
 | « Mes plateformes » : la liste des logements | `/connexions` | **retirée** | Q5 |
+| « Mes plateformes » sans aucun logement : « Créez d'abord un bien » | `/connexions` | **déplacé** sur `/logements` vide : « Relier Airbnb ou Booking.com » mène à la création d'un logement, et l'aide le dit | décision de Thierry du 8 décembre 2026 (relecture 1, constat 1) |
 | « Mes plateformes » : `?bien=<id>` ouvre l'assistant sur ce logement, et le dit s'il ne le connaît pas ; `?airbnb_return=1` reprend la connexion Airbnb | `/connexions` | **conservés, sans la liste** | Q6. Le lien de la fiche (`shared/logement-fiche.js`) et le retour Airbnb (`pages/airbnb-retour.html`) pointent désormais `/settings?onglet=connexions&…` |
 | La fenêtre « EN SOMMEIL » (cadre Channex brut, `/api/channel-connect`) | `/connexions` | non reprise | aucun bouton ne l'ouvrait ; l'endpoint reste, et le code reste dans l'historique pour une réactivation |
 | « Stripe — Bientôt », « Airbnb — Bientôt » | `/connexions` | retirées | Q5 |
@@ -854,6 +855,8 @@ du commit `b36846ac` porte encore cette affirmation, et ne se corrige pas.
 - `/apps/sms` reste en service jusqu'à l'étape 3 (retrait de l'envoi manuel, Q2).
 - `components/sidebar.js` (ancien menu) pointe encore `/connexions` et
   `/apps/reservation-directe/paiements` : les deux renvoient à la rubrique.
+  Son entrée « Booking & Airbnb » arrive donc sur une rubrique sans Airbnb ni
+  Booking ; l'étape 3 la retire avec l'ancien menu.
 
 ## 12. Étape 2a — Relecture 1 (agent distinct, 8 décembre 2026) — rapport mot pour mot
 
@@ -1131,7 +1134,7 @@ commit »). Les défauts, tests et mineurs sont corrigés dans le commit suivant
 
 | Constat | Suite |
 |---|---|
-| 1. FONCTION — « Relier Airbnb ou Booking.com » de `/logements` vide mène à une rubrique sans Airbnb ni Booking | **Question posée à Thierry** (décision produit) ; rien n'est changé avant sa réponse |
+| 1. FONCTION — « Relier Airbnb ou Booking.com » de `/logements` vide mène à une rubrique sans Airbnb ni Booking | **Tranché par Thierry le 8 décembre 2026 : « Créer d'abord »** — le bouton mène à la création d'un logement (`/logements/nouveau`), et l'aide dit « Créez le logement, puis reliez-le à Airbnb ou Booking depuis sa fiche. » ; test. L'entrée « Booking & Airbnb » de l'ancien menu (`components/sidebar.js`) reste vers `/connexions` jusqu'à l'étape 3, qui retire l'ancien menu |
 | 2. DÉFAUT — recoller la clé Brevo présélectionnait le premier expéditeur | corrigé : l'adresse enregistrée est gardée dans l'état du module, mise à jour après « Enregistrer » ; test |
 | 3. DÉFAUT — filtre de l'historique resté sur un logement au retour | corrigé : le filtre revient à « Tous » à chaque lecture de l'écran, et seule la réponse à la dernière demande est affichée ; deux tests |
 | 4. DÉFAUT — bascule SMS « activée » sans clé | corrigé : bascule inerte tant que la clé manque ou que l'état est illisible ; test. Le 409 côté serveur reste à faire, hors lot |
