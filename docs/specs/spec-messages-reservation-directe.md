@@ -168,9 +168,12 @@ Rien n'est retiré.
    `?v=`.
 6. **1000 lignes** : la lecture neuve est bornée et paginée par curseur. La
    lecture existante, non bornée, est un constat hors lot (§11).
-7. **Budget** : le test du lot compte les requêtes des deux endpoints
-   (+1 au plus pour la liste, +1 au plus pour la fiche, et seulement sans
-   conversation).
+7. **Budget** : aucun appel HTTP de plus. Côté requêtes, la liste en fait
+   **une** de plus (les réservations directes à venir, une page de 500 — plus
+   seulement au-delà), et **une** encore seulement s'il reste des candidats
+   (l'existence de leurs messages, bornée à 1000 lignes, échec fermé au-delà).
+   La fiche en fait **une** de plus, et seulement sans conversation : le test
+   du lot vérifie qu'une conversation existante n'en coûte aucune.
 8. **Mesure avant / après**, production, compte de Thierry, 8 décembre 2026 :
    - avant — Messages : 4 appels ; `GET /api/messages?limit=50` : 23 270
      octets, 2,2 s. Fiche : 1 appel `GET /api/messages?booking_id=`.

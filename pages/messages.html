@@ -376,6 +376,11 @@ const nonLue = (c) => {
   if (!refs.length) return true
   return new Date(dernierEntrant.sent_at).getTime() > Math.max(...refs)
 }
+// Un fil vide (spec messages-reservation-directe §4.2) : la reservation
+// directe a qui l'on n'a encore rien ecrit, et dont aucun envoi n'est en cours.
+// Il cesse de l'etre au premier message, sans rechargement.
+const filSansMessage = (c) => c.filVide === true && !c.messages.length
+  && !(etat.envois.get(String(c.bookId)) || []).length
 const enCours = (c) => c.lastNight && String(c.lastNight).slice(0, 10) >= etat.aujourdHui
   && String(c.status || '').toLowerCase() !== 'cancelled'
 // Arrivee du jour (0), de demain (1), autre (2) — fonction CONSERVEE de
@@ -476,6 +481,7 @@ function renderListe () {
       <span style="min-width: 0">
         <span class="conv__nom">${esc(c.guestName || t('messages.guest'))}</span>
         <span class="conv__sous"><span class="conv__etat${enCours(c) ? ' conv__etat--encours' : ''}"></span>${esc([bien?.name, periode(c)].filter(Boolean).join(' · '))}</span>
+        ${filSansMessage(c) ? `<span class="caption muted" style="display: block; margin-top: 3px">${esc(t('messages.thread_empty'))}</span>` : ''}
         ${badgeArrivee(c)}
       </span>
       <span class="conv__droite">${proposition ? icone('i-ai', 'icon icon--robot') : ''}${c.epinglee ? icone('i-pin', 'icon icon--epingle') : ''}${nonLue(c) ? `<span class="conv__nonlu" role="img" data-i18n-attr="aria-label:messages.unread"></span>` : ''}</span>
@@ -682,6 +688,10 @@ function renderFil () {
       <span class="bulle-meta">${e.etatEnvoi === 'echec'
         ? `<span class="msg-echec">${esc(t('messages.not_sent'))}</span> · <button type="button" class="link caption msg-reessayer" data-reessayer="${i}">${esc(t('messages.retry'))}</button>`
         : esc(t('messages.sending'))}</span>`).join('')
+  // Le fil vide d'une reservation directe (spec messages-reservation-directe
+  // §5.3) : une ligne dit ou partira le message. SANS l'adresse : les
+  // coordonnees restent au titulaire (regle de la fiche du calendrier).
+  if (filSansMessage(c)) deroule.insertAdjacentHTML('afterbegin', `<p class="caption muted" style="text-align: center; padding: 14px" data-fil-vide-aide>${esc(t('messages.thread_empty_hint'))}</p>`)
   deroule.querySelectorAll('[data-reessayer]').forEach(b =>
     b.addEventListener('click', () => reessayer(c, Number(b.dataset.reessayer))))
   deroule.querySelectorAll('[data-envoyer-prop]').forEach(b =>
@@ -718,6 +728,9 @@ function renderFil () {
   if (!saisie.hidden) ajusterHauteur($('[data-bind="texte"]'))
   const enPause = etat.pauses[String(c.propertyId)] === true
   const btnIA = $('[data-bind="proposer"]')
+  // Un fil vide n'a aucun message du voyageur : il n'y a rien a quoi
+  // proposer une reponse (spec messages-reservation-directe §5.3).
+  btnIA.hidden = c.filVide === true && !c.messages.length
   btnIA.disabled = enPause
   btnIA.title = enPause ? t('messages.paused') : t('messages.propose')
   peindreSaisieIA()

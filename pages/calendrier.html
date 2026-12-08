@@ -2500,13 +2500,21 @@ function ouvrirFicheResa (bienId, resaId) {
     if (!encoreCetteResa()) return
     const btn = corps.querySelector('[data-fiche-conv]')
     if (!btn) return
-    if (rep && rep.has_conversation) {
+    // ⚠ LE SERVEUR DIT SI L'ON PEUT ECRIRE, la page ne le devine pas (spec
+    // messages-reservation-directe §4.1 et §5.1) : une vente du moteur avec un
+    // e-mail, a venir ou en cours, s'ouvre sur un fil VIDE, et le premier
+    // message part par e-mail. La regle vit dans lib/messages/fil-vide.js, la
+    // meme que celle de l'envoi.
+    if (rep && (rep.has_conversation || rep.peut_ecrire)) {
       btn.disabled = false
       btn.addEventListener('click', () => { location.href = urlConversation(bien, r) })
-    } else {
+    }
+    if (!(rep && rep.has_conversation)) {
       const note = corps.querySelector('[data-fiche-conv-note]')
       note.hidden = false
-      note.textContent = t(r.offline || familleSource(r.sourceBrute || r.source) === 'direct' ? 'cal.no_thread_direct' : 'cal.no_thread')
+      note.textContent = t(rep && rep.peut_ecrire ? 'cal.thread_empty_email'
+        : rep && rep.motif === 'pas_d_email' ? 'cal.thread_no_email'
+          : r.offline || familleSource(r.sourceBrute || r.source) === 'direct' ? 'cal.no_thread_direct' : 'cal.no_thread')
     }
   }).catch(() => {
     if (!encoreCetteResa()) return
