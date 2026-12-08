@@ -117,7 +117,7 @@ test('LE TEST QUI COMPTE : deux lectures bornées par le compte, et AUCUN identi
   assert.match(r.entetes['Server-Timing'], /^total;dur=\d+;desc="\d+ requêtes"$/)
 })
 
-test('la beta se lit comme l\'ancienne page et `/api/stripe` : seul `is_beta === true` la donne ; une lecture en échec ou absente vaut « pas en beta »', async () => {
+test('la beta se lit comme `/api/stripe` : seul `is_beta === true` la donne ; un compte sans ligne n\'est pas en beta ; une lecture en PANNE rend `null` (relecture 1, constat 2)', async () => {
   assert.equal((await appeler({ repondre: base({ beta: true }) })).charge.beta, true)
   assert.equal((await appeler({ repondre: base({ beta: false }) })).charge.beta, false)
   assert.equal((await appeler({ repondre: base({ compteAbsent: true }) })).charge.beta, false)
@@ -129,7 +129,7 @@ test('la beta se lit comme l\'ancienne page et `/api/stripe` : seul `is_beta ===
   }
   const panne = await appeler({ repondre: base({ beta: true, panne: { accounts: true } }) })
   assert.equal(panne.statut, 200)
-  assert.equal(panne.charge.beta, false)
+  assert.equal(panne.charge.beta, null, 'une panne n\'est pas « pas en beta » : l\'écran ne proposera pas d\'essai')
 })
 
 test('LE TEST QUI COMPTE : une lecture des abonnements en panne rend `null`, jamais une liste vide', async () => {

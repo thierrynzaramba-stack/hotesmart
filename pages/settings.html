@@ -187,6 +187,7 @@
   .rgl-pastilles { display: flex; gap: 6px; flex-wrap: wrap; }
   .rgl-pastilles:empty { display: none; }
   .rgl-msg--info { background: var(--surface-2); color: var(--ink); }
+  .rgl-msg--warn { background: var(--warn-soft); color: var(--amber-text); }
   .rgl select.rgl-filtre { width: auto; min-width: 180px; }
   .rgl-compteurs { display: flex; gap: var(--gap-l); }
   .rgl-compteurs > div { display: flex; flex-direction: column; }
@@ -771,6 +772,9 @@ function montrerListe () {
   // La fenêtre d'un profil ne reste pas ouverte par-dessus la liste
   // (relecture 1, constat 2).
   if ($('overlay').classList.contains('open')) fermer()
+  // Même chose pour « Combien de … ? » de l'Abonnement (relecture 1 de
+  // l'étape 2b, constat 3) — sauf pendant une demande à Stripe.
+  if (abonnement) abonnement.fermerFenetre()
   rubriqueActive = null
   document.querySelector('.rgl').dataset.vue = 'liste'
   for (const a of document.querySelectorAll('[data-rubrique]')) a.removeAttribute('aria-current')
@@ -1776,6 +1780,10 @@ let abonnement = null
 let retourStripeLu = false
 
 async function ouvrirAbonnement () {
+  // Un message d'une visite précédente (une erreur du portail, le bandeau de
+  // retour) ne survit pas à un aller-retour (relecture 1 de l'étape 2b,
+  // constat 4).
+  abonnement.retour('')
   // Stripe revient sur /pages/abonnement.html, qui renvoie ici avec
   // `success`, `canceled` et `module` : le bandeau se dit UNE fois, puis
   // l'adresse est nettoyée (un rechargement ne le redirait pas).

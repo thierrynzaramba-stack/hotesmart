@@ -46,13 +46,21 @@ export function bandeauRetour (params, t) {
     const m = MODULES.find(x => x.id === params.get('module'))
     return { texte: m ? t('reglages.abo_essai_demarre_pour', { module: t('reglages.abo_' + m.id + '_titre') }) : t('reglages.abo_essai_demarre'), type: 'ok' }
   }
-  if (params.get('canceled') === 'true') return { texte: t('reglages.abo_paiement_abandonne'), type: 'info' }
+  // En orange, comme le bandeau de l'ancienne page (relecture 1, constat 7).
+  if (params.get('canceled') === 'true') return { texte: t('reglages.abo_paiement_abandonne'), type: 'warn' }
   return null
 }
 
 export function monterAbonnement (o) {
   const { $, t } = o
   let module = null   // le module de la fenêtre « Combien de… » ouverte
+  // ⚠ UN ESSAI NE PART QU'UNE FOIS (relecture 1, constat 1). Tant que la
+  // demande à Stripe est en vol, puis tant que la page part vers Stripe, la
+  // fenêtre ne se ferme pas, ne se rouvre pas, et son bouton reste bloqué sur
+  // « Redirection vers Stripe… » — comme l'ancienne page. Sinon un second clic
+  // envoyait un second `create_checkout`, et chacun peut créer un client
+  // Stripe tant que le compte n'a aucun abonnement.
+  let enCours = false
 
   const retour = (texte, type = 'ok') => {
     const m = $('msg-abonnement')
@@ -109,7 +117,9 @@ export function monterAbonnement (o) {
     const cartes = $('abo-cartes')
     $('abo-beta').hidden = true
     $('abo-erreur').hidden = true
-    if (!lu || lu.abonnements === undefined) {
+    // Une lecture ratée — l'écran, le compte (`beta: null`) ou les abonnements —
+    // ne propose AUCUNE offre : elle le dit.
+    if (!lu || lu.beta === null || lu.beta === undefined) {
       cartes.innerHTML = ''
       $('abo-erreur').hidden = false
       return
@@ -150,6 +160,7 @@ export function monterAbonnement (o) {
 
   // ── « Combien de … ? » ────────────────────────────────────────────────────
   function ouvrirFenetre (m) {
+    if (enCours) return
     module = m
     const unite = t('reglages.abo_unite_' + m.unite)
     $('abo-q-titre').textContent = t('reglages.abo_combien', { unite })
@@ -161,9 +172,20 @@ export function monterAbonnement (o) {
     $('abo-q-nombre').focus()
   }
   function fermerFenetre () {
+    if (enCours) return false
     $('abo-fenetre').classList.remove('open')
     module = null
+    return true
   }
+  // Revenir de Stripe par le bouton « précédent » peut rendre la page telle
+  // qu'elle était partie (cache de navigation) : la fenêtre redevient libre.
+  window.addEventListener('pageshow', (e) => {
+    if (!e.persisted) return
+    enCours = false
+    $('abo-q-confirmer').disabled = false
+    $('abo-q-confirmer').textContent = t('reglages.abo_q_confirmer')
+    fermerFenetre()
+  })
   $('abo-q-annuler').onclick = fermerFenetre
   $('abo-fenetre').addEventListener('click', (e) => { if (e.target === $('abo-fenetre')) fermerFenetre() })
   document.addEventListener('keydown', (e) => {
@@ -171,27 +193,31 @@ export function monterAbonnement (o) {
   })
 
   $('abo-q-confirmer').onclick = async () => {
-    if (!module) return
+    if (!module || enCours) return
     const m = module
     const quantity = quantiteBornee($('abo-q-nombre').value)
     const btn = $('abo-q-confirmer')
+    enCours = true
     btn.disabled = true
     btn.textContent = t('reglages.abo_redirection')
+    let erreur = null
     try {
       const r = await o.appeler('/api/stripe?action=create_checkout', { method: 'POST', corps: { action: 'create_checkout', module: m.id, quantity } })
-      if (!r.ok || !r.data || !r.data.url) {
-        retour((r.data && r.data.error) || t('reglages.abo_err_paiement'), 'err')
-        fermerFenetre()
+      if (r.ok && r.data && r.data.url) {
+        // Le bouton RESTE bloqué : la page part vers Stripe.
+        o.aller(r.data.url)
         return
       }
-      o.aller(r.data.url)
+      erreur = (r.data && r.data.error) || t('reglages.abo_err_paiement')
     } catch (e) {
-      retour(t('reglages.abo_err_reseau'), 'err')
-      fermerFenetre()
-    } finally {
-      btn.disabled = false
-      btn.textContent = t('reglages.abo_q_confirmer')
+      erreur = t('reglages.abo_err_reseau')
     }
+    // Seul un échec rend la main.
+    enCours = false
+    btn.disabled = false
+    btn.textContent = t('reglages.abo_q_confirmer')
+    retour(erreur, 'err')
+    fermerFenetre()
   }
 
   async function annuler (m, b) {
@@ -218,5 +244,7 @@ export function monterAbonnement (o) {
     } finally { b.disabled = false }
   }
 
-  return { charger, retour }
+  // `fermerFenetre` pour la page (le retour du téléphone vers la liste) : elle
+  // ne ferme pas une fenêtre dont la demande est en vol.
+  return { charger, retour, fermerFenetre }
 }

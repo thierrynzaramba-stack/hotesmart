@@ -15,15 +15,18 @@
 // portail restent sur `/api/stripe`, avec sa garde `facturation: write` et son
 // refus des comptes en beta. Cet écran ne fait que LIRE.
 //
-// ⚠ LA BETA SE LIT COMME AVANT, ET L'ÉCART EST VOULU. L'ancienne page et
-// `/api/stripe` traitent une lecture de `accounts` en échec comme « pas en
-// beta » (la table a longtemps pu manquer) : la même règle ici, pour que
-// l'écran ne dise pas autre chose que le serveur qui encaisse. Un compte en beta
-// qui verrait quand même les offres serait refusé par `/api/stripe` au clic.
+// ⚠ LA BETA : SEUL `is_beta === true` LA DONNE, comme dans l'ancienne page et
+// dans `/api/stripe`. Un compte SANS ligne `accounts` n'est pas en beta.
+// ⚠ MAIS UNE LECTURE EN PANNE N'EST PAS « PAS EN BETA » (relecture 1 de
+// l'étape 2b, constat 2) : `beta: null`, et l'écran dit « Erreur de
+// chargement » au lieu de proposer un essai. L'ancienne page faisait
+// l'inverse, au motif que la table pouvait manquer ; elle est dans le schéma
+// versionné depuis (`migrations/0000-schema-initial.sql`), donc une erreur
+// est une vraie panne.
 //
-// ⚠ UNE LECTURE DES ABONNEMENTS EN PANNE SE DIT : `abonnements: null`, et
-// l'écran affiche « Erreur de chargement ». Jamais une liste vide, qui ferait
-// proposer « Démarrer mon essai » à un hôte déjà abonné.
+// ⚠ UNE LECTURE DES ABONNEMENTS EN PANNE SE DIT AUSSI : `abonnements: null`.
+// Jamais une liste vide, qui ferait proposer « Démarrer mon essai » à un hôte
+// déjà abonné.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const { createClient } = require('@supabase/supabase-js')
@@ -60,7 +63,7 @@ async function traiter (req, res, t0, deps) {
 
   res.setHeader('Server-Timing', `total;dur=${Date.now() - t0};desc="${requetesJusquIci()} requêtes"`)
   return res.status(200).json({
-    beta: !compteLu.error && !!compteLu.data && compteLu.data.is_beta === true,
+    beta: compteLu.error ? null : !!compteLu.data && compteLu.data.is_beta === true,
     abonnements: abonnements.error ? null : (abonnements.data || [])
   })
 }

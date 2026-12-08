@@ -2303,7 +2303,7 @@
   "reglages.abo_gerer": "Gestionar el pago",
   "reglages.abo_annuler": "Cancelar",
   "reglages.abo_maj_cb": "Actualizar la tarjeta",
-  "reglages.abo_combien": "¿Cuántos {unite}?",
+  "reglages.abo_combien": "¿Qué cantidad de {unite}?",
   "reglages.abo_aide_guestflow": "19,99 € por el 1.er alojamiento, 9,90 € por alojamiento adicional. Prueba gratuita de 15 días.",
   "reglages.abo_aide_serrure": "Tarifa plana de 9,99 € para las 5 primeras cerraduras, 2,99 € por cerradura adicional. Prueba de 15 días.",
   "reglages.abo_aide_defaut": "Indique el número de {unite}. Prueba gratuita de 15 días.",

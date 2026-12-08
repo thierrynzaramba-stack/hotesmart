@@ -143,7 +143,7 @@ test('un compte en beta ne voit AUCUNE offre, et une lecture en panne le DIT (ja
   assert.equal(beta.$('abo-beta').hidden, false)
   assert.equal(texte(beta.$('abo-beta')), 'Votre compte est en beta : aucun paiement requis. Toutes les fonctionnalités sont accessibles sans abonnement.')
   assert.equal(beta.qq('.abo-carte').length, 0)
-  for (const reponse of [{ status: 200, corps: { beta: false, abonnements: null } }, { status: 500, corps: {} }, () => { throw new Error('hors ligne') }]) {
+  for (const reponse of [{ status: 200, corps: { beta: false, abonnements: null } }, { status: 200, corps: { beta: null, abonnements: [] } }, { status: 500, corps: {} }, () => { throw new Error('hors ligne') }]) {
     const b = await ouvrir({ reponses: { '/api/ecran/abonnement': reponse } })
     assert.equal(b.$('abo-erreur').hidden, false)
     assert.equal(texte(b.$('abo-erreur')), 'Erreur de chargement.')
@@ -283,9 +283,9 @@ test('LE TEST QUI COMPTE : au retour de Stripe, le bandeau se dit une fois, avec
   assert.equal(texte(b.$('msg-abonnement')), 'Votre essai gratuit a démarré pour Ménages. Vous pouvez gérer vos abonnements ci-dessous.')
   assert.ok(b.$('msg-abonnement').classList.contains('rgl-msg--ok'))
   assert.equal(b.w.location.search, '?onglet=abonnement')
-  // Revenir sur la rubrique ne le redit pas.
+  // Revenir sur la rubrique ne le redit pas, et ne le laisse pas affiché
+  // (relecture 1, constat 4 : ce test le masquait à la main).
   await b.cliquer(b.q('[data-rubrique="compte"]'))
-  b.$('msg-abonnement').hidden = true
   await b.cliquer(b.q('[data-rubrique="abonnement"]'))
   assert.equal(b.$('msg-abonnement').hidden, true)
 
@@ -293,6 +293,7 @@ test('LE TEST QUI COMPTE : au retour de Stripe, le bandeau se dit une fois, avec
   assert.equal(texte(inconnu.$('msg-abonnement')), 'Votre essai gratuit a démarré. Vous pouvez gérer vos abonnements ci-dessous.')
   const abandon = await ouvrir({ url: '/settings?onglet=abonnement&canceled=true&module=guestflow' })
   assert.equal(texte(abandon.$('msg-abonnement')), 'Vous avez annulé le processus de paiement. Vous pouvez réessayer à tout moment.')
+  assert.ok(abandon.$('msg-abonnement').classList.contains('rgl-msg--warn'), 'en orange, comme avant')
   const rien = await ouvrir()
   assert.equal(rien.$('msg-abonnement').hidden, true)
 })
@@ -357,4 +358,78 @@ test('la rubrique dans une autre langue : les textes viennent du dictionnaire (a
 test('la quantité bornée : 1 à 50, entière, comme `api/stripe.js`', async () => {
   const R = await import('../shared/reglages-abonnement.js')
   assert.deepEqual(['', '0', '-3', '2.7', '50', '51', 'abc', '12'].map(R.quantiteBornee), [1, 1, 1, 2, 50, 50, 1, 12])
+})
+
+// ─── Relecture 1 de l'étape 2b ──────────────────────────────────────────────
+
+test('relecture 1, constat 1 (ARGENT) : un essai ne part qu\'UNE fois — le bouton reste bloqué pendant la redirection, la fenêtre ne se ferme ni ne se rouvre pendant l\'appel', async () => {
+  let lacher
+  const enVol = new Promise(r => { lacher = r })
+  let appels = 0
+  const b = await ouvrir({ reponses: { 'POST /api/stripe?action=create_checkout': async () => { appels++; await enVol; return { status: 200, corps: { url: 'https://checkout.stripe.test/s/1' } } } } })
+  await b.cliquer(carte(b, 'menage').querySelector('[data-geste="demarrer"]'))
+  const btn = b.$('abo-q-confirmer')
+  btn.click()
+  await b.attendre()
+  assert.equal(btn.disabled, true)
+  assert.equal(texte(btn), 'Redirection vers Stripe…')
+  // Pendant l'appel : Échap, Annuler et un clic à côté ne ferment rien ;
+  // « Démarrer » d'un autre module ne rouvre rien ; un second clic ne part pas.
+  b.d.dispatchEvent(new b.w.KeyboardEvent('keydown', { key: 'Escape' }))
+  await b.cliquer(b.$('abo-q-annuler'))
+  await b.cliquer(b.$('abo-fenetre'))
+  assert.ok(b.$('abo-fenetre').classList.contains('open'))
+  await b.cliquer(carte(b, 'serrure').querySelector('[data-geste="demarrer"]'))
+  assert.equal(texte(b.$('abo-q-titre')), 'Combien de biens ?', 'la fenêtre garde son module')
+  btn.onclick()
+  // Le retour du téléphone vers la liste ne la ferme pas non plus.
+  await b.cliquer(b.q('[data-rubrique="compte"]'))
+  assert.ok(b.$('abo-fenetre').classList.contains('open'))
+  lacher()
+  await b.attendre()
+  assert.equal(appels, 1)
+  assert.deepEqual(b.journal.navigations, ['https://checkout.stripe.test/s/1'])
+  // La page part vers Stripe : le bouton RESTE bloqué (comme l'ancienne page).
+  assert.equal(btn.disabled, true)
+  assert.equal(texte(btn), 'Redirection vers Stripe…')
+  btn.click()
+  await b.attendre()
+  assert.equal(appels, 1)
+  // Revenir de Stripe par « précédent » (cache de navigation) rend la main.
+  const retour = new b.w.Event('pageshow')
+  retour.persisted = true
+  b.w.dispatchEvent(retour)
+  assert.equal(btn.disabled, false)
+  assert.equal(texte(btn), 'Démarrer mon essai')
+  assert.ok(!b.$('abo-fenetre').classList.contains('open'))
+})
+
+test('relecture 1, constat 3 : au téléphone, le retour vers la liste ferme « Combien de … ? »', async () => {
+  const b = await monter({ url: '/settings', etroit: true, minuteurs: true, fetch: reseau() })
+  await b.cliquer(b.q('[data-rubrique="abonnement"]'))
+  await b.cliquer(carte(b, 'menage').querySelector('[data-geste="demarrer"]'))
+  assert.ok(b.$('abo-fenetre').classList.contains('open'))
+  await b.cliquer(b.$('btn-retour'))
+  await new Promise(r => setTimeout(r, 50))
+  await b.attendre()
+  assert.equal(b.q('.rgl').dataset.vue, 'liste')
+  assert.ok(!b.$('abo-fenetre').classList.contains('open'))
+})
+
+test('relecture 1, constat 4 : une erreur du portail ne survit pas à un aller-retour entre rubriques', async () => {
+  const b = await ouvrir({ reponses: {
+    '/api/ecran/abonnement': ECRAN([{ module: 'guestflow', status: 'trialing' }]),
+    'POST /api/stripe?action=portal': { status: 404, corps: { error: 'Aucun compte de facturation trouvé' } }
+  } })
+  await b.cliquer(carte(b, 'guestflow').querySelector('[data-geste="portail"]'))
+  assert.equal(b.$('msg-abonnement').hidden, false)
+  await b.cliquer(b.q('[data-rubrique="compte"]'))
+  await b.cliquer(b.q('[data-rubrique="abonnement"]'))
+  assert.equal(b.$('msg-abonnement').hidden, true)
+})
+
+test('relecture 1, constat 8 : l\'espagnol accorde la question de la fenêtre', async () => {
+  const b = await monter({ url: '/settings?onglet=abonnement', langue: 'es', fetch: reseau() })
+  await b.cliquer(carte(b, 'serrure').querySelector('[data-geste="demarrer"]'))
+  assert.equal(texte(b.$('abo-q-titre')), '¿Qué cantidad de cerraduras?')
 })
