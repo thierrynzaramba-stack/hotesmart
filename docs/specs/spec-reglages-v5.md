@@ -1147,3 +1147,231 @@ commit »). Les défauts, tests et mineurs sont corrigés dans le commit suivant
 | 11. MINEUR — affirmation fausse sur la bascule Seam | corrigé dans §11.4 et dans le titre du test ; le message du commit ne se corrige pas |
 | 12. MINEUR — serrures supportées, tarif Seam, « Actualiser » | repris dans la rubrique, et inscrits dans §11.1 |
 | 13. MINEUR — divers | commentaire de `lib/connexions/etat.js` et d'`api/sms.js` corrigés ; « Connecter Brevo » ouvre la rubrique sur place ; `expediteursLus` retiré. Les deux points incertains (nom de logement des anciens SMS après une bascule de référence, `autocomplete` des champs de clé dans Chrome) passent en recette |
+
+## 13. Étape 2b — Abonnement (branche `reglages-v5-etape2b`, partie de `reglages-v5-etape2`)
+
+**Décision Q7 de Thierry (8 décembre 2026, soir) : « reprends tel quel, nous
+verrons à la fin la facturation ».** La rubrique reprend à l'identique les
+quatre cartes de modules de `/abonnement` (GuestFlow, Ménages, Serrures,
+Caution « Bientôt »), avec leurs prix et leurs gestes. ⚠ Elles ne disent pas le
+modèle que le serveur applique déjà : `lib/billing.js` crée un abonnement
+UNIQUE par logement (19 € les deux premiers, 15 € du 3e au 9e, 10 € dès le
+10e, essai de 15 jours sans carte) pour tout compte hors beta. Cet écart est
+connu, et il est renvoyé au chantier facturation : ce lot n'y touche pas, et
+**`api/stripe.js` n'est pas modifié**.
+
+### 13.1 Inventaire
+
+| Élément | Avant (`/abonnement`) | Après | Raison |
+|---|---|---|---|
+| Titre « Mon abonnement » et sous-titre « Activez les modules… essai gratuit de 15 jours » | en tête de page | titre : celui de la rubrique (« Abonnement ») ; sous-titre **conservé** en tête de la rubrique | les cinq rubriques portent leur nom |
+| Logo, « Mon compte », « Se déconnecter » | en-tête de la page | **retirés** | la coquille V5 les porte : menu ≡, rubrique Mon compte, bouton Se déconnecter |
+| Bandeaux de retour de Stripe : essai démarré (avec le module), paiement abandonné | `?success=true&module=` / `?canceled=true` | **conservés** | Stripe revient toujours sur `/pages/abonnement.html` : le renvoi transmet `success`, `canceled` et `module`, et rien d'autre |
+| Compte en beta : « aucun paiement requis » à la place des offres | lecture `accounts.is_beta` | **conservé** | — |
+| Erreur de chargement | bandeau avec le message technique brut | **conservée**, en texte simple | le message technique de la base ne parle pas à l'hôte |
+| Les quatre cartes : nom, étiquette « Requis » / « Bientôt », état en mot, prix et détail, description, échéance (fin d'essai, renouvellement ou fin, paiement en échec), quantité | `MODULES` codé dans la page | **conservées à l'identique**, textes dans les trois dictionnaires | Q7 |
+| « Démarrer mon essai gratuit » : fenêtre « Combien de … ? », 1 à 50, aide propre à GuestFlow et aux Serrures, « Redirection vers Stripe… » | `POST /api/stripe?action=create_checkout` | **conservé**, même appel | — |
+| « Gérer le paiement » / « Mettre à jour la CB » (portail Stripe) | `action=portal` | **conservés**, même appel | — |
+| « Annuler » : confirmation, puis accès conservé jusqu'à la fin de la période | `action=cancel_subscription` | **conservé**, même appel, état relu ensuite | — |
+| Messages d'erreur rendus par `/api/stripe` | bandeau | **conservés**, échappés | — |
+| Symboles ✓ et ⚠ dans les bandeaux et l'état « Paiement en échec » | texte | **retirés** ; le mot reste | règle V5 : aucun emoji |
+| Dates en `fr-FR` | `toLocaleDateString('fr-FR')` | **dans la langue de l'interface** | i18n V5 |
+| Quantité saisie | `Number(valeur) \|\| 1`, bornée à 1-50 | bornée à 1-50 **et entière** | une quantité à virgule partait telle quelle chez Stripe, qui la refuse |
+| Bandeau de retour : le module nommé par son identifiant (« pour menage ») | `escHtml(mod)` | nommé par son **titre** (« pour Ménages »), et seulement s'il est l'un des quatre | — |
+| Bouton de la fenêtre « Démarrer mon essai → » | flèche dans le libellé | **sans la flèche** | règle V5 : aucun symbole décoratif |
+| Pendant un appel : « Annuler » et le portail | cliquables | **désactivés** jusqu'à la réponse | un double clic envoyait deux demandes |
+| « Démarrer mon essai » : bouton bloqué sur « Redirection vers Stripe… » | jusqu'au départ de la page | **conservé** ; la fenêtre ne se ferme ni ne se rouvre pendant l'appel, et se libère au retour par « précédent » | relecture 1, constat 1 |
+| Fermer la fenêtre « Combien de … ? » | « Annuler » ou clic à côté | **plus Échap**, et le retour du téléphone vers la liste | — |
+| Messages d'erreur par défaut (« Erreur », « Erreur Portal ») | libellés techniques | phrases (« Une erreur est survenue. », « Le portail de paiement n'a pas pu s'ouvrir. ») | — |
+| Couleurs d’état | « Impayé » sans couleur | « Impayé » en **ambre**, comme « Paiement en échec » ; le bandeau « paiement abandonné » reste orange | un impayé demande un geste |
+| Lecture de `accounts` en panne | traitée comme « pas en beta » : les offres s'affichaient | **« Erreur de chargement »**, aucune offre ; un compte sans ligne reste « pas en beta » | relecture 1, constat 2 : la table est dans le schéma versionné, une erreur est une vraie panne |
+
+### 13.2 Case performance
+
+1. **Un écran = un endpoint : `/api/ecran/abonnement`.** Deux lectures en
+   parallèle : `accounts.is_beta` et les lignes `subscriptions` du compte.
+   L'ancienne page les faisait depuis le navigateur, plus une lecture de
+   session.
+2. **Donnée non urgente** : sans objet. L'état d'un abonnement est un état de
+   paiement : lu tel quel, jamais résumé.
+3. **Cache navigateur** : aucun (paiement : interdit de cache).
+4. **`private, no-store` avant le premier refus**, 405 compris (test).
+5. **Fichiers statiques** : le module de la rubrique
+   (`shared/reglages-abonnement.js`) suit le régime des autres modules partagés.
+6. **1000 lignes** : au plus une ligne `subscriptions` par module.
+7. **Budget** : 1 appel à l'ouverture de la rubrique, tenu par un test ;
+   `Server-Timing` porte le nombre de requêtes.
+8. **Mesure AVANT** (§4.0) : `/abonnement` 3 appels (Supabase), 20 838 octets,
+   370 ms. **APRÈS** : en recette sur staging.
+
+### 13.3 Sécurité
+
+- L'endpoint d'écran est réservé au titulaire : `facturation` ne se délègue
+  jamais, et l'ancienne page était non délégable.
+- Les gestes restent sur `/api/stripe`, inchangé : sa garde
+  `facturation: write` et son refus des comptes en beta tiennent.
+- Le renvoi de `/pages/abonnement.html` ne transmet que `success`, `canceled`
+  et `module`, et `module` seulement s'il est l'un des quatre identifiants.
+
+### 13.4 Mobile
+
+La rubrique suit la coquille (liste, puis rubrique) ; les cartes passent sur
+une colonne au téléphone, comme l'ancien écran sous 720 px.
+
+## 14. Étape 2b — Relecture 1 (agent distinct, 8 décembre 2026) — rapport mot pour mot
+
+> # Relecture 1 — Réglages V5, étape 2b (rubrique Abonnement)
+>
+> - **Arbre lu** : `/home/claude/hotesmart-reglages-2b` (aucun autre clone ni worktree ouvert)
+> - **Branche** : `reglages-v5-etape2b` (HEAD = `824a7172981ef0a6f6cef6627556099a83b6aafa`)
+> - **Plage** : `e76e89e460c504bf99487a1ff7ca39db6106d0ed..824a7172981ef0a6f6cef6627556099a83b6aafa` (un commit, 15 fichiers)
+> - Lecture seule : aucun fichier modifié. Les sondes ont été lancées en `node -e` sur le banc `tests/outils/banc-reglages.js`, sans rien écrire dans l'arbre.
+>
+> **Aucun constat de sécurité** (fuite entre comptes, contournement de garde, injection). Deux constats ARGENT, deux DÉFAUTS, des trous de tests et des mineurs.
+>
+> ---
+>
+> ## 1. ARGENT — un essai peut partir deux fois vers Stripe (bouton réactivé pendant la redirection, Échap pendant l'appel)
+>
+> **Où** : `shared/reglages-abonnement.js:191-194` (le `finally` du bouton de confirmation), `:158` (`ouvrirFenetre` réactive le bouton), `:163-171` (fermeture par Échap ou par un clic à côté).
+>
+> **Ce qui se passe** :
+>
+> - (a) Après une réponse correcte de `create_checkout`, `o.aller(url)` affecte `location.href`, puis le `finally` **réactive tout de suite** le bouton et remet le libellé « Démarrer mon essai ». La fenêtre reste ouverte. Tant que Stripe Checkout n'a pas fini de charger (de quelques centaines de millisecondes à quelques secondes), un nouveau clic envoie un **second** `POST /api/stripe?action=create_checkout`. Sur le banc : 1er clic → `disabled=false`, texte « Démarrer mon essai », fenêtre ouverte ; 2e clic → **2 create_checkout**, 2 navigations.
+>   L'ancienne page laissait le bouton désactivé sur « Redirection vers Stripe… » en cas de succès : elle ne le réactivait que dans ses branches d'erreur. La spec §13.1 (ligne 1173) écrit « Redirection vers Stripe… » **conservé**, alors que ce libellé disparaît justement pendant la redirection.
+> - (b) Si on appuie sur Échap, ou si on clique à côté, **pendant** l'appel, la fenêtre se ferme mais l'appel continue. L'hôte croit avoir abandonné et part quand même chez Stripe. Pire : en ouvrant ensuite « Démarrer » sur un autre module, `ouvrirFenetre` remet `disabled = false` alors que le premier appel est encore en vol, ce qui permet un second appel en parallèle. Sur le banc : Échap pendant l'appel « menage », puis « serrure » → **2 create_checkout en vol, 2 navigations**. L'ancienne page ne réactivait pas le bouton en rouvrant la fenêtre : le second appel y était bloqué.
+>
+> **Pourquoi c'est de l'argent** : tant qu'aucune ligne `subscriptions` n'existe (premier essai), `/api/stripe` crée un **client Stripe** à chaque `create_checkout`. Deux appels donnent deux clients et deux sessions Checkout, dont un client orphelin chez Stripe. L'hôte peut aussi atterrir sur le paiement d'un module qu'il pensait avoir abandonné.
+>
+> **Proposition** :
+> - en cas de succès, ne rien réactiver : déplacer la remise à zéro du bouton dans les deux branches d'erreur, comme l'ancienne page ;
+> - tenir un drapeau « en cours » dans `monterAbonnement` : pendant l'appel, Échap et le clic à côté ne ferment pas la fenêtre, et `ouvrirFenetre` refuse de s'ouvrir ;
+> - sur `pageshow` avec `persisted` (retour arrière depuis Stripe, page restaurée du cache du navigateur), fermer la fenêtre et remettre le bouton.
+>
+> Même mécanisme, sans effet d'argent, pour le portail (`:218`) : le bouton se réactive pendant la redirection, et un second clic ouvre une seconde session de portail. MINEUR.
+>
+> ## 2. ARGENT (à trancher) — une lecture de `accounts` en panne fait proposer les offres à un compte en beta
+>
+> **Où** : `api/ecran/abonnement.js:18-22` et `:63` (`beta: !compteLu.error && …`) ; le test `tests/abonnement-ecran.test.js:130-132` fige ce choix.
+>
+> **Ce qui se passe** : si la lecture de `accounts` échoue (panne passagère de la base ou du réseau) → `beta: false` → les quatre cartes s'affichent avec « Démarrer mon essai gratuit » pour un compte **en beta**. C'est précisément le cas que la relecture devait chercher (« un écran qui proposerait Démarrer… à un compte en beta, lecture en panne »).
+>
+> **Pourquoi l'argument de parité est affaibli** : le commentaire justifie ce choix par « la table a longtemps pu manquer ». Or le schéma initial versionné des migrations définit maintenant `accounts.is_beta boolean NOT NULL DEFAULT false`. Une erreur sur cette lecture n'est donc plus une table absente, c'est une vraie panne. Le risque reste limité : au clic, `/api/stripe` relit `accounts` et refuse en 403 si la lecture passe cette fois. Mais si cette seconde lecture échoue aussi, le serveur laisse partir le paiement.
+>
+> **Point de procédure** : l'écart est documenté dans le code mais pas dans la spec §13.1 (ligne 1170, « conservé », sans mot sur la panne).
+>
+> **Proposition** (décision de Thierry) :
+> - `compteLu.error` → `beta: null` ;
+> - dans `rendre`, `beta == null` affiche « Erreur de chargement », sans offre ;
+> - une ligne absente (`data === null`, sans erreur) reste « pas en beta », ce qui est légitime ;
+> - adapter le test.
+>
+> À défaut, inscrire le choix dans §13.1 avec sa raison.
+>
+> ## 3. DÉFAUT — au téléphone, le retour laisse la fenêtre « Combien de… ? » ouverte par-dessus la liste
+>
+> **Où** : `pages/settings.html:770-777` (`montrerListe` ne ferme que `#overlay`), `:779` (`ouvrirRubrique`), `:838` (`popstate`). `shared/reglages-abonnement.js:221` n'expose pas de fermeture.
+>
+> **Ce qui se passe** : au téléphone, on ouvre Abonnement (l'adresse est poussée), on touche « Démarrer » (la fenêtre s'ouvre), puis on fait le retour du téléphone → `popstate` → `montrerListe()`. La vue passe à `liste`, l'adresse à `''`, et **la fenêtre reste ouverte**. Mesuré au banc avec `minuteurs: true` : `vue liste`, fenêtre `open` = true. Son bouton reste actif et part chez Stripe. C'est le défaut que la relecture 1 de l'étape 1 (constat 2) avait fermé pour la fenêtre d'un profil.
+>
+> **Proposition** : que `monterAbonnement` rende aussi `fermer`, et que `montrerListe` et `ouvrirRubrique` (quand `nom !== 'abonnement'`) l'appellent. Ajouter le test, calqué sur « relecture 1, constat 2 » de `tests/reglages-v5.test.js`.
+>
+> ## 4. DÉFAUT — un message de la rubrique reste affiché à tort quand on y revient
+>
+> **Où** : `pages/settings.html:788` (`message('')` ne vide que `#msg`) et `:1778-1790` (`ouvrirAbonnement`). `#msg-abonnement` n'est jamais vidé à l'ouverture.
+>
+> **Ce qui se passe** : « Gérer le paiement » → refus « Aucun compte de facturation trouvé ». On passe à Mon compte, puis on revient sur Abonnement : l'état est relu, mais **le message d'erreur est toujours là** (mesuré au banc). Même chose pour le bandeau « Votre essai gratuit a démarré pour Ménages », qui survit à tous les allers-retours. Le test `tests/reglages-abonnement.test.js:288` masque le message **à la main** avant de rouvrir la rubrique. Il vérifie bien que le bandeau n'est pas redit, mais il cache que le message persiste.
+>
+> **Proposition** : vider `#msg-abonnement` à chaque ouverture de la rubrique, sauf à la première quand le bandeau de retour de Stripe vient d'être posé.
+>
+> ## 5. TEST — les cas des constats 1, 3 et 4 ne sont pas couverts
+>
+> - `tests/reglages-abonnement.test.js:157-178` vérifie la navigation vers Stripe, mais ni l'état du bouton après la navigation, ni la fenêtre. Le constat 1 (a) passe donc au vert. À ajouter :
+>   - après la navigation, le bouton reste désactivé sur « Redirection vers Stripe… » ;
+>   - Échap ou un clic à côté pendant l'appel ne ferme pas la fenêtre, ou n'envoie rien vers Stripe ;
+>   - rouvrir la fenêtre pendant un appel ne réactive pas le bouton.
+> - Aucun test ne couvre le retour du téléphone avec la fenêtre ouverte (constat 3), ni le message périmé (constat 4).
+> - `tests/abonnement-ecran.test.js:130-132` fige la règle du constat 2 : à changer si Thierry tranche dans l'autre sens.
+>
+> ## 6. À SIGNALER, PRÉEXISTANT (pas une régression du lot) — au retour de Stripe, l'écran peut redire « Démarrer » pour le module qu'on vient de prendre
+>
+> **Où** : `pages/settings.html:1778-1790`, `shared/reglages-abonnement.js:132-138`.
+>
+> Au retour (`?success=true&module=menage`), la rubrique relit `subscriptions` immédiatement. Si le webhook `checkout.session.completed` n'est pas encore arrivé, la carte Ménages affiche « Non activé » et « Démarrer mon essai gratuit » sous le bandeau « Votre essai gratuit a démarré pour Ménages ». Un nouveau clic passe le contrôle « déjà une souscription » du serveur, faute de ligne, et peut ouvrir un second abonnement avec un second essai.
+>
+> C'est **identique** à l'ancienne page, donc conforme à Q7 : je ne le compte pas comme constat du lot. Je le signale parce qu'il touche l'argent. Piste peu coûteuse, à décider plus tard : quand `success=true&module=X` est présent, ne pas proposer « Démarrer » sur X tant qu'aucune ligne n'est lue, ou relire une fois après quelques secondes. Fréquence réelle non mesurée (**incertain**).
+>
+> ## 7. MINEUR — écarts avec l'ancienne page non inscrits dans la spec §13.1
+>
+> Tous sont visibles, aucun n'est dangereux. Il suffit de les inscrire, ou de revenir à l'identique.
+>
+> - La flèche de « Démarrer mon essai → » (bouton de la fenêtre) disparaît : la ligne 1177 ne cite que ✓ et ⚠.
+> - Le libellé « Redirection vers Stripe… » n'est pas tenu pendant la redirection (constat 1).
+> - « Annuler » et le portail sont désactivés pendant l'appel (nouveau, plutôt mieux).
+> - Échap ferme la fenêtre (nouveau).
+> - Textes de repli changés :
+>   - « Erreur » → « Une erreur est survenue. » ;
+>   - « Erreur Portal » → « Le portail de paiement n'a pas pu s'ouvrir. » ;
+>   - « Erreur de création du paiement » prend un point final.
+> - Couleurs :
+>   - le bandeau « paiement abandonné » passe d'orange (`warning`) à gris (`info`) ;
+>   - l'état `unpaid` devient ambre (il était sans couleur avant, `pages/settings.html:212`) ;
+>   - `incomplete` et `incomplete_expired` passent au gris.
+> - Si `success=true` et `canceled=true` arrivent ensemble, c'est maintenant « succès » qui l'emporte (avant : « abandon »). Sans portée réelle.
+>
+> ## 8. MINEUR — divers
+>
+> - `shared/i18n/es.json:2306` : « ¿Cuántos {unite}? » donne « ¿Cuántos cerraduras? » dans la fenêtre des Serrures (accord en genre). Proposition : « ¿Cuántas unidades? », ou une clé par unité.
+> - `pages/settings.html:1826` : le menu ≡ « Outils » des Réglages mène encore à `/abonnement`. Depuis la page Réglages elle-même, cela recharge toute la page par le renvoi pour arriver sur une rubrique qu'on pourrait ouvrir sur place. Même précédent que `/connexions` à l'étape 2a, et section provisoire : à retirer à l'étape 3.
+> - Spec §13.2, point 8 : la mesure APRÈS est renvoyée « en recette ». La règle demande trois nombres mesurés ; à compléter avant le go prod.
+>
+> ---
+>
+> ## Vérifié et trouvé juste
+>
+> - **Garde de l'endpoint**
+>   - `private, no-store` est posé avant le 405, et avant le 403 du membre.
+>   - Un membre délégué est refusé en 403 par `estTitulaireDuCompte` **avant** toute lecture de `accounts` ou `subscriptions`. Le test retire la vérification si on l'enlève, il n'est donc pas creux.
+>   - Les deux lectures sont bornées par `user_id` = compte et partent en parallèle.
+>   - Colonnes : celles de l'ancienne page, ni identifiant d'abonnement ni client Stripe.
+>   - Une panne de `subscriptions` rend `null`, donc « Erreur de chargement » et aucune carte.
+>   - Une exception rend 500 sans détail.
+>   - La page n'envoie aucun `X-Compte`.
+> - **Injection** : tout ce qui entre dans `innerHTML` passe par `esc` : état inconnu, quantité, textes traduits. Les classes viennent d'une liste fermée, `data-module` vient de constantes. Les messages de `/api/stripe` et le bandeau de retour passent par `textContent`.
+> - **Quantité** : toujours un entier entre 1 et 50 (`''`, `0`, `-3`, `2.7`, `80`, `abc`, `1e3` sondés).
+> - **Lecture en panne, réseau coupé, 401/403/500, corps non JSON** : aucune carte, jamais « Démarrer ».
+> - **Compte en beta** : aucune carte.
+> - **Renvoi `pages/abonnement.html`**
+>   - Il ne va que vers `/settings?…` (pas de redirection ouverte).
+>   - Il ne transmet que `success=true`, `canceled=true` et un module parmi les quatre, encodés par `URLSearchParams`.
+>   - `noscript` reste sûr.
+> - **Retour de Stripe, de bout en bout** :
+>   - `success_url`, `cancel_url` et `return_url` pointent toujours sur `/pages/abonnement.html` ;
+>   - le renvoi mène à `/settings?onglet=abonnement&…` ;
+>   - la rubrique s'ouvre après la garde et dit le bandeau une seule fois ;
+>   - l'adresse est nettoyée en `?onglet=abonnement`, et le retour du bouton de l'en-tête au téléphone ramène à la liste ;
+>   - le retour du portail n'affiche aucun bandeau, comme avant.
+> - **Parité des gestes et des libellés, état par état** : aucun, `trialing`, `active`, `active` avec fin de période, `past_due`, `unpaid`, `canceled`, `incomplete`, `incomplete_expired`, état inconnu, et Caution dans tous les états. Les échéances, la quantité et les prix sont identiques à `renderCard` de `e76e89e4`.
+> - **Échap** : le gestionnaire n'agit que si `#abo-fenetre` est ouverte. La page n'a aucun gestionnaire Échap pour `#overlay`, donc aucune fenêtre ne ferme l'autre.
+> - **Budget** : un appel à l'ouverture, aucun avant la garde (tests). `abonnement.js` est bien exempté dans `tests/ecrans-sans-biens-archives.test.js`, il ne lit pas `properties`.
+> - **Tests lancés** :
+>   - `tests/reglages-abonnement.test.js`, `tests/abonnement-ecran.test.js`, `tests/reglages-v5.test.js`, `tests/pages-non-delegables.test.js`, `tests/ecrans-sans-biens-archives.test.js` → **109/109** ;
+>   - six fichiers voisins (cache privé, budget, cache d'écran, contexte d'écran, masquage `hidden`, balises) → **76/76** ;
+>   - `scripts/i18n-check.js` → 2317 clés dans les trois langues.
+
+### Suite donnée
+
+Aucun constat de SÉCURITÉ (fuite entre comptes, contournement de garde,
+authentification) : pas de re-relecture. Tout est corrigé dans le commit
+suivant, sauf ce qui est dit.
+
+| Constat | Suite |
+|---|---|
+| 1. ARGENT — un essai peut partir deux fois | corrigé : le bouton reste bloqué sur « Redirection vers Stripe… » après la réponse (seul un échec rend la main) ; pendant l'appel, la fenêtre ne se ferme pas (Échap, Annuler, clic à côté, retour du téléphone) et ne se rouvre pas sur un autre module ; au retour par « précédent » (cache de navigation), elle se libère. Test qui rougit contre `824a7172` |
+| 2. ARGENT — une panne de lecture de `accounts` affiche les offres | corrigé dans le sens proposé : `beta: null` sur une panne, et l'écran dit « Erreur de chargement » ; un compte sans ligne reste « pas en beta ». C'est un choix technique (que dire quand une lecture échoue), sans effet sur ce que voit un compte qui se lit normalement ; inscrit au §13.1. Tests |
+| 3. DÉFAUT — au téléphone, la fenêtre reste ouverte sur la liste | corrigé : le retour vers la liste ferme la fenêtre (sauf pendant un appel) ; test |
+| 4. DÉFAUT — un message périmé survit aux allers-retours | corrigé : la rubrique efface son message à chaque ouverture ; le test qui le masquait à la main ne le fait plus, et un test le tient |
+| 5. TEST | couverts : quatre tests ajoutés, et le test de la beta suit le constat 2 |
+| 6. Préexistant — au retour de Stripe avant le webhook, la carte peut reproposer « Démarrer » | non changé (identique à l'ancienne page, Q7) ; inscrit au registre : **dette 188** (numéro donné par le chef de file le 8 décembre 2026) |
+| 7. MINEUR — écarts non inscrits | inscrits au §13.1 ; le bandeau « paiement abandonné » redevient orange, comme avant |
+| 8. MINEUR — espagnol, menu ≡, mesure APRÈS | espagnol corrigé (« ¿Qué cantidad de {unite}? ») ; l'entrée « Outils » du menu ≡ part avec l'étape 3 ; la mesure APRÈS se fait en recette |
