@@ -59,6 +59,9 @@ function pushParDefaut (journal, etat) {
  * @param o.i18nEnPanne vrai : les dictionnaires ne se chargent pas
  * @param o.sansI18n   vrai : le script des traductions n'est pas chargé du tout
  * @param o.sansSession vrai : `requireAuth` ne trouve pas de session
+ * @param o.assistant  le double de l'assistant de connexion des plateformes
+ *                     ({ openConnexions, bootstrapAirbnbReturn }) ; noté dans
+ *                     `journal.assistant`
  * @param o.minuteurs  vrai : garder le vrai `setTimeout` (faux par défaut, pour
  *                     que le message « ok » de quatre secondes ne retienne pas
  *                     le processus)
@@ -70,7 +73,7 @@ async function monter (o = {}) {
   const dom = new JSDOM(`<!doctype html><html><body>${corps}</body></html>`,
     { url: `https://${hote}${o.url || '/settings'}`, runScripts: 'outside-only', pretendToBeVisual: true })
   const w = dom.window
-  const journal = { fetch: [], membres: [], push: [], auth: [], lectures: [], confirmations: [], menus: [], gardes: 0, titresGarde: [], purges: 0, sorties: 0 }
+  const journal = { fetch: [], membres: [], push: [], auth: [], lectures: [], confirmations: [], menus: [], gardes: 0, titresGarde: [], purges: 0, sorties: 0, assistant: [], defilements: [] }
 
   // Le réseau : les dictionnaires depuis le disque, le reste par `o.fetch`.
   w.fetch = async (url, opts = {}) => {
@@ -80,7 +83,7 @@ async function monter (o = {}) {
       const fichier = u.slice('/shared/i18n/'.length).split('?')[0]
       return { ok: true, status: 200, json: async () => JSON.parse(lire('shared/i18n', fichier)) }
     }
-    const entree = { url: u, methode: opts.method || 'GET', corps: typeof opts.body === 'string' ? JSON.parse(opts.body) : null }
+    const entree = { url: u, methode: opts.method || 'GET', corps: typeof opts.body === 'string' ? JSON.parse(opts.body) : null, entetes: opts.headers || {} }
     journal.fetch.push(entree)
     const r = o.fetch ? await o.fetch(u, opts) : { status: 404, corps: { error: 'inconnu' } }
     return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => r.corps }
@@ -88,6 +91,8 @@ async function monter (o = {}) {
   try { w.localStorage.setItem('hs.lang', o.langue || 'fr') } catch { /* rien */ }
   if (!o.sansI18n) w.eval(lire('shared/i18n/i18n.modele.js'))
 
+  // jsdom ne sait pas défiler : on note seulement QUI on fait défiler.
+  w.Element.prototype.scrollIntoView = function () { journal.defilements.push(this.id) }
   w.confirm = (texte) => { journal.confirmations.push(texte); return o.confirmer ? o.confirmer(texte) : true }
   // Un écran étroit qu'on peut ÉLARGIR (`banc.elargir()`) : une tablette qu'on
   // tourne. La liste des écouteurs est celle que la page pose.
@@ -150,6 +155,20 @@ async function monter (o = {}) {
     exigerCompteProprePage: async (opts) => { journal.gardes++; journal.titresGarde.push(opts && opts.nomPage); return o.garde ? o.garde(opts) : true },
     P
   })
+
+  // ⚠ LE MODULE DE LA RUBRIQUE CONNEXIONS EST LE VRAI (shared/reglages-connexions.js) :
+  // il n'importe rien, on retire seulement ses `export` pour l'exécuter ici.
+  w.eval(lire('shared/reglages-connexions.js').replace(/^export (const|function|async function) /gm, '$1 '))
+  // L'assistant de connexion des plateformes, chargé à la demande en vrai
+  // (shared/reglages-assistant.js) : ici, un double qui note ce qu'on lui fait.
+  w.chargerAssistant = async () => {
+    journal.assistant.push(['charger'])
+    const a = o.assistant || {}
+    return {
+      openConnexions: (p, bouton) => { journal.assistant.push(['openConnexions', p && p.id]); if (a.openConnexions) a.openConnexions(p, bouton) },
+      bootstrapAirbnbReturn: () => { journal.assistant.push(['bootstrapAirbnbReturn']); if (a.bootstrapAirbnbReturn) a.bootstrapAirbnbReturn() }
+    }
+  }
 
   const module = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1]
   const code = module

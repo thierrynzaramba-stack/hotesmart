@@ -697,7 +697,8 @@ test('l\'écran : un désinscrit le dit et porte « Réinscrire », sans essai ;
   assert.equal(parti.querySelector('[data-contact-essai]'), null)
   assert.equal(parti.querySelector('b'), null, 'le nom est du texte, pas du HTML')
   assert.equal(e.$('n-brevo').hidden, false)
-  assert.match(e.$('n-brevo').innerHTML, /href="\/connexions"/)
+  // Réglages V5, étape 2a : Brevo se connecte dans la rubrique Connexions.
+  assert.match(e.$('n-brevo').innerHTML, /href="\/settings\?onglet=connexions"/)
   const actif = e.w.document.querySelector(`[data-contact="${C1}"]`)
   assert.equal(actif.querySelector('[data-contact-essai]').disabled, false)
 })

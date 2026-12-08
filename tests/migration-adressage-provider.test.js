@@ -386,7 +386,9 @@ test('LE TEST QUI COMPTE : un bien EN MIGRATION est visible dans les ecrans de c
   // l'assistant, n'apparaissait nulle part — et il n'existait aucun autre
   // chemin dans le produit pour le connecter. La migration butait sur une page
   // vide et un bouton absent.
-  for (const f of ['pages/connexions.html', 'pages/biens.html']) {
+  // Réglages V5, étape 2a : le filtre de l'ancienne page `/connexions` vit
+  // désormais dans `eligible` (shared/reglages-connexions.js).
+  for (const f of ['shared/reglages-connexions.js', 'pages/biens.html']) {
     const src = lire(f)
     assert.ok(/migration_target_property_id/.test(src),
       `${f} : un bien en migration doit passer le filtre`)

@@ -174,43 +174,74 @@ test('colonnes absentes : l\'ecran ne dit pas « Non configuré » a tort', asyn
 })
 
 // ─── Le front ───────────────────────────────────────────────────────────────
-const html = fs.readFileSync(path.join(__dirname, '..', 'pages/connexions.html'), 'utf8')
+// Depuis les Réglages V5 (étape 2a), l'écran est la carte Brevo de Réglages ›
+// Connexions : la VRAIE page et le VRAI module, sur le banc de la page.
+const { monter } = require('./outils/banc-reglages')
 
-test('LE TEST QUI COMPTE : l\'ecran n\'offre pas de champ de saisie libre', () => {
-  const bloc = html.split('id="bloc-expediteur"')[1].split('</div>\n\n        <div class="toast"')[0]
-  assert.ok(/<select[^>]*id="brevo-sender"/.test(bloc), 'un menu, alimente par Brevo')
-  assert.ok(!/<input[^>]*id="brevo-sender"/.test(bloc),
+async function ecran ({ brevo = { configured: true, enabled: true, senderEmail: null, senderName: null }, senders = { configured: true, senders: [{ email: 'a@x.fr', name: 'A' }, { email: 'b@x.fr', name: 'B' }] }, ecranEnPanne = false } = {}) {
+  return monter({
+    url: '/settings?onglet=connexions',
+    fetch: async (u, opts) => {
+      if (u === '/api/ecran/connexions') {
+        return ecranEnPanne ? { status: 500, corps: {} }
+          : { status: 200, corps: { beds24: { connected: false }, brevo, seam: { configured: false, enabled: true }, stripe: { connecte: false }, sms: [], logements: [] } }
+      }
+      if (u === '/api/sms?action=senders') return { status: 200, corps: senders }
+      if (u === '/api/sms') return { status: 200, corps: { success: true } }
+      return { status: 404, corps: {} }
+    }
+  })
+}
+
+test('LE TEST QUI COMPTE : l\'ecran n\'offre pas de champ de saisie libre', async () => {
+  const b = await ecran()
+  const bloc = b.$('bloc-expediteur')
+  assert.strictEqual(bloc.hidden, false)
+  assert.strictEqual(bloc.querySelector('#brevo-sender').tagName, 'SELECT', 'un menu, alimente par Brevo')
+  assert.strictEqual(bloc.querySelectorAll('input').length, 0,
     'un champ texte laisserait saisir une adresse que Brevo refusera')
+  assert.deepStrictEqual([...b.$('brevo-sender').options].map(o => o.value), ['a@x.fr', 'b@x.fr'])
 })
 
-test('l\'ecran annonce le defaut quand rien n\'est choisi', () => {
+test('l\'ecran annonce le defaut quand rien n\'est choisi', async () => {
   // Sans ça, l'hôte voit la première ligne du menu et croit l'avoir choisie —
   // alors que c'est bien cette adresse-là qui partira.
-  assert.ok(/Par défaut :/.test(html))
+  const b = await ecran()
+  assert.match(b.$('sender-aide').textContent, /^Par défaut : A — a@x\.fr$/)
 })
 
-test('l\'expediteur ne suit pas le toggle SMS', () => {
+test('l\'expediteur ne suit pas le toggle SMS', async () => {
   // Couper les SMS ne coupe pas les e-mails : deux canaux, un seul compte.
-  assert.ok(/L'EXPEDITEUR NE SUIT PAS LE TOGGLE SMS/.test(html))
+  const b = await ecran()
+  await b.cliquer(b.$('brevo-enabled'))
+  assert.deepStrictEqual(b.journal.fetch.at(-1).corps, { action: 'toggleConfig', enabled: false })
+  assert.strictEqual(b.$('brevo-enabled').getAttribute('aria-checked'), 'false')
+  assert.strictEqual(b.$('bloc-expediteur').hidden, false, 'le bloc expediteur reste')
+  assert.strictEqual(b.$('brevo-sender').disabled, false)
 })
 
 // ─── Les correctifs de review de l'etape 4 ──────────────────────────────────
 
-test('LE TEST QUI COMPTE : l\'ecran DIT que l\'adresse enregistree n\'est plus valide', () => {
+test('LE TEST QUI COMPTE : l\'ecran DIT que l\'adresse enregistree n\'est plus valide', async () => {
   // Sinon il affiche « Par défaut : … » alors que le serveur, lui, continue
   // d'utiliser le choix stocke : Brevo rend 400 et plus aucun e-mail ne part.
   // L'ecran affirmerait exactement le contraire de ce que fait le serveur, et
   // l'hote n'aurait aucune raison de recliquer.
-  assert.ok(/n'est plus\s*\n?\s*.*un expéditeur vérifié/.test(html)
-    || /n'est plus `\s*\+\s*'un expéditeur vérifié/.test(html)
-    || html.includes("n'est plus "), 'l\'alerte existe')
-  assert.ok(/vos e-mails aux voyageurs/i.test(html), 'et elle dit la consequence')
+  const b = await ecran({ brevo: { configured: true, enabled: true, senderEmail: 'ancien@x.fr', senderName: 'Ancien' } })
+  const aide = b.$('sender-aide').textContent
+  assert.match(aide, /ancien@x\.fr\) n’est plus un expéditeur vérifié/, 'l\'alerte existe')
+  assert.match(aide, /vos e-mails aux voyageurs ne partent plus/i, 'et elle dit la consequence')
+  assert.doesNotMatch(aide, /Par défaut/)
 })
 
-test('sur erreur de config, le bloc expediteur ne reste pas fige sur « Chargement… »', () => {
-  const bloc = html.split("setStatus('brevo', 'off', 'Erreur')")[1].slice(0, 400)
-  assert.ok(/bloc-expediteur/.test(bloc) && /display = 'none'/.test(bloc),
-    'une UI morte ne doit pas pretendre attendre quelque chose')
+test('sur erreur de config, le bloc expediteur ne reste pas fige sur « Chargement… »', async () => {
+  // Une UI morte ne doit pas pretendre attendre quelque chose.
+  for (const cas of [{ ecranEnPanne: true }, { brevo: null }]) {
+    const b = await ecran(cas)
+    assert.strictEqual(b.$('bloc-expediteur').hidden, true, JSON.stringify(cas))
+    assert.ok(!b.journal.fetch.some(f => f.url === '/api/sms?action=senders'),
+      'et Brevo n\'est pas interroge pour rien')
+  }
 })
 
 test('saveSender repond lisiblement si la migration n\'est pas passee', () => {
