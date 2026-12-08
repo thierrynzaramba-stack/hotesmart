@@ -24,6 +24,7 @@ const { createClient } = require('@supabase/supabase-js')
 const { requirePermission } = require('../lib/require-permission')
 const { raisonNonVendable } = require('../lib/moteur-reservation')
 const { POLITIQUES } = require('../lib/email-voyageur')
+const { adressePublique } = require('../lib/adresse-publique')
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 
@@ -35,8 +36,7 @@ const nouveauJeton = () => crypto.randomBytes(32).toString('base64url')
 const POLITIQUES_VALIDES = Object.keys(POLITIQUES.fr)
 
 function base () {
-  const b = process.env.APP_URL || process.env.PUBLIC_BASE_URL || 'https://hotesmart.vercel.app'
-  return String(b).trim().replace(/\/+$/, '')
+  return adressePublique()
 }
 
 // ⚠ LE JETON COMPLET SORT ICI, et c'est normal : l'hote a besoin de l'URL pour

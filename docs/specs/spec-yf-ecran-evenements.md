@@ -1331,3 +1331,212 @@ serveur ; le test « l'ajout part sur le logement choisi » (protection reprise
 de l'ancien test du lien) est prouvé par mutation. Suite complète :
 **9 899 / 9 899** ; horloge décalée (J+60, J+200) : 90/90 sur les fichiers
 touchés.
+
+## 19.9 Étape 2 — modifier les dates, l'interrupteur, le retour automatique (7 décembre 2026, branche `yf-evenements-etape2`)
+
+### 19.9.1 Décisions de Thierry — 7 décembre 2026
+
+| # | question | réponse |
+|---|---|---|
+| 7 | Quand l'édition de l'an prochain d'un événement à date fixe apparaît-elle ? | **dès qu'elle entre dans les 12 prochains mois** — la fenêtre de la page et de la Prédiction de prix |
+| 8 | L'hôte coupe « Revient chaque année » alors que l'édition suivante a déjà été créée toute seule | **elle est retirée**, et la confirmation le dit ; les éditions passées restent |
+| 9 | L'hôte modifie les dates d'une édition alors que la suivante existe déjà | **la suivante suit** si elle a été créée toute seule (mêmes jours, l'année d'après) ; une édition saisie ou retouchée par l'hôte ne bouge pas |
+| 10 | L'hôte supprime l'édition à venir d'un événement à date fixe (le cron la recréait le lendemain — constat 2 de la review) | **supprimer arrête le retour** : la série passe à « une seule fois », et l'avertissement le dit |
+
+⚠ **Ce que la décision 3 du 2 décembre remplace.** Le writer portait depuis le
+13 septembre 2026 l'arbitrage « aucune reconduction silencieuse » : une
+reconduction se proposait, l'hôte la confirmait. Pour un événement **à date
+fixe** avec « Revient chaque année », c'est désormais l'inverse : il revient
+seul. Le reste ne change pas — un événement à date variable ne revient pas seul
+(étape 3 : période probable et rappel), un événement « une seule fois » non plus.
+
+### 19.9.2 Ce qui se construit
+
+**Une colonne** — `yield_events.reconduit_auto boolean not null default false`
+(migration `2026-12-07-yield-evenements-retour-auto`) : l'édition a été créée
+par le retour automatique. Elle repasse à `false` dès que l'hôte touche ses
+dates : c'est ce qui distingue, pour la décision 9, une édition qui suit d'une
+édition que l'hôte a fixée lui-même.
+
+**Le writer** (`lib/yield/evenements.js`, seul writer de `yield_events`) :
+- `prochaineEditionFixe(serie, aujourdHui)` — **pur**. La dernière édition de la
+  série décide : si elle n'est pas à date fixe, rien. Sinon, les mêmes jours
+  l'année suivante (la durée se conserve, comme à la reconduction proposée),
+  **en sautant les années révolues** — une édition dont la dernière nuit est
+  passée n'a plus d'intérêt —, et seulement si elle commence **au plus tard le
+  même jour un an plus tard** (décision 7 : douze mois de calendrier, la borne
+  de la page — 365 jours laissaient dehors, en année bissextile, l'édition du
+  jour anniversaire). Un 29 février se reporte à la prochaine année qui en a
+  un, jamais au 1er mars.
+- `faireRevenirLaSerie(...)` — crée cette édition (`reconduit_auto = true`,
+  `reconduit_de` = la dernière), par `creerEvenement`, donc avec ses contrôles.
+  Un doublon (deux passages concurrents) n'est pas une erreur : l'édition est là.
+- `modifierDates({ id, debut, fin })` — les mêmes contrôles qu'à la création ;
+  refus si les nouvelles dates **chevauchent une autre édition** du même
+  événement ; l'identifiant et le nom restent, donc la clé de segment et les
+  réglages par position suivent. L'édition modifiée devient « fixée par
+  l'hôte » (`reconduit_auto = false`). **Décision 9** : sur un événement à date
+  fixe, la **chaîne des éditions créées toutes seules qui suit** celle-ci
+  reprend les nouveaux jours, au même écart d'années — **jusqu'à la première
+  édition de l'hôte** (au-delà, une édition revenue seule descend de celle-là,
+  pas de celle qu'on modifie), et **jamais une édition déjà commencée** (ses prix
+  vivent déjà ; la chaîne s'arrête là). Celle qui n'a pas de date l'année visée
+  (29 février) ne bouge pas. La réponse dit ce qui suit et ce qui ne suit pas.
+- `changerRecurrence({ id, recurrence, confirme })` — l'interrupteur vaut pour
+  **l'événement**, pas pour une édition : la récurrence est posée sur **toutes**
+  ses éditions. **Décision 8** : en coupant (ou en passant à « date variable »,
+  qui ne revient pas seule), les éditions **créées toutes seules et pas encore
+  commencées** sont retirées, **celle qu'on règle comprise** — l'écran ne
+  montrant que les 12 prochains mois, c'est en général depuis elle que l'hôte
+  coupe ; une édition en cours ne l'est jamais. Ce retrait se **confirme** : sans `confirme.retirees`
+  égal au nombre calculé au moment du clic, le serveur répond 409 avec la liste.
+  En rallumant « date fixe », l'édition suivante est créée **tout de suite** si
+  elle tombe dans les 12 mois, sans attendre le cron — **de même à la création**
+  d'un événement à date fixe (`POST`, réponse `revenue`).
+- `supprimerEvenement({ id, aujourdHui })` — **décision 10** : supprimer une
+  édition **pas encore finie** d'un événement à date fixe passe d'abord toute la
+  série à « une seule fois », puis supprime (dans cet ordre : un échec entre les
+  deux ne laisse rien revenir). La réponse porte `retour_arrete`. Supprimer une
+  édition finie — une correction de l'historique — ne touche pas au retour.
+
+**L'endpoint** — `PATCH /api/yield-evenements` avec `id` : `{ id, debut, fin }`
+ou `{ id, recurrence }`. `segment` et `id` ensemble sont refusés (400) : deux
+ressources, une par geste. Mêmes gardes que les autres écritures
+(`reglages: write` sur le logement, 403 sinon) ; le logement et le compte ne
+viennent jamais du corps. Codes : `evenement_introuvable` (404),
+`chevauche_une_autre_edition`, `evenement_en_double`, `periode_trop_longue`,
+`periode invalide` (400), `a_confirmer` (409, avec `retirees`).
+
+**Le cron** — tâche `retour_evenements`, **une fois par jour (heure de
+Paris)**, avant le pilote YieldFlow pour que l'édition créée soit tarifée dans
+le même passage. Une lecture de `yield_events` paginée par curseur (règle 6),
+les biens archivés écartés, puis, pour chaque série due, **la série relue
+juste avant d'écrire** (un geste de l'hôte entre la lecture et l'écriture ne
+doit pas être défait) et `faireRevenirLaSerie`. Les séries d'avant ce lot sont
+concernées aussi : c'est la décision 3.
+
+**L'écran** — chaque événement déclaré porte en plus sa récurrence, sa marque
+`reconduit_auto` et les dates de **sa** ligne (l'occurrence affichée peut en
+fusionner deux, ou être coupée au bord de la fenêtre). Au pied de l'événement
+ouvert : « Modifier les dates » (du / au, pré-remplis, Enregistrer / Annuler)
+et l'interrupteur « Revient chaque année » avec « Ses dates : les mêmes chaque
+année / elles changent chaque année ». **Allumer demande d'abord la sorte** :
+rien ne part tant qu'elle n'est pas choisie (sinon « date fixe » d'office créait
+une édition qu'il fallait ensuite retirer). Une édition créée toute seule le
+dit (« revenu tout seul »). Après chaque geste, l'écran est **relu** — aussi
+après une panne ou sans réponse, puisque l'écriture a pu avoir lieu ;
+l'événement reste ouvert, ou l'annonce dit qu'il est sorti de la liste.
+
+### 19.9.3 Inventaire (complète le §19.4)
+
+| fonction | devient |
+|---|---|
+| reconduction **à date fixe** à confirmer (ancienne fenêtre) | **remplacée** : retour automatique ; l'ancienne fenêtre ne la propose plus, puisque l'édition existe déjà (elle garde le 29 février qu'elle ne sait pas proposer) |
+| reconduction **à date variable** à confirmer (ancienne fenêtre) | **inchangée** jusqu'à l'étape 3 |
+| corriger les dates d'un événement : supprimer puis recréer (seul moyen jusqu'ici) | **remplacé** : « Modifier les dates » — l'identifiant, le nom et les réglages restent |
+| changer la récurrence d'un événement | **nouveau** (n'existait nulle part) |
+
+### 19.9.4 PERFORMANCE (case obligatoire) — étape 2
+
+1. Un écran = un endpoint : **inchangé**. `GET /api/ecran/evenements` porte
+   quatre champs de plus par événement déclaré, lus dans la requête qu'il fait
+   déjà ; les gestes passent par `PATCH /api/yield-evenements`.
+2. Non urgent = résumé : **sans objet** — des réglages de l'hôte, lus tels quels.
+3. Cache navigateur : **inchangé** ; aucun geste depuis un écran du cache, et
+   l'écran est relu après chaque geste.
+4. `private, no-store` : **inchangé**, posé avant le premier refus.
+5. Fichiers statiques versionnés : **inchangé**.
+6. Lecture tronquée : **le cron lit `yield_events` par curseur**, par pages de
+   1000. Le writer lit les éditions d'UN logement (`toutesLesOccurrences`,
+   lecture existante).
+7. Budget : **aucun appel de plus au chargement** ; un appel par geste (deux
+   quand une confirmation de retrait est demandée).
+8. Avant / après : mesuré sur le banc de la page, consigné au §19.10.
+
+### 19.9.5 Téléphone
+
+Le formulaire des dates passe sur une colonne, comme le panneau « Nouvel
+événement » ; l'interrupteur et ses deux choix gardent des cibles de 44 px.
+
+### 19.9.6 Migration, à appliquer AVANT le merge
+
+Staging puis production, par Thierry, avec son contrôle
+(`2026-12-07-controle-yield-evenements-retour-auto.sql`). Sans la colonne, les
+**lectures** se replient (le pilote YieldFlow et l'écran ne tombent pas) et le
+disent une fois ; les **écritures** de l'étape 2 et la tâche du cron, elles,
+échouent — la tâche s'arrête sur un seul message. ⚠ La ligne 2 du contrôle
+(« aucune marquée ») n'est vraie qu'à l'application : dès le premier passage du
+cron, des éditions sont marquées, et c'est normal.
+
+## 19.10 Réalisé — étape 2 (7 décembre 2026)
+
+**Mesure avant / après** (banc de la page, réponse fabriquée par la vraie
+assemblée, deux événements déclarés) : **1 appel → 1 appel** au chargement,
+**aucune requête de plus** (la lecture des événements déclarés prend une colonne
+de plus), **112 966 → 113 158 octets** (+192, soit environ 96 par événement
+déclaré). Un geste : un appel ; deux quand un retrait se confirme.
+
+**Preuves.**
+- `tests/yf-evenements-etape2.test.js` (**32 tests** au commit `e56d4334`) : le writer sur une base en
+  mémoire qui applique ses filtres et l'index unique (bien, nom, début) ;
+  l'endpoint de bout en bout sur cette base ; la tâche du cron, dont la lecture
+  par curseur au-delà de 1000 lignes ; l'écran ; la page (banc jsdom) ; la
+  migration sur un Postgres embarqué (rejouable, contrôle faux sans elle).
+- Contre-épreuve sur `main` (`fd22b553`, `git archive`) : **27 rouges sur 32**.
+  Les cinq verts gardent une absence ou un existant : la création de l'hôte
+  n'envoie pas la colonne et la lecture se replie sans elle — **prouvés par
+  mutation** (chacun rouge seul) ; le 403, l'absence de gestes sur une date
+  commerciale, la migration.
+- Écart trouvé par le test et corrigé avant le commit : l'horizon de 365 jours
+  laissait dehors, en année bissextile, l'édition du jour anniversaire — il est
+  devenu « le même jour un an plus tard ».
+- `tests/cron-taches.test.js` : `retour_evenements` déclarée, juste avant
+  `pilote_yieldflow`.
+- Suite complète : **10 376 / 10 376**. Horloge décalée (J+60, J+200) : 99/99 sur
+  les fichiers touchés.
+
+**Review de l'étape 2** (`fd22b5537678cfd4ded91c0605c7092b4bc52dc7..e56d4334721cd43453341eafa68bb16d0c5d513c`,
+arbre `/home/claude/hotesmart-4d2`) : **aucun constat de sécurité** ; cinq « à
+corriger » et six mineurs, tous corrigés sans nouvelle review (règle « une
+review par commit ») :
+- décision 8 sans effet dans le cas courant (couper depuis l'édition revenue
+  seule) → l'édition réglée compte ;
+- le cron recréait une édition supprimée → **décision 10 de Thierry** ;
+- une édition suivait par-dessus une édition de l'hôte, ou en cours → la chaîne ;
+- la recette ne pouvait pas réussir (rien ne revenait à la création, et des
+  dates hors des 12 mois) → retour immédiat au `POST`, recette réécrite ;
+- un test à dates figées rougissait le 14 juillet 2027 → dates relatives ;
+- mineurs : test du curseur qui passait pour une mauvaise raison, test de page
+  sur un état que le serveur ne produit pas, concurrence cron / geste (série
+  relue), écran non relu après une panne, allumage qui appliquait « date fixe »
+  d'office, documentation.
+
+Preuves des correctifs : `tests/yf-evenements-etape2.test.js` passe à **42** ;
+contre-épreuve sur `e56d4334` (`git archive`) : **10 rouges**, un par correctif
+de comportement. Le test du curseur, renforcé (une série tout entière en seconde
+page doit revenir), est **prouvé par mutation** (lecture d'une seule page :
+rouge) — la relecture de la série avant d'écrire masquait l'ancienne version.
+Les deux tests qui gardent une absence (supprimer une édition finie ne touche
+pas au retour ; la confirmation de retrait côté page) passent des deux côtés.
+Suite complète : **10 386 / 10 386** ; horloge décalée : J+60 et J+200 109/109
+sur les fichiers touchés, J+218 (le seuil relevé par la review) et J+400 42/42.
+
+**Recette (Thierry, sur staging, ordinateur et téléphone)** — après la migration
+sur staging. ⚠ L'édition suivante n'apparaît que si elle tombe dans les 12 mois :
+les dates ci-dessous sont choisies pour cela.
+1. Créer « Fête de test » du **1er au 3 décembre 2026**, « Revient chaque
+   année », « les mêmes chaque année » : le message dit que l'édition du 1er au
+   3 décembre **2027** est déjà créée ; elle est dans la liste, « revenu tout
+   seul » (l'édition 2026, passée, n'est plus affichée).
+2. Ouvrir l'édition 2027, « Modifier les dates » : 2 au 4 décembre 2027. Le
+   badge « revenu tout seul » disparaît : elle est à vous.
+3. Couper « Revient chaque année » sur une série recréée comme au point 1
+   (« Fête de test 2 ») : la confirmation nomme l'édition 2027 qui sera
+   retirée ; « Annuler » ne change rien ; « Confirmer » la retire, l'annonce le
+   dit.
+4. Rallumer : la sorte est demandée d'abord ; « les mêmes chaque année » →
+   l'édition 2027 revient aussitôt.
+5. « Supprimer » cette édition 2027 : l'avertissement dit qu'elle ne reviendra
+   plus ; après confirmation, l'annonce le redit.
+6. Staging n'a pas de cron : le retour quotidien s'éprouve en lançant la tâche
+   à la main (je donne la commande), pas en attendant le lendemain.

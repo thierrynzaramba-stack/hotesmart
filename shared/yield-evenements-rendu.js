@@ -1189,11 +1189,122 @@ export function rendreNouvelEvenement (b, limites, ui, fmt) {
     + `</div></section>`
 }
 
+// ─── 4d, étape 2 : modifier les dates, l'interrupteur (spec §19.9) ───────────
+// Serveur : `PATCH /api/yield-evenements { id, debut, fin }` et
+// `{ id, recurrence, confirme }`. L'interrupteur vaut pour l'ÉVÉNEMENT (toutes
+// ses éditions) ; couper retire, après confirmation, les éditions revenues
+// toutes seules et pas encore commencées (décision 8 de Thierry).
+
+/** Une période d'édition, dans la langue de la page. */
+export function periodeLisible (debut, fin, fmt) {
+  const opts = { day: 'numeric', month: 'short', year: 'numeric' }
+  const d = fmt.date(dateLocale(debut), opts)
+  return debut === fin ? d : fmt.t('yfe.dates', { debut: d, fin: fmt.date(dateLocale(fin), opts) })
+}
+export const periodesLisibles = (liste, fmt) => (liste || []).map(p => periodeLisible(p.debut, p.fin, fmt)).join(', ')
+
+/** L'interrupteur et la sorte, lus dans la récurrence du writer. */
+export function etatRecurrence (recurrence) {
+  return {
+    recurrent: recurrence === 'annuelle_fixe' || recurrence === 'annuelle_ajustable',
+    sorte: recurrence === 'annuelle_ajustable' ? 'variable' : 'fixe'
+  }
+}
+
+/** Le corps du `PATCH` de dates, ou la raison de ne pas l'envoyer (confort : le writer revalide). */
+export function corpsDesDates (b) {
+  if (!b || !JOUR_ISO.test(String(b.debut || '')) || !JOUR_ISO.test(String(b.fin || ''))) return { erreur: 'yfe.ajout_err_dates', champ: 'dates' }
+  if (b.fin < b.debut) return { erreur: 'yfe.ajout_err_ordre', champ: 'dates' }
+  return { corps: { debut: b.debut, fin: b.fin } }
+}
+
+/** Le refus du `PATCH { id }`, dit à l'hôte. Codes : `api/yield-evenements.js`. */
+export function erreurDeModif (r, t, limites = {}) {
+  if (!r) return t('yfe.err_reseau')
+  if (r.status === 401) return t('yfe.err_session')
+  if (r.status === 403) return t('yfe.err_refus')
+  // Une panne : la page a relu l'écran — « rien n'a changé » serait faux.
+  if (r.status >= 500) return t('yfe.err_panne_relue')
+  const code = String((r.data && r.data.error) || '')
+  if (code === 'evenement_introuvable') return t('yfe.dates_err_introuvable')
+  if (code === 'chevauche_une_autre_edition') return t('yfe.dates_err_chevauche')
+  if (code === 'evenement_en_double') return t('yfe.ajout_err_doublon')
+  if (code === 'periode_trop_longue') return t('yfe.ajout_err_trop_long', { max: (limites && limites.duree_max_jours) || 200 })
+  if (/^periode invalide/.test(code)) return t('yfe.ajout_err_dates')
+  return t('yfe.err_ecriture')
+}
+
+/** Ce qu'on dit après des dates modifiées : l'édition, et celles qui suivent ou non. */
+export function messageDates (data, nom, fmt) {
+  const t = fmt.t
+  const suivies = (data && data.suivies) || []
+  const non = (data && data.non_suivies) || []
+  return [t('yfe.dates_fait', { nom }),
+    suivies.length ? t(suivies.length > 1 ? 'yfe.dates_suit_plusieurs' : 'yfe.dates_suit_une', { periodes: periodesLisibles(suivies, fmt) }) : '',
+    non.length ? t('yfe.dates_non_suivie', { periodes: periodesLisibles(non, fmt) }) : ''].filter(Boolean).join(' ')
+}
+
+/** Ce qu'on dit après l'interrupteur. */
+export function messageRecurrence (data, nom, fmt) {
+  const t = fmt.t
+  const rec = data && data.recurrence
+  const creee = data && data.creee
+  const base = rec === 'annuelle_fixe'
+    ? (creee ? t('yfe.rec_fait_fixe_creee', { nom, periode: periodeLisible(creee.debut, creee.fin, fmt) }) : t('yfe.rec_fait_fixe', { nom }))
+    : rec === 'annuelle_ajustable' ? t('yfe.rec_fait_variable', { nom }) : t('yfe.rec_fait_ponctuelle', { nom })
+  const retirees = (data && data.retirees) || []
+  return [base,
+    retirees.length ? t('yfe.rec_fait_retirees', { periodes: periodesLisibles(retirees, fmt) }) : '',
+    data && data.retour_differe ? t('yfe.rec_differe') : ''].filter(Boolean).join(' ')
+}
+
+// L'interrupteur d'un événement déclaré : il s'applique dès qu'on le touche
+// (une confirmation s'intercale seulement quand une édition serait retirée).
+function rendreRecurrence (e, ui, fmt) {
+  const t = fmt.t
+  // ⚠ ALLUMER DEMANDE D'ABORD LA SORTE (constat 10 de la review du 7 décembre
+  // 2026) : appliquer « date fixe » d'office créait l'édition suivante, qu'un
+  // hôte voulant « date variable » devait ensuite confirmer de retirer. Tant que
+  // la sorte n'est pas choisie, la case est cochée, aucun choix ne l'est, et
+  // rien ne part au serveur.
+  const enAttente = !!(ui.rec && ui.rec.ev === idEvenement(e))
+  const s = enAttente ? { recurrent: true, sorte: null } : etatRecurrence(e.recurrence)
+  const occ = desactive(ui.occupe)
+  const radio = (valeur, cle) => `<label class="yfe-nouvel__choix"><input type="radio" name="yfe-pied-sorte" value="${valeur}" data-pied-rec="sorte"${s.sorte === valeur ? ' checked' : ''}${occ}>`
+    + `<span>${esc(t(cle))}</span></label>`
+  return `<div class="yfe-pied-rec" role="group" aria-label="${esc(t('yfe.nouvel_recurrent'))}">`
+    + `<label class="yfe-nouvel__case"><input type="checkbox" data-pied-rec="recurrent"${s.recurrent ? ' checked' : ''}${occ}><span>${esc(t('yfe.nouvel_recurrent'))}</span></label>`
+    + `<fieldset class="yfe-nouvel__sorte" data-pied-rec-sorte${s.recurrent ? '' : ' hidden'}><legend class="small">${esc(t('yfe.nouvel_sorte'))}</legend>`
+    + radio('fixe', 'yfe.nouvel_fixe') + radio('variable', 'yfe.nouvel_variable') + `</fieldset></div>`
+}
+
+// Le formulaire « Modifier les dates » : il remplace les boutons du pied, un
+// seul geste à la fois. `b` : { debut, fin, message, invalide }.
+function rendreDates (b, ui, fmt) {
+  const t = fmt.t
+  const occ = desactive(ui.occupe)
+  const fautif = b.message && b.invalide === 'dates' ? ' aria-invalid="true" aria-describedby="yfe-dates-message"' : ''
+  return `<div class="yfe-geste yfe-pied-dates" role="group" aria-labelledby="yfe-dates-aide">`
+    + `<p class="small muted" id="yfe-dates-aide">${esc(t('yfe.dates_aide'))}</p>`
+    + `<div class="yfe-nouvel__champs">`
+    + `<label class="yfe-nouvel__champ"><span>${esc(t('yfe.nouvel_du'))}</span><input type="date" data-dates-champ="debut" value="${esc(b.debut || '')}" required${fautif}${occ}></label>`
+    + `<label class="yfe-nouvel__champ"><span>${esc(t('yfe.nouvel_au'))}</span><input type="date" data-dates-champ="fin" value="${esc(b.fin || '')}" required${fautif}${occ}></label>`
+    + `</div>`
+    + (b.message ? `<p class="yfe-message yfe-message--refus" id="yfe-dates-message" role="alert">${esc(b.message)}</p>` : '')
+    + `<div class="yfe-geste__actions">`
+    + `<button type="button" class="btn btn--primary" data-dates-enregistrer${occ}>${esc(t('yfe.dates_enregistrer'))}</button>`
+    + `<button type="button" class="btn btn--secondary" data-dates-annuler${occ}>${esc(t('yfe.annuler'))}</button>`
+    + `</div></div>`
+}
+
 /**
  * Le pied de l'événement ouvert : les gestes que son ORIGINE permet
  * (`DROITS`, `lib/yield/calendrier-pilotage.js`) — une date commerciale se
  * coupe et se reprend, un événement déclaré se supprime, un officiel ni l'un
- * ni l'autre. `ui` : { ecrire, occupe, pied: { ev, quoi } | null }.
+ * ni l'autre. `ui` : { ecrire, occupe, pied: { ev, quoi, retirees? } | null,
+ * dates: { ev, debut, fin, message, invalide } | null }.
+ * 4d, étape 2 : un événement déclaré a en plus « Modifier les dates » et
+ * l'interrupteur « Revient chaque année ».
  * ⚠ MASQUER N'EST PAS PROTÉGER : sans `ecrire`, rien ne s'affiche, et le
  * serveur refuse de toute façon en 403 (`reglages: write`).
  */
@@ -1205,12 +1316,27 @@ export function rendrePied (e, ui, fmt) {
   const occ = desactive(ui.occupe)
   const nom = nomDe(e, fmt)
   const conf = ui.pied && ui.pied.ev === id ? ui.pied.quoi : null
+  // Décision 10 (7 décembre 2026) : supprimer une édition à date fixe arrête son
+  // retour — l'avertissement le dit.
+  const avertirSuppr = e.recurrence === 'annuelle_fixe' ? 'yfe.pied_supprimer_avertir_fixe' : 'yfe.pied_supprimer_avertir'
+  // Un événement DÉCLARÉ, avec sa ligne : le seul qui se modifie.
+  const declare = !!(d.supprimable && e.id)
+  if (conf === 'retrait') {
+    const ret = (ui.pied && ui.pied.retirees) || []
+    return `<div class="yfe-geste yfe-pied" role="group" aria-labelledby="yfe-pied-avertir">`
+      + `<p class="small" id="yfe-pied-avertir">${esc(t(ret.length > 1 ? 'yfe.rec_retrait_plusieurs' : 'yfe.rec_retrait_une', { nom, periodes: periodesLisibles(ret, fmt) }))}</p>`
+      + `<div class="yfe-geste__actions">`
+      + `<button type="button" class="btn btn--primary" data-pied-confirmer aria-describedby="yfe-pied-avertir"${occ}>${esc(t('yfe.rec_retrait_ok'))}</button>`
+      + `<button type="button" class="btn btn--secondary" data-pied-annuler${occ}>${esc(t('yfe.annuler'))}</button>`
+      + `</div></div>`
+  }
+  if (declare && ui.dates && ui.dates.ev === id) return rendreDates(ui.dates, ui, fmt)
   // La confirmation remplace les boutons : un seul geste à la fois.
   if (conf === 'couper' || conf === 'supprimer') {
     // Le groupe est nommé par son avertissement, et le bouton qui reçoit le
     // focus y renvoie : « leurs prix vont changer » est lu avant de confirmer.
     return `<div class="yfe-geste yfe-pied" role="group" aria-labelledby="yfe-pied-avertir">`
-      + `<p class="small" id="yfe-pied-avertir">${esc(t(conf === 'couper' ? 'yfe.pied_couper_avertir' : 'yfe.pied_supprimer_avertir', { nom }))}</p>`
+      + `<p class="small" id="yfe-pied-avertir">${esc(t(conf === 'couper' ? 'yfe.pied_couper_avertir' : avertirSuppr, { nom }))}</p>`
       + `<div class="yfe-geste__actions">`
       + `<button type="button" class="btn btn--primary" data-pied-confirmer aria-describedby="yfe-pied-avertir"${occ}>${esc(t(conf === 'couper' ? 'yfe.pied_couper_ok' : 'yfe.pied_supprimer_ok'))}</button>`
       + `<button type="button" class="btn btn--secondary" data-pied-annuler${occ}>${esc(t('yfe.annuler'))}</button>`
@@ -1220,8 +1346,12 @@ export function rendrePied (e, ui, fmt) {
   if (d.desactivable) boutons.push(e.actif
     ? `<button type="button" class="yfe-pied__lien" data-pied="couper"${occ}>${esc(t('yfe.pied_couper'))}</button>`
     : `<button type="button" class="yfe-pied__lien" data-pied="reprendre"${occ}>${esc(t('yfe.pied_reprendre'))}</button>`)
+  if (declare) boutons.push(`<button type="button" class="yfe-pied__lien" data-pied="dates"${occ}>${esc(t('yfe.pied_dates'))}</button>`)
   if (d.supprimable && e.id) boutons.push(`<button type="button" class="yfe-pied__lien" data-pied="supprimer"${occ}>${esc(t('yfe.pied_supprimer'))}</button>`)
-  return boutons.length ? `<div class="yfe-pied">${boutons.join('')}</div>` : ''
+  // L'interrupteur ne s'affiche que si l'écran connaît la récurrence : sans
+  // elle (serveur d'avant l'étape 2), il mentirait sur l'état.
+  const rec = declare && e.recurrence ? rendreRecurrence(e, ui, fmt) : ''
+  return rec + (boutons.length ? `<div class="yfe-pied">${boutons.join('')}</div>` : '')
 }
 
 /**
@@ -1250,6 +1380,8 @@ export function rendreListe (data, idx, ui, fmt, jourLong) {
       if (r.regle) badges.push(`<span class="yfe-badge yfe-badge--regle">${esc(fmt.t('yfe.regle_par_vous'))}</span>`)
       if (e.actif && porteUnReglage(e, idx)) badges.push(`<span class="yfe-badge">${esc(fmt.t('yfe.chaque_annee'))}</span>`)
       if (!e.actif) badges.push(`<span class="yfe-badge">${esc(fmt.t('yfe.coupe'))}</span>`)
+      // 4d, étape 2 : une édition créée par le retour automatique le dit.
+      if (e.reconduit_auto) badges.push(`<span class="yfe-badge">${esc(fmt.t('yfe.revenu_seul'))}</span>`)
       let detail = ''
       if (ouvert) {
         // Une date coupée ne se règle pas (elle se reprend au pied, 4d), et un
@@ -1275,7 +1407,7 @@ export function rendreListe (data, idx, ui, fmt, jourLong) {
           + rendreGeste(g2 && g2.source === 'ligne' ? g2 : null, fmt)
           // 4d : le pied — couper, reprendre, supprimer. `ecrire` (droits frais
           // du serveur), pas `reglable` : une date coupée se REPREND.
-          + rendrePied(e, { ecrire, occupe: ui.occupe, pied: ui.pied || null }, fmt)
+          + rendrePied(e, { ecrire, occupe: ui.occupe, pied: ui.pied || null, dates: ui.dates || null, rec: ui.rec || null }, fmt)
           + `</div>`
       }
       return `<article class="yfe-ev${ouvert ? ' yfe-ev--ouvert' : ''}" data-ev="${esc(id)}">`

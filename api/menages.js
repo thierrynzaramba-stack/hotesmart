@@ -34,6 +34,7 @@ const menageHote = require('../lib/cleaning/menage-hote')
 const { colonneAbsente } = require('../lib/colonne-absente')
 const { ratioProprete } = require('../lib/stats-avis')
 const abonnementsPrestataires = require('../lib/push/abonnements-prestataires')
+const { adressePublique } = require('../lib/adresse-publique')
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -1064,7 +1065,7 @@ async function ecrireNote (req, res) {
 // chemin du moteur l'ecarte par `lib/cleaning/menage-hote`.
 
 const LIEN_PRESTATAIRE = () =>
-  `${(process.env.PUBLIC_BASE_URL || 'https://hotesmart.vercel.app').replace(/\/+$/, '')}/apps/menages/public`
+  `${adressePublique()}/apps/menages/public`
 
 // Celle a qui l'hote confie le menage. ⚠ SON LIEN DOIT COUVRIR LE BIEN : la
 // page de la prestataire ne lit que les biens de son lien. Un menage confie a
@@ -1795,7 +1796,7 @@ async function reassigner (req, res) {
     if (errBien) console.error('[menages] nom du bien illisible', errBien.message)
     bien = data || null
   }
-  const base = (process.env.PUBLIC_BASE_URL || 'https://hotesmart.vercel.app').replace(/\/+$/, '')
+  const base = adressePublique()
   if (reponse.assignee && choisi) {
     try {
       notif = await notifierAssignation({
@@ -2312,7 +2313,7 @@ async function rattraperMenagesSansPersonne (userId, refs) {
         const { data: bien } = await supabase.from('properties')
           .select('name').eq('user_id', userId)
           .eq('provider_property_id', String(n.propertyId)).maybeSingle()
-        const base = (process.env.PUBLIC_BASE_URL || 'https://hotesmart.vercel.app').replace(/\/+$/, '')
+        const base = adressePublique()
         await notifierProposition({
           userId, providerId: n.providerId, propertyName: bien && bien.name,
           propertyId: String(n.propertyId), departureDate: n.departureDate,

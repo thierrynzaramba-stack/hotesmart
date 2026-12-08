@@ -247,3 +247,20 @@ index. Exact, borné, et payé seulement quand l'hôte ouvre une fiche.
 répondre à une question d'**existence**. Le plafond de lignes ne prévient pas, et
 un `.in()` assez long échoue sur la longueur d'URL — deux pannes qui ressemblent
 à une réponse valide.
+
+## 10. Messages Channex : trois chemins vers le cœur, un seul writer
+
+Ajouté le 3 décembre 2026 (dette 169). Un message Channex entre dans `messages`
+par trois chemins, tous par `recordMessage` (`lib/record-message.js`), donc sous
+les mêmes index d'unicité et la même réconciliation par fil :
+
+- le **webhook**, immédiatement, pour les messages du voyageur ;
+- l'**import** (`importMessages`, toutes les 10 minutes), dans les deux sens ;
+- la **relecture d'un fil** (`relireFil`), par le cron de classification, juste
+  avant d'appeler le modèle sur un lot en attente — c'est ce qui fait arriver à
+  temps la réponse que l'hôte a écrite depuis l'appli Airbnb.
+
+Les deux derniers partagent la traduction vers le cœur (`versLeCoeur`,
+`lib/channels/channex.js`) : un champ ajouté à l'un l'est à l'autre. Détail
+de la relecture : `docs/kb/guestflow.md`, « Le fil est relu chez Channex ».
+
