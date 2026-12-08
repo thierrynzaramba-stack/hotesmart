@@ -73,7 +73,7 @@ async function monter (o = {}) {
   const dom = new JSDOM(`<!doctype html><html><body>${corps}</body></html>`,
     { url: `https://${hote}${o.url || '/settings'}`, runScripts: 'outside-only', pretendToBeVisual: true })
   const w = dom.window
-  const journal = { fetch: [], membres: [], push: [], auth: [], lectures: [], confirmations: [], menus: [], gardes: 0, titresGarde: [], purges: 0, sorties: 0, assistant: [], defilements: [] }
+  const journal = { fetch: [], membres: [], push: [], auth: [], lectures: [], confirmations: [], menus: [], gardes: 0, titresGarde: [], purges: 0, sorties: 0, assistant: [], defilements: [], navigations: [] }
 
   // Le réseau : les dictionnaires depuis le disque, le reste par `o.fetch`.
   w.fetch = async (url, opts = {}) => {
@@ -159,6 +159,11 @@ async function monter (o = {}) {
   // ⚠ LE MODULE DE LA RUBRIQUE CONNEXIONS EST LE VRAI (shared/reglages-connexions.js) :
   // il n'importe rien, on retire seulement ses `export` pour l'exécuter ici.
   w.eval(lire('shared/reglages-connexions.js').replace(/^export (const|function|async function) /gm, '$1 '))
+  // ⚠ LE MODULE DE LA RUBRIQUE ABONNEMENT EST LE VRAI AUSSI
+  // (shared/reglages-abonnement.js) ; seule sa navigation vers Stripe est
+  // remplacée, pour être NOTÉE au lieu d'être subie.
+  w.eval(lire('shared/reglages-abonnement.js').replace(/^export (const|function|async function) /gm, '$1 '))
+  w.allerVers = (url) => { journal.navigations.push(url) }
   // L'assistant de connexion des plateformes, chargé à la demande en vrai
   // (shared/reglages-assistant.js) : ici, un double qui note ce qu'on lui fait.
   w.chargerAssistant = async () => {

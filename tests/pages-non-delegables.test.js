@@ -38,7 +38,6 @@ function sansCommentaires (src) {
 // compte courant. Elles doivent refuser quand on est basculé.
 const NON_DELEGABLES = [
   'pages/settings.html',            // équipe et droits du compte de l'appelant
-  'pages/abonnement.html',          // facturation — domaine non délégable
   'pages/onboarding.html',          // l'onboarding est celui de la personne
   'pages/logement-nouveau.html',    // création d'un logement (V5, étape 4) :
                                     // geste de TITULAIRE, refusé en 403 à un
@@ -210,6 +209,9 @@ test('RECENSEMENT : toute page authentifiée est classée', () => {
     'pages/connexions.html',     // simple renvoi vers /settings?onglet=connexions
                                  // (Réglages V5, étape 2a) : la rubrique de
                                  // pages/settings.html, non délégable, porte la garde
+    'pages/abonnement.html',     // simple renvoi vers /settings?onglet=abonnement
+                                 // (Réglages V5, étape 2b) : la rubrique, non
+                                 // délégable (`facturation`), porte la garde
     'apps/reservation-directe/paiements.html', // simple renvoi vers la carte Stripe
                                  // de la même rubrique (Q3) — même garde
     'apps/menages/public.html',  // PWA prestataire : jeton, pas de session

@@ -1147,3 +1147,66 @@ commit »). Les défauts, tests et mineurs sont corrigés dans le commit suivant
 | 11. MINEUR — affirmation fausse sur la bascule Seam | corrigé dans §11.4 et dans le titre du test ; le message du commit ne se corrige pas |
 | 12. MINEUR — serrures supportées, tarif Seam, « Actualiser » | repris dans la rubrique, et inscrits dans §11.1 |
 | 13. MINEUR — divers | commentaire de `lib/connexions/etat.js` et d'`api/sms.js` corrigés ; « Connecter Brevo » ouvre la rubrique sur place ; `expediteursLus` retiré. Les deux points incertains (nom de logement des anciens SMS après une bascule de référence, `autocomplete` des champs de clé dans Chrome) passent en recette |
+
+## 13. Étape 2b — Abonnement (branche `reglages-v5-etape2b`, partie de `reglages-v5-etape2`)
+
+**Décision Q7 de Thierry (8 décembre 2026, soir) : « reprends tel quel, nous
+verrons à la fin la facturation ».** La rubrique reprend à l'identique les
+quatre cartes de modules de `/abonnement` (GuestFlow, Ménages, Serrures,
+Caution « Bientôt »), avec leurs prix et leurs gestes. ⚠ Elles ne disent pas le
+modèle que le serveur applique déjà : `lib/billing.js` crée un abonnement
+UNIQUE par logement (19 € les deux premiers, 15 € du 3e au 9e, 10 € dès le
+10e, essai de 15 jours sans carte) pour tout compte hors beta. Cet écart est
+connu, et il est renvoyé au chantier facturation : ce lot n'y touche pas, et
+**`api/stripe.js` n'est pas modifié**.
+
+### 13.1 Inventaire
+
+| Élément | Avant (`/abonnement`) | Après | Raison |
+|---|---|---|---|
+| Titre « Mon abonnement » et sous-titre « Activez les modules… essai gratuit de 15 jours » | en tête de page | titre : celui de la rubrique (« Abonnement ») ; sous-titre **conservé** en tête de la rubrique | les cinq rubriques portent leur nom |
+| Logo, « Mon compte », « Se déconnecter » | en-tête de la page | **retirés** | la coquille V5 les porte : menu ≡, rubrique Mon compte, bouton Se déconnecter |
+| Bandeaux de retour de Stripe : essai démarré (avec le module), paiement abandonné | `?success=true&module=` / `?canceled=true` | **conservés** | Stripe revient toujours sur `/pages/abonnement.html` : le renvoi transmet `success`, `canceled` et `module`, et rien d'autre |
+| Compte en beta : « aucun paiement requis » à la place des offres | lecture `accounts.is_beta` | **conservé** | — |
+| Erreur de chargement | bandeau avec le message technique brut | **conservée**, en texte simple | le message technique de la base ne parle pas à l'hôte |
+| Les quatre cartes : nom, étiquette « Requis » / « Bientôt », état en mot, prix et détail, description, échéance (fin d'essai, renouvellement ou fin, paiement en échec), quantité | `MODULES` codé dans la page | **conservées à l'identique**, textes dans les trois dictionnaires | Q7 |
+| « Démarrer mon essai gratuit » : fenêtre « Combien de … ? », 1 à 50, aide propre à GuestFlow et aux Serrures, « Redirection vers Stripe… » | `POST /api/stripe?action=create_checkout` | **conservé**, même appel | — |
+| « Gérer le paiement » / « Mettre à jour la CB » (portail Stripe) | `action=portal` | **conservés**, même appel | — |
+| « Annuler » : confirmation, puis accès conservé jusqu'à la fin de la période | `action=cancel_subscription` | **conservé**, même appel, état relu ensuite | — |
+| Messages d'erreur rendus par `/api/stripe` | bandeau | **conservés**, échappés | — |
+| Symboles ✓ et ⚠ dans les bandeaux et l'état « Paiement en échec » | texte | **retirés** ; le mot reste | règle V5 : aucun emoji |
+| Dates en `fr-FR` | `toLocaleDateString('fr-FR')` | **dans la langue de l'interface** | i18n V5 |
+| Quantité saisie | `Number(valeur) \|\| 1`, bornée à 1-50 | bornée à 1-50 **et entière** | une quantité à virgule partait telle quelle chez Stripe, qui la refuse |
+| Bandeau de retour : le module nommé par son identifiant (« pour menage ») | `escHtml(mod)` | nommé par son **titre** (« pour Ménages »), et seulement s'il est l'un des quatre | — |
+
+### 13.2 Case performance
+
+1. **Un écran = un endpoint : `/api/ecran/abonnement`.** Deux lectures en
+   parallèle : `accounts.is_beta` et les lignes `subscriptions` du compte.
+   L'ancienne page les faisait depuis le navigateur, plus une lecture de
+   session.
+2. **Donnée non urgente** : sans objet. L'état d'un abonnement est un état de
+   paiement : lu tel quel, jamais résumé.
+3. **Cache navigateur** : aucun (paiement : interdit de cache).
+4. **`private, no-store` avant le premier refus**, 405 compris (test).
+5. **Fichiers statiques** : le module de la rubrique
+   (`shared/reglages-abonnement.js`) suit le régime des autres modules partagés.
+6. **1000 lignes** : au plus une ligne `subscriptions` par module.
+7. **Budget** : 1 appel à l'ouverture de la rubrique, tenu par un test ;
+   `Server-Timing` porte le nombre de requêtes.
+8. **Mesure AVANT** (§4.0) : `/abonnement` 3 appels (Supabase), 20 838 octets,
+   370 ms. **APRÈS** : en recette sur staging.
+
+### 13.3 Sécurité
+
+- L'endpoint d'écran est réservé au titulaire : `facturation` ne se délègue
+  jamais, et l'ancienne page était non délégable.
+- Les gestes restent sur `/api/stripe`, inchangé : sa garde
+  `facturation: write` et son refus des comptes en beta tiennent.
+- Le renvoi de `/pages/abonnement.html` ne transmet que `success`, `canceled`
+  et `module`, et `module` seulement s'il est l'un des quatre identifiants.
+
+### 13.4 Mobile
+
+La rubrique suit la coquille (liste, puis rubrique) ; les cartes passent sur
+une colonne au téléphone, comme l'ancien écran sous 720 px.
