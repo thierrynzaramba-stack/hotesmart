@@ -23,3 +23,19 @@ dans le diff (lectures de contexte déclarées). **0 constat de sécurité,
 | 8 | mineur | Lectures enchaînées après le `Promise.all` | La lecture des candidats part en parallèle des deux lectures de la liste |
 | 9 | mineur | `.in()` non découpé ; un paquet à la borne retirait tous les fils vides | Paquets de 100 ; un paquet en panne ne retire que les siens ; test 150 candidats |
 | 10 | mineur | Ordre des motifs (« pas d'adresse » avant « annulée ») ; écarts de la spec | Ordre : nature du fil, séjour, adresse, bien ; spec mise d'accord (§3, §4.1, §8) |
+
+## Review 2 — plage `28b594cc..d607b4f8` (le diff des correctifs seul)
+
+Dernière review autorisée (exception « envoi au voyageur »). Arbre et SHA
+vérifiés par la review ; fichiers cités tous dans le diff. **0 constat de
+sécurité, 0 bloquant, 4 mineurs**, corrigés sans nouvelle review. Elle
+confirme : pagination sans perte ni doublon de fil ordinaire, garde
+titulaire identique à `requirePermission` et à `api/calendar.js`, `otaKey`
+sans effet hors de la pastille, double qui applique vraiment le périmètre.
+
+| # | Gravité | Constat | Suite |
+|---|---|---|---|
+| 1 | mineur | Le correctif 6 faisait dire « pas de fil » à un membre en lecture, sous un bouton allumé qui en ouvre un | Note neutre `cal.no_thread` pour un membre en lecture ; test |
+| 2 | mineur | La mention de la liste invitait à écrire un membre sans saisie | Clé neutre `messages.thread_empty_read` (« Aucun message », fr/en/es) ; test |
+| 3 | mineur | Les pages suivantes relisaient les candidats pour les jeter | Lecture des candidats seulement hors page suivante (même condition que la pagination) ; test |
+| 4 | mineur | Deux preuves manquaient : lecture parallèle unique, union des pages | Tests : une seule lecture des candidats, avant l'existence des messages, aucune en page suivante ; les 7 fils ordinaires des pages 1 et 2, chacun une fois. Mutations rougies |

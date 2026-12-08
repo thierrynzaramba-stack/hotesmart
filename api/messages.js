@@ -1032,8 +1032,15 @@ module.exports = async function handler(req, res) {
     // Les ventes directes a venir (fils vides, spec messages-reservation-directe
     // §4.2), lues EN PARALLELE des deux lectures de la liste (case
     // performance §7.1). Une panne ne casse pas la liste.
-    const candidatsLus = lireCandidats(supabase, { userId, filtreOr, aujourdHui: jourParis(0) })
-      .catch(e => ({ lignes: [], erreur: e.message }))
+    // ⚠ PAS POUR UNE PAGE SUIVANTE (review 2, constat 3) : les fils vides vivent
+    // en premiere page seulement, les lire ensuite est du cout pur. Meme
+    // condition que la pagination, plus bas.
+    const limiteDemandee = Number.parseInt(req.query.limit, 10)
+    const pageSuivante = Number.isInteger(limiteDemandee) && limiteDemandee > 0
+      && typeof req.query.before === 'string' && req.query.before !== ''
+    const candidatsLus = pageSuivante ? null
+      : lireCandidats(supabase, { userId, filtreOr, aujourdHui: jourParis(0) })
+        .catch(e => ({ lignes: [], erreur: e.message }))
     const [msgRes, snapRes] = await Promise.all([
       (async () => {
         const lire = (colonnes) => {
@@ -1176,7 +1183,7 @@ module.exports = async function handler(req, res) {
     // vente. Lecture DEDIEE et bornee (lib/messages/fil-vide.js) : celle des
     // instantanes ci-dessus n'a pas de borne.
     // Une panne ici ne casse pas la liste : on perd les fils vides, pas les fils.
-    try {
+    if (candidatsLus) try {
       const vides = await filsVides(supabase, {
         userId, filtreOr, aujourdHui: jourParis(0), candidats: await candidatsLus,
         dejaDansLaListe: new Set(conversations.map(c => String(c.bookId))),

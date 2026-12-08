@@ -1165,6 +1165,7 @@
   "messages.empty": "Aucune conversation",
   "messages.thread_empty": "Aucun message — écrire au voyageur",
   "messages.thread_empty_hint": "Votre message partira par e-mail au voyageur. Ses réponses arriveront ici.",
+  "messages.thread_empty_read": "Aucun message",
   "messages.en_pause_pas_seule": "En pause : ne partira pas seule",
   "messages.envoyer": "Envoyer",
   "messages.envoyer_dans": "Envoyer dans {duree}",

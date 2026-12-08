@@ -2512,8 +2512,10 @@ function ouvrirFicheResa (bienId, resaId) {
     if (!(rep && rep.has_conversation)) {
       const note = corps.querySelector('[data-fiche-conv-note]')
       note.hidden = false
-      // La promesse d'envoi, a qui peut ecrire seulement (review 1, constat 6).
-      note.textContent = t(rep && rep.peut_ecrire && peutEcrire('messages') ? 'cal.thread_empty_email'
+      // La promesse d'envoi, a qui peut ecrire seulement (review 1, constat 6) ;
+      // a un membre en lecture, une note NEUTRE et vraie — pas « pas de fil »
+      // sous un bouton allume qui en ouvre un (review 2, constat 1).
+      note.textContent = t(rep && rep.peut_ecrire ? (peutEcrire('messages') ? 'cal.thread_empty_email' : 'cal.no_thread')
         : rep && rep.motif === 'pas_d_email' ? 'cal.thread_no_email'
           : r.offline || familleSource(r.sourceBrute || r.source) === 'direct' ? 'cal.no_thread_direct' : 'cal.no_thread')
     }

@@ -272,6 +272,9 @@ test('le fil vide est TOUJOURS en première page, et les pages suivantes ne le r
   assert.ok(p1.body.conversations.some(c => c.bookId === 'BK-VIDE'), 'le lien ?conv= de la fiche n\'ouvrirait rien')
   const p2 = await appeler(lire({ limit: '5', before: p1.body.next_before, before_id: p1.body.next_before_id }))
   assert.ok(!p2.body.conversations.some(c => c.bookId === 'BK-VIDE'))
+  // Review 2, constat 4 : aucun fil ordinaire perdu ni rendu deux fois.
+  const ordinaires = [...p1.body.conversations, ...p2.body.conversations].filter(c => !c.filVide).map(c => c.bookId)
+  assert.deepEqual(ordinaires.sort(), Array.from({ length: 7 }, (_, i) => 'BK-' + i).sort())
 })
 
 test('une panne de la lecture dédiée ne casse pas la liste : on perd les fils vides, pas les fils', async () => {
@@ -294,11 +297,11 @@ test('LE TEST QUI COMPTE : la fiche du calendrier allume le bouton sur la décis
 test('Messages : la mention du fil vide, l\'aide sans adresse, et pas de « Proposer une réponse »', () => {
   const src = page('pages/messages.html')
   assert.ok(src.includes('const filSansMessage = (c) => c.filVide === true && !c.messages.length'))
-  assert.ok(src.includes("t('messages.thread_empty')") && src.includes("t('messages.thread_empty_hint')"))
+  assert.ok(src.includes("'messages.thread_empty'") && src.includes("t('messages.thread_empty_hint')"))
   assert.ok(/btnIA\.hidden = c\.filVide === true && !c\.messages\.length/.test(src), 'proposer une réponse à un fil sans message du voyageur')
   for (const l of ['fr', 'en', 'es']) {
     const d = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'shared/i18n', l + '.json'), 'utf8'))
-    for (const k of ['cal.thread_empty_email', 'cal.thread_no_email', 'messages.thread_empty', 'messages.thread_empty_hint']) {
+    for (const k of ['cal.thread_empty_email', 'cal.thread_no_email', 'messages.thread_empty', 'messages.thread_empty_hint', 'messages.thread_empty_read']) {
       assert.ok(d[k], `${l} : ${k} manque`)
     }
     assert.ok(!/@/.test(d['messages.thread_empty_hint']), 'l\'aide ne montre pas d\'adresse')
@@ -318,6 +321,18 @@ test('LE TEST QUI COMPTE (review 1, constat 1) : un membre limité au bien A n\'
   assert.equal(liste.code, 200)
   assert.deepEqual(liste.body.conversations.map(c => c.bookId), ['BK-A'])
   assert.equal(liste.body.conversations[0].guestPhone, null, 'les coordonnées restent au titulaire (constat 3)')
+})
+
+test('review 2, constat 4 : la lecture des candidats part UNE fois, avant l\'existence des messages — et pas pour une page suivante', async () => {
+  const { journal } = preparer({ snaps: [ligne('BK-VIDE', directe())], messages: [MSG('BK-1')] })
+  await appeler(lire({ limit: '10' }))
+  const candidats = journal.map((q, i) => ({ q, i })).filter(x => x.q.nom === 'bookings_snapshot' && x.q.select.includes('created_at'))
+  assert.equal(candidats.length, 1, 'relue en série si l\'endpoint ne passe pas sa lecture parallèle')
+  const existence = journal.findIndex(q => q.nom === 'messages' && q.in.booking_id)
+  assert.ok(existence > candidats[0].i)
+  journal.length = 0
+  await appeler(lire({ limit: '10', before: '2026-12-01T00:00:00.000Z', before_id: 'x' }))
+  assert.equal(journal.filter(q => q.nom === 'bookings_snapshot' && q.select.includes('created_at')).length, 0, 'constat 3')
 })
 
 test('le titulaire, lui, reçoit le téléphone du fil vide', async () => {
@@ -395,5 +410,7 @@ test('les écrans : aucun compteur ne s\'allume sur un fil vide, et la promesse 
   // « non lu » exige un message entrant : un fil vide n'en a aucun.
   assert.ok(/const nonLue = \(c\) => \{\s*const dernierEntrant = \[\.\.\.c\.messages\]\.reverse\(\)\.find\(m => m\.direction === 'inbound'\)\s*if \(!dernierEntrant\) return false/.test(src))
   assert.ok(src.includes('if (filSansMessage(c) && peutEcrireMessages())'), 'constat 6')
-  assert.ok(page('pages/calendrier.html').includes("rep.peut_ecrire && peutEcrire('messages') ? 'cal.thread_empty_email'"), 'constat 6')
+  // Review 2, constats 1 et 2 : à un membre en lecture, des textes NEUTRES et vrais.
+  assert.ok(page('pages/calendrier.html').includes("rep && rep.peut_ecrire ? (peutEcrire('messages') ? 'cal.thread_empty_email' : 'cal.no_thread')"))
+  assert.ok(src.includes("t(peutEcrireMessages() ? 'messages.thread_empty' : 'messages.thread_empty_read')"))
 })

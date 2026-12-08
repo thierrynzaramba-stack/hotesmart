@@ -481,7 +481,7 @@ function renderListe () {
       <span style="min-width: 0">
         <span class="conv__nom">${esc(c.guestName || t('messages.guest'))}</span>
         <span class="conv__sous"><span class="conv__etat${enCours(c) ? ' conv__etat--encours' : ''}"></span>${esc([bien?.name, periode(c)].filter(Boolean).join(' · '))}</span>
-        ${filSansMessage(c) ? `<span class="caption muted" style="display: block; margin-top: 3px">${esc(t('messages.thread_empty'))}</span>` : ''}
+        ${filSansMessage(c) ? `<span class="caption muted" style="display: block; margin-top: 3px">${esc(t(peutEcrireMessages() ? 'messages.thread_empty' : 'messages.thread_empty_read'))}</span>` : ''}
         ${badgeArrivee(c)}
       </span>
       <span class="conv__droite">${proposition ? icone('i-ai', 'icon icon--robot') : ''}${c.epinglee ? icone('i-pin', 'icon icon--epingle') : ''}${nonLue(c) ? `<span class="conv__nonlu" role="img" data-i18n-attr="aria-label:messages.unread"></span>` : ''}</span>

@@ -1165,6 +1165,7 @@
   "messages.empty": "Ninguna conversación",
   "messages.thread_empty": "Ningún mensaje — escribir al viajero",
   "messages.thread_empty_hint": "Su mensaje se enviará al viajero por correo electrónico. Sus respuestas llegarán aquí.",
+  "messages.thread_empty_read": "Ningún mensaje",
   "messages.en_pause_pas_seule": "En pausa: no se enviará sola",
   "messages.envoyer": "Enviar",
   "messages.envoyer_dans": "Enviar en {duree}",
