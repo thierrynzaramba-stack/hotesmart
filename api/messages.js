@@ -21,7 +21,7 @@ const { etatArchivage } = require('../lib/archivage-conversations')
 const { readStatus } = require('../lib/bookings-snapshot-status')
 const { clesArchivees, cleDuBien } = require('../lib/biens-vivants')
 const { questionsDe } = require('../lib/guestflow/rediger')
-const { filsVides, motifSansFilVide } = require('../lib/messages/fil-vide')
+const { filsVides, motifSansFilVide, lireCandidats } = require('../lib/messages/fil-vide')
 
 // Jour de Paris (celui des biens), YYYY-MM-DD, a un decalage de jours pres.
 //
@@ -83,7 +83,11 @@ async function etatsDArrivee(userId, conversations, snapByBooking) {
 // Valeur brute heterogene (Beds24 'airbnb' / Channex 'Airbnb.com' / ...) -> cle CSS.
 function otaKey(raw) {
   const s = String(raw || '').toLowerCase()
-  if (!s || s === 'direct')                                                    return 'direct'
+  // « Offline » est le nom que le partenaire de canal donne a une vente
+  // directe (le moteur, la saisie a la main) : c'est un fil DIRECT, et ce mot
+  // de partenaire ne sort pas a l'ecran (marque blanche ; review 1 du lot
+  // messages-reservation-directe, constat 4).
+  if (!s || s === 'direct' || s === 'offline')                                 return 'direct'
   if (s.includes('airbnb'))                                                    return 'airbnb'
   if (s.includes('booking'))                                                   return 'booking'
   if (s.includes('vrbo') || s.includes('homeaway') || s.includes('abritel'))   return 'vrbo'
@@ -994,7 +998,7 @@ module.exports = async function handler(req, res) {
       // Memes barrieres : compte cible et perimetre.
       let qs = supabase
         .from('bookings_snapshot')
-        .select('snapshot')
+        .select('snapshot, property_id')
         .eq('user_id', userId)
         .eq('booking_id', bookingId)
       if (filtreOr) qs = qs.or(filtreOr)
@@ -1004,7 +1008,7 @@ module.exports = async function handler(req, res) {
         return res.status(500).json({ error: 'Lecture impossible' })
       }
       const ligne = (lu.data || [])[0]
-      const motif = motifSansFilVide(ligne ? ligne.snapshot : null, jourParis(0))
+      const motif = motifSansFilVide(ligne ? ligne.snapshot : null, jourParis(0), ligne ? ligne.property_id : null)
       return res.status(200).json({
         booking_id: bookingId, has_conversation: false,
         peut_ecrire: motif === null,
@@ -1025,6 +1029,11 @@ module.exports = async function handler(req, res) {
     const luLe = new Date().toISOString()
 
     // ── 2 SELECT (zero N+1) : messages recents + snapshots du user ──
+    // Les ventes directes a venir (fils vides, spec messages-reservation-directe
+    // §4.2), lues EN PARALLELE des deux lectures de la liste (case
+    // performance §7.1). Une panne ne casse pas la liste.
+    const candidatsLus = lireCandidats(supabase, { userId, filtreOr, aujourdHui: jourParis(0) })
+      .catch(e => ({ lignes: [], erreur: e.message }))
     const [msgRes, snapRes] = await Promise.all([
       (async () => {
         const lire = (colonnes) => {
@@ -1169,13 +1178,13 @@ module.exports = async function handler(req, res) {
     // Une panne ici ne casse pas la liste : on perd les fils vides, pas les fils.
     try {
       const vides = await filsVides(supabase, {
-        userId, filtreOr, aujourdHui: jourParis(0),
+        userId, filtreOr, aujourdHui: jourParis(0), candidats: await candidatsLus,
         dejaDansLaListe: new Set(conversations.map(c => String(c.bookId))),
         fabriquer: (ligne, snap) => {
           // Les etats d'arrivee (menage, code) se calculent sur ces instantanes :
           // un fil vide qui arrive demain les porte comme les autres.
           snapByBooking[String(ligne.booking_id)] = snap
-          return conversationDe({
+          const conv = conversationDe({
             bookId:     String(ligne.booking_id),
             propertyId: ligne.property_id != null ? String(ligne.property_id) : '',
             provider:   snap.provider || 'channex',
@@ -1184,6 +1193,11 @@ module.exports = async function handler(req, res) {
             lastTime:   ligne.created_at || null,
             messages:   []
           })
+          // ⚠ LES COORDONNEES RESTENT AU TITULAIRE (review 1, constat 3 ;
+          // regle de la fiche, api/calendar.js) : un membre delegue ne recoit
+          // pas le telephone d'un voyageur a qui personne n'a encore ecrit.
+          if (garde.userId !== garde.accountUserId) conv.guestPhone = null
+          return conv
         }
       })
       conversations.push(...vides)
@@ -1267,7 +1281,11 @@ module.exports = async function handler(req, res) {
       // et du lendemain (spec messages-reservation-directe §4.2) : sinon le
       // lien `?conv=` de la fiche du calendrier n'ouvre rien quand la vente est
       // ancienne. Les pages suivantes ne les redonnent donc pas.
-      const fenetre = before ? conversations.filter(c => apresCurseur(c) && !c.filVide) : conversations
+      // ⚠ ET LE CURSEUR SE CALCULE SANS EUX (review 1, constat 2) : compter en
+      // page 1 des fils que la page 2 exclut faisait annoncer « plus » pour
+      // rendre une page vide.
+      const ordinaires = conversations.filter(c => !c.filVide)
+      const fenetre = before ? ordinaires.filter(apresCurseur) : ordinaires
       const page = fenetre.slice(0, limite)
       if (!before) {
         for (const c of conversations) if (arrivee(c) && !page.includes(c)) page.push(c)

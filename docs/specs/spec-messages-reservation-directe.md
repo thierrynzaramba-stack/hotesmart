@@ -50,15 +50,23 @@ code.**
 
 Une réservation a un **fil vide** quand TOUT est vrai :
 
-1. `canalPour(snapshot).canal === 'email'` — source `Offline` **et** e-mail
-   valide. C'est la règle de l'envoi, réutilisée telle quelle : ce qu'on peut
-   ouvrir, c'est exactement ce qu'on peut envoyer.
+1. `canalPour(snapshot).canal === 'email'` — source `Offline` **et** une
+   adresse non vide (`canalPour` ne vérifie pas le format, l'envoi non plus).
+   C'est la règle de l'envoi, réutilisée telle quelle : ce qu'on peut ouvrir,
+   c'est exactement ce qu'on peut envoyer.
 2. Statut non annulé (les statuts sans arrivée de la liste,
    `STATUTS_SANS_ARRIVEE`).
 3. Séjour **à venir ou en cours** : départ ≥ aujourd'hui (jour de Paris).
 4. **Aucune** ligne `messages` pour ce `booking_id`.
-5. Bien non archivé, et dans le périmètre de l'appelant (même filtre de
-   délégation que la liste).
+5. Un bien rattaché (`property_id` non nul : sans lui, l'envoi est refusé),
+   non archivé, et dans le périmètre de l'appelant (même filtre de délégation
+   que la liste). ⚠ La fiche ne relit pas l'archivage : le calendrier ne montre
+   pas les biens archivés (décision du 6 novembre 2026), sa fiche ne s'ouvre
+   donc pas sur l'un d'eux. Écart assumé.
+
+**Ordre des motifs** (review 1, constat 10) : la nature du fil (OTA, sans
+canal), puis le séjour (annulé, terminé), puis l'adresse, puis le bien. Une
+vente annulée sans adresse dit « annulée », pas « pas d'adresse ».
 
 Le prédicat vit dans un module serveur unique (`lib/messages/fil-vide.js`),
 lu par les deux endpoints ci-dessous. Une réservation sans e-mail n'a pas de
@@ -74,9 +82,11 @@ résumé.
 Ajoute deux champs à la réponse, sans retirer `has_conversation` :
 - `peut_ecrire` : `true` si la conversation existe, ou si la réservation a un
   fil vide (§3) ;
-- `motif` quand `peut_ecrire` est faux : `pas_d_email`, `sans_canal`,
-  `messagerie_ota`, `annulee`, `terminee` — pour que la note de la fiche dise
-  POURQUOI.
+- `motif` quand `peut_ecrire` est faux : `messagerie_ota`, `sans_canal`,
+  `annulee`, `terminee`, `pas_d_email`, `sans_bien`, `introuvable` — pour que
+  la note de la fiche dise POURQUOI. Une réservation hors du périmètre d'un
+  membre rend `introuvable`, comme une réservation qui n'existe pas : il
+  n'apprend rien d'un bien qui n'est pas le sien.
 
 Une lecture de plus, bornée à UNE ligne (`bookings_snapshot` de ce
 `booking_id`), seulement quand `has_conversation` est faux.
@@ -101,7 +111,19 @@ Ajoute les fils vides aux conversations, **avant** le tri et l'archivage :
   vente, comme un message reçu ce jour-là, puis descend naturellement.
 - **Toujours en première page**, comme les arrivées du jour et du lendemain :
   sans ça, un lien `?conv=` depuis la fiche n'ouvrirait rien quand la vente est
-  ancienne. Le dédoublonnage existant de la page couvre la page suivante.
+  ancienne. Les pages suivantes ne les redonnent pas, et le curseur (`has_more`,
+  `next_before`) se calcule **sans eux** : sinon la page 1 annonce une suite
+  qui revient vide (review 1, constat 2).
+- **Lue en parallèle** des deux lectures de la liste (case §7.1), et
+  l'existence des messages se lit par paquets de 100 identifiants ; un paquet
+  en panne ou à sa borne retire SES réservations seulement (échec fermé).
+- **Le téléphone du voyageur n'est rendu qu'au titulaire** sur un fil vide :
+  les coordonnées restent au titulaire, comme dans la fiche du calendrier
+  (review 1, constat 3). Les fils qui ont des messages le rendent aux membres
+  depuis avant ce lot : constat §11.
+- La pastille d'une vente directe dit « Direct » : `otaKey` traduit
+  « Offline », le mot du partenaire de canal, qui ne sort pas à l'écran (marque
+  blanche ; vaut pour tous les fils Offline, review 1 constat 4).
 - `filVide: true` ne compte **ni** dans « non lus », **ni** dans « à valider »,
   **ni** dans « à traiter » : il n'y a rien à lire.
 
@@ -134,7 +156,9 @@ fil. La page recharge alors la conversation par le chemin habituel.
 - En-tête habituel.
 - Zone des messages vide, avec une ligne : « Votre message partira par
   e-mail au voyageur. Ses réponses arriveront ici. » — **sans l'adresse** :
-  les coordonnées restent au titulaire (règle de la fiche).
+  les coordonnées restent au titulaire (règle de la fiche). Cette ligne, et
+  la note de la fiche, ne s'affichent qu'à qui peut écrire : un membre en
+  lecture n'a pas de saisie (review 1, constat 6).
 - Zone de saisie habituelle. Après l'envoi, le fil devient un fil normal.
 - Pas de « Proposer une réponse » (IA) sur un fil vide : il n'y a aucun
   message du voyageur auquel répondre.
@@ -182,7 +206,8 @@ Rien n'est retiré.
 
 ## 8. Tests (chacun rougit contre `main`)
 
-- `fil-vide` : les cinq conditions du §3, une par une, et l'e-mail invalide.
+- `fil-vide` : les cinq conditions du §3, une par une, l'adresse vide, et
+  l'ordre des motifs.
 - La fiche : `peut_ecrire` et `motif` pour chaque cas ; aucune lecture de plus
   quand la conversation existe.
 - La liste : le fil vide apparaît en première page, à sa date, n'allume aucun
@@ -217,3 +242,13 @@ au-delà de 1000 lignes (le compte de Thierry en a 1436 depuis le backfill),
 la lecture est tronquée sans erreur. Effet probable : des noms qui retombent
 sur « Voyageur » et des statuts manquants dans la liste. À inscrire au
 registre (numéro demandé au chef de file) ; le lot ne s'appuie pas dessus.
+
+Deux autres constats de la review 1, d'avant le lot, ni corrigés ni
+aggravés par lui :
+- `guestPhone` est rendu aux membres délégués pour les fils qui ont des
+  messages (le lot ne le fait pas pour les fils vides).
+- `recordMessage` (lib/record-message.js) ne lève jamais : si l'écriture du
+  message échoue après un e-mail parti, `api/channel-message.js` répond succès,
+  et au rechargement le fil redevient « vide » — l'hôte pourrait écrire un
+  second « premier message ». Correctif possible hors lot : `recordMessage`
+  rend `{ ok }`, et l'envoi répond `journalise: false` pour que la page le dise.

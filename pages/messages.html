@@ -691,7 +691,9 @@ function renderFil () {
   // Le fil vide d'une reservation directe (spec messages-reservation-directe
   // §5.3) : une ligne dit ou partira le message. SANS l'adresse : les
   // coordonnees restent au titulaire (regle de la fiche du calendrier).
-  if (filSansMessage(c)) deroule.insertAdjacentHTML('afterbegin', `<p class="caption muted" style="text-align: center; padding: 14px" data-fil-vide-aide>${esc(t('messages.thread_empty_hint'))}</p>`)
+  // Seulement a qui peut ecrire : la saisie est retiree a un membre en lecture,
+  // une promesse d'envoi n'a rien a lui dire (review 1, constat 6).
+  if (filSansMessage(c) && peutEcrireMessages()) deroule.insertAdjacentHTML('afterbegin', `<p class="caption muted" style="text-align: center; padding: 14px" data-fil-vide-aide>${esc(t('messages.thread_empty_hint'))}</p>`)
   deroule.querySelectorAll('[data-reessayer]').forEach(b =>
     b.addEventListener('click', () => reessayer(c, Number(b.dataset.reessayer))))
   deroule.querySelectorAll('[data-envoyer-prop]').forEach(b =>
