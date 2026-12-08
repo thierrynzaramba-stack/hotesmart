@@ -41,7 +41,12 @@ const TACHES = [
   'poll_avis_beds24', 'classification_avis',
   'detection_messages', 'rattacher_menages', 'sync_menages', 'expirer_offres',
   'propositions_dues', 'relance_validation', 'tentatives_bloquees',
-  'purge_tentatives', 'pilote_yieldflow',
+  'purge_tentatives',
+  // ⚠ AJOUTEE LE 7 DECEMBRE 2026 (sous-lot 4d, etape 2) : le retour seul des
+  // evenements a date fixe, une fois par jour de Paris. JUSTE AVANT le pilote,
+  // et c'est voulu : l'edition creee le matin est tarifee dans le meme passage.
+  'retour_evenements',
+  'pilote_yieldflow',
   // 28 octobre 2026 — le releve mensuel des comparables
   // (spec-revenus-comparables). Place APRES le pilote, comme lui une tache
   // a cadence lente qui ne traite qu'UN bien par passage.
