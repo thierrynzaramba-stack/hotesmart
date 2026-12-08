@@ -493,9 +493,11 @@ produit. Aligner `api_keys` est un chantier à part.
 ## 11. Le paiement (étape 2, §5.2)
 
 **Stripe Checkout hébergé.** Le voyageur est redirigé vers la page de paiement de
-l'hôte, puis revient. **Aucun champ de carte sur notre page** : le 3DS, les
-moyens de paiement locaux et la conformité restent chez Stripe — et la réserve
-« 3DS en iframe » de l'étape 0 disparaît d'elle-même.
+l'hôte, puis revient. **Aucun champ de carte sur notre page** : le 3DS et la
+conformité restent chez Stripe — et la réserve « 3DS en iframe » de l'étape 0
+disparaît d'elle-même. Depuis la dette 187 (8 décembre 2026), la Session ne
+propose que la carte (Apple Pay et Google Pay compris) : aucun moyen de
+paiement local (iDEAL, Bancontact…), aucun moyen différé (§14).
 
 ### 11.1 L'ordre qui protège l'argent
 
@@ -800,12 +802,23 @@ que le moteur doit savoir :
   Inscrite au registre le 8 décembre 2026 : **dette 187**, **soldée le même
   jour** sur décision de Thierry (option 1) : `api/book-pay.js` fixe
   `payment_method_types: ['card']` (Apple Pay et Google Pay compris), comme
-  les bons cadeaux. Une Session terminée est donc une Session payée. La clé
-  d'idempotence de la Session ne change pas : la changer créerait une seconde
-  Session payable pour une tentative dont la première n'aurait pas été
-  rattachée ; au déploiement, le rejeu d'une clé d'avant rend au pire un 400 de
-  Stripe (« paiement indisponible ») et la tentative suivante passe. Garde-fou :
-  `tests/book-pay-carte.test.js` (« dette 187 »).
+  les bons cadeaux. Une Session terminée est donc une Session payée.
+  ⚠ Ce n'est pas seulement « pas de moyen différé » : iDEAL, Bancontact,
+  PayPal, Link, Klarna… ne sont plus proposés non plus, même s'ils sont
+  immédiats. C'est le choix « comme les bons ».
+  ⚠ **Au déploiement, deux effets bornés** (review du lot) :
+  - la clé d'idempotence ne change pas ; une tentative sans Session rattachée,
+    au même montant et à la même carte, dont la tenue a moins de ~5 minutes,
+    rejoue la clé d'avant avec un paramètre de plus : Stripe refuse (400), le
+    voyageur lit « paiement indisponible » jusqu'au renouvellement de la tenue
+    (qui change la clé), soit au plus ~5 minutes ;
+  - une Session créée par le code d'avant et encore ouverte reste payable par
+    ses moyens d'origine jusqu'à son expiration, au plus ~35 minutes. Si l'hôte
+    avait un moyen différé actif, c'est la dette 187 pendant cette fenêtre.
+    D'où la **vérification au go prod** : aucune tentative `pending` avec une
+    `checkout_session_id` et une tenue vivante (lecture seule), sinon attendre
+    l'expiration avant de merger.
+  Garde-fou : `tests/book-pay-carte.test.js` (« dette 187 »).
 
 ## 15. Annuler et rembourser une vente du moteur (4 décembre 2026)
 

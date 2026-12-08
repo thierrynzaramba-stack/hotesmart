@@ -565,11 +565,15 @@ module.exports = async function handler (req, res) {
       // confirmation differee (prelevement SEPA) active chez l'hote terminerait
       // la Session SANS argent, et le sejour serait vendu avant l'encaissement.
       // Avec la carte seule, une Session terminee est une Session payee.
-      // La cle d'idempotence ne change PAS : la changer creerait une seconde
-      // Session payable pour une tentative dont la premiere n'a pas ete
-      // rattachee. Au deploiement, un rejeu de la cle d'avant rend au pire un
-      // 400 de Stripe (« paiement indisponible »), et la tentative suivante
-      // passe.
+      // La cle d'idempotence ne change pas. Effet borne au deploiement (review
+      // du lot) : une tentative sans Session rattachee, au meme montant et a
+      // la meme carte, dont la tenue a moins de ~5 minutes, rejoue la cle
+      // d'avant avec ce parametre en plus ; Stripe refuse (400) et le voyageur
+      // lit « paiement indisponible » jusqu'au renouvellement de la tenue, qui
+      // change la cle — au plus ~5 minutes. Et une Session creee par le code
+      // d'avant, encore ouverte, reste payable par ses moyens d'origine jusqu'a
+      // son expiration (au plus ~35 minutes) : d'ou la verification au
+      // deploiement (KB moteur §14).
       payment_method_types: ['card'],
       line_items: [{
         quantity: 1,
