@@ -2201,7 +2201,7 @@
   "reglages.cx_hist_statut_ok": "Enviado",
   "reglages.cx_hist_statut_err": "Error",
   "reglages.cx_seam_titre": "Seam — cerraduras conectadas",
-  "reglages.cx_seam_1": "Cree una cuenta en [console.seam.co](console) y conecte sus cerraduras.",
+  "reglages.cx_seam_1": "Cree una cuenta en [console.seam.co](console) y conecte sus cerraduras (Igloo Home, Nuki, Yale…).",
   "reglages.cx_seam_2": "Vaya a **API Keys** y cree una clave (empieza por `seam_`).",
   "reglages.cx_seam_3": "Péguela abajo y guarde.",
   "reglages.cx_seam_placeholder": "seam_…",
@@ -2256,5 +2256,7 @@
   "reglages.cx_whsec_ok": "Secreto guardado. La confirmación de pagos está conectada.",
   "reglages.cx_whsec_err": "No se pudo guardar.",
   "reglages.cx_bien_inconnu": "Este alojamiento no es apto para conectar plataformas.",
-  "reglages.cx_bien_erreur": "Error al cargar los alojamientos."
+  "reglages.cx_bien_erreur": "Error al cargar los alojamientos.",
+  "reglages.cx_hist_actualiser": "Actualizar",
+  "reglages.cx_seam_infos": "**Cerraduras compatibles:** Igloo Home, Nuki, Yale, August, Schlage, Tedee y muchas más a través de Seam. **Tarifa de Seam:** gratis hasta 1000 llamadas al mes."
 }

@@ -164,7 +164,9 @@ module.exports = async (req, res) => {
   //
   // Recensement des appelants HTTP de cet endpoint, 22 octobre 2026 :
   // `apps/sms/index.html`, `pages/connexions.html`, `pages/messages.html` —
-  // les trois sur NOTRE domaine. Tout le reste (`lib/alert-notify.js`,
+  // les trois sur NOTRE domaine. (Depuis les Réglages V5, étape 2a,
+  // `pages/connexions.html` est un renvoi : c'est `pages/settings.html`, via
+  // `shared/reglages-connexions.js`, qui appelle — même domaine.) Tout le reste (`lib/alert-notify.js`,
   // `lib/cleaning/notifier-prestataire.js`, `lib/cron-overbooking.js`) importe
   // `sendSms` par `require` : du serveur vers le serveur, que CORS ne concerne
   // pas. Une page servie par le meme domaine n'a besoin d'AUCUNE permission

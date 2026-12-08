@@ -219,3 +219,18 @@ test('LE TEST QUI COMPTE : les quatre endpoints d\'origine rendent leur état PA
   assert.ok(!/enabled:\s*data\?\.seam_enabled !== false/.test(lire('api/serrures.js')))
   assert.ok(!/etat\.webhook_manuel =/.test(lire('api/stripe-hote.js')))
 })
+
+test('relecture 1, constat 6 : la règle d\'état ne charge PAS la bibliothèque Stripe pour Beds24, Brevo ou Seam', () => {
+  // Un processus neuf : dans celui des tests, Stripe est peut-être déjà chargé.
+  const { execFileSync } = require('node:child_process')
+  const sortie = execFileSync(process.execPath, ['-e', `
+    const etat = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'connexions', 'etat.js'))})
+    const stripe = () => Object.keys(require.cache).some(k => /node_modules[\\\\/]stripe[\\\\/]/.test(k))
+    const avant = stripe()
+    etat.etatBrevo({ brevo_api_key: 'x' }); etat.etatSeam(null); etat.etatBeds24(null)
+    const apres = stripe()
+    etat.etatStripe(null)
+    console.log(JSON.stringify([avant, apres, stripe()]))
+  `], { encoding: 'utf8' })
+  assert.deepStrictEqual(JSON.parse(sortie.trim()), [false, false, true])
+})

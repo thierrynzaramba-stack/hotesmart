@@ -2201,7 +2201,7 @@
   "reglages.cx_hist_statut_ok": "Sent",
   "reglages.cx_hist_statut_err": "Error",
   "reglages.cx_seam_titre": "Seam — smart locks",
-  "reglages.cx_seam_1": "Create an account on [console.seam.co](console) and connect your locks.",
+  "reglages.cx_seam_1": "Create an account on [console.seam.co](console) and connect your locks (Igloo Home, Nuki, Yale…).",
   "reglages.cx_seam_2": "Go to **API Keys** and create a key (it starts with `seam_`).",
   "reglages.cx_seam_3": "Paste it below and save.",
   "reglages.cx_seam_placeholder": "seam_…",
@@ -2256,5 +2256,7 @@
   "reglages.cx_whsec_ok": "Secret saved. Payment confirmation is connected.",
   "reglages.cx_whsec_err": "Could not save.",
   "reglages.cx_bien_inconnu": "This listing is not eligible for platform connection.",
-  "reglages.cx_bien_erreur": "Error loading listings."
+  "reglages.cx_bien_erreur": "Error loading listings.",
+  "reglages.cx_hist_actualiser": "Refresh",
+  "reglages.cx_seam_infos": "**Supported locks:** Igloo Home, Nuki, Yale, August, Schlage, Tedee and many more through Seam. **Seam pricing:** free up to 1,000 calls per month."
 }

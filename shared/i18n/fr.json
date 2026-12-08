@@ -2201,7 +2201,7 @@
   "reglages.cx_hist_statut_ok": "Envoyé",
   "reglages.cx_hist_statut_err": "Erreur",
   "reglages.cx_seam_titre": "Seam — serrures connectées",
-  "reglages.cx_seam_1": "Créez un compte sur [console.seam.co](console) et connectez vos serrures.",
+  "reglages.cx_seam_1": "Créez un compte sur [console.seam.co](console) et connectez vos serrures (Igloo Home, Nuki, Yale…).",
   "reglages.cx_seam_2": "Allez dans **API Keys** et créez une clé (elle commence par `seam_`).",
   "reglages.cx_seam_3": "Collez-la ci-dessous et enregistrez.",
   "reglages.cx_seam_placeholder": "seam_…",
@@ -2256,5 +2256,7 @@
   "reglages.cx_whsec_ok": "Secret enregistré. La confirmation des paiements est branchée.",
   "reglages.cx_whsec_err": "Enregistrement impossible.",
   "reglages.cx_bien_inconnu": "Ce logement n’est pas éligible à la connexion des plateformes.",
-  "reglages.cx_bien_erreur": "Erreur de chargement des logements."
+  "reglages.cx_bien_erreur": "Erreur de chargement des logements.",
+  "reglages.cx_hist_actualiser": "Actualiser",
+  "reglages.cx_seam_infos": "**Serrures supportées :** Igloo Home, Nuki, Yale, August, Schlage, Tedee et bien d’autres via Seam. **Tarif Seam :** gratuit jusqu’à 1000 appels par mois."
 }

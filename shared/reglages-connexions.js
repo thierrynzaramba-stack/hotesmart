@@ -69,7 +69,14 @@ const MASQUE = '••••••••••••••••••••'
 export function monterConnexions (o) {
   const { $, t, appeler, confirmer, dateHeure } = o
   let lu = null              // la dernière réponse de l'écran
-  let expediteursLus = false
+  // L'adresse d'expédition ENREGISTRÉE, telle que le serveur la connaît : la
+  // liste des expéditeurs la présélectionne. Relue à l'ouverture, mise à jour
+  // après « Enregistrer » (relecture 1, constat 2).
+  let expediteurEnregistre = null
+  let brevoConfigure = false
+  // Le numéro de la dernière demande d'historique : une réponse plus ancienne,
+  // arrivée après, ne l'écrase pas (relecture 1, constat 3).
+  let demandeHistorique = 0
 
   // ── L'état d'un service : TOUJOURS un mot, la couleur n'est qu'un renfort ──
   function etat (id, type, texte) {
@@ -96,20 +103,27 @@ export function monterConnexions (o) {
   // ── Le chargement : UN appel ──
   async function charger () {
     for (const id of ['beds24', 'brevo', 'seam', 'stripe']) etat(id, null, t('reglages.cx_verification'))
-    const r = await appeler('/api/ecran/connexions')
-    if (!r.ok) {
-      for (const id of ['beds24', 'brevo', 'seam', 'stripe']) etat(id, 'off', t('reglages.cx_indisponible'))
-      o.message(t('reglages.err_lecture'))
-      return
-    }
-    lu = r.data || {}
+    // ⚠ UN RÉSEAU COUPÉ SUIT LE MÊME CHEMIN QU'UN REFUS : sans ça, les quatre
+    // pastilles restaient sur « Vérification… » (relecture 1, constat 5).
+    let r
+    try { r = await appeler('/api/ecran/connexions') } catch (e) { r = { ok: false } }
+    demandeHistorique++
+    // Une lecture impossible rend chaque carte « État indisponible » — jamais
+    // « Non configuré », qui serait un fait faux.
+    if (!r.ok) o.message(t('reglages.err_lecture'))
+    lu = (r.ok && r.data) || { beds24: null, brevo: null, seam: null, stripe: null, sms: null, logements: null }
+    // L'écran relu rend l'historique de TOUS les logements : le filtre revient
+    // donc à « Tous », sinon il afficherait un logement que la liste ne suit
+    // plus (relecture 1, constat 3).
+    $('sms-filtre').value = ''
     rendreBeds24(lu.beds24)
     rendreBrevo(lu.brevo)
     rendreSeam(lu.seam)
     rendreStripe(lu.stripe)
     rendreHistorique(lu.sms, lu.logements)
     // Après le premier affichage, et seulement si une clé Brevo existe.
-    if (lu.brevo && lu.brevo.configured) chargerExpediteurs(lu.brevo.senderEmail)
+    expediteurEnregistre = (lu.brevo && lu.brevo.senderEmail) || null
+    if (lu.brevo && lu.brevo.configured) chargerExpediteurs()
     else $('bloc-expediteur').hidden = true
   }
 
@@ -153,7 +167,15 @@ export function monterConnexions (o) {
   }
 
   // ═══ Brevo ═══
+  // ⚠ SANS CLÉ, PAS DE BASCULE : le serveur accepte d'« activer » l'envoi SMS
+  // sans clé, et l'écran affichait alors « Connecté » et « SMS activé »
+  // (relecture 1, constat 4 ; défaut de l'ancienne page). Même chose quand
+  // l'état est illisible : on ne bascule pas ce qu'on ne connaît pas.
+  function basculeBrevo () { $('brevo-enabled').disabled = !brevoConfigure }
+
   function rendreBrevo (b) {
+    brevoConfigure = !!(b && b.configured)
+    basculeBrevo()
     if (!b) { etat('brevo', 'off', t('reglages.cx_indisponible')); $('bloc-expediteur').hidden = true; return }
     $('brevo-enabled').classList.toggle('is-on', !!b.enabled)
     $('brevo-enabled').setAttribute('aria-checked', b.enabled ? 'true' : 'false')
@@ -174,12 +196,17 @@ export function monterConnexions (o) {
       const r = await appeler('/api/sms', { method: 'POST', corps: { action: 'saveConfig', apiKey: cle } })
       if (r.data && r.data.success) {
         $('brevo-key').value = MASQUE
+        brevoConfigure = true
+        basculeBrevo()
         $('brevo-enabled').classList.add('is-on')
         $('brevo-enabled').setAttribute('aria-checked', 'true')
         etat('brevo', 'ok', t('reglages.cx_connecte'))
         retour('brevo', t('reglages.cx_brevo_ok'))
-        // La clé venant d'arriver, les expéditeurs deviennent lisibles.
-        await chargerExpediteurs(null)
+        // La clé venant d'arriver, les expéditeurs deviennent lisibles. ⚠ Avec
+        // l'adresse ENREGISTRÉE : `saveConfig` n'y touche pas, et présélectionner
+        // la première ligne ferait dire « Par défaut » à l'écran pendant que le
+        // serveur garde l'autre (relecture 1, constat 2).
+        await chargerExpediteurs()
       } else retour('brevo', (r.data && r.data.error) || t('reglages.cx_err_generique'), 'err')
     } catch (e) { retour('brevo', e.message, 'err') } finally { rendre() }
   }
@@ -187,6 +214,7 @@ export function monterConnexions (o) {
   // ⚠ LA RÉPONSE EST LUE : un refus remet la bascule où elle était.
   $('brevo-enabled').onclick = async () => {
     const bouton = $('brevo-enabled')
+    if (!brevoConfigure) return
     const active = !bouton.classList.contains('is-on')
     bouton.disabled = true
     try {
@@ -196,7 +224,7 @@ export function monterConnexions (o) {
       bouton.setAttribute('aria-checked', active ? 'true' : 'false')
       etat('brevo', active ? 'ok' : 'off', t(active ? 'reglages.cx_connecte' : 'reglages.cx_brevo_envoi_off'))
       retour('brevo', t(active ? 'reglages.cx_sms_on' : 'reglages.cx_sms_off'))
-    } catch (e) { retour('brevo', e.message, 'err') } finally { bouton.disabled = false }
+    } catch (e) { retour('brevo', e.message, 'err') } finally { basculeBrevo() }
   }
 
   // ── L'expéditeur des e-mails voyageur ──
@@ -209,7 +237,8 @@ export function monterConnexions (o) {
     else aide.textContent = texte
   }
 
-  async function chargerExpediteurs (choisi) {
+  async function chargerExpediteurs () {
+    const choisi = expediteurEnregistre
     const sel = $('brevo-sender')
     const bloc = $('bloc-expediteur')
     try {
@@ -217,7 +246,6 @@ export function monterConnexions (o) {
       const d = r.data || {}
       if (!d.configured) { bloc.hidden = true; return }
       bloc.hidden = false
-      expediteursLus = true
       const option = (valeur, texte) => { const x = document.createElement('option'); x.value = valeur; x.textContent = texte; return x }
       if (d.error) {
         sel.replaceChildren(option('', '—'))
@@ -260,6 +288,7 @@ export function monterConnexions (o) {
     try {
       const r = await appeler('/api/sms', { method: 'POST', corps: { action: 'saveSender', email } })
       if (r.data && r.data.success) {
+        expediteurEnregistre = email
         aideExpediteur('')
         retour('brevo', t('reglages.cx_exp_ok'))
       } else retour('brevo', (r.data && r.data.error) || t('reglages.cx_err_generique'), 'err')
@@ -306,11 +335,17 @@ export function monterConnexions (o) {
     }).join('')
   }
 
-  $('sms-filtre').onchange = async () => {
+  // Le filtre et « Actualiser » relisent l'historique du logement choisi.
+  async function relireHistorique () {
     const ref = $('sms-filtre').value
-    const r = await appeler('/api/sms?action=logs' + (ref ? '&property_id=' + encodeURIComponent(ref) : ''))
+    const n = ++demandeHistorique
+    let r
+    try { r = await appeler('/api/sms?action=logs' + (ref ? '&property_id=' + encodeURIComponent(ref) : '')) } catch (e) { r = { ok: false } }
+    if (n !== demandeHistorique) return
     rendreHistorique(r.ok ? (r.data && r.data.logs) || [] : null, lu && lu.logements)
   }
+  $('sms-filtre').onchange = relireHistorique
+  $('btn-sms-actualiser').onclick = relireHistorique
 
   // ═══ Seam ═══
   function rendreSeam (s) {
@@ -382,7 +417,8 @@ export function monterConnexions (o) {
   }
 
   async function relireStripe () {
-    const r = await appeler('/api/stripe-hote')
+    let r
+    try { r = await appeler('/api/stripe-hote') } catch (e) { r = { ok: false } }
     if (r.ok) rendreStripe(r.data)
     else { etat('stripe', 'off', t('reglages.cx_indisponible')); pastillesStripe(null) }
   }
@@ -453,7 +489,7 @@ export function monterConnexions (o) {
     } catch (e) { retour('stripe', t('reglages.cx_whsec_err'), 'err') }
   }
 
-  return { charger, expediteursLus: () => expediteursLus }
+  return { charger }
 }
 
 // ═══ L'assistant de connexion des plateformes (Q6) ═══

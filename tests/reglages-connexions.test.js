@@ -143,10 +143,16 @@ test('l\'état illisible se DIT, service par service ; et une panne de l\'écran
   assert.equal(texte(partiel.$('sms-liste')), 'Erreur de chargement.')
   assert.equal(texte(partiel.$('sms-total')), '—')
 
-  const panne = await ouvrir({ reponses: { '/api/ecran/connexions': { status: 500, corps: {} } } })
-  for (const id of ['beds24', 'brevo', 'seam', 'stripe']) assert.equal(texte(panne.$('st-' + id)), 'État indisponible')
-  assert.equal(panne.$('msg').hidden, false)
-  assert.ok(!urls(panne).includes('/api/sms?action=senders'))
+  // Un refus ET un réseau coupé (relecture 1, constat 5 : le second laissait
+  // les quatre pastilles sur « Vérification… »).
+  for (const reponse of [{ status: 500, corps: {} }, () => { throw new Error('hors ligne') }]) {
+    const panne = await ouvrir({ reponses: { '/api/ecran/connexions': reponse } })
+    for (const id of ['beds24', 'brevo', 'seam', 'stripe']) assert.equal(texte(panne.$('st-' + id)), 'État indisponible')
+    assert.equal(panne.$('msg').hidden, false)
+    assert.equal(texte(panne.$('sms-liste')), 'Erreur de chargement.')
+    assert.ok(!urls(panne).includes('/api/sms?action=senders'))
+    assert.equal(panne.$('brevo-enabled').disabled, true, 'on ne bascule pas ce qu\'on ne connaît pas')
+  }
 })
 
 test('Stripe : « Webhook manquant » ne s\'affiche QUE s\'il manque — pas quand il a été créé à la main (défaut de l\'ancienne page)', async () => {
@@ -261,7 +267,7 @@ test('LE TEST QUI COMPTE : Brevo — la clé masquée ne repart JAMAIS comme une
   assert.equal(urls(b).at(-1), '/api/sms?action=senders', 'la clé venant d\'arriver, les expéditeurs deviennent lisibles')
 })
 
-test('LE TEST QUI COMPTE : une bascule REFUSÉE par le serveur ne bascule pas (Seam : l\'ancienne page disait « activées » quand même)', async () => {
+test('LE TEST QUI COMPTE : une bascule REFUSÉE par le serveur ne bascule pas (Seam et Brevo)', async () => {
   const b = await ouvrir({ reponses: {
     'POST /api/serrures': { status: 400, corps: { error: 'Aucune clé Seam' } },
     'POST /api/sms': { status: 500, corps: { success: false } }
@@ -380,15 +386,26 @@ test('Stripe : Remplacer rouvre le guide avec Annuler ; Annuler relit l\'état s
   assert.equal(b.$('stripe-guide').hidden, true)
 })
 
-test('Stripe : le secret du webhook manuel part, puis le champ se vide', async () => {
-  const b = await ouvrir({ reponses: { 'POST /api/stripe-hote': { status: 200, corps: {} }, '/api/stripe-hote': { status: 200, corps: { connecte: true, mode: 'test', last4: 'AB12', webhook: 'manuel' } } } })
+test('Stripe : le secret du webhook manuel part, le champ se vide, et l\'état est RELU (le repli et « Webhook manquant » disparaissent)', async () => {
+  // Relecture 1, constat 8 : partir d'un état où le webhook MANQUE, sinon
+  // l'absence de la pastille ne prouve rien.
+  const b = await ouvrir({ reponses: {
+    '/api/ecran/connexions': { status: 200, corps: { ...ECRAN(), stripe: { connecte: true, mode: 'test', last4: 'AB12', webhook: 'manquant', webhook_manuel: { url: 'https://h.test/w', evenements: ['a'] } } } },
+    'POST /api/stripe-hote': { status: 200, corps: {} },
+    '/api/stripe-hote': { status: 200, corps: { connecte: true, mode: 'test', last4: 'AB12', webhook: 'manuel' } }
+  } })
+  assert.ok(b.qq('#st-stripe-plus .rgl-pastille').map(texte).includes('Webhook manquant'))
+  assert.equal(b.$('stripe-repli').hidden, false)
   await b.cliquer(b.$('btn-whsec'))
   assert.equal(texte(b.$('msg-stripe')), 'Collez le secret de signature.')
   b.$('whsec').value = 'whsec_abc'
+  const avant = b.journal.fetch.length
   await b.cliquer(b.$('btn-whsec'))
-  assert.deepEqual(b.journal.fetch.find(f => f.methode === 'POST').corps, { action: 'webhook_manuel', secret: 'whsec_abc' })
+  assert.deepEqual(urls(b).slice(avant), ['POST /api/stripe-hote', '/api/stripe-hote'])
+  assert.deepEqual(b.journal.fetch[avant].corps, { action: 'webhook_manuel', secret: 'whsec_abc' })
   assert.equal(b.$('whsec').value, '')
   assert.ok(!b.qq('#st-stripe-plus .rgl-pastille').map(texte).includes('Webhook manquant'))
+  assert.equal(b.$('stripe-repli').hidden, true)
 })
 
 // ─── L'assistant des plateformes (Q6) et les adresses d'avant ───────────────
@@ -536,4 +553,119 @@ test('un encadré qui est UN paragraphe riche reste un paragraphe (en flex, chaq
   assert.doesNotMatch(regle, /display:\s*(inline-)?flex|display:\s*grid/)
   // L'écart entre les paragraphes d'un encadré l'emporte sur `.rgl-encadre p { margin: 0 }`.
   assert.match(css, /\.rgl-encadre > :not\(:first-child\) \{ margin-top: 8px; \}/)
+})
+
+// ─── Relecture 1 de l'étape 2a ──────────────────────────────────────────────
+
+test('relecture 1, constat 2 : recoller la clé Brevo GARDE l\'adresse d\'expédition enregistrée (l\'écran ne dit pas « Par défaut » quand le serveur garde l\'autre)', async () => {
+  const b = await ouvrir({ reponses: {
+    '/api/ecran/connexions': { status: 200, corps: { ...ECRAN(), brevo: { configured: true, enabled: true, senderEmail: 'b@x.fr', senderName: 'B' } } },
+    '/api/sms?action=senders': { status: 200, corps: { configured: true, senders: [{ email: 'a@x.fr', name: 'A' }, { email: 'b@x.fr', name: 'B' }] } },
+    'POST /api/sms': { status: 200, corps: { success: true } }
+  } })
+  assert.equal(b.$('brevo-sender').value, 'b@x.fr')
+  b.$('brevo-key').value = 'xkeysib-nouvelle'
+  await b.cliquer(b.$('btn-save-brevo'))
+  assert.equal(urls(b).at(-1), '/api/sms?action=senders')
+  assert.equal(b.$('brevo-sender').value, 'b@x.fr')
+  assert.equal(texte(b.$('sender-aide')), '')
+  // Et après un choix enregistré, c'est ce choix qui fait foi.
+  b.$('brevo-sender').value = 'a@x.fr'
+  await b.cliquer(b.$('btn-save-sender'))
+  b.$('brevo-key').value = 'xkeysib-encore'
+  await b.cliquer(b.$('btn-save-brevo'))
+  assert.equal(b.$('brevo-sender').value, 'a@x.fr')
+})
+
+test('relecture 1, constat 3 : revenir sur la rubrique remet le filtre de l\'historique sur « Tous » — la liste relue est celle de tous les logements', async () => {
+  const b = await ouvrir({ reponses: {
+    '/api/sms?action=logs&property_id=209413': { status: 200, corps: { logs: [] } }
+  } })
+  const f = b.$('sms-filtre')
+  f.value = '209413'
+  f.dispatchEvent(new b.w.Event('change'))
+  await b.attendre()
+  assert.equal(texte(b.$('sms-total')), '0')
+  await b.cliquer(b.q('[data-rubrique="equipe"]'))
+  await b.cliquer(b.q('[data-rubrique="connexions"]'))
+  assert.equal(f.value, '')
+  assert.equal(texte(b.$('sms-total')), '2')
+})
+
+test('relecture 1, constat 3 : une réponse d\'historique arrivée APRÈS une demande plus récente ne l\'écrase pas', async () => {
+  let lacher
+  const lente = new Promise(r => { lacher = r })
+  const b = await ouvrir({ reponses: {
+    '/api/sms?action=logs&property_id=169567': async () => { await lente; return { status: 200, corps: { logs: [{ id: 7, to_number: '+33', message: 'VIEUX', status: 'sent', created_at: '2026-12-01T08:00:00Z' }] } } },
+    '/api/sms?action=logs&property_id=209413': { status: 200, corps: { logs: [{ id: 8, to_number: '+33', message: 'RÉCENT', status: 'sent', created_at: '2026-12-02T08:00:00Z' }] } }
+  } })
+  const f = b.$('sms-filtre')
+  f.value = '169567'
+  f.dispatchEvent(new b.w.Event('change'))
+  f.value = '209413'
+  f.dispatchEvent(new b.w.Event('change'))
+  await b.attendre()
+  lacher()
+  await b.attendre()
+  assert.match(texte(b.$('sms-liste')), /RÉCENT/)
+  assert.doesNotMatch(texte(b.$('sms-liste')), /VIEUX/)
+})
+
+test('relecture 1, constat 4 : sans clé Brevo, la bascule SMS est inerte ; elle s\'ouvre quand la clé arrive', async () => {
+  const b = await ouvrir({ reponses: {
+    '/api/ecran/connexions': { status: 200, corps: { ...ECRAN(), brevo: { configured: false, enabled: false } } },
+    'POST /api/sms': { status: 200, corps: { success: true } }
+  } })
+  const sw = b.$('brevo-enabled')
+  assert.equal(sw.disabled, true)
+  const avant = b.journal.fetch.length
+  sw.onclick()
+  await b.attendre()
+  assert.equal(b.journal.fetch.length, avant, 'aucun « SMS activé » sans clé')
+  assert.equal(texte(b.$('st-brevo')), 'Non configuré')
+  b.$('brevo-key').value = 'xkeysib-neuve'
+  await b.cliquer(b.$('btn-save-brevo'))
+  assert.equal(sw.disabled, false)
+  assert.equal(sw.getAttribute('aria-checked'), 'true')
+  // Après une bascule, elle reste utilisable.
+  await b.cliquer(sw)
+  assert.equal(sw.disabled, false)
+  assert.equal(sw.getAttribute('aria-checked'), 'false')
+})
+
+test('relecture 1, constat 12 : « Actualiser » relit l\'historique du logement choisi ; Seam garde ses serrures supportées et son tarif', async () => {
+  const b = await ouvrir({ reponses: {
+    '/api/sms?action=logs': { status: 200, corps: { logs: [] } },
+    '/api/sms?action=logs&property_id=169567': { status: 200, corps: { logs: [] } }
+  } })
+  await b.cliquer(b.$('btn-sms-actualiser'))
+  assert.equal(urls(b).at(-1), '/api/sms?action=logs')
+  b.$('sms-filtre').value = '169567'
+  await b.cliquer(b.$('btn-sms-actualiser'))
+  assert.equal(urls(b).at(-1), '/api/sms?action=logs&property_id=169567')
+  assert.equal(texte(b.$('btn-sms-actualiser')), 'Actualiser')
+  const seam = texte(b.$('card-seam'))
+  assert.match(seam, /Igloo Home, Nuki, Yale, August, Schlage, Tedee/)
+  assert.match(seam, /gratuit jusqu’à 1000 appels par mois/)
+})
+
+test('le lien « Connecter Brevo » des Notifications ouvre la rubrique Connexions SUR PLACE', async () => {
+  const b = await monter({
+    url: '/settings?onglet=notifications',
+    fetch: reseau(),
+    etatPush: { ok: true, pret: true, appareils: [], contacts: { brevo: false, biens: [], liste: [] } }
+  })
+  const lien = b.q('#n-brevo a')
+  assert.ok(lien, 'le lien est affiché quand Brevo manque')
+  assert.equal(lien.getAttribute('href'), '/settings?onglet=connexions')
+  // ⚠ jsdom ne suit pas les liens : sans `defaultPrevented`, le test passerait
+  // aussi pour un lien qui recharge toute la page.
+  const clic = new b.w.MouseEvent('click', { bubbles: true, cancelable: true })
+  lien.dispatchEvent(clic)
+  await b.attendre()
+  assert.equal(clic.defaultPrevented, true, 'la page ne se recharge pas')
+  assert.equal(b.$('zone-connexions').hidden, false)
+  assert.equal(b.$('volet-titre').textContent, 'Connexions')
+  assert.ok(urls(b).includes('/api/ecran/connexions'))
+  assert.equal(b.w.location.search, '?onglet=connexions')
 })

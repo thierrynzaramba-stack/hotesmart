@@ -526,7 +526,10 @@
                 <div class="rgl-titre-carte" data-i18n="reglages.cx_hist_titre"></div>
                 <p class="rgl-sous" data-i18n="reglages.cx_hist_sous"></p>
               </div>
-              <select class="f rgl-filtre" id="sms-filtre" data-i18n-attr="aria-label:reglages.cx_hist_filtre"></select>
+              <div class="rgl-gestes">
+                <select class="f rgl-filtre" id="sms-filtre" data-i18n-attr="aria-label:reglages.cx_hist_filtre"></select>
+                <button type="button" class="btn btn--secondary" id="btn-sms-actualiser" data-i18n="reglages.cx_hist_actualiser"></button>
+              </div>
             </div>
             <div class="rgl-compteurs">
               <div><span class="rgl-compteur" id="sms-total"></span><span class="rgl-sous" data-i18n="reglages.cx_hist_total"></span></div>
@@ -549,6 +552,8 @@
             <li data-riche="reglages.cx_seam_2"></li>
             <li data-riche="reglages.cx_seam_3"></li>
           </ol>
+          <!-- Repris d'/apps/serrures, que l'étape 3 retire (relecture 1, constat 12). -->
+          <p class="rgl-sous" data-riche="reglages.cx_seam_infos"></p>
           <div class="rgl-saisie">
             <input class="f rgl-mono" type="password" id="seam-key" autocomplete="off" data-i18n-attr="placeholder:reglages.cx_seam_placeholder;aria-label:reglages.cx_seam_libelle">
             <button type="button" class="btn btn--primary" id="btn-save-seam" data-i18n="reglages.enregistrer"></button>
@@ -1335,7 +1340,16 @@ function rendreContacts (etat) {
   $('n-contacts').hidden = !k
   if (!k) return
   $('n-brevo').hidden = k.brevo !== false
-  if (k.brevo === false) $('n-brevo').innerHTML = `${esc(t('reglages.brevo_absent'))} <a href="/settings?onglet=connexions">${esc(t('reglages.connecter_brevo'))}</a>`
+  if (k.brevo === false) {
+    $('n-brevo').innerHTML = `${esc(t('reglages.brevo_absent'))} <a href="/settings?onglet=connexions">${esc(t('reglages.connecter_brevo'))}</a>`
+    // La rubrique s'ouvre sur place, comme depuis la liste (relecture 1 de
+    // l'étape 2a) ; Ctrl ou Cmd + clic garde le comportement d'un lien.
+    $('n-brevo').querySelector('a').addEventListener('click', (ev) => {
+      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return
+      ev.preventDefault()
+      ouvrirRubrique('connexions', { historique: large() ? 'remplacer' : 'pousser' })
+    })
+  }
   const nomDe = (id) => (k.biens.find(b => String(b.id) === String(id)) || {}).nom || t('reglages.logement_retire')
   $('n-contacts-liste').innerHTML = (k.liste.length
     ? k.liste.map(c => {
