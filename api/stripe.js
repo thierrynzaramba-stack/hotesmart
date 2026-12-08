@@ -4,6 +4,7 @@
 const { createClient } = require('@supabase/supabase-js')
 const { requirePermission } = require('../lib/require-permission')
 const Stripe = require('stripe')
+const { adressePublique } = require('../lib/adresse-publique')
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -47,7 +48,7 @@ const TRIAL_DAYS = {
   caution: 15
 }
 
-const APP_URL = process.env.APP_URL || 'https://hotesmart.vercel.app'
+const APP_URL = adressePublique()
 
 // ─── Helper : récupérer prices Stripe à partir des lookup_keys ─────────────
 async function resolvePrices(lookupKeys) {

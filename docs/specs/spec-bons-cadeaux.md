@@ -1357,3 +1357,180 @@ Branche `bons-cadeaux-b1`, partie de `main` `57c96d62`, cinq commits
 3. la date `redeem_opens_on` des offres **n'a plus à bouger** : elle ne sert
    qu'au bandeau « ouvre le … » de « Utiliser ma carte », que la page masque
    dès que la réservation par carte est ouverte.
+
+## 17. Lot B2 — la part carte dans le bloc Revenus (7 décembre 2026)
+
+### 17.1 La décision
+
+D14 disait « la part bon : dans le CA, **pas** dans les paiements à venir ». Le
+7 décembre 2026, Thierry a demandé de vérifier où ranger cette part d'après les
+règles, avant de trancher :
+
+- en comptabilité, l'encaissement d'une carte cadeau n'est pas du chiffre
+  d'affaires : il reste un **produit constaté d'avance** jusqu'à l'utilisation
+  ou la péremption de la carte ;
+- à l'impôt (micro-BIC comme réel), les recettes à retenir correspondent aux
+  **créances acquises** (article 38, 2 bis, du CGI), donc pour une location à la
+  prestation, c'est-à-dire au séjour ;
+- TVA : sans objet, l'activité de Thierry n'y est pas assujettie.
+
+**Décision de Thierry (7 décembre 2026)** : le séjour reste rangé dans son mois
+pour son total ; la part carte bancaire est « à venir » jusqu'au versement ; la
+part carte cadeau est « reçue » tout de suite, l'argent étant déjà encaissé. Le
+bloc Revenus reste un outil de suivi, pas la comptabilité : la règle est à
+faire valider par son comptable.
+
+### 17.2 Ce que le lot change
+
+| fichier | changement |
+|---|---|
+| `migrations/2026-12-07-revenus-carte-cadeau.sql` | `revenus_du_mois` et `revenus_annee` lisent la part carte (`booking_attempts.gift_card_cents`, par `provider_booking_id`, même compte, la plus grande si deux tentatives) ; un index partiel ; droits rejoués (service seul) |
+| `migrations/2026-12-07-controle-revenus-carte-cadeau.sql` | contrôle en 4 lignes, chacune fausse si l'objet manque ; les lignes 1 à 3 lisent la DÉFINITION (prédicat de l'index, garde du NULL, `security invoker`, `search_path`), donc elles sont fausses sur les versions du 27 octobre encore en place ; la ligne 4 exige aussi l'exécution par `service_role` |
+| `lib/revenus/mois.js` | l'oracle fait le même partage, avec `carte_cadeau_cents` posé par l'appelant (illisible → 0) |
+| `scripts/verifier-parite-revenus.js` | lit les parts carte dans `booking_attempts` et les passe à l'oracle |
+| tests | `tests/revenus-carte-cadeau-sql.test.js` (PGlite, 13), `tests/revenus-mois.test.js` (+6) |
+
+Ce qui ne change pas : `total_cents`, le cœur (`bookings_snapshot` et son
+writer), `revenus_hors_mois`, `revenus_reserve_a_date`, le CODE des écrans.
+
+⚠ Ce que les écrans AFFICHENT, lui, change d'un détail (relevé en review) : la
+courbe de la vue Année reste en trait plein jusqu'au dernier mois qui porte du
+« reçu » (`pages/aujourdhui.html`). Avec B2, le mois en cours peut passer en
+trait plein grâce à la seule part carte, quelques jours (une vente directe est
+versée à la réservation + 3 jours). C'est cohérent avec la décision ; à regarder
+en recette.
+
+⚠ Piège trouvé par le test : `least(5000, NULL)` vaut 5000 en Postgres. La part
+est donc écrite `least(greatest(carte, 0), greatest(net, 0))` : un séjour sans
+montant n'a aucune part « reçue ».
+
+### 17.3 Case performance
+
+1. Un endpoint : sans objet, aucun appel ajouté ; `/api/ecran/aujourdhui` et
+   `/api/ecran/revenus-annee` appellent les mêmes fonctions.
+2. Donnée non urgente : le bloc Revenus reste calculé à la lecture — dette déjà
+   écrite dans `lib/revenus/mois.js` (lot (c) de la performance) ; le lot
+   n'ajoute qu'une sous-requête.
+3. Cache navigateur : inchangé.
+4. `private, no-store` : inchangé.
+5. Statiques : sans objet.
+6. Pas de troncature : sous-requête SQL, aucune page PostgREST ; le script de
+   parité borne sa lecture et échoue à 1000 lignes.
+7. Budget : 0 appel de plus ; la sous-requête lit `booking_attempts` du compte,
+   index partiel `booking_attempts_carte_resa_idx`.
+8. Avant / après : appels et requêtes identiques ; temps SQL des deux fonctions
+   mesuré sur staging à la recette (`explain analyze`), écrit au §17.5.
+
+### 17.4 Dettes (numéros donnés par le chef de file le 7 décembre 2026, inscrites au registre `docs/kb/dettes-v1.md`)
+
+- **178 — une carte jamais utilisée** devient un revenu à son expiration
+  (montant définitivement acquis) : le bloc Revenus ne le montre pas.
+- **179 — la fiche de réservation** n'affiche pas encore « payé par carte
+  cadeau » : deuxième partie de B2, après le lot 4d du fil Calendrier, pour ne
+  pas toucher ses fichiers en même temps.
+- **180 — page des bons : chaque utilisation renvoie à sa réservation** (§7.2) :
+  avec le lot A3 (page des bons), qui n'existe pas encore.
+- **181 — cartes `origin = 'hote'`** : question produit pour le lot C, à poser à
+  Thierry avant de le coder (relevé en review). La part carte est comptée
+  « reçue » quelle que soit `gift_cards.origin`. Aujourd'hui seul `'stripe'` est
+  écrit (`lib/bons-cadeaux/webhook.js`), donc c'est juste. Quand le lot C
+  émettra des cartes offertes par l'hôte (cadeau, geste commercial, sans
+  paiement), leur part s'afficherait « reçue » alors que rien n'a été encaissé.
+- **182 — le script de parité ne compare que `revenus_du_mois`** : la copie du
+  partage dans `revenus_annee` n'est tenue que par les tests PGlite (cas
+  limites repris un par un sur la vue Année).
+
+### 17.4 bis Review
+
+Une review indépendante, arbre `/home/claude/hotesmart-b2`, plage
+`fd22b5537678cfd4ded91c0605c7092b4bc52dc7..b5d35931a06bd7018b2e2d53fefc975da7f7f611` :
+aucun défaut bloquant, aucun constat de sécurité ni de fuite entre comptes,
+partage juste dans tous les cas essayés. Six constats mineurs, corrigés sans
+nouvelle review (règle « une review par commit ») :
+
+1. le test du contrôle ne comparait qu'à une base vide → nouveau test sur les
+   versions du 27 octobre en place (lignes 1 à 3 fausses, 4 vraie) ;
+2. le test « tentative sans référence » ne pouvait pas rougir (`NULL = 'H'`) →
+   retiré, le rôle du filtre (prédicat de l'index) est écrit à sa place ;
+3. la vue Année n'avait que le cas nominal → montant inconnu, autre compte,
+   deux tentatives et carte bornée ajoutés ;
+4. l'oracle « séjour sans montant » vérifie aussi `sejours` et
+   `refuses.montant` ;
+5. le contrôle vérifie la définition, plus seulement les noms ;
+6. cartes `origin = 'hote'` : question produit pour le lot C (§17.4, dette 181).
+
+Mutants tués après correctifs : contrôle réduit à l'existence, garde du NULL
+retirée de `revenus_annee`, filtre de compte retiré de `revenus_annee`,
+`sum` au lieu de `max`.
+
+### 17.5 Recette
+
+Sur staging : une vente du moteur payée en partie par carte, versement à venir
+→ le bloc Revenus d'Aujourd'hui et la vue Année montrent la part carte en
+« reçu » et le reste en « à venir », total inchangé ; `explain analyze` des deux
+fonctions avant et après la migration.
+
+**Migration appliquée sur staging le 7 décembre 2026 (17:15 Paris), avec
+Thierry.** Fichier byte-identique au dépôt (7 133 caractères, blob `492545fc`).
+Contrôle AVANT : lignes 1 à 3 fausses, ligne 4 vraie — l'état que prévoyait le
+test PGlite des versions du 27 octobre. Contrôle APRÈS : **4/4 vrai**.
+
+Mesure (`explain (analyze, buffers)`, staging, compte de 87 séjours confirmés,
+`booking_attempts` sans carte) :
+
+| fonction | avant | après | lignes rendues |
+|---|---|---|---|
+| `revenus_du_mois` (2025-04) | 2,1 à 3,7 ms, 578 blocs | 3,3 à 3,8 ms, 905 blocs | 1 et 1 |
+| `revenus_annee` (2025) | 2,5 à 3,3 ms, 730 blocs | 3,6 à 4,9 ms, 1 046 blocs | 16 et 16 |
+
+Environ 1 ms et ~320 blocs de plus par appel (la sous-requête sur
+`booking_attempts`), contre ~70 ms de réseau par appel : rien de visible à
+l'écran. ⚠ La base de staging est petite ; la mesure de production se fait à
+l'application en production.
+
+**Recette sur staging, 7 décembre 2026 (22 h 05 – 22 h 20), Thierry présent :
+conforme.** Choix de Thierry : un séjour de TEST écrit en base, plutôt qu'une
+vente réelle — staging n'est relié à aucun canal, donc une réservation par le
+moteur y est refusée et ne crée aucun séjour (§16, recette B1).
+
+- Séjour `RECETTE-B2-CARTE` sur « Recette — Studio Centre », 17 → 18 décembre,
+  120 € net, versement le 10 décembre (à venir) ; tentative `booked` qui porte
+  50 € de la carte de test `…PMZK` (dont le solde est resté à 200 € : une
+  tentative seule ne touche pas la carte).
+- ⚠ Le bloc restait d'abord sur « calcul en cours » : la sonde
+  `revenus_calcul_incomplet` refuse tout le bloc tant qu'une ligne du compte
+  n'est pas dérivée, et quatre séjours de test d'autres recettes
+  (`STG-RES-QC-AVANT`, `STG-RES-QC-APRES`, `STG-RECETTE-BALISES-1`,
+  `STG-RECETTE-GARDE-1`) ne l'étaient pas, en plus du mien. Marqués dérivés le
+  temps de la recette, puis remis à `NULL`.
+
+| # | pièce | attendu | constaté |
+|---|---|---|---|
+| 1 | Bloc Revenus, décembre 2026 | 120 €, reçu 50 €, à venir 70 € ; Studio Centre 1 séjour 50 / 70 / 120 | conforme (Thierry) |
+| 2 | Vue Année 2026 | Studio Centre 120 €, total 10 800 € ; courbe en trait plein jusqu'à décembre (50 € reçus) au lieu d'un pointillé après octobre | conforme ; le trait plein convient à Thierry |
+
+**Retour arrière fait** : séjour et tentative de test supprimés, les quatre
+lignes des autres recettes remises non dérivées (`non_derives = 4`, l'état
+d'avant), carte `…PMZK` à 200 €. La migration, elle, reste appliquée sur
+staging.
+
+**Migration appliquée en PRODUCTION le 7 décembre 2026 (22 h 35 Paris), sur le
+go de Thierry, lui présent.** Fichier byte-identique au dépôt (7 133
+caractères). Aucune autre migration ne redéfinit les deux fonctions depuis le
+27 octobre (vérifié sur `origin/main` et `origin/staging`).
+
+- Contrôle AVANT : lignes 1 à 3 fausses, ligne 4 vraie. APRÈS : **4/4 vrai**.
+- **Aucun chiffre n'a bougé, et c'est attendu** : une seule tentative porte une
+  part carte (la recette B1, réservation annulée), aucun séjour confirmé payé
+  par carte. Empreinte des sorties de `revenus_annee` (2026 et 2027) et de
+  `revenus_du_mois` (2026-12 et 2027-01) sur le compte principal, 99 lignes :
+  `0e257ddd…` avant et après, totaux identiques (reçu 119 071,89 €, à venir
+  6 251,37 €).
+- Temps (`explain analyze`, compte de 1 450 séjours confirmés) :
+  `revenus_du_mois` 2,25 ms → 3,3 à 4,3 ms (634 → 943 blocs) ;
+  `revenus_annee` 4,0 à 5,0 ms → 5,2 à 5,6 ms (1 550 → 1 857 blocs), un pic
+  isolé à 16 ms au premier passage. Environ 1 à 2 ms de plus, contre ~70 ms de
+  réseau par appel.
+
+La vérification à l'écran avec Thierry suit le merge du chef de file ; elle ne
+montrera la part carte qu'à la première vente payée par carte.

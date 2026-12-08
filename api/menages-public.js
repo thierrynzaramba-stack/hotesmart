@@ -40,6 +40,7 @@ const { validerRegle, remplacerRegles,
 // ⚠ LE PENDANT DE LA DECISION DU 15 SEPTEMBRE : elle regle ses jours, l'hote
 // l'apprend, et les menages PROPOSES des jours retires reviennent au moteur.
 const { apresChangementDeRegles, unBienDElle } = require('../lib/cleaning/apres-changement-regles')
+const { adressePublique } = require('../lib/adresse-publique')
 // ⚠ LE MEME PLAFOND QUE `api/disponibilites.js`, et pour la meme raison : l'ecran
 // regle jusqu'a un an devant. Une plage au-dela n'est pas un conge, c'est une
 // saisie qui a derape — et surtout une ligne que l'ecran ne montrera jamais,
@@ -1670,7 +1671,7 @@ async function repondreALOffre (req, res, token, { accepte, propertyId, bookingI
           propertyName: nomBien,
           propertyId: String(propertyId),
           departureDate, expireLe: suivante.echeance,
-          lien: `${(process.env.PUBLIC_BASE_URL || 'https://hotesmart.vercel.app').replace(/\/+$/, '')}/apps/menages/public`
+          lien: `${adressePublique()}/apps/menages/public`
         })
       } catch (e) { console.error('[menages-public] notification escalade echec:', e.message) }
     }

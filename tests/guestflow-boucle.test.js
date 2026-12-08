@@ -83,7 +83,7 @@ function fakeSupabase (tables, tablesEnPanne = [], insertsMenteurs = [], { inser
 
 // `contenuIA` : le tableau `content` que rend l'API (permet un bloc thinking).
 
-function charger ({ tables, messages, reponse, mode = 'test', pause = false, envoi = { ok: true, canal: 'ota' }, insertsMenteurs = [], refusOta = [], insertsRefuses = [], relecturesEnPanne = [], avantUpdate = null }) {
+function charger ({ tables, messages, reponse, mode = 'test', pause = false, envoi = { ok: true, canal: 'ota' }, insertsMenteurs = [], refusOta = [], insertsRefuses = [], relecturesEnPanne = [], avantUpdate = null, relire = null }) {
   const appelsIA = []; const incidents = []; const alertes = []
   const anthropic = { messages: { create: async (req) => {
     appelsIA.push(req)
@@ -99,7 +99,23 @@ function charger ({ tables, messages, reponse, mode = 'test', pause = false, env
     '../lib/record-message': { recordMessage: async () => ({ ok: true }) },
     '../lib/cles-migrees': { estCleMigree: async () => false },
     '../lib/founder-notify': { reportIncident: async (type, o) => { incidents.push({ type, ...o }); (tables.automation_incidents = tables.automation_incidents || []).push({ type, 'detail->>booking_id': o.detail && o.detail.booking_id, created_at: new Date().toISOString() }) } },
-    '../lib/channels': { getProvider: () => ({ getPropertyMessages: async () => messages, syncMessages: async () => {}, syncBookings: async () => {} }) },
+    // Le fournisseur comme en production depuis la dette 129 : chaque message
+    // porte son fil ; la relecture (dette 169) ne trouve rien de neuf, sauf si
+    // un test la scenarise (`relire`) ; la lecture se filtre par reservation.
+    '../lib/channels': { getProvider: () => {
+      const lecteur = async (ctx) => (relire && relire.messages ? relire.messages() : messages)
+        .map(m => ({ threadId: 'fil-' + m.bookingId, ...m }))
+        .filter(m => !ctx || ctx.bookingId == null || String(m.bookingId) === String(ctx.bookingId))
+      return {
+        getPropertyMessages: lecteur,
+        relireFil: async (ctx, o) => {
+          if (relire) relire.appels.push({ ctx, ...o })
+          if (relire && relire.reponse) return relire.reponse(ctx, o)
+          return { ok: true, complet: true, lus: 0, ecrits: 0 }
+        },
+        syncMessages: async () => {}, syncBookings: async () => {}
+      }
+    } },
     // Le compteur des refus « trop de requetes » : capture, sans base.
     '../lib/envoi-ota': { noterRefusOta: async (o) => { refusOta.push(o) } },
   }
@@ -707,6 +723,325 @@ test('LE TEST QUI COMPTE (review 2 de la dette 166, constat 1) : un message SYST
   assert.strictEqual(t.conversations.length, 0, 'aucun emoji sous la reponse de l hote')
   assert.match(t.agent_tasks.find(x => x.status === 'ignored').summary, /Remerciement après votre réponse/)
 })
+
+// ─── Dette 169 : relire le fil chez le partenaire avant de classer ─────────
+// Spec docs/specs/spec-info-manquante-reponse-hote.md §2 B. Le double du
+// fournisseur simule la relecture : `ecrire` pose dans le cœur (ici, la liste
+// `messages`) ce que le partenaire porte et que l'import n'a pas encore amené.
+const relecture = ({ ecrire = [], echec = null, incomplet = false } = {}) => {
+  const r = { appels: [] }
+  r.reponse = async () => {
+    if (echec) return { ok: false, complet: false, lus: 0, ecrits: 0, erreur: echec }
+    if (incomplet) return { ok: true, complet: false, lus: 1, ecrits: 0 }
+    r.ecrits = ecrire
+    return { ok: true, complet: true, lus: ecrire.length, ecrits: ecrire.length }
+  }
+  return r
+}
+const avecRelecture = (messages, r) => { r.messages = () => messages.concat(r.ecrits || []); return r }
+
+test('LE TEST QUI COMPTE (dette 169, spec §2 B) : la reponse de l hote, absente du cœur et presente chez le partenaire — apres la relecture, le lot ne contient que le dernier message du voyageur', async () => {
+  const t = tables()
+  t.bookings_snapshot.push({ user_id: U, property_id: P, booking_id: B, snapshot: { source: 'airbnb', firstName: 'V' } })
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Le logement sera pret a quelle heure ?', time: recent(20) },
+    { bookingId: B, sender: 'guest', message: 'Et y a-t-il un parking ?', time: recent(3) }
+  ]
+  const r = avecRelecture(messages, relecture({ ecrire: [
+    { bookingId: B, sender: 'host', message: 'Le menage est en cours, vers 15 h.', time: recent(10) }
+  ] }))
+  const a = charger({ tables: t, messages, mode: 'test', relire: r, reponse: { type: 'info_unknown', reason: 'parking', auto_reply: '', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(r.appels.length, 1, 'UNE relecture')
+  assert.strictEqual(r.appels[0].filId, 'fil-' + B, 'le fil du cœur est celui relu')
+  assert.strictEqual(String(r.appels[0].bookingId), B)
+  assert.strictEqual(r.appels[0].ota, 'airbnb', 'le canal de la reservation, pas une lecture par message')
+  assert.ok(Date.parse(r.appels[0].depuis) < Date.parse(recent(20)), 'la relecture couvre tout le lot en attente')
+  assert.ok(r.appels[0].echeance > Date.now(), 'une echeance bornee')
+  assert.strictEqual(a.appelsIA.length, 1, 'UN appel au modele')
+  const tache = t.agent_tasks.find(x => x.task_type === 'info_unknown')
+  assert.ok(tache, 'le lot est classe')
+  assert.strictEqual(tache.guest_message, 'Et y a-t-il un parking ?', 'le lot ne contient que le dernier message du voyageur')
+  assert.match(a.appelsIA[0].messages[0].content, /Le menage est en cours/, 'le modele voit la reponse de l hote')
+})
+
+test('dette 169 : la relecture montre que l hote a repondu au DERNIER message — aucun appel au modele, la question ouverte se ferme', async () => {
+  const t = tables()
+  // Une question classee plus tot (tache ouverte), puis le voyageur relance ;
+  // l'hote repond depuis l'app Airbnb, l'import n'est pas encore passe.
+  t.agent_tasks.push(tacheIA({ id: 'q', task_type: 'info_unknown', status: 'pending', summary: 'Heure ?', guest_message: 'Le logement sera pret a quelle heure ?', created_at: recent(40) }))
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Le logement sera pret a quelle heure ?', time: recent(45) },
+    { bookingId: B, sender: 'guest', message: 'Nous arrivons bientot.', time: recent(3) }
+  ]
+  const r = avecRelecture(messages, relecture({ ecrire: [
+    { bookingId: B, sender: 'host', message: 'Vers 15 h.', time: recent(1) }
+  ] }))
+  const a = charger({ tables: t, messages, mode: 'auto', relire: r, reponse: { type: 'info_known', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(r.appels.length, 1)
+  assert.strictEqual(a.appelsIA.length, 0)
+  assert.strictEqual(t.conversations.length, 0, 'rien n est envoye')
+  assert.strictEqual(t.agent_tasks.length, 1, 'aucune tache neuve')
+  assert.strictEqual(t.agent_tasks.find(x => x.id === 'q').status, 'done', 'effets de la dette 166 tout de suite')
+})
+
+test('dette 169 : le lot n a pas change — le classement continue, UN appel, sans second tour', async () => {
+  const t = tables()
+  const messages = [{ bookingId: B, sender: 'guest', message: 'Le wifi ?', time: recent(3) }]
+  const r = avecRelecture(messages, relecture())
+  const a = charger({ tables: t, messages, mode: 'auto', relire: r, reponse: { type: 'info_known', reason: 'wifi', auto_reply: 'Le wifi : Bulle-5G.', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(r.appels.length, 1)
+  assert.strictEqual(a.appelsIA.length, 1)
+  assert.strictEqual(t.conversations.length, 1)
+})
+
+test('LE TEST QUI COMPTE (dette 169) : relecture IMPOSSIBLE moins de 10 minutes apres le dernier message — aucun appel, rien d ecrit, le motif est journalise', async () => {
+  const t = tables()
+  const messages = [{ bookingId: B, sender: 'guest', message: 'Le wifi ?', time: recent(3) }]
+  const r = avecRelecture(messages, relecture({ echec: 'http_too_many_requests' }))
+  const res = bilan()
+  const a = charger({ tables: t, messages, mode: 'auto', relire: r, reponse: { type: 'info_known', reason: 'wifi', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, res)
+  assert.strictEqual(a.appelsIA.length, 0)
+  assert.strictEqual(t.conversations.length, 0)
+  assert.strictEqual(t.agent_tasks.length, 0, 'aucune trace : le lot sera repris au passage suivant')
+  const err = res.errors.find(e => e.context === 'relecture_fil')
+  assert.ok(err)
+  assert.strictEqual(err.suite, 'reporte')
+  assert.strictEqual(err.error, 'http_too_many_requests')
+})
+
+test('dette 169 : un fil relu INCOMPLET compte comme une relecture impossible', async () => {
+  const t = tables()
+  const messages = [{ bookingId: B, sender: 'guest', message: 'Le wifi ?', time: recent(3) }]
+  const r = avecRelecture(messages, relecture({ incomplet: true }))
+  const a = charger({ tables: t, messages, mode: 'auto', relire: r, reponse: { type: 'info_known', reason: 'wifi', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(a.appelsIA.length, 0)
+})
+
+test('LE TEST QUI COMPTE (dette 169) : relecture impossible PLUS de 10 minutes apres le dernier message — on classe quand meme (un partenaire en panne ne rend pas l agent muet)', async () => {
+  const t = tables()
+  const messages = [{ bookingId: B, sender: 'guest', message: 'Le wifi ?', time: recent(12) }]
+  const r = avecRelecture(messages, relecture({ echec: 'panne' }))
+  const res = bilan()
+  const a = charger({ tables: t, messages, mode: 'auto', relire: r, reponse: { type: 'info_known', reason: 'wifi', auto_reply: 'Le wifi : Bulle-5G.', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, res)
+  assert.strictEqual(a.appelsIA.length, 1)
+  assert.strictEqual(t.conversations.length, 1)
+  assert.strictEqual(res.errors.find(e => e.context === 'relecture_fil').suite, 'classe_quand_meme')
+})
+
+test('dette 169 : rien n attend (l hote a le dernier mot au cœur, ou un message systeme le suit) — aucune relecture', async () => {
+  for (const apres of [[], [{ bookingId: B, sender: 'system', message: 'Reservation modifiee', time: recent(10) }]]) {
+    const t = tables()
+    const messages = [
+      { bookingId: B, sender: 'guest', message: 'Le wifi ?', time: recent(30) },
+      { bookingId: B, sender: 'host', message: 'Bulle-5G', time: recent(20) },
+      ...apres
+    ]
+    const r = avecRelecture(messages, relecture())
+    const a = charger({ tables: t, messages, mode: 'auto', relire: r, reponse: { type: 'info_known', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+    await a.mod.processChannelPropertyMessages(U, bien, bilan())
+    assert.strictEqual(r.appels.length, 0, apres.length ? 'message systeme en dernier' : 'hote en dernier')
+    assert.strictEqual(a.appelsIA.length, 0)
+  }
+})
+
+test('dette 169 : un lot DEJA traite (anti-rejeu) ne coute aucune relecture au passage suivant', async () => {
+  const t = tables()
+  const messages = [{ bookingId: B, sender: 'guest', message: 'Le wifi ?', time: recent(3) }]
+  const r = avecRelecture(messages, relecture())
+  const o = { tables: t, messages, mode: 'test', relire: r, reponse: { type: 'info_unknown', reason: 'x', auto_reply: '', sub_tasks: [] } }
+  const a = charger(o); await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  const b = charger(o); await b.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(a.appelsIA.length + b.appelsIA.length, 1)
+  assert.strictEqual(r.appels.length, 1, 'une seule relecture sur les deux passages')
+})
+
+test('dette 169 : un fil RETENU par le garde-fou (delai apres un echec) ne relit pas chez le partenaire', async () => {
+  const t = tables()
+  t.guestflow_appels_ia.push({ user_id: U, property_id: P, booking_id: B, ok: false, erreur: 'credit', echecs_consecutifs: 1, created_at: recent(1) })
+  const messages = [{ bookingId: B, sender: 'guest', message: 'Le wifi ?', time: recent(3) }]
+  const r = avecRelecture(messages, relecture())
+  const a = charger({ tables: t, messages, mode: 'auto', relire: r, reponse: { type: 'info_known', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(a.appelsIA.length, 0, 'retenu')
+  assert.strictEqual(r.appels.length, 0, 'aucune relecture pendant le delai')
+})
+
+test('dette 169 : Beds24 n est pas concerne — la boucle Beds24 ne passe aucune relecture', () => {
+  const src = require('node:fs').readFileSync(require.resolve('../lib/cron-classify.js'), 'utf8')
+  const appels = src.match(/relecteurDuFil\(\{/g) || []
+  assert.strictEqual(appels.length, 1, 'un seul site d appel')
+  assert.strictEqual((src.match(/\{ relireFil: /g) || []).length, 1, 'une seule option passee')
+  const beds = src.slice(src.indexOf('async function processProperty('), src.indexOf('async function processChannelPropertyMessages'))
+  assert.ok(beds.length > 0)
+  assert.doesNotMatch(beds, /relireFil|relecteurDuFil/)
+})
+
+test('LE TEST QUI COMPTE (dette 169, review 1, constat 2) : un fil SANS identifiant (resa directe par e-mail) ne se relit pas — classe tout de suite, comme avant', async () => {
+  const t = tables()
+  t.bookings_snapshot.push({ user_id: U, property_id: P, booking_id: B, snapshot: { source: 'Offline' } })
+  const messages = [{ bookingId: B, sender: 'guest', message: 'Le wifi ?', time: recent(2), threadId: null }]
+  const r = avecRelecture(messages, relecture({ echec: 'ne doit pas etre appele' }))
+  const res = bilan()
+  const a = charger({ tables: t, messages, mode: 'auto', relire: r, reponse: { type: 'info_known', reason: 'wifi', auto_reply: 'Le wifi : Bulle-5G.', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, res)
+  assert.strictEqual(r.appels.length, 0)
+  assert.strictEqual(a.appelsIA.length, 1, 'aucune attente de 10 minutes')
+  assert.strictEqual(t.conversations.length, 1)
+  assert.ok(!res.errors.some(e => e.context === 'relecture_fil'), 'aucune erreur a chaque passage')
+  assert.strictEqual(res.relecturesSansFil, 1, 'mais compte')
+})
+
+const B2 = 'booking-2'
+test('LE TEST QUI COMPTE (dette 169, review 1, constat 1) : le partenaire refuse (429) — le DISJONCTEUR coupe les relectures suivantes du cycle', async () => {
+  const t = tables()
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Le wifi ?', time: recent(3) },
+    { bookingId: B2, sender: 'guest', message: 'Le parking ?', time: recent(2) }
+  ]
+  const r = avecRelecture(messages, relecture())
+  r.reponse = async () => ({ ok: false, complet: false, lus: 0, ecrits: 0, erreur: 'http_too_many_requests', status: 429 })
+  const res = bilan()
+  const a = charger({ tables: t, messages, mode: 'auto', relire: r, reponse: { type: 'info_known', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, res)
+  assert.strictEqual(r.appels.length, 1, 'UN appel au partenaire pour tout le cycle')
+  assert.strictEqual(a.appelsIA.length, 0, 'les deux lots ont moins de 10 minutes : reportes')
+  const motifs = res.errors.filter(e => e.context === 'relecture_fil').map(e => e.error).sort()
+  assert.deepStrictEqual(motifs, ['http_too_many_requests', 'partenaire_en_panne_ce_cycle'])
+  assert.strictEqual(res.relecturePartenaireEnPanne, true)
+})
+
+test('dette 169 (review 1, constat 3) : une ecriture refusee au cœur reporte le lot, mais ne coupe pas les relectures suivantes', async () => {
+  const t = tables()
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Le wifi ?', time: recent(3) },
+    { bookingId: B2, sender: 'guest', message: 'Le parking ?', time: recent(2) }
+  ]
+  const r = avecRelecture(messages, relecture())
+  r.reponse = async (ctx, o) => String(o.bookingId) === B
+    ? { ok: false, complet: false, lus: 1, ecrits: 0, erreur: 'ecriture_coeur' }
+    : { ok: true, complet: true, lus: 1, ecrits: 0 }
+  const res = bilan()
+  const a = charger({ tables: t, messages, mode: 'auto', relire: r, reponse: { type: 'info_known', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, res)
+  assert.strictEqual(r.appels.length, 2)
+  assert.strictEqual(a.appelsIA.length, 1, 'seul le second lot est classe')
+  assert.ok(!res.relecturePartenaireEnPanne)
+})
+
+test('LE TEST QUI COMPTE (dette 169, review 1, constat 7) : reclassement apres relecture en mode Auto — UN appel, UN envoi', async () => {
+  const t = tables()
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Le logement sera pret quand ?', time: recent(20) },
+    { bookingId: B, sender: 'guest', message: 'Et le wifi ?', time: recent(3) }
+  ]
+  const r = avecRelecture(messages, relecture({ ecrire: [
+    { bookingId: B, sender: 'host', message: 'Vers 15 h.', time: recent(10) }
+  ] }))
+  const a = charger({ tables: t, messages, mode: 'auto', relire: r, reponse: { type: 'info_known', reason: 'wifi', auto_reply: 'Le wifi : Bulle-5G.', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(r.appels.length, 1, 'pas de seconde relecture')
+  assert.strictEqual(a.appelsIA.length, 1)
+  assert.strictEqual(t.conversations.length, 1, 'un seul message part')
+  assert.strictEqual(t.conversations[0].guest_message, 'Et le wifi ?')
+})
+
+test('dette 169 (review 1, constat 7) : le lot relu est DEJA traite — l anti-rejeu du second tour le reconnait, aucun appel', async () => {
+  const t = tables()
+  t.agent_tasks.push(tacheIA({ id: 'deja', task_type: 'info_unknown', status: 'pending', summary: 'wifi', guest_message: 'Et le wifi ?', created_at: recent(5) }))
+  const messages = [
+    { bookingId: B, sender: 'guest', message: 'Le logement sera pret quand ?', time: recent(20) },
+    { bookingId: B, sender: 'guest', message: 'Et le wifi ?', time: recent(3) }
+  ]
+  const r = avecRelecture(messages, relecture({ ecrire: [
+    { bookingId: B, sender: 'host', message: 'Vers 15 h.', time: recent(10) }
+  ] }))
+  const a = charger({ tables: t, messages, mode: 'auto', relire: r, reponse: { type: 'info_known', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, bilan())
+  assert.strictEqual(r.appels.length, 1)
+  assert.strictEqual(a.appelsIA.length, 0)
+  assert.strictEqual(t.conversations.length, 0)
+})
+
+test('LE TEST QUI COMPTE (dette 169, review 2, constat 5) : une resa OTA dont le message n a PAS de fil n est pas classee tout de suite — elle attend l import (10 minutes au plus)', async () => {
+  const t = tables()
+  t.bookings_snapshot.push({ user_id: U, property_id: P, booking_id: B, snapshot: { source: 'Airbnb' } })
+  const messages = [{ bookingId: B, sender: 'guest', message: 'Le wifi ?', time: recent(2), threadId: null }]
+  const r = avecRelecture(messages, relecture())
+  const res = bilan()
+  const a = charger({ tables: t, messages, mode: 'auto', relire: r, reponse: { type: 'info_known', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, res)
+  assert.strictEqual(r.appels.length, 0, 'pas de fil : rien a relire')
+  assert.strictEqual(a.appelsIA.length, 0, 'reporte')
+  const err = res.errors.find(e => e.context === 'relecture_fil')
+  assert.strictEqual(err.error, 'fil_inconnu')
+  assert.strictEqual(err.suite, 'reporte')
+  assert.ok(!res.relecturesSansFil)
+})
+
+test('dette 169 (review 2, constat 6) : le compteur des fils directs compte les lots qui attendent vraiment — pas un fil retenu par le garde-fou', async () => {
+  const t = tables()
+  t.bookings_snapshot.push({ user_id: U, property_id: P, booking_id: B, snapshot: { source: 'Offline' } })
+  t.guestflow_appels_ia.push({ user_id: U, property_id: P, booking_id: B, ok: false, erreur: 'credit', echecs_consecutifs: 1, created_at: recent(1) })
+  const messages = [{ bookingId: B, sender: 'guest', message: 'Le wifi ?', time: recent(3), threadId: null }]
+  const r = avecRelecture(messages, relecture())
+  const res = bilan()
+  const a = charger({ tables: t, messages, mode: 'auto', relire: r, reponse: { type: 'info_known', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, res)
+  assert.strictEqual(a.appelsIA.length, 0, 'retenu par le garde-fou')
+  assert.ok(!res.relecturesSansFil, 'rien a compter : le lot n est pas arrive jusqu a la relecture')
+})
+
+test('LE TEST QUI COMPTE (dette 169, review 2, constat 1) : budget du cycle epuise — plus aucune relecture, les lots suivent la regle des 10 minutes', async () => {
+  const t = tables()
+  const messages = [{ bookingId: B, sender: 'guest', message: 'Le wifi ?', time: recent(3) }]
+  const r = avecRelecture(messages, relecture())
+  const res = bilan(); res.finRelectures = Date.now() - 1
+  const a = charger({ tables: t, messages, mode: 'auto', relire: r, reponse: { type: 'info_known', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, res)
+  assert.strictEqual(r.appels.length, 0)
+  assert.strictEqual(a.appelsIA.length, 0)
+  assert.strictEqual(res.errors.find(e => e.context === 'relecture_fil').error, 'budget_relecture_epuise')
+})
+
+test('dette 169 (review 2, constat 1) : l echeance d une relecture ne depasse jamais la fin du budget du cycle', async () => {
+  const t = tables()
+  const messages = [{ bookingId: B, sender: 'guest', message: 'Le wifi ?', time: recent(3) }]
+  const r = avecRelecture(messages, relecture())
+  const res = bilan(); const fin = Date.now() + 1500; res.finRelectures = fin
+  const a = charger({ tables: t, messages, mode: 'auto', relire: r, reponse: { type: 'info_known', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+  await a.mod.processChannelPropertyMessages(U, bien, res)
+  assert.strictEqual(r.appels.length, 1)
+  assert.ok(r.appels[0].echeance <= fin, 'borne par le cycle, pas par les 5 s du lot')
+})
+
+for (const [nom, reponseRelecture] of [
+  ['echeance depassee (timeout)', async () => ({ ok: false, complet: false, lus: 0, ecrits: 0, erreur: 'timeout', status: 0 })],
+  ['5xx', async () => ({ ok: false, complet: false, lus: 0, ecrits: 0, erreur: 'service_unavailable', status: 503 })],
+  ['fil interrompu', async () => ({ ok: true, complet: false, interrompu: true, lus: 1, ecrits: 0 })],
+  ['exception', async () => { throw new Error('boum') }]
+]) {
+  test(`dette 169 (review 2, constat 2) : le disjoncteur coupe aussi sur ${nom} — UN appel pour deux lots`, async () => {
+    const t = tables()
+    const messages = [
+      { bookingId: B, sender: 'guest', message: 'Le wifi ?', time: recent(3) },
+      { bookingId: B2, sender: 'guest', message: 'Le parking ?', time: recent(2) }
+    ]
+    const r = avecRelecture(messages, relecture())
+    r.reponse = reponseRelecture
+    const res = bilan()
+    const a = charger({ tables: t, messages, mode: 'auto', relire: r, reponse: { type: 'info_known', reason: 'x', auto_reply: 'x', sub_tasks: [] } })
+    await a.mod.processChannelPropertyMessages(U, bien, res)
+    assert.strictEqual(r.appels.length, 1)
+    assert.strictEqual(a.appelsIA.length, 0)
+    assert.strictEqual(res.relecturePartenaireEnPanne, true)
+  })
+}
 
 // ─── Dette 176 : le pseudo-fil sans réservation n'est pas un fil ───────────
 // Vécu le 6 décembre 2026 en production : une réponse de l'hôte à UNE demande

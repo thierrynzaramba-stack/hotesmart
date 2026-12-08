@@ -297,6 +297,29 @@ par tentative. Un ré-crédit porte la fin de validité à la plus tardive de
 l'actuelle et d'aujourd'hui + 3 mois (D12). Un échec sonne au fondateur
 (seuil 1), une tentative **illisible** aussi. Détail : spec §16.5.
 
+### 3.16 La part carte dans le bloc Revenus (B2, D14)
+
+Un séjour payé 50 € par carte cadeau et 70 € par carte bancaire reste à 120 €
+dans son mois (le chiffre d'affaires est celui du **séjour**, la prestation —
+pas de la vente de la carte). Les 70 € sont « à venir » jusqu'au versement ;
+les **50 € sont « reçus » tout de suite**, puisque l'argent a été encaissé à la
+vente de la carte (décision de Thierry du 7 décembre 2026, après lecture des
+règles : produit constaté d'avance jusqu'à l'utilisation, recette rattachée à
+la prestation — spec §17.1).
+
+- **Où** : `revenus_du_mois` et `revenus_annee` (migration
+  `2026-12-07-revenus-carte-cadeau`) lisent `booking_attempts.gift_card_cents`
+  par `provider_booking_id` = `bookings_snapshot.booking_id`, même compte. Le
+  cœur n'est pas touché ; `total_cents` ne bouge pas.
+- **La part est bornée** : `least(greatest(carte, 0), greatest(net, 0))`.
+  ⚠ `least`/`greatest` **ignorent les NULL** en Postgres : écrite
+  `least(carte, net)`, la part d'un séjour sans montant passait « reçue » (test).
+- **L'oracle** `lib/revenus/mois.js` fait le même partage avec
+  `carte_cadeau_cents` posé par l'appelant ; `scripts/verifier-parite-revenus.js`
+  le lit dans `booking_attempts` et compare au SQL.
+- Une carte **jamais utilisée** devient un revenu à son expiration : le bloc ne
+  le montre pas (dette, spec §17.4).
+
 ## 4. Les pages
 
 - **Autonomes**, comme `pages/book.html` : aucun CSS ni JS externe, règle
