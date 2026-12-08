@@ -1372,6 +1372,6 @@ suivant, sauf ce qui est dit.
 | 3. DÉFAUT — au téléphone, la fenêtre reste ouverte sur la liste | corrigé : le retour vers la liste ferme la fenêtre (sauf pendant un appel) ; test |
 | 4. DÉFAUT — un message périmé survit aux allers-retours | corrigé : la rubrique efface son message à chaque ouverture ; le test qui le masquait à la main ne le fait plus, et un test le tient |
 | 5. TEST | couverts : quatre tests ajoutés, et le test de la beta suit le constat 2 |
-| 6. Préexistant — au retour de Stripe avant le webhook, la carte peut reproposer « Démarrer » | non changé (identique à l'ancienne page, Q7) ; **numéro de dette demandé au chef de file** à la remise |
+| 6. Préexistant — au retour de Stripe avant le webhook, la carte peut reproposer « Démarrer » | non changé (identique à l'ancienne page, Q7) ; inscrit au registre : **dette 188** (numéro donné par le chef de file le 8 décembre 2026) |
 | 7. MINEUR — écarts non inscrits | inscrits au §13.1 ; le bandeau « paiement abandonné » redevient orange, comme avant |
 | 8. MINEUR — espagnol, menu ≡, mesure APRÈS | espagnol corrigé (« ¿Qué cantidad de {unite}? ») ; l'entrée « Outils » du menu ≡ part avec l'étape 3 ; la mesure APRÈS se fait en recette |
