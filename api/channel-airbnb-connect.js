@@ -24,6 +24,7 @@ const { createClient } = require('@supabase/supabase-js')
 const { requirePermission } = require('../lib/require-permission')
 
 const { surveillerReponse } = require('../lib/reponse-partenaire')
+const { adressePublique } = require('../lib/adresse-publique')
 const supabase = createClient(
   process.env.SUPABASE_URL,
   process.env.SUPABASE_SERVICE_KEY
@@ -31,7 +32,7 @@ const supabase = createClient(
 
 const CHANNEL_API = process.env.CHANNEL_BASE_URL
 const CHANNEL_KEY = process.env.CHANNEL_API_KEY
-const APP_URL = process.env.APP_URL || 'https://hotesmart.vercel.app'
+const APP_URL = adressePublique()
 
 async function channelCall(method, path, body) {
   const res = await fetch(`${CHANNEL_API}${path}`, {

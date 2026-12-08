@@ -115,6 +115,7 @@ const { fetchBookings } = require('../lib/cron-beds24')
 const { pollChannelFeed } = require('../lib/cron-channel-feed')
 const { pollChannelReviews } = require('../lib/cron-channel-reviews')
 const { rattraperRevenusDerives } = require('../lib/cron-revenus-derives')
+const { faireRevenirLesEvenements } = require('../lib/yield/retour-evenements')
 const { pollBeds24Reviews } = require('../lib/cron-beds24-reviews')
 const { classerAvis } = require('../lib/cron-reviews-classify')
 const { classerMessages } = require('../lib/cron-messages-classify')
@@ -612,6 +613,23 @@ module.exports = async function handler(req, res) {
     catch (err) {
       console.error('[Cron] Erreur purge tentatives:', err.message)
       results.errors.push({ context: 'purge_tentatives', error: err.message })
+    }
+
+    // 4terdecies-a. LE RETOUR SEUL DES EVENEMENTS A DATE FIXE (sous-lot 4d,
+    // etape 2 ; spec-yf-ecran-evenements.md §19.9). Decisions de Thierry du 2
+    // et du 7 decembre 2026 : un evenement a date fixe qui « revient chaque
+    // annee » voit son edition suivante creee des qu'elle entre dans les 12
+    // mois. Une fois par jour de Paris (marqueur cron_logs `retour_evenements`).
+    // ⚠ AVANT LE PILOTE : l'edition creee est tarifee dans le meme passage.
+    try {
+      await chrono.mesure('retour_evenements', async () => {
+        const bilanRetour = await faireRevenirLesEvenements(results, { supabase })
+        results.totalEvenementsRevenus = bilanRetour?.creees || 0
+      })
+    }
+    catch (err) {
+      console.error('[Cron] Erreur retour des evenements:', err.message)
+      results.errors.push({ context: 'retour_evenements', error: err.message })
     }
 
     // 4terdecies. LE PILOTE QUOTIDIEN YIELDFLOW (lots 4.6.3 a 4.6.5, spec §2 ter).
