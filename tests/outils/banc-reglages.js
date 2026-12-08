@@ -57,6 +57,8 @@ function pushParDefaut (journal, etat) {
  * @param o.garde      remplace la garde de compte propre (peut ne jamais rendre
  *                     la main : le banc n'attend alors pas la fin d'`init`)
  * @param o.i18nEnPanne vrai : les dictionnaires ne se chargent pas
+ * @param o.sansI18n   vrai : le script des traductions n'est pas chargé du tout
+ * @param o.sansSession vrai : `requireAuth` ne trouve pas de session
  * @param o.minuteurs  vrai : garder le vrai `setTimeout` (faux par défaut, pour
  *                     que le message « ok » de quatre secondes ne retienne pas
  *                     le processus)
@@ -68,7 +70,7 @@ async function monter (o = {}) {
   const dom = new JSDOM(`<!doctype html><html><body>${corps}</body></html>`,
     { url: `https://${hote}${o.url || '/settings'}`, runScripts: 'outside-only', pretendToBeVisual: true })
   const w = dom.window
-  const journal = { fetch: [], membres: [], push: [], auth: [], lectures: [], confirmations: [], menus: [], gardes: 0, purges: 0, sorties: 0 }
+  const journal = { fetch: [], membres: [], push: [], auth: [], lectures: [], confirmations: [], menus: [], gardes: 0, titresGarde: [], purges: 0, sorties: 0 }
 
   // Le réseau : les dictionnaires depuis le disque, le reste par `o.fetch`.
   w.fetch = async (url, opts = {}) => {
@@ -84,7 +86,7 @@ async function monter (o = {}) {
     return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => r.corps }
   }
   try { w.localStorage.setItem('hs.lang', o.langue || 'fr') } catch { /* rien */ }
-  w.eval(lire('shared/i18n/i18n.modele.js'))
+  if (!o.sansI18n) w.eval(lire('shared/i18n/i18n.modele.js'))
 
   w.confirm = (texte) => { journal.confirmations.push(texte); return o.confirmer ? o.confirmer(texte) : true }
   // Un écran étroit qu'on peut ÉLARGIR (`banc.elargir()`) : une tablette qu'on
@@ -132,7 +134,7 @@ async function monter (o = {}) {
   }
 
   Object.assign(w, {
-    requireAuth: async () => session,
+    requireAuth: async () => (o.sansSession ? null : session),
     signOut: async () => { journal.sorties++ },
     supabase: { auth },
     // L'utilisateur relu au serveur à l'ouverture de « Mon compte ».
@@ -145,7 +147,7 @@ async function monter (o = {}) {
     estTitulaire: () => true,
     comptes: () => [],
     basculerVers: () => {},
-    exigerCompteProprePage: async (opts) => { journal.gardes++; return o.garde ? o.garde(opts) : true },
+    exigerCompteProprePage: async (opts) => { journal.gardes++; journal.titresGarde.push(opts && opts.nomPage); return o.garde ? o.garde(opts) : true },
     P
   })
 

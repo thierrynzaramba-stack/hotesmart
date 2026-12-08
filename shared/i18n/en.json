@@ -1924,7 +1924,7 @@
   "reglages.err_email_identique": "This is already your current address.",
   "reglages.deconnexion": "Sign out",
   "reglages.supp_titre": "Delete my account",
-  "reglages.supp_sous": "All your data (bookings, messages, settings, cleanings) will be deleted. Nothing can be recovered.",
+  "reglages.supp_sous": "This action is {fort}. All your data (bookings, messages, settings, cleanings) will be deleted. Nothing can be recovered.",
   "reglages.supp_ouvrir": "I want to delete my account",
   "reglages.supp_mot": "DELETE",
   "reglages.supp_taper": "Type {mot} in capitals to confirm",
@@ -2135,5 +2135,5 @@
   "reglages.err_retrait": "Could not remove, please try again.",
   "reglages.compte_infos_sous": "Your account details.",
   "reglages.email_placeholder": "you@email.com",
-  "reglages.supp_definitive": "This action is permanent."
+  "reglages.supp_fort": "permanent"
 }

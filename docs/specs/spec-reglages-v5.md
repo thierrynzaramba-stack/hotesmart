@@ -510,3 +510,229 @@ Arbre `/home/claude/hotesmart-reglages`, branche `reglages-v5`, plage
 Le constat 1 est de sécurité : ses correctifs ont droit à UNE re-relecture,
 limitée à leur diff (règle « une review par commit »).
 
+## 10. Relecture 2 — re-relecture des correctifs (agent distinct, 8 décembre 2026) — rapport mot pour mot
+
+Arbre `/home/claude/hotesmart-reglages`, branche `reglages-v5`, plage
+`70f45859519cad8c9ca38a95ab1599fa36e51e1a..60e472ba35a952c1c806f1c0ab5afeb1cd31a456`
+(le diff des correctifs seulement). C'est la re-relecture unique due au
+constat de sécurité : elle le confirme fermé. Ses constats se corrigent sans
+nouvelle relecture (règle « une review par commit »).
+
+> # Relecture 2 — Réglages V5, étape 1 (re-relecture des correctifs)
+>
+> - Arbre lu : `/home/claude/hotesmart-reglages`
+> - Branche : `reglages-v5`
+> - HEAD lu : `60e472ba35a952c1c806f1c0ab5afeb1cd31a456` (`git rev-parse HEAD`)
+> - Plage relue : `70f45859519cad8c9ca38a95ab1599fa36e51e1a..60e472ba35a952c1c806f1c0ab5afeb1cd31a456`
+> - Fichiers de la plage (7) : docs/specs/spec-reglages-v5.md, pages/settings.html, shared/i18n/{fr,en,es}.json,
+>   tests/outils/banc-reglages.js, tests/reglages-v5.test.js.
+> - Aucun fichier de l'arbre n'a été modifié. Les expériences ont tourné sur deux copies faites par `git archive`
+>   dans `/tmp/rr2` : `tete` (60e472ba), et `avant` (60e472ba, avec la page et les trois dictionnaires de 70f45859).
+>
+> Bilan : **le constat 1 est fermé**. Aucune lecture réseau ni aucun geste d'écriture ne peut partir avant `pret`.
+> Aucun nouveau constat de sécurité. Une régression de portée faible vient du correctif du constat 2 (constat 1
+> ci-dessous). Cinq constats mineurs.
+>
+> ---
+>
+> ## Constats
+>
+> ### 1. RÉGRESSION (portée faible) — le retour du téléphone pendant « Désactiver » affiche une erreur technique et laisse la liste périmée
+>
+> **Où.** `pages/settings.html:489` : `montrerListe` appelle maintenant `fermer()`, qui met `edite` à `null` (`:938`).
+> `pages/settings.html:911-917` : le gestionnaire de `btn-activite` relit `edite.active` **après** l'`await`
+> (`:915`).
+>
+> **Scénario mesuré** (banc, téléphone). Équipe, puis « Modifier » sur un profil actif, puis « Désactiver » et
+> confirmer. Pendant la requête, on fait le retour du téléphone, puis le serveur répond.
+> - À `60e472ba` : `#msg` affiche « Cannot read properties of null (reading 'active') », et ce message est
+>   visible dans la vue liste, puisqu'il est désormais hors du volet. La liste n'est pas relue (0 relecture).
+>   Quand on rouvre Équipe, le profil désactivé est encore affiché « Actif ».
+> - À `70f45859` : le même geste affichait « Profil désactivé. » et relisait la liste (1 relecture).
+>
+> Le même défaut existait déjà par « Annuler » ou par un clic sur le fond de la fenêtre pendant la requête. Il est
+> mesuré identique aux deux SHA. Le correctif lui ouvre un troisième chemin, le plus naturel au téléphone.
+>
+> **Correction.** Lire l'état avant l'appel : `const etaitActif = edite.active, id = edite.id`, puis n'utiliser que
+> ces deux constantes après l'`await`. Cela ferme les trois chemins.
+>
+> ### 2. MINEUR — après une création, la fenêtre d'un profil se rouvre par-dessus la liste
+>
+> **Où.** `pages/settings.html:966-972` : après `creer`, puis `charger()`, `ouvrir(frais)` rouvre la fenêtre sans
+> regarder la rubrique affichée.
+>
+> **Scénario mesuré** (banc, téléphone). Équipe, puis « Ajouter » et « Enregistrer ». On fait le retour avant la
+> réponse : la vue passe à `liste` et la fenêtre se ferme (correctif du constat 2). À la réponse, la vue reste
+> `liste` et la fenêtre se rouvre sur « Ana B », avec « Profil créé. ». C'est l'état que le constat 2 voulait
+> supprimer. On peut le juger utile, puisque le lien à copier est là, mais il n'est pas voulu.
+>
+> **Correction.** Ne rouvrir que si `rubriqueActive === 'equipe'`. Sinon, le message « Profil créé » suffit : il est
+> désormais visible dans la liste. Ou bien garder ce comportement et l'écrire.
+>
+> ### 3. MINEUR — la garde ne passe pas quand le script des traductions manque, et son titre est une clé brute quand les dictionnaires manquent
+>
+> **Où.** `pages/settings.html:1424-1427` et `:1459-1462`.
+>
+> - **`window.I18n` absent** (le script des traductions ne s'est pas chargé). Le `try` de `:1424` absorbe
+>   l'erreur, mais `:1427` évalue `t('reglages.titre')`, donc `I18n.t`. Cela lève une `ReferenceError` avant
+>   l'appel de la garde. Le `catch` de `:1461` rappelle ensuite `t`, ce qui donne un rejet non traité et aucun
+>   message.
+>   - Mesuré sur une copie du banc sans le module de traduction, à l'ordinateur et au téléphone : `gardes = 0`, et
+>     `appels = []` après trois clics et un `popstate`.
+>   - Ce n'est donc **pas** un défaut de sécurité, car `pret` reste faux et la page est inerte. Mais le
+>     commentaire de `:1421` (« des dictionnaires en panne n'empêchent pas la garde ») ne couvre que le rejet
+>     d'`I18n.init`, pas l'absence d'`I18n`.
+> - **Dictionnaires en panne, `I18n` présent.** La garde reçoit `nomPage = "reglages.titre"` (mesuré). Sur un
+>   compte basculé, la page de refus afficherait donc « reglages.titre concerne votre propre compte ». La
+>   relecture 1 proposait un `nomPage` de repli, et il n'a pas été posé.
+>
+> **Correction.** Calculer le nom dans un `try`, et passer `undefined` quand la traduction est absente. La garde
+> prend alors son propre libellé par défaut, sans texte en dur dans la page :
+> `let nomPage; try { const n = t('reglages.titre'); if (n !== 'reglages.titre') nomPage = n } catch {}`.
+> Protéger de la même façon le `t` du `catch` final.
+>
+> ### 4. MINEUR (ergonomie) — un toucher sur une rubrique pendant la garde est perdu
+>
+> **Où.** `pages/settings.html:533-535` : `ev.preventDefault()` est appelé, puis `ouvrirRubrique` sort sur
+> `!pret`.
+>
+> **Scénario mesuré** (banc, garde qu'on libère à la main). On touche « Notifications » pendant la garde :
+> `defaultPrevented = true` et aucun appel, ce qui est juste. Une fois la garde passée :
+> - au téléphone, la vue reste `liste` et rien ne s'ouvre ;
+> - à l'ordinateur, c'est Équipe qui s'ouvre, pas Notifications.
+>
+> La fenêtre de temps comprend la garde (le contexte de compte, sur cache froid) puis `requireAuth`. Au
+> téléphone, la liste est déjà affichée avec ses libellés pendant ce temps, puisque les dictionnaires sont
+> appliqués avant la garde. Le toucher semble donc ignoré.
+>
+> **Correction.** Mettre `if (!pret) return` **avant** `ev.preventDefault()`. Le lien fait alors sa navigation
+> native vers `/settings?onglet=…`, c'est-à-dire un nouveau chargement qui repasse par la garde, et aucune lecture
+> ne peut partir de cette page-ci. Autre solution : mémoriser la rubrique demandée et l'ouvrir à la fin d'`init`.
+>
+> ### 5. MINEUR (tests) — trois assertions qui ne mordent pas, ou moins que leur titre
+>
+> - a. `tests/reglages-v5.test.js:359-360` : les assertions `__pirate === undefined` ne peuvent jamais rougir dans
+>   ce banc.
+>   - Le banc tourne en jsdom `runScripts: 'outside-only'`, donc les gestionnaires en attribut ne s'exécutent
+>     pas, et les images ne se chargent pas.
+>   - Mesuré : avec `esc` retiré sur le nom d'un appareil, 1 `<img>` est injectée et `__pirate` reste
+>     `undefined`. Un `onclick` en attribut n'est pas exécuté non plus.
+>   - Ce qui mord réellement, c'est le compte des `<img>`. Il rougit sur six mutations (voir plus bas).
+>   - Retirer ces deux lignes, ou les remplacer par `qq('[onerror]').length === 0`.
+> - b. `tests/reglages-v5.test.js:385-395` (constat 8e) : le test rougit si l'une des deux règles disparaît, si la
+>   règle du Retour disparaît, ou si `data-vue` prend une troisième valeur (quatre mutations, toutes rouges). Mais
+>   il reste **vert** si l'on **ajoute** une règle qui cache aussi la liste, par exemple
+>   `.rgl[data-vue="liste"] .rgl-rubriques { display: none; }`, dans le `@media` comme en dehors (mesuré). Son
+>   titre (« JAMAIS cachées toutes les deux ») promet plus que ce qu'il vérifie. Pour le tenir, il faut aussi
+>   exiger que les seules règles `display: none` qui visent `.rgl-volet`, `.rgl-rubriques` ou `.rgl-tete` sous
+>   `data-vue` soient les deux attendues.
+> - c. `tests/reglages-v5.test.js:451-464` ne fixe pas `pret` **après** `requireAuth`. Avec la mutation qui pose
+>   `pret` entre la garde et `requireAuth`, le test reste vert. C'est sans conséquence de sécurité, puisque la
+>   garde est déjà passée, mais le commentaire de `pages/settings.html:470` annonce cet ordre.
+>
+> ### 6. MINEUR (textes)
+>
+> - `pages/settings.html:290` et `shared/i18n/fr.json:2138` (`reglages.supp_definitive`) : c'est la **phrase
+>   entière** qui passe en gras. L'ancienne page ne mettait en gras que le mot « définitive ». Le choix se défend,
+>   puisque la place du mot change selon la langue. Mais l'inventaire (`docs/specs/spec-reglages-v5.md:232`) dit
+>   « « définitive » … en gras : conservés ». Il faudrait écrire « la phrase “Cette action est définitive.” en
+>   gras ».
+> - `shared/i18n/es.json:2137` : « usted@email.com » est inhabituel en espagnol. « nombre@ejemplo.com » est plus
+>   naturel. C'est purement cosmétique.
+>
+> ---
+>
+> ## Vérifié et trouvé correct
+>
+> **Constat 1, chemins avant `pret`.** Inventaire complet des gestionnaires posés au chargement du module.
+> - Rubriques (`:528`), Retour (`:538`), `popstate` (`:545`) et écouteur `matchMedia` (`:480`) : tous sont arrêtés
+>   par `pret`, directement ou par `ouvrirRubrique` (`:496`).
+> - `visibilitychange` (`:1357`) exige `rubriqueActive === 'notifications'`, qui ne peut être posé que par
+>   `ouvrirRubrique`.
+> - Mon compte (mot de passe, e-mail, déconnexion, suppression), Équipe (`btn-ajouter`, `#liste`) et tous les
+>   boutons `n-*` vivent dans `#zone-compte`, `#zone-equipe` ou `#zone-notifications`, qui sont `hidden`. Seul
+>   `ouvrirRubrique` les découvre (et `afficherZonesEquipe`, qui exige `rubriqueActive === 'equipe'`). Ces
+>   éléments sont donc ni cliquables ni focalisables.
+> - La fenêtre d'un profil est en `display: none` sans `.open` (`:81-82`), et seul `ouvrir` l'ouvre.
+> - `i18n:changed` n'est posé qu'après `pret`.
+> - Quand la garde refuse, elle ne rend jamais la main et remplace le corps de la page. `pret` reste faux, et les
+>   écouteurs restés sur `window` ne font rien.
+> - Quand `requireAuth` ne trouve pas de session, il rend `null`, et `pret` reste faux.
+> - Entre `pret = true` et l'ouverture de la rubrique dans `init`, rien n'est attendu (pas d'`await`) : aucun
+>   entrelacement n'est possible.
+> - Si `I18n.init` ne se termine jamais, la page reste inerte (échec fermé).
+>
+> **Dictionnaires.** Quand `I18n.init` rejette (503 sur tous les dictionnaires, comme dans le banc), la garde est appelée
+> (`gardes = 1`) et la page fonctionne en mode dégradé, avec des clés brutes. Seule réserve : le constat 3.
+>
+> **Tests du constat 1, éprouvés contre le code d'avant** (copie `avant`, nouveau banc) :
+> - le test « tant que la garde n'a pas rendu la main » rougit avec
+>   `['auth.getUser', 'membres.list', 'push.etatServeur']`, pour la bonne raison : `gardes === 1` est vérifié,
+>   donc on est bien dans la fenêtre de la garde et non dans celle des dictionnaires ;
+> - le test « dictionnaires en panne » rougit avec `gardes = 0` ;
+> - mutations sur la tête : la condition retirée d'`ouvrirRubrique` rend rouge, `pret` posé avant la garde rend
+>   rouge, et le `try` des dictionnaires retiré rend rouge.
+>
+> **Autres tests ajoutés, rouges contre `70f45859`, chacun pour sa raison** : constat 2 (fenêtre restée ouverte),
+> constat 3 (volet vide après l'élargissement), constat 4 (`#msg` dans le volet), constat 6 (`defaultPrevented`),
+> et `<strong>` autour du mot à taper. Le test 8c vérifie bien deux `etatServeur`.
+>
+> **Test d'injection 8b.** Il est vert contre `70f45859`, ce qui est attendu pour une garde de non-régression. Il
+> rougit sur six mutations : `esc(nom)` retiré dans `ligneProfil`, `esc(p.email)` retiré, `esc(p.id)` retiré
+> dans `data-ouvrir`, `esc` retiré sur le nom d'un appareil, le nom d'un bien en `insertAdjacentHTML`, et
+> `p-titre` en `innerHTML`. Réserve : 5a.
+>
+> **Écouteur `matchMedia`.** Il n'agit que si l'écran devient large, sans rubrique active, et après `pret`. Au
+> téléphone, la vue liste ne peut pas porter la fenêtre d'un profil (sauf la course du constat 2). La bascule
+> large → étroit ne fait rien. Le zoom d'un ordinateur repasse par le même chemin, comme attendu. Le
+> `replaceState(history.state, …)` ne casse pas le Retour ensuite : s'il y a un état `rgl`, `history.back()`, sinon
+> la liste.
+>
+> **`montrerListe` qui ferme la fenêtre.** Un brouillon de droits non enregistré est perdu sans confirmation. C'est
+> le comportement d'« Annuler » et de l'ancienne page, où le retour quittait la page : ce n'est pas une
+> régression. Les courses en vol sont décrites aux constats 1 et 2. `btn-voir`, `btn-regen` et la modification d'un
+> profil existant n'utilisent pas `edite` après leur `await` : aucun défaut.
+>
+> **Message hors du volet.** `.page` est une colonne flex, et `#msg`, caché par `[hidden]`, n'ajoute pas d'écart.
+> Au téléphone, il reste visible dans les deux vues : la vue « rubrique » ne cache que `.rgl-tete` et
+> `.rgl-rubriques`. `role="status"` est conservé, et `aria-live` est retiré du volet.
+>
+> **Ctrl, Cmd, Maj, Alt ou un autre bouton.** Le `return` passe avant `preventDefault`. Un clic au clavier (Entrée)
+> ou au doigt a `button === 0`, et ouvre toujours la rubrique sur place.
+>
+> **Mot de confirmation avec `\u0000`.** `t()` substitue la valeur non nulle, et chaque phrase (fr, en, es) ne
+> contient `{mot}` qu'une fois. Le découpage donne bien « Tapez », puis `<strong>SUPPRIMER</strong>`, puis « en
+> majuscules pour confirmer ». `replaceChildren` crée des nœuds texte (aucune injection). Le contrôle
+> (`del-confirm.value !== t('reglages.supp_mot')`) et le `placeholder` sont inchangés et cohérents. Une phrase sans
+> `{mot}` afficherait la phrase suivie du mot, sans plantage.
+>
+> **Textes.**
+> - Les trois clés neuves sont présentes une seule fois dans chaque langue. Il y a 249 clés `reglages.*` par
+>   langue, sans doublon brut dans les fichiers, avec les mêmes variables dans les trois, et le contrôle des
+>   dictionnaires du dépôt est vert (2137 clés).
+> - Le sens est conservé : prestataires (phrase entière, puis lien « Gérer les prestataires »), « Account
+>   holder », et « listing(s) » partout dans `reglages.*` en anglais (aucun « propert… » restant).
+> - Les clés modifiées ne sont utilisées que par `pages/settings.html`.
+>
+> **Spec.**
+> - Le §9 est identique, au caractère, au rapport de la relecture 1.
+> - Le pronostic du §4.1, point 8 est juste : 10 − 3 + 1.
+> - Le tableau « Suite donnée » est conforme à ce qui est mesuré, aux réserves 3, 5a et 5b près.
+>
+> **Exécution.**
+> - Sur la tête, `tests/reglages-v5.test.js` passe à 31 sur 31.
+> - Dans la copie, les onze fichiers de tests qui lisent la page ou montent le banc, plus le test de masquage
+>   `[hidden]`, passent à 221 sur 221.
+> - À l'horloge décalée J+60 et J+400, les trois fichiers qui montent le banc passent à 89 sur 89.
+
+### Suite donnée
+
+| Constat | Gravité | Correctif | Test (rouge contre `60e472ba` sauf mention) |
+|---|---|---|---|
+| 1 | régression faible | Désactiver et Renouveler lisent le profil AVANT l'appel | « Désactiver, puis la fenêtre fermée avant la réponse » |
+| 2 | mineur | après une création, la fenêtre ne se rouvre que si Équipe est à l'écran | « un retour à la liste pendant une création » |
+| 3 | mineur | titre de la garde calculé à part : sans traduction, `undefined` (titre par défaut de la garde) ; le message d'échec final protégé | « des dictionnaires en panne » : titre `undefined`, et le script des traductions absent |
+| 4 | mineur | avant la garde, le clic n'est plus empêché : le lien recharge la page sur la rubrique | « tant que la garde n'a pas rendu la main » : le clic n'est pas `defaultPrevented` |
+| 5 | mineur | assertions `__pirate` retirées (jsdom ne charge pas les images) ; le test CSS refuse toute AUTRE règle qui cacherait la liste ou le volet ; un test fixe qu'aucune rubrique ne s'ouvre sans session | gardes de non-régression (vertes contre `60e472ba`) |
+| 6 | mineur | seul « définitive » est en gras (phrase traduite avec `{fort}`) ; espagnol : `nombre@correo.com` | le gras est vérifié mot pour mot |
+

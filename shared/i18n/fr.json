@@ -1924,7 +1924,7 @@
   "reglages.err_email_identique": "C’est déjà votre adresse actuelle.",
   "reglages.deconnexion": "Se déconnecter",
   "reglages.supp_titre": "Supprimer mon compte",
-  "reglages.supp_sous": "Toutes vos données (réservations, messages, configurations, ménages) seront supprimées. Aucune récupération possible.",
+  "reglages.supp_sous": "Cette action est {fort}. Toutes vos données (réservations, messages, configurations, ménages) seront supprimées. Aucune récupération possible.",
   "reglages.supp_ouvrir": "Je veux supprimer mon compte",
   "reglages.supp_mot": "SUPPRIMER",
   "reglages.supp_taper": "Tapez {mot} en majuscules pour confirmer",
@@ -2135,5 +2135,5 @@
   "reglages.err_retrait": "Retrait impossible, réessayez.",
   "reglages.compte_infos_sous": "Coordonnées de votre compte.",
   "reglages.email_placeholder": "vous@email.com",
-  "reglages.supp_definitive": "Cette action est définitive."
+  "reglages.supp_fort": "définitive"
 }

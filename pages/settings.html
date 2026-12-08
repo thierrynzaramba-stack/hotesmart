@@ -287,7 +287,7 @@
         <!-- Zone dangereuse : suppression du compte. -->
         <div class="card rgl-danger-carte">
           <div class="rgl-titre-carte" data-i18n="reglages.supp_titre"></div>
-          <p class="rgl-sous"><strong data-i18n="reglages.supp_definitive"></strong> <span data-i18n="reglages.supp_sous"></span></p>
+          <p class="rgl-sous" id="supp-sous"></p>
           <div id="del-step1" class="rgl-gestes">
             <button type="button" class="btn btn--secondary rgl-danger" id="btn-show-delete" data-i18n="reglages.supp_ouvrir"></button>
           </div>
@@ -531,6 +531,9 @@ document.querySelector('.rgl-rubriques').addEventListener('click', (ev) => {
   // Ctrl, Cmd, Maj ou un autre bouton : le lien fait ce qu'un lien fait
   // (un nouvel onglet), relecture 1, constat 6.
   if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return
+  // Avant la garde, le toucher n'est pas perdu : le lien recharge la page sur
+  // cette rubrique, et la garde passe d'abord (relecture 2, constat 4).
+  if (!pret) return
   ev.preventDefault()
   ouvrirRubrique(a.dataset.rubrique, { historique: large() ? 'remplacer' : 'pousser' })
 })
@@ -572,14 +575,21 @@ async function rendreCompte () {
   $('info-created').textContent = utilisateur && utilisateur.created_at
     ? I18n.date(new Date(utilisateur.created_at), { day: '2-digit', month: 'long', year: 'numeric' })
     : '—'
-  // Le mot à taper, mis en valeur comme avant (`<strong>`), au milieu de la
-  // phrase traduite.
+  // « définitive » et le mot à taper, mis en valeur comme avant (`<strong>`),
+  // au milieu de leur phrase traduite.
+  $('supp-sous').replaceChildren(...phraseAvecFort('reglages.supp_sous', 'fort', t('reglages.supp_fort')))
   const mot = t('reglages.supp_mot')
-  const [avant, apres = ''] = t('reglages.supp_taper', { mot: '\u0000' }).split('\u0000')
-  const fort = document.createElement('strong')
-  fort.textContent = mot
-  $('del-confirm-label').replaceChildren(avant, fort, apres)
+  $('del-confirm-label').replaceChildren(...phraseAvecFort('reglages.supp_taper', 'mot', mot))
   $('del-confirm').placeholder = mot
+}
+
+// Une phrase traduite dont UNE variable est mise en gras : le reste reste du
+// texte (`replaceChildren`), jamais du HTML.
+function phraseAvecFort (cle, variable, valeur) {
+  const [avant, apres = ''] = t(cle, { [variable]: '\u0000' }).split('\u0000')
+  const fort = document.createElement('strong')
+  fort.textContent = valeur
+  return [avant, fort, apres]
 }
 
 function erreurDe (el, texte) { el.textContent = texte; el.hidden = !texte }
@@ -897,9 +907,10 @@ function rendreAcces () {
   }
   $('btn-regen').onclick = async () => {
     const texte = t(edite.access_mode === 'lien' ? 'reglages.confirm_regen_lien' : 'reglages.confirm_regen_invit')
+    const id = edite.id
     if (!window.confirm(texte)) return
     try {
-      const d = await api.membres.regenerer(edite.id)
+      const d = await api.membres.regenerer(id)
       lienAffiche = d.lien
       $('f-lien').value = d.lien; $('btn-copier').disabled = false
       message(t('reglages.regen_ok'), 'ok')
@@ -907,12 +918,16 @@ function rendreAcces () {
     } catch (e) { message(e.message) }
   }
   $('btn-activite').onclick = async () => {
-    if (edite.active && !window.confirm(t('reglages.confirm_desactiver'))) return
+    // ⚠ LE PROFIL SE LIT AVANT L'APPEL (relecture 2, constat 1) : « Annuler » ou
+    // le retour du téléphone pendant la requête ferment la fenêtre et vident
+    // `edite` ; le relire après l'`await` levait, et la liste n'était pas relue.
+    const actif = edite.active, id = edite.id
+    if (actif && !window.confirm(t('reglages.confirm_desactiver'))) return
     try {
-      const r = await (edite.active ? api.membres.desactiver(edite.id) : api.membres.reactiver(edite.id))
+      const r = await (actif ? api.membres.desactiver(id) : api.membres.reactiver(id))
       // La réactivation d'un prestataire ne rétablit pas ses biens : le serveur
       // le dit, la page doit le répéter.
-      message(r?.avertissement || t(edite.active ? 'reglages.profil_desactive' : 'reglages.profil_reactive'),
+      message(r?.avertissement || t(actif ? 'reglages.profil_desactive' : 'reglages.profil_reactive'),
               r?.avertissement ? 'err' : 'ok')
       fermer(); await charger()
     } catch (e) { message(e.message) }
@@ -967,8 +982,10 @@ async function enregistrer () {
       message(t('reglages.profil_cree'), 'ok')
       // On rouvre sur le profil créé pour que le lien soit immédiatement copiable.
       await charger()
+      // ⚠ SEULEMENT SI ÉQUIPE EST ENCORE À L'ÉCRAN (relecture 2, constat 2) :
+      // après un retour à la liste, la fenêtre se rouvrait par-dessus elle.
       const frais = profils.find(p => p.id === d.profil.id)
-      if (frais) { ouvrir(frais); lienAffiche = d.lien; rendreAcces() }
+      if (frais && rubriqueActive === 'equipe') { ouvrir(frais); lienAffiche = d.lien; rendreAcces() }
       else fermer()
       return
     }
@@ -1423,8 +1440,13 @@ async function init () {
   // quand même l'équipe.
   try { await I18n.init() } catch (e) { console.error('[reglages] traductions', e) }
   // ⚠ PAGE NON DÉLÉGABLE : sur un compte partagé, elle refuse AVANT toute
-  // lecture. Le serveur reste la garde réelle.
-  await exigerCompteProprePage({ nomPage: t('reglages.titre') })
+  // lecture. Le serveur reste la garde réelle. Sans traduction (script ou
+  // dictionnaire absent), elle reçoit son titre par défaut, pas une clé brute
+  // (relecture 2, constat 3).
+  let nomPage
+  try { nomPage = t('reglages.titre') } catch { nomPage = undefined }
+  if (nomPage === 'reglages.titre') nomPage = undefined
+  await exigerCompteProprePage({ nomPage })
   const session = await requireAuth()
   if (!session) return
   pret = true
@@ -1458,7 +1480,7 @@ async function init () {
 
 init().catch(e => {
   console.error('[reglages]', e)
-  message(t('reglages.err_lecture'))
+  try { message(t('reglages.err_lecture')) } catch { /* sans traductions, la console suffit */ }
 })
 </script>
 </body>

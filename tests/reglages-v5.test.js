@@ -234,6 +234,8 @@ test('LE TEST QUI COMPTE : supprimer le compte — le mot de confirmation, puis 
   assert.equal(b.$('del-step2').hidden, false)
   assert.equal(texte(b.q('label[for="del-confirm"]')), 'Tapez SUPPRIMER en majuscules pour confirmer')
   assert.equal(b.q('label[for="del-confirm"] strong').textContent, 'SUPPRIMER', 'le mot est mis en valeur, comme avant')
+  assert.equal(texte(b.$('supp-sous')), 'Cette action est définitive. Toutes vos données (réservations, messages, configurations, ménages) seront supprimées. Aucune récupération possible.')
+  assert.deepEqual(b.qq('#supp-sous strong').map(texte), ['définitive'], 'seul « définitive » est en gras, comme avant')
   b.$('del-password').value = 'mdp'
   b.$('del-confirm').value = 'supprimer'
   await b.cliquer(b.$('btn-delete-final'))
@@ -356,8 +358,8 @@ test('relecture 1, constat 8b : aucune balise injectée par un profil, un bien o
   const n = await monter({ url: '/settings?onglet=notifications', etatPush: { ok: true, pret: true, appareils: [{ id: 'a"><img src=x>', appareil: piege, cree_le: '2026-11-08T10:00:00Z', empreinte: 'e' }] } })
   assert.equal(n.qq('#n-appareils img').length, 0, 'appareils')
   assert.equal(n.qq('#n-appareils .appareil').length, 1)
-  assert.equal(b.w.__pirate, undefined)
-  assert.equal(n.w.__pirate, undefined)
+  // ⚠ Ce qui mord ici, c'est le COMPTE des <img> : jsdom ne charge pas les
+  // images, donc un `onerror` ne s'y déclencherait jamais (relecture 2).
 })
 
 test('Équipe : un membre sans droit `equipe` lit le refus, sans message d\'erreur rouge', async () => {
@@ -382,7 +384,7 @@ test('Équipe : un échec de chargement se dit, et ne laisse pas la rubrique vid
 
 // ─── Règles V5, lues dans la source ─────────────────────────────────────────
 
-test('relecture 1, constat 8e : au téléphone, la liste et la rubrique ne sont JAMAIS cachées toutes les deux', () => {
+test('relecture 1, constat 8e : au téléphone, chaque vue cache exactement l\'autre zone, et rien d\'autre ne les cache', () => {
   // Le banc n'évalue pas la feuille : ce sont ces deux règles qui tiennent la
   // vue, et `data-vue` ne prend que ces deux valeurs.
   const src = lire('pages/settings.html')
@@ -392,6 +394,17 @@ test('relecture 1, constat 8e : au téléphone, la liste et la rubrique ne sont 
   assert.match(tel, /\.rgl-retour \{ display: inline-flex; \}/, 'le retour existe au téléphone')
   const valeurs = new Set([...src.matchAll(/dataset\.vue = '([a-z]+)'/g)].map(m => m[1]))
   assert.deepEqual([...valeurs].sort(), ['liste', 'rubrique'])
+  // Et AUCUNE AUTRE règle ne cache la liste ou le volet (relecture 2,
+  // constat 5) : chaque sélecteur qui les met en `display: none` porte la vue
+  // qui les remplace.
+  const feuille = src.slice(src.indexOf('<style>'), src.indexOf('</style>'))
+  for (const [, selecteurs, corps] of feuille.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!/display:\s*none/.test(corps)) continue
+    for (const sel of selecteurs.split(',').map(x => x.trim())) {
+      if (/\.rgl-rubriques\b/.test(sel)) assert.match(sel, /\[data-vue="rubrique"\]/, `la liste est cachée hors de la vue rubrique : ${sel}`)
+      if (/\.rgl-volet\b/.test(sel)) assert.match(sel, /\[data-vue="liste"\]/, `le volet est caché hors de la vue liste : ${sel}`)
+    }
+  }
 })
 
 test('Réglages : aucun hexa, aucun emoji, aucune icône dessinée', () => {
@@ -454,6 +467,11 @@ test('LE TEST QUI COMPTE (relecture 1, constat 1) : tant que la garde n\'a pas r
   for (const etroit of [false, true]) {
     const b = await monter({ etroit, garde: () => new Promise(() => {}) })
     assert.equal(b.journal.gardes, 1)
+    // Relecture 2, constat 4 : le toucher n'est pas avalé — le lien recharge la
+    // page sur la rubrique, et la garde passe d'abord.
+    const ev = new b.w.MouseEvent('click', { bubbles: true, cancelable: true })
+    b.q('[data-rubrique="compte"]').dispatchEvent(ev)
+    assert.equal(ev.defaultPrevented, false, 'avant la garde, le lien fait son travail de lien')
     for (const r of ['equipe', 'notifications', 'compte']) await b.cliquer(b.q(`[data-rubrique="${r}"]`))
     b.$('btn-retour').click()
     b.w.dispatchEvent(new b.w.PopStateEvent('popstate'))
@@ -466,6 +484,56 @@ test('LE TEST QUI COMPTE (relecture 1, constat 1) : tant que la garde n\'a pas r
 test('relecture 1, constat 1 : des dictionnaires en panne n\'empêchent pas la garde', async () => {
   const b = await monter({ i18nEnPanne: true })
   assert.equal(b.journal.gardes, 1, 'la garde passe même sans traductions')
+  // Relecture 2, constat 3 : son titre par défaut, pas la clé brute.
+  assert.deepEqual(b.journal.titresGarde, [undefined])
+  const sans = await monter({ sansI18n: true })
+  assert.equal(sans.journal.gardes, 1, 'la garde passe même sans le script des traductions')
+  assert.deepEqual(sans.journal.titresGarde, [undefined])
+  const normal = await monter()
+  assert.deepEqual(normal.journal.titresGarde, ['Réglages'])
+})
+
+test('relecture 2, constat 5 : sans session, aucune rubrique ne s\'ouvre (le drapeau passe APRÈS requireAuth)', async () => {
+  const b = await monter({ sansSession: true })
+  for (const r of ['equipe', 'notifications', 'compte']) await b.cliquer(b.q(`[data-rubrique="${r}"]`))
+  assert.deepEqual(b.appelsMetier(), [])
+})
+
+test('relecture 2, constat 1 : « Désactiver », puis la fenêtre fermée avant la réponse — le message juste, et la liste relue', async () => {
+  let repondre
+  let lectures = 0
+  const b = await monter({ membres: {
+    async list () { lectures++; return { profils: PROFILS, biens: [] } },
+    desactiver: (id) => new Promise(r => { repondre = () => r({}) })
+  } })
+  await b.cliquer(b.q('[data-ouvrir="p1"]'))
+  await b.cliquer(b.$('btn-activite'))
+  await b.cliquer(b.$('btn-annuler'))
+  repondre()
+  await b.attendre()
+  assert.equal(b.$('msg').textContent, 'Profil désactivé.')
+  assert.equal(lectures, 2, 'la liste est relue')
+})
+
+test('relecture 2, constat 2 : un retour à la liste pendant une création ne rouvre pas la fenêtre par-dessus', async () => {
+  let repondre
+  const b = await monter({ etroit: true, minuteurs: true, membres: {
+    async list () { return { profils: [...PROFILS, { id: 'nouveau', first_name: 'Paul', last_name: 'Neuf', is_owner: false, statut: 'invitation_en_attente', access_mode: 'compte', active: true, permissions: {} }], biens: [] } },
+    creer: () => new Promise(r => { repondre = () => r({ profil: { id: 'nouveau' }, lien: 'https://lien.test/n' }) })
+  } })
+  await b.cliquer(b.q('[data-rubrique="equipe"]'))
+  await b.cliquer(b.$('btn-ajouter'))
+  b.$('f-prenom').value = 'Paul'
+  b.$('f-nom').value = 'Neuf'
+  await b.cliquer(b.$('btn-enregistrer'))
+  b.w.history.back()
+  await new Promise(r => setTimeout(r, 50))
+  await b.attendre()
+  assert.equal(b.q('.rgl').dataset.vue, 'liste')
+  repondre()
+  await b.attendre()
+  assert.equal(b.$('overlay').classList.contains('open'), false)
+  b.fermer()
 })
 
 test('Réglages : la page reste NON délégable — la garde passe avant toute lecture (lu dans la source)', () => {
