@@ -476,7 +476,7 @@ export function etatHtml (quoi, { peutAjouter = false } = {}) {
     // quatre — et, à l'onboarding, une réconciliation contre une liste amputée
     // CRÉE des biens en double chez le canal.
     // ⚠ LES DEUX ACTIONS SONT GARDEES PAR LE DROIT (constat de la revue). Elles
-    // menent a `/pages/connexions` et `/biens/nouveau`, DEUX pages classees NON
+    // menent a Reglages › Connexions et `/logements/nouveau`, DEUX pages NON
     // DELEGABLES : un membre delegue dont le perimetre est vide y verrait ses
     // PROPRES cles en croyant regler le compte consulte, et le POST de creation
     // le refuserait en 403. La regle de Thierry du 20 octobre : « on ne montre
@@ -492,7 +492,7 @@ export function etatHtml (quoi, { peutAjouter = false } = {}) {
     return `<h2 class="h2" data-i18n="${peutAjouter ? 'logements.vide_titre' : 'logements.vide_titre_membre'}"></h2>
       <p class="muted" data-i18n="${peutAjouter ? 'logements.vide_aide' : 'logements.vide_aide_membre'}"></p>
       ${peutAjouter ? `<div class="log-etat__actions">
-        <a class="btn btn--primary" href="/pages/connexions" data-i18n="logements.vide_connecter"></a>
+        <a class="btn btn--primary" href="/settings?onglet=connexions" data-i18n="logements.vide_connecter"></a>
         <a class="btn btn--secondary" href="/logements/nouveau" data-i18n="logements.vide_manuel"></a>
       </div>` : ''}`
   }

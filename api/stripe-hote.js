@@ -25,7 +25,7 @@ const { sansSecrets } = require('../lib/chiffrement')
 const {
   connecter, deconnecter, poserSecretWebhookManuel
 } = require('../lib/stripe-hote')
-const { etatStripe, COLONNES_STRIPE } = require('../lib/connexions/etat')
+const { etatStripe, lireStripe } = require('../lib/connexions/etat')
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 
@@ -66,10 +66,7 @@ async function handler (req, res) {
   // ─── Etat ──────────────────────────────────────────────────────────────────
   if (req.method === 'GET') {
     try {
-      const { data, error } = await supabase
-        .from('stripe_accounts')
-        .select(COLONNES_STRIPE)
-        .eq('user_id', hote).maybeSingle()
+      const { data, error } = await lireStripe(supabase, hote)
       if (error) throw new Error(error.message)
       // L'état public, plus l'URL du webhook à recopier QUAND il n'existe aucun
       // moyen de recevoir les événements. La règle vit dans

@@ -427,7 +427,7 @@ test('une panne propose de RÉESSAYER ; un refus de droit ne propose rien', () =
 })
 
 test('LE TEST QUI COMPTE : l état vide ne propose RIEN à qui n a pas le droit', () => {
-  // Les deux actions mènent à `/pages/connexions` et `/logements/nouveau`, deux
+  // Les deux actions mènent à Réglages › Connexions et `/logements/nouveau`, deux
   // pages classées NON DÉLÉGABLES, et le POST de création refuse en 403. « On
   // ne montre jamais ce qui mène à un refus » (Thierry, 20 octobre).
   const membre = doc(M.etatHtml('vide'))
@@ -437,7 +437,7 @@ test('LE TEST QUI COMPTE : l état vide ne propose RIEN à qui n a pas le droit'
 
   const titulaire = doc(M.etatHtml('vide', { peutAjouter: true }))
   const liens = [...titulaire.querySelectorAll('a')].map(a => a.getAttribute('href'))
-  assert.deepEqual(liens, ['/pages/connexions', '/logements/nouveau'])
+  assert.deepEqual(liens, ['/settings?onglet=connexions', '/logements/nouveau'])
 })
 
 // ═══════════════════════════════════════════════════════════════════════════

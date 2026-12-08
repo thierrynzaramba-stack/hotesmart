@@ -60,7 +60,7 @@ async function traiter (req, res, t0, deps) {
 
   const [cles, stripe, sms, biens] = await Promise.all([
     etat.lireCles(base, compte),
-    base.from('stripe_accounts').select(etat.COLONNES_STRIPE).eq('user_id', compte).maybeSingle(),
+    etat.lireStripe(base, compte),
     base.from('sms_logs').select(COLONNES_SMS).eq('user_id', compte)
       .order('created_at', { ascending: false }).limit(SMS_MAX),
     base.from('properties').select('id, name, provider_property_id').eq('user_id', compte)

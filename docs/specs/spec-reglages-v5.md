@@ -811,3 +811,35 @@ socle ; la page lui fournit leur équivalent V5, limité à ses trois fenêtres.
   (`etatPublic` : mode, 4 derniers caractères, état du webhook).
 - Les écritures restent sur leurs endpoints, avec leurs gardes, inchangées.
 
+
+### 11.4 Ce qui change à l'écran sans changer de fonction
+
+Trois corrections, faites en reprenant les textes, et dites ici pour qu'aucune
+ne passe pour un oubli :
+
+- **L'aide de l'expéditeur ne dit plus que les réponses arrivent dans la boîte
+  mail.** L'ancienne aide l'affirmait, alors que l'encadré juste en dessous —
+  et le circuit réel depuis l'inbound-email — dit l'inverse : les réponses
+  arrivent dans la messagerie, avec une copie par e-mail. La phrase périmée est
+  retirée ; l'encadré reste.
+- **« Attention : » remplace le symbole ⚠** dans les étapes Beds24 et Stripe
+  (règle V5 : aucun emoji).
+- **« Webhook manquant » ne s'affiche plus quand le webhook a été créé à la
+  main.** L'ancienne page l'affichait pour tout état autre qu'« automatique »,
+  donc aussi pour « manuel » — l'hôte qui avait suivi le repli lisait encore
+  qu'il manquait.
+
+Deux défauts de l'ancien écran ne sont pas repris : la bascule Seam qui disait
+« Serrures activées » quand le serveur refusait (sans clé), et l'historique des
+SMS qui injectait le message tel quel dans la page. Les deux sont tenus par un
+test (`tests/reglages-connexions.test.js`).
+
+### 11.5 Ce que l'étape 2a laisse à l'étape 3
+
+- Le menu ≡ garde son entrée provisoire « Connexions » vers `/connexions`, qui
+  renvoie à la rubrique ; l'étape 3 retire la section Outils.
+- `/apps/serrures` garde sa propre saisie de clé jusqu'à l'étape 3 (le code
+  d'accès manuel part sur la fiche du logement, Q1).
+- `/apps/sms` reste en service jusqu'à l'étape 3 (retrait de l'envoi manuel, Q2).
+- `components/sidebar.js` (ancien menu) pointe encore `/connexions` et
+  `/apps/reservation-directe/paiements` : les deux renvoient à la rubrique.
