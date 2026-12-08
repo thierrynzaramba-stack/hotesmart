@@ -796,8 +796,9 @@ que le moteur doit savoir :
   webhook prend `checkout.session.completed` pour payé **sans lire
   `payment_status`**, et ne traite pas `async_payment_failed`. Sans effet tant
   que la Session n'offre que des moyens immédiats ; un moyen différé (SEPA)
-  activé chez l'hôte ferait créer la réservation avant l'encaissement. À
-  inscrire au registre des dettes.
+  activé chez l'hôte ferait créer la réservation avant l'encaissement.
+  Inscrite au registre le 8 décembre 2026 : **dette 187** (correction à
+  trancher par Thierry).
 
 ## 15. Annuler et rembourser une vente du moteur (4 décembre 2026)
 

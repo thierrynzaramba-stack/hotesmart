@@ -199,8 +199,8 @@ réussi **sans lire `payment_status`**, et `api/book-pay.js` ne fixe pas
 confirmation différée (prélèvement SEPA par exemple), la Session se termine en
 `payment_status: 'unpaid'` : le moteur créerait la réservation **sans que
 l'argent soit arrivé**. Pour les bons : carte seule (Apple Pay et Google Pay
-inclus) et `payment_status === 'paid'` exigé. Pour le moteur : à ouvrir comme
-dette, à trancher par Thierry.
+inclus) et `payment_status === 'paid'` exigé. Pour le moteur : **dette 187**
+(inscrite au registre le 8 décembre 2026), à trancher par Thierry.
 
 ### 3.10 Une seule bibliothèque pour écrire des PDF
 
@@ -1342,7 +1342,7 @@ la dernière ») — 3 mutations, 3 tuées :
 
 Constat préexistant hors du lot, noté au KB moteur §14 : le webhook ne lit pas
 `payment_status` (sans effet tant que seuls des moyens de paiement immédiats
-sont proposés).
+sont proposés). Inscrit au registre le 8 décembre 2026 : **dette 187**.
 
 ### 16.10 Ce qui est livré, et ce qui attend Thierry
 
