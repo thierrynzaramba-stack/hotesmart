@@ -23,8 +23,9 @@ const { createClient } = require('@supabase/supabase-js')
 const { requirePermission } = require('../lib/require-permission')
 const { sansSecrets } = require('../lib/chiffrement')
 const {
-  etatPublic, connecter, deconnecter, poserSecretWebhookManuel, urlWebhook, EVENEMENTS
+  connecter, deconnecter, poserSecretWebhookManuel
 } = require('../lib/stripe-hote')
+const { etatStripe, COLONNES_STRIPE } = require('../lib/connexions/etat')
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 
@@ -67,19 +68,13 @@ async function handler (req, res) {
     try {
       const { data, error } = await supabase
         .from('stripe_accounts')
-        .select('mode, key_last4, key_restricted, webhook_endpoint_id, webhook_secret_cipher, webhook_url_token, verified_at, last_error')
+        .select(COLONNES_STRIPE)
         .eq('user_id', hote).maybeSingle()
       if (error) throw new Error(error.message)
-      const etat = etatPublic(data)
-      // L'URL du webhook n'est pas un secret : c'est un point d'entree public
-      // dont le jeton ne sert qu'a router. On ne la rend QUE si la creation
-      // automatique a echoue — c'est alors ce que l'hote doit recopier.
-      // Le repli n'est propose que s'il n'y a AUCUN moyen de recevoir les
-      // evenements — ni endpoint automatique, ni secret colle a la main.
-      if (data && !data.webhook_endpoint_id && !data.webhook_secret_cipher && data.webhook_url_token) {
-        etat.webhook_manuel = { url: urlWebhook(data.webhook_url_token), evenements: EVENEMENTS }
-      }
-      return res.status(200).json(etat)
+      // L'état public, plus l'URL du webhook à recopier QUAND il n'existe aucun
+      // moyen de recevoir les événements. La règle vit dans
+      // lib/connexions/etat.js : l'écran Réglages › Connexions la lit aussi.
+      return res.status(200).json(etatStripe(data))
     } catch (e) {
       console.error('[stripe-hote] etat', sansSecrets(e.message))
       return res.status(500).json({ error: 'indisponible' })

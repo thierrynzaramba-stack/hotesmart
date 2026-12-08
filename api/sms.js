@@ -11,6 +11,7 @@
 
 const { createClient } = require('@supabase/supabase-js');
 const { requirePermission, posterEnTetesPrives } = require('../lib/require-permission');
+const { etatBrevo } = require('../lib/connexions/etat');
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -208,14 +209,14 @@ module.exports = async (req, res) => {
           .from('api_keys').select('brevo_api_key, brevo_enabled')
           .eq('user_id', user.id).maybeSingle());
       }
-      return res.status(200).json({
-        configured: !!data?.brevo_api_key,
-        enabled:    data?.brevo_enabled === true,
-        // L'expéditeur des e-mails voyageur. Vide = premier sender actif du
-        // compte Brevo (défaut propre, pas un provisoire).
-        senderEmail: data?.brevo_sender_email || null,
-        senderName:  data?.brevo_sender_name || null
-      });
+      // L'expéditeur des e-mails voyageur : vide = premier sender actif du
+      // compte Brevo (défaut propre, pas un provisoire). La règle de l'état
+      // vit dans lib/connexions/etat.js, que l'écran Réglages › Connexions lit
+      // aussi : deux copies divergeraient.
+      // ⚠ EN OBJET LITTÉRAL, et c'est voulu : l'audit des réponses précoces
+      // (tests/cache-prive-endpoints.test.js) ne lit que cette forme. Un
+      // `.json(etatBrevo(data))` nu l'aurait rendu aveugle à cette réponse.
+      return res.status(200).json({ ...etatBrevo(data) });
     }
 
     // ⚠ LA LISTE DES EXPEDITEURS VERIFIES, LUE CHEZ BREVO — JAMAIS UN CHAMP LIBRE.
