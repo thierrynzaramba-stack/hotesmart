@@ -1540,3 +1540,229 @@ les dates ci-dessous sont choisies pour cela.
    plus ; après confirmation, l'annonce le redit.
 6. Staging n'a pas de cron : le retour quotidien s'éprouve en lançant la tâche
    à la main (je donne la commande), pas en attendant le lendemain.
+
+## 19.11 Étape 3 — les dates variables : période probable et rappel (8 décembre 2026, branche `yf-evenements-etape3`)
+
+### 19.11.1 Décisions de Thierry — 8 décembre 2026
+
+| # | question | réponse |
+|---|---|---|
+| 11 | Comment se prépare l'édition de l'an prochain d'un événement à date variable qui revient chaque année ? | mot de Thierry : « **on va mettre le tarif haut sur plusieurs dates en attendant d'avoir la date précise et de descendre les prix** ». Lecture retenue et annoncée : l'édition revient **toute seule**, comme une date fixe, mais sur une **période probable** plus large ; toutes ses nuits sont des nuits de l'événement (le moteur les tarife comme telles) ; quand l'hôte connaît la vraie date, il **resserre** (« Modifier les dates ») et les nuits qui sortent redeviennent ordinaires |
+| 12 | Période probable proposée | **sans réponse — hypothèse annoncée** : la place de l'édition précédente dans le mois (« le 2e samedi de juillet », règle de l'ancienne fenêtre, `memePositionAnneeSuivante`), **élargie de 7 jours avant et 7 jours après** ; si cette place n'existe pas l'année visée (un 5e samedi), les mêmes jours du calendrier |
+| 13 | Date de rappel proposée | **sans réponse — hypothèse annoncée** : **3 mois avant le début** de la période probable, jamais dans le passé ; l'hôte la change |
+| 14 | Ce qui éteint l'alerte d'Aujourd'hui | **sans réponse — hypothèse annoncée** : **modifier les dates**, ou **« Les dates sont les bonnes »** |
+
+⚠ **Ce que la décision 11 change par rapport à l'étape 2.** Une date variable
+« ne revenait pas seule » (décision 8 : passer à « date variable » retirait les
+éditions créées seules). Elle revient seule désormais, sur une période
+probable. Le retrait de la décision 8 suit donc la **sorte** : passer à « date
+variable » retire les éditions créées seules **à dates exactes** et crée tout
+de suite l'édition probable ; passer à « date fixe » retire les éditions
+**probables** créées seules et crée tout de suite l'édition exacte ; couper
+retire les deux. Et la **décision 10** (supprimer arrête le retour) vaut aussi
+pour une date variable — sans elle, le cron recréerait le lendemain l'édition
+probable que l'hôte vient de supprimer.
+
+### 19.11.2 Ce qui se construit
+
+**Trois colonnes** — migration `2026-12-08-yield-evenements-dates-probables` :
+- `dates_probables boolean not null default false` — les dates sont une
+  période probable, pas encore les vraies ;
+- `rappel_le date` — le jour où l'hôte saura ; **obligatoire** quand
+  `dates_probables` (contrainte `CHECK`, la règle vit aux deux endroits) ;
+- `rappel_envoye_le timestamptz` — la notification et l'e-mail du rappel sont
+  partis (une fois).
+Plus un index partiel sur `(user_id, rappel_le) where dates_probables` : c'est
+la lecture d'Aujourd'hui.
+
+**Le writer** (`lib/yield/evenements.js`, seul writer de `yield_events`) :
+- `periodeProbable(derniere, an)` — **pur**. Le centre : la place dans le mois
+  de l'édition précédente, l'année `an` (repli : les mêmes jours) ; la durée se
+  conserve ; **7 jours de chaque côté**, rabotés si l'ensemble dépassait la
+  durée maximale d'un événement (200 jours).
+- `rappelParDefaut(debut, aujourdHui)` — **pur** : 3 mois avant `debut` (même
+  jour du mois, ramené au dernier jour d'un mois plus court), et au plus tôt
+  aujourd'hui.
+- `prochaineEditionVariable(serie, aujourdHui)` — **pur**, le pendant de
+  `prochaineEditionFixe` : la dernière édition décide ; si elle n'est pas à
+  date variable, rien ; **si elle est encore probable, rien** (on n'empile pas
+  une probable sur une probable : la suivante se calcule depuis de vraies
+  dates) ; sinon la période probable de l'année suivante, en sautant les
+  années révolues, **dès que son début entre dans les 12 mois**.
+- `faireRevenirLaSerie` — sert les deux sortes. L'édition probable naît
+  `reconduit_auto`, `dates_probables`, avec le rappel par défaut.
+- `creerEvenement` — accepte `datesProbables` et `rappel` (création par
+  l'hôte, décision 4 : « saisie sur la période probable »), **seulement pour
+  une date variable**. Le rappel est un jour valide, **pas après la fin** de la
+  période ; **laissé vide, il vaut le rappel proposé** (décision 13), calculé
+  par le serveur — la page ne recopie pas la règle.
+- `modifierDates` — resserrer **éteint** l'état probable
+  (`dates_probables = false`) : c'est le geste attendu.
+- `confirmerDates({ id })` — « Les dates sont les bonnes » : éteint l'état
+  probable ; l'édition devient celle de l'hôte (`reconduit_auto = false`,
+  comme après « Modifier les dates »).
+- `changerRappel({ id, rappel })` — sur une édition probable seulement ; pas
+  dans le passé, pas après la fin ; **remet `rappel_envoye_le` à vide** : une
+  nouvelle date est un nouveau rappel.
+- `changerRecurrence` — retrait par sorte et création immédiate pour les deux
+  sortes (§19.11.1).
+- `supprimerEvenement` — la décision 10 vaut pour les deux sortes.
+
+**L'endpoint** — `PATCH /api/yield-evenements` avec `id` gagne deux gestes :
+`{ id, dates_confirmees: true }` et `{ id, rappel }`, toujours un geste par
+appel. `POST` accepte `dates_probables: true` et `rappel`. Codes :
+`dates_probables_reservees_aux_dates_variables`, `rappel_invalide`,
+`rappel_dans_le_passe`, `rappel_apres_la_fin`, `rappel_requis`,
+`dates_deja_connues` (400) ; les autres inchangés.
+
+**Le cron** — la tâche `retour_evenements` (une fois par jour de Paris) fait
+revenir les **deux sortes**, puis **envoie les rappels du jour** : éditions
+`dates_probables` dont `rappel_le` est arrivé et dont le rappel n'est pas
+parti, biens archivés écartés, lecture par curseur. Chaque rappel est
+**réservé avant l'envoi** (`rappel_envoye_le` posé si et seulement s'il était
+vide) — deux passages concurrents n'envoient pas deux fois ; un envoi
+entièrement raté rend la réservation, et le lendemain réessaie.
+
+**La notification** — un **seizième événement** au catalogue,
+`dates_evenement` (« Dates d'un événement à préciser »), dans un nouveau groupe
+**« Prix »** : domaine `reglages` **en écriture** (on ne prévient que ceux qui
+peuvent resserrer), pas urgent, notification et e-mail cochés par défaut
+(décision 5), SMS décoché. Il passe par `notifier` : heures calmes, file
+d'attente, langue de la personne. Il ne va à **aucun contact libre** (hors des
+deux listes reprises). Texte : le logement, le nom de l'événement et la période
+probable ; le toucher ouvre la page des événements, l'édition ouverte.
+
+**Aujourd'hui** — un bloc `dates_a_preciser` dans l'appel d'écran : les
+éditions probables dont le rappel est arrivé, du périmètre de la personne, avec
+`reglages` en lecture. Chacune s'affiche dans la zone des alertes : « Dates à
+préciser · {logement} », la période probable, et **« Préciser les dates »** qui
+ouvre la page des événements sur l'édition. Elle reste **jusqu'à ce que l'hôte
+ait agi** (décision 5) — rien à acquitter : c'est l'état de l'événement qui
+l'éteint. Le cache de l'écran ne la garde pas (comme les alarmes).
+
+**La page des événements** :
+- une édition probable porte le badge « dates probables » ;
+- au pied : « Dates probables · rappel le {date} », **« Changer la date de
+  rappel »**, **« Les dates sont les bonnes »**, et « Modifier les dates »
+  (existant) ;
+- le panneau « Nouvel événement », sur « elles changent chaque année » :
+  **« Je ne connais pas encore les dates exactes »**, qui révèle « Me le
+  rappeler le » (**laissé vide : trois mois avant le début**, le serveur le
+  calcule ; le message de l'ajout dit la date retenue) ;
+- l'adresse `?bien=…&evenement=…` ouvre l'édition visée (le lien de la
+  notification et de l'alerte).
+
+⚠ **Les niveaux posés nuit par nuit suivent la place dans la période.** « Tout
+l'événement » pose une ligne par nuit (« le 1er vendredi », « le 2e samedi »…,
+§4). Sur une période probable, ces places désignent les nuits **de la période**
+— et après le resserrement, celles de l'événement resserré ; une place qui
+n'existe plus apparaît en « sans nuit », avec son bouton pour la retirer (§5).
+Sans réglage, toutes les nuits de la période sont des nuits de l'événement, au
+niveau que le moteur lui donne : c'est le « tarif haut sur plusieurs dates »
+de la décision 11.
+
+### 19.11.3 Inventaire (complète le §19.4)
+
+| fonction | devient |
+|---|---|
+| reconduction **à date variable** à confirmer (ancienne fenêtre, dates « même place dans le mois ») | **remplacée** : l'édition revient seule sur la période probable centrée sur cette même place ; l'ancienne fenêtre ne la propose plus, puisque l'édition existe (elle garde le cas qu'elle ne sait pas proposer, jusqu'à l'étape 4) |
+| savoir quand préciser les dates d'un festival | **nouveau** : date de rappel, notification, e-mail, alerte sur Aujourd'hui |
+
+### 19.11.4 PERFORMANCE (case obligatoire) — étape 3
+
+1. Un écran = un endpoint : **inchangé** pour les deux écrans. La page des
+   événements reçoit deux champs de plus par événement déclaré, dans la lecture
+   qu'elle fait déjà ; Aujourd'hui **une lecture Supabase de plus, en
+   parallèle** des autres (index partiel, plafond de 25 lignes annoncé s'il est
+   atteint).
+2. Non urgent = résumé : **sans objet** — un état de l'événement, lu tel quel.
+3. Cache navigateur : `dates_a_preciser` **n'est pas écrit** dans le cache
+   d'Aujourd'hui (une alerte éteinte ne doit pas réapparaître depuis le cache).
+4. `private, no-store` : **inchangé**.
+5. Fichiers statiques versionnés : **inchangé**.
+6. Lecture tronquée : le cron lit `yield_events` **par curseur** (déjà le cas) ;
+   les rappels du jour aussi.
+7. Budget : **aucun appel HTTP de plus** au chargement d'aucun écran ; un appel
+   par geste.
+8. Avant / après : mesuré, consigné au §19.12.
+
+### 19.11.5 Téléphone
+
+Le pied d'une édition probable empile ses gestes sur une colonne (cibles de
+44 px), comme celui de l'étape 2 ; l'alerte d'Aujourd'hui reprend la carte
+des alarmes, déjà mise en page pour le téléphone.
+
+### 19.11.6 Migration, à appliquer AVANT le merge
+
+Staging puis production, par Thierry, avec son contrôle
+(`2026-12-08-controle-yield-evenements-dates-probables.sql`). Sans les
+colonnes, les **lectures** se replient, comme à l'étape 2 (le pilote et les
+écrans ne tombent pas) ; les écritures de l'étape 3 et la partie « date
+variable » de la tâche du cron échouent, et le disent.
+
+## 19.12 Réalisé — étape 3 (8 décembre 2026)
+
+**Ce qui est livré** : tout le §19.11.2. Fichiers : migration et contrôle
+`2026-12-08-*`, `lib/yield/evenements.js` (période probable, rappel, retour des
+deux sortes, `confirmerDates`, `changerRappel`, retrait par sorte, décision 10
+étendue, repli de lecture à trois crans), `lib/yield/retour-evenements.js`
+(retour des deux sortes, puis `envoyerLesRappels`), `api/yield-evenements.js`
+(`POST` avec `dates_probables` / `rappel`, `PATCH` `{ id, dates_confirmees }` et
+`{ id, rappel }`), `lib/notifications/catalogue.js` et `textes.js` (événement
+**p**, groupe « Prix »), `lib/yield/ecran-evenements.js`,
+`api/ecran/aujourdhui.js` (bloc `dates_a_preciser`), `shared/cache-ecran.js`,
+`pages/aujourdhui.html`, `apps/yield/evenements.html`,
+`shared/yield-evenements-rendu.js`, `shared/yield-evenements.css`, i18n fr/en/es.
+
+**Deux tests de l'étape 2 changent, et c'est la décision 11** :
+« passer à date variable retire » devient « changer de sorte retire l'édition
+de l'AUTRE sorte, et crée la sienne tout de suite » ; « le cron fait revenir
+les dates fixes » constate désormais que la date variable revient aussi, sur
+une période probable.
+
+**Mesure avant / après** (banc de `tests/ecran-aujourdhui-isolation.test.js`,
+titulaire, `main` contre la branche) :
+
+| écran | appels HTTP | requêtes Supabase | octets de la réponse |
+|---|---|---|---|
+| Aujourd'hui, rien à préciser | 1 → 1 | 16 → **17** | 1 079 → 1 101 |
+| Aujourd'hui, une date à préciser | 1 → 1 | 16 → **18** (la lecture des biens vivants, seulement s'il y a une ligne) | 1 079 → 1 369 |
+| Événements | 1 → 1 | inchangé (deux champs de plus dans la lecture existante) | + ~40 octets par événement déclaré |
+
+**Preuves** — `tests/yf-evenements-etape3.test.js` (31 tests : règles pures,
+writer sur base en mémoire, tâche du cron, endpoint, texte, écran, page,
+carte d'Aujourd'hui) ; `tests/ecran-aujourdhui-isolation.test.js` (+2 tests,
+`reglages` refusé n'interroge pas `yield_events`, colonne `uuid` déclarée au
+banc). Suite complète **10 561 / 10 561** ; horloge décalée J+30, J+60, J+120,
+J+200, J+400 : 223/223 sur les fichiers touchés. **Contre-épreuve** (`git
+archive` de `main`, hors de l'arbre) : 30 des 31 tests neufs rougissent — le
+31ᵉ (403 sans droit d'écrire) tient par la garde existante, ce qui est son
+objet. **Mutations**, chacune rougit : la règle « jamais une probable sur une
+probable », la réservation avant envoi, la remise à vide du rappel changé,
+l'écart des biens archivés sur Aujourd'hui, l'extinction au resserrement, la
+décision 10 étendue, la reddition sur échec, le cache, le droit `reglages`.
+
+**Recette (Thierry, sur staging, ordinateur et téléphone)** — après la
+migration sur staging. Staging n'a pas de cron : la notification et l'e-mail
+s'éprouvent par l'essai de `/settings` (Notifications, ligne « Dates d'un
+événement à préciser »), et le vrai rappel en production.
+1. Événements de La bulle : « + Ajouter », « Festival test », du 3 au
+   18 juillet 2027, « Revient chaque année », « Elles changent chaque année » :
+   la case « Je ne connais pas encore les dates exactes » apparaît (elle
+   n'apparaît pas pour « les mêmes chaque année »). La cocher, « Me le
+   rappeler le » : **aujourd'hui**. Créer : le message dit « Ses dates sont
+   une période probable : rappel le … ».
+2. L'événement porte le badge « dates probables » ; ouvert, le pied dit
+   « Dates probables … Rappel le … » avec « Les dates sont les bonnes » et
+   « Changer la date de rappel ».
+3. Aujourd'hui : la carte « Dates à préciser · La bulle », sans bouton
+   « J'ai vu » ; « Préciser les dates » ouvre la page sur l'événement.
+4. « Changer la date de rappel » : une date passée est refusée et reste dans le
+   champ ; une date à venir est enregistrée — la carte quitte Aujourd'hui.
+5. Remettre le rappel à aujourd'hui, puis « Modifier les dates » : 10 au
+   11 juillet. Le message dit que l'alerte est éteinte ; Aujourd'hui ne montre
+   plus la carte.
+6. `/settings` → Notifications : la ligne « Dates d'un événement à préciser »
+   (groupe « Prix ») ; son essai arrive en notification et en e-mail.
+7. Téléphone : le pied et le formulaire du rappel passent sur une colonne,
+   cibles de 44 px.

@@ -319,7 +319,12 @@ test('une édition revenue seule DÉJÀ COMMENCÉE n’est jamais retirée ; une
   assert.equal(de(db, 'Fête').length, 3)
 })
 
-test('passer à « date variable » retire aussi (elle ne revient pas seule) ; rallumer « date fixe » crée l’édition suivante tout de suite', async () => {
+// ⚠ CE TEST A CHANGÉ À L'ÉTAPE 3, ET C'EST UNE DÉCISION (11, 8 décembre 2026 ;
+// spec §19.11.1) : une date variable revient seule elle aussi, sur une période
+// probable. Passer à « date variable » retire donc l'édition EXACTE créée seule,
+// et crée tout de suite la période probable ; revenir à « date fixe » retire la
+// probable (après confirmation) et recrée l'exacte.
+test('changer de sorte retire l’édition créée seule de l’AUTRE sorte, et crée la sienne tout de suite', async () => {
   const db = base({ evenements: [
     { nom: 'Fête', date_debut: '2026-07-14', date_fin: '2026-07-16', recurrence: 'annuelle_fixe' },
     { nom: 'Fête', date_debut: '2027-07-14', date_fin: '2027-07-16', recurrence: 'annuelle_fixe', reconduit_auto: true }
@@ -327,10 +332,14 @@ test('passer à « date variable » retire aussi (elle ne revient pas seule) ; r
   const [x] = de(db, 'Fête')
   const v = await E.changerRecurrence(db, { userId: COMPTE, propertyId: BIEN, id: x.id, recurrence: 'annuelle_ajustable', aujourdHui: '2026-08-01', confirme: { retirees: 1 } })
   assert.equal(v.retirees.length, 1)
-  assert.equal(de(db, 'Fête').length, 1)
-  const f = await E.changerRecurrence(db, { userId: COMPTE, propertyId: BIEN, id: x.id, recurrence: 'annuelle_fixe', aujourdHui: '2026-08-01' })
+  // Le 14 juillet 2026 est le 2e mardi : en 2027, le 13, élargi d'une semaine.
+  assert.deepEqual([v.creee.date_debut, v.creee.date_fin, v.creee.dates_probables, v.creee.reconduit_auto], ['2027-07-06', '2027-07-22', true, true])
+  assert.deepEqual(de(db, 'Fête').map(l => l.date_debut), ['2026-07-14', '2027-07-06'])
+  const aConfirmer = await E.changerRecurrence(db, { userId: COMPTE, propertyId: BIEN, id: x.id, recurrence: 'annuelle_fixe', aujourdHui: '2026-08-01' })
+  assert.deepEqual(aConfirmer.retirees.map(r => [r.debut, r.probable]), [['2027-07-06', true]])
+  const f = await E.changerRecurrence(db, { userId: COMPTE, propertyId: BIEN, id: x.id, recurrence: 'annuelle_fixe', aujourdHui: '2026-08-01', confirme: { retirees: 1 } })
   assert.deepEqual([f.creee.date_debut, f.creee.reconduit_auto], ['2027-07-14', true])
-  assert.deepEqual(de(db, 'Fête').map(l => l.recurrence), ['annuelle_fixe', 'annuelle_fixe'])
+  assert.deepEqual(de(db, 'Fête').map(l => [l.recurrence, l.dates_probables === true]), [['annuelle_fixe', false], ['annuelle_fixe', false]])
 })
 
 test('une récurrence inconnue est refusée ; un id mal formé aussi', async () => {
@@ -450,6 +459,9 @@ test('sans droit d’écrire, le serveur refuse en 403 et n’écrit rien (le ma
 const R = { faireRevenirLesEvenements: (...a) => require('../lib/yield/retour-evenements').faireRevenirLesEvenements(...a) }
 const midiParis = (jour) => Date.parse(`${jour}T11:00:00Z`)
 
+// ⚠ « Festival » REVIENT DEPUIS L'ÉTAPE 3 (décision 11) : sur une période
+// probable, que tests/yf-evenements-etape3.test.js détaille. Ici, on garde ce
+// que l'étape 2 garantit — la date fixe aux mêmes jours, le ponctuel jamais.
 test('LE TEST QUI COMPTE : le cron fait revenir les dates fixes, une fois par jour de Paris', async () => {
   const db = base({ evenements: [
     { nom: 'Fête', date_debut: '2026-07-14', date_fin: '2026-07-16', recurrence: 'annuelle_fixe' },
@@ -457,10 +469,10 @@ test('LE TEST QUI COMPTE : le cron fait revenir les dates fixes, une fois par jo
     { nom: 'Salon', date_debut: '2026-07-25', date_fin: '2026-07-26', recurrence: 'ponctuelle' }
   ] })
   const res = { errors: [] }
-  const b = await R.faireRevenirLesEvenements(res, { supabase: db, now: () => midiParis('2026-08-01') })
-  assert.deepEqual([b.creees, b.erreurs], [1, 0])
+  const b = await R.faireRevenirLesEvenements(res, { supabase: db, now: () => midiParis('2026-08-01'), notifier: async () => ({ ok: true, personne_joignable: true }) })
+  assert.deepEqual([b.creees, b.erreurs], [2, 0])
   assert.deepEqual(de(db, 'Fête').map(l => [l.date_debut, l.reconduit_auto]), [['2026-07-14', false], ['2027-07-14', true]])
-  assert.equal(de(db, 'Festival').length, 1, 'une date variable ne revient pas seule')
+  assert.deepEqual(de(db, 'Festival').map(l => l.dates_probables === true), [false, true], 'une date variable revient sur une période probable')
   assert.equal(de(db, 'Salon').length, 1)
   const encore = await R.faireRevenirLesEvenements(res, { supabase: db, now: () => midiParis('2026-08-01') + 3600e3 })
   assert.deepEqual(encore, { skipped: 'deja_fait_aujourdhui' })

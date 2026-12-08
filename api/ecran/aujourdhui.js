@@ -59,6 +59,7 @@ const {
 } = require('../../lib/ecran/etat-du-code')
 const { etatMenage } = require('../../lib/cron-arrival-code')
 const { notesDuPerimetre, derniersAvis } = require('../../lib/stats-avis')
+const { sansArchives } = require('../../lib/biens-vivants')
 // ⚠ TROIS MODULES, AUCUN CALCUL ICI. Le bloc « Revenus nets » compose des
 // regles qui vivent toutes dans `lib/` : le net hote par canal, la date de
 // versement par canal, et l'agregation par mois. Recopier l'une des trois ici
@@ -102,6 +103,9 @@ const jourParis = (decalage = 0) => {
 const TACHES_MAX = 200
 // Deux jours d'arrivees : 200 est large, mais un plafond se DIT.
 const ARRIVEES_MAX = 200
+// Les evenements a dates probables dont le rappel est arrive (sous-lot 4d,
+// etape 3) : une poignee par compte. Au-dela, la lecture se DIT tronquee.
+const DATES_A_PRECISER_MAX = 25
 // ⚠ LE PLAFOND DE POSTGREST EST 1000, ET IL NE S'ANNONCE PAS.
 // J'avais ecrit `CONVERSATIONS_MAX = 5000` en pensant plafonner au-dessus du
 // besoin. `db-max-rows` coupe a 1000 SANS erreur : la mesure du 23 octobre
@@ -376,6 +380,56 @@ module.exports = async (req, res) => {
     // s'annonce, et l'ecran pourra dire « 200+ » plutot qu'un nombre faux.
     if ((data || []).length >= TACHES_MAX) tronquees.push('taches')
     return data || []
+  }
+
+  // ─── Les dates d'evenement a preciser (sous-lot 4d, etape 3) ─────────────
+  // Spec : docs/specs/spec-yf-ecran-evenements.md §19.11. Les editions a dates
+  // PROBABLES dont le rappel est arrive : l'alerte reste jusqu'a ce que l'hote
+  // ait agi (decision 5 de Thierry) — modifier les dates, ou les dire bonnes.
+  // Rien a acquitter : c'est l'ETAT de l'evenement qui l'eteint, il n'y a donc
+  // pas de seconde verite a tenir a jour.
+  // ⚠ `reglages`, LE DROIT DE L'EVENEMENT : l'ecran des evenements se regle
+  // sous ce domaine. Un membre en lecture voit l'alerte ; la page ne lui
+  // montrera pas les gestes, et le serveur les lui refusera.
+  // ⚠ `yield_events.property_id` EST UN UUID (properties.id) : borne en UUID.
+  const lireDatesAPreciser = async () => {
+    if (!droits.reglages) return null
+    if (perimetreVide) return []
+    if (uuidIntrouvable) { indisponibles.push('dates_a_preciser'); return null }
+    let q = supabase.from('yield_events')
+      .select('id, property_id, nom, date_debut, date_fin, rappel_le')
+      .eq('user_id', compte).eq('dates_probables', true).lte('rappel_le', jour)
+    q = bornerUuid(q, 'property_id')
+    const { data, error } = await compter(q.order('rappel_le', { ascending: true }).limit(DATES_A_PRECISER_MAX))
+    // ⚠ UNE LECTURE EN ECHEC N'EST PAS « RIEN A PRECISER » : elle se dit.
+    if (error) {
+      console.error('[ecran/aujourdhui]', 'dates_a_preciser', error.message)
+      indisponibles.push('dates_a_preciser')
+      return null
+    }
+    const lignes = data || []
+    if (lignes.length >= DATES_A_PRECISER_MAX) tronquees.push('dates_a_preciser')
+    if (!lignes.length) return []
+    // ⚠ UN BIEN ARCHIVE NE SONNE PAS : le cron ne lui envoie pas de rappel, et
+    // l'accueil ne l'alerte pas davantage. Une lecture de plus, SEULEMENT
+    // quand il y a quelque chose a montrer — c'est-a-dire presque jamais.
+    const ids = [...new Set(lignes.map(l => String(l.property_id)))]
+    const { data: vivants, error: eV } = await compter(sansArchives(supabase.from('properties').select('id')
+      .eq('user_id', compte).in('id', ids)))
+    if (eV) {
+      console.error('[ecran/aujourdhui]', 'dates_a_preciser (biens)', eV.message)
+      indisponibles.push('dates_a_preciser')
+      return null
+    }
+    const vivantsIds = new Set((vivants || []).map(b => String(b.id)))
+    return lignes.filter(l => vivantsIds.has(String(l.property_id))).map(l => ({
+      id: String(l.id),
+      property_id: String(l.property_id),
+      nom: l.nom,
+      debut: l.date_debut,
+      fin: l.date_fin,
+      rappel_le: l.rappel_le
+    }))
   }
 
   const lireAlarmes = async () => {
@@ -976,7 +1030,7 @@ module.exports = async (req, res) => {
   // ⚠ EN PARALLELE DES AUTRES, et derriere le meme `sur()` : une lecture qui
   // echoue ne doit pas emporter l'ecran — elle se declare `indisponible`.
   const pArchives = sur('biens_archives', lireBiensArchives, null)
-  const [biens, biensArchives, taches, alarmes, arrivees, notes, derniers, revenus, conversations, nMenages, nPrix, nSurresa, nIa] =
+  const [biens, biensArchives, taches, alarmes, arrivees, notes, derniers, revenus, conversations, nMenages, nPrix, nSurresa, nIa, datesAPreciser] =
     await Promise.all([
       pBiens,
       pArchives,
@@ -1004,7 +1058,8 @@ module.exports = async (req, res) => {
       // table. On aligne sur l'endpoint qui l'ecrit.
       sur('compteur:automation_incidents', () => compterSi(droits.reservations, 'automation_incidents',
         q => q.eq('type', 'overbooking').gte('created_at', depuis7j), 'property_id'), null),
-      sur('messages_ia', lireMessagesIa, null)
+      sur('messages_ia', lireMessagesIa, null),
+      sur('dates_a_preciser', lireDatesAPreciser, null)
     ])
 
   // ─── L'etat du code d'acces, pour les arrivees proches ─────────────────────
@@ -1143,6 +1198,9 @@ module.exports = async (req, res) => {
     biens_archives: biensArchives,
     taches,
     alarmes,
+    // Sous-lot 4d, etape 3 : les evenements dont les dates sont a preciser.
+    // `null` = droit refuse ou lecture indisponible (jamais « aucun »).
+    dates_a_preciser: datesAPreciser,
     // ⚠ `arrivees` NE PART PLUS DANS LA REPONSE, ET C'ETAIT UNE FUITE DE
     // CONFORT. La page ne la lit nulle part (`grep -n 'ecran\.' pages/aujourdhui.html`
     // : alarmes, biens, fait_pour_vous, notes, taches — pas arrivees) : elle ne

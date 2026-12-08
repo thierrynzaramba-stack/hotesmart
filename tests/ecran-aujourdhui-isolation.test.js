@@ -94,7 +94,9 @@ const TOUS_DOMAINES = ['reservations', 'menages', 'messages', 'avis', 'reglages'
 //
 // Colonnes `uuid` mesurees le 23 octobre 2026 (`.in(col, ['209413'])` rend
 // 22P02) ; toutes les autres colonnes de bien de ces tables sont `text`.
-const COLONNES_UUID = new Set(['properties.id', 'price_display_log.property_id'])
+// `yield_events.property_id` (sous-lot 4d, etape 3 : les dates a preciser) est
+// `uuid` par sa migration (2026-09-13-yield-evenements.sql).
+const COLONNES_UUID = new Set(['properties.id', 'price_display_log.property_id', 'yield_events.property_id'])
 const EST_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
 
 // ⚠ LE BANC APPLIQUE LES FILTRES, ET C'EST LE POINT DE TOUT CE FICHIER.
@@ -602,6 +604,48 @@ test("LE TEST QUI COMPTE : les biens ARCHIVES quittent l accueil", async () => {
   }
 })
 
+// ─── Sous-lot 4d, etape 3 : les dates d'evenement a preciser ─────────────────
+test('LE TEST QUI COMPTE : les dates a preciser — probables, rappel arrive, bien VIVANT, du compte de la garde', async () => {
+  const jour = jourDeParis(0)
+  const demain = jourDeParis(1)
+  const ev = (o) => ({ id: `ev-${Math.random()}`, property_id: BULLE_UUID, nom: 'Festival', date_debut: '2027-07-03',
+    date_fin: '2027-07-18', dates_probables: true, rappel_le: jour, ...o })
+  const lignes = {
+    properties: [
+      { id: BULLE_UUID, name: 'La bulle', archive_le: null },
+      { id: AUTRE_UUID, name: 'Colomiers', archive_le: '2026-11-01T00:00:00Z' }
+    ],
+    yield_events: [
+      ev({ id: 'due' }),
+      ev({ id: 'demain', rappel_le: demain }),
+      ev({ id: 'connue', dates_probables: false }),
+      ev({ id: 'archive', property_id: AUTRE_UUID }),
+      ev({ id: 'autre-compte', user_id: MEMBRE })
+    ]
+  }
+  const { corps, requetes } = await banc({ titulaire: true, lignes })()
+  assert.deepEqual(corps.dates_a_preciser, [{ id: 'due', property_id: BULLE_UUID, nom: 'Festival',
+    debut: '2027-07-03', fin: '2027-07-18', rappel_le: jour }])
+  const lecture = requetes.find(r => r.table === 'yield_events')
+  assert.ok(lecture.filtres.some(f => f[0] === 'eq' && f[1] === 'user_id' && f[2] === TITULAIRE), 'bornee au compte de la garde')
+  assert.ok(lecture.limite > 0, 'une lecture plafonnee')
+  // ⚠ LE BIEN VIVANT SE VERIFIE PAR UNE QUESTION A LA BASE, pas par la liste rendue.
+  const vivants = requetes.filter(r => r.table === 'properties' &&
+    r.filtres.some(f => f[0] === 'in' && f[1] === 'id' && f[2].includes(AUTRE_UUID)))
+  assert.ok(vivants.some(r => r.filtres.some(f => f[0] === 'is' && f[1] === 'archive_le' && f[2] === null)),
+    'les biens archives ne sont pas ecartes des dates a preciser')
+  // Rien a preciser : une seule lecture, pas celle des biens.
+  const vide = await banc({ titulaire: true, lignes: { ...lignes, yield_events: [] } })()
+  assert.deepEqual(vide.corps.dates_a_preciser, [])
+  assert.equal(vide.requetes.filter(r => r.table === 'yield_events').length, 1)
+})
+
+test('LE TEST QUI COMPTE : une lecture des dates a preciser en ECHEC rend `null` et se nomme', async () => {
+  const { corps } = await banc({ titulaire: true, pannes: ['yield_events'] })()
+  assert.strictEqual(corps.dates_a_preciser, null)
+  assert.ok(corps.indisponibles.includes('dates_a_preciser'))
+})
+
 test("LE TEST QUI COMPTE : l accueil REND la liste des biens archives", async () => {
   // ⚠ CONSTAT 1 DE LA REVUE DE 26339835, ET C'ETAIT UN DEFAUT D'ARGENT. La RPC
   // `revenus_du_mois` n'a AUCUN filtre d'archive : les euros d'un bien archive
@@ -797,7 +841,10 @@ test('LE TEST QUI COMPTE : un domaine refuse n interroge meme pas sa table', asy
   const cas = [
     ['messages', ['agent_tasks', 'messages']],
     ['reservations', ['automation_incidents']],
-    ['avis', ['ota_reviews']]
+    ['avis', ['ota_reviews']],
+    // Sous-lot 4d, etape 3 : les dates d'evenement a preciser sont sous
+    // `reglages`, le droit de l'ecran des evenements.
+    ['reglages', ['yield_events']]
   ]
   for (const [domaine, interdites] of cas) {
     const garde = TOUS_DOMAINES.filter(d => d !== domaine)
@@ -820,6 +867,9 @@ test('LE TEST QUI COMPTE : un domaine refuse n interroge meme pas sa table', asy
       assert.strictEqual(corps.alarmes, null, 'les alarmes refusees valent une liste vide')
       assert.strictEqual(corps.fait_pour_vous.surreservation, null,
         'le compteur de surreservation se lit sans le droit `reservations`')
+    }
+    if (domaine === 'reglages') {
+      assert.strictEqual(corps.dates_a_preciser, null, 'des dates a preciser refusees ne valent pas « aucune »')
     }
     if (domaine === 'messages') {
       assert.strictEqual(corps.taches, null, 'les taches refusees valent une liste vide')

@@ -495,6 +495,8 @@ const etat = {
   menagesOk: null, etatsArrivee: {}, conversations: new Set(),
   taches: [], tachesOk: null,
   alarmes: [],
+  // Sous-lot 4d, étape 3 : les événements dont les dates sont à préciser.
+  datesAPreciser: [],
   // ⚠ `parBien` A DISPARU AVEC LES DEUX APPELS `/api/yield` PAR BIEN : plus
   // personne ne l'ecrit, et une Map vide que des lecteurs interrogent est une
   // source de « non calculable » qu'aucun calcul n'explique.
@@ -934,9 +936,29 @@ function nomDuBien (ref) {
 // Une alarme qui se decrit faussement se classe faussement : l'hote cherche un
 // conflit de calendrier et ne lit pas le message qui ne part pas.
 const TYPES_ENVOI = ['message_ota_a_verifier', 'message_ota_arret', 'email_voyageur_abandon']
+// ⚠ LES DATES À PRÉCISER PARTAGENT LA ZONE DES ALERTES, PAS SON ACQUITTEMENT.
+// Une alarme se ferme d'un bouton ; une période probable s'éteint quand l'hôte
+// a AGI sur l'événement (spec §19.11, décision 5 de Thierry) — modifier ses
+// dates, ou les dire bonnes, sur la page des événements. La carte y mène donc,
+// au lieu d'offrir un « J'ai vu » qui laisserait les prix hauts en place.
+function carteDatesAPreciser (d) {
+  const nom = nomDuBien(d.property_id)
+  const titre = nom ? t('alarm.dates_title', { name: nom }) : t('alarm.dates_title_anon')
+  const jours = { day: 'numeric', month: 'long' }
+  const corps = t('alarm.dates_body', { event: d.nom || '', from: dateDuJour(d.debut, jours), to: dateDuJour(d.fin, jours) })
+  const lien = '/apps/yield/evenements?' + new URLSearchParams({ bien: d.property_id, evenement: d.id }).toString()
+  return `<div class="alert" role="alert" data-dates-a-preciser="${esc(d.id)}">
+      ${icone('i-alert', 'icon icon--lg')}
+      <span class="alert__title">${esc(titre)}</span>
+      <span class="small">${esc(corps)}</span>
+      <span class="caption muted">${esc(t('alarm.dates_since', { date: dateDuJour(d.rappel_le, jours) }))}</span>
+      <a class="btn btn--primary" href="${esc(lien)}">${esc(t('alarm.dates_action'))}</a>
+    </div>`
+}
 function renderAlarmes () {
   const zone = $('[data-list="alarms"]')
-  zone.hidden = !etat.alarmes.length
+  const dates = Array.isArray(etat.datesAPreciser) ? etat.datesAPreciser : []
+  zone.hidden = !etat.alarmes.length && !dates.length
   const acquittable = peutEcrire('reservations')
   zone.innerHTML = etat.alarmes.map(a => {
     const nom = nomDuBien(a.property_id)
@@ -952,7 +974,7 @@ function renderAlarmes () {
       <span class="caption muted">${esc(envoi ? t('alarm.send_since', { date }) : t('alarm.since', { date }))}</span>
       ${acquittable ? `<button type="button" class="btn btn--primary" data-acquitter="${esc(a.id)}">${esc(t('alarm.ack'))}</button>` : ''}
     </div>`
-  }).join('')
+  }).join('') + dates.map(carteDatesAPreciser).join('')
   zone.querySelectorAll('[data-acquitter]').forEach(b => b.addEventListener('click', () => acquitter(b)))
 }
 async function chargerAlarmes () {
@@ -961,6 +983,8 @@ async function chargerAlarmes () {
   // n'y en a pas.
   const a = etat.ecran && etat.ecran.alarmes
   etat.alarmes = Array.isArray(a) ? a : []
+  const d = etat.ecran && etat.ecran.dates_a_preciser
+  etat.datesAPreciser = Array.isArray(d) ? d : []
 }
 
 async function acquitter (b) {
