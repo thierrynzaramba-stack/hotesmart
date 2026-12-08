@@ -100,7 +100,49 @@ test('LE TEST QUI COMPTE (D1) : au téléphone, la liste, puis la rubrique en pl
   // Rouvrir la même rubrique depuis la liste relit son état.
   await b.cliquer(b.q('[data-rubrique="notifications"]'))
   assert.equal(b.q('.rgl').dataset.vue, 'rubrique')
+  assert.deepEqual(b.journal.push.map(p => p[0]), ['etatServeur', 'etatServeur'])
   b.fermer()
+})
+
+test('relecture 1, constat 2 : au téléphone, le retour referme la fenêtre d\'un profil', async () => {
+  const b = await monter({ etroit: true, minuteurs: true, membres: { async list () { return { profils: PROFILS, biens: [] } } } })
+  await b.cliquer(b.q('[data-rubrique="equipe"]'))
+  await b.cliquer(b.q('[data-ouvrir="p1"]'))
+  assert.ok(b.$('overlay').classList.contains('open'))
+  b.w.history.back()
+  await new Promise(r => setTimeout(r, 50))
+  await b.attendre()
+  assert.equal(b.q('.rgl').dataset.vue, 'liste')
+  assert.equal(b.$('overlay').classList.contains('open'), false)
+  b.fermer()
+})
+
+test('relecture 1, constat 3 : un téléphone qui devient large (tablette qu\'on tourne) ne laisse pas un volet vide', async () => {
+  const b = await monter({ etroit: true })
+  assert.equal(b.q('.rgl').dataset.vue, 'liste')
+  await b.elargir()
+  assert.equal(b.q('.rgl').dataset.vue, 'rubrique')
+  assert.equal(b.$('volet-titre').textContent, 'Équipe et droits')
+  assert.deepEqual(b.appelsMetier(), ['membres.list'])
+})
+
+test('relecture 1, constat 4 : le message se voit dans les deux vues (hors du volet que la liste cache)', async () => {
+  const b = await monter({ etroit: true })
+  const msg = b.$('msg')
+  assert.equal(msg.closest('.rgl-volet'), null, 'le message n\'est pas dans le volet')
+  assert.equal(msg.closest('.rgl-corps'), null)
+  assert.ok(msg.closest('main.rgl'))
+})
+
+test('relecture 1, constat 6 : Ctrl ou Cmd + clic sur une rubrique laisse le lien ouvrir un onglet', async () => {
+  const b = await monter()
+  const lien = b.q('[data-rubrique="compte"]')
+  for (const touche of ['ctrlKey', 'metaKey', 'shiftKey']) {
+    const ev = new b.w.MouseEvent('click', { bubbles: true, cancelable: true, [touche]: true })
+    lien.dispatchEvent(ev)
+    assert.equal(ev.defaultPrevented, false, touche)
+  }
+  assert.equal(b.$('volet-titre').textContent, 'Équipe et droits', 'la rubrique n\'a pas changé sur place')
 })
 
 test('au téléphone, une rubrique ouverte par son adresse (lien de notification) a un retour vers la liste', async () => {
@@ -191,6 +233,7 @@ test('LE TEST QUI COMPTE : supprimer le compte — le mot de confirmation, puis 
   await b.cliquer(b.$('btn-show-delete'))
   assert.equal(b.$('del-step2').hidden, false)
   assert.equal(texte(b.q('label[for="del-confirm"]')), 'Tapez SUPPRIMER en majuscules pour confirmer')
+  assert.equal(b.q('label[for="del-confirm"] strong').textContent, 'SUPPRIMER', 'le mot est mis en valeur, comme avant')
   b.$('del-password').value = 'mdp'
   b.$('del-confirm').value = 'supprimer'
   await b.cliquer(b.$('btn-delete-final'))
@@ -295,6 +338,28 @@ test('Équipe : la fenêtre d\'un profil — quatre blocs, trois choix, Facturat
   assert.equal(b.$('msg').textContent, 'Droits enregistrés.')
 })
 
+test('relecture 1, constat 8b : aucune balise injectée par un profil, un bien ou un appareil', async () => {
+  const piege = '<img src=x onerror="window.__pirate=1">'
+  const b = await monter({
+    membres: { async list () {
+      return {
+        profils: [{ id: 'p"><img src=x>', first_name: piege, last_name: piege, email: piege, is_owner: false, statut: 'actif', access_mode: 'compte', active: true,
+          permissions: { property_scope: 'selected', property_ids: ['b1', piege] } }],
+        biens: [{ id: 'b1', name: piege }]
+      }
+    } }
+  })
+  assert.equal(b.qq('#liste img').length, 0, 'liste d\'équipe')
+  await b.cliquer(b.q('#liste [data-ouvrir]'))
+  assert.equal(b.qq('.panel img').length, 0, 'fenêtre d\'un profil')
+  assert.equal(b.$('p-titre').querySelector('img'), null)
+  const n = await monter({ url: '/settings?onglet=notifications', etatPush: { ok: true, pret: true, appareils: [{ id: 'a"><img src=x>', appareil: piege, cree_le: '2026-11-08T10:00:00Z', empreinte: 'e' }] } })
+  assert.equal(n.qq('#n-appareils img').length, 0, 'appareils')
+  assert.equal(n.qq('#n-appareils .appareil').length, 1)
+  assert.equal(b.w.__pirate, undefined)
+  assert.equal(n.w.__pirate, undefined)
+})
+
 test('Équipe : un membre sans droit `equipe` lit le refus, sans message d\'erreur rouge', async () => {
   const b = await monter({ membres: { async list () { throw new Error('Droits insuffisants') } } })
   assert.equal(b.$('zone-refus').hidden, false)
@@ -316,6 +381,18 @@ test('Équipe : un échec de chargement se dit, et ne laisse pas la rubrique vid
 })
 
 // ─── Règles V5, lues dans la source ─────────────────────────────────────────
+
+test('relecture 1, constat 8e : au téléphone, la liste et la rubrique ne sont JAMAIS cachées toutes les deux', () => {
+  // Le banc n'évalue pas la feuille : ce sont ces deux règles qui tiennent la
+  // vue, et `data-vue` ne prend que ces deux valeurs.
+  const src = lire('pages/settings.html')
+  const tel = src.slice(src.indexOf('@media (max-width: 899px)'))
+  assert.match(tel, /\.rgl\[data-vue="liste"\] \.rgl-volet \{ display: none; \}/)
+  assert.match(tel, /\.rgl\[data-vue="rubrique"\] \.rgl-rubriques, \.rgl\[data-vue="rubrique"\] \.rgl-tete \{ display: none; \}/)
+  assert.match(tel, /\.rgl-retour \{ display: inline-flex; \}/, 'le retour existe au téléphone')
+  const valeurs = new Set([...src.matchAll(/dataset\.vue = '([a-z]+)'/g)].map(m => m[1]))
+  assert.deepEqual([...valeurs].sort(), ['liste', 'rubrique'])
+})
 
 test('Réglages : aucun hexa, aucun emoji, aucune icône dessinée', () => {
   const src = sansCommentaires(lire('pages/settings.html'))
@@ -371,7 +448,27 @@ test('Réglages : aucun texte français en dur dans le gabarit (tout passe par d
   assert.deepEqual(textes, ['HôteSmart'])
 })
 
-test('Réglages : la page reste NON délégable — la garde passe avant toute lecture', () => {
+test('LE TEST QUI COMPTE (relecture 1, constat 1) : tant que la garde n\'a pas rendu la main, AUCUN geste ne lit rien', async () => {
+  // La garde charge le contexte d'un compte basculé : pendant ce temps, un
+  // clic sur une rubrique lisait l'équipe avec `X-Compte` = le compte partagé.
+  for (const etroit of [false, true]) {
+    const b = await monter({ etroit, garde: () => new Promise(() => {}) })
+    assert.equal(b.journal.gardes, 1)
+    for (const r of ['equipe', 'notifications', 'compte']) await b.cliquer(b.q(`[data-rubrique="${r}"]`))
+    b.$('btn-retour').click()
+    b.w.dispatchEvent(new b.w.PopStateEvent('popstate'))
+    await b.attendre()
+    assert.deepEqual(b.appelsMetier(), [], `aucune lecture avant la garde (${etroit ? 'téléphone' : 'ordinateur'})`)
+    b.fermer()
+  }
+})
+
+test('relecture 1, constat 1 : des dictionnaires en panne n\'empêchent pas la garde', async () => {
+  const b = await monter({ i18nEnPanne: true })
+  assert.equal(b.journal.gardes, 1, 'la garde passe même sans traductions')
+})
+
+test('Réglages : la page reste NON délégable — la garde passe avant toute lecture (lu dans la source)', () => {
   const src = sansCommentaires(lire('pages/settings.html'))
   const iGarde = src.search(/await\s+exigerCompteProprePage\s*\(/)
   assert.ok(iGarde > 0)

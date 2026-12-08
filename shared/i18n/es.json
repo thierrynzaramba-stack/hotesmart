@@ -1924,7 +1924,7 @@
   "reglages.err_email_identique": "Ya es su dirección actual.",
   "reglages.deconnexion": "Cerrar sesión",
   "reglages.supp_titre": "Eliminar mi cuenta",
-  "reglages.supp_sous": "Esta acción es definitiva. Se eliminarán todos sus datos (reservas, mensajes, configuraciones, limpiezas). No se podrá recuperar nada.",
+  "reglages.supp_sous": "Se eliminarán todos sus datos (reservas, mensajes, configuraciones, limpiezas). No se podrá recuperar nada.",
   "reglages.supp_ouvrir": "Quiero eliminar mi cuenta",
   "reglages.supp_mot": "ELIMINAR",
   "reglages.supp_taper": "Escriba {mot} en mayúsculas para confirmar",
@@ -1941,8 +1941,8 @@
   "reglages.chargement_impossible_sous": "No se pudo cargar la lista de perfiles. Vuelva a cargar la página.",
   "reglages.profils_titre": "Perfiles",
   "reglages.profils_sous": "Las personas que se conectan a HôteSmart y lo que pueden hacer.",
-  "reglages.prestataires_note": "Los proveedores de limpieza no tienen acceso a HôteSmart; se gestionan en",
-  "reglages.lien_prestataires": "Proveedores",
+  "reglages.prestataires_note": "Los proveedores de limpieza no tienen acceso a HôteSmart: se gestionan desde su propia página.",
+  "reglages.lien_prestataires": "Gestionar los proveedores",
   "reglages.ajouter": "Añadir",
   "reglages.aucun_profil": "Ningún perfil.",
   "reglages.statut_actif": "Activo",
@@ -2132,5 +2132,8 @@
   "reglages.essai_envoye": "{n, plural, one {Prueba enviada a # dispositivo.} other {Prueba enviada a # dispositivos.}}",
   "reglages.essai_aucun": "Ningún dispositivo pudo recibir la prueba. Vuelva a suscribir este dispositivo.",
   "reglages.desabonne": "Este dispositivo ya no recibirá las notificaciones.",
-  "reglages.err_retrait": "No se pudo quitar, inténtelo de nuevo."
+  "reglages.err_retrait": "No se pudo quitar, inténtelo de nuevo.",
+  "reglages.compte_infos_sous": "Datos de su cuenta.",
+  "reglages.email_placeholder": "usted@email.com",
+  "reglages.supp_definitive": "Esta acción es definitiva."
 }

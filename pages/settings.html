@@ -193,6 +193,11 @@
     <p class="muted" data-i18n="reglages.sous_titre"></p>
   </div>
 
+  <!-- ⚠ LE MESSAGE VIT HORS DU VOLET (relecture 1, constat 4) : au téléphone,
+       la vue « liste » cache le volet, et un échec ou une réponse arrivée après
+       le retour n'y était jamais lu. Ici, il se voit dans les deux vues. -->
+  <div id="msg" class="rgl-msg" role="status" hidden></div>
+
   <div class="rgl-corps">
     <!-- LES RUBRIQUES. Connexions et Abonnement mènent encore à leur page :
          elles entrent dans celle-ci à l'étape 2 (spec §7). -->
@@ -224,7 +229,7 @@
       </a>
     </nav>
 
-    <section class="rgl-volet" aria-live="polite">
+    <section class="rgl-volet">
       <div class="rgl-volet__tete">
         <button type="button" class="btn btn--secondary btn--icon rgl-retour" id="btn-retour" data-i18n-attr="aria-label:reglages.retour">
           <svg class="icon" aria-hidden="true" style="transform: scaleX(-1)"><use href="/shared/icons.svg#i-chevron"/></svg>
@@ -232,12 +237,11 @@
         <h2 class="h2" id="volet-titre"></h2>
       </div>
 
-      <div id="msg" class="rgl-msg" role="status" hidden></div>
-
       <!-- ─── MON COMPTE (ancienne page /pages/compte.html) ─────────────── -->
       <div id="zone-compte" class="stack" hidden>
         <div class="card">
           <div class="rgl-titre-carte" data-i18n="reglages.compte_infos"></div>
+          <p class="rgl-sous" data-i18n="reglages.compte_infos_sous"></p>
           <div>
             <div class="rgl-info-ligne"><span data-i18n="reglages.compte_email"></span><span id="info-email"></span></div>
             <div class="rgl-info-ligne"><span data-i18n="reglages.compte_cree"></span><span id="info-created"></span></div>
@@ -267,7 +271,7 @@
             <label class="f" for="email-current-pwd" data-i18n="reglages.mdp_actuel"></label>
             <input class="f" type="password" id="email-current-pwd" autocomplete="current-password">
             <label class="f" for="email-new" data-i18n="reglages.email_nouveau"></label>
-            <input class="f" type="email" id="email-new" autocomplete="email">
+            <input class="f" type="email" id="email-new" autocomplete="email" data-i18n-attr="placeholder:reglages.email_placeholder">
           </div>
           <div class="rgl-gestes"><button type="button" class="btn btn--primary" id="btn-email" data-i18n="reglages.enregistrer"></button></div>
           <div class="rgl-erreur" id="email-error" hidden></div>
@@ -283,7 +287,7 @@
         <!-- Zone dangereuse : suppression du compte. -->
         <div class="card rgl-danger-carte">
           <div class="rgl-titre-carte" data-i18n="reglages.supp_titre"></div>
-          <p class="rgl-sous" data-i18n="reglages.supp_sous"></p>
+          <p class="rgl-sous"><strong data-i18n="reglages.supp_definitive"></strong> <span data-i18n="reglages.supp_sous"></span></p>
           <div id="del-step1" class="rgl-gestes">
             <button type="button" class="btn btn--secondary rgl-danger" id="btn-show-delete" data-i18n="reglages.supp_ouvrir"></button>
           </div>
@@ -458,19 +462,38 @@ const RUBRIQUES = ['compte', 'equipe', 'notifications']
 const ZONES = { compte: ['zone-compte'], equipe: ['zone-equipe-chargement', 'zone-refus', 'zone-equipe'], notifications: ['zone-notifications'] }
 let rubriqueActive = null
 let equipeDemandee = false
+// ⚠ AUCUNE RUBRIQUE NE S'OUVRE AVANT LA GARDE (relecture 1, constat 1, sécurité).
+// Les gestionnaires de clic sont posés au chargement du module, alors que la
+// garde de compte propre ne rend la main qu'au bout d'`init` — après les
+// dictionnaires, et pendant qu'elle charge le contexte d'un compte basculé.
+// Un clic pendant ce temps lisait l'équipe avec `X-Compte` = le compte partagé.
+// Ce drapeau ne passe à vrai qu'APRÈS la garde et `requireAuth`.
+let pret = false
 
 // L'ordinateur montre la liste ET une rubrique ; le téléphone l'une ou
 // l'autre. Sans `matchMedia` (un navigateur ancien), on suit l'ordinateur.
-const large = () => !(window.matchMedia && window.matchMedia('(max-width: 899px)').matches)
+const ecranEtroit = window.matchMedia ? window.matchMedia('(max-width: 899px)') : null
+const large = () => !(ecranEtroit && ecranEtroit.matches)
+// Une tablette qu'on tourne, une fenêtre qu'on élargit : la vue « liste » du
+// téléphone devient l'ordinateur, et le volet ne doit pas y rester vide
+// (relecture 1, constat 3).
+if (ecranEtroit && ecranEtroit.addEventListener) {
+  ecranEtroit.addEventListener('change', () => {
+    if (pret && large() && !rubriqueActive) ouvrirRubrique('equipe', { historique: 'remplacer' })
+  })
+}
 
 function montrerListe () {
+  // La fenêtre d'un profil ne reste pas ouverte par-dessus la liste
+  // (relecture 1, constat 2).
+  if ($('overlay').classList.contains('open')) fermer()
   rubriqueActive = null
   document.querySelector('.rgl').dataset.vue = 'liste'
   for (const a of document.querySelectorAll('[data-rubrique]')) a.removeAttribute('aria-current')
 }
 
 function ouvrirRubrique (nom, { historique = null } = {}) {
-  if (!RUBRIQUES.includes(nom)) return
+  if (!pret || !RUBRIQUES.includes(nom)) return
   rubriqueActive = nom
   document.querySelector('.rgl').dataset.vue = 'rubrique'
   for (const a of document.querySelectorAll('[data-rubrique]')) {
@@ -505,17 +528,22 @@ function ouvrirRubrique (nom, { historique = null } = {}) {
 document.querySelector('.rgl-rubriques').addEventListener('click', (ev) => {
   const a = ev.target.closest('[data-rubrique]')
   if (!a) return
+  // Ctrl, Cmd, Maj ou un autre bouton : le lien fait ce qu'un lien fait
+  // (un nouvel onglet), relecture 1, constat 6.
+  if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return
   ev.preventDefault()
   ouvrirRubrique(a.dataset.rubrique, { historique: large() ? 'remplacer' : 'pousser' })
 })
 
 $('btn-retour').onclick = () => {
+  if (!pret) return
   if (history.state && history.state.rgl === 'rubrique') { history.back(); return }
   history.replaceState(null, '', location.pathname)
   montrerListe()
 }
 
 window.addEventListener('popstate', () => {
+  if (!pret) return
   const nom = new URLSearchParams(location.search).get('onglet')
   if (RUBRIQUES.includes(nom)) ouvrirRubrique(nom)
   else if (large()) ouvrirRubrique('equipe')
@@ -544,8 +572,14 @@ async function rendreCompte () {
   $('info-created').textContent = utilisateur && utilisateur.created_at
     ? I18n.date(new Date(utilisateur.created_at), { day: '2-digit', month: 'long', year: 'numeric' })
     : '—'
-  $('del-confirm-label').textContent = t('reglages.supp_taper', { mot: t('reglages.supp_mot') })
-  $('del-confirm').placeholder = t('reglages.supp_mot')
+  // Le mot à taper, mis en valeur comme avant (`<strong>`), au milieu de la
+  // phrase traduite.
+  const mot = t('reglages.supp_mot')
+  const [avant, apres = ''] = t('reglages.supp_taper', { mot: '\u0000' }).split('\u0000')
+  const fort = document.createElement('strong')
+  fort.textContent = mot
+  $('del-confirm-label').replaceChildren(avant, fort, apres)
+  $('del-confirm').placeholder = mot
 }
 
 function erreurDe (el, texte) { el.textContent = texte; el.hidden = !texte }
@@ -1384,12 +1418,16 @@ $('n-appareils').onclick = async (e) => {
 
 // ─── Démarrage ──────────────────────────────────────────────────────────────
 async function init () {
-  await I18n.init()
+  // ⚠ DES DICTIONNAIRES EN PANNE N'EMPÊCHENT PAS LA GARDE (relecture 1, constat 1) :
+  // avant, un échec ici sautait la garde ET `requireAuth`, et un clic lisait
+  // quand même l'équipe.
+  try { await I18n.init() } catch (e) { console.error('[reglages] traductions', e) }
   // ⚠ PAGE NON DÉLÉGABLE : sur un compte partagé, elle refuse AVANT toute
   // lecture. Le serveur reste la garde réelle.
   await exigerCompteProprePage({ nomPage: t('reglages.titre') })
   const session = await requireAuth()
   if (!session) return
+  pret = true
   utilisateur = session.user || null
   document.addEventListener('i18n:changed', () => location.reload())
   document.querySelector('[data-bind="initials"]').textContent = ((utilisateur && utilisateur.email) || '').slice(0, 2).toUpperCase()

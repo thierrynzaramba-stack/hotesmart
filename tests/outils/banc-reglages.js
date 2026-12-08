@@ -54,6 +54,9 @@ function pushParDefaut (journal, etat) {
  * @param o.supabase   méthodes de `supabase.auth` qui remplacent le double
  * @param o.utilisateur  l'utilisateur que rend `getUser` (celui de la session par défaut)
  * @param o.fetch(url, opts) → { status, corps } pour un `fetch` direct de la page
+ * @param o.garde      remplace la garde de compte propre (peut ne jamais rendre
+ *                     la main : le banc n'attend alors pas la fin d'`init`)
+ * @param o.i18nEnPanne vrai : les dictionnaires ne se chargent pas
  * @param o.minuteurs  vrai : garder le vrai `setTimeout` (faux par défaut, pour
  *                     que le message « ok » de quatre secondes ne retienne pas
  *                     le processus)
@@ -71,6 +74,7 @@ async function monter (o = {}) {
   w.fetch = async (url, opts = {}) => {
     const u = String(url)
     if (u.startsWith('/shared/i18n/')) {
+      if (o.i18nEnPanne) return { ok: false, status: 503, json: async () => ({}) }
       const fichier = u.slice('/shared/i18n/'.length).split('?')[0]
       return { ok: true, status: 200, json: async () => JSON.parse(lire('shared/i18n', fichier)) }
     }
@@ -83,7 +87,17 @@ async function monter (o = {}) {
   w.eval(lire('shared/i18n/i18n.modele.js'))
 
   w.confirm = (texte) => { journal.confirmations.push(texte); return o.confirmer ? o.confirmer(texte) : true }
-  if (o.etroit) w.matchMedia = (q) => ({ matches: /max-width:\s*899px/.test(q), media: q })
+  // Un écran étroit qu'on peut ÉLARGIR (`banc.elargir()`) : une tablette qu'on
+  // tourne. La liste des écouteurs est celle que la page pose.
+  const ecouteurs = []
+  const ecran = { etroit: !!o.etroit }
+  if (o.etroit) {
+    w.matchMedia = (q) => ({
+      get matches () { return /max-width:\s*899px/.test(q) && ecran.etroit },
+      media: q,
+      addEventListener (type, fn) { if (type === 'change') ecouteurs.push(fn) }
+    })
+  }
   if (!o.minuteurs) w.setTimeout = () => 0
   w.Notification = o.Notification || { permission: 'default' }
   w.HSNav = {
@@ -131,7 +145,7 @@ async function monter (o = {}) {
     estTitulaire: () => true,
     comptes: () => [],
     basculerVers: () => {},
-    exigerCompteProprePage: async () => { journal.gardes++; return true },
+    exigerCompteProprePage: async (opts) => { journal.gardes++; return o.garde ? o.garde(opts) : true },
     P
   })
 
@@ -140,7 +154,7 @@ async function monter (o = {}) {
     .replace(/^import [^\n]*from [^\n]*$/gm, '')
     .replace(/^init\(\)\.catch\(/m, 'window.__amorce = init().catch(')
   w.eval(code)
-  await w.__amorce
+  if (!o.garde) await w.__amorce
   const attendre = async () => { for (let i = 0; i < 30; i++) await new Promise(r => setImmediate(r)) }
   await attendre()
 
@@ -150,6 +164,7 @@ async function monter (o = {}) {
     q: (s) => w.document.querySelector(s),
     qq: (s) => [...w.document.querySelectorAll(s)],
     attendre,
+    elargir: async () => { ecran.etroit = false; for (const fn of ecouteurs) fn(); await attendre() },
     cliquer: async (el) => { el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true })); await attendre() },
     // Les appels réseau MÉTIER de la page : ni les dictionnaires, ni la session.
     appelsMetier: () => [
