@@ -1728,3 +1728,123 @@ suivant, sauf ce qui est dit.
 | 6. Préexistant — au retour de Stripe avant le webhook, la carte peut reproposer « Démarrer » | non changé (identique à l'ancienne page, Q7) ; inscrit au registre : **dette 188** (numéro donné par le chef de file le 8 décembre 2026) |
 | 7. MINEUR — écarts non inscrits | inscrits au §13.1 ; le bandeau « paiement abandonné » redevient orange, comme avant |
 | 8. MINEUR — espagnol, menu ≡, mesure APRÈS | espagnol corrigé (« ¿Qué cantidad de {unite}? ») ; l'entrée « Outils » du menu ≡ part avec l'étape 3 ; la mesure APRÈS se fait en recette |
+
+## 15. Étape 3 — menu ≡ sans Outils, codes d'accès sur la fiche, fin de l'envoi manuel de SMS (branche `reglages-v5-etape3`, partie de `reglages-v5-etape2b`)
+
+Statut : **inventaire écrit le 9 décembre 2026 ; deux questions à Thierry (§15.6)**.
+Rien n'est codé avant ses réponses. Rappel des décisions : D1, D2, Q1, Q2,
+Q2 bis, Q4 (§1 et §6).
+
+### 15.1 Le menu ≡ (D1, D2, Q4)
+
+| Élément | Sort | Où, et pourquoi |
+|---|---|---|
+| Section « Outils » et son libellé, et le libellé « Général » qui la séparait du reste | **retirés** de `shared/nav.js` | D1 |
+| Outils › YieldFlow | **retiré** | D2 : la page Calendrier porte déjà son lien (« Tarification », `/apps/yield/prix`) |
+| Outils › Serrures, SMS, Connexions, Abonnement | **retirés** | rubriques de Réglages (D3) ; les codes d'accès vont sur la fiche du logement (Q1), l'envoi manuel de SMS disparaît (Q2) |
+| Outils › Réservation directe | **déplacée : entrée propre du menu**, titulaire seul | Q4 ; `options.directe`, par défaut `options.reglages` (titulaire), sur le modèle de `options.charges` |
+| La liste « Outils » recopiée dans huit pages (`aujourdhui`, `calendrier`, `logements`, `logement`, `logement-nouveau`, `messages`, `menages`, `settings`) | **retirée** | plus de section ; `renderMenu` n'en reçoit plus |
+| Clés `nav.tools`, `nav.account_menu`, `nav.tool_*` | **retirées** des trois dictionnaires, sauf `nav.tool_direct` renommée `nav.direct` | plus aucun texte ne les porte |
+
+### 15.2 Les codes d'accès sur la fiche du logement (Q1)
+
+**Ce qu'est la serrure d'un logement aujourd'hui.** Le cœur porte le lien :
+`property_locks` (logement, rôle) → `locks` (`seam_device_id`, `label`,
+`brand`). La fiche lit déjà ce lien (`lib/logement/lecture.js`,
+`lireSerrures`) et affiche « Serrure : N » dans son bloc Réglages. Les codes
+automatiques des arrivées passent par lui (`lib/cron-arrival-code.js`).
+`/apps/serrures`, lui, ne le lit **pas** : il liste **tous** les appareils de
+la clé Seam, rattachés ou non.
+
+Inventaire de `/apps/serrures`, onglet Serrures, appareil par appareil :
+
+| Élément | Sort |
+|---|---|
+| Nom de l'appareil, marque | conservés : une ligne par serrure du logement (nom et marque du cœur) |
+| Verrouillée / ouverte, batterie, mode « connecté » ou « hors ligne » et son explication (codes hors ligne ni modifiables ni supprimables) | conservés, lus chez Seam **à l'ouverture** de la fenêtre des codes (temps réel, §15.4) |
+| Identifiant technique de l'appareil (`device_id`) affiché | **retiré** : il ne sert qu'au code, et le client n'en a plus besoin (§15.5) |
+| « Générer code » : voyageur, début, fin (au quart d'heure), défaut aujourd'hui → +7 jours ; le code affiché, « Copier » | conservés |
+| « Voir codes » : nom, code, dates ; « Supprimer » (refusé pour un code hors ligne) avec confirmation | conservés |
+| État vide « module optionnel » avec « Configurer Seam » | **déplacé** : un logement sans serrure dit « Aucune serrure » (déjà le cas) ; la clé se règle dans Réglages › Connexions |
+| Onglet Configuration (clé, activer) | **déjà déplacé** dans Réglages › Connexions (étape 2a) |
+
+Un appareil Seam **non rattaché à un logement** n'apparaît sur aucune fiche
+(§15.6, question Q9).
+
+### 15.3 Le SMS manuel (Q2, Q2 bis)
+
+- `/apps/sms` (envoi à la main, modèles rapides) : **retiré**, la page devient
+  un renvoi vers Réglages › Connexions, sur la carte Brevo (l'historique y est
+  en lecture depuis l'étape 2a).
+- L'envoi HTTP de `/api/sms` (POST sans `action`) : **retiré**, plus aucun écran
+  ne l'appelle (recensé : seul `apps/sms/index.html`). `sendSms`, exportée et
+  utilisée par les alertes, les ménages et les notifications, **reste** : seule
+  la porte HTTP ferme (« pas de porte sans écran », Q2).
+
+### 15.4 Case performance
+
+1. **Un écran = un endpoint** : la fiche garde `/api/logement` (inchangé).
+   Les codes et l'état des serrures ne s'y ajoutent **pas** : ils coûtent un
+   appel à Seam par serrure et ne servent qu'à qui les demande. Ils se lisent
+   **à l'ouverture** de la fenêtre « Codes d'accès », en **un** appel
+   (`GET /api/serrures?action=logement&bien=<uuid>`), qui interroge Seam en
+   parallèle pour les serrures du logement.
+2. **Donnée non urgente** : sans objet — codes et état d'une serrure sont du
+   temps réel.
+3. **Cache navigateur** : **interdit** (un code d'accès) ; la fenêtre relit à
+   chaque ouverture.
+4. **`private, no-store`** sur l'action `logement`, posé avant le premier refus.
+5. **Fichiers statiques** : le module de la fenêtre suit le régime des modules
+   partagés.
+6. **1000 lignes** : les serrures d'un logement sont lues bornées par le
+   logement ; les codes viennent de Seam, une page par serrure (la réponse de
+   Seam n'est pas paginée côté HôteSmart : borne dite, à vérifier en recette).
+7. **Budget** : la fiche ne fait aucun appel de plus à son ouverture (test) ;
+   la fenêtre, un seul (test) ; `Server-Timing` porte les requêtes.
+8. **Mesure AVANT / APRÈS** : AVANT, `/apps/serrures` en production (appels,
+   octets) ; APRÈS, la fiche et sa fenêtre, en recette.
+
+Menu ≡ et `/apps/sms` : sans objet au-delà du point 8 (un renvoi ne lit rien).
+
+### 15.5 Sécurité
+
+- **Le client ne désigne plus un appareil Seam.** Aujourd'hui `generateCode`,
+  `codes` et `deleteCode` prennent un `lock_id` (identifiant Seam) venu du
+  client, et seule la clé Seam les borne. Sur la fiche, le client désigne un
+  **logement** et une **serrure du cœur** (`locks.id`) ; le serveur vérifie que
+  la serrure est rattachée à ce logement, sur ce compte, et en déduit
+  l'appareil.
+- **La garde devient celle du logement.** Les actions de codes restent du
+  domaine `reservations` (lecture pour lire, écriture pour générer et
+  supprimer), mais avec le logement pour ressource : un membre limité à un
+  logement ne touche plus aux serrures des autres. Aujourd'hui, sans
+  ressource, il le pouvait.
+- **Supprimer un code** : le serveur vérifie chez Seam que le code appartient
+  bien à l'appareil de cette serrure avant de le supprimer.
+- Les anciennes actions à `lock_id` libre (`locks`, `codes`, `generateCode`,
+  `deleteCode`) n'ont plus d'écran après le renvoi d'`/apps/serrures` :
+  **retirées**. `generateAccessCode` (exportée) reste.
+- Le code d'accès n'est jamais mis en cache, ni journalisé en clair côté
+  serveur.
+
+### 15.6 Questions à trancher (une par une)
+
+- **Q8 — Où mène l'ancienne adresse `/apps/serrures`** une fois la page
+  retirée ? Ce qu'elle portait est maintenant à deux endroits : la clé dans
+  Réglages › Connexions, les codes sur la fiche de chaque logement.
+- **Q9 — Une serrure Seam non rattachée à un logement** n'apparaît plus
+  nulle part pour générer un code à la main (aucun écran ne fait le
+  rattachement aujourd'hui). À mesurer en production avant de trancher : les
+  appareils de la clé contre les serrures des fiches.
+- **Q10 — L'ancien menu** (`components/sidebar.js`, encore porté par une
+  quinzaine d'anciennes pages) : ses entrées « Connexions », « Beds24 »,
+  « Booking & Airbnb », « Seam Serrures », « Brevo SMS », « Mon compte »,
+  « Abonnement » mènent à des pages devenues des renvois. Les repointer vers
+  les rubriques (et retirer « Booking & Airbnb », Q5), ou retirer l'ancien menu
+  lui-même (ce qui demande de passer ces pages à la coquille V5, hors lot) ?
+
+### 15.7 Mobile
+
+La fiche du logement et sa fenêtre suivent la coquille (une colonne au
+téléphone) ; la fenêtre des codes se lit et s'utilise au doigt (champs date et
+heure natifs).
