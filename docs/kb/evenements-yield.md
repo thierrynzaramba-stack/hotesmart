@@ -180,9 +180,16 @@ d'Aujourd'hui (`api/ecran/aujourdhui.js`, bloc `dates_a_preciser`).
   règle de l'ancienne reconduction proposée), élargie de **7 jours de chaque
   côté**. Une place absente l'année visée (5e dimanche) retombe sur les mêmes
   jours. La marge se **rabote** plutôt que de dépasser 200 jours.
-- **Jamais une probable sur une probable** : la suivante se calcule depuis de
-  vraies dates. Sans cette règle, chaque année élargirait de deux semaines une
-  date que personne n'a vue.
+- **Jamais une probable sur une probable** : la suivante se calcule depuis la
+  **dernière édition aux vraies dates**. Sans cette règle, chaque année
+  élargirait de deux semaines une date que personne n'a vue. Une probable **pas
+  finie** attend l'hôte ; une probable **finie sans avoir été resserrée** ne
+  bloque plus la série et ne sert jamais de source (review, constat B1 : un
+  rappel ignoré arrêtait le retour pour toujours). Elle reste dans l'historique
+  du segment, marquée.
+- **Une période probable ne devient jamais une date fixe** : ni par le retour
+  (`prochaineEditionFixe` l'ignore), ni par l'interrupteur — quitter la date
+  variable est refusé tant qu'une période probable non retirée n'est pas finie.
 - ⚠ **Point d'attention** : « Les dates sont les bonnes » garde la période
   telle quelle — l'année suivante s'élargit à partir d'ELLE. Un hôte qui
   confirme chaque année sans resserrer verrait la période grandir de deux
@@ -191,13 +198,17 @@ d'Aujourd'hui (`api/ecran/aujourdhui.js`, bloc `dates_a_preciser`).
   jamais dans le passé ; l'hôte le change (« Changer la date de rappel », qui
   remet le rappel à envoyer). Une période probable a **toujours** un rappel :
   contrainte `CHECK` en base, et le writer le dit.
-- **Les trois canaux** (décision 5) : notification et e-mail **une fois**, par
+- **Les trois canaux** (décision 5) : notification et e-mail **une fois, à
+  partir de 9 h** (marqueur `rappels_evenements` ; la tâche du retour tourne
+  vers minuit, et personne n'a d'heures calmes par défaut), par
   le point d'envoi unique (`notifier`, événement **p**, groupe « Prix »,
   domaine `reglages` **en écriture**), réservé **avant** l'envoi
   (`rappel_envoye_le` posé s'il était vide) et **rendu** si personne n'a été
   joint sans que ce soit un choix ; et l'**alerte d'Aujourd'hui**, qui n'est
   pas envoyée mais **lue** dans l'état de l'événement : elle reste tant que
-  `dates_probables` est vrai et que le rappel est arrivé, et s'éteint quand
+  `dates_probables` est vrai, que le rappel est arrivé **et que la période
+  n'est pas finie** (droits `reglages` **et** `reservations`, celui de la page
+  où elle mène), et s'éteint quand
   l'hôte **resserre** ou dit **« les dates sont les bonnes »** (hypothèse
   annoncée). Rien à acquitter : pas de seconde vérité à tenir à jour.
 - **Les niveaux posés nuit par nuit suivent la place dans la période** : sur une

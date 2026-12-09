@@ -169,9 +169,15 @@ test('LE TEST QUI COMPTE : l’édition probable revient dès que son début ent
     { debut: '2027-07-03', fin: '2027-07-18', rappel: '2027-04-03' })
   // La limite est le 1er juillet 2027 : la période commence le 3, elle attend.
   assert.equal(E.prochaineEditionVariable([festival], '2026-07-01'), null)
-  // ⚠ UNE DERNIÈRE ÉDITION ENCORE PROBABLE NE FAIT RIEN REVENIR.
+  // ⚠ UNE PÉRIODE PROBABLE PAS FINIE NE FAIT RIEN REVENIR PAR-DESSUS — le 10 juillet
+  // 2027, la période 2028 (1er juillet) entre pourtant dans les 12 mois.
   const probable = { ...festival, id: 'f27', date_debut: '2027-07-03', date_fin: '2027-07-18', dates_probables: true }
-  assert.equal(E.prochaineEditionVariable([festival, probable], '2027-08-01'), null)
+  assert.equal(E.prochaineEditionVariable([festival, probable], '2027-07-10'), null)
+  // ⚠ FINIE SANS AVOIR ÉTÉ RESSERRÉE, ELLE NE BLOQUE PLUS LA SÉRIE (constat B1 de
+  // la review), et elle ne sert jamais de source : 2028 part des VRAIES dates de
+  // 2026 (le 2e samedi, le 8 juillet 2028), pas de la période devinée.
+  const p28 = E.prochaineEditionVariable([festival, probable], '2027-08-01')
+  assert.deepEqual([p28.depuis.id, p28.debut, p28.fin], ['f26', '2028-07-01', '2028-07-16'])
   // Une date fixe ou ponctuelle n'est pas de son ressort.
   assert.equal(E.prochaineEditionVariable([{ ...festival, recurrence: 'annuelle_fixe' }], '2026-08-01'), null)
   assert.equal(E.prochaineEditionVariable([{ ...festival, recurrence: 'ponctuelle' }], '2026-08-01'), null)
@@ -198,8 +204,9 @@ test('LE TEST QUI COMPTE : le retour d’une date variable crée une édition PR
   assert.equal(r.creee.id, b.id)
   assert.deepEqual([b.date_debut, b.date_fin, b.recurrence, b.reconduit_auto, b.dates_probables, b.rappel_le, b.reconduit_de],
     ['2027-07-03', '2027-07-18', 'annuelle_ajustable', true, true, '2027-04-03', a.id])
-  // Une seconde fois : la dernière est probable, rien n'est empilé.
-  const encore = await E.faireRevenirLaSerie(db, { userId: COMPTE, propertyId: BIEN, serie: await E.toutesLesOccurrences(db, BIEN), aujourdHui: '2027-08-01' })
+  // Une seconde fois, la probable pas finie : rien n'est empilé (le 10 juillet
+  // 2027, la période 2028 entrerait pourtant dans les 12 mois).
+  const encore = await E.faireRevenirLaSerie(db, { userId: COMPTE, propertyId: BIEN, serie: await E.toutesLesOccurrences(db, BIEN), aujourdHui: '2027-07-10' })
   assert.equal(encore.creee, null)
   assert.equal(de(db, 'Festival').length, 2)
 })
@@ -286,7 +293,9 @@ test('couper l’interrupteur retire l’édition probable créée seule, après
 
 const R = { faire: (...a) => require('../lib/yield/retour-evenements').faireRevenirLesEvenements(...a) }
 const midiParis = (jour) => Date.parse(`${jour}T11:00:00Z`)
-function prevenir (reponse = { ok: true, personne_joignable: true, sans_canal: 0 }) {
+// La forme du bilan de `notifier` : ce qui est PARTI se compte (push, emails, sms,
+// en_attente) ; `sans_canal` compte les personnes qui ont tout décoché.
+function prevenir (reponse = { ok: true, push: 1, emails: 1, sms: 0, en_attente: 0, sans_canal: 0, personne_joignable: true }) {
   const appels = []
   const f = async (o) => { appels.push(o); return typeof reponse === 'function' ? reponse(o) : reponse }
   f.appels = appels
@@ -306,7 +315,7 @@ test('LE TEST QUI COMPTE : le jour du rappel, notification et e-mail partent UNE
   const notifier = prevenir()
   const res = { errors: [] }
   const b = await R.faire(res, { supabase: db, now: () => midiParis('2027-04-03'), notifier })
-  assert.deepEqual(b.rappels, { dus: 2, envoyes: 1, deja: 0, archives: 1, rendus: 0, erreurs: 0 })
+  assert.deepEqual(b.rappels, { dus: 2, envoyes: 1, deja: 0, archives: 1, rendus: 0, perdus: 0, erreurs: 0 })
   assert.equal(notifier.appels.length, 1)
   const [x] = de(db, 'Festival')
   assert.deepEqual(notifier.appels[0], {
@@ -666,7 +675,7 @@ test('changer de sorte avec une édition probable à retirer ne dit pas « ne re
 // Le rendu de la page est EXÉCUTÉ (même méthode que tests/bandeau-alarmes.test.js) :
 // on lit ce que l'hôte lirait.
 const { JSDOM } = require('jsdom')
-function rendreAlertes ({ alarmes = [], dates = [] } = {}) {
+function rendreAlertes ({ alarmes = [], dates = [], ecrire = true } = {}) {
   const src = fs.readFileSync(path.join(__dirname, '..', 'pages/aujourdhui.html'), 'utf8')
   const i = src.indexOf('const TYPES_ENVOI =')
   const ancre = src.indexOf("zone.querySelectorAll('[data-acquitter]')", i)
@@ -682,7 +691,7 @@ function rendreAlertes ({ alarmes = [], dates = [] } = {}) {
     t: (k, v = {}) => `[${k}]${Object.entries(v).map(([a, b]) => `${a}=${b}`).join(',')}`,
     I18n: { date: () => '29 octobre 11:00' },
     dateDuJour: (j) => `«${j}»`,
-    peutEcrire: () => true,
+    peutEcrire: () => ecrire,
     nomDuBien: (id) => (id === BIEN ? 'La bulle' : null),
     etat: { alarmes, datesAPreciser: dates }
   }
@@ -705,6 +714,9 @@ test('LE TEST QUI COMPTE : une date à préciser s’affiche dans la zone des al
   assert.match(rendreAlertes({ dates: [{ id: 'e', property_id: 'x', nom: 'F', debut: '2027-01-01', fin: '2027-01-02', rappel_le: '2026-12-01' }] }).innerHTML, /\[alarm\.dates_title_anon\]/)
   // Ni alarme ni date : la zone reste fermée.
   assert.equal(rendreAlertes().hidden, true)
+  // Un membre qui ne peut pas écrire VOIT l'événement, il ne le « précise » pas (constat M5).
+  const lecteur = rendreAlertes({ ecrire: false, dates: [{ id: 'ev-1', property_id: BIEN, nom: 'F', debut: '2027-07-03', fin: '2027-07-18', rappel_le: '2027-04-03' }] })
+  assert.match(lecteur.querySelector('a.btn').textContent, /\[alarm\.dates_voir\]/)
 })
 
 test('le cache d’Aujourd’hui ne garde jamais les dates à préciser (une alerte éteinte ne revient pas du cache)', () => {
@@ -712,3 +724,184 @@ test('le cache d’Aujourd’hui ne garde jamais les dates à préciser (une ale
   const liste = src.slice(src.indexOf('const JAMAIS_GARDES'), src.indexOf(']', src.indexOf('const JAMAIS_GARDES')))
   assert.match(liste, /'dates_a_preciser'/)
 })
+
+// ─── 8. Les constats de la review de l'étape 3 (8 décembre 2026) ─────────────
+
+test('B1 : une période probable FINIE ne sonne plus — ni rappel, ni alerte —, et la série revient depuis ses vraies dates', async () => {
+  const db = base({ evenements: [
+    { nom: 'Festival', date_debut: '2026-07-11', date_fin: '2026-07-12', recurrence: 'annuelle_ajustable' },
+    probableDu({ rappel_le: '2027-04-03' })
+  ] })
+  const notifier = prevenir()
+  const b = await R.faire({ errors: [] }, { supabase: db, now: () => midiParis('2027-08-01'), notifier })
+  assert.equal(b.rappels.dus, 0, 'un rappel pour un festival passé ne part pas')
+  assert.equal(notifier.appels.length, 0)
+  assert.equal(b.creees, 1, 'le rappel ignoré n’arrête plus le retour')
+  assert.deepEqual(de(db, 'Festival').map(l => [l.date_debut, l.dates_probables]),
+    [['2026-07-11', false], ['2027-07-03', true], ['2028-07-01', true]])
+  const src = fs.readFileSync(path.join(__dirname, '..', 'api/ecran/aujourdhui.js'), 'utf8')
+  const bloc = src.slice(src.indexOf('const lireDatesAPreciser'), src.indexOf('const lireAlarmes'))
+  assert.match(bloc, /\.gte\('date_fin', jour\)/, 'l’alerte d’Aujourd’hui s’éteint avec la période')
+})
+
+test('LE TEST QUI COMPTE — B2 : le retour tourne au premier passage du jour, les rappels attendent 9 h (heure de Paris)', async () => {
+  const db = base({ evenements: [probableDu({ date_debut: '2027-03-06', date_fin: '2027-03-21', rappel_le: '2026-12-20' })] })
+  const notifier = prevenir()
+  const res = { errors: [] }
+  // 00 h 05 à Paris (heure d'hiver : UTC+1).
+  const nuit = await R.faire(res, { supabase: db, now: () => Date.parse('2026-12-19T23:05:00Z'), notifier })
+  assert.equal(nuit.rappels.skipped, 'avant_l_heure')
+  assert.ok(!('skipped' in nuit), 'le retour, lui, a tourné')
+  // 8 h 59 : toujours rien.
+  const avant = await R.faire(res, { supabase: db, now: () => Date.parse('2026-12-20T07:59:00Z'), notifier })
+  assert.deepEqual([avant.skipped, avant.rappels.skipped], ['deja_fait_aujourdhui', 'avant_l_heure'])
+  assert.equal(notifier.appels.length, 0)
+  // 9 h 00 : le rappel part, une fois ; le passage suivant ne le refait pas.
+  const neuf = await R.faire(res, { supabase: db, now: () => Date.parse('2026-12-20T08:00:00Z'), notifier })
+  assert.equal(neuf.rappels.envoyes, 1)
+  const apres = await R.faire(res, { supabase: db, now: () => Date.parse('2026-12-20T08:05:00Z'), notifier })
+  assert.equal(apres.rappels.skipped, 'deja_fait_aujourdhui')
+  assert.equal(notifier.appels.length, 1)
+  assert.ok(db.tables.cron_logs.some(l => l.id === 'rappels_evenements'), 'un marqueur à part')
+})
+
+test('M1 : l’ancienne fenêtre ne propose jamais une reconduction calculée sur une période probable', () => {
+  const prop = E.reconductionsAProposer([
+    { nom: 'Festival', date_debut: '2026-07-11', date_fin: '2026-07-12', recurrence: 'annuelle_ajustable' },
+    { id: 'p', nom: 'Festival', date_debut: '2027-07-03', date_fin: '2027-07-18', recurrence: 'annuelle_ajustable', dates_probables: true }
+  ], { aujourdHui: '2027-07-02' })
+  assert.deepEqual(prop, [])
+})
+
+test('M2 : une période probable ne devient jamais une date fixe — ni par le retour, ni par l’interrupteur', async () => {
+  const probable = { nom: 'Festival', date_debut: '2027-07-03', date_fin: '2027-07-18', recurrence: 'annuelle_fixe', dates_probables: true }
+  assert.equal(E.prochaineEditionFixe([probable], '2027-08-01'), null)
+  // Saisie par l'hôte (pas créée seule) : pas retirée, donc on demande de la préciser d'abord.
+  const db = base({ evenements: [{ nom: 'Festival', date_debut: '2027-07-03', date_fin: '2027-07-18', recurrence: 'annuelle_ajustable',
+    dates_probables: true, rappel_le: '2027-04-03' }] })
+  const [x] = de(db, 'Festival')
+  for (const rec of ['annuelle_fixe', 'ponctuelle']) {
+    await assert.rejects(E.changerRecurrence(db, { userId: COMPTE, propertyId: BIEN, id: x.id, recurrence: rec, aujourdHui: '2027-01-10' }), /dates probables a preciser/)
+  }
+  assert.equal(x.recurrence, 'annuelle_ajustable', 'rien n’est écrit')
+  // Créée seule et pas commencée : elle est retirée, donc rien ne bloque.
+  x.reconduit_auto = true
+  const r = await E.changerRecurrence(db, { userId: COMPTE, propertyId: BIEN, id: x.id, recurrence: 'ponctuelle', aujourdHui: '2027-01-10', confirme: { retirees: 1 } })
+  assert.equal(r.retirees.length, 1)
+  // Par l'endpoint, le refus parle.
+  const debut = plus(JOUR, 60)
+  const db2 = base({ evenements: [{ nom: 'Fête', date_debut: debut, date_fin: plus(debut, 5), recurrence: 'annuelle_ajustable', dates_probables: true, rappel_le: plus(JOUR, 10) }] })
+  const [y] = de(db2, 'Fête')
+  const rep = await appeler(chargerApi(db2), { id: y.id, recurrence: 'annuelle_fixe' })
+  assert.deepEqual([rep.code, rep.corps.error], [400, 'dates_probables_a_preciser'])
+})
+
+test('M3 : un envoi parti puis suivi d’une exception reste PARTI ; une reddition ratée se dit « perdu »', async () => {
+  const db = base({ evenements: [probableDu({})] })
+  const partiPuisLeve = prevenir({ ok: false, push: 1, emails: 1, erreurs: ['exception'] })
+  const b = await R.faire({ errors: [] }, { supabase: db, now: () => midiParis('2027-04-03'), notifier: partiPuisLeve })
+  assert.deepEqual([b.rappels.envoyes, b.rappels.rendus], [1, 0])
+  assert.ok(de(db, 'Festival')[0].rappel_envoye_le, 'il ne repartira pas demain')
+  // Rien n'est parti, et la reddition échoue : le rappel est perdu, et le bilan le dit.
+  const db2 = base({ evenements: [probableDu({})],
+    panne: (st) => (st.op === 'update' && st.charge && st.charge.rappel_envoye_le === null ? { message: 'panne' } : null) })
+  const res = { errors: [] }
+  const b2 = await R.faire(res, { supabase: db2, now: () => midiParis('2027-04-03'), notifier: prevenir({ ok: false, erreurs: ['lecture_impossible'] }) })
+  assert.deepEqual([b2.rappels.rendus, b2.rappels.perdus], [0, 1])
+  assert.match(res.errors.at(-1).error, /non parti et non rendu/)
+})
+
+test('T3 + M4 : sans la migration de l’étape 3, les dates FIXES reviennent toujours ; les variables attendent, et c’est dit une fois', async () => {
+  const absente = { code: '42703', message: 'column yield_events.dates_probables does not exist' }
+  const db = base({
+    evenements: [
+      { id: '00000000-0000-4000-8000-000000000001', nom: 'Festival', date_debut: '2026-07-11', date_fin: '2026-07-12', recurrence: 'annuelle_ajustable' },
+      { id: '00000000-0000-4000-8000-000000000002', nom: 'Concert', date_debut: '2026-07-25', date_fin: '2026-07-26', recurrence: 'annuelle_ajustable' },
+      { id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', nom: 'Fête', date_debut: '2026-07-14', date_fin: '2026-07-16', recurrence: 'annuelle_fixe' }
+    ],
+    // Toute lecture ou écriture qui nomme une colonne de l'étape 3 échoue, comme sur une base sans la migration.
+    panne: (st) => {
+      if (st.table !== 'yield_events') return null
+      if (st.op === 'select' && /dates_probables|rappel_le/.test(String(st.colonnes || ''))) return absente
+      if (st.op === 'insert' && st.charge && 'dates_probables' in st.charge) return absente
+      return null
+    }
+  })
+  const res = { errors: [] }
+  const b = await R.faire(res, { supabase: db, now: () => midiParis('2026-08-01'), notifier: prevenir() })
+  assert.deepEqual(de(db, 'Fête').map(l => l.date_debut), ['2026-07-14', '2027-07-14'], 'la date fixe revient')
+  assert.equal(de(db, 'Festival').length, 1)
+  assert.equal(b.variables_en_attente, 2)
+  assert.equal(res.errors.filter(e => /migration 2026-12-08/.test(e.error)).length, 1, 'dit une fois, pas une fois par série')
+  assert.equal(b.rappels.skipped, 'colonnes_absentes')
+})
+
+test('M6 : une période déjà passée ne peut pas être probable — le refus porte sur les dates, pas sur un champ vide', async () => {
+  const db = base()
+  const r = await appeler(chargerApi(db), { nom: 'Festival', debut: plus(JOUR, -20), fin: plus(JOUR, -10), recurrence: 'annuelle_ajustable', dates_probables: true }, 'POST')
+  assert.deepEqual([r.code, r.corps.error], [400, 'dates_probables_periode_passee'])
+  assert.equal(db.tables.yield_events.length, 0)
+})
+
+test('LE TEST QUI COMPTE — T1 : le bien vient de la GARDE, jamais du corps — une édition d’un autre bien n’est pas touchée', async () => {
+  // La garde du banc rend BIEN ; le corps désigne ARCHIVE, où vit l'édition.
+  const db = base({ evenements: [probableDu({ property_id: ARCHIVE, date_debut: plus(JOUR, 60), date_fin: plus(JOUR, 70), rappel_le: plus(JOUR, 10) })] })
+  const [x] = de(db, 'Festival')
+  const api = chargerApi(db)
+  for (const geste of [{ dates_confirmees: true }, { rappel: plus(JOUR, 5) }]) {
+    const r = await appeler(api, { bien: ARCHIVE, id: x.id, ...geste })
+    assert.deepEqual([r.code, r.corps.error], [404, 'evenement_introuvable'])
+  }
+  assert.deepEqual([x.dates_probables, x.rappel_le], [true, plus(JOUR, 10)])
+  assert.equal(db.journal.filter(s => s.op === 'update').length, 0)
+})
+
+test('LE TEST QUI COMPTE — T2 : le VRAI point d’envoi — le titulaire et le membre qui peut ÉCRIRE les réglages, jamais celui qui ne fait que lire', async () => {
+  const { notifier: vraiNotifier } = require('../lib/notifications/notifier')
+  const MEMBRE = '55555555-5555-4555-8555-555555555555'
+  const LECTEUR = '66666666-6666-4666-8666-666666666666'
+  const profil = (id, member, o = {}) => ({ id, account_user_id: COMPTE, member_user_id: member, is_owner: member === COMPTE, active: true,
+    accepted_at: '2026-01-01', access_mode: 'compte', email: `${id}@exemple.fr`, phone: null, ...o })
+  const droit = (pid, reglages) => ({ profile_id: pid, account_user_id: COMPTE, property_scope: 'all', property_ids: [], property_refs: [],
+    reservations: 'read', menages: 'none', prestataires: 'none', messages: 'none', avis: 'none', reglages, facturation: 'none', equipe: 'none' })
+  const tablesNotif = {
+    profiles: [profil('p-proprio', COMPTE), profil('p-membre', MEMBRE), profil('p-lecteur', LECTEUR)],
+    profile_permissions: [droit('p-membre', 'write'), droit('p-lecteur', 'read')],
+    notifications_reglages: [], notifications_file: [], notifications_contacts: []
+  }
+  const dbNotif = {
+    from (table) {
+      const q = { f: [], op: 'select' }
+      const lignes = () => (tablesNotif[table] || []).filter(r => q.f.every(([op, c, v]) => (op === 'eq' ? r[c] === v : op === 'in' ? v.includes(r[c]) : true)))
+      const ch = {
+        select () { return ch }, eq (c, v) { q.f.push(['eq', c, v]); return ch }, in (c, v) { q.f.push(['in', c, v]); return ch },
+        is () { return ch }, lte () { return ch }, order () { return ch }, limit () { return ch },
+        delete () { q.op = 'delete'; return ch }, upsert () { q.op = 'upsert'; return ch }, insert () { q.op = 'insert'; return ch },
+        maybeSingle () { return Promise.resolve({ data: lignes()[0] || null, error: null }) },
+        then (ok, ko) { return Promise.resolve({ data: q.op === 'select' ? lignes() : [], error: null }).then(ok, ko) }
+      }
+      return ch
+    }
+  }
+  const journal = []
+  const deps = {
+    cles: { publique: 'p' },
+    envoyerPush: async (o) => { journal.push(['push', o.userId, o.message.notification.title]); return { ok: true, envoyes: 1, morts: 0, echecs: 0, aucun_appareil: false } },
+    compterAppareils: async () => ({ ok: true, n: 1 }),
+    envoyerEmail: async (to, sujet, html) => { journal.push(['email', to, sujet, html]); return { ok: true } },
+    envoyerSms: async () => { journal.push(['sms']); return { success: true } }
+  }
+  const db = base({ evenements: [probableDu({})] })
+  const notifier = (o) => vraiNotifier({ ...o, db: dbNotif, deps, maintenant: midiParis('2027-04-03') })
+  const b = await R.faire({ errors: [] }, { supabase: db, now: () => midiParis('2027-04-03'), notifier })
+  assert.equal(b.rappels.envoyes, 1)
+  const destinataires = journal.filter(j => j[0] === 'push').map(j => j[1]).sort()
+  assert.deepEqual(destinataires, [COMPTE, MEMBRE].sort(), 'titulaire et membre en écriture ; jamais le lecteur')
+  assert.ok(journal.every(j => j[0] !== 'sms'), 'pas de SMS à qui a un appareil')
+  const mail = journal.find(j => j[0] === 'email')
+  assert.match(mail[2], /Dates à préciser — La bulle/)
+  const [x] = de(db, 'Festival')
+  assert.ok(mail[3].includes(`/apps/yield/evenements?bien=${BIEN}&amp;evenement=${x.id}`) || mail[3].includes(`/apps/yield/evenements?bien=${BIEN}&evenement=${x.id}`),
+    'l’e-mail mène à l’édition')
+})
+

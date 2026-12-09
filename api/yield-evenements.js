@@ -58,10 +58,12 @@ function jourLocal (d) {
 // ⚠ LES REFUS DE L'ETAPE 3, ANCRES SUR LES MESSAGES DU WRITER (meme raison
 // que les autres : une alternative nue capturerait une panne de cablage
 // serveur et la rendrait en 400, sans trace).
-const RAPPEL_REFUS = /dates probables reservees aux dates variables|rappel sans dates probables|rappel requis|rappel invalide|rappel dans le passe|rappel apres la fin|dates deja connues/
+const RAPPEL_REFUS = /dates probables reservees aux dates variables|dates probables sur une periode passee|dates probables a preciser|rappel sans dates probables|rappel requis|rappel invalide|rappel dans le passe|rappel apres la fin|dates deja connues/
 function codeRappel (message) {
   const m = String(message || '')
   if (/dates probables reservees aux dates variables/.test(m)) return 'dates_probables_reservees_aux_dates_variables'
+  if (/dates probables sur une periode passee/.test(m)) return 'dates_probables_periode_passee'
+  if (/dates probables a preciser/.test(m)) return 'dates_probables_a_preciser'
   if (/rappel sans dates probables/.test(m)) return 'rappel_sans_dates_probables'
   if (/rappel requis/.test(m)) return 'rappel_requis'
   if (/rappel invalide/.test(m)) return 'rappel_invalide'

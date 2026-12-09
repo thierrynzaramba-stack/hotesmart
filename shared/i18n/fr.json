@@ -6,6 +6,7 @@
   "alarm.dates_since": "Rappel du {date}. L’alerte reste jusqu’à ce que les dates soient précisées ou confirmées.",
   "alarm.dates_title": "Dates à préciser · {name}",
   "alarm.dates_title_anon": "Dates à préciser",
+  "alarm.dates_voir": "Voir l’événement",
   "alarm.default": "Deux séjours sur la même nuit.",
   "alarm.retry": "Échec, réessayer",
   "alarm.send_default": "Un message au voyageur n'est pas parti.",
@@ -1936,6 +1937,8 @@
   "yfe.rec_change_une": "« {nom} » change de sorte : l’édition déjà créée pour la suite sera retirée ({periodes}) puis recréée autrement. Ses prix vont changer.",
   "yfe.rec_change_plusieurs": "« {nom} » change de sorte : les éditions déjà créées pour la suite seront retirées ({periodes}) puis recréées autrement. Leurs prix vont changer.",
   "yfe.lien_introuvable": "L’événement de ce lien n’est plus dans la liste : ses dates ont pu changer, ou il a été supprimé.",
+  "yfe.ajout_err_probable_passe": "Cette période est déjà passée : ses dates ne peuvent pas être probables.",
+  "yfe.rec_err_probables": "Précisez d’abord les dates probables de cet événement, ou confirmez-les : elles ne deviennent pas des dates exactes à votre place.",
   "nouveau.checkin": "Heure d’arrivée",
   "nouveau.checkout": "Heure de départ",
   "nouveau.heures_aide": "Envoyées aux voyageurs dans vos messages. Vous pourrez les changer sur la fiche du logement."

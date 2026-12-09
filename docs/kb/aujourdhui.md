@@ -258,15 +258,18 @@ Spec et décisions de Thierry : `docs/specs/spec-revenus-comparables.md` §7.
 
 Bloc `dates_a_preciser` de `GET /api/ecran/aujourdhui` : les éditions d'un
 événement à date variable dont les dates sont encore **probables** et dont le
-**rappel est arrivé** (`yield_events.dates_probables`, `rappel_le ≤ aujourd'hui`).
-Droit **`reglages` en lecture** (celui de l'écran des événements) ; borné au
+**rappel est arrivé**, et dont la période **n'est pas finie**
+(`yield_events.dates_probables`, `rappel_le ≤ aujourd'hui ≤ date_fin`).
+Droits **`reglages` et `reservations` en lecture** (celui de l'événement, et
+celui de la page des événements où mène la carte) ; borné au
 périmètre en **UUID** (`yield_events.property_id` est un `uuid`) ; les **biens
 archivés** écartés par une seconde lecture, faite **seulement** s'il y a une
 ligne ; plafond de 25, annoncé dans `tronquees`. `null` = droit refusé ou
 lecture en échec (nommée dans `indisponibles`), jamais « aucune ».
 
 La page les montre dans la **zone des alertes**, après les alarmes, **sans
-bouton d'acquittement** : la carte mène à l'édition
+bouton d'acquittement** : la carte (« Préciser les dates », ou « Voir
+l'événement » pour qui ne peut pas écrire) mène à l'édition
 (`/apps/yield/evenements?bien=…&evenement=…`), et c'est l'**état de
 l'événement** qui l'éteint — resserrer ses dates, ou « les dates sont les
 bonnes » (décision 5 de Thierry : « jusqu'à ce que l'hôte ait agi »). Détail :

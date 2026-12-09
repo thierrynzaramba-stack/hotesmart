@@ -1181,6 +1181,8 @@ function erreurDeRappel (code, t) {
   if (code === 'rappel_apres_la_fin') return t('yfe.rappel_err_fin')
   if (code === 'rappel_invalide' || code === 'rappel_requis') return t('yfe.rappel_err_invalide')
   if (code === 'dates_deja_connues') return t('yfe.err_dates_connues')
+  if (code === 'dates_probables_periode_passee') return t('yfe.ajout_err_probable_passe')
+  if (code === 'dates_probables_a_preciser') return t('yfe.rec_err_probables')
   return null
 }
 
@@ -1188,7 +1190,7 @@ function erreurDeRappel (code, t) {
 export function champDuRefus (code) {
   const c = String(code || '')
   if (/^rappel_/.test(c)) return 'rappel'
-  if (/^(periode|chevauche|evenement_en_double)/.test(c)) return 'dates'
+  if (/^(periode|chevauche|evenement_en_double|dates_probables_periode_passee)/.test(c)) return 'dates'
   return null
 }
 

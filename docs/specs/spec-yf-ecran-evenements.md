@@ -1605,7 +1605,8 @@ la lecture d'Aujourd'hui.
   dans le passé, pas après la fin ; **remet `rappel_envoye_le` à vide** : une
   nouvelle date est un nouveau rappel.
 - `changerRecurrence` — retrait par sorte et création immédiate pour les deux
-  sortes (§19.11.1).
+  sortes (§19.11.1) ; refus tant qu'une période probable non retirée n'est pas
+  finie, si l'on quitte la date variable (§19.12.1, M2).
 - `supprimerEvenement` — la décision 10 vaut pour les deux sortes.
 
 **L'endpoint** — `PATCH /api/yield-evenements` avec `id` gagne deux gestes :
@@ -1615,10 +1616,12 @@ appel. `POST` accepte `dates_probables: true` et `rappel`. Codes :
 `rappel_dans_le_passe`, `rappel_apres_la_fin`, `rappel_requis`,
 `dates_deja_connues` (400) ; les autres inchangés.
 
-**Le cron** — la tâche `retour_evenements` (une fois par jour de Paris) fait
-revenir les **deux sortes**, puis **envoie les rappels du jour** : éditions
-`dates_probables` dont `rappel_le` est arrivé et dont le rappel n'est pas
-parti, biens archivés écartés, lecture par curseur. Chaque rappel est
+**Le cron** — la tâche `retour_evenements` (une fois par jour de Paris, au
+premier passage) fait revenir les **deux sortes** ; les **rappels du jour** ont
+leur propre marqueur (`rappels_evenements`) et partent **à partir de 9 h**
+(§19.12.1, B2) : éditions `dates_probables` dont `rappel_le` est arrivé, dont
+la période **n'est pas finie** et dont le rappel n'est pas parti, biens
+archivés écartés, lecture par curseur. Chaque rappel est
 **réservé avant l'envoi** (`rappel_envoye_le` posé si et seulement s'il était
 vide) — deux passages concurrents n'envoient pas deux fois ; un envoi
 entièrement raté rend la réservation, et le lendemain réessaie.
@@ -1766,3 +1769,30 @@ s'éprouvent par l'essai de `/settings` (Notifications, ligne « Dates d'un
    (groupe « Prix ») ; son essai arrive en notification et en e-mail.
 7. Téléphone : le pied et le formulaire du rappel passent sur une colonne,
    cibles de 44 px.
+
+### 19.12.1 Review de l'étape 3 — corrigée (8 décembre 2026)
+
+Review indépendante sur `a4a8b15d..99301593` : **aucun constat de sécurité**
+(fuite, garde, destinataires vérifiés avec le vrai point d'envoi). Deux
+bloquants et six mineurs, corrigés sans nouvelle review (règle « une review
+par commit ») :
+
+| # | constat | correctif |
+|---|---|---|
+| B1 | une période probable **jamais resserrée** gardait son alerte à vie, menait à une page vide, et **arrêtait la série pour toujours** | Aujourd'hui et les rappels bornés à `date_fin ≥ aujourd'hui` ; `prochaineEditionVariable` part de la **dernière édition aux vraies dates** — une probable finie ne bloque plus et ne sert jamais de source ; aucune période sur une édition existante |
+| B2 | le rappel sonnait **vers minuit** (la tâche tourne au premier passage du jour, et personne n'a d'heures calmes par défaut) | les rappels ont **leur propre marqueur** (`rappels_evenements`) et attendent **9 h** (Paris), l'heure des relances ménage ; le retour reste au premier passage, avant le pilote |
+| M1 | l'ancienne fenêtre proposait une reconduction calculée sur une période probable | `reconductionsAProposer` saute une série dont la dernière édition est probable |
+| M2 | changer de sorte laissait une période probable devenir une date fixe | `prochaineEditionFixe` ne part jamais d'une probable ; l'interrupteur vers « fixe » ou « une seule fois » est **refusé** (`dates_probables_a_preciser`) tant qu'une période probable non retirée n'est pas finie — on la resserre ou la confirme d'abord |
+| M3 | `ok: false` lu comme « rien n'est parti » ; reddition non vérifiée | « parti » = quelque chose est parti, en file, ou décoché par choix ; une reddition ratée se compte `perdus` et se dit |
+| M4 | sans la migration, les dates **fixes** ne revenaient plus non plus | seules les séries variables attendent, dit une fois |
+| M5 | l'alerte exigeait `reglages`, la page `reservations` | l'alerte exige les **deux** ; un membre en lecture lit « Voir l'événement » |
+| M6 | période probable déjà passée : refus sur un champ laissé vide | refus `dates_probables_periode_passee`, sur les dates |
+
+Tests ajoutés pour chacun (`tests/yf-evenements-etape3.test.js` §8, dont le
+**vrai** `notifier` traversé : titulaire et membre `reglages: write` prévenus,
+jamais le lecteur), fixture d'Aujourd'hui rendue **relative**. Contre-épreuve
+sur `99301593` : les tests des constats rougissent ; T1 et T2, qui gardent un
+comportement déjà juste, rougissent sous mutation (`propertyId: body.bien`,
+événement **p** sans écriture). Recette inchangée, sauf : le rappel de
+l'étape 1 de la recette arrive à 9 h en production, pas tout de suite.
+

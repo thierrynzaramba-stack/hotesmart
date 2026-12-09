@@ -605,11 +605,15 @@ test("LE TEST QUI COMPTE : les biens ARCHIVES quittent l accueil", async () => {
 })
 
 // ─── Sous-lot 4d, etape 3 : les dates d'evenement a preciser ─────────────────
-test('LE TEST QUI COMPTE : les dates a preciser — probables, rappel arrive, bien VIVANT, du compte de la garde', async () => {
+test('LE TEST QUI COMPTE : les dates a preciser — probables, rappel arrive, periode PAS FINIE, bien VIVANT, du compte de la garde', async () => {
+  // ⚠ DATES RELATIVES (constat T4 de la review) : le code borne sur le jour de
+  // Paris, une fixture figee aurait vieilli avec lui.
   const jour = jourDeParis(0)
   const demain = jourDeParis(1)
-  const ev = (o) => ({ id: `ev-${Math.random()}`, property_id: BULLE_UUID, nom: 'Festival', date_debut: '2027-07-03',
-    date_fin: '2027-07-18', dates_probables: true, rappel_le: jour, ...o })
+  const debut = jourDeParis(40)
+  const fin = jourDeParis(55)
+  const ev = (o) => ({ id: `ev-${Math.random()}`, property_id: BULLE_UUID, nom: 'Festival', date_debut: debut,
+    date_fin: fin, dates_probables: true, rappel_le: jour, ...o })
   const lignes = {
     properties: [
       { id: BULLE_UUID, name: 'La bulle', archive_le: null },
@@ -620,12 +624,14 @@ test('LE TEST QUI COMPTE : les dates a preciser — probables, rappel arrive, bi
       ev({ id: 'demain', rappel_le: demain }),
       ev({ id: 'connue', dates_probables: false }),
       ev({ id: 'archive', property_id: AUTRE_UUID }),
-      ev({ id: 'autre-compte', user_id: MEMBRE })
+      ev({ id: 'autre-compte', user_id: MEMBRE }),
+      // Une periode finie sans avoir ete resserree ne sonne plus (constat B1).
+      ev({ id: 'finie', date_debut: jourDeParis(-20), date_fin: jourDeParis(-1), rappel_le: jourDeParis(-60) })
     ]
   }
   const { corps, requetes } = await banc({ titulaire: true, lignes })()
   assert.deepEqual(corps.dates_a_preciser, [{ id: 'due', property_id: BULLE_UUID, nom: 'Festival',
-    debut: '2027-07-03', fin: '2027-07-18', rappel_le: jour }])
+    debut, fin, rappel_le: jour }])
   const lecture = requetes.find(r => r.table === 'yield_events')
   assert.ok(lecture.filtres.some(f => f[0] === 'eq' && f[1] === 'user_id' && f[2] === TITULAIRE), 'bornee au compte de la garde')
   assert.ok(lecture.limite > 0, 'une lecture plafonnee')
@@ -840,7 +846,9 @@ test('LE TEST QUI COMPTE : un domaine refuse n interroge meme pas sa table', asy
   // classe de defaut que CLAUDE.md enregistre trois fois.
   const cas = [
     ['messages', ['agent_tasks', 'messages']],
-    ['reservations', ['automation_incidents']],
+    // `yield_events` aussi : la carte des dates a preciser mene a la page des
+    // evenements, qui exige `reservations` (constat M5 de la review de 4d-3).
+    ['reservations', ['automation_incidents', 'yield_events']],
     ['avis', ['ota_reviews']],
     // Sous-lot 4d, etape 3 : les dates d'evenement a preciser sont sous
     // `reglages`, le droit de l'ecran des evenements.

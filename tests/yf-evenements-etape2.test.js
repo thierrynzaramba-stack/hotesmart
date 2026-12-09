@@ -475,7 +475,8 @@ test('LE TEST QUI COMPTE : le cron fait revenir les dates fixes, une fois par jo
   assert.deepEqual(de(db, 'Festival').map(l => l.dates_probables === true), [false, true], 'une date variable revient sur une période probable')
   assert.equal(de(db, 'Salon').length, 1)
   const encore = await R.faireRevenirLesEvenements(res, { supabase: db, now: () => midiParis('2026-08-01') + 3600e3 })
-  assert.deepEqual(encore, { skipped: 'deja_fait_aujourdhui' })
+  // Les rappels (étape 3) ont leur propre marqueur : déjà passés eux aussi.
+  assert.deepEqual(encore, { skipped: 'deja_fait_aujourdhui', rappels: { skipped: 'deja_fait_aujourdhui' } })
   assert.deepEqual(res.errors, [])
 })
 

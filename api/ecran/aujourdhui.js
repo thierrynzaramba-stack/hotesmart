@@ -388,17 +388,22 @@ module.exports = async (req, res) => {
   // ait agi (decision 5 de Thierry) — modifier les dates, ou les dire bonnes.
   // Rien a acquitter : c'est l'ETAT de l'evenement qui l'eteint, il n'y a donc
   // pas de seconde verite a tenir a jour.
-  // ⚠ `reglages`, LE DROIT DE L'EVENEMENT : l'ecran des evenements se regle
-  // sous ce domaine. Un membre en lecture voit l'alerte ; la page ne lui
-  // montrera pas les gestes, et le serveur les lui refusera.
+  // ⚠ `reglages` ET `reservations` (constat M5 de la review de l'etape 3) :
+  // `reglages` est le droit de l'evenement ; `reservations` est celui de la
+  // PAGE des evenements, ou mene la carte (api/ecran/evenements.js). Sans le
+  // second, le lien rendait un refus. Un membre en lecture voit l'alerte ; la
+  // page ne lui montrera pas les gestes, et le serveur les lui refusera.
   // ⚠ `yield_events.property_id` EST UN UUID (properties.id) : borne en UUID.
+  // ⚠ UNE PERIODE FINIE NE SONNE PLUS (constat B1) : l'alerte d'un rappel
+  // ignore restait sinon a vie, vers une edition sortie de la page.
   const lireDatesAPreciser = async () => {
-    if (!droits.reglages) return null
+    if (!droits.reglages || !droits.reservations) return null
     if (perimetreVide) return []
     if (uuidIntrouvable) { indisponibles.push('dates_a_preciser'); return null }
     let q = supabase.from('yield_events')
       .select('id, property_id, nom, date_debut, date_fin, rappel_le')
       .eq('user_id', compte).eq('dates_probables', true).lte('rappel_le', jour)
+      .gte('date_fin', jour)
     q = bornerUuid(q, 'property_id')
     const { data, error } = await compter(q.order('rappel_le', { ascending: true }).limit(DATES_A_PRECISER_MAX))
     // ⚠ UNE LECTURE EN ECHEC N'EST PAS « RIEN A PRECISER » : elle se dit.

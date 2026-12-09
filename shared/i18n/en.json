@@ -6,6 +6,7 @@
   "alarm.dates_since": "Reminder of {date}. The alert stays until the dates are set or confirmed.",
   "alarm.dates_title": "Dates to confirm · {name}",
   "alarm.dates_title_anon": "Dates to confirm",
+  "alarm.dates_voir": "See the event",
   "alarm.default": "Two stays on the same night.",
   "alarm.retry": "Failed, try again",
   "alarm.send_default": "A message to the guest was not sent.",
@@ -1936,6 +1937,8 @@
   "yfe.rec_change_une": "“{nom}” changes kind: the edition already created ahead ({periodes}) will be removed, then created again the other way. Its prices will change.",
   "yfe.rec_change_plusieurs": "“{nom}” changes kind: the editions already created ahead ({periodes}) will be removed, then created again the other way. Their prices will change.",
   "yfe.lien_introuvable": "The event in this link is no longer in the list: its dates may have changed, or it was deleted.",
+  "yfe.ajout_err_probable_passe": "This period is already over: its dates cannot be likely ones.",
+  "yfe.rec_err_probables": "First set this event’s likely dates, or confirm them: they do not become exact dates on your behalf.",
   "nouveau.checkin": "Check-in time",
   "nouveau.checkout": "Check-out time",
   "nouveau.heures_aide": "Sent to your guests in your messages. You can change them later on the listing page."

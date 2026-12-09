@@ -952,7 +952,7 @@ function carteDatesAPreciser (d) {
       <span class="alert__title">${esc(titre)}</span>
       <span class="small">${esc(corps)}</span>
       <span class="caption muted">${esc(t('alarm.dates_since', { date: dateDuJour(d.rappel_le, jours) }))}</span>
-      <a class="btn btn--primary" href="${esc(lien)}">${esc(t('alarm.dates_action'))}</a>
+      <a class="btn btn--primary" href="${esc(lien)}">${esc(t(peutEcrire('reglages') ? 'alarm.dates_action' : 'alarm.dates_voir'))}</a>
     </div>`
 }
 function renderAlarmes () {
