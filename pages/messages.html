@@ -17,7 +17,7 @@
      RÈGLES : aucun hexa, aucun texte en dur, aucune icône dessinée ici,
      aucun appel provider ; X-Compte sur chaque appel. -->
 </head>
-<body>
+<body class="page-messages">
 
 <header class="topbar">
   <a class="topbar__brand" href="/pages/aujourdhui">
@@ -717,7 +717,6 @@ function renderFil () {
   // resa : la fenetre standard avis.evaluer et ses boutons a niveaux).
   deroule.insertAdjacentHTML('beforeend', `<span data-bind="fil-evaluation"></span>`)
   peindreEvaluation(c, deroule.querySelector('[data-bind="fil-evaluation"]'))
-  deroule.scrollTop = deroule.scrollHeight
 
   // La saisie (etape 2) : retiree sans droit d'ecriture, jamais grisee.
   const saisie = $('[data-bind="saisie"]')
@@ -736,6 +735,12 @@ function renderFil () {
   btnIA.disabled = enPause
   btnIA.title = enPause ? t('messages.paused') : t('messages.propose')
   peindreSaisieIA()
+  // ⚠ ON DESCEND AU DERNIER MESSAGE EN DERNIER (review du lot saisie figee,
+  // constat 2) : la saisie, l'etat de l'IA et le champ remesure se montrent
+  // AU-DESSUS, et chacun raccourcit la colonne. Descendre avant laissait le
+  // dernier message coupe d'environ 70 px au premier fil ouvert (et par le
+  // lien ?conv= de l'accueil). Invisible tant que la page entiere defilait.
+  deroule.scrollTop = deroule.scrollHeight
 }
 
 // ─── Envoi manuel (etape 2) ──────────────────────────────────────────────────
