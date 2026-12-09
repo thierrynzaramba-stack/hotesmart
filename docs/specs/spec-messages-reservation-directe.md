@@ -241,14 +241,15 @@ prod**.
 au-delà de 1000 lignes (le compte de Thierry en a 1436 depuis le backfill),
 la lecture est tronquée sans erreur. Effet probable : des noms qui retombent
 sur « Voyageur » et des statuts manquants dans la liste. À inscrire au
-registre (numéro demandé au chef de file) ; le lot ne s'appuie pas dessus.
+registre : **dette 190**. Le lot ne s'appuie pas dessus.
 
 Deux autres constats de la review 1, d'avant le lot, ni corrigés ni
 aggravés par lui :
 - `guestPhone` est rendu aux membres délégués pour les fils qui ont des
-  messages (le lot ne le fait pas pour les fils vides).
+  messages (le lot ne le fait pas pour les fils vides) : **dette 191**.
 - `recordMessage` (lib/record-message.js) ne lève jamais : si l'écriture du
   message échoue après un e-mail parti, `api/channel-message.js` répond succès,
   et au rechargement le fil redevient « vide » — l'hôte pourrait écrire un
   second « premier message ». Correctif possible hors lot : `recordMessage`
-  rend `{ ok }`, et l'envoi répond `journalise: false` pour que la page le dise.
+  rend `{ ok }`, et l'envoi répond `journalise: false` pour que la page le dise :
+  **dette 192**.
