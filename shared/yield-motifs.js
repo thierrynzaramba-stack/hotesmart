@@ -433,7 +433,10 @@ export const DRAPEAUX_ECRAN = {
   // quand le calcul tombe ; chaque nuit dit pourquoi elle n'a pas de niveau.
   calcul_impossible: {
     titre: 'Calcul impossible',
-    quoi: 'Le calcul des niveaux n’a pas pu se faire. L’événement est bien là ; son niveau et son prix reviendront au prochain chargement.'
+    // ⚠ UN TEXTE QUI VAUT POUR UNE NUIT, et sans promesse (review de
+    // l'étape 4, constat 2) : rien ne garantit que le calcul revienne au
+    // prochain chargement.
+    quoi: 'Le niveau et le prix de cette nuit n’ont pas pu être calculés pour le moment.'
   },
   periode_a_venir: {
     titre: 'À venir',

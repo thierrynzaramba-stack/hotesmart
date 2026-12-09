@@ -336,6 +336,13 @@ test('LE TEST QUI COMPTE — dette 138 : le calcul en panne, la page montre la L
   // Le motif, dit une fois en alerte ; aucune heure de calcul.
   assert.match(b.$('[data-bind="alertes"]').textContent, /n’ont pas pu être calculés/)
   assert.doesNotMatch(b.$('[data-bind="alertes"]').textContent, /calcul_impossible|yfe\./, 'une clé brute ne s’affiche jamais')
+  // La légende se tait : l'alerte dit la panne, et la phrase générique
+  // (« pas encore assez de nuits vendues ») en donnerait une fausse cause
+  // (review de l'étape 4, constat 2).
+  assert.equal(b.$('[data-bind="legende"]').textContent.trim(), '')
+  assert.doesNotMatch(b.w.document.body.textContent, /pas encore assez de nuits vendues/)
+  // L'horizon du calendrier scolaire reste dit (constat 3).
+  assert.match(b.$('[data-bind="alertes"]').textContent, /3 juillet 2027/)
   // Ouvrir un evenement ne casse rien, et aucun prix n'est invente.
   await b.cliquer(b.$$('.yfe-barre').find(x => x.dataset.ouvrir.startsWith(NOEL + '|')))
   const ouvert = b.$('.yfe-ev--ouvert')

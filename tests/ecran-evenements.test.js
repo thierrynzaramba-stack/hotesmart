@@ -93,14 +93,22 @@ function charger (o = {}) {
       const vrai = avant.apply(this, [d, ...reste])
       // Dette 138 : la liste sans le calcul lit les MEMES materiaux, par la
       // meme fonction que `preparerContexte` — doublee ici sur la fixture.
+      // ⚠ COMME LA BASE : une lecture rend ce qui CHEVAUCHE sa plage (review
+      // de l'etape 4, constat 1). Un double qui rendait toute la fixture ne
+      // pouvait pas voir une plage trop courte.
+      const chevauche = (x, de, a) => x.date_debut <= a && x.date_fin >= de
       const lire = async (s, b, de, a) => {
         appels.push({ lecture: [de, a] })
         if (o.lectureEnPanne) throw o.lectureEnPanne
-        return { vacances: VACANCES, declares, reglages, lignesPosition: lignes, evenements }
+        return { vacances: VACANCES.filter(x => chevauche(x, de, a)), declares: declares.filter(x => chevauche(x, de, a)),
+          reglages, lignesPosition: lignes, evenements: evenements.filter(x => chevauche(x, de, a)) }
       }
       return { ...vrai, preparerContexte: preparer, lireLesEvenementsDuBien: lire }
     }
-    if (d === './vacances') { const vrai = avant.apply(this, [d, ...reste]); return { ...vrai, etendueSource: async () => [{ zone: 'C', date_debut: '2025-09-01', date_fin: '2027-07-03' }] } }
+    if (d === './vacances') {
+      const vrai = avant.apply(this, [d, ...reste])
+      return { ...vrai, etendueSource: async () => { if (o.couvertureEnPanne) throw new Error('vacances : panne'); return [{ zone: 'C', date_debut: '2025-09-01', date_fin: '2027-07-03' }] } }
+    }
     if (d === '../prix-hote') {
       return { prixHoteDuBien: async (s, id, de, a) => {
         appels.push({ prixHote: [id, de, a] })
@@ -379,6 +387,9 @@ test('LE TEST QUI COMPTE — dette 138 : sans le calcul, la MÊME liste d’év�
   assert.equal(degrade.niveaux_non_calculables, 'calcul_impossible')
   assert.equal(degrade.calcul_indisponible, 'calcul_impossible')
   assert.deepEqual(degrade.fenetre, complet.fenetre)
+  // L'horizon du calendrier scolaire reste dit (review de l'étape 4, constat 3).
+  assert.equal(degrade.vacances_incertaines_apres, '2027-07-03')
+  assert.equal(degrade.vacances_incertaines_apres, complet.vacances_incertaines_apres)
   assert.equal(degrade.nuits.length, complet.nuits.length)
   assert.ok(degrade.nuits.every(n => n.prix === null && n.niveau === null && n.vendue === null && n.ouverte === null
     && n.non_calculable.length === 1 && n.non_calculable[0] === 'calcul_impossible'), 'aucune nuit ne porte un chiffre')
@@ -387,8 +398,32 @@ test('LE TEST QUI COMPTE — dette 138 : sans le calcul, la MÊME liste d’év�
   assert.equal(reglee.regle && reglee.regle.niveau, 'Haut')
   assert.equal(reglee.regle.ligne, 'l-noel')
   assert.deepEqual(reglee.regle, complet.nuits.find(n => n.date === p.date).regle)
-  // UNE lecture, sur la meme plage que les positions du calcul.
-  assert.equal(a.appels.filter(x => x.lecture).length, 1)
+  // UNE lecture, sur la plage du MOTEUR (constat 1 de la review) — celle que
+  // `preparerContexte` lit, calculee par la meme fonction.
+  const lectures = a.appels.filter(x => x.lecture)
+  assert.equal(lectures.length, 1)
+  const { bornesDuContexte } = require('../lib/yield/contexte-du-bien')
+  const b = bornesDuContexte({ aujourdHui: AUJ, debut: AUJ, fin: complet.fenetre.fin, finContexte: complet.fenetre.fin })
+  assert.deepEqual(lectures[0].lecture, [b.debutContexte, b.finContexte])
+})
+
+test('LE TEST QUI COMPTE (review de l’étape 4, constat 1) : sans le calcul, un événement FINI avant le 1er du mois règle encore les nuits où il rayonne', async () => {
+  // La Foire finit le 20 octobre ; la fenetre commence le 9 novembre. Son
+  // 4e week-end apres (14-15 novembre) est dans la fenetre, et l'hote l'a mis
+  // a Haut. Lu depuis le 1er du mois, l'evenement manquait : les nuits
+  // perdaient leur reglage, et la ligne se disait « ne s'applique nulle
+  // part », avec un bouton Retirer — sur un reglage actif.
+  const FOIRE = { id: 'ev-foire', nom: 'Foire d’octobre', segment: 'evenement:foire_d_octobre', date_debut: '2026-10-10', date_fin: '2026-10-20' }
+  const ligne = { id: 'l-foire', evenement: FOIRE.segment, zone: 'apres', rang: 4, jour: null, nuit: null, niveau: 'Haut' }
+  assert.ok(validerPosition(ligne).ok, 'la ligne est une ligne que l’écrivain accepte')
+  const a = charger({ declaresEnPlus: [FOIRE], lignes: [ligne] })
+  const complet = await a()
+  const degrade = await a.sansCalcul()
+  const regleesPar = e => e.nuits.filter(n => n.regle && n.regle.cle === FOIRE.segment).map(n => [n.date, n.regle.niveau])
+  assert.ok(regleesPar(complet).length > 0, 'le scénario est réel : avec le calcul, la Foire règle des nuits de la fenêtre')
+  assert.deepEqual(regleesPar(degrade), regleesPar(complet), 'sans le calcul, les mêmes nuits gardent leur réglage')
+  assert.deepEqual(degrade.reglages_position, complet.reglages_position)
+  assert.ok(!degrade.reglages_position.sans_nuit.some(x => x.ligne === 'l-foire' || x.cle === FOIRE.segment), 'la ligne n’est pas dite « nulle part »')
 })
 
 test('LE TEST QUI COMPTE (garde-fou de l’ancienne pop-up, transposé) : aucune période ne se perd aux DEUX bouts de la fenêtre — avec ou sans calcul', async () => {
@@ -405,6 +440,12 @@ test('LE TEST QUI COMPTE (garde-fou de l’ancienne pop-up, transposé) : aucune
       assert.deepEqual([e.debut, e.fin], [ev.date_debut, ev.date_fin], `${ev.nom} garde ses vraies dates`)
     }
   }
+})
+
+test('dette 138 : sans la couverture du calendrier scolaire, la liste sans calcul reste — seule l’alerte se perd', async () => {
+  const degrade = await charger({ couvertureEnPanne: true }).sansCalcul()
+  assert.equal(degrade.vacances_incertaines_apres, null)
+  assert.ok(degrade.evenements.length > 0)
 })
 
 test('dette 138 : si la lecture des événements tombe aussi, l’assemblée dégradée lève — l’endpoint dit alors le motif seul', async () => {

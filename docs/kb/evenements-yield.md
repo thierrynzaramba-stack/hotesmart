@@ -230,7 +230,9 @@ Spec : `docs/specs/spec-yf-ecran-evenements.md` §19.13.
 - **La liste ne dépend pas du calcul.** Vacances, fériés, dates commerciales,
   événements déclarés et réglages de l'hôte se lisent par
   `lireLesEvenementsDuBien` (`lib/yield/contexte-du-bien.js`), la lecture que
-  `preparerContexte` fait aussi. Quand la grille, le calendrier ou les
+  `preparerContexte` fait aussi, **sur les mêmes bornes** (`bornesDuContexte`) :
+  un événement fini avant le 1er du mois rayonne encore dans la fenêtre, et
+  ses réglages avec. Quand la grille, le calendrier ou les
   réservations tombent, `GET /api/ecran/evenements` rend la liste par
   `assemblerSansCalcul` : même forme, aucun niveau ni prix, chaque nuit avec le
   motif `calcul_impossible`, et `calcul_indisponible` pour la page. Dette 138

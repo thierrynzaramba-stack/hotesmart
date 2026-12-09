@@ -1939,3 +1939,18 @@ retargetées ou retirées, chacune avec sa raison en commentaire.
    charge **deux modules de moins**. Appels réseau : la mesure du §8 (5 appels
    `/api` avec la fenêtre ouverte) se refait en recette sur staging, fenêtre
    remplacée par la page.
+
+### 19.13.6 Review de l'étape 4 — corrigée (9 décembre 2026)
+
+Review indépendante — arbre `/home/claude/hotesmart-4d4`, branche
+`yf-evenements-etape4`, plage
+`747f7e3be0b097e07705ecce94ad122ef1a1c8ea..8fd67135c2ecc4b4a1d379a53e367d97e62da7f6`
+(22 fichiers). **Aucun constat de sécurité** : le repli n'arrive qu'après
+toutes les gardes, ne lit que le bien validé, et ne sort aucun message de la
+base. Corrigé sans nouvelle review, selon la règle.
+
+| # | constat | correctif |
+|---|---|---|
+| 1 (bloquant) | sans calcul, la liste lisait depuis le 1er du mois : un événement **fini dans les cinq semaines d'avant** rayonne encore dans la fenêtre, et il manquait — ses nuits perdaient leur réglage, sa ligne se disait « ne s'applique nulle part » avec un bouton Retirer. Les doubles de test rendaient toute la fixture quelle que soit la plage, donc rien ne pouvait rougir | `bornesDuContexte` (`lib/yield/contexte-du-bien.js`) calcule les bornes **pour le moteur et pour l'écran sans calcul** : mêmes bornes par construction. Les doubles filtrent par chevauchement, comme la base ; un test pose une Foire finie le 20 octobre qui règle le 14-15 novembre, et compare avec le calcul — il rougit contre la plage d'avant |
+| 2 | la légende disait « pas encore assez de nuits vendues » à côté de la panne, et le motif promettait un retour « au prochain chargement » | en panne, la légende se tait (l'alerte dit la panne) ; le motif d'une nuit est réécrit, sans promesse |
+| 3 | sans calcul, l'horizon du calendrier scolaire n'était plus dit, alors que l'inventaire le disait conservé | `assemblerSansCalcul` lit la couverture comme l'assemblée complète, **isolée** : sans elle, seule l'alerte se perd |
