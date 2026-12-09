@@ -237,7 +237,7 @@
       "source": "/:chemin((?!/*[aA][pP][iI](?:/|$)).*)",
       "has": [{ "type": "host", "value": "hotesmart.vercel.app" }],
       "destination": "https://www.hotesmart.com/:chemin",
-      "permanent": false
+      "permanent": true
     },
     {
       "source": "/m/calendrier",
