@@ -1772,7 +1772,12 @@ s'éprouvent par l'essai de `/settings` (Notifications, ligne « Dates d'un
 
 ### 19.12.1 Review de l'étape 3 — corrigée (8 décembre 2026)
 
-Review indépendante sur `a4a8b15d..99301593` : **aucun constat de sécurité**
+Review indépendante — arbre `/home/claude/hotesmart-4d3`, branche
+`yf-evenements-etape3`, plage
+`a4a8b15df70bd8325af9ea449ff9a9f68ae3ea1e..99301593aa02f0e521075497790cf0cd29ea5d26`
+(28 fichiers) ; correctifs en `8c5432694b8e8127d1c38acddda740a37b9586c5`,
+mergés dans `staging` en `f9e2be457b224af616d80ec4774f77e2471a48a7`.
+**Aucun constat de sécurité**
 (fuite, garde, destinataires vérifiés avec le vrai point d'envoi). Deux
 bloquants et six mineurs, corrigés sans nouvelle review (règle « une review
 par commit ») :
