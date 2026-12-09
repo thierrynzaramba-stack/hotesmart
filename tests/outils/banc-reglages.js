@@ -71,6 +71,8 @@ async function monter (o = {}) {
     { url: `https://${hote}${o.url || '/settings'}`, runScripts: 'outside-only', pretendToBeVisual: true })
   const w = dom.window
   const journal = { fetch: [], membres: [], push: [], auth: [], lectures: [], confirmations: [], menus: [], gardes: 0, titresGarde: [], purges: 0, sorties: 0 }
+  // Chaque retour en haut de page (`window.scrollTo`, que jsdom n'a pas).
+  journal.hauts = []
 
   // Le réseau : les dictionnaires depuis le disque, le reste par `o.fetch`.
   w.fetch = async (url, opts = {}) => {
@@ -89,6 +91,7 @@ async function monter (o = {}) {
   if (!o.sansI18n) w.eval(lire('shared/i18n/i18n.modele.js'))
 
   w.confirm = (texte) => { journal.confirmations.push(texte); return o.confirmer ? o.confirmer(texte) : true }
+  w.scrollTo = (x, y) => { journal.hauts.push([x, y]) }
   // Un écran étroit qu'on peut ÉLARGIR (`banc.elargir()`) : une tablette qu'on
   // tourne. La liste des écouteurs est celle que la page pose.
   const ecouteurs = []

@@ -168,7 +168,43 @@ test('le menu ≡ garde ses outils provisoires jusqu\'à l\'étape 3 (mêmes dro
   assert.deepEqual(JSON.parse(JSON.stringify(menu.outils.map(o => o.href))), ['/apps/yield', '/apps/serrures', '/apps/sms', '/apps/reservation-directe', '/connexions', '/abonnement'])
 })
 
+test('recette du 9 décembre 2026 : chaque rubrique ouverte remonte en HAUT de page — à l\'ordinateur comme au téléphone', async () => {
+  // Avant : la page gardait la hauteur de la rubrique d'avant, et on arrivait
+  // au milieu de la nouvelle (le menu de gauche reste visible quand on descend).
+  const b = await monter({ url: '/settings?onglet=equipe' })
+  const avant = b.journal.hauts.length
+  await b.cliquer(b.q('[data-rubrique="notifications"]'))
+  assert.deepEqual(b.journal.hauts.slice(avant), [[0, 0]])
+  await b.cliquer(b.q('[data-rubrique="compte"]'))
+  assert.deepEqual(b.journal.hauts.slice(avant), [[0, 0], [0, 0]])
+  const tel = await monter({ etroit: true })
+  const avantTel = tel.journal.hauts.length
+  await tel.cliquer(tel.q('[data-rubrique="notifications"]'))
+  assert.deepEqual(tel.journal.hauts.slice(avantTel), [[0, 0]])
+})
+
 // ─── Mon compte (ancienne page /pages/compte.html) ──────────────────────────
+
+test('recette du 9 décembre 2026 : « Nouvel e-mail » n\'est JAMAIS pré-rempli — le gestionnaire de mots de passe a son propre identifiant, caché, à l\'adresse actuelle', async () => {
+  // Avant : Chrome prenait « Nouvel e-mail » pour l'identifiant du mot de
+  // passe enregistré et y mettait l'adresse ACTUELLE.
+  const b = await monter({ url: '/settings?onglet=compte', utilisateur: { id: 'moi', email: 'nouvelle@exemple.test', created_at: '2026-04-15T10:00:00Z' } })
+  const nouvel = b.$('email-new')
+  assert.equal(nouvel.getAttribute('autocomplete'), 'off')
+  assert.equal(nouvel.value, '')
+  const ident = b.$('email-identifiant')
+  assert.equal(ident.getAttribute('autocomplete'), 'username')
+  assert.equal(ident.hidden, true)
+  assert.equal(ident.getAttribute('tabindex'), '-1')
+  assert.equal(ident.value, 'nouvelle@exemple.test', 'l\'adresse RELUE au serveur, pas celle de la session')
+  // L'identifiant précède le PREMIER mot de passe de la page : c'est à lui
+  // que le gestionnaire rattache le mot de passe enregistré.
+  const champs = b.qq('input')
+  const premierMdp = champs.findIndex(i => i.type === 'password')
+  assert.equal(champs.indexOf(ident), premierMdp - 1)
+  // Un seul champ de la page porte un rôle d'identifiant.
+  assert.deepEqual(champs.filter(i => /username|email/.test(i.getAttribute('autocomplete') || '')).map(i => i.id), ['email-identifiant'])
+})
 
 test('Mon compte : l\'identité est RELUE au serveur — une adresse changée et confirmée sert à vérifier le mot de passe', async () => {
   // La session porte encore l'ancienne adresse ; le serveur, la nouvelle.
