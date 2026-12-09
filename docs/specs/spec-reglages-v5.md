@@ -1801,8 +1801,12 @@ Un appareil Seam **non rattaché à un logement** n'apparaît sur aucune fiche
    Seam n'est pas paginée côté HôteSmart : borne dite, à vérifier en recette).
 7. **Budget** : la fiche ne fait aucun appel de plus à son ouverture (test) ;
    la fenêtre, un seul (test) ; `Server-Timing` porte les requêtes.
-8. **Mesure AVANT / APRÈS** : AVANT, `/apps/serrures` en production (appels,
-   octets) ; APRÈS, la fiche et sa fenêtre, en recette.
+8. **Mesure AVANT** (production, 9 décembre 2026, Resource Timing, page
+   rechargée) : `/apps/serrures` **10 appels** au chargement (1 `/api`
+   — `serrures?action=config`, 334 octets — et 9 lectures Supabase, dont
+   celles de l'ancien menu), chargement 1 239 ms, dernier appel à 3 315 ms ;
+   puis, à l'onglet Serrures, `action=locks` (Seam), et un appel `codes` par
+   serrure dépliée. **APRÈS** : la fiche et sa fenêtre, en recette.
 
 Menu ≡ et `/apps/sms` : sans objet au-delà du point 8 (un renvoi ne lit rien).
 
