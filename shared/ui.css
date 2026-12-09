@@ -242,6 +242,17 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---------- Messagerie (lot 2, spec-refonte-ui-v5-lot-messages.md) ---------- */
 .msg-layout { display: grid; grid-template-columns: 360px 1fr; min-height: calc(100vh - 81px); }
+/* ⚠ ORDINATEUR : LA PAGE TIENT DANS L'ECRAN, LA SAISIE RESTE EN BAS (demande
+   de Thierry du 9 decembre 2026). `min-height` seul laissait un long fil
+   allonger toute la page — mesure en production : 3 634 px pour un ecran de
+   730, la zone de saisie au pied du document. La hauteur fixee (81 px = la
+   barre du haut, mesuree) et la rangee `minmax(0, 1fr)` font defiler la liste
+   et le fil chacun DANS sa colonne (.msg-deroule, .msg-fil__deroule, deja en
+   `overflow-y: auto`) ; l'ouverture d'un fil descend deja au dernier message.
+   Le telephone n'est pas concerne : son fil est deja plein ecran (plus bas). */
+@media (min-width: 900px) {
+  .msg-layout { height: calc(100vh - 81px); grid-template-rows: minmax(0, 1fr); }
+}
 .msg-liste { border-inline-end: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 .msg-liste__outils { display: flex; flex-direction: column; gap: 10px; padding: 14px 14px 10px; }
 .msg-recherche { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--muted); }
