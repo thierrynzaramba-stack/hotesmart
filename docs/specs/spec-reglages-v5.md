@@ -1884,8 +1884,10 @@ Menu ≡ et `/apps/sms` : sans objet au-delà du point 8 (un renvoi ne lit rien)
   rattachée AUSSI à un logement hors de son périmètre est écartée — elle
   n'apparaît pas dans la fenêtre, et générer ou supprimer sur elle rend 404,
   sans appel à Seam. Le titulaire et un membre « tous les logements » la
-  gardent. C'est aussi ce qui ferme le constat 1 : une serrure qu'un membre
-  rattacherait à son logement reste rattachée au sien, donc écartée.
+  gardent. Cela ferme la voie du RATTACHEMENT du constat 1 : une serrure
+  qu'un membre rattacherait à son logement reste rattachée au sien, donc
+  écartée. **La voie de l'APPAREIL, elle, reste ouverte** (relecture 2,
+  constat 1, §15.9) : voir Q14.
 - **Q13 — Le droit du bouton « Codes d'accès »** : `reservations` en écriture
   seul, ou en plus `reglages` en lecture (le bloc des serrures) ? (Constat 4.)
   **Tranchée le 9 décembre 2026 : `reservations` en écriture seul.** La fiche
@@ -1920,6 +1922,203 @@ sous le rapport.
 - Deux constats front (n° 3 et n° 8) ont été **mesurés** : module monté dans jsdom, en mémoire, sans écrire de fichier.
 
 ---
+
+
+### 15.9 Relecture 2 (10 décembre 2026) — les correctifs seulement, rapport copié tel quel
+
+Seule re-relecture permise (constat de sécurité en relecture 1). Agent
+distinct, sur `/home/claude/hotesmart-reglages-3`, branche
+`reglages-v5-etape3`, plage
+`15e04130bfee1110bfa0d08a41eae3e93d4ec176..4c4237cb5a246f61f9f3afad3702aada93d199f1`.
+Tous les fichiers cités figurent dans le diff de la plage.
+
+````markdown
+# Relecture 2 — Réglages V5, étape 3 (les correctifs seulement)
+
+- **Arbre lu** : `/home/claude/hotesmart-reglages-3`. Aucun autre arbre ni clone n'a été ouvert.
+- **Branche** : `reglages-v5-etape3`
+- **SHA de tête lu** : `4c4237cb5a246f61f9f3afad3702aada93d199f1`
+- **Plage** : `15e04130bfee1110bfa0d08a41eae3e93d4ec176..4c4237cb5a246f61f9f3afad3702aada93d199f1`, soit 2 commits (`55220a64`, `4c4237cb`) et 19 fichiers, ceux de `/tmp/etape3-correctifs.txt`. Tous les fichiers cités ci-dessous en font partie.
+- **Tests** :
+  - Les 5 fichiers de tests de la plage passent, lancés un par un : `endpoints-groupe4` 40/40, `logement-endpoint` 39/39, `logement-fiche-dom` 116/116, `serrures-du-logement` 22/22, `serrures-vue-dom` 35/35.
+  - Suite complète sur l'arbre : **10730 tests, 10730 verts, 0 rouge**.
+- **Mesures** : trois scénarios ont été rejoués en mémoire (`node -e`, sans écrire de fichier) contre le vrai `lib/serrures/du-logement.js`. Le vrai `getCode` de `lib/providers/seam.js` a aussi été appelé sur un 404 simulé. L'arbre n'a pas bougé (`git status` : seul `node_modules` non suivi).
+
+## Verdict sur le constat 1 de la relecture 1 : **NON FERMÉ**
+
+Ce qui est fermé :
+- Le **lien** `property_locks` est fermé sur les trois actions (`logement`, `genererCode`, `supprimerCode`) et sur `codes_acces`.
+- La serrure doit appartenir au compte, et une serrure sans `user_id` est écartée.
+- Pour un membre limité, une serrure rattachée aussi à un logement hors de son périmètre est écartée.
+- Les deux appelants passent le périmètre : `api/serrures.js:87` et `api/logement.js:189-192`.
+
+Ce qui reste ouvert : l'**appareil** désigné par la serrure. Le membre peut toujours réécrire cette colonne (constat 1 ci-dessous). Une seconde faille, conditionnée par les données, est décrite au constat 2.
+
+---
+
+## 1. SÉCURITÉ — un membre limité peut toujours viser la porte d'un autre logement, en réécrivant `locks.seam_device_id`
+
+**Où** :
+- `lib/serrures/du-logement.js:53-59` : l'appareil vient de `k.seam_device_id`, qui est la seule preuve retenue.
+- Affirmations contredites :
+  - `docs/specs/spec-reglages-v5.md:1887-1888` : « C'est aussi ce qui ferme le constat 1 ».
+  - `docs/kb/codes-acces.md:142-145`.
+  - `lib/serrures/du-logement.js:30-33`.
+
+**Le problème.** Q12 vérifie **à quels logements** une serrure est rattachée. Elle ne vérifie pas **quel appareil** cette serrure désigne. Or :
+- La table `locks` est lisible sans périmètre. La relecture 1 le relevait déjà (copiée en `docs/specs/spec-reglages-v5.md:1929`).
+- Elle est aussi **inscriptible sans périmètre**. La politique RLS `locks_write` est `for all` (insertion, modification, suppression) avec `can_write(user_id, 'reglages')`, sans bien.
+
+Un membre `reglages: write` limité à A1 peut donc modifier, créer ou supprimer **n'importe quelle** ligne `locks` du compte. Aucun écran ni endpoint du dépôt n'écrit `locks` : seul un appel direct à Supabase avec le jeton du membre le permet. C'est exactement la manœuvre du scénario de la relecture 1.
+
+**Scénario.**
+- **Données** : compte T, logements A1 (`lk-1`) et A2 (`lk-2`, appareil `dev-A2`). Membre M : `property_scope: selected` = {A1}, `reservations: write`, `reglages: write`.
+1. M lit `locks` et obtient `dev-A2`.
+2. M passe `lk-2.seam_device_id` à `'x'`, pour libérer la contrainte d'unicité, puis `lk-1.seam_device_id` à `dev-A2`. La RLS accepte les deux écritures.
+   - Variante : M supprime `lk-2`. La cascade efface aussi le rattachement à A2, que la RLS de `property_locks` lui aurait refusé. M crée ensuite une serrure `{ user_id: T, seam_device_id: dev-A2 }` et la rattache à A1.
+3. `lk-1` est du compte et rattachée à A1 seul : elle passe le filtre « du compte » **et** le filtre Q12. Avec `GET ?action=logement&bien=A1`, M lit les codes des voyageurs de A2. Avec `POST genererCode { bien: A1, serrure: 'lk-1' }`, il crée un code valide sur la porte de A2, avec la clé Seam de T.
+
+**Mesuré.** `genererCode({ perimetre: ['chx-bulle', <uuid>], serrure: 'lk-1' })`, où `lk-1` est rattachée à `chx-bulle` seule et porte l'appareil de l'autre logement. Résultat : 200, et `generateCode` est appelé sur `dev-autre`.
+
+**Effet de bord hors du diff, même cause.** Le cron des codes d'arrivée lit lui aussi `locks.seam_device_id`. Après l'échange, les voyageurs de A1 recevraient un code de la porte de A2. Ce chemin existait avant le lot. Le lot rend la faille exploitable directement depuis la fenêtre.
+
+**Correctif proposé** (une décision de Thierry, puis une migration) :
+- (a) **Réserver les écritures sur `locks` au titulaire du compte** (`auth.uid() = user_id`) ou, au minimum, aux membres « tous les logements ». Aucun écran n'écrit `locks`, donc ce changement ne coûte rien au fonctionnement.
+  - Appliquer la migration sur staging et en prod **avant le merge**.
+  - Joindre un script de vérification : un membre limité qui fait un PATCH sur `locks` est refusé, le titulaire passe.
+  - Il n'y a pas d'autre défense côté serveur : une fois l'échange fait, rien dans le cœur ne distingue un appareil réécrit d'un vrai.
+- (b) Sinon, écrire le risque comme **accepté** au §15.5. Cela contredirait l'intention de Q12.
+- Dans les deux cas, corriger les affirmations de fermeture, qui sont fausses aujourd'hui : « ferme le constat 1 » dans la spec et dans la lib, et la promesse de la KB qu'un rattachement ajouté à la main suffit à fermer la serrure.
+
+⚠ Selon la règle du dépôt, cette relecture est la dernière. Le correctif ne repassera pas en relecture : sa preuve doit donc être le script de vérification de la migration.
+
+---
+
+## 2. SÉCURITÉ (dépend des données) — la vérification des rattachements ignore ceux dont `user_id` est vide ou diffère
+
+**Où** : `lib/serrures/du-logement.js:65-71`. La seconde lecture filtre `.eq('user_id', compte)`.
+
+**Le problème.** La question posée par Q12 est : « cette serrure est-elle rattachée à un logement hors du périmètre ? ». Le code n'y répond qu'avec les lignes `property_locks` dont `user_id = compte`. Or `property_locks.user_id` accepte la valeur nulle. Un rattachement ancien de la serrure à A2 avec `user_id` nul est donc **invisible** pour le test, qui laisse passer : l'échec est ouvert.
+
+Ce filtre vient de la proposition de la relecture 1 (son point 2, « `property_locks` filtré par `lock_id` et `user_id = compte` »). C'est la proposition qui était trop large.
+
+**Scénario mesuré.**
+- Données : `lk-3` est rattachée à `chx-autre` par une ligne dont `user_id` est nul. M ajoute le rattachement `{ lk-3, chx-bulle, user_id: T }`, que la RLS lui accepte.
+- Résultat : `genererCode(serrure: 'lk-3', perimetre: ['chx-bulle', <uuid>])` rend 200, et `generateCode` est appelé sur `dev-autre`.
+- M ne peut pas créer lui-même la ligne au `user_id` nul (la RLS le refuse). Le risque dépend donc des données de production.
+
+**Correctif.**
+- Retirer `.eq('user_id', compte)` de la seconde lecture. `lock_id` désigne une serrure déjà prouvée du compte (ligne 53), donc **tout** rattachement de cette serrure compte, quel que soit son `user_id`. L'échec devient fermé.
+- Ajouter un test.
+- Élargir la mesure « À mesurer avant le go prod » (`docs/specs/spec-reglages-v5.md:2091-2096`) aux rattachements. SQL en lecture seule, lignes courtes pour le collage :
+
+```sql
+select count(*) from property_locks pl
+join locks l on l.id = pl.lock_id
+where pl.user_id is null
+   or pl.user_id <> l.user_id;
+```
+
+---
+
+## 3. Mineur (échec fermé, pas une fuite) — une serrure rattachée sous la clé CIBLE d'un bien en migration est retirée au membre qui a droit à ce logement
+
+**Où** :
+- `lib/serrures/du-logement.js:64` et `:71`.
+- Le périmètre vient de `refsDuPerimetre` (`api/serrures.js:87`, `api/logement.js:190`).
+
+**Le problème.** Le périmètre fusionne `property_ids` (UUID) et `property_refs`. Le trigger qui tient `property_refs` n'y met que le `provider_property_id`, jamais `migration_target_property_id`. Pourtant, `serruresDuLogement` lit bien les rattachements sous la clé cible (via `clesTextDuBien`).
+
+Conséquence : une serrure de A1 rattachée sous la clé cible de A1, ou sous une ancienne clé de A1 restée en base, est jugée « hors périmètre ». Le membre la perd dans la fenêtre, reçoit `codes_acces: false`, et un 404 sur ses codes. Le titulaire la garde. Le cas « UUID ou référence texte » est bien traité : `property_locks.property_id` est en texte et se compare aux références.
+
+**Mesuré.** Bien avec `provider_property_id: 'b24-1'` et `migration_target_property_id: 'chx-bulle'`, serrure rattachée à `chx-bulle`. Membre `[BIEN.id, 'b24-1']` : `[]`. Titulaire : `['lk-1']`.
+
+**Correctif.** Ajouter à l'ensemble des clés permises le `migration_target_property_id` des biens du périmètre (une lecture de `properties` sur leurs UUID). À défaut, l'écrire dans la KB comme limite connue.
+
+---
+
+## 4. Mineur — `.limit(500)` sur la lecture des rattachements tronque du côté OUVERT
+
+**Où** : `lib/serrures/du-logement.js:69`.
+
+**Le problème.** Si une serrure a plus de 500 rattachements, ceux qui sont coupés ne comptent pas dans `hors`, et la serrure passe. Un membre ne peut pas provoquer ce cas : la contrainte unique `(lock_id, property_id)` et la RLS limitent ses ajouts aux clés de son périmètre. Mais le code va contre la règle 6 du dépôt (« jamais de lecture tronquée en silence »), et du côté dangereux.
+
+**Correctif.** `if ((tous || []).length >= 500) throw new Error(...)` : échec fermé, comme la panne de lecture deux lignes plus haut. Sinon, paginer.
+
+---
+
+## 5. Mineur — l'option `perimetre` vaut `null` par défaut, c'est-à-dire « titulaire »
+
+**Où** : `lib/serrures/du-logement.js:35`, `:106`, `:128`, `:160`, `:186`.
+
+**Le problème.** Un futur appelant qui oublie l'option obtient la sémantique la plus large, sans erreur. Les deux appelants actuels la passent bien (`api/serrures.js:87`, `api/logement.js:190`).
+
+**Correctif.** Rendre l'option obligatoire : lever si elle vaut `undefined`, et faire passer `null` explicitement pour le titulaire. Les tests de la lib le passeront eux aussi.
+
+---
+
+## 6. Mineur — des tests qui ne peuvent pas voir ce qu'ils annoncent
+
+- **`Server-Timing`** (`tests/endpoints-groupe4.test.js:417`) : le test lit le **texte source** avec une expression régulière. Il passerait même si le compte était faux à l'exécution, par exemple si le contexte `AsyncLocalStorage` se perdait. À la lecture, le code est juste : tout le traitement est enveloppé dans `compterRequetes`, et `requetesJusquIci()` est lu avant de répondre. Le test, lui, ne le prouve pas.
+- **404 contre 503 à la suppression** : la distinction repose sur `e.status`, posé par `lib/providers/seam.js:61-62`. Le test de la lib (`tests/serrures-du-logement.test.js:221`) fournit un fournisseur factice qui pose `status` lui-même, et aucun test d'endpoint n'envoie `supprimerCode` vers un code inconnu, alors que le banc `seamBanc` rend déjà 404 sur `/access_codes/get` (`tests/endpoints-groupe4.test.js:307`). Si quelqu'un retirait `e.status = r.status`, tout 404 de Seam deviendrait un 503, et rien ne rougirait.
+  - Mesuré aujourd'hui : le vrai `getCode` lève bien avec `status = 404`.
+  - À ajouter : un test d'endpoint où un code inconnu donne 404, et un Seam qui rend 500 donne 503 sans suppression.
+- **Constat 2** : les deux bancs filtrent `property_locks` par `user_id` **exactement comme le code** (`tests/serrures-du-logement.test.js:52`, `tests/endpoints-groupe4.test.js:95`). Ils ne peuvent donc pas contenir un rattachement qui échappe à ce filtre.
+
+---
+
+## 7. Mineur — le guide ne dit pas ce que Q12 et Q13 ont décidé
+
+- `pages/guide.html:547` dit « sous « Serrure », touchez « Codes d'accès » ». Depuis Q13, un membre « réservations seulement » voit le bouton **sans** la ligne « Serrure », qui relève de `reglages` (`shared/logement-fiche.js:1198-1217`).
+- `pages/guide.html:554`, « Qui peut le faire », omet Q12 : une porte partagée avec un logement hors du périmètre d'un membre lui est fermée.
+
+---
+
+## Les autres correctifs, vérifiés sans constat
+
+- **Constat 5 (404 ou 503)** : un 404 de Seam donne 404. Toute autre erreur donne 503 `seam`, y compris une erreur sans statut (délai dépassé, réponse qui n'est pas du JSON), et rien n'est supprimé. Le message `err_seam` est affiché (`shared/serrures-vue.js:89`).
+- **Constat 6 (`Server-Timing`)** : `t0` est pris en tête du handler, et toute la requête est comptée (session, garde, clé Seam, lecture). Les appels à Seam ne sont pas comptés comme requêtes Supabase : c'est voulu, ils sont annoncés à part.
+- **Constat 7 (405 avant la clé)** : la méthode est contrôlée avant `getSeamKey` (`api/serrures.js:100-104`), après la garde. Un membre sans droit reçoit donc 403 avant 405, ce qui est acceptable. L'en-tête privé est déjà posé à ce moment-là. C'est testé.
+- **Constats 3 et 8 (numéro jamais perdu, état « en vol », lecture unique)** :
+  - `enVol` reste vrai pendant la relecture qui suit un geste.
+  - « Actualiser » est ignoré pendant un geste, et une lecture périmée est ignorée grâce au jeton `lecture`.
+  - Si la relecture échoue, le numéro est placé en tête de la fenêtre, avec `role="status"`.
+  - Tous ces cas sont testés.
+  - Réserve sans gravité : le prochain « Actualiser » efface ce bloc. Le code reste alors visible dans la liste dès que Seam répond.
+- **Constat 2 (`refusGeres`)** : les codes 400, 409, 500 et 503 sont déclarés, plus 404 pour la suppression. La barre globale tait déjà 401, 403 et 404 par défaut, donc plus aucun refus n'est dit deux fois.
+- **Constat 10 (lien vers Réglages)** : le lien n'est montré qu'au titulaire (`pages/logement.html:726`). Les autres lisent « demandez au titulaire » (`err_cle_membre`, présent dans les trois langues). C'est de l'interface seulement : la clé reste protégée par sa propre garde.
+- **Q13 (`codes_acces`, `api/logement.js:189-201`)** :
+  - Même droit (`reservations` en écriture sur le bien) et même règle de périmètre que la fenêtre.
+  - `false` sans le droit, sans aucune lecture des serrures (testé).
+  - `null` en cas de panne, la promesse est rattrapée, et la fiche ne tombe pas.
+  - Le bouton exige `codes_acces === true` **et** le droit de publier ; la garde serveur rend 403 de toute façon.
+- **Profil inactif ou invitation non acceptée** : `refsDuPerimetre` rend `[]`, donc rien n'est ouvert, et la garde refuse de toute façon.
+- **Membre « tous les logements »** : périmètre `null`, il garde la porte partagée, conformément à Q12.
+- **Serrure sans `user_id`** : écartée, l'échec est fermé. La mesure avant prod est prévue au §15.8 (à élargir, voir le constat 2).
+- **Q12 dans la fenêtre** : les tests rougissent bien contre le code d'avant. À `55220a64`, sans `perimetre`, `lk-3` serait listée puis générée en 200.
+````
+
+**Suites.** Corrigés sans nouvelle relecture : 2 (plus de filtre `user_id`
+sur les rattachements, testé avec un rattachement sans `user_id` et un
+d'un autre compte), 3 (les clés du logement lui-même comptent dans le
+périmètre, clé cible de migration comprise), 4 (borne atteinte = refus),
+5 (`perimetre` obligatoire), 6 (404 et 503 à la suppression par le vrai
+fournisseur), 7 (guide). Le test `Server-Timing` lit bien l'exécution :
+hors comptage, l'en-tête dirait « null requêtes » et la forme `\d+
+requêtes` rougirait.
+
+**Constat 1 : en attente de Thierry (Q14).** Il n'y aura pas de troisième
+relecture : si la migration est retenue, sa preuve est son script de
+vérification (un PATCH d'un membre limité refusé, celui du titulaire
+accepté), sur staging puis en production.
+
+- **Q14 — Qui peut écrire une serrure (`locks`) dans la base ?** La règle
+  d'accès actuelle (`locks_write`) laisse un membre `reglages` en écriture,
+  même limité à un logement, modifier toute serrure du compte — donc
+  changer l'appareil d'une de ses serrures pour celui d'un autre logement,
+  et en obtenir les codes. Aucun écran n'écrit `locks` aujourd'hui.
+  (a) Réserver ces écritures au titulaire, par une migration ; (b) accepter
+  le risque et l'écrire ici.
 
 ## 1. SÉCURITÉ — un membre limité à un logement peut atteindre la serrure d'un autre logement en la rattachant au sien
 
@@ -2093,4 +2292,7 @@ compte (`locks.user_id`). Une serrure de production sans `user_id` serait
 écartée — de la fenêtre comme de `codes_acces`. Compter en production, en
 lecture seule, les serrures rattachées à un logement dont `user_id` est vide
 ou diffère du compte du logement ; si le compte n'est pas zéro, c'est une
-correction de données à faire sur go de Thierry, avant le merge.
+correction de données à faire sur go de Thierry, avant le merge. Et compter
+aussi les rattachements incohérents (relecture 2, constat 2) :
+`select count(*) from property_locks pl join locks l on l.id = pl.lock_id
+where pl.user_id is null or pl.user_id <> l.user_id;`

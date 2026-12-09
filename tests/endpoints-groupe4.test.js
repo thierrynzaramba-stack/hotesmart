@@ -92,7 +92,7 @@ function preparer ({ user = MEMBRE, profil = null, permissions = null,
         // Le cœur des serrures (Réglages V5, étape 3) : `property_locks` → `locks`.
         if (nom === 'property_locks') {
           return { data: liens
-            .filter(l => l.user_id === q._f.user_id)
+            .filter(l => q._f.user_id === undefined || l.user_id === q._f.user_id)
             .filter(l => !q._in || (q._in.c === 'lock_id' ? q._in.v.includes(l.locks && l.locks.id) : q._in.v.includes(l.property_id)))
             .map(l => ({ ...l, lock_id: l.locks && l.locks.id })), error: null }
         }
@@ -444,6 +444,23 @@ test('Q12 : un membre limité à La bulle ne voit ni n\'atteint une serrure ratt
   res = reponse()
   await require('../api/serrures')(req({ query: { action: 'logement', bien: BIEN_A.id } }), res)
   assert.deepStrictEqual(res.body.serrures.map(s => s.id), ['lk-1', 'lk-2', 'lk-3'])
+})
+
+test('relecture 2, constat 6 : supprimer un code INCONNU de Seam → 404 ; une PANNE de Seam → 503 — par le vrai fournisseur', async () => {
+  // La distinction repose sur `e.status`, posé par lib/providers/seam.js.
+  let etat = preparer({ user: PROD, liens: LIENS_BULLE, fetchStub: seamBanc([]) })
+  let res = reponse()
+  await require('../api/serrures')(req({ method: 'POST', body: { action: 'supprimerCode', bien: BIEN_A.id, serrure: 'lk-2', code: 'c-inconnu' } }), res)
+  assert.strictEqual(res.code, 404)
+  assert.ok(!etat.appels.some(a => a.url.includes('/access_codes/delete')))
+  const panne = async (url) => (url.includes('/access_codes/get')
+    ? { ok: false, status: 500, json: async () => ({ error: { message: 'boom' } }), text: async () => '' } : null)
+  etat = preparer({ user: PROD, liens: LIENS_BULLE, fetchStub: panne })
+  res = reponse()
+  await require('../api/serrures')(req({ method: 'POST', body: { action: 'supprimerCode', bien: BIEN_A.id, serrure: 'lk-2', code: 'c-boite' } }), res)
+  assert.strictEqual(res.code, 503)
+  assert.deepStrictEqual(res.body, { error: 'seam' })
+  assert.ok(!etat.appels.some(a => a.url.includes('/access_codes/delete')))
 })
 
 test('serrures : action inconnue -> 400', async () => {

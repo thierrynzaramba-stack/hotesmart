@@ -49,7 +49,7 @@ function sb ({ liens = LIENS, migreesLignes = [], panneLiens = false } = {}) {
           else if (table === 'property_locks') {
             r = panneLiens ? { data: null, error: { message: 'panne' } }
               : { data: liens
-                .filter(l => l.user_id === f.user_id)
+                .filter(l => f.user_id === undefined || l.user_id === f.user_id)
                 .filter(l => !dans || (dans.c === 'lock_id' ? dans.v.includes(l.locks && l.locks.id) : dans.v.includes(l.property_id)))
                 .map(l => ({ ...l, lock_id: l.locks && l.locks.id })), error: null }
           } else r = { data: [], error: null }
@@ -94,7 +94,7 @@ const DEMAIN = () => new Date(Date.now() + 86400000).toISOString()
 const DANS = (j) => new Date(Date.now() + j * 86400000).toISOString()
 
 test('serruresDuLogement : seulement les serrures DE CE logement ET de ce compte, avec leur appareil', async () => {
-  const s = await lib.serruresDuLogement(sb(), COMPTE, BIEN)
+  const s = await lib.serruresDuLogement(sb(), COMPTE, BIEN, { perimetre: null })
   assert.deepStrictEqual(s.map(x => x.id), ['lk-1', 'lk-2'])
   assert.deepStrictEqual(s[0], { id: 'lk-1', nom: 'Porte', marque: 'igloohome', role: 'entree', appareil: 'dev-porte' })
 })
@@ -105,18 +105,18 @@ test('serruresDuLogement : un lien vers la serrure d\'un AUTRE compte, ou sans p
     { id: 'pl5', user_id: COMPTE, property_id: 'chx-bulle', role: 'entree', locks: { id: 'lk-9', label: 'Volée', brand: 'nuki', seam_device_id: 'dev-vol', user_id: 'compte-tiers' } },
     { id: 'pl6', user_id: COMPTE, property_id: 'chx-bulle', role: 'entree', locks: { id: 'lk-8', label: 'Orpheline', brand: 'nuki', seam_device_id: 'dev-orph', user_id: null } }
   ]
-  const s = await lib.serruresDuLogement(sb({ liens }), COMPTE, BIEN)
+  const s = await lib.serruresDuLogement(sb({ liens }), COMPTE, BIEN, { perimetre: null })
   assert.deepStrictEqual(s.map(x => x.id), ['lk-1', 'lk-2'])
 })
 
 test('serruresDuLogement : une clé abandonnée par la migration ne rouvre pas sa serrure', async () => {
   const enMigration = { ...BIEN, provider_property_id: 'chx-autre', migration_target_property_id: 'chx-bulle' }
-  const s = await lib.serruresDuLogement(sb({ migreesLignes: [{ provider_property_id: 'chx-autre' }] }), COMPTE, enMigration)
+  const s = await lib.serruresDuLogement(sb({ migreesLignes: [{ provider_property_id: 'chx-autre' }] }), COMPTE, enMigration, { perimetre: null })
   assert.deepStrictEqual(s.map(x => x.id), ['lk-1', 'lk-2'], 'la clé migrée (chx-autre) est écartée')
 })
 
 test('serruresDuLogement : une panne de lecture du cœur LÈVE — jamais « aucune serrure »', async () => {
-  await assert.rejects(() => lib.serruresDuLogement(sb({ panneLiens: true }), COMPTE, BIEN), /illisibles/)
+  await assert.rejects(() => lib.serruresDuLogement(sb({ panneLiens: true }), COMPTE, BIEN, { perimetre: null }), /illisibles/)
 })
 
 test('lireLeLogement : état et codes lus EN PARALLÈLE, deux appels Seam par serrure, rien de plus', async () => {
@@ -124,7 +124,7 @@ test('lireLeLogement : état et codes lus EN PARALLÈLE, deux appels Seam par se
     statuts: { 'dev-porte': { is_locked: false, battery_level: 54, raw: { capabilities_supported: [] } } },
     codes: { 'dev-porte': [{ access_code_id: 'c1', name: 'Marie', code: '1234', starts_at: '2026-12-10T15:00:00Z', ends_at: '2026-12-12T10:00:00Z', is_offline_access_code: true, status: 'set' }] }
   })
-  const r = await lib.lireLeLogement({ sb: sb(), compte: COMPTE, bien: BIEN, apiKey: 'k', fournisseur: f })
+  const r = await lib.lireLeLogement({ perimetre: null, sb: sb(), compte: COMPTE, bien: BIEN, apiKey: 'k', fournisseur: f })
   assert.strictEqual(r.appelsSeam, 4)
   assert.strictEqual(f.appels.length, 4)
   const porte = r.serrures.find(s => s.id === 'lk-1')
@@ -136,7 +136,7 @@ test('lireLeLogement : état et codes lus EN PARALLÈLE, deux appels Seam par se
 
 test('lireLeLogement : une serrure en panne chez Seam est DITE, et les autres restent lisibles', async () => {
   const f = seam({ panne: ['dev-porte'] })
-  const r = await lib.lireLeLogement({ sb: sb(), compte: COMPTE, bien: BIEN, apiKey: 'k', fournisseur: f })
+  const r = await lib.lireLeLogement({ perimetre: null, sb: sb(), compte: COMPTE, bien: BIEN, apiKey: 'k', fournisseur: f })
   const porte = r.serrures.find(s => s.id === 'lk-1')
   const boite = r.serrures.find(s => s.id === 'lk-2')
   assert.strictEqual(porte.erreur, 'seam')
@@ -147,7 +147,7 @@ test('lireLeLogement : une serrure en panne chez Seam est DITE, et les autres re
 test('lireLeLogement : une serrure sans appareil ne coûte aucun appel Seam, et le dit', async () => {
   const liens = [{ ...LIENS[0], locks: { ...LIENS[0].locks, seam_device_id: null } }]
   const f = seam()
-  const r = await lib.lireLeLogement({ sb: sb({ liens }), compte: COMPTE, bien: BIEN, apiKey: 'k', fournisseur: f })
+  const r = await lib.lireLeLogement({ perimetre: null, sb: sb({ liens }), compte: COMPTE, bien: BIEN, apiKey: 'k', fournisseur: f })
   assert.strictEqual(r.serrures[0].erreur, 'sans_appareil')
   assert.deepStrictEqual(f.appels, [])
 })
@@ -167,7 +167,7 @@ test('champsDuCode : les refus de dates, et le nom borné', () => {
 test('genererCode : un refus de dates ne touche ni le cœur ni Seam', async () => {
   const base = sb()
   const f = seam()
-  const r = await lib.genererCode({ sb: base, compte: COMPTE, bien: BIEN, serrure: 'lk-1', debut: DANS(3), fin: DANS(2), apiKey: 'k', fournisseur: f })
+  const r = await lib.genererCode({ perimetre: null, sb: base, compte: COMPTE, bien: BIEN, serrure: 'lk-1', debut: DANS(3), fin: DANS(2), apiKey: 'k', fournisseur: f })
   assert.deepStrictEqual(r, { refus: 400, error: 'fin_avant_debut' })
   assert.deepStrictEqual(f.appels, [])
   assert.deepStrictEqual(base.lectures, [])
@@ -176,7 +176,7 @@ test('genererCode : un refus de dates ne touche ni le cœur ni Seam', async () =
 test('genererCode : une serrure d\'un AUTRE logement — même du compte — est refusée en 404, sans appel Seam', async () => {
   for (const serrure of ['lk-3', 'lk-4', 'dev-porte', '']) {
     const f = seam()
-    const r = await lib.genererCode({ sb: sb(), compte: COMPTE, bien: BIEN, serrure, debut: DEMAIN(), fin: DANS(3), apiKey: 'k', fournisseur: f })
+    const r = await lib.genererCode({ perimetre: null, sb: sb(), compte: COMPTE, bien: BIEN, serrure, debut: DEMAIN(), fin: DANS(3), apiKey: 'k', fournisseur: f })
     assert.strictEqual(r.refus, 404, serrure)
     assert.deepStrictEqual(f.appels, [], serrure)
   }
@@ -185,7 +185,7 @@ test('genererCode : une serrure d\'un AUTRE logement — même du compte — est
 test('genererCode : l\'appareil vient du CŒUR, sans attente si Seam rend le numéro', async () => {
   const f = seam()
   const pauses = []
-  const r = await lib.genererCode({ sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-2', voyageur: 'Marie', debut: DEMAIN(), fin: DANS(3), apiKey: 'k', fournisseur: f, pause: async (ms) => pauses.push(ms) })
+  const r = await lib.genererCode({ perimetre: null, sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-2', voyageur: 'Marie', debut: DEMAIN(), fin: DANS(3), apiKey: 'k', fournisseur: f, pause: async (ms) => pauses.push(ms) })
   assert.deepStrictEqual(f.appels[0], ['generateCode', 'dev-boite', false])
   assert.strictEqual(r.code.code, '4821')
   assert.strictEqual(r.code.nom, 'Marie')
@@ -195,7 +195,7 @@ test('genererCode : l\'appareil vient du CŒUR, sans attente si Seam rend le num
 test('genererCode : un numéro en cours de calcul est relu deux fois au plus (2 s puis 3 s), puis rendu SANS numéro', async () => {
   const f = seam({ genere: { seam_code_id: 'calc', code: null }, codeLu: () => ({ code: null }) })
   const pauses = []
-  const r = await lib.genererCode({ sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-1', debut: DEMAIN(), fin: DANS(3), apiKey: 'k', fournisseur: f, pause: async (ms) => pauses.push(ms) })
+  const r = await lib.genererCode({ perimetre: null, sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-1', debut: DEMAIN(), fin: DANS(3), apiKey: 'k', fournisseur: f, pause: async (ms) => pauses.push(ms) })
   assert.deepStrictEqual(pauses, [2000, 3000])
   assert.strictEqual(f.appels.filter(a => a[0] === 'getCode').length, 2)
   assert.strictEqual(r.code.id, 'calc')
@@ -205,21 +205,21 @@ test('genererCode : un numéro en cours de calcul est relu deux fois au plus (2 
 test('genererCode : le numéro trouvé à la première relecture arrête l\'attente', async () => {
   const f = seam({ genere: { seam_code_id: 'calc', code: null }, codeLu: () => ({ code: '7777' }) })
   const pauses = []
-  const r = await lib.genererCode({ sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-1', debut: DEMAIN(), fin: DANS(3), apiKey: 'k', fournisseur: f, pause: async (ms) => pauses.push(ms) })
+  const r = await lib.genererCode({ perimetre: null, sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-1', debut: DEMAIN(), fin: DANS(3), apiKey: 'k', fournisseur: f, pause: async (ms) => pauses.push(ms) })
   assert.deepStrictEqual(pauses, [2000])
   assert.strictEqual(r.code.code, '7777')
 })
 
 test('supprimerCode : un code d\'un AUTRE appareil est refusé en 404, et rien n\'est supprimé', async () => {
   const f = seam({ codeLu: () => ({ access_code_id: 'c9', device_id: 'dev-autre', is_offline_access_code: false }) })
-  const r = await lib.supprimerCode({ sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-2', code: 'c9', apiKey: 'k', fournisseur: f })
+  const r = await lib.supprimerCode({ perimetre: null, sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-2', code: 'c9', apiKey: 'k', fournisseur: f })
   assert.strictEqual(r.refus, 404)
   assert.ok(!f.appels.some(a => a[0] === 'deleteCode'))
 })
 
 test('supprimerCode : un code introuvable chez Seam (404) est refusé en 404', async () => {
   const f = seam({ codeLu: () => { const e = new Error('not found'); e.status = 404; throw e } })
-  const r = await lib.supprimerCode({ sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-2', code: 'c9', apiKey: 'k', fournisseur: f })
+  const r = await lib.supprimerCode({ perimetre: null, sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-2', code: 'c9', apiKey: 'k', fournisseur: f })
   assert.strictEqual(r.refus, 404)
   assert.ok(!f.appels.some(a => a[0] === 'deleteCode'))
 })
@@ -228,7 +228,7 @@ test('supprimerCode : une PANNE de Seam n\'est pas « ce code n\'est pas sur cet
   // « Je ne sais pas » n'est pas « non » (constat 5 de la relecture 1).
   for (const panne of [Object.assign(new Error('Seam 500'), { status: 500 }), new Error('délai dépassé')]) {
     const f = seam({ codeLu: () => { throw panne } })
-    const r = await lib.supprimerCode({ sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-2', code: 'c9', apiKey: 'k', fournisseur: f })
+    const r = await lib.supprimerCode({ perimetre: null, sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-2', code: 'c9', apiKey: 'k', fournisseur: f })
     assert.deepStrictEqual(r, { refus: 503, error: 'seam' }, panne.message)
     assert.ok(!f.appels.some(a => a[0] === 'deleteCode'))
   }
@@ -236,21 +236,21 @@ test('supprimerCode : une PANNE de Seam n\'est pas « ce code n\'est pas sur cet
 
 test('supprimerCode : un code HORS LIGNE est refusé en 409 — il expire à sa date', async () => {
   const f = seam({ codeLu: () => ({ access_code_id: 'c1', device_id: 'dev-porte', is_offline_access_code: true }) })
-  const r = await lib.supprimerCode({ sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-1', code: 'c1', apiKey: 'k', fournisseur: f })
+  const r = await lib.supprimerCode({ perimetre: null, sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-1', code: 'c1', apiKey: 'k', fournisseur: f })
   assert.deepStrictEqual(r, { refus: 409, error: 'hors_ligne' })
   assert.ok(!f.appels.some(a => a[0] === 'deleteCode'))
 })
 
 test('supprimerCode : un code de CETTE serrure, en ligne, est supprimé', async () => {
   const f = seam({ codeLu: () => ({ access_code_id: 'c2', device_id: 'dev-boite', is_offline_access_code: false }) })
-  const r = await lib.supprimerCode({ sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-2', code: 'c2', apiKey: 'k', fournisseur: f })
+  const r = await lib.supprimerCode({ perimetre: null, sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-2', code: 'c2', apiKey: 'k', fournisseur: f })
   assert.deepStrictEqual(r, { supprime: true })
   assert.deepStrictEqual(f.appels.at(-1), ['deleteCode', 'c2'])
 })
 
 test('supprimerCode : sans code désigné → 400, aucun appel', async () => {
   const f = seam()
-  const r = await lib.supprimerCode({ sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-2', code: '', apiKey: 'k', fournisseur: f })
+  const r = await lib.supprimerCode({ perimetre: null, sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-2', code: '', apiKey: 'k', fournisseur: f })
   assert.strictEqual(r.refus, 400)
   assert.deepStrictEqual(f.appels, [])
 })
@@ -277,10 +277,10 @@ test('Q12 : générer sur la serrure partagée est refusé en 404 au membre limi
   const liens = [LIENS[0], { ...LIENS[1], property_id: 'chx-bulle' },
     { id: 'pl7', user_id: COMPTE, property_id: 'chx-autre', role: 'entree', locks: LIENS[1].locks }]
   const f = seam()
-  const r = await lib.genererCode({ sb: sb({ liens }), compte: COMPTE, bien: BIEN, serrure: 'lk-2', debut: DEMAIN(), fin: DANS(3), apiKey: 'k', fournisseur: f, perimetre: ['chx-bulle'] })
+  const r = await lib.genererCode({ perimetre: null, sb: sb({ liens }), compte: COMPTE, bien: BIEN, serrure: 'lk-2', debut: DEMAIN(), fin: DANS(3), apiKey: 'k', fournisseur: f, perimetre: ['chx-bulle'] })
   assert.strictEqual(r.refus, 404)
   assert.deepStrictEqual(f.appels, [])
-  const s = await lib.supprimerCode({ sb: sb({ liens }), compte: COMPTE, bien: BIEN, serrure: 'lk-2', code: 'c2', apiKey: 'k', fournisseur: f, perimetre: ['chx-bulle'] })
+  const s = await lib.supprimerCode({ perimetre: null, sb: sb({ liens }), compte: COMPTE, bien: BIEN, serrure: 'lk-2', code: 'c2', apiKey: 'k', fournisseur: f, perimetre: ['chx-bulle'] })
   assert.strictEqual(s.refus, 404)
   assert.deepStrictEqual(f.appels, [])
 })
@@ -298,4 +298,32 @@ test('Q12 : un périmètre VIDE n\'ouvre rien, et une panne de lecture des ratta
     return { ...q, select () { return this }, eq () { return this }, in () { return this }, limit () { return { then: (ok, ko) => then().then(ok, ko) } } }
   }
   await assert.rejects(() => lib.serruresDuLogement(base, COMPTE, BIEN, { perimetre: ['chx-bulle'] }), /illisibles/)
+})
+
+
+// ─── Relecture 2 (constats 2 à 5) ─────────────────────────────────────────
+
+test('relecture 2, constat 5 : `perimetre` est OBLIGATOIRE — l\'oublier lève, au lieu de donner la vue du titulaire', async () => {
+  await assert.rejects(() => lib.serruresDuLogement(sb(), COMPTE, BIEN), /perimetre/)
+  await assert.rejects(() => lib.serruresDuLogement(sb(), COMPTE, BIEN, {}), /perimetre/)
+})
+
+test('relecture 2, constat 2 : un rattachement ANCIEN sans `user_id` (ou d\'un autre compte) compte quand même — la serrure reste écartée', async () => {
+  for (const autre of [null, 'compte-tiers']) {
+    const liens = [LIENS[0], { ...LIENS[1], property_id: 'chx-bulle' },
+      { id: 'pl7', user_id: autre, property_id: 'chx-autre', role: 'entree', locks: LIENS[1].locks }]
+    const s = await lib.serruresDuLogement(sb({ liens }), COMPTE, BIEN, { perimetre: ['chx-bulle'] })
+    assert.deepStrictEqual(s.map(x => x.id), ['lk-1'], `user_id du rattachement : ${autre}`)
+  }
+})
+
+test('relecture 2, constat 3 : une serrure rattachée sous la clé CIBLE de migration du logement reste au membre', async () => {
+  const enMigration = { ...BIEN, provider_property_id: 'b24-bulle', migration_target_property_id: 'chx-bulle' }
+  const s = await lib.serruresDuLogement(sb(), COMPTE, enMigration, { perimetre: ['b24-bulle', BIEN.id] })
+  assert.deepStrictEqual(s.map(x => x.id), ['lk-1', 'lk-2'])
+})
+
+test('relecture 2, constat 4 : 500 rattachements ou plus — on refuse, on ne laisse pas passer ce qui est coupé', async () => {
+  const beaucoup = Array.from({ length: 500 }, (_, i) => ({ id: 'px' + i, user_id: COMPTE, property_id: 'chx-bulle', role: 'entree', locks: LIENS[0].locks }))
+  await assert.rejects(() => lib.serruresDuLogement(sb({ liens: [...LIENS, ...beaucoup] }), COMPTE, BIEN, { perimetre: ['chx-bulle'] }), /borne/)
 })

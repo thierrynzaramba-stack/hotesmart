@@ -143,6 +143,10 @@ en écriture** (Q13). Spec : `spec-reglages-v5.md` §15.
   de son périmètre (porte d'immeuble partagée, ou rattachement ajouté à la main) lui est fermée :
   absente de la fenêtre, et 404 sur ses codes. La serrure doit aussi appartenir au compte du
   logement (`locks.user_id`). Le titulaire voit toutes les serrures de ses logements.
+  ⚠ **Limite connue (décembre 2026, Q14 en attente)** : la base laisse encore un membre
+  `reglages` en écriture modifier l'appareil d'une serrure du compte. Le serveur ne retient
+  que l'appareil inscrit sur la serrure : tant que cette écriture n'est pas réservée au
+  titulaire, un tel membre pourrait viser la porte d'un autre logement.
 - **Serrure non rattachée** (ex. Colomiers, archivé) : elle n'apparaît sur aucune fiche, donc
   plus de code manuel — décision Q9, on la rattachera le jour où elle resservira.
 - **Pannes dites, jamais tues** : clé absente (avec le chemin vers Réglages › Connexions), droits,
