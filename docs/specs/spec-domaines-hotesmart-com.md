@@ -212,7 +212,8 @@ autorisation CORS. Passager : un rechargement règle tout. Noté, pas corrigé.
 - **`vercel.json`**, en tête des `redirects` : pages de
   `hotesmart.vercel.app` → `https://www.hotesmart.com/:chemin`, **sauf toute
   forme de `/api`** (motif `/:chemin((?!/*[aA][pP][iI](?:/|$)).*)`), en
-  temporaire (`permanent: false`) jusqu'à la recette. La chaîne de requête
+  temporaire (`permanent: false`, 307) jusqu'à la recette, puis en définitif
+  (308) depuis le 9 décembre 2026 (§6 quater). La chaîne de requête
   suit. Compilé par `@vercel/routing-utils` 6 :
   `^(?:/((?!/*[aA][pP][iI](?:/|$)).*))$`. Renvoyés : `/`, `/login`,
   `/apicole`, `/pages/diagnostic`, `/apps/menages/public`, `/.well-known/…`.
@@ -270,6 +271,27 @@ main) et éprouve ces formes.
 
 Contre-épreuve : contre la tête d'avant (`b3104a7e`), les deux tests modifiés
 rougissent (webhooks en production, formes de `/api`).
+
+### 6 quater. Le renvoi passe en définitif (308)
+
+**Décision de Thierry du 9 décembre 2026**, après la recette en production du
+8 décembre (connexion, lien d'e-mail, liens, webhook Stripe de l'hôte, cron,
+retour de paiement : tout conforme). Dans `vercel.json`, la règle de renvoi
+des pages de `hotesmart.vercel.app` passe de `permanent: false` (307) à
+`permanent: true` (308). Rien d'autre ne change : même motif, même hôte, même
+destination ; `/api` n'est toujours jamais renvoyé.
+
+Ce que le 308 change, et pourquoi on l'a gardé en 307 jusque-là :
+- un navigateur et un moteur de recherche **retiennent** un 308 : l'ancienne
+  adresse est remplacée par www dans leurs signets, leur cache et leur index ;
+- ⚠ **ça ne se rattrape pas** : si un jour des pages devaient de nouveau être
+  servies sur `hotesmart.vercel.app`, les visiteurs déjà passés continueraient
+  d'être renvoyés par leur propre navigateur ;
+- les webhooks n'y sont pour rien : la règle ne couvre aucune forme de `/api`.
+
+Vérification après le merge : `curl -sI https://hotesmart.vercel.app/pages/login`
+rend `308` et `location: https://www.hotesmart.com/pages/login` ;
+`/api/cron` rend toujours 401, sans renvoi.
 
 ## 7. Case performance
 

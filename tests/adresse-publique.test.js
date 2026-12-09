@@ -138,7 +138,7 @@ test('LE TEST QUI COMPTE : plus aucune adresse du site recopiée dans le code se
   assert.deepEqual(copies, [], 'le domaine se lit dans lib/adresse-publique.js')
 })
 
-test('les pages de hotesmart.vercel.app renvoient vers www.hotesmart.com, jamais /api (D1)', () => {
+test('les pages de hotesmart.vercel.app renvoient vers www.hotesmart.com en 308, jamais /api (D1)', () => {
   const v = JSON.parse(lire('vercel.json'))
   const regle = (v.redirects || [])[0]
   // En TÊTE : une règle plus haut capterait l'ancienne adresse avant elle.
@@ -146,9 +146,10 @@ test('les pages de hotesmart.vercel.app renvoient vers www.hotesmart.com, jamais
     source: '/:chemin((?!/*[aA][pP][iI](?:/|$)).*)',
     has: [{ type: 'host', value: 'hotesmart.vercel.app' }],
     destination: 'https://www.hotesmart.com/:chemin',
-    // Temporaire tant que la recette n'est pas faite : un 308 se garde en
-    // cache chez le visiteur et ne se rattrape pas.
-    permanent: false
+    // DÉFINITIF (308) depuis la décision de Thierry du 9 décembre 2026, après
+    // la recette en production. ⚠ Un 308 reste en cache chez le visiteur : le
+    // défaire ne le rattrape pas (spec §6 quater).
+    permanent: true
   })
   // Le motif, tel que Vercel le compile (@vercel/routing-utils 6.6 :
   // `/:chemin(X)` devient `^(?:/(X))$`), reconstruit depuis la règle elle-même
