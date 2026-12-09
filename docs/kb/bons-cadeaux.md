@@ -344,11 +344,21 @@ après une annulation une ligne « Carte cadeau » : `recréditée de X le J`,
 - **Un recrédit se dit même si la réservation a été rétablie** : l'argent est
   revenu sur la carte.
 - **La fin du code au titulaire seul**, comme l'e-mail du voyageur : la carte
-  n'est même pas lue pour un membre.
+  n'est même pas lue pour un membre. `code_fin` est `NOT NULL` : son absence au
+  titulaire est une panne, et elle se dit « (code indisponible) ».
 - **Une panne n'est jamais une absence** : tentative illisible = « détail
-  indisponible » sur une réservation directe, rien sur une Airbnb ou Booking
-  (jamais payée par carte) ; journal illisible = état indisponible, montants
+  indisponible » sur une vente du moteur (`raw.meta.source`, ou toute directe
+  si `raw` manque), rien sur une Airbnb, une Booking ou une saisie à la main
+  (jamais payées par carte) ; journal illisible = état indisponible, montants
   gardés.
+- **Plusieurs annulations** (annulée, rétablie, annulée) : une seule dans le
+  délai suffit à dire « à vérifier ». Écart prudent et voulu : le dispatcher
+  ignore une annulation rétablie avant son passage, ce que la fiche ne peut pas
+  savoir ; mieux vaut faire regarder l'hôte que lui faire abandonner une carte
+  due.
+- **La parité est tenue par un test** (`tests/dispatch-carte-cadeau.test.js`) :
+  le consommateur 5 et `etatDuRecredit` sur les mêmes données, cinq politiques,
+  été et hiver, aux heures où le jour bascule.
 - **Coût** : la tentative se lit en parallèle de la réservation, filtrée
   `gift_card_cents > 0` (index partiel `booking_attempts_carte_resa_idx`) :
   +1 requête sur toute fiche ; +2 pour une vente par carte au titulaire (fin

@@ -342,11 +342,12 @@ module.exports = async function handler(req, res) {
           provider, snapshot: s, bookingId: ligne.booking_id
         })
       // La part carte, la part bancaire, la fin du code (titulaire seul) et
-      // l'etat du recredit : lus pour une vente payee par carte SEULEMENT —
-      // une reservation Airbnb ou Booking n'en paie aucune requete de plus.
+      // l'etat du recredit. Toute fiche paie la lecture de la tentative (plus
+      // haut, en parallele) ; les lectures qui suivent ne partent que pour une
+      // vente payee par carte.
       const carte = await carteDeLaFiche(supabase, {
         compte: gardeGet.compte, bookingId: ligne.booking_id, bienId: bienFiche ? bienFiche.id : null,
-        propertyRef: ligne.property_id, annulee, titulaire: gardeGet.titulaire, lue: await carteLue, snapshot: s
+        propertyRef: ligne.property_id, annulee, titulaire: gardeGet.titulaire, lue: await carteLue, snapshot: s, raw
       })
       requetesDetail += carte.requetes
       res.setHeader('Server-Timing',

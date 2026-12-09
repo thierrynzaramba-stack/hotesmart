@@ -33,6 +33,8 @@ const moduleResa = () => import('data:text/javascript,' + encodeURIComponent(
 const A = '11111111-1111-4111-8111-111111111111'        // titulaire
 const AUTRE = '22222222-2222-4222-8222-222222222222'    // un autre compte
 const M_LECTURE = '33333333-3333-4333-8333-333333333333' // membre : réservations en lecture
+const M_ICI = '44444444-4444-4444-8444-444444444444'     // membre : réservations en lecture, La bulle seulement
+const M_AILLEURS = '55555555-5555-4555-8555-555555555555' // membre : réservations en lecture, Cœur de vie 23 seulement
 const BIEN = 'aaaaaaaa-0000-4000-8000-000000000001'
 const BIEN_2 = 'aaaaaaaa-0000-4000-8000-000000000002'
 const BIEN_AUTRE = 'bbbbbbbb-0000-4000-8000-000000000001'
@@ -101,10 +103,13 @@ test('module commun : des CLÉS et des valeurs brutes, une ligne par part, la fi
   assert.deepEqual(M.presentationCarteCadeau({ indisponible: true }), [{ libelle: 'cal.gc_libelle', texte: 'cal.gc_indisponible' }])
   const l = M.presentationCarteCadeau({ carte_cents: 5000, banque_cents: 5900, devise: 'EUR', code_fin: 'AB12', recredit: null })
   assert.deepEqual(l, [
-    { libelle: 'cal.gc_paye_carte', centimes: 5000, codeFin: 'AB12' },
+    { libelle: 'cal.gc_paye_carte', centimes: 5000, codeFin: 'AB12', codeIndisponible: false },
     { libelle: 'cal.gc_paye_banque', centimes: 5900 }
   ])
-  assert.equal(M.presentationCarteCadeau({ carte_cents: 5000, banque_cents: 0 })[0].codeFin, null, 'sans fin de code, rien')
+  assert.equal(M.presentationCarteCadeau({ carte_cents: 5000, banque_cents: 0 })[0].codeFin, null, 'sans fin de code (membre), rien')
+  assert.equal(M.presentationCarteCadeau({ carte_cents: 5000, banque_cents: 0 })[0].codeIndisponible, false)
+  assert.equal(M.presentationCarteCadeau({ carte_cents: 5000, banque_cents: 0, code_indisponible: true })[0].codeIndisponible, true,
+    'au titulaire, une fin de code illisible se DIT')
   for (const [etat, cle] of [['en_cours', 'cal.gc_en_cours'], ['hors_delai', 'cal.gc_hors_delai'], ['a_verifier', 'cal.gc_a_verifier'],
     ['indisponible', 'cal.gc_indisponible'], ['inconnu', 'cal.gc_indisponible']]) {
     const x = M.presentationCarteCadeau({ carte_cents: 1, banque_cents: 1, recredit: { etat } })[2]
@@ -114,14 +119,19 @@ test('module commun : des CLÉS et des valeurs brutes, une ligne par part, la fi
   assert.equal(r.texte, 'cal.gc_recreditee')
   assert.equal(r.centimes, 5000)
   assert.match(r.jour, /^2026-12-(09|10)$/, 'le jour LOCAL de l\'instant')
+  // Sans instant lisible : une autre phrase, jamais « le » suivi de rien.
+  for (const le of [null, 'pas une date']) {
+    const x = M.presentationCarteCadeau({ carte_cents: 5000, banque_cents: 0, recredit: { etat: 'recreditee', montant_cents: 5000, le } })[2]
+    assert.deepEqual(x, { libelle: 'cal.gc_libelle', texte: 'cal.gc_recreditee_sans_date', centimes: 5000, jour: null }, String(le))
+  }
   // Au centime : un montant d'argent n'est pas arrondi à l'euro comme un prix.
   assert.equal(M.centimesIntl(5950, 'EUR', 'fr').replace(/[  ]/g, ' '), '59,50 €')
   assert.equal(M.centimesIntl(null, 'EUR', 'fr'), '')
 })
 
-test('les neuf textes existent dans les trois langues', () => {
-  const cles = ['cal.gc_a_verifier', 'cal.gc_code', 'cal.gc_en_cours', 'cal.gc_hors_delai', 'cal.gc_indisponible',
-    'cal.gc_libelle', 'cal.gc_paye_banque', 'cal.gc_paye_carte', 'cal.gc_recreditee']
+test('les onze textes existent dans les trois langues', () => {
+  const cles = ['cal.gc_a_verifier', 'cal.gc_code', 'cal.gc_code_indisponible', 'cal.gc_en_cours', 'cal.gc_hors_delai', 'cal.gc_indisponible',
+    'cal.gc_libelle', 'cal.gc_paye_banque', 'cal.gc_paye_carte', 'cal.gc_recreditee', 'cal.gc_recreditee_sans_date']
   for (const l of ['fr', 'en', 'es']) {
     const d = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'shared', 'i18n', l + '.json'), 'utf8'))
     for (const c of cles) assert.ok(d[c], `${l} : ${c}`)
@@ -214,7 +224,11 @@ const PERM = (id, membre, perms) => ({
   permissions: { profile_id: id, property_scope: 'all', property_ids: [], property_refs: [], reservations: 'none', messages: 'none',
     menages: 'none', prestataires: 'none', avis: 'none', reglages: 'none', facturation: 'none', equipe: 'none', ...perms }
 })
-const MEMBRES = [PERM('p-lec', M_LECTURE, { reservations: 'read', messages: 'read' })]
+const MEMBRES = [
+  PERM('p-lec', M_LECTURE, { reservations: 'read', messages: 'read' }),
+  PERM('p-ici', M_ICI, { reservations: 'read', property_scope: 'list', property_ids: [BIEN], property_refs: ['P1'] }),
+  PERM('p-ailleurs', M_AILLEURS, { reservations: 'read', property_scope: 'list', property_ids: [BIEN_2], property_refs: ['P2'] })
+]
 
 const SNAP = (extra = {}) => ({ provider: 'channex', status: 'confirmed', firstName: 'Léa', arrival: dans(30), departure: dans(32),
   source: 'Offline', amount: 109, currency: 'EUR', ...extra })
@@ -230,7 +244,11 @@ function PARC ({ tentatives, mouvements = [], evenements = [], snapshots } = {})
     bookings_snapshot: snapshots || [
       { user_id: A, booking_id: 'R1', property_id: 'P1', snapshot: SNAP(), raw: RAW_MOTEUR },
       { user_id: A, booking_id: 'R_AIRBNB', property_id: 'P1', snapshot: SNAP({ source: 'Airbnb' }), raw: {} },
-      { user_id: A, booking_id: 'R_SANS', property_id: 'P1', snapshot: SNAP(), raw: RAW_MOTEUR }
+      { user_id: A, booking_id: 'R_SANS', property_id: 'P1', snapshot: SNAP(), raw: RAW_MOTEUR },
+      // Une réservation directe SAISIE À LA MAIN (pas de marque du moteur) ;
+      // une directe dont le payload n'est pas au cœur.
+      { user_id: A, booking_id: 'R_MANUELLE', property_id: 'P1', snapshot: SNAP(), raw: { meta: {} } },
+      { user_id: A, booking_id: 'R_SANS_RAW', property_id: 'P1', snapshot: SNAP(), raw: null }
     ],
     booking_attempts: tentatives || [
       { id: T1, user_id: A, property_id: BIEN, provider_booking_id: 'R1', arrival: dans(30), amount_cents: 10900,
@@ -253,7 +271,7 @@ function PARC ({ tentatives, mouvements = [], evenements = [], snapshots } = {})
   }
 }
 
-const JETONS = { 'jeton-a': A, 'jeton-autre': AUTRE, 'jeton-lecture': M_LECTURE }
+const JETONS = { 'jeton-a': A, 'jeton-autre': AUTRE, 'jeton-lecture': M_LECTURE, 'jeton-ici': M_ICI, 'jeton-ailleurs': M_AILLEURS }
 const RECHARGES = ['../api/calendar', '../lib/require-permission', '../lib/permissions', '../lib/factures-voyageur',
   '../lib/calendrier-writer', '../lib/bons-cadeaux/fiche']
 
@@ -343,11 +361,14 @@ test('une vente directe SANS carte : rien (la tentative sans carte n\'est même 
 })
 
 test('LE TEST QUI COMPTE : la lecture de la tentative part EN PARALLÈLE de celle de la réservation', async () => {
-  const { etat } = await appelSeul({}, { retard: { bookings_snapshot: 40 } })
+  // Les deux lectures prennent 40 ms. En parallèle, chacune COMMENCE avant
+  // que l'autre FINISSE ; l'une après l'autre (un `await` de trop), non —
+  // quel que soit leur ordre (review de la dette 179, constat 1).
+  const { etat } = await appelSeul({}, { retard: { bookings_snapshot: 40, booking_attempts: 40 } })
   const ev = etat.evenements
-  const debut = ev.indexOf('debut:booking_attempts')
-  const finResa = ev.lastIndexOf('fin:bookings_snapshot')
-  assert.ok(debut >= 0 && debut < finResa, ev.join(' '))
+  const i = (x) => ev.indexOf(x)
+  assert.ok(i('debut:booking_attempts') >= 0 && i('debut:booking_attempts') < i('fin:bookings_snapshot'), ev.join(' '))
+  assert.ok(i('debut:bookings_snapshot') >= 0 && i('debut:bookings_snapshot') < i('fin:booking_attempts'), ev.join(' '))
 })
 
 test('un membre en LECTURE : les montants et l\'état, jamais la fin du code — et la carte n\'est même pas lue', async () => {
@@ -356,6 +377,23 @@ test('un membre en LECTURE : les montants et l\'état, jamais la fin du code —
   assert.deepEqual(r.corps.carteCadeau, { carte_cents: 5000, banque_cents: 5900, devise: 'EUR', recredit: null })
   assert.ok(!JSON.stringify(r.corps).includes('AB12'))
   assert.equal(lectures(etat, 'gift_cards').length, 0)
+})
+
+test('un membre limité à UN bien : la carte de son bien, sans le code ; la fiche d\'un autre bien est refusée AVANT toute lecture', async () => {
+  const ici = await appelSeul({ jeton: 'jeton-ici' })
+  assert.equal(ici.r.code, 200, JSON.stringify(ici.r.corps))
+  assert.deepEqual(ici.r.corps.carteCadeau, { carte_cents: 5000, banque_cents: 5900, devise: 'EUR', recredit: null })
+  assert.equal(lectures(ici.etat, 'gift_cards').length, 0)
+  const ailleurs = await appelSeul({ jeton: 'jeton-ailleurs' })
+  assert.equal(ailleurs.r.code, 403)
+  assert.equal(ailleurs.r.corps.carteCadeau, undefined)
+  for (const t of ['booking_attempts', 'gift_cards', 'gift_card_movements', 'booking_change_events']) {
+    assert.equal(lectures(ailleurs.etat, t).length, 0, t)
+  }
+  // Un autre compte, sur ce bien : refusé aussi.
+  const autre = await appelSeul({ jeton: 'jeton-autre' })
+  assert.equal(autre.r.code, 403)
+  assert.equal(lectures(autre.etat, 'booking_attempts').length, 0)
 })
 
 test('une tentative d\'un AUTRE bien du compte, ou d\'un autre compte : pas affichée sur cette fiche', async () => {
@@ -430,19 +468,30 @@ test('LE TEST QUI COMPTE : une panne n\'est jamais une absence — et ne fait ja
   const direct = await appelSeul({}, { panne: { booking_attempts: true } })
   assert.equal(direct.r.code, 200)
   assert.deepEqual(direct.r.corps.carteCadeau, { indisponible: true })
-  // La même panne sur une fiche Airbnb : rien — une vente Airbnb n'est jamais payée par carte.
-  const airbnb = await appelSeul({ booking: 'R_AIRBNB' }, { panne: { booking_attempts: true } })
-  assert.equal(airbnb.r.code, 200)
-  assert.equal(airbnb.r.corps.carteCadeau, null)
+  // La même panne sur une fiche Airbnb, ou sur une réservation SAISIE À LA
+  // MAIN : rien — ni l'une ni l'autre n'est jamais payée par carte (review de
+  // la dette 179, constat 2).
+  for (const booking of ['R_AIRBNB', 'R_MANUELLE']) {
+    const x = await appelSeul({ booking }, { panne: { booking_attempts: true } })
+    assert.equal(x.r.code, 200, booking)
+    assert.equal(x.r.corps.carteCadeau, null, booking)
+  }
+  // Une directe dont le payload manque au cœur : on ne sait pas, on le dit.
+  const sansRaw = await appelSeul({ booking: 'R_SANS_RAW' }, { panne: { booking_attempts: true } })
+  assert.deepEqual(sansRaw.r.corps.carteCadeau, { indisponible: true })
   // Le recrédit illisible : les montants restent, l'état dit « indisponible ».
   const mvt = await appelSeul({}, { tables: PARC({ snapshots: ANNULEE() }), panne: { gift_card_movements: true } })
   assert.deepEqual(mvt.r.corps.carteCadeau, { carte_cents: 5000, banque_cents: 5900, devise: 'EUR', code_fin: 'AB12', recredit: { etat: 'indisponible' } })
   // Le journal des annulations illisible : « indisponible », pas « à vérifier ».
   const ev = await appelSeul({}, { tables: PARC({ snapshots: ANNULEE() }), panne: { booking_change_events: true } })
   assert.deepEqual(ev.r.corps.carteCadeau.recredit, { etat: 'indisponible' })
-  // La carte illisible : les montants et l'état restent, la fin du code manque.
+  // La carte illisible : les montants et l'état restent, et la fin du code
+  // manquante se DIT au titulaire (review de la dette 179, constat 3).
   const code = await appelSeul({}, { panne: { gift_cards: true } })
-  assert.deepEqual(code.r.corps.carteCadeau, { carte_cents: 5000, banque_cents: 5900, devise: 'EUR', recredit: null })
+  assert.deepEqual(code.r.corps.carteCadeau, { carte_cents: 5000, banque_cents: 5900, devise: 'EUR', recredit: null, code_indisponible: true })
+  // Au membre, rien à dire : il ne reçoit jamais la fin du code.
+  const membre = await appelSeul({ jeton: 'jeton-lecture' }, { panne: { gift_cards: true } })
+  assert.deepEqual(membre.r.corps.carteCadeau, { carte_cents: 5000, banque_cents: 5900, devise: 'EUR', recredit: null })
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -522,6 +571,25 @@ for (const large of [true, false]) {
         assert.deepEqual(l.find(([x]) => x === 'Payé par carte cadeau'), ['Payé par carte cadeau', '50,00 €'], 'sans fin de code : le montant seul')
       } finally { b.fermer() }
     }
+  })
+
+  test(`${ecran} — une fin de code piégée s'affiche en TEXTE ; une fin de code illisible se dit ; un recrédit sans date ne finit pas sur « le »`, async () => {
+    const piege = '<img src=x onerror="window.__pirate=1">'
+    const b = bancFiche({ large, carteCadeau: { carte_cents: 5000, banque_cents: 5900, devise: 'EUR', code_fin: piege,
+      recredit: { etat: 'recreditee', montant_cents: 5000, le: null } } })
+    try {
+      const zone = await ouvrirFiche(b, { large })
+      assert.equal(zone.querySelector('img'), null, 'aucune balise injectée')
+      assert.equal(b.window.__pirate, undefined)
+      const l = lignes(zone)
+      assert.deepEqual(l.find(([x]) => x === 'Payé par carte cadeau'), ['Payé par carte cadeau', n(`50,00 € (code …${piege})`)])
+      assert.deepEqual(l.find(([x]) => x === 'Carte cadeau'), ['Carte cadeau', 'recréditée de 50,00 €'])
+    } finally { b.fermer() }
+    const b2 = bancFiche({ large, carteCadeau: { carte_cents: 5000, banque_cents: 5900, devise: 'EUR', code_indisponible: true, recredit: null } })
+    try {
+      const l = lignes(await ouvrirFiche(b2, { large }))
+      assert.deepEqual(l.find(([x]) => x === 'Payé par carte cadeau'), ['Payé par carte cadeau', '50,00 € (code indisponible)'])
+    } finally { b2.fermer() }
   })
 
   test(`${ecran} — une lecture en panne se DIT ; une vente sans carte n'affiche rien`, async () => {

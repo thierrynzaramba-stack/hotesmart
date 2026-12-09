@@ -162,16 +162,19 @@ export function presentationCarteCadeau (cc) {
   // Une panne n'est pas une absence : on DIT que le détail manque.
   if (cc.indisponible) return [{ libelle: 'cal.gc_libelle', texte: 'cal.gc_indisponible' }]
   const lignes = [
-    { libelle: 'cal.gc_paye_carte', centimes: Number(cc.carte_cents) || 0, codeFin: cc.code_fin || null },
+    { libelle: 'cal.gc_paye_carte', centimes: Number(cc.carte_cents) || 0, codeFin: cc.code_fin || null, codeIndisponible: !!cc.code_indisponible },
     { libelle: 'cal.gc_paye_banque', centimes: Number(cc.banque_cents) || 0 }
   ]
   const r = cc.recredit
   if (r && r.etat) {
+    const recreditee = r.etat === 'recreditee'
+    const jour = recreditee ? jourLocalDe(r.le) : null
     lignes.push({
       libelle: 'cal.gc_libelle',
-      texte: CLES_RECREDIT[r.etat] || 'cal.gc_indisponible',
-      centimes: r.etat === 'recreditee' ? Number(r.montant_cents) || 0 : null,
-      jour: r.etat === 'recreditee' ? jourLocalDe(r.le) : null
+      // Sans instant lisible, la phrase ne finit pas sur « le » suivi de rien.
+      texte: recreditee ? (jour ? 'cal.gc_recreditee' : 'cal.gc_recreditee_sans_date') : (CLES_RECREDIT[r.etat] || 'cal.gc_indisponible'),
+      centimes: recreditee ? Number(r.montant_cents) || 0 : null,
+      jour
     })
   }
   return lignes

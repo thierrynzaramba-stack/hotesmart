@@ -1580,3 +1580,30 @@ Règle et lecture : KB §3.17. Fichiers : `lib/bons-cadeaux/fiche.js` (neuf),
 | Airbnb, AVANT | 3 | 596 | 630 à 900 ms |
 | directe sans carte, AVANT | 3 | 574 | 378 à 1 158 ms |
 | APRÈS | à mesurer sur staging à la recette (attendu : 4, +19 octets ; vente par carte 6, annulée 7) | | |
+
+**Review** (une, indépendante ; trace : `docs/recette/reviews-dette-179.md`) :
+arbre `/home/claude/hotesmart-fiche-carte`, plage
+`d98125fe8da4d80645f124fed4908126211ca8d9..3141f86a1c2455ad7156f1d77b3bfba8690f3c3d`.
+Aucun constat de sécurité, aucun bloquant ; huit mineurs, corrigés sans
+nouvelle review (règle « une review par commit ») :
+
+1. le test du parallélisme passait contre un `await` de trop → les deux
+   lectures retardées, chacune doit commencer avant la fin de l'autre ;
+2. une panne disait « indisponible » sur les réservations saisies à la main →
+   règle de la vente du moteur (`raw.meta.source`), « directe » seulement sans
+   `raw` ;
+3. une fin de code illisible disparaissait sans le dire → « (code
+   indisponible) » au titulaire ;
+4. plusieurs annulations : écart prudent gardé et écrit (KB §3.17) ; borne du
+   journal portée à 100 lignes ;
+5. la mesure APRÈS se fait sur staging à la recette (ligne ci-dessus) ;
+6. un commentaire de `api/calendar.js` disait qu'une fiche Airbnb ne payait
+   aucune requête de plus → corrigé (+1) ;
+7. « Paid by card » → « Paid by bank card » ; un recrédit sans instant lisible
+   a sa phrase, sans « le » suivi de rien ;
+8. tests ajoutés : fin de code piégée rendue en texte, membre limité à un bien
+   (et refus avant toute lecture sur un autre bien), parité dispatcher / fiche.
+
+Mutants tués après correctifs : jour UTC au lieu de Paris (parité), `await` de
+la tentative (parallélisme), règle « directe » seule sur panne, fin de code
+manquante tue.

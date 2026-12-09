@@ -2245,7 +2245,8 @@ function ouvrirFicheResa (bienId, resaId) {
     for (const l of presentationCarteCadeau(d.carteCadeau)) {
       const valeur = l.texte
         ? t(l.texte, { montant: centimesIntl(l.centimes, deviseCarte, langue()), date: l.jour ? dateIntl(l.jour, langue()) : '' })
-        : centimesIntl(l.centimes, deviseCarte, langue()) + (l.codeFin ? ' ' + t('cal.gc_code', { fin: l.codeFin }) : '')
+        : centimesIntl(l.centimes, deviseCarte, langue()) + (l.codeFin ? ' ' + t('cal.gc_code', { fin: l.codeFin })
+          : l.codeIndisponible ? ' ' + t('cal.gc_code_indisponible') : '')
       deco.push([t(l.libelle), valeur])
     }
     // Taxe de sejour NON incluse dans le total : collectee en sus (montant
