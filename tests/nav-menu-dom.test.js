@@ -53,3 +53,19 @@ test('le drapeau `directe` l\'emporte sur celui des Réglages, dans les deux sen
   assert.ok(!menu({ reglages: true, directe: false }).liens.includes('/apps/reservation-directe'))
   assert.ok(menu({ reglages: false, directe: true }).liens.includes('/apps/reservation-directe'))
 })
+
+// ─── L'ancien menu latéral (components/sidebar.js) ─────────────────────────
+// Décision Q10 de Thierry (9 décembre 2026) : ses entrées mènent à leur
+// rubrique de Réglages, et « Booking & Airbnb » est retirée (Q5).
+test('ancien menu : chaque entrée de configuration et de compte mène à sa rubrique, plus aucune vers une page-renvoi', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'sidebar.js'), 'utf8')
+    .replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*\/\/.*$/gm, '')
+  for (const ancienne of ["'/connexions'", 'href="/connexions"', "'/apps/serrures'", "'/apps/sms'", 'href="/pages/compte.html"', 'href="/abonnement"', 'href="/apps/reservation-directe/paiements"']) {
+    assert.ok(!src.includes(ancienne), `l'ancien menu mène encore à ${ancienne}`)
+  }
+  assert.ok(!src.includes('Booking & Airbnb'))
+  for (const rubrique of ['href="/settings?onglet=connexions"', 'href="/settings?onglet=compte"', 'href="/settings?onglet=abonnement"',
+    "'/settings?onglet=connexions#brevo'", 'href="/settings?onglet=connexions#stripe"']) {
+    assert.ok(src.includes(rubrique), `rubrique absente : ${rubrique}`)
+  }
+})
