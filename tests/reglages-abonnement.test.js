@@ -267,6 +267,37 @@ test('« Gérer le paiement » et « Mettre à jour la CB » ouvrent le portail 
   assert.equal(texte(vide.$('msg-abonnement')), 'Le portail de paiement n’a pas pu s’ouvrir.')
 })
 
+test('recette du 9 décembre 2026 (décision de Thierry) : une PANNE de Stripe (5xx) ne montre jamais son message brut — l\'hôte lit la phrase traduite, sur les trois gestes', async () => {
+  // Vu sur staging : « You must provide one of `price` or `price_data` for
+  // each line item when using prices. », affiché tel quel sous les cartes.
+  const BRUT = 'You must provide one of `price` or `price_data` for each line item when using prices.'
+  const essai = await ouvrir({ reponses: { 'POST /api/stripe?action=create_checkout': { status: 500, corps: { error: BRUT } } } })
+  await essai.cliquer(carte(essai, 'guestflow').querySelector('[data-geste="demarrer"]'))
+  await essai.cliquer(essai.$('abo-q-confirmer'))
+  assert.equal(texte(essai.$('msg-abonnement')), 'Impossible d’ouvrir le paiement pour le moment.')
+  assert.deepEqual(essai.journal.navigations, [])
+
+  const ann = await ouvrir({ reponses: {
+    '/api/ecran/abonnement': ECRAN([{ module: 'guestflow', status: 'trialing' }]),
+    'POST /api/stripe?action=cancel_subscription': { status: 500, corps: { error: BRUT } }
+  } })
+  await ann.cliquer(carte(ann, 'guestflow').querySelector('[data-geste="annuler"]'))
+  assert.equal(texte(ann.$('msg-abonnement')), 'Une erreur est survenue.')
+
+  const port = await ouvrir({ reponses: {
+    '/api/ecran/abonnement': ECRAN([{ module: 'guestflow', status: 'trialing' }]),
+    'POST /api/stripe?action=portal': { status: 502, corps: { error: BRUT } }
+  } })
+  await port.cliquer(carte(port, 'guestflow').querySelector('[data-geste="portail"]'))
+  assert.equal(texte(port.$('msg-abonnement')), 'Le portail de paiement n’a pas pu s’ouvrir.')
+
+  // En anglais aussi : la phrase vient du dictionnaire, pas du serveur.
+  const en = await ouvrir({ langue: 'en', reponses: { 'POST /api/stripe?action=create_checkout': { status: 500, corps: { error: BRUT } } } })
+  await en.cliquer(carte(en, 'guestflow').querySelector('[data-geste="demarrer"]'))
+  await en.cliquer(en.$('abo-q-confirmer'))
+  assert.equal(texte(en.$('msg-abonnement')), 'The payment cannot be opened right now.')
+})
+
 test('LE TEST QUI COMPTE (sécurité) : un état inconnu ou une quantité venue du serveur ne peuvent pas injecter de balise', async () => {
   const b = await ouvrir({ reponses: { '/api/ecran/abonnement': ECRAN([{ module: 'menage', status: '<img src=x onerror="window.__pirate=1">', quantity: '<b>3</b>' }]) } })
   const c = carte(b, 'menage')

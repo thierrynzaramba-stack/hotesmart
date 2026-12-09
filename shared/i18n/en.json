@@ -2334,7 +2334,7 @@
   "reglages.abo_q_nombre": "Number",
   "reglages.abo_q_confirmer": "Start my trial",
   "reglages.abo_redirection": "Redirecting to Stripe…",
-  "reglages.abo_err_paiement": "Could not create the payment.",
+  "reglages.abo_err_paiement": "The payment cannot be opened right now.",
   "reglages.abo_err_reseau": "Network error. Try again.",
   "reglages.abo_err_portail": "The payment portal could not open.",
   "reglages.abo_erreur": "Something went wrong.",
