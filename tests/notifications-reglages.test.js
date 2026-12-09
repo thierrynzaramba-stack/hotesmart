@@ -38,19 +38,23 @@ const NUIT = { debut: '22:00', fin: '07:00', jours: [1, 2, 3, 4, 5, 6, 7] }
 
 // ─── 1. Le catalogue ────────────────────────────────────────────────────────
 
-test('le catalogue : quinze événements, codes et lettres uniques, chacun dans un groupe connu', () => {
+test('le catalogue : seize événements, codes et lettres uniques, chacun dans un groupe connu', () => {
   const E = catalogue.EVENEMENTS
-  assert.equal(E.length, 15)
-  assert.equal(new Set(E.map(e => e.code)).size, 15)
-  assert.deepEqual(E.map(e => e.lettre).sort(), 'abcdefghijklmno'.split(''))
+  assert.equal(E.length, 16)
+  assert.equal(new Set(E.map(e => e.code)).size, 16)
+  assert.deepEqual(E.map(e => e.lettre).sort(), 'abcdefghijklmnop'.split(''))
+  // p (étape 3 des événements yield, 8 décembre 2026) : groupe Prix, domaine
+  // réglages EN ÉCRITURE (ceux qui peuvent resserrer), non urgent.
+  assert.deepEqual(catalogue.evenement('dates_evenement'), { ...catalogue.evenement('dates_evenement'), lettre: 'p', groupe: 'prix', domaine: 'reglages', ecriture: true, urgent: false })
   // o, trouvé à l'inventaire du 2c (Q27) : dans le groupe Avis, non urgent.
   assert.deepEqual(catalogue.evenement('evaluation_voyageur'), { ...catalogue.evenement('evaluation_voyageur'), lettre: 'o', groupe: 'avis', domaine: 'avis', urgent: false })
   const groupes = new Set(catalogue.GROUPES.map(g => g.code))
   for (const e of E) assert.ok(groupes.has(e.groupe), `${e.code} : groupe ${e.groupe} inconnu`)
   // k (la pause automatique) est le seul sans domaine : titulaire seul (§5).
   assert.deepEqual(E.filter(e => e.domaine === null).map(e => e.lettre), ['k'])
-  // a (la surréservation) est le seul qui exige l'écriture : ceux qui peuvent l'acquitter.
-  assert.deepEqual(E.filter(e => e.ecriture).map(e => e.lettre), ['a'])
+  // a (la surréservation) et p (les dates d'un événement) exigent l'écriture :
+  // on ne prévient que ceux qui peuvent agir.
+  assert.deepEqual(E.filter(e => e.ecriture).map(e => e.lettre), ['a', 'p'])
 })
 
 test('LE TEST QUI COMPTE : les défauts de Thierry — urgent a, b, h, j ; notification et e-mail sans SMS, deux exceptions (Q16, Q23, Q26, Q28)', () => {
@@ -273,9 +277,9 @@ function baseReglages (lignes = []) {
 
 const toutCoche = () => Object.fromEntries(catalogue.EVENEMENTS.map(e => [e.code, { push: true, email: true, sms: true, urgent: false }]))
 
-test('effectifs : une personne sans ligne a les quinze défauts ; une ligne partielle se fusionne', () => {
+test('effectifs : une personne sans ligne a les seize défauts ; une ligne partielle se fusionne', () => {
   const vide = reglages.effectifs(null)
-  assert.equal(Object.keys(vide.evenements).length, 15)
+  assert.equal(Object.keys(vide.evenements).length, 16)
   assert.deepEqual(vide.evenements.surreservation, { push: true, email: true, sms: true, urgent: true })
   assert.deepEqual(vide.evenements.message_voyageur, { push: true, email: false, sms: false, urgent: false })
   assert.deepEqual(vide.plages, [])
@@ -396,7 +400,7 @@ test('GET : le tableau dans l\'ordre du catalogue, avec MES réglages, jamais ce
     assert.deepEqual(avis, { code: 'avis', libelle: 'Nouvel avis', groupe: 'avis', push: false, email: false, sms: true, urgent: true })
     assert.deepEqual(r.corps.plages, [NUIT])
     assert.equal(r.corps.langue, 'en')
-    assert.deepEqual(r.corps.groupes.map(g => g.code), ['reservations', 'messages', 'menages', 'avis'])
+    assert.deepEqual(r.corps.groupes.map(g => g.code), ['reservations', 'messages', 'menages', 'avis', 'prix'])
     const b = await appeler({ jeton: 'jeton-b' })
     assert.equal(b.corps.langue, 'es')
     assert.deepEqual(b.corps.plages, [{ debut: '01:00', fin: '02:00', jours: [1] }])

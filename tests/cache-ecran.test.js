@@ -183,7 +183,7 @@ test('la liste des blocs jamais gardes couvre les deux etats critiques de cet ec
   // rend.
   const { _interne } = charger()
   for (const bloc of ['etats_arrivee', 'alarmes', 'taches', 'arrivees', 'conversations',
-    'derniers_avis']) {
+    'derniers_avis', 'dates_a_preciser']) {
     assert.ok(_interne.JAMAIS_GARDES.includes(bloc), `${bloc} n'est plus protege`)
   }
   // Et le champ critique a l'interieur d'un bloc garde.
