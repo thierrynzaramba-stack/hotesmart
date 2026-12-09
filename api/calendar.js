@@ -43,6 +43,7 @@ const { taxeSejourDe } = require('../lib/taxe-sejour/lecture')
 // La facture du voyageur sur la fiche (etape 2b) : lecture et etat, UNE regle
 // avec l'endpoint des gestes (api/factures-voyageur.js).
 const FV = require('../lib/factures-voyageur')
+const { lireTentativeCarte, carteDeLaFiche } = require('../lib/bons-cadeaux/fiche')
 
 // Le detail par nuit TEL QUE LE CANAL LE SERT (Channex : rooms[].days en
 // objet date -> montant, ou rooms[].meta.days_breakdown en tableau). Beds24
@@ -282,6 +283,11 @@ module.exports = async function handler(req, res) {
       requetesDetail++
       const factureLue = FV.lireDemandeDeLaFiche(gardeGet.compte, String(req.query.booking), { db: supabase })
         .catch(e => { console.error('[calendar] lecture facture', e.message); return { ok: false } })
+      // La CARTE CADEAU d'une vente du moteur (dette 179, spec bons cadeaux
+      // §17.6) : la tentative est lue EN PARALLELE, bornee au compte et aux
+      // biens de la garde, et seulement si elle porte une carte. Ne leve pas.
+      requetesDetail++
+      const carteLue = lireTentativeCarte(supabase, { compte: gardeGet.compte, bookingId: String(req.query.booking), biens: ownedIds })
       const lireDetail = (avecRaw) => supabase
         .from('bookings_snapshot')
         .select('booking_id, property_id, snapshot' + (avecRaw ? ', raw' : ''))
@@ -335,6 +341,15 @@ module.exports = async function handler(req, res) {
           ecritureMessages: peutEcrire(gardeGet.contexte, 'messages', cibleFiche),
           provider, snapshot: s, bookingId: ligne.booking_id
         })
+      // La part carte, la part bancaire, la fin du code (titulaire seul) et
+      // l'etat du recredit. Toute fiche paie la lecture de la tentative (plus
+      // haut, en parallele) ; les lectures qui suivent ne partent que pour une
+      // vente payee par carte.
+      const carte = await carteDeLaFiche(supabase, {
+        compte: gardeGet.compte, bookingId: ligne.booking_id, bienId: bienFiche ? bienFiche.id : null,
+        propertyRef: ligne.property_id, annulee, titulaire: gardeGet.titulaire, lue: await carteLue, snapshot: s, raw
+      })
+      requetesDetail += carte.requetes
       res.setHeader('Server-Timing',
         `db;desc="${requetesDetail} req (plancher : biens et droits non comptes)";dur=${Date.now() - t0Detail}`)
       return res.status(200).json({
@@ -361,7 +376,8 @@ module.exports = async function handler(req, res) {
           return l.length ? l : null
         })(),
         currency: s.currency || null,
-        facture
+        facture,
+        carteCadeau: carte.carteCadeau
       })
     }
 

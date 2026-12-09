@@ -184,3 +184,35 @@ test('LE TEST QUI COMPTE (review 2, constat 4) : une annulation Airbnb ou Bookin
   }
 })
 
+
+// ─── La parité avec la fiche de réservation (dette 179) ─────────────────────
+// La fiche (lib/bons-cadeaux/fiche.js `etatDuRecredit`) ne relit pas de
+// decision : quand aucun recredit n'est ecrit, elle REJOUE celle de ce
+// consommateur. Si l'un change sa regle de delai ou sa base de date (le jour
+// de l'evenement, a Paris), ce test rougit — sans lui, « si l'une change,
+// l'autre suit » n'etait qu'une phrase (review de la dette 179, constat 8).
+test('LE TEST QUI COMPTE : PARITÉ — le dispatcher rend la carte exactement quand la fiche, sans recrédit écrit, dirait « à vérifier »', async () => {
+  const FC = require('../lib/bons-cadeaux/fiche')
+  const heures = ['T08:00:00Z', 'T21:30:00Z', 'T22:30:00Z', 'T23:30:00Z']
+  let rendus = 0; let gardes = 0
+  // Été (Paris = UTC+2) et hiver (Paris = UTC+1) : les bascules de jour diffèrent.
+  for (const arrival of ['2099-07-20', '2099-01-20']) {
+    for (const politique of ['j14', 'j7', 'flexible_j2', 'non_remboursable', null]) {
+      for (let j = -16; j <= 0; j++) {
+        const d = new Date(`${arrival}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + j)
+        for (const h of heures) {
+          const created_at = d.toISOString().slice(0, 10) + h
+          const tentative = { id: 't-1', user_id: 'u1', arrival, cancellation_policy: politique, gift_card_id: 'bon-1', gift_card_cents: 8000 }
+          remise({ tentative })
+          await consommateurCarteCadeau(ev({ created_at }), CTX, ANNULEE)
+          const rendu = etat.rpcs.length === 1
+          const fiche = FC.etatDuRecredit({ tentative, recredit: null, annulee: true,
+            evenements: [{ type: 'cancelled', created_at, processed_at: '2099-12-31T00:00:00Z' }] })
+          assert.equal(fiche.etat, rendu ? 'a_verifier' : 'hors_delai', `${politique}, arrivée ${arrival}, annulée ${created_at}`)
+          if (rendu) rendus++; else gardes++
+        }
+      }
+    }
+  }
+  assert.ok(rendus > 50 && gardes > 50, `les deux issues sont éprouvées (${rendus} / ${gardes})`)
+})
