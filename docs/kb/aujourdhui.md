@@ -30,7 +30,7 @@ appels qui restent, et ce qu'ils portent :
 
 | appel | ce qu'il porte | jusqu'à quand |
 |---|---|---|
-| `GET /api/ecran/aujourdhui` | biens, à valider, alarmes, état du code, fils existants, notes, les 4 compteurs | — |
+| `GET /api/ecran/aujourdhui` | biens, à valider, alarmes, **dates d'événement à préciser** (4d, étape 3), état du code, fils existants, notes, les 4 compteurs | — |
 | `GET /api/menages?from=&to=+400` | arrivées, départs, occupé ce soir, prochaine arrivée, ménages | lot (d) : devient `/api/ecran/menages` |
 | `GET /api/yield` ×2 par bien | CA 30 j, occupation, min/max mensuels | lot (c) : tables de résumé |
 
@@ -54,7 +54,8 @@ sortie par un seul geste partagé, `purgerCachesLocaux` : déconnexion, autre
 utilisateur sur le poste, suppression de compte, et les deux boutons de la page
 d'invitation — « rejoindre » et « ce n'est pas moi »). Il ne garde QUE la liste des biens, les notes et les quatre
 compteurs — ce qui ne périme pas en une heure. Sont retirés **à l'écriture** :
-l'état du code d'accès, les alarmes, **les tâches** (elles portent le code
+l'état du code d'accès, les alarmes, **les dates d'événement à préciser** (une
+alerte éteinte par l'hôte ne doit pas revenir du cache), **les tâches** (elles portent le code
 d'accès en clair dans `summary` et `suggested_reply`), les arrivées, les fils,
 et **le compte de surréservation** — un champ à l'intérieur d'un bloc gardé,
 que l'interdit 2 nomme. Le premier affichage ne rend donc ni « À valider » ni le sous-titre
@@ -252,3 +253,24 @@ Spec et décisions de Thierry : `docs/specs/spec-revenus-comparables.md` §7.
   « n'est plus retenu ».
 - **Dette préexistante 157** (spec §7.8, `docs/kb/dettes-v1.md`) : la lecture
   de la bande garde `.limit(5000)` contre un plafond PostgREST de 1 000 lignes.
+
+## Les dates d'événement à préciser (sous-lot 4d, étape 3, 8 décembre 2026)
+
+Bloc `dates_a_preciser` de `GET /api/ecran/aujourdhui` : les éditions d'un
+événement à date variable dont les dates sont encore **probables** et dont le
+**rappel est arrivé**, et dont la période **n'est pas finie**
+(`yield_events.dates_probables`, `rappel_le ≤ aujourd'hui ≤ date_fin`).
+Droits **`reglages` et `reservations` en lecture** (celui de l'événement, et
+celui de la page des événements où mène la carte) ; borné au
+périmètre en **UUID** (`yield_events.property_id` est un `uuid`) ; les **biens
+archivés** écartés par une seconde lecture, faite **seulement** s'il y a une
+ligne ; plafond de 25, annoncé dans `tronquees`. `null` = droit refusé ou
+lecture en échec (nommée dans `indisponibles`), jamais « aucune ».
+
+La page les montre dans la **zone des alertes**, après les alarmes, **sans
+bouton d'acquittement** : la carte (« Préciser les dates », ou « Voir
+l'événement » pour qui ne peut pas écrire) mène à l'édition
+(`/apps/yield/evenements?bien=…&evenement=…`), et c'est l'**état de
+l'événement** qui l'éteint — resserrer ses dates, ou « les dates sont les
+bonnes » (décision 5 de Thierry : « jusqu'à ce que l'hôte ait agi »). Détail :
+`docs/kb/evenements-yield.md` §10.

@@ -108,7 +108,8 @@ import {
   selectionTout, operationsPourNiveau, operationsPourRetrait, operationsPourLigne, phraseEnregistre, etiquetteNiveau,
   libellePosition, largeurAffichee, nuitsTenuesAilleurs, nomDeCle, POSITIONS_PAR_GESTE, ID_SANS_EVENEMENT,
   estimerLargeur, BROUILLON_VIDE, corpsDeLAjout, erreurDAjout, rendreNouvelEvenement, nomEvenement,
-  corpsDesDates, erreurDeModif, messageDates, messageRecurrence, periodeLisible
+  corpsDesDates, erreurDeModif, messageDates, messageRecurrence, periodeLisible,
+  suiteDeLAjout, champDuRefus, jourLisible
 } from '/shared/yield-evenements-rendu.js'
 
 initErrorHandler()
@@ -234,6 +235,7 @@ function oublierGestes () {
   etat.annonce = null
   etat.dates = null
   etat.rec = null
+  etat.rappel = null
 }
 
 const evenementOuvert = () => (etat.data && etat.ouvert ? (etat.data.evenements || []).find(e => idEvenement(e) === etat.ouvert) || null : null)
@@ -325,7 +327,8 @@ function peindre () {
   $('[data-bind="liste"]').innerHTML = rendreListe(d, etat.idx, {
     filtre: etat.filtre, ouvert: etat.ouvert, nuit: etat.nuit, ecrire: peutRegler(), choix: etat.choix,
     geste: etat.geste, message: etat.message, occupe: etat.occupe, cransConfirmer: etat.cransConfirmer,
-    couches: etat.couches, couchesMessage: etat.couchesMessage, pied: etat.pied, dates: etat.dates, rec: etat.rec
+    couches: etat.couches, couchesMessage: etat.couchesMessage, pied: etat.pied, dates: etat.dates, rec: etat.rec,
+    rappel: etat.rappel
   }, fmt, jourLong)
 }
 
@@ -694,8 +697,9 @@ async function creerEvenement () {
     const cree = (r.data && r.data.evenement) || {}
     // 4d, étape 2 : une date fixe dont l'édition suivante tombe dans les 12 mois
     // revient tout de suite — on le dit.
-    const rv = r.data && r.data.revenue
-    const revenue = rv && rv.debut && rv.fin ? ' ' + t('yfe.ajout_revenue', { periode: periodeLisible(rv.debut, rv.fin, fmt) }) : ''
+    // 4d, étape 3 : une période probable et son rappel, ou l'édition probable
+    // revenue tout de suite, le disent aussi.
+    const revenue = suiteDeLAjout(r.data, fmt)
     // ⚠ LE BROUILLON NE SE VIDE QU'APRÈS UN AJOUT RÉUSSI.
     etat.ajout = { ...BROUILLON_VIDE }
     etat.perime = true
@@ -742,7 +746,7 @@ async function creerEvenement () {
   etat.occupe = false
   etat.ajout.message = erreurDAjout(r, t, d.limites)
   etat.ajout.invalide = r && r.data && /^nom/.test(String(code || '')) ? 'nom'
-    : r && r.data && /^periode/.test(String(code || '')) ? 'dates' : null
+    : r && r.data ? champDuRefus(code) : null
   peindre()
   focusSur('[data-nouvel-creer]')
 }
@@ -838,6 +842,7 @@ async function enregistrerDates () {
   const bien = etat.data.bien
   const idLigne = e.id
   const nom = nomEvenement(e, t, fmt.francais)
+  const etaitProbable = e.dates_probables === true
   etat.occupe = true
   b.message = null
   b.invalide = null
@@ -849,7 +854,7 @@ async function enregistrerDates () {
     etat.dates = null
     etat.choix = new Set()
     etat.geste = null
-    await apresModif(bien, idLigne, messageDates(r.data, nom, fmt), '[data-pied="dates"]')
+    await apresModif(bien, idLigne, messageDates(r.data, nom, fmt, etaitProbable), '[data-pied="dates"]')
     return
   }
   const code = r && r.data && r.data.error
@@ -949,6 +954,88 @@ async function reglerRecurrence (recurrence, retirees = null) {
   redonnerLeFocus('[data-pied-rec="recurrent"]', ici)
 }
 
+// ─── 4d, étape 3 : les dates probables (spec §19.11) ─────────────────────────
+// `PATCH { id, dates_confirmees: true }` et `PATCH { id, rappel }`. Mêmes règles
+// que les autres gestes : un seul à la fois, jamais sur un écran du cache ou
+// périmé, l'écran RELU après l'écriture — aussi après une panne, puisque
+// l'écriture a pu avoir lieu.
+async function gesteProbable (corps, texteOk, focus, surRefus) {
+  const e = evenementOuvert()
+  if (!e || !e.id || etat.occupe || !peutRegler()) return
+  const bien = etat.data.bien
+  const idLigne = e.id
+  etat.occupe = true
+  etat.message = null
+  etat.pied = null
+  etat.dates = null
+  peindre()
+  let r = null
+  try { r = await ecrire('PATCH', { bien, id: idLigne, ...corps }) } catch (err) { logger.error('Événements', err && err.message, err) }
+  if (!memeLogement(bien)) { etat.occupe = false; peindre(); return }
+  if (r && r.ok) {
+    etat.rappel = null
+    await apresModif(bien, idLigne, texteOk(r.data), focus)
+    return
+  }
+  const code = r && r.data && r.data.error
+  // L'édition a changé ailleurs (disparue, ou ses dates déjà connues) : relue.
+  if (!r || r.status >= 500 || code === 'evenement_introuvable' || code === 'dates_deja_connues') {
+    const garde = etat.rappel
+    etat.perime = true
+    await charger()
+    if (!memeLogement(bien)) { etat.occupe = false; peindre(); return }
+    const id = rouvrirParLigne(idLigne)
+    const encore = id && (evenementOuvert() || {}).dates_probables === true
+    etat.rappel = encore && garde ? { ...garde, ev: id } : null
+    if (!id) {
+      etat.occupe = false
+      etat.annonce = erreurDeModif(r, t, etat.data && etat.data.limites)
+      peindre()
+      return
+    }
+  }
+  etat.occupe = false
+  const texte = erreurDeModif(r, t, etat.data && etat.data.limites)
+  if (surRefus && surRefus(texte)) { peindre(); focusSur('[data-rappel-enregistrer]'); return }
+  etat.message = { ev: etat.ouvert, texte }
+  peindre()
+  redonnerLeFocus(focus, etat.ouvert)
+}
+
+function confirmerLesDates () {
+  const e = evenementOuvert()
+  if (!e) return
+  const nom = nomEvenement(e, t, fmt.francais)
+  gesteProbable({ dates_confirmees: true }, () => t('yfe.dates_bonnes_fait', { nom }), '[data-pied="dates"]')
+}
+
+function enregistrerRappel () {
+  const e = evenementOuvert()
+  const b = etat.rappel
+  if (!e || !b || b.ev !== etat.ouvert || etat.occupe || !peutRegler()) return
+  const valeur = String(b.valeur || '').trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(valeur)) {
+    b.message = t('yfe.rappel_err_invalide')
+    peindre()
+    focusSur('[data-rappel-champ]')
+    return
+  }
+  b.message = null
+  gesteProbable({ rappel: valeur },
+    (data) => t('yfe.rappel_fait', { rappel: jourLisible((data && data.evenement && data.evenement.rappel) || valeur, fmt) }),
+    '[data-pied="rappel"]',
+    // ⚠ LA DATE TAPÉE SURVIT AU REFUS : le formulaire reste, avec le message.
+    (texte) => { if (!etat.rappel) return false; etat.rappel.message = texte; return true })
+}
+
+for (const type of ['input', 'change']) {
+  document.addEventListener(type, (ev) => {
+    const el = ev.target && ev.target.closest && ev.target.closest('[data-rappel-champ]')
+    if (!el || !etat.rappel) return
+    etat.rappel.valeur = el.value
+  })
+}
+
 document.addEventListener('change', (ev) => {
   const el = ev.target && ev.target.closest && ev.target.closest('[data-pied-rec]')
   if (!el) return
@@ -996,8 +1083,18 @@ function relever (el) {
     if (f) f.hidden = !el.checked
   } else if (champ === 'sorte') {
     if (el.checked) etat.ajout.sorte = el.value === 'variable' ? 'variable' : 'fixe'
-  } else if (champ === 'nom' || champ === 'debut' || champ === 'fin') {
+  } else if (champ === 'probables') {
+    etat.ajout.probables = !!el.checked
+    const r = document.querySelector('[data-nouvel-rappel]')
+    if (r) r.hidden = !el.checked
+  } else if (champ === 'nom' || champ === 'debut' || champ === 'fin' || champ === 'rappel') {
     etat.ajout[champ] = el.value
+  }
+  // 4d, étape 3 : « je ne connais pas encore les dates » ne vaut que pour une
+  // date variable — montré, ou caché, sans repeint.
+  if (champ === 'recurrent' || champ === 'sorte') {
+    const p = document.querySelector('[data-nouvel-probable]')
+    if (p) p.hidden = !(etat.ajout.recurrent && etat.ajout.sorte === 'variable')
   }
 }
 for (const type of ['input', 'change']) {
@@ -1044,6 +1141,7 @@ function surGestion (cible) {
       // en fusionner deux, ou être coupée au bord de la fenêtre).
       const l = e.ligne || { debut: e.debut, fin: e.fin }
       etat.dates = { ev: etat.ouvert, debut: l.debut, fin: l.fin, message: null, invalide: null }
+      etat.rappel = null
       etat.pied = null
       etat.geste = null
       etat.choix = new Set()
@@ -1052,10 +1150,23 @@ function surGestion (cible) {
       focusSur('[data-dates-champ="debut"]')
       return true
     }
+    if (quoi === 'dates_bonnes') { confirmerLesDates(); return true }
+    if (quoi === 'rappel') {
+      etat.rappel = { ev: etat.ouvert, valeur: e.rappel_le || '', message: null }
+      etat.dates = null
+      etat.pied = null
+      etat.geste = null
+      etat.choix = new Set()
+      etat.cransConfirmer = null
+      peindre()
+      focusSur('[data-rappel-champ]')
+      return true
+    }
     if (quoi === 'couper' || quoi === 'supprimer') {
       // ⚠ UNE SEULE CONFIRMATION À LA FOIS : celle d'un niveau ou des crans
       // d'avant s'efface (review du 2 décembre 2026).
       etat.dates = null
+      etat.rappel = null
       etat.pied = { ev: etat.ouvert, quoi }
       etat.geste = null
       etat.choix = new Set()
@@ -1066,6 +1177,14 @@ function surGestion (cible) {
     return true
   }
   if (cible.closest('[data-dates-enregistrer]')) { enregistrerDates(); return true }
+  if (cible.closest('[data-rappel-enregistrer]')) { enregistrerRappel(); return true }
+  if (cible.closest('[data-rappel-annuler]')) {
+    if (etat.occupe) return true
+    etat.rappel = null
+    peindre()
+    redonnerLeFocus('[data-pied="rappel"]', etat.ouvert)
+    return true
+  }
   if (cible.closest('[data-dates-annuler]')) {
     if (etat.occupe) return true
     etat.dates = null
@@ -1346,6 +1465,11 @@ async function init () {
   etat.compte = compteCourant()
   const voulu = new URL(location.href).searchParams.get('bien')
   etat.bienVoulu = voulu && UUID.test(voulu) ? voulu.toLowerCase() : null
+  // 4d, étape 3 : `?evenement=<id de ligne>` ouvre l'édition visée — le lien du
+  // rappel (notification, e-mail, alerte d'Aujourd'hui). Seulement avec le
+  // logement : un identifiant seul pourrait désigner l'édition d'un autre bien.
+  const evVoulu = new URL(location.href).searchParams.get('evenement')
+  const ligneVoulue = etat.bienVoulu && evVoulu && UUID.test(evVoulu) ? evVoulu.toLowerCase() : null
   // L'affichage instantané : le dernier écran connu de CE logement. Sans
   // logement dans l'adresse, on DEMANDE celui du cache — sinon le serveur en
   // choisirait un autre et l'écran basculerait sous les yeux de l'hôte.
@@ -1361,6 +1485,23 @@ async function init () {
   // ailleurs n'y serait pas, et rien ne le dirait. On relit.
   window.addEventListener('pageshow', (e) => { if (e.persisted) charger() })
   await charger()
+  if (ligneVoulue) ouvrirLaLigneVoulue(ligneVoulue)
+}
+
+// L'édition désignée par l'adresse, ouverte une fois l'écran FRAIS reçu (jamais
+// sur le cache : ses dates ont pu changer). Absente de la fenêtre : rien ne
+// s'ouvre, et l'annonce le dit plutôt que de laisser croire au lien cassé.
+function ouvrirLaLigneVoulue (idLigne) {
+  if (!etat.data || etat.depuisCache || etat.perime || etat.data.bien !== etat.bienVoulu) return
+  const id = rouvrirParLigne(String(idLigne))
+  if (!id) {
+    etat.annonce = t('yfe.lien_introuvable')
+    peindre()
+    return
+  }
+  etat.filtre = 'tous'
+  peindre()
+  rendreLeFocus('data-ouvrir', id, false)
 }
 
 // ⚠ UNE PAGE VIDE ET MUETTE EST LE PIRE RETOUR.
