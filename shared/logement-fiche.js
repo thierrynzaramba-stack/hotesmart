@@ -1172,8 +1172,11 @@ export function facturationBlocHtml (fiche, outils) {
 
 // ─── 7. Réglages ────────────────────────────────────────────────────────────
 //
-// ⚠ LECTURE ET LIEN SEULEMENT (spec §3.7). La serrure se règle dans son app,
-// la taxe dans la sienne : « la configuration d'une APP vit DANS l'app ».
+// ⚠ LECTURE ET LIEN SEULEMENT (spec §3.7), À UNE EXCEPTION PRÈS : les codes
+// d'accès de la serrure (Réglages V5, étape 3, décision Q1 de Thierry — « sur
+// la fiche du logement »), ouverts dans leur fenêtre. La clé Seam reste dans
+// Réglages › Connexions, la taxe dans son app : « la configuration d'une APP
+// vit DANS l'app ».
 //
 // ⚠ ET LE BARÈME SEUL POUR LA TAXE (décision de Thierry, 20 octobre 2026) : les
 // montants collectés restent sous `facturation`, hors de cette fiche.
@@ -1195,8 +1198,19 @@ export function reglagesHtml (fiche, outils, refuses = []) {
   if (refuse('serrures')) { /* refusé : rien, pas même un message */ }
   else if (!Array.isArray(fiche.serrures)) morceaux.push(nonLu('fiche.serrure_non_lue', outils))
   else if (!fiche.serrures.length) morceaux.push(`<div class="fic-ligne"><span class="fic-ligne__cle caption">${esc(t('fiche.serrure'))}</span><span class="fic-ligne__val fic-muet">${esc(t('fiche.serrure_aucune'))}</span></div>`)
-  else morceaux.push(`<div class="fic-ligne"><span class="fic-ligne__cle caption">${esc(t('fiche.serrure'))}</span>`
-    + `<span class="fic-ligne__val">${esc(t('fiche.serrure_n', { n: fiche.serrures.length }))}</span></div>`)
+  else {
+    morceaux.push(`<div class="fic-ligne"><span class="fic-ligne__cle caption">${esc(t('fiche.serrure'))}</span>`
+      + `<span class="fic-ligne__val">${esc(t('fiche.serrure_n', { n: fiche.serrures.length }))}</span></div>`)
+    // ⚠ LES CODES D'ACCÈS VIVENT ICI DEPUIS L'ÉTAPE 3 DES RÉGLAGES V5 (Q1) : la
+    // fenêtre (shared/serrures-vue.js) se charge au clic. Le droit est celui
+    // que le serveur exige — `reservations` en écriture sur CE logement
+    // (décision de Thierry, 9 décembre 2026) — et le masquage n'est que la
+    // seconde garde : api/serrures.js refuse en 403.
+    if (outils.peutCodes === true) {
+      morceaux.push(`<div class="fic-publier"><button type="button" class="btn btn--secondary" data-bind="codes">`
+        + `${esc(t('fiche.codes'))}</button></div>`)
+    }
+  }
 
   if (refuse('taxe')) { /* refusé : rien */ }
   else if (fiche.taxe == null) morceaux.push(nonLu('fiche.taxe_non_lue', outils))
@@ -1274,6 +1288,9 @@ export function ficheHtml (fiche, outils, droits = {}) {
   const refs = Array.isArray(fiche.refuses) ? fiche.refuses : []
   const o = { ...outils,
     peutPublier,
+    // Les codes d'accès demandent le même droit que « Publier mes prix » :
+    // `reservations` en écriture sur ce logement (Réglages V5, étape 3).
+    peutCodes: peutPublier,
     avisIndisponibles: inds.includes('avis'),
     // ⚠ UN FAIT DATÉ PARTIEL SE DIT (revue de 5c0d759). Le serveur pose
     // `indisponibles: ['fait_date']` quand il a pu affirmer une FERMETURE mais

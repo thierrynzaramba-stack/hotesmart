@@ -681,6 +681,8 @@ $('[data-bind="fiche"]').addEventListener('click', (ev) => {
   if (arc) { archiverLogement(arc); return }
   // Facture voyageur, étape 1b : la fenêtre de l'entité juridique.
   if (ev.target.closest('[data-bind="facturation"]')) { ouvrirFacturation(); return }
+  // Réglages V5, étape 3 : les codes d'accès de la serrure du logement.
+  if (ev.target.closest('[data-bind="codes"]')) { ouvrirCodes(); return }
   const rea = ev.target.closest('[data-bind="reactiver"]')
   if (rea) reactiverLogement(rea)
 })
@@ -701,6 +703,32 @@ async function ouvrirFacturation () {
     })
   } catch (e) {
     logger.error('Logement', 'fenetre facturation : ' + e.message)
+  }
+}
+
+// ─── Codes d'accès : la fenêtre de la serrure (Réglages V5, étape 3) ──────
+//
+// Q1 (Thierry, 8 décembre 2026) : les codes d'accès se font sur la fiche du
+// logement. Le geste vit dans shared/serrures-vue.js (testé dans un DOM),
+// chargé AU CLIC : la fiche n'en paie rien tant qu'on ne l'ouvre pas, et rien
+// n'est mis en cache — chaque ouverture relit Seam.
+let codesOuverts = null
+async function ouvrirCodes () {
+  if (!ficheCourante || codesOuverts) return
+  codesOuverts = 'ouverture'
+  try {
+    const m = await import('/shared/serrures-vue.js')
+    codesOuverts = m.ouvrirFenetre({
+      doc: document, api: api.serrures, bien: (ficheCourante.bien && ficheCourante.bien.id) || idDuBien,
+      nomBien: (ficheCourante.bien && ficheCourante.bien.nom) || '',
+      t: OUTILS.t, esc: OUTILS.esc, langue: I18n.lang || 'fr',
+      date: (iso) => { try { return I18n.date(new Date(iso), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) } catch { return iso } },
+      retourFocus: () => document.querySelector('[data-bind="codes"]'),
+      surFermeture: () => { codesOuverts = null }
+    })
+  } catch (e) {
+    codesOuverts = null
+    logger.error('Logement', 'fenetre codes : ' + e.message)
   }
 }
 

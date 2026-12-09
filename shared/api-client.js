@@ -133,6 +133,16 @@ export const api = {
     archiver: (id, motif) => apiCall('logement-archive', 'POST', { id, motif }),
     reactiver: (id) => apiCall('logement-archive', 'POST', { id, action: 'reactiver' })
   },
+  // Les codes d'accès d'UN logement (fiche du logement, Réglages V5, étape 3).
+  // ⚠ JAMAIS D'IDENTIFIANT D'APPAREIL SEAM : le logement et la serrure du cœur
+  // suffisent, le serveur en déduit l'appareil (lib/serrures/du-logement.js).
+  serrures: {
+    lire: (bien) => apiCall(`serrures?action=logement&bien=${encodeURIComponent(bien)}`, 'GET'),
+    generer: ({ bien, serrure, voyageur, debut, fin }) =>
+      apiCall('serrures', 'POST', { action: 'genererCode', bien, serrure, voyageur, debut, fin }),
+    supprimer: ({ bien, serrure, code }) =>
+      apiCall('serrures', 'POST', { action: 'supprimerCode', bien, serrure, code })
+  },
   // Les ECRITURES de la fiche passent par les endpoints existants, inchanges.
   bien: {
     modifier: (id, champs) =>

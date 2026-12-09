@@ -2051,3 +2051,33 @@ test('un bien ARCHIVÉ montre ses infos d accueil, sans crayon ni champ (la base
   assert.equal(d.querySelectorAll('[data-acc-modifier]').length, 0)
   assert.equal(d.querySelector('[data-bloc="accueil"] [data-acc-saisie]'), null)
 })
+
+// ═════════════════════════════════════════════════════════════════════════
+// Réglages V5, étape 3 — les codes d'accès sur la fiche (Q1, Q11)
+// ═════════════════════════════════════════════════════════════════════════
+
+test('« Codes d\'accès » : sur la fiche dès qu\'une serrure est rattachée ET que le profil peut modifier les réservations', () => {
+  // Décision de Thierry du 9 décembre 2026 : le droit des codes est celui des
+  // réservations EN ÉCRITURE sur ce logement — le même que « Publier mes prix »
+  // (`peutPublier`). Le serveur refuse en 403 de toute façon.
+  const d = doc(M.ficheHtml(fiche({ serrures: [{ id: 's1' }, { id: 's2' }] }), OUTILS(), { peutPublier: true }))
+  const b = d.querySelector('[data-bind="codes"]')
+  assert.ok(b, 'le bouton doit être là')
+  assert.equal(b.textContent.trim(), FR['fiche.codes'])
+  assert.equal(b.tagName, 'BUTTON')
+  assert.equal(b.getAttribute('type'), 'button')
+})
+
+test('« Codes d\'accès » : ABSENT sans le droit, sans serrure, ou quand les serrures sont refusées ou illisibles', () => {
+  const cas = [
+    [fiche(), {}, 'sans droit'],
+    [fiche(), { peutPublier: false }, 'droit refusé'],
+    [fiche({ serrures: [] }), { peutPublier: true }, 'aucune serrure'],
+    [fiche({ serrures: null, refuses: ['serrures'] }), { peutPublier: true }, 'bloc refusé'],
+    [fiche({ serrures: null, indisponibles: ['serrures'] }), { peutPublier: true }, 'lecture en panne']
+  ]
+  for (const [f, droits, nom] of cas) {
+    const d = doc(M.ficheHtml(f, OUTILS(), droits))
+    assert.equal(d.querySelector('[data-bind="codes"]'), null, nom)
+  }
+})

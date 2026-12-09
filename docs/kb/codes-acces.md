@@ -1,7 +1,9 @@
 # KB — Codes d'accès (serrures connectées via Seam)
 
 <!-- SOURCES (mapping inverse). ⚠️ DOC en tête de ces fichiers pointe ici. Modif = MÊME COMMIT. -->
-> Sources : `apps/serrures/index.html` (config Seam + liste serrures), `api/serrures.js`,
+> Sources : `api/serrures.js` (clé Seam du compte ; codes d'UN logement), `lib/serrures/du-logement.js`
+> (serrures du logement, état, codes manuels), `shared/serrures-vue.js` (fenêtre « Codes d'accès » de la
+> fiche du logement), `pages/settings.html` (Réglages › Connexions : la clé Seam),
 > `lib/cron-arrival-code.js` (création code + heure d'envoi + mode + ménage + kill switch),
 > `lib/cron-access.js` (refresh/annulation), `lib/message-builder.js` (message + variables),
 > `apps/agent-ai/messages.html` (template + heure d'envoi + association serrure↔bien),
@@ -101,12 +103,43 @@ moment et seulement si le logement est prêt.
 ## Connecter sa serrure (parcours hôte)
 1. Créer un **compte Seam** (getseam.com) — gratuit jusqu'à un certain volume d'appels.
 2. **Relier la serrure à Seam** via l'app du fabricant (voir §Igloohome pour ce cas).
-3. Dans **HôteSmart → Serrures (`/apps/serrures`) → onglet Configuration** : coller la **clé API
-   Seam** (`seam_xxxx`), **Enregistrer**, puis activer le toggle **« Activer les serrures
-   connectées »**.
-4. Les serrures remontées par Seam apparaissent dans l'onglet **Mes serrures**.
-5. **Associer la serrure au bien** : dans **Agent IA → Messages**, le template d'arrivée du bien
-   référence la serrure (`lock_id`). C'est cette association qui déclenche la création du code.
+3. Dans **HôteSmart → Réglages → Connexions → Seam** : coller la **clé API Seam** (`seam_xxxx`),
+   **Enregistrer**, puis activer les serrures connectées. (L'ancienne page `/apps/serrures` est un
+   renvoi vers la liste des logements depuis l'étape 3 des Réglages V5, décembre 2026.)
+4. **Associer la serrure au bien** : dans **Agent IA → Messages**, le template d'arrivée du bien
+   référence la serrure (`lock_id`). C'est cette association — au cœur, `property_locks` →
+   `locks` — qui déclenche la création du code, et qui fait apparaître la serrure sur la fiche
+   du logement (« Serrure : N »).
+
+## Codes manuels sur la fiche du logement (Réglages V5, étape 3 — décembre 2026)
+Décisions de Thierry : les codes d'accès se font **sur la fiche du logement** (Q1), l'ancienne
+adresse mène à **la liste des logements** (Q8), et ils sont ouverts aux **membres qui peuvent
+modifier les réservations de ce logement** (Q11). Spec : `spec-reglages-v5.md` §15.
+- **Où** : fiche du logement → bloc Réglages → bouton **« Codes d'accès »**, présent dès qu'une
+  serrure est rattachée et que le profil a `reservations` en écriture sur ce logement. Il ouvre une
+  fenêtre, chargée au clic.
+- **Ce qu'elle montre, serrure par serrure** : nom et marque, verrouillée ou ouverte, batterie,
+  connectée ou hors ligne (et ce que ça implique), la liste des codes (nom, numéro, du … au …).
+- **Ce qu'elle fait** : **Générer un code** (nom du voyageur, début, fin — défaut maintenant →
+  dans 7 jours, heure locale) et le **copier** ; **Supprimer** un code d'une serrure connectée,
+  après confirmation. Un code **hors ligne** (Igloohome) n'a pas de « Supprimer » : il expire à sa
+  date de fin, et le serveur refuse sa suppression (409).
+- **Numéro en cours de calcul** : une serrure hors ligne fait calculer le numéro par Seam, en
+  quelques secondes à quelques dizaines. Le serveur l'attend au plus 5 s (2 s puis 3 s) ; sinon la
+  fenêtre dit qu'il se calcule, et « Actualiser » le montre. Le cron, lui, n'attend pas (phase 2).
+- **Toujours relu** : chaque ouverture relit Seam (un appel serveur, deux appels Seam par
+  serrure, en parallèle). Rien n'est mis en cache — un code d'accès ne s'affiche jamais depuis
+  une copie.
+- **Garde** : le client ne désigne qu'un **logement** et une **serrure du cœur** ; le serveur
+  vérifie que la serrure est rattachée à ce logement, sur ce compte, en déduit l'appareil, et
+  vérifie chez Seam qu'un code appartient à cet appareil avant de le supprimer. Les anciennes
+  actions à identifiant d'appareil libre (`locks`, `codes`, `generateCode`, `deleteCode`) sont
+  retirées.
+- **Serrure non rattachée** (ex. Colomiers, archivé) : elle n'apparaît sur aucune fiche, donc
+  plus de code manuel — décision Q9, on la rattachera le jour où elle resservira.
+- **Pannes dites, jamais tues** : clé absente (avec le chemin vers Réglages › Connexions), droits,
+  serrure qui ne répond pas, serrure sans appareil, refus de dates (fin avant début, fin passée,
+  plus d'un an).
 
 ## Ce qui est configurable (dans Agent IA → Messages)
 - **Le message** d'arrivée : texte libre (`template_text`) avec variables :

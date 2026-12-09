@@ -1,56 +1,26 @@
 // api/serrures.js — Module Seam centralisé HôteSmart
-// Actions : saveConfig, toggleConfig, config, getLocks, generateCode, getCodes
+// Actions : config, saveConfig, toggleConfig (la clé Seam du compte, Réglages ›
+// Connexions) ; logement, genererCode, supprimerCode (les codes d'accès d'UN
+// logement, depuis sa fiche — Réglages V5, étape 3, spec-reglages-v5.md §15).
 
 const { createClient } = require('@supabase/supabase-js')
 const { requirePermission, verifierSession } = require('../lib/require-permission')
 const { etatSeam } = require('../lib/connexions/etat')
 const { getSeamKey } = require('../lib/providers/seam')
+const { compterRequetes } = require('../lib/compte-requetes')
+const codesDuLogement = require('../lib/serrures/du-logement')
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
   process.env.SUPABASE_SERVICE_KEY
 )
 
-// ─── Fonction principale exportée pour usage interne ─────────────────────────
-async function generateAccessCode(lockId, guestName, startsAt, endsAt, userId) {
-  const apiKey = await getSeamKey(userId)
-  if (!apiKey) throw new Error('Clé Seam non configurée')
-
-  // Création du code offline (Algopin — fonctionne sans bridge)
-  const response = await fetch('https://connect.getseam.com/access_codes/create', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      device_id:             lockId,
-      name:                  `${guestName} - HôteSmart`,
-      starts_at:             startsAt,
-      ends_at:               endsAt,
-      is_offline_access_code: true
-    })
-  })
-
-  const data = await response.json()
-  if (!response.ok) throw new Error(data.error?.message || `Seam erreur ${response.status}`)
-
-  const accessCodeId = data.access_code?.access_code_id
-  if (!accessCodeId) throw new Error('Code non créé')
-
-  // Attendre que le code Algopin soit calculé (max 5 secondes)
-  let code = data.access_code?.code
-  if (!code) {
-    await new Promise(r => setTimeout(r, 2000))
-    const r2 = await fetch(`https://connect.getseam.com/access_codes/get?access_code_id=${accessCodeId}`, {
-      headers: { 'Authorization': `Bearer ${apiKey}` }
-    })
-    const d2 = await r2.json()
-    code = d2.access_code?.code
-  }
-
-  return { ...data.access_code, code }
-}
+// ⚠ PLUS D'ACTION À `device_id` LIBRE (Réglages V5, étape 3). `locks`,
+// `codes`, `generateCode` et `deleteCode` prenaient un identifiant d'appareil
+// Seam venu du client, borné par la seule clé : un membre limité à un logement
+// atteignait toutes les serrures du compte. Leur seul écran, `/apps/serrures`,
+// est devenu un renvoi vers `/logements` ; les codes se gèrent sur la fiche du
+// logement, par logement et par serrure du cœur (lib/serrures/du-logement.js).
 
 // getSeamKey vit dans lib/providers/seam.js — il y en avait DEUX copies, avec le
 // meme repli sur la cle plateforme (voir le commentaire la-bas). Une seule
@@ -65,22 +35,25 @@ module.exports = async (req, res) => {
   if (req.method === 'OPTIONS') return res.status(200).end()
 
   // ── Droits ──
-  // Aucune action ne porte d'identifiant de bien : le compte cible est celui de
-  // l'appelant. La garde verifie donc le DOMAINE.
-  //   config / locks / saveConfig / toggleConfig -> `reglages` (la cle du compte)
-  //   codes / generateCode / deleteCode          -> `reservations` (codes voyageur)
+  //   config / saveConfig / toggleConfig -> `reglages`, sans bien : la clé du
+  //     compte de l'appelant (Réglages › Connexions, titulaire seul).
+  //   logement / genererCode / supprimerCode -> `reservations` EN ÉCRITURE, sur
+  //     le LOGEMENT désigné (décision de Thierry, 9 décembre 2026 : « un membre
+  //     qui peut modifier les réservations de ce logement peut aussi voir et
+  //     générer ses codes »). La lecture aussi exige l'écriture : un code
+  //     ouvre la porte, le voir c'est pouvoir s'en servir.
   //
-  // ⚠ CE QUI PROTEGE REELLEMENT ICI, c'est la cle : `lock_id` et `code_id`
-  // viennent du client et Seam ne repond que pour les appareils de la cle
-  // presentee. C'est pourquoi le repli sur la cle PLATEFORME etait une fuite —
-  // il faisait tomber cette borne (cf. lib/providers/seam.js).
+  // ⚠ LE COMPTE CIBLE EST CELUI DU LOGEMENT (la garde le résout), donc la clé
+  // Seam est celle du titulaire — c'est la délégation voulue. Un membre sans
+  // droit sur CE logement est refusé avant toute lecture.
   const actionDemandee = (req.method === 'GET' ? req.query?.action : (req.body || {}).action) || ''
   const DOMAINE_PAR_ACTION = {
-    config: ['reglages', 'read'], locks: ['reglages', 'read'],
+    config: ['reglages', 'read'],
     saveConfig: ['reglages', 'write'], toggleConfig: ['reglages', 'write'],
-    codes: ['reservations', 'read'],
-    generateCode: ['reservations', 'write'], deleteCode: ['reservations', 'write']
+    logement: ['reservations', 'write'],
+    genererCode: ['reservations', 'write'], supprimerCode: ['reservations', 'write']
   }
+  const DU_LOGEMENT = new Set(['logement', 'genererCode', 'supprimerCode'])
 
   const appelant = await verifierSession(req, res)
   if (!appelant) return
@@ -89,18 +62,59 @@ module.exports = async (req, res) => {
     ? DOMAINE_PAR_ACTION[actionDemandee] : null
   if (!regle) return res.status(400).json({ error: 'Action non reconnue' })
 
-  const garde = await requirePermission(req, res, {
-    domaine: regle[0], niveau: regle[1], userId: appelant
-  })
+  const duLogement = DU_LOGEMENT.has(actionDemandee)
+  const bienDemande = duLogement ? ((req.method === 'GET' ? req.query?.bien : (req.body || {}).bien) || '') : null
+  if (duLogement && !bienDemande) return res.status(400).json({ error: 'bien requis' })
+
+  const garde = await requirePermission(req, res, duLogement
+    ? { domaine: regle[0], niveau: regle[1], userId: appelant, bien: String(bienDemande), bienRequis: true }
+    : { domaine: regle[0], niveau: regle[1], userId: appelant })
   if (!garde.ok) return
   const user = { id: garde.accountUserId }
 
   try {
+    if (duLogement) return await traiterLeLogement(req, res, user, garde.bien, actionDemandee)
     return await traiter(req, res, user)
   } catch (e) {
     console.error('[serrures]', e.message)
     return res.status(500).json({ error: 'Erreur serveur' })
   }
+}
+
+// Les codes d'accès d'UN logement (fiche du logement). Chaque appel relit Seam :
+// rien n'est mis en cache (la garde a posé `private, no-store`).
+async function traiterLeLogement (req, res, user, bien, action) {
+  const t0 = Date.now()
+  const apiKey = await getSeamKey(user.id)
+  if (!apiKey) return res.status(400).json({ error: 'Clé Seam non configurée' })
+
+  if (action === 'logement') {
+    if (req.method !== 'GET') return res.status(405).json({ error: 'Méthode non autorisée' })
+    const { resultat, requetes } = await compterRequetes(() =>
+      codesDuLogement.lireLeLogement({ sb: supabase, compte: user.id, bien, apiKey }))
+    res.setHeader('Server-Timing',
+      `total;dur=${Date.now() - t0};desc="${requetes} requêtes, ${resultat.appelsSeam} appels Seam"`)
+    return res.status(200).json({ serrures: resultat.serrures })
+  }
+
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Méthode non autorisée' })
+  const corps = req.body || {}
+
+  if (action === 'genererCode') {
+    const r = await codesDuLogement.genererCode({
+      sb: supabase, compte: user.id, bien, apiKey,
+      serrure: corps.serrure, voyageur: corps.voyageur, debut: corps.debut, fin: corps.fin
+    })
+    if (r.refus) return res.status(r.refus).json({ error: r.error })
+    return res.status(200).json({ success: true, code: r.code })
+  }
+
+  // supprimerCode
+  const r = await codesDuLogement.supprimerCode({
+    sb: supabase, compte: user.id, bien, apiKey, serrure: corps.serrure, code: corps.code
+  })
+  if (r.refus) return res.status(r.refus).json({ error: r.error })
+  return res.status(200).json({ success: true })
 }
 
 // Corps du handler, isole pour que getSeamKey (qui leve desormais sur panne de
@@ -121,31 +135,6 @@ async function traiter (req, res, user) {
       // Règle de l'état : lib/connexions/etat.js (lue aussi par Réglages ›
       // Connexions).
       return res.status(200).json(etatSeam(data))
-    }
-
-    // GET serrures
-    if (action === 'locks') {
-      const apiKey = await getSeamKey(user.id)
-      if (!apiKey) return res.status(400).json({ error: 'Clé Seam non configurée' })
-
-      const r = await fetch('https://connect.getseam.com/devices/list', {
-        headers: { 'Authorization': `Bearer ${apiKey}` }
-      })
-      const d = await r.json()
-      return res.status(200).json({ locks: d.devices || [] })
-    }
-
-    // GET codes d'une serrure
-    if (action === 'codes') {
-      const { lock_id } = req.query
-      const apiKey = await getSeamKey(user.id)
-      if (!apiKey) return res.status(400).json({ error: 'Clé Seam non configurée' })
-
-      const r = await fetch(`https://connect.getseam.com/access_codes/list?device_id=${lock_id}`, {
-        headers: { 'Authorization': `Bearer ${apiKey}` }
-      })
-      const d = await r.json()
-      return res.status(200).json({ codes: d.access_codes || [] })
     }
 
     return res.status(400).json({ error: 'Action non reconnue' })
@@ -189,43 +178,10 @@ async function traiter (req, res, user) {
       return res.status(200).json({ success: true })
     }
 
-    // Générer un code d'accès
-    if (action === 'generateCode') {
-      const { lock_id, guest_name, starts_at, ends_at } = body
-      if (!lock_id || !starts_at || !ends_at) {
-        return res.status(400).json({ error: 'lock_id, starts_at, ends_at requis' })
-      }
-      try {
-        const code = await generateAccessCode(lock_id, guest_name || 'Voyageur', starts_at, ends_at, user.id)
-        return res.status(200).json({ success: true, code })
-      } catch (err) {
-        // Le detail (message de l'API Seam, panne de lecture de la cle) reste
-        // dans les logs, comme pour saveConfig/toggleConfig.
-        console.error('[serrures] generateCode', err.message)
-        return res.status(500).json({ error: 'Génération du code échouée' })
-      }
-    }
-
-    // Supprimer un code
-    if (action === 'deleteCode') {
-      const { code_id } = body
-      const apiKey = await getSeamKey(user.id)
-      if (!apiKey) return res.status(400).json({ error: 'Clé Seam non configurée' })
-
-      const r = await fetch('https://connect.getseam.com/access_codes/delete', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ access_code_id: code_id })
-      })
-      const d = await r.json()
-      return res.status(r.ok ? 200 : 500).json({ success: r.ok, data: d })
-    }
-
     return res.status(400).json({ error: 'Action non reconnue' })
   }
 
   return res.status(405).json({ error: 'Méthode non autorisée' })
 }
 
-module.exports.generateAccessCode = generateAccessCode
 module.exports.getSeamKey = getSeamKey

@@ -1763,7 +1763,7 @@ Inventaire de `/apps/serrures`, onglet Serrures, appareil par appareil :
 | Nom de l'appareil, marque | conservés : une ligne par serrure du logement (nom et marque du cœur) |
 | Verrouillée / ouverte, batterie, mode « connecté » ou « hors ligne » et son explication (codes hors ligne ni modifiables ni supprimables) | conservés, lus chez Seam **à l'ouverture** de la fenêtre des codes (temps réel, §15.4) |
 | Identifiant technique de l'appareil (`device_id`) affiché | **retiré** : il ne sert qu'au code, et le client n'en a plus besoin (§15.5) |
-| « Générer code » : voyageur, début, fin (au quart d'heure), défaut aujourd'hui → +7 jours ; le code affiché, « Copier » | conservés |
+| « Générer code » : voyageur, début, fin, défaut maintenant → +7 jours ; le code affiché, « Copier » | conservés — à la minute, en **heure locale** (l'ancienne page pré-remplissait l'heure UTC dans un champ local, donc décalée d'une à deux heures) ; un numéro encore en calcul chez Seam est dit, pas inventé |
 | « Voir codes » : nom, code, dates ; « Supprimer » (refusé pour un code hors ligne) avec confirmation | conservés |
 | État vide « module optionnel » avec « Configurer Seam » | **déplacé** : un logement sans serrure dit « Aucune serrure » (déjà le cas) ; la clé se règle dans Réglages › Connexions |
 | Onglet Configuration (clé, activer) | **déjà déplacé** dans Réglages › Connexions (étape 2a) |
@@ -1819,15 +1819,22 @@ Menu ≡ et `/apps/sms` : sans objet au-delà du point 8 (un renvoi ne lit rien)
   la serrure est rattachée à ce logement, sur ce compte, et en déduit
   l'appareil.
 - **La garde devient celle du logement.** Les actions de codes restent du
-  domaine `reservations` (lecture pour lire, écriture pour générer et
-  supprimer), mais avec le logement pour ressource : un membre limité à un
-  logement ne touche plus aux serrures des autres. Aujourd'hui, sans
-  ressource, il le pouvait.
+  domaine `reservations`, **en écriture pour les trois — lire compris**
+  (Q11) : un code ouvre la porte, le voir c'est pouvoir s'en servir. Et le
+  logement est la ressource : un membre limité à un logement ne touche plus
+  aux serrures des autres. Aujourd'hui, sans ressource, il le pouvait. La clé
+  Seam utilisée est celle du compte du logement (le titulaire) : c'est la
+  délégation voulue.
 - **Supprimer un code** : le serveur vérifie chez Seam que le code appartient
   bien à l'appareil de cette serrure avant de le supprimer.
 - Les anciennes actions à `lock_id` libre (`locks`, `codes`, `generateCode`,
   `deleteCode`) n'ont plus d'écran après le renvoi d'`/apps/serrures` :
-  **retirées**. `generateAccessCode` (exportée) reste.
+  **retirées**, et leur appel rend 400 « Action non reconnue » (test).
+  `generateAccessCode`, exportée, n'avait aucun autre appelant (mesuré par
+  `git grep`) : retirée avec elles ; `getSeamKey` reste.
+- **Un code hors ligne ne se supprime pas** : le serveur le refuse en 409
+  (`hors_ligne`) avant tout appel de suppression, et la fenêtre n'en propose
+  pas le geste.
 - Le code d'accès n'est jamais mis en cache, ni journalisé en clair côté
   serveur.
 
@@ -1860,6 +1867,13 @@ Menu ≡ et `/apps/sms` : sans objet au-delà du point 8 (un renvoi ne lit rien)
   **Tranchée le 9 décembre 2026 : repointer les entrées.** Chacune mène à sa
   rubrique ; « Booking & Airbnb » est retirée ; l'ancien menu reste sur ces
   pages.
+- **Q11 — Qui voit et génère les codes d'un logement ?** Le titulaire seul,
+  ou aussi un membre délégué sur ce logement ?
+  **Tranchée le 9 décembre 2026 : les membres avec droit Réservations** — un
+  membre qui peut modifier les réservations de ce logement peut aussi voir,
+  générer et supprimer ses codes. Lire demande donc `reservations` **en
+  écriture** (§15.5), et le bouton « Codes d'accès » de la fiche suit le même
+  droit que « Publier mes prix » (masquage doublé de la garde serveur : 403).
 
 ### 15.7 Mobile
 
