@@ -321,6 +321,35 @@ test('LE TEST QUI COMPTE (sécurité) : une réponse qui ne se met pas en cache 
   assert.equal(nu.cache.lire('yield-evenements', nu.MOI, nu.COMPTE), null)
 })
 
+test('LE TEST QUI COMPTE — dette 138 : le calcul en panne, la page montre la LISTE, dit pourquoi les prix manquent, et ne la garde pas', async () => {
+  const d = await reponseEcran()
+  const sans = await reponseEcran({ sansCalcul: true })
+  const r = await import(RENDU)
+  const b = await monter({ cache: r.pourLeCache(d), ecran: async () => sans })
+  // Pas de cache : la prochaine visite doit relire, pas repeindre la panne.
+  assert.equal(b.cache.lire('yield-evenements', b.MOI, b.COMPTE), null, 'une réponse sans calcul efface le cache')
+  // La liste : les memes evenements que la page calculee.
+  const noms = x => x.$$('.yfe-ev__nom').map(n => n.textContent)
+  const complet = await monter({ ecran: async () => d })
+  assert.ok(noms(b).length > 0, 'la liste des événements est montrée')
+  assert.deepEqual(noms(b), noms(complet), 'les mêmes événements qu’avec le calcul')
+  // Le motif, dit une fois en alerte ; aucune heure de calcul.
+  assert.match(b.$('[data-bind="alertes"]').textContent, /n’ont pas pu être calculés/)
+  assert.doesNotMatch(b.$('[data-bind="alertes"]').textContent, /calcul_impossible|yfe\./, 'une clé brute ne s’affiche jamais')
+  // La légende se tait : l'alerte dit la panne, et la phrase générique
+  // (« pas encore assez de nuits vendues ») en donnerait une fausse cause
+  // (review de l'étape 4, constat 2).
+  assert.equal(b.$('[data-bind="legende"]').textContent.trim(), '')
+  assert.doesNotMatch(b.w.document.body.textContent, /pas encore assez de nuits vendues/)
+  // L'horizon du calendrier scolaire reste dit (constat 3).
+  assert.match(b.$('[data-bind="alertes"]').textContent, /3 juillet 2027/)
+  // Ouvrir un evenement ne casse rien, et aucun prix n'est invente.
+  await b.cliquer(b.$$('.yfe-barre').find(x => x.dataset.ouvrir.startsWith(NOEL + '|')))
+  const ouvert = b.$('.yfe-ev--ouvert')
+  assert.ok(ouvert, 'l’événement s’ouvre')
+  assert.doesNotMatch(ouvert.textContent, /\d+\s?€|NaN|undefined|null/, 'aucun chiffre ni trou de rendu')
+})
+
 test('LE TEST QUI COMPTE : une panne APRÈS un changement de logement ne laisse pas l’écran de l’ancien sous le nom du nouveau', async () => {
   const d = await reponseEcran()
   const autre = '33333333-3333-4333-8333-333333333333'

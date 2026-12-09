@@ -429,6 +429,15 @@ export function refus (code) {
 // Ces drapeaux ne sont pas dans MOTIFS : ils ne désignent aucun motif du
 // moteur, et le test des traductions orphelines a raison de les y refuser.
 export const DRAPEAUX_ECRAN = {
+  // Sous-lot 4d, étape 4 (dette 138) : l'écran des événements garde sa liste
+  // quand le calcul tombe ; chaque nuit dit pourquoi elle n'a pas de niveau.
+  calcul_impossible: {
+    titre: 'Calcul impossible',
+    // ⚠ UN TEXTE QUI VAUT POUR UNE NUIT, et sans promesse (review de
+    // l'étape 4, constat 2) : rien ne garantit que le calcul revienne au
+    // prochain chargement.
+    quoi: 'Le niveau et le prix de cette nuit n’ont pas pu être calculés pour le moment.'
+  },
   periode_a_venir: {
     titre: 'À venir',
     quoi: 'Cette période n’a pas commencé. Ce qui est vendu s’y lit dans « À date », jamais dans le réalisé : comparer un mois non commencé à un mois complet donnerait toujours une chute.'

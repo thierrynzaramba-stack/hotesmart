@@ -2,6 +2,13 @@
 
 **28 octobre 2026.** Branche `yf-ecran-periodes`, partie de `main` (`3399dfba`).
 
+> ⚠ **CET ÉCRAN EST RETIRÉ LE 9 DÉCEMBRE 2026** (sous-lot 4d, étape 4 du
+> chantier « Ce qui fait bouger vos prix ») : le bouton « Quand vos prix
+> bougent » de la Prédiction de prix mène à la page `/apps/yield/evenements`,
+> qui porte tout son inventaire. Son module `shared/yield-niveau-periode.js` est
+> retiré avec lui. Ce document reste pour l'histoire de ses décisions ; ce qui
+> en survit est au §19.13 de `docs/specs/spec-yf-ecran-evenements.md`.
+
 **Demande de Thierry, mot pour mot** : « la page evenement est inbuvable refait
 son ui, sont titre, car elle est imcomprehencible », puis, à la question du
 rôle de l'écran :
