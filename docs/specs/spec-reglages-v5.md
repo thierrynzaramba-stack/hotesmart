@@ -1731,8 +1731,8 @@ suivant, sauf ce qui est dit.
 
 ## 15. Étape 3 — menu ≡ sans Outils, codes d'accès sur la fiche, fin de l'envoi manuel de SMS (branche `reglages-v5-etape3`, partie de `reglages-v5-etape2b`)
 
-Statut : **inventaire écrit le 9 décembre 2026 ; deux questions à Thierry (§15.6)**.
-Rien n'est codé avant ses réponses. Rappel des décisions : D1, D2, Q1, Q2,
+Statut : **inventaire écrit le 9 décembre 2026 ; Q8, Q9 et Q10 tranchées le
+même soir (§15.6)**. Rappel des décisions : D1, D2, Q1, Q2,
 Q2 bis, Q4 (§1 et §6).
 
 ### 15.1 Le menu ≡ (D1, D2, Q4)
@@ -1832,16 +1832,30 @@ Menu ≡ et `/apps/sms` : sans objet au-delà du point 8 (un renvoi ne lit rien)
 - **Q8 — Où mène l'ancienne adresse `/apps/serrures`** une fois la page
   retirée ? Ce qu'elle portait est maintenant à deux endroits : la clé dans
   Réglages › Connexions, les codes sur la fiche de chaque logement.
+  **Tranchée le 9 décembre 2026 : la liste des logements** (`/logements`) —
+  les codes se font logement par logement.
 - **Q9 — Une serrure Seam non rattachée à un logement** n'apparaît plus
   nulle part pour générer un code à la main (aucun écran ne fait le
   rattachement aujourd'hui). À mesurer en production avant de trancher : les
   appareils de la clé contre les serrures des fiches.
+  **Mesuré en production le 9 décembre 2026** (lecture seule, compte de
+  Thierry) : la clé Seam porte **3** appareils. « Au 23 » est rattaché à Cœur
+  de vie 23 (rôle `main`), « La bulle » à La bulle (`main`), « Le 39
+  Colomiers » à **aucun** logement — Colomiers est archivé ; Ofuro Futari n'a
+  pas de serrure. **Tranchée le même soir : acceptable.** La serrure de
+  Colomiers ne reçoit plus de code manuel ; on la rattachera le jour où elle
+  resservira. (Au passage : `/apps/serrures` affichait l'état vide alors que
+  l'API rendait les trois appareils — un défaut de l'ancienne page, qui part
+  avec elle.)
 - **Q10 — L'ancien menu** (`components/sidebar.js`, encore porté par une
   quinzaine d'anciennes pages) : ses entrées « Connexions », « Beds24 »,
   « Booking & Airbnb », « Seam Serrures », « Brevo SMS », « Mon compte »,
   « Abonnement » mènent à des pages devenues des renvois. Les repointer vers
   les rubriques (et retirer « Booking & Airbnb », Q5), ou retirer l'ancien menu
   lui-même (ce qui demande de passer ces pages à la coquille V5, hors lot) ?
+  **Tranchée le 9 décembre 2026 : repointer les entrées.** Chacune mène à sa
+  rubrique ; « Booking & Airbnb » est retirée ; l'ancien menu reste sur ces
+  pages.
 
 ### 15.7 Mobile
 
