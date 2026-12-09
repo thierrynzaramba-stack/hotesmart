@@ -316,9 +316,12 @@
                  9 décembre 2026). Sans lui, Chrome cherchait l'identifiant
                  du mot de passe enregistré dans les champs visibles et
                  remplissait « Nouvel e-mail » avec l'adresse ACTUELLE. Ce
-                 champ caché porte l'adresse actuelle (rendreCompte), et c'est
-                 la forme que Chromium documente pour un formulaire de
-                 changement de mot de passe. -->
+                 champ caché porte l'adresse actuelle (rendreCompte). Chromium
+                 documente un identifiant caché pour un formulaire de
+                 changement de mot de passe, mais dans un <form> par parcours ;
+                 cette page n'en a aucun, et tous ses champs forment un seul
+                 groupe pour Chrome. L'effet réel se vérifie donc dans Chrome
+                 (spec §8), pas par le test, qui ne dit que la forme. -->
             <input type="email" id="email-identifiant" autocomplete="username" hidden readonly tabindex="-1" aria-hidden="true">
             <label class="f" for="pwd-current" data-i18n="reglages.mdp_actuel"></label>
             <input class="f" type="password" id="pwd-current" autocomplete="current-password">
@@ -339,7 +342,7 @@
             <label class="f" for="email-current-pwd" data-i18n="reglages.mdp_actuel"></label>
             <input class="f" type="password" id="email-current-pwd" autocomplete="current-password">
             <label class="f" for="email-new" data-i18n="reglages.email_nouveau"></label>
-            <input class="f" type="email" id="email-new" autocomplete="off"data-i18n-attr="placeholder:reglages.email_placeholder">
+            <input class="f" type="email" id="email-new" autocomplete="off" data-i18n-attr="placeholder:reglages.email_placeholder">
           </div>
           <div class="rgl-gestes"><button type="button" class="btn btn--primary" id="btn-email" data-i18n="reglages.enregistrer"></button></div>
           <div class="rgl-erreur" id="email-error" hidden></div>

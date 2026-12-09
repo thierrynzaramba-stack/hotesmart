@@ -285,8 +285,263 @@ téléphone. Deux défauts, corrigés sur cette branche (règle 8) :
   un formulaire de changement de mot de passe —, et « Nouvel e-mail » passe en
   `autocomplete="off"`. ⚠ À revérifier dans le Chrome de Thierry sur
   staging : le test dit la forme du champ, pas ce que fait le gestionnaire.
+  La page n'a aucun `<form>` : pour Chrome, tous ses champs forment un seul
+  groupe, clés de Connexions comprises (relecture des correctifs, M2). La
+  revérification couvre donc aussi Connexions : les champs de clé restent
+  vides, et enregistrer une clé ne propose pas de « mettre à jour le mot de
+  passe ».
 - Une rubrique s'ouvrait **à la hauteur de la précédente** (le menu de gauche
   reste visible quand on descend) : `ouvrirRubrique` remonte en haut de page.
+
+### 8 bis. Relecture des correctifs de la recette (agent distinct, 9 décembre 2026) — rapport mot pour mot
+
+Une relecture pour les correctifs des trois étapes (`71b296fc`, `27764d56`,
+`d321e92e`), chacun lu dans son arbre. Le rapport est aussi sur disque :
+`/home/claude/revues/reglages-v5-recette-9dec-relecture-1.md`.
+
+> # Relecture 1 — correctifs de la recette du 9 décembre 2026 (Réglages V5, étapes 1, 2a, 2b)
+>
+> Relecture seule : rien n'a été modifié, commité ni poussé dans les trois arbres.
+> Les contre-épreuves ont tourné hors des arbres, dans `/tmp` (supprimé ensuite).
+>
+> ## Ce qui a été lu
+>
+> | # | Arbre | Branche | Commit relu (plage `<sha>^..<sha>`) | Tête de l'arbre |
+> |---|---|---|---|---|
+> | 1 | `/home/claude/hotesmart-reglages` | `reglages-v5` | `71b296fc9617aee23c105e7dd6cf2be3e8a5e924` | `ed7eaac5` |
+> | 2 | `/home/claude/hotesmart-reglages-2` | `reglages-v5-etape2` | `27764d564cca54b6fbcd291406ab7bcd80525d43` | `48fd8214` |
+> | 3 | `/home/claude/hotesmart-reglages-2b` | `reglages-v5-etape2b` | `d321e92e27a2c8729958b7d5a80c0023321c663b` | `7a1eebc4` |
+>
+> Chaque commit est un ancêtre de la tête de son arbre. Entre le commit et la tête,
+> seuls `docs/`, `tests/adresse-publique.test.js` et `vercel.json` changent. Les
+> fichiers de code relus sont donc les mêmes au commit et sur le disque.
+>
+> Les fichiers de chaque commit sont bien ceux annoncés :
+> - arbre 1 : `pages/settings.html`, `tests/outils/banc-reglages.js`, `tests/reglages-v5.test.js` ;
+> - arbre 2 : `pages/settings.html`, `tests/reglages-connexions.test.js`, `tests/notifications-contacts-ecran.test.js` ;
+> - arbre 3 : `shared/reglages-abonnement.js`, `shared/i18n/{fr,en,es}.json`, `tests/reglages-abonnement.test.js`.
+>
+> **Fichiers lus.**
+> - **Arbre 1 :**
+>   - `pages/settings.html` : l. 1-330 (styles, Mon compte) et 460-660 (`ouvrirRubrique`, clics, retour, `popstate`, `rendreCompte`, mot de passe, e-mail) ;
+>   - `tests/outils/banc-reglages.js` en entier ;
+>   - `tests/reglages-v5.test.js` : en-tête, les deux tests neufs et leurs voisins ;
+>   - `docs/specs/spec-reglages-v5.md` §8.
+> - **Arbre 2 :**
+>   - `pages/settings.html` : styles l. 153-215, carte Brevo l. 480-560, rubriques l. 700-815, `rendreContacts` l. 1354-1370, Connexions et `init` l. 1700-1800 ;
+>   - `shared/reglages-connexions.js` : `charger`, l. 95-145 ;
+>   - `shared/ui.css` : `.topbar` ;
+>   - `tests/outils/banc-reglages.js` (`defilements`, `hauts`) ;
+>   - le diff des deux fichiers de test ;
+>   - spec §11.6.
+> - **Arbre 3 :**
+>   - `shared/reglages-abonnement.js` : l. 39-262 ;
+>   - `api/stripe.js` : l. 280-452, plus la liste de tous ses statuts ;
+>   - `lib/require-permission.js` : liste de ses réponses 4xx ;
+>   - `pages/settings.html` : `appeler` et le montage ;
+>   - `pages/abonnement.html` (un renvoi) et `vercel.json` (routes) ;
+>   - le diff des trois dictionnaires ;
+>   - `tests/reglages-abonnement.test.js` : le diff, et ce qu'il couvre en 4xx et 5xx ;
+>   - spec §13.5.
+> - **Hors dépôt :** deux pages de documentation Chromium, « Create Amazing Password Forms » et « Password Form Styles that Chromium Understands ».
+>
+> ## Mesures
+>
+> **Tests ciblés : tout fichier de `tests/` qui lit `pages/settings.html`, le banc
+> des réglages, `reglages-abonnement` ou les dictionnaires.**
+>
+> | Arbre | Fichiers | Verts | Rouges |
+> |---|---|---|---|
+> | 1 | 30 | 859 | 0 |
+> | 2 | 33 | 957 | 0 |
+> | 3 | 34 | 981 | 0 |
+>
+> `node scripts/i18n-check.js` (arbre 3) : fr, en et es ont chacun 2341 clés.
+>
+> **Contre-épreuves.** Méthode : `git archive <sha>^` dans un dossier neuf de `/tmp`,
+> puis copie des tests neufs, et `node --test`.
+> - **Arbre 1 :** 2 rouges sur 36, exactement les deux tests neufs.
+>   - Le banc neuf a été copié avec le test. Sans lui, le test tomberait sur
+>     `journal.hauts` absent, pas sur le code.
+> - **Arbre 2 :** 6 rouges.
+>   - Les 3 tests neufs.
+>   - Les 3 tests ajustés au lien qui porte maintenant `#brevo`.
+> - **Arbre 3 :** 1 rouge, le test neuf.
+>   - Il reste rouge avec l'ancien code et les nouveaux dictionnaires. Il rougit
+>     donc bien à cause du code.
+>
+> **Mutations sur une copie de `27764d56` dans `/tmp`.**
+> - Sans `carteDemandee = null` : le test neuf rougit. La consommation unique est
+>   bien gardée.
+> - `scrollIntoView` appelé avant `window.scrollTo(0, 0)` : le test neuf reste
+>   **vert**. Voir T1.
+>
+> ## Constats
+>
+> ### SÉCURITÉ — aucun
+>
+> - **Arbre 3.** `messageDeRefus` ne change pas la façon d'afficher. `retour` écrit
+>   par `textContent` (`shared/reglages-abonnement.js:77-79`). Le test existant
+>   (l. 181-186) garde le cas d'une phrase de serveur contenant `<b>`.
+> - **Arbre 1.** Le champ caché n'est dans aucun `<form>` : il n'est jamais envoyé.
+>   Sa valeur est l'adresse de la personne connectée, déjà affichée dans
+>   `#info-email`.
+>
+> ### DÉFAUT — aucun
+>
+> Aucune régression ni cas cassé trouvé. Les cas examinés sont listés en fin de
+> rapport.
+>
+> ### TEST
+>
+> **T1 — arbre 2, `tests/reglages-connexions.test.js:672-689`. Le test n'établit
+> pas l'ordre qu'il annonce.**
+> - **Ce qu'il annonce :** le message d'assertion (l. 684) dit « le haut de page
+>   d'abord, puis la carte ».
+> - **Ce qu'il vérifie :** deux journaux séparés. `defilements` vaut
+>   `['card-brevo']` (l. 683) et `hauts` vaut `[[0, 0]]` (l. 684). Rien ne dit
+>   dans quel ordre les deux appels ont eu lieu.
+> - **Preuve par mutation :** avec `scrollIntoView` placé avant
+>   `window.scrollTo(0, 0)` dans `ouvrirRubrique`, le test reste vert. Dans un
+>   navigateur, on arriverait alors en haut de la rubrique, pas sur la carte
+>   Brevo. C'est le défaut que la recette a relevé.
+> - **Le code livré est juste :** `scrollTo` est synchrone dans `ouvrirRubrique`
+>   (l. 761), et le défilement vers la carte vient après
+>   `await connexions.charger()` (l. 1730-1735).
+> - **Correction possible :** un seul journal ordonné dans le banc, par exemple
+>   `['haut']` et `['carte', id]` dans le même tableau.
+>
+> ### MINEUR
+>
+> **M1 — arbre 1, `pages/settings.html:282`. Espace manquant entre deux attributs.**
+> - Le code : `autocomplete="off"data-i18n-attr="placeholder:…"`.
+> - C'est une erreur d'analyse HTML (« missing-whitespace-between-attributes »),
+>   que les navigateurs rattrapent.
+> - Mesuré dans le banc : `autocomplete=off`, `data-i18n-attr` et
+>   `placeholder="vous@email.com"` sont bien posés. Aucun effet à l'écran.
+> - La ligne est reprise par les merges dans l'arbre 2 (l. 342) et l'arbre 3
+>   (l. 362). Un validateur la signalera.
+>
+> **M2 — arbre 1, `pages/settings.html:255-262`. Le commentaire en dit un peu plus
+> que la documentation Chromium, et la recette Chrome devrait couvrir la carte
+> Connexions.**
+> - **Ce que Chromium documente :**
+>   - un champ identifiant masqué en CSS (`display: none`, `type="email"`) ;
+>   - un champ identifiant caché recommandé pour un formulaire de changement de
+>     mot de passe ;
+>   - mais chaque parcours regroupé dans **son propre `<form>`** (« don't skip the
+>     `<form>` element », « don't combine multiple processes »).
+> - **Ce que fait la page :**
+>   - aucun `<form>` ;
+>   - dans un seul groupe sans formulaire : 3 champs `current-password`
+>     (l. 264, 280, 304 de l'arbre 1) et 2 `new-password`.
+>   - Depuis l'étape 2a, s'y ajoutent 4 champs de clé `type="password"`
+>     `autocomplete="off"` (arbre 3 : `brevo-key` l. 522, `seam-key` l. 588,
+>     `stripe-cle` l. 626, `whsec` l. 644).
+> - **Conséquence :**
+>   - Le test prouve la forme du champ, pas ce que fait le gestionnaire de mots de
+>     passe. La spec §8 le dit déjà.
+>   - La page porte maintenant un identifiant que Chrome peut rattacher à n'importe
+>     quel champ mot de passe du groupe. La revérification déjà prévue dans le
+>     Chrome de Thierry devrait donc aussi couvrir Connexions, après les merges
+>     2a et 2b :
+>     - les clés Brevo, Seam et Stripe restent vides à l'ouverture ;
+>     - enregistrer une clé ne propose pas de « mettre à jour le mot de passe ».
+>   - La recette 2a avait vérifié ces champs **avant** l'ajout du champ caché
+>     (spec §11.6, relecture 1 constat 13).
+> - Ceci est une vérification à faire, pas un défaut constaté.
+>
+> **M3 — arbre 3. Les phrases des refus 4xx restent en français à l'écran anglais
+> ou espagnol.**
+> - Toutes les phrases 4xx sont écrites à la main et en français :
+>   - `api/stripe.js` : « Module inconnu », « Vous avez déjà une souscription
+>     active… », « Aucune souscription active », « Aucun compte de facturation
+>     trouvé », « Compte en beta… » ;
+>   - `lib/require-permission.js` : « Session invalide », « Droits
+>     insuffisants »…
+> - `messageDeRefus` les affiche telles quelles. C'est un choix voulu, et ce n'est
+>   pas aggravé (avant, tout passait, 5xx compris).
+> - Le test anglais neuf ne couvre que le 5xx. À noter seulement si Thierry veut
+>   les trois langues aussi pour les refus.
+>
+> ## Cas examinés sans défaut
+>
+> ### Étape 1
+>
+> - **`scrollTo(0, 0)` à chaque ouverture**, y compris au chargement et sur
+>   `popstate` :
+>   - Au téléphone, le retour vers la liste passe par `montrerListe`, sans remise
+>     en haut. Le navigateur rend la position de la liste.
+>   - Au retour vers une rubrique, le navigateur restaure la position enregistrée
+>     après `popstate`, comme le prévoit HTML.
+>   - Le seul effet de bord est qu'un rechargement remet en haut. C'est
+>     négligeable.
+> - **Accessibilité du champ caché :** `hidden` le retire de l'arbre
+>   d'accessibilité ; `aria-hidden` et `tabindex="-1"` sont redondants mais sans
+>   effet.
+> - **Effet sur d'autres champs :**
+>   - Un seul champ de la page porte `username` ou `email` en `autocomplete` (test
+>     l. 205).
+>   - `f-email` (Équipe) reste `autocomplete="off"`.
+>
+> ### Étape 2a
+>
+> - **Connexions déjà ouverte :** le lien « Connecter Brevo » vit dans
+>   `#zone-notifications`, qui est caché quand Connexions est ouverte, donc le cas
+>   n'existe pas pour lui. Une ancre `#brevo` tapée sur place déclenche une
+>   navigation de fragment, puis `popstate`, `ouvrirRubrique('connexions')`, et le
+>   défilement : ça marche.
+> - **Retour arrière :**
+>   - Au téléphone, l'adresse est poussée. Le retour ramène aux Notifications. Le
+>     suivant ne redescend pas sur Brevo : la demande est consommée, et l'adresse
+>     poussée (`?onglet=connexions`) n'a pas de `#brevo`.
+>   - À l'ordinateur, l'adresse est remplacée : aucune entrée d'historique.
+> - **Panne du chargement :** `charger` ne lève jamais d'erreur
+>   (`shared/reglages-connexions.js:109` attrape le réseau). La demande est donc
+>   toujours consommée et ne fuit pas vers l'ouverture suivante.
+> - **Course :** si on clique Brevo puis une autre rubrique avant la fin du
+>   chargement, `scrollIntoView` vise une carte cachée et ne fait rien. C'était
+>   déjà le comportement de `#stripe`.
+> - **Titre de la carte :** la barre du haut n'est pas collante
+>   (`shared/ui.css:535`), donc `block: 'start'` ne cache pas le titre.
+> - **Ancres :** `CARTES_DE_L_ADRESSE[location.hash]` n'a que des clés commençant
+>   par `#`. Aucune propriété héritée ne peut répondre.
+> - **Menu des derniers SMS au téléphone :**
+>   - `.rgl select.rgl-filtre` (l. 192) passe après `.rgl select.f` (l. 60), à
+>     spécificité égale, et l'emporte : `width: auto`, `max-width: 100%`.
+>   - Le test ne fait que lire la règle (jsdom n'a pas de mise en page). La preuve
+>     reste la recette au téléphone.
+>
+> ### Étape 2b
+>
+> - **4xx sans phrase :** on affiche la phrase de repli.
+> - **5xx avec une phrase utile :** aucun n'existe.
+>   - Tous les 5xx d'`api/stripe.js` portent `err.message` (l. 380, 410, 434), ou
+>     les erreurs levées « Module inconnu: … » et « Module non géré: … » (l. 69,
+>     92). Rien que l'hôte puisse corriger lui-même.
+> - **Réponse non JSON (502 ou 504 de Vercel) :** `appeler` rend `data = {}`
+>   (`pages/settings.html:1777`), donc la phrase de repli.
+> - **Champ `error` qui n'est pas du texte :** on affiche la phrase de repli.
+>   Avant, l'écran aurait affiché `[object Object]`.
+> - **Autre chemin d'affichage :** aucun. `pages/abonnement.html` n'est plus qu'un
+>   renvoi vers `/settings`.
+> - **Anciens textes des dictionnaires :** référencés nulle part ailleurs.
+> - **Remarque pour la recette en production après le go (spec §13.5) :** si les
+>   tarifs Stripe manquent, l'écran dira seulement « Impossible d'ouvrir le
+>   paiement pour le moment. ». La cause ne se lira plus que dans le journal Vercel
+>   (`[stripe] create_checkout error:`).
+
+#### Suite donnée
+
+Aucun constat de SÉCURITÉ : pas de re-relecture (règle « une review par
+commit »). Les autres sont corrigés sans nouvelle relecture.
+
+| Constat | Suite |
+|---|---|
+| T1. TEST — « le haut de page d'abord, puis la carte » ne vérifiait pas l'ordre | corrigé sur `reglages-v5-etape2` : le banc tient un journal ORDONNÉ des défilements (`journal.ordreDefilements`), et le test exige `['haut', 'card-brevo']` ; contre-épreuve : l'ordre inversé rougit |
+| M1. MINEUR — espace manquant entre deux attributs de « Nouvel e-mail » | corrigé |
+| M2. MINEUR — le commentaire en disait plus que la documentation Chromium | commentaire réécrit ; la revérification dans le Chrome de Thierry couvre aussi les champs de clé de Connexions (§8) |
+| M3. MINEUR — les refus 4xx d'`/api/stripe` restent en français dans toutes les langues | laissé : préexistant, non aggravé ; à reprendre avec le chantier facturation si Thierry veut les trois langues pour les refus |
 
 ## 9. Relecture 1 (agent distinct, 8 décembre 2026) — rapport mot pour mot
 
