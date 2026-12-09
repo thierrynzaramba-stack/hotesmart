@@ -22,7 +22,7 @@ const HTML = fs.readFileSync(FICHIER, 'utf8')
 const LECTURE = '/api/menages-public?token=jeton-test'
 const JOURS = '/api/menages-public?action=disponibilites&token=jeton-test'
 
-async function monter ({ apercu = false, premiere = 'ok', reluLe = null } = {}) {
+async function monter ({ apercu = false, premiere = 'ok' } = {}) {
   const m = /<script type="module">([\s\S]*?)<\/script>/.exec(HTML)
   assert.ok(m, 'le script de la page est introuvable')
   let src = m[1].replace(/^\s*import .*$/gm, '').replace(/^\s*initErrorHandler\(\)\s*$/gm, '')
@@ -36,7 +36,12 @@ async function monter ({ apercu = false, premiere = 'ok', reluLe = null } = {}) 
       actifs: () => JSON.stringify([...activeProps].sort()),
       decocher: id => activeProps.delete(id),
       vieillir: () => { derniereTentative -= ${61 * 1000} },
-      enVol: () => relectureEnVol
+      enVol: () => relectureEnVol,
+      dater: ms => { derniereRelectureOk = ms },
+      reluLe: () => derniereRelectureOk,
+      prise: () => { priseEnCours = { cle: 'x' } },
+      oublierJours: () => { dispoCharge = false; document.getElementById('dispo-contenu').style.display = 'none' },
+      enAttente: () => { pendingQueue.push({ action: 'markDone', booking_id: 'b0', property_id: 'p1', departure_date: '2030-01-03', ts: 1 }); savePendingQueue() }
     }
   `
 
@@ -45,7 +50,6 @@ async function monter ({ apercu = false, premiere = 'ok', reluLe = null } = {}) 
   const w = dom.window
   w.alert = () => {}
   w.matchMedia = q => ({ matches: false, media: q, addEventListener () {}, removeEventListener () {}, addListener () {}, removeListener () {} })
-  if (reluLe) w.localStorage.setItem('menages-relu-le-v1', String(reluLe))
 
   // La minuterie est CAPTURÉE, pas armée : le banc la déclenche à la main.
   const minuteries = []
@@ -63,9 +67,11 @@ async function monter ({ apercu = false, premiere = 'ok', reluLe = null } = {}) 
     biens: [{ propId: 'p1', propName: 'La bulle' }, { propId: 'p2', propName: 'Cœur de vie 23' }]
   }
   const appels = []
-  w.fetch = async (u) => {
+  const portes = []
+  w.fetch = async (u, o) => {
     const s = String(u)
-    appels.push(s)
+    appels.push(o && o.method === 'POST' ? 'POST ' + s : s)
+    if (serveur.suspendre && s === LECTURE) await new Promise(r => portes.push(r))
     if (serveur.mode === 'reseau') throw new TypeError('Failed to fetch')
     if (serveur.mode === 'panne' || serveur.mode === 'refus') {
       return { ok: false, status: serveur.mode === 'refus' ? 403 : 503, json: async () => ({ error: 'non' }) }
@@ -94,6 +100,7 @@ async function monter ({ apercu = false, premiere = 'ok', reluLe = null } = {}) 
     cacher: () => { vue = 'hidden' },
     montrer: () => { vue = 'visible' },
     horsLigne: () => { enLigne = false },
+    liberer: async () => { serveur.suspendre = false; while (portes.length) portes.shift()(); await laisser() },
     enLigne: async () => { enLigne = true; w.dispatchEvent(new w.Event('online')); await laisser() },
     lectures: () => appels.filter(u => u === LECTURE || u === JOURS)
   }
@@ -119,8 +126,11 @@ test('LE TEST QUI COMPTE : toutes les 5 minutes, les ménages ET ses jours se re
 
 test('au retour dans l’app : relecture, mais pas deux fois dans la même minute', async () => {
   const p = await monter()
-  p.r.vieillir()
   p.appels.length = 0
+  await p.revenir()
+  assert.deepEqual(p.lectures(), [], 'dans la minute de l’ouverture : pas de relecture (review 1, constat 7)')
+
+  p.r.vieillir()
   await p.revenir()
   assert.deepEqual(p.lectures(), [LECTURE, JOURS], 'le retour relit')
 
@@ -148,8 +158,8 @@ test('app cachée : la minuterie ne relit rien', async () => {
 
 test('LE TEST QUI COMPTE : relecture ratée → l’écran garde ce qu’il a, et le bandeau dit l’heure de la dernière réussite', async () => {
   const p = await monter()
-  const reluLe = Number(p.w.localStorage.getItem('menages-relu-le-v1'))
-  assert.ok(reluLe > 0, 'la lecture réussie du démarrage est notée sur le téléphone')
+  const reluLe = p.r.reluLe()
+  assert.ok(reluLe > 0, 'la lecture réussie du démarrage est notée')
 
   for (const mode of ['panne', 'reseau']) {
     p.serveur.mode = mode
@@ -213,15 +223,65 @@ test('lien refusé au démarrage, ou aperçu de l’hôte : aucune minuterie arm
   assert.equal(apercu.minuteries.length, 0, 'aperçu : rien')
 })
 
-test('démarrage sans réseau : la relecture est armée, et le bandeau donne l’heure gardée sur le téléphone', async () => {
-  const hier = Date.now() - 20 * 3600 * 1000
-  const p = await monter({ premiere: 'reseau', reluLe: hier })
+test('démarrage sans réseau : la relecture est armée, et le bandeau dit « Pas à jour » sans heure', async () => {
+  // Aucune heure : rien n'est à l'écran, et aucun ménage n'est gardé sur le
+  // téléphone — une heure aurait daté un écran vide (review 1, constat 6).
+  const p = await monter({ premiere: 'reseau' })
   assert.equal(p.minuteries.length, 1, 'un démarrage sans réseau arme la relecture')
-  assert.equal(p.bandeau(), `Pas à jour · dernière mise à jour à ${heure(hier)}`)
+  assert.equal(p.bandeau(), 'Pas à jour')
 
   // Le réseau revient : la relecture repart d'elle-même, le bandeau s'en va.
   p.serveur.mode = 'ok'
   await p.tic()
   assert.equal(p.bandeau(), null)
   assert.equal(p.$('presta-label').textContent, 'Berthe')
+})
+
+test('une dernière lecture d’un autre jour porte sa date', async () => {
+  const p = await monter()
+  const hier = Date.now() - 26 * 3600 * 1000
+  p.r.dater(hier)
+  p.serveur.mode = 'panne'
+  await p.tic()
+  const d = new Date(hier)
+  const deux = n => String(n).padStart(2, '0')
+  assert.equal(p.bandeau(), `Pas à jour · dernière mise à jour le ${deux(d.getDate())}/${deux(d.getMonth() + 1)} à ${heure(hier)}`)
+})
+
+test('la feuille « Prendre ce ménage » refermée n’éteint pas la relecture (review 1, constat 2)', async () => {
+  const p = await monter()
+  p.r.prise()                         // posé par l'ouverture de la feuille, jamais remis à zéro
+  p.$('modal').style.display = 'none' // feuille refermée
+  p.appels.length = 0
+  await p.tic()
+  assert.deepEqual(p.lectures(), [LECTURE, JOURS])
+})
+
+test('une feuille ouverte PENDANT la lecture : rien ne se repeint dessous, ses jours ne sont pas relus (review 1, constat 3)', async () => {
+  const p = await monter()
+  p.appels.length = 0
+  p.serveur.suspendre = true
+  const tic = p.tic()
+  p.$('modal').style.display = 'flex'  // elle ouvre une feuille pendant le vol
+  await p.liberer()
+  await tic
+  assert.deepEqual(p.lectures(), [LECTURE], 'ses jours ne sont pas relus sous la feuille')
+})
+
+test('calendrier pas encore chargé : la relecture relance sa lecture, et il s’affiche (review 1, constat 4)', async () => {
+  const p = await monter()
+  p.r.oublierJours()
+  await p.tic()
+  assert.notEqual(p.$('dispo-contenu').style.display, 'none', 'le calendrier est montré')
+})
+
+test('retour du réseau avec des actions en attente : envoi, PUIS relecture (review 1, constat 8)', async () => {
+  const p = await monter()
+  p.horsLigne()
+  p.r.enAttente()
+  p.appels.length = 0
+  await p.enLigne()
+  await laisser()
+  assert.equal(p.appels[0], 'POST ' + LECTURE, 'la file part d’abord')
+  assert.deepEqual(p.lectures(), [LECTURE, JOURS], 'puis la relecture')
 })

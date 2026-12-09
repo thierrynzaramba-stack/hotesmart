@@ -1474,8 +1474,7 @@ if ("serviceWorker" in navigator && !APERCU) {
   // autres états, parce que `renderSyncBanner` les lit dès le démarrage.
   const RELECTURE_AUTO_MS = 5 * 60 * 1000       // toutes les 5 minutes, app ouverte
   const RELECTURE_RETOUR_MIN_MS = 60 * 1000     // au retour : pas deux fois par minute
-  const LS_RELU_LE = 'menages-relu-le-v1'       // heure de la dernière relecture réussie, sur CE téléphone
-  let derniereRelectureOk = null                // ms ; null = jamais relu sur ce téléphone
+  let derniereRelectureOk = null                // ms ; null = aucune lecture réussie depuis l'ouverture
   let derniereTentative = 0                     // ms ; garde du retour dans l'app
   let relectureEchouee = false                  // la dernière relecture n'a pas abouti
   let relectureEnVol = false
@@ -1681,6 +1680,9 @@ if ("serviceWorker" in navigator && !APERCU) {
     // et arme la relecture : c'est le cas même pour lequel elle existe, l'app
     // ouverte sur le cache, le réseau qui revient.
     if (premiere && premiere.ok === false && premiere.statut) return
+    // La lecture du démarrage compte comme une tentative : un retour dans
+    // l'app dans la minute ne relit pas (review 1, constat 7).
+    derniereTentative = Date.now()
     noterRelecture(premiere)
     rebuildDoneSet()
     renderFilters()
@@ -1816,7 +1818,7 @@ if ("serviceWorker" in navigator && !APERCU) {
     if (relectureEchouee) {
       el.className = 'sync-banner'
       el.textContent = derniereRelectureOk
-        ? `Pas à jour · dernière mise à jour à ${heureCourte(derniereRelectureOk)}`
+        ? `Pas à jour · dernière mise à jour ${quandCourt(derniereRelectureOk)}`
         : 'Pas à jour'
       el.style.display = 'flex'
       return
@@ -1824,10 +1826,16 @@ if ("serviceWorker" in navigator && !APERCU) {
     el.style.display = 'none'
   }
 
-  // L'heure locale du téléphone, « 14:32 ».
-  function heureCourte (ms) {
+  // « à 14:32 » aujourd'hui, « le 08/12 à 14:32 » un autre jour — une app
+  // reste ouverte des jours, et une heure sans date ment dès le lendemain
+  // (review 1, constat 6). Heure locale du téléphone.
+  function quandCourt (ms) {
     const d = new Date(ms)
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+    const deux = n => String(n).padStart(2, '0')
+    const heure = `à ${deux(d.getHours())}:${deux(d.getMinutes())}`
+    return d.toDateString() === new Date().toDateString()
+      ? heure
+      : `le ${deux(d.getDate())}/${deux(d.getMonth() + 1)} ${heure}`
   }
 
   // ─── Relecture automatique ─────────────────────────────────────────────────
@@ -1835,22 +1843,16 @@ if ("serviceWorker" in navigator && !APERCU) {
   // `rechargerApresPrise` : repeindre sur une réponse ratée viderait le
   // planning d'une prestataire dont le réseau a bronché. On le DIT seulement,
   // par le bandeau.
+  // ⚠ L'HEURE N'EST QUE CELLE D'UNE LECTURE DE CETTE OUVERTURE, donc de ce qui
+  // est À L'ÉCRAN. Une heure gardée sur le téléphone aurait daté un écran vide :
+  // au démarrage sans réseau, aucun ménage n'est en cache (review 1, constat 6).
   function noterRelecture (r) {
     if (r && r.ok !== false) {
       relectureEchouee = false
       derniereRelectureOk = Date.now()
-      try { localStorage.setItem(LS_RELU_LE, String(derniereRelectureOk)) } catch (e) {}
       return
     }
     relectureEchouee = true
-    // Sur un démarrage sans réseau, l'heure vient du dernier passage réussi
-    // sur CE téléphone : c'est celle des données en cache qu'elle regarde.
-    if (!derniereRelectureOk) {
-      try {
-        const v = Number(localStorage.getItem(LS_RELU_LE))
-        if (Number.isFinite(v) && v > 0) derniereRelectureOk = v
-      } catch (e) {}
-    }
   }
 
   // ⚠ PAS PENDANT UN GESTE. Une feuille ouverte, une prise, un retrait, un
@@ -1859,8 +1861,11 @@ if ("serviceWorker" in navigator && !APERCU) {
   // à zéro. Elle est remise au prochain passage (5 min, ou son retour dans
   // l'app) — rien n'est perdu, la donnée attend sur le serveur.
   function relectureRemiseAPlusTard () {
+    // ⚠ PAS `priseEnCours` : la feuille « Prendre ce ménage » le pose et
+    // `closeModal` ne le remet pas à zéro — la relecture restait éteinte après
+    // une seule ouverture (review 1, constat 2). La feuille ouverte le couvre.
     return document.getElementById('modal').style.display === 'flex'
-      || !!priseEnCours || !!retraitEnCours || !!vuEnCours || isFlushingQueue
+      || !!retraitEnCours || !!vuEnCours || isFlushingQueue
       || envoiEnCours || ecrituresRegles > 0 || enVolParJour.size > 0 || gestePush
   }
 
@@ -1873,24 +1878,28 @@ if ("serviceWorker" in navigator && !APERCU) {
     // et la relecture repart d'elle-même à l'événement `online`.
     if (!navigator.onLine) { relectureEchouee = true; renderSyncBanner(); return }
     relectureEnVol = true
-    // ⚠ LE FILTRE DE BIENS SURVIT À LA RELECTURE. `loadData` coche tous les
-    // biens ; toutes les 5 minutes, ce serait défaire son choix. On garde ce
-    // qu'elle a décoché, et un bien NOUVEAU arrive coché, comme au démarrage.
-    const avant = new Set(activeProps)
-    const connus = new Set(properties.map(p => p.id))
+    // Le filtre de biens survit : c'est `loadData` qui le garde en mode
+    // silencieux.
     try {
       const r = await loadData(currentToken, { silencieux: true })
       noterRelecture(r)
       if (!r || r.ok === false) return
-      activeProps = new Set(properties.map(p => p.id).filter(id => avant.has(id) || !connus.has(id)))
+      // ⚠ LA GARDE SE RELIT À L'ARRIVÉE (review 1, constat 3). Elle a été lue
+      // au départ ; pendant la lecture (0,6 à 0,9 s, mesuré), elle a pu ouvrir
+      // une feuille ou toucher un jour. Les données sont prises (`loadData` les
+      // a posées), mais on ne repeint pas sous ses doigts et on ne relit pas
+      // ses jours : le prochain passage le fera.
+      if (relectureRemiseAPlusTard()) return
       rebuildDoneSet()
       renderFilters()
       renderNews()
       routeRender()
-      // Ses jours (règles, absences, congés) : même lecture silencieuse que
-      // le rattrapage, qui garde l'écran sur un échec et repose les écritures
-      // en vol.
-      await relireSilencieusement()
+      // Ses jours (règles, absences, congés). Si la lecture du démarrage n'a
+      // pas encore abouti, c'est ELLE qu'on relance : `relireSilencieusement`
+      // jetterait sa réponse sans jamais montrer le calendrier (review 1,
+      // constat 4).
+      if (dispoCharge) await relireSilencieusement({ enFond: true })
+      else await chargerDisponibilites()
     } catch (e) {
       console.warn('[Relecture] impossible', e)
       noterRelecture({ ok: false })
@@ -1900,6 +1909,11 @@ if ("serviceWorker" in navigator && !APERCU) {
     }
   }
 
+  // ⚠ UN BANC JSDOM QUI MONTE CETTE PAGE DOIT DÉSARMER `setInterval`
+  // (`w.setInterval = () => 0`) : la minuterie de jsdom garde le processus
+  // vivant, et le fichier de tests ne finit jamais — sans erreur, sans rouge.
+  // Les quatre bancs de la page le font ; `tests/pwa-presta-relecture-auto.test.js`
+  // capture la minuterie au lieu de l'armer.
   function brancherRelectureAuto () {
     if (APERCU) return
     setInterval(() => { relireEnFond().catch(e => console.warn('[Relecture]', e)) }, RELECTURE_AUTO_MS)
@@ -1960,6 +1974,11 @@ if ("serviceWorker" in navigator && !APERCU) {
 
     isFlushingQueue = false
     renderSyncBanner()
+    // ⚠ LE RETOUR DU RÉSEAU RELIT AUSSI QUAND DES ACTIONS ATTENDAIENT (review 1,
+    // constat 8) : l'écouteur `online` de la relecture passe pendant l'envoi,
+    // qu'il ne doit pas croiser, et se retire ; la relecture repart donc ici,
+    // une fois la file envoyée.
+    relireEnFond().catch(e => console.warn('[Relecture]', e))
     routeRender()
   }
 
@@ -2052,6 +2071,14 @@ if ("serviceWorker" in navigator && !APERCU) {
         propMap.set(m.property_id, { id: m.property_id, name: m.property_name || '' })
       }
     })
+    // ⚠ EN COURS DE SESSION, LE FILTRE DE BIENS SURVIT au rechargement
+    // (review 1 du lot relecture automatique, constat 9). Tout cocher défaisait
+    // son choix à chaque relecture — toutes les 5 minutes, et après chaque
+    // prise ou réponse à une offre. On garde ce qu'elle a décoché ; un bien
+    // NOUVEAU arrive coché, comme au démarrage. On lit l'ensemble au moment où
+    // la réponse arrive (pas avant l'appel) : une case touchée pendant la
+    // lecture compte.
+    const biensConnus = silencieux ? new Set(properties.map(p => p.id)) : null
     properties = [...propMap.values()]
     // ⚠ ON REMPLACE, ON NE FUSIONNE PAS : un bien retiré de son périmètre doit
     // disparaître de cette table comme il disparaît du reste de l'écran.
@@ -2059,7 +2086,9 @@ if ("serviceWorker" in navigator && !APERCU) {
     ;(Array.isArray(data.biens) ? data.biens : []).forEach(b => {
       if (b && b.id != null) biensParId[String(b.id)] = { nom: b.nom || '', photo: b.photo || null }
     })
-    activeProps = new Set(properties.map(p => p.id))
+    activeProps = biensConnus
+      ? new Set(properties.map(p => p.id).filter(id => activeProps.has(id) || !biensConnus.has(id)))
+      : new Set(properties.map(p => p.id))
     bookings = data.bookings || []
 
     ;(data.comments || []).forEach(c => { commentsMap[`${c.booking_id}-${c.departure_date}`] = c.comment })
@@ -5319,7 +5348,12 @@ if ("serviceWorker" in navigator && !APERCU) {
     peindreMesJours()
   }
 
-  async function relireSilencieusement () {
+  // `enFond` (relecture automatique, spec-menages-relecture-auto.md) : la
+  // réponse est JETÉE si un geste a commencé pendant le vol — sinon une bascule
+  // de jour refusée restait affichée, la relecture ayant réappliqué la valeur
+  // en vol (review 1, constat 3b) ; et un droit déjà retiré ne referme pas une
+  // feuille qu'elle vient d'ouvrir (constat 3a).
+  async function relireSilencieusement ({ enFond = false } = {}) {
     // ⚠ LE MEME JETON QUE `chargerDisponibilites`, sinon il n'en garde que la
     // moitie. Les deux ecrivent `mesJours` en entier, et les deux peuvent etre
     // en vol ensemble : un chargement parti avant, mais qui atterrit apres ce
@@ -5331,6 +5365,8 @@ if ("serviceWorker" in navigator && !APERCU) {
       if (!res.ok) return false
       const data = await res.json()
       if (mien !== lectureDispoCourante) return false
+      if (enFond && relectureRemiseAPlusTard()) return false
+      if (enFond && data.autorise !== true && mesJours && mesJours.sansDroit) return false
       // ⚠ UN DROIT RETIRE N'EST PAS UN ECHEC DE LECTURE. Rendre `false` en
       // silence laissait les cases ACTIVES sous un « Non autorisé » seul :
       // chaque tape suivante repartait vers le meme 403. Quand l'hôte

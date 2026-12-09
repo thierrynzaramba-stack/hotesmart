@@ -24,24 +24,37 @@ téléphone n'apparaissait qu'au prochain rechargement fait à la main.
 - **Quand** :
   - toutes les 5 minutes (`setInterval`), seulement si l'app est visible ;
   - au retour dans l'app (`visibilitychange` → visible), au plus une fois par
-    minute (on ne relit pas à chaque bascule d'application) ;
-  - au retour du réseau (`online`).
-- **Jamais pendant un geste** : feuille ouverte, prise, retrait, « Vu »,
-  réglage de ses jours, file d'envoi en cours, geste des notifications. La
-  relecture est remise au passage suivant.
+    minute (on ne relit pas à chaque bascule d'application) ; la lecture du
+    démarrage compte, donc pas de relecture dans la minute qui suit
+    l'ouverture ;
+  - au retour du réseau (`online`), et, si des actions attendaient, juste
+    après leur envoi (`flushPendingQueue`).
+- **Jamais pendant un geste** : feuille ouverte, retrait, « Vu », réglage de
+  ses jours, file d'envoi en cours, geste des notifications. La relecture est
+  remise au passage suivant. La garde se relit **à l'arrivée** de la lecture
+  des ménages : si un geste a commencé pendant le vol, rien n'est repeint et
+  ses jours ne sont pas relus ; la réponse de ses jours est jetée de même si un
+  geste a commencé pendant sa lecture, et un droit déjà retiré ne referme pas
+  une feuille qu'elle vient d'ouvrir.
+- **Calendrier pas encore chargé** (lecture du démarrage pas aboutie) : la
+  relecture relance cette lecture-là, qui montre le calendrier.
 - **Jamais en aperçu de l'hôte** (`?apercu=1`), et jamais sans réseau (le
   bandeau « Hors ligne » existant le dit déjà).
 - **Le filtre de biens survit** : un bien décoché le reste ; un bien nouveau
-  arrive coché, comme au démarrage.
+  arrive coché, comme au démarrage. C'est `loadData` qui le garde, en mode
+  silencieux : cela vaut aussi pour les rechargements qui suivent une prise ou
+  une réponse à une offre, qui recochaient tout avant ce lot.
 - **L'écran garde ce qu'il a** quand la relecture échoue — même règle que
   `rechargerApresPrise` : on ne repeint jamais sur une réponse ratée.
 - **Le bandeau** : `Pas à jour · dernière mise à jour à HH:MM` (heure locale
-  du téléphone), ou `Pas à jour` s'il n'y a jamais eu de lecture réussie sur
-  ce téléphone. L'heure de la dernière lecture réussie est gardée sur le
-  téléphone (`localStorage`, clé `menages-relu-le-v1`), pour qu'un démarrage
-  sans réseau dise l'âge des données en cache. Ordre des messages, inchangé
-  pour les deux premiers : « Hors ligne », puis « N action(s) en attente »,
-  puis « Pas à jour ». Il disparaît à la première relecture réussie.
+  du téléphone), `… le JJ/MM à HH:MM` si cette lecture date d'un autre jour
+  (une app reste ouverte des jours), ou `Pas à jour` s'il n'y a eu aucune
+  lecture réussie depuis l'ouverture. L'heure est celle de ce qui est À
+  L'ÉCRAN : rien n'est gardé sur le téléphone, puisqu'aucun ménage n'y est
+  gardé non plus (un démarrage sans réseau montre un écran vide). Ordre des
+  messages, inchangé pour les deux premiers : « Hors ligne », puis
+  « N action(s) en attente », puis « Pas à jour ». Il disparaît à la première
+  relecture réussie.
 - **Démarrage refusé par le serveur** : `loadData` remplace l'écran par
   « Token invalide » ; le démarrage s'arrête là, et la relecture n'est pas
   armée. Avant ce lot, la suite du démarrage repeignait des éléments
@@ -58,8 +71,8 @@ la relecture lit la vérité serveur, comme l'ouverture de l'app.
    ses deux lectures existantes (ménages, jours) ; le lot n'en ajoute aucune,
    il les rejoue.
 2. **Donnée non urgente en résumé** : sans objet, tout est temps réel (§3).
-3. **Cache navigateur** : sans objet, rien n'est mis en cache par le lot.
-   L'heure de la dernière lecture réussie est gardée, pas la donnée.
+3. **Cache navigateur** : sans objet, rien n'est mis en cache ni gardé sur le
+   téléphone par le lot.
 4. **`private, no-store`** : inchangé, l'endpoint n'est pas touché.
 5. **Fichiers statiques versionnés** : sans objet, aucun fichier statique
    ajouté.
@@ -99,16 +112,29 @@ pas de version ordinateur à reporter.
 
 ## 7. Tests
 
-- `tests/pwa-presta-relecture-auto.test.js` (9 tests) monte la vraie page dans
-  jsdom, capture la minuterie et pilote la visibilité, le réseau et les
-  réponses du serveur. Contre-épreuve : contre `main`, les 9 rougissent.
-- `tests/pwa-mes-jours-dom.test.js` et
-  `tests/pwa-presta-notifications-dom.test.js` désarment la minuterie :
-  celle de jsdom gardait le processus vivant, et les fichiers ne finissaient
-  plus. Le second accepte les deux lectures du retour dans l'app ; ce qu'il
-  garde (la carte des notifications se relit sans appel réseau) ne change pas.
+- `tests/pwa-presta-relecture-auto.test.js` (14 tests) monte la vraie page
+  dans jsdom, capture la minuterie et pilote la visibilité, le réseau et les
+  réponses du serveur (et peut suspendre la lecture des ménages, pour un geste
+  pendant le vol). Contre-épreuves : contre `main`, les 14 rougissent ; contre
+  l'état relu par la review 1 (`fc907520`), les 6 tests de ses constats
+  rougissent.
+- **Les quatre bancs jsdom de la page désarment la minuterie**
+  (`w.setInterval = () => 0`) : `tests/pwa-mes-jours-dom.test.js`,
+  `tests/pwa-presta-notifications-dom.test.js`,
+  `tests/pwa-menage-hote-dom.test.js`, `tests/pwa-xss-fiche.test.js`. Celle de
+  jsdom garde le processus vivant : le fichier ne finit jamais, sans erreur ni
+  rouge (review 1, constat 1). Un banc neuf qui monte la page doit faire de
+  même ; la page le dit au-dessus de `brancherRelectureAuto`.
+- `tests/pwa-presta-notifications-dom.test.js` accepte les deux lectures du
+  retour dans l'app ; ce qu'il garde (la carte des notifications se relit sans
+  appel réseau) ne change pas.
+- `tests/pwa-mes-jours-dom.test.js`, « la liste se repeint au retour au
+  premier plan » : le retour se fait hors ligne, pour que la relecture ne
+  parte pas et que seul le réveil puisse repeindre (il était devenu aveugle,
+  review 1, constat 5).
+- Reviews : `docs/recette/reviews-menages-relecture-auto.md`.
 
-## 8. Constat préexistant, hors lot
+## 8. Constats préexistants, hors lot
 
 Un serveur en panne (503) **au démarrage** affiche « Token invalide » : c'est
 faux, le lien est bon, et la prestataire n'a que le rechargement à la main.
@@ -116,3 +142,7 @@ La relecture automatique ne s'arme pas dans ce cas, puisque l'écran a été
 remplacé. À numéroter par le chef de file si Thierry veut le traiter : le
 démarrage distinguerait un refus (4xx) d'une panne (5xx), et une panne
 garderait l'écran avec le bandeau « Pas à jour ».
+
+Relevé aussi par la review 1 : `commentsMap` n'est jamais vidé par `loadData`.
+Une note retirée par l'hôte reste donc affichée malgré la relecture, jusqu'au
+rechargement de la page. À numéroter de même.
