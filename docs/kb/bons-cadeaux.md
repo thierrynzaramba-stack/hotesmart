@@ -320,6 +320,40 @@ la prestation — spec §17.1).
 - Une carte **jamais utilisée** devient un revenu à son expiration : le bloc ne
   le montre pas (dette, spec §17.4).
 
+### 3.17 La carte sur la fiche de réservation (B2, dette 179)
+
+Sous « Total payé par le voyageur », la fiche d'une vente du moteur payée par
+carte dit « Payé par carte cadeau 50,00 € (code …AB12) » et « Payé par carte
+bancaire 59,00 € », **au centime** (c'est de l'argent, pas un prix arrondi), et
+après une annulation une ligne « Carte cadeau » : `recréditée de X le J`,
+`recrédit en cours`, `non recréditée (annulation hors délai)`,
+`non recréditée — à vérifier`, ou `détail indisponible` (décision de Thierry du
+9 décembre 2026).
+
+- **Où** : `lib/bons-cadeaux/fiche.js`, appelé par `GET /api/calendar?booking=`
+  — la carte arrive dans la réponse existante (`carteCadeau`), aucun appel de
+  plus. Rendu : `presentationCarteCadeau` (`shared/calendrier-resa.js`), même
+  fiche à l'ordinateur et au téléphone.
+- **Lecture seule, aucune règle recopiée.** Le recrédit a un écrivain, le
+  consommateur 5 (§3.15). La fiche relit son mouvement `recredit` (par
+  `booking_attempt_id`) ; s'il n'y en a pas, elle rejoue SA décision avec SA
+  règle (`annulationDansLeDelai`, politique figée, jour de l'événement
+  `cancelled` à Paris) : non traité = en cours ; traité hors délai = hors
+  délai ; traité dans le délai sans recrédit (échec, carte annulée) ou aucune
+  trace de l'annulation = à vérifier.
+- **Un recrédit se dit même si la réservation a été rétablie** : l'argent est
+  revenu sur la carte.
+- **La fin du code au titulaire seul**, comme l'e-mail du voyageur : la carte
+  n'est même pas lue pour un membre.
+- **Une panne n'est jamais une absence** : tentative illisible = « détail
+  indisponible » sur une réservation directe, rien sur une Airbnb ou Booking
+  (jamais payée par carte) ; journal illisible = état indisponible, montants
+  gardés.
+- **Coût** : la tentative se lit en parallèle de la réservation, filtrée
+  `gift_card_cents > 0` (index partiel `booking_attempts_carte_resa_idx`) :
+  +1 requête sur toute fiche ; +2 pour une vente par carte au titulaire (fin
+  du code, recrédit), +1 si annulée (journal). Mesures : spec §17.6.
+
 ## 4. Les pages
 
 - **Autonomes**, comme `pages/book.html` : aucun CSS ni JS externe, règle

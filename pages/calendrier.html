@@ -132,7 +132,8 @@ import { toISO, computeDays, buildStateFromInventory, loadCalendarData, PARAMS }
   from '/shared/calendar-core.js'
 import { mapResa, familleSource, LIBELLE_CANAL, libelleStatut, droitsResa, badgeSansEmailVisible,
   TEXTE_SANS_EMAIL, urlConversation, messageCapacite, nuitsEntre, brancherEvaluation,
-  presentationFacture, cleRetourEnvoiFacture, cleRefusFacture, centimesSaisis }
+  presentationFacture, cleRetourEnvoiFacture, cleRefusFacture, centimesSaisis,
+  presentationCarteCadeau, centimesIntl }
   from '/shared/calendrier-resa.js'
 import { ACTIONS_BARRE, RUBRIQUES_POPUP, CHAMPS_FICHE, etatDeNuit, prixIntl, dateIntl }
   from '/shared/calendrier-contrat.js'
@@ -2236,6 +2237,16 @@ function ouvrirFicheResa (bienId, resaId) {
     } else {
       const raison = d.totalVoyageur && d.totalVoyageur.raison
       deco.push([t('cal.price_total_paid'), t('cal.price_total_unknown') + (raison ? ' — ' + raison : '')])
+    }
+    // La CARTE CADEAU d'une vente du moteur (dette 179) : les deux parts, la
+    // fin du code (titulaire seul, decide par le serveur) et, apres une
+    // annulation, ce qu'est devenue la carte. Au centime : c'est de l'argent.
+    const deviseCarte = (d.carteCadeau && d.carteCadeau.devise) || devise
+    for (const l of presentationCarteCadeau(d.carteCadeau)) {
+      const valeur = l.texte
+        ? t(l.texte, { montant: centimesIntl(l.centimes, deviseCarte, langue()), date: l.jour ? dateIntl(l.jour, langue()) : '' })
+        : centimesIntl(l.centimes, deviseCarte, langue()) + (l.codeFin ? ' ' + t('cal.gc_code', { fin: l.codeFin }) : '')
+      deco.push([t(l.libelle), valeur])
     }
     // Taxe de sejour NON incluse dans le total : collectee en sus (montant
     // transmis), ou collectee par la plateforme sans montant — on le DIT.
