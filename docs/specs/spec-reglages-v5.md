@@ -154,6 +154,28 @@ et disparaissent avec la coquille V5, qui n'a pas de barre latérale.
    est en série sur le chemin du premier affichage : dictionnaires, garde,
    `requireAuth`, puis l'appel de la rubrique.
 
+   **APRÈS, mesurée le 9 décembre 2026 en recette sur staging** (Chrome,
+   Resource Timing, compte de test titulaire, page rechargée, Équipe puis
+   Notifications) :
+
+   | | Avant (production, §4.0) | Après (staging) |
+   |---|---|---|
+   | Équipe : appels | 10 (2 `/api/membres` + 8 Supabase) | **2** : `onboarding_state` (`requireAuth`) et `/api/membres` `list` ; **3** au premier chargement de la session, avec `mes_comptes` (sélecteur de compte) |
+   | Équipe : octets des appels | — (Supabase non mesurable) | 1 753 (2 196 avec `mes_comptes`) ; `onboarding_state` non mesurable (même limite) |
+   | Notifications | non mesuré (§4.0) | **+1 appel** : `/api/push`, 1 784 octets |
+   | Document `/settings` | — | 28 613 octets transférés (brotli), 103 847 décompressés : il porte les cinq rubriques |
+   | Chargement | 692 ms | 751 ms (fin du dernier appel : 2 014 ms) |
+
+   ⚠ **La mesure dit sa plage.** Le premier chargement de la soirée a pris
+   11,6 s, dont 9 s de scripts (bibliothèque Supabase venue du CDN) ; les
+   deux suivants, 751 ms et 744 ms, et `/logements` mesurée entre les deux,
+   573 ms. Le premier n'est pas reproduit, et il n'est pas propre à ce lot
+   (le CDN est le même partout) ; il est noté pour qu'on le reconnaisse s'il
+   revient. Les temps de staging et de production ne se comparent pas ; les
+   appels, si. L'attendu « 8 environ » était pessimiste : la mesure en
+   compte 2 (3), et l'origine des cinq autres lectures Supabase de l'ancienne
+   page n'a pas été relevée — seul le résultat est mesuré.
+
 ### 4.2 Coordination : les branches `integration-v5-lot-*` non mergées
 
 Cinq branches du 15 novembre (`origin/integration-v5-lot-1` `fb93b24e` à
@@ -252,6 +274,19 @@ retour ramène à la liste ; Mon compte affiche l'adresse et la date ; Équipe :
 ouvrir un profil, changer un droit, enregistrer ; Notifications : la page
 ouverte par la notification d'essai ; l'ancienne adresse `/pages/compte` ;
 puis la mesure APRÈS (§4.1, point 8).
+
+**Recette faite le 9 décembre 2026 (staging, avec Thierry, captures
+montrées).** Conformes : la liste, Mon compte, Équipe, Notifications, et le
+téléphone. Deux défauts, corrigés sur cette branche (règle 8) :
+- « Nouvel e-mail » arrivait **pré-rempli avec l'adresse actuelle** : Chrome
+  y voyait l'identifiant du mot de passe enregistré. Un champ caché
+  `autocomplete="username"`, à l'adresse relue au serveur, précède désormais
+  le premier mot de passe de la page — la forme que Chromium documente pour
+  un formulaire de changement de mot de passe —, et « Nouvel e-mail » passe en
+  `autocomplete="off"`. ⚠ À revérifier dans le Chrome de Thierry sur
+  staging : le test dit la forme du champ, pas ce que fait le gestionnaire.
+- Une rubrique s'ouvrait **à la hauteur de la précédente** (le menu de gauche
+  reste visible quand on descend) : `ouvrirRubrique` remonte en haut de page.
 
 ## 9. Relecture 1 (agent distinct, 8 décembre 2026) — rapport mot pour mot
 
