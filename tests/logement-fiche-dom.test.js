@@ -2053,14 +2053,11 @@ test('un bien ARCHIVÉ montre ses infos d accueil, sans crayon ni champ (la base
 })
 
 // ═════════════════════════════════════════════════════════════════════════
-// Réglages V5, étape 3 — les codes d'accès sur la fiche (Q1, Q11)
+// Réglages V5, étape 3 — les codes d'accès sur la fiche (Q1, Q11, Q13)
 // ═════════════════════════════════════════════════════════════════════════
 
-test('« Codes d\'accès » : sur la fiche dès qu\'une serrure est rattachée ET que le profil peut modifier les réservations', () => {
-  // Décision de Thierry du 9 décembre 2026 : le droit des codes est celui des
-  // réservations EN ÉCRITURE sur ce logement — le même que « Publier mes prix »
-  // (`peutPublier`). Le serveur refuse en 403 de toute façon.
-  const d = doc(M.ficheHtml(fiche({ serrures: [{ id: 's1' }, { id: 's2' }] }), OUTILS(), { peutPublier: true }))
+test('« Codes d\'accès » : présent quand le SERVEUR dit qu\'il y a une serrure à gérer ET que le profil peut modifier les réservations', () => {
+  const d = doc(M.ficheHtml(fiche({ codes_acces: true }), OUTILS(), { peutPublier: true }))
   const b = d.querySelector('[data-bind="codes"]')
   assert.ok(b, 'le bouton doit être là')
   assert.equal(b.textContent.trim(), FR['fiche.codes'])
@@ -2068,13 +2065,19 @@ test('« Codes d\'accès » : sur la fiche dès qu\'une serrure est rattachée E
   assert.equal(b.getAttribute('type'), 'button')
 })
 
-test('« Codes d\'accès » : ABSENT sans le droit, sans serrure, ou quand les serrures sont refusées ou illisibles', () => {
+test('Q13 (Thierry, 9 décembre 2026) : un membre « réservations seulement » voit le bouton SANS la ligne « Serrure » — le bloc serrures lui est refusé', () => {
+  const d = doc(M.ficheHtml(fiche({ codes_acces: true, serrures: null, taxe: null, refuses: ['serrures', 'taxe'] }), OUTILS(), { peutPublier: true }))
+  assert.ok(d.querySelector('[data-bind="codes"]'))
+  assert.doesNotMatch(d.querySelector('#c').textContent, new RegExp(FR['fiche.serrure'] + '\\b'))
+})
+
+test('« Codes d\'accès » : ABSENT sans le droit, ou quand le serveur ne l\'annonce pas (aucune serrure, hors périmètre, panne)', () => {
   const cas = [
-    [fiche(), {}, 'sans droit'],
-    [fiche(), { peutPublier: false }, 'droit refusé'],
-    [fiche({ serrures: [] }), { peutPublier: true }, 'aucune serrure'],
-    [fiche({ serrures: null, refuses: ['serrures'] }), { peutPublier: true }, 'bloc refusé'],
-    [fiche({ serrures: null, indisponibles: ['serrures'] }), { peutPublier: true }, 'lecture en panne']
+    [fiche({ codes_acces: true }), {}, 'sans droit'],
+    [fiche({ codes_acces: true }), { peutPublier: false }, 'droit refusé'],
+    [fiche({ codes_acces: false }), { peutPublier: true }, 'rien à gérer'],
+    [fiche({ codes_acces: null }), { peutPublier: true }, 'panne'],
+    [fiche(), { peutPublier: true }, 'champ absent (ancien serveur)']
   ]
   for (const [f, droits, nom] of cas) {
     const d = doc(M.ficheHtml(f, OUTILS(), droits))

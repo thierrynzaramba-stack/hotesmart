@@ -1800,7 +1800,10 @@ Un appareil Seam **non rattaché à un logement** n'apparaît sur aucune fiche
    logement ; les codes viennent de Seam, une page par serrure (la réponse de
    Seam n'est pas paginée côté HôteSmart : borne dite, à vérifier en recette).
 7. **Budget** : la fiche ne fait aucun appel de plus à son ouverture (test) ;
-   la fenêtre, un seul (test) ; `Server-Timing` porte les requêtes.
+   la fenêtre, un seul (test) ; `Server-Timing` porte les requêtes. Côté
+   serveur, `codes_acces` (Q13) ajoute à la fiche une à deux lectures du
+   cœur, en parallèle des autres, et seulement pour un profil qui a
+   `reservations` en écriture (test : aucune lecture des serrures sinon).
 8. **Mesure AVANT** (production, 9 décembre 2026, Resource Timing, page
    rechargée) : `/apps/serrures` **10 appels** au chargement (1 `/api`
    — `serrures?action=config`, 334 octets — et 9 lectures Supabase, dont
@@ -1874,6 +1877,23 @@ Menu ≡ et `/apps/sms` : sans objet au-delà du point 8 (un renvoi ne lit rien)
   générer et supprimer ses codes. Lire demande donc `reservations` **en
   écriture** (§15.5), et le bouton « Codes d'accès » de la fiche suit le même
   droit que « Publier mes prix » (masquage doublé de la garde serveur : 403).
+- **Q12 — Une serrure rattachée à deux logements** (porte d'immeuble) : un
+  membre limité à l'un des deux voit-il et génère-t-il ses codes ? (Question
+  née du constat 1 de la relecture 1, §15.8.)
+  **Tranchée le 9 décembre 2026 : non.** Pour un membre limité, une serrure
+  rattachée AUSSI à un logement hors de son périmètre est écartée — elle
+  n'apparaît pas dans la fenêtre, et générer ou supprimer sur elle rend 404,
+  sans appel à Seam. Le titulaire et un membre « tous les logements » la
+  gardent. C'est aussi ce qui ferme le constat 1 : une serrure qu'un membre
+  rattacherait à son logement reste rattachée au sien, donc écartée.
+- **Q13 — Le droit du bouton « Codes d'accès »** : `reservations` en écriture
+  seul, ou en plus `reglages` en lecture (le bloc des serrures) ? (Constat 4.)
+  **Tranchée le 9 décembre 2026 : `reservations` en écriture seul.** La fiche
+  (`GET /api/logement?id=`) descend `codes_acces` : `true` si ce logement a une
+  serrure dont CE profil peut gérer les codes (même règle que Q12), `false`
+  sinon, `null` en cas de panne. Le bouton s'affiche sur `codes_acces === true`
+  et `peutPublier`, même quand le bloc des serrures est refusé. La garde
+  serveur reste `reservations` en écriture.
 
 ### 15.7 Mobile
 
@@ -2062,7 +2082,15 @@ Variante entre comptes, plus faible : `locks.user_id` n'est jamais comparé au c
 **Suites (en cours, 9 décembre 2026 au soir).** Corrigés sans attendre
 (techniques) : 1, partie « la serrure doit être du compte » ; 2 ; 3 ; 5 ; 6 ;
 7 ; 8 ; 9 ; 10 ; 11 ; 12 (périmètre restreint testé, génération réelle
-traversée, guide utilisateur). **En attente de Thierry** : 1, partie « une
-serrure rattachée à un logement hors du périmètre du membre » (Q12), et 4, le
-droit du bouton (Q13). Le constat 1 est de sécurité : ses correctifs
-repasseront UNE relecture.
+traversée, guide utilisateur). Puis, sur les décisions de Thierry du même soir : 1,
+partie « serrure rattachée hors du périmètre du membre » (Q12 : écartée), et 4
+(Q13 : le bouton suit `reservations` en écriture seul, `codes_acces`
+descendu par la fiche). Le constat 1 est de sécurité : ses correctifs
+repassent UNE relecture.
+
+**À mesurer avant le go prod** : la serrure doit désormais appartenir au
+compte (`locks.user_id`). Une serrure de production sans `user_id` serait
+écartée — de la fenêtre comme de `codes_acces`. Compter en production, en
+lecture seule, les serrures rattachées à un logement dont `user_id` est vide
+ou diffère du compte du logement ; si le compte n'est pas zéro, c'est une
+correction de données à faire sur go de Thierry, avant le merge.

@@ -91,7 +91,10 @@ function preparer ({ user = MEMBRE, profil = null, permissions = null,
         if (nom === 'accounts') return { data: null, error: null }
         // Le cœur des serrures (Réglages V5, étape 3) : `property_locks` → `locks`.
         if (nom === 'property_locks') {
-          return { data: liens.filter(l => l.user_id === q._f.user_id && (!q._in || q._in.v.includes(l.property_id))), error: null }
+          return { data: liens
+            .filter(l => l.user_id === q._f.user_id)
+            .filter(l => !q._in || (q._in.c === 'lock_id' ? q._in.v.includes(l.locks && l.locks.id) : q._in.v.includes(l.property_id)))
+            .map(l => ({ ...l, lock_id: l.locks && l.locks.id })), error: null }
         }
         return { data: tableau ? [] : null, error: null }
       }
@@ -417,6 +420,30 @@ test('serrures : `Server-Timing` chronomètre et compte la requête ENTIÈRE (se
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'api', 'serrures.js'), 'utf8')
   assert.match(src, /module\.exports = async \(req, res\) => \{\n  const t0 = Date\.now\(\)\n  await compterRequetes\(\(\) => gerer\(req, res, t0\)\)\n\}/)
   assert.match(src, /requetesJusquIci\(\)\} requêtes, \$\{resultat\.appelsSeam\} appels Seam/)
+})
+
+test('Q12 : un membre limité à La bulle ne voit ni n\'atteint une serrure rattachée AUSSI à un autre logement', async () => {
+  // Scénario du constat 1 : la serrure d'un autre logement (dev-ailleurs)
+  // rattachée en plus à La bulle.
+  const liens = [...LIENS_BULLE, { user_id: PROD, property_id: '209413', role: 'entree', locks: LIENS_BULLE[2].locks }]
+  const limite = perms({ reservations: 'write', property_scope: 'selected', property_ids: [BIEN_A.id], property_refs: ['209413'] })
+  let etat = preparer({ user: MEMBRE, profil: profilActif(), permissions: limite, liens, fetchStub: seamBanc([]) })
+  let res = reponse()
+  await require('../api/serrures')(req({ query: { action: 'logement', bien: BIEN_A.id } }), res)
+  assert.strictEqual(res.code, 200)
+  assert.deepStrictEqual(res.body.serrures.map(s => s.id), ['lk-1', 'lk-2'])
+  assert.ok(!etat.appels.some(a => a.url.includes('dev-ailleurs')), 'aucun appel Seam sur la serrure écartée')
+  etat = preparer({ user: MEMBRE, profil: profilActif(), permissions: limite, liens, fetchStub: seamBanc([]) })
+  res = reponse()
+  await require('../api/serrures')(req({ method: 'POST', body: { action: 'genererCode', bien: BIEN_A.id, serrure: 'lk-3',
+    debut: new Date(Date.now() + 864e5).toISOString(), fin: new Date(Date.now() + 3 * 864e5).toISOString() } }), res)
+  assert.strictEqual(res.code, 404)
+  assert.ok(!etat.appels.some(a => a.url.includes('getseam')))
+  // Le titulaire, lui, garde la porte partagée.
+  preparer({ user: PROD, liens, fetchStub: seamBanc([]) })
+  res = reponse()
+  await require('../api/serrures')(req({ query: { action: 'logement', bien: BIEN_A.id } }), res)
+  assert.deepStrictEqual(res.body.serrures.map(s => s.id), ['lk-1', 'lk-2', 'lk-3'])
 })
 
 test('serrures : action inconnue -> 400', async () => {

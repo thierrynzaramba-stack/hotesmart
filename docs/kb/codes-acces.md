@@ -113,11 +113,15 @@ moment et seulement si le logement est prêt.
 
 ## Codes manuels sur la fiche du logement (Réglages V5, étape 3 — décembre 2026)
 Décisions de Thierry : les codes d'accès se font **sur la fiche du logement** (Q1), l'ancienne
-adresse mène à **la liste des logements** (Q8), et ils sont ouverts aux **membres qui peuvent
-modifier les réservations de ce logement** (Q11). Spec : `spec-reglages-v5.md` §15.
-- **Où** : fiche du logement → bloc Réglages → bouton **« Codes d'accès »**, présent dès qu'une
-  serrure est rattachée et que le profil a `reservations` en écriture sur ce logement. Il ouvre une
-  fenêtre, chargée au clic.
+adresse mène à **la liste des logements** (Q8), ils sont ouverts aux **membres qui peuvent
+modifier les réservations de ce logement** (Q11), une **serrure partagée avec un logement hors
+du périmètre** d'un membre lui est fermée (Q12), et le bouton suit le **seul droit Réservations
+en écriture** (Q13). Spec : `spec-reglages-v5.md` §15.
+- **Où** : fiche du logement → bloc Réglages → bouton **« Codes d'accès »**, présent quand le
+  profil a `reservations` en écriture sur ce logement et que la fiche annonce une serrure à gérer
+  (`codes_acces: true`, calculé par le serveur avec la règle de périmètre ci-dessous) — même si
+  la ligne « Serrure » lui est cachée (elle relève de `reglages`). Il ouvre une fenêtre, chargée
+  au clic.
 - **Ce qu'elle montre, serrure par serrure** : nom et marque, verrouillée ou ouverte, batterie,
   connectée ou hors ligne (et ce que ça implique), la liste des codes (nom, numéro, du … au …).
 - **Ce qu'elle fait** : **Générer un code** (nom du voyageur, début, fin — défaut maintenant →
@@ -135,6 +139,10 @@ modifier les réservations de ce logement** (Q11). Spec : `spec-reglages-v5.md` 
   vérifie chez Seam qu'un code appartient à cet appareil avant de le supprimer. Les anciennes
   actions à identifiant d'appareil libre (`locks`, `codes`, `generateCode`, `deleteCode`) sont
   retirées.
+- **Membre limité à certains logements** (Q12) : une serrure rattachée aussi à un logement hors
+  de son périmètre (porte d'immeuble partagée, ou rattachement ajouté à la main) lui est fermée :
+  absente de la fenêtre, et 404 sur ses codes. La serrure doit aussi appartenir au compte du
+  logement (`locks.user_id`). Le titulaire voit toutes les serrures de ses logements.
 - **Serrure non rattachée** (ex. Colomiers, archivé) : elle n'apparaît sur aucune fiche, donc
   plus de code manuel — décision Q9, on la rattachera le jour où elle resservira.
 - **Pannes dites, jamais tues** : clé absente (avec le chemin vers Réglages › Connexions), droits,

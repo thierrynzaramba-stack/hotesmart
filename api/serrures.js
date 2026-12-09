@@ -5,6 +5,7 @@
 
 const { createClient } = require('@supabase/supabase-js')
 const { requirePermission, verifierSession } = require('../lib/require-permission')
+const { refsDuPerimetre } = require('../lib/permissions')
 const { etatSeam } = require('../lib/connexions/etat')
 const { getSeamKey } = require('../lib/providers/seam')
 const { compterRequetes, requetesJusquIci } = require('../lib/compte-requetes')
@@ -81,7 +82,9 @@ async function gerer (req, res, t0) {
   const user = { id: garde.accountUserId }
 
   try {
-    if (duLogement) return await traiterLeLogement(req, res, user, garde.bien, actionDemandee, t0)
+    // Le périmètre du membre (Q12) : `null` pour le titulaire et un membre
+    // « tous les logements ».
+    if (duLogement) return await traiterLeLogement(req, res, user, garde.bien, actionDemandee, t0, refsDuPerimetre(garde.contexte))
     return await traiter(req, res, user)
   } catch (e) {
     console.error('[serrures]', e.message)
@@ -91,7 +94,7 @@ async function gerer (req, res, t0) {
 
 // Les codes d'accès d'UN logement (fiche du logement). Chaque appel relit Seam :
 // rien n'est mis en cache (la garde a posé `private, no-store`).
-async function traiterLeLogement (req, res, user, bien, action, t0) {
+async function traiterLeLogement (req, res, user, bien, action, t0, perimetre) {
   // La méthode AVANT la clé (constat 7) : un appel à contre-sens ne coûte
   // aucune lecture, et rend 405 même sur un compte sans clé.
   const methode = action === 'logement' ? 'GET' : 'POST'
@@ -101,7 +104,7 @@ async function traiterLeLogement (req, res, user, bien, action, t0) {
   if (!apiKey) return res.status(400).json({ error: 'Clé Seam non configurée' })
 
   if (action === 'logement') {
-    const resultat = await codesDuLogement.lireLeLogement({ sb: supabase, compte: user.id, bien, apiKey })
+    const resultat = await codesDuLogement.lireLeLogement({ sb: supabase, compte: user.id, bien, apiKey, perimetre })
     res.setHeader('Server-Timing',
       `total;dur=${Date.now() - t0};desc="${requetesJusquIci()} requêtes, ${resultat.appelsSeam} appels Seam"`)
     return res.status(200).json({ serrures: resultat.serrures })
@@ -111,7 +114,7 @@ async function traiterLeLogement (req, res, user, bien, action, t0) {
 
   if (action === 'genererCode') {
     const r = await codesDuLogement.genererCode({
-      sb: supabase, compte: user.id, bien, apiKey,
+      sb: supabase, compte: user.id, bien, apiKey, perimetre,
       serrure: corps.serrure, voyageur: corps.voyageur, debut: corps.debut, fin: corps.fin
     })
     if (r.refus) return res.status(r.refus).json({ error: r.error })
@@ -120,7 +123,7 @@ async function traiterLeLogement (req, res, user, bien, action, t0) {
 
   // supprimerCode
   const r = await codesDuLogement.supprimerCode({
-    sb: supabase, compte: user.id, bien, apiKey, serrure: corps.serrure, code: corps.code
+    sb: supabase, compte: user.id, bien, apiKey, perimetre, serrure: corps.serrure, code: corps.code
   })
   if (r.refus) return res.status(r.refus).json({ error: r.error })
   return res.status(200).json({ success: true })

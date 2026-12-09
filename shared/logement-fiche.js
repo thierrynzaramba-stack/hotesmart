@@ -1201,15 +1201,19 @@ export function reglagesHtml (fiche, outils, refuses = []) {
   else {
     morceaux.push(`<div class="fic-ligne"><span class="fic-ligne__cle caption">${esc(t('fiche.serrure'))}</span>`
       + `<span class="fic-ligne__val">${esc(t('fiche.serrure_n', { n: fiche.serrures.length }))}</span></div>`)
-    // ⚠ LES CODES D'ACCÈS VIVENT ICI DEPUIS L'ÉTAPE 3 DES RÉGLAGES V5 (Q1) : la
-    // fenêtre (shared/serrures-vue.js) se charge au clic. Le droit est celui
-    // que le serveur exige — `reservations` en écriture sur CE logement
-    // (décision de Thierry, 9 décembre 2026) — et le masquage n'est que la
-    // seconde garde : api/serrures.js refuse en 403.
-    if (outils.peutCodes === true) {
-      morceaux.push(`<div class="fic-publier"><button type="button" class="btn btn--secondary" data-bind="codes">`
-        + `${esc(t('fiche.codes'))}</button></div>`)
-    }
+  }
+
+  // ⚠ LES CODES D'ACCÈS VIVENT ICI DEPUIS L'ÉTAPE 3 DES RÉGLAGES V5 (Q1) : la
+  // fenêtre (shared/serrures-vue.js) se charge au clic. Le bouton suit le droit
+  // `reservations` EN ÉCRITURE SEUL (Q11, Q13 — Thierry, 9 décembre 2026), pas
+  // le bloc des serrures ci-dessus, gardé par `reglages` : un membre
+  // « réservations seulement » le voit, sans voir la ligne « Serrure ». C'est le
+  // SERVEUR qui dit s'il a une serrure à gérer (`codes_acces`, périmètre Q12
+  // compris) ; le droit de l'écran n'est que la seconde garde, et api/serrures.js
+  // refuse en 403 de toute façon.
+  if (outils.peutCodes === true && fiche.codes_acces === true) {
+    morceaux.push(`<div class="fic-publier"><button type="button" class="btn btn--secondary" data-bind="codes">`
+      + `${esc(t('fiche.codes'))}</button></div>`)
   }
 
   if (refuse('taxe')) { /* refusé : rien */ }

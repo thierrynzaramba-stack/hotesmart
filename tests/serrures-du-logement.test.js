@@ -48,7 +48,10 @@ function sb ({ liens = LIENS, migreesLignes = [], panneLiens = false } = {}) {
           if (table === 'provider_keys_migrated') r = { data: migreesLignes, error: null }
           else if (table === 'property_locks') {
             r = panneLiens ? { data: null, error: { message: 'panne' } }
-              : { data: liens.filter(l => l.user_id === f.user_id && (!dans || dans.v.includes(l.property_id))), error: null }
+              : { data: liens
+                .filter(l => l.user_id === f.user_id)
+                .filter(l => !dans || (dans.c === 'lock_id' ? dans.v.includes(l.locks && l.locks.id) : dans.v.includes(l.property_id)))
+                .map(l => ({ ...l, lock_id: l.locks && l.locks.id })), error: null }
           } else r = { data: [], error: null }
           return Promise.resolve(r).then(ok, ko)
         }
@@ -250,4 +253,49 @@ test('supprimerCode : sans code désigné → 400, aucun appel', async () => {
   const r = await lib.supprimerCode({ sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-2', code: '', apiKey: 'k', fournisseur: f })
   assert.strictEqual(r.refus, 400)
   assert.deepStrictEqual(f.appels, [])
+})
+
+
+// ─── Q12 (Thierry, 9 décembre 2026) : le périmètre du membre ──────────────
+
+test('Q12 : une serrure rattachée AUSSI à un logement hors du périmètre est écartée — porte partagée ou rattachement forcé', async () => {
+  // lk-2 est la serrure de « chx-autre » ; on la rattache aussi à chx-bulle
+  // (le scénario du constat 1). lk-1 n'est rattachée qu'à chx-bulle.
+  const liens = [
+    LIENS[0],
+    { ...LIENS[1], property_id: 'chx-bulle' },
+    { id: 'pl7', user_id: COMPTE, property_id: 'chx-autre', role: 'entree', locks: LIENS[1].locks }
+  ]
+  const base = sb({ liens })
+  const membre = await lib.serruresDuLogement(base, COMPTE, BIEN, { perimetre: ['chx-bulle', BIEN.id] })
+  assert.deepStrictEqual(membre.map(x => x.id), ['lk-1'])
+  const titulaire = await lib.serruresDuLogement(sb({ liens }), COMPTE, BIEN, { perimetre: null })
+  assert.deepStrictEqual(titulaire.map(x => x.id), ['lk-1', 'lk-2'], 'le titulaire garde la porte partagée')
+})
+
+test('Q12 : générer sur la serrure partagée est refusé en 404 au membre limité, sans appel Seam', async () => {
+  const liens = [LIENS[0], { ...LIENS[1], property_id: 'chx-bulle' },
+    { id: 'pl7', user_id: COMPTE, property_id: 'chx-autre', role: 'entree', locks: LIENS[1].locks }]
+  const f = seam()
+  const r = await lib.genererCode({ sb: sb({ liens }), compte: COMPTE, bien: BIEN, serrure: 'lk-2', debut: DEMAIN(), fin: DANS(3), apiKey: 'k', fournisseur: f, perimetre: ['chx-bulle'] })
+  assert.strictEqual(r.refus, 404)
+  assert.deepStrictEqual(f.appels, [])
+  const s = await lib.supprimerCode({ sb: sb({ liens }), compte: COMPTE, bien: BIEN, serrure: 'lk-2', code: 'c2', apiKey: 'k', fournisseur: f, perimetre: ['chx-bulle'] })
+  assert.strictEqual(s.refus, 404)
+  assert.deepStrictEqual(f.appels, [])
+})
+
+test('Q12 : un périmètre VIDE n\'ouvre rien, et une panne de lecture des rattachements LÈVE (échec fermé)', async () => {
+  assert.deepStrictEqual(await lib.serruresDuLogement(sb(), COMPTE, BIEN, { perimetre: [] }), [])
+  const base = sb()
+  const from = base.from.bind(base)
+  let appels = 0
+  base.from = (t) => {
+    const q = from(t)
+    if (t !== 'property_locks') return q
+    if (++appels === 1) return q
+    const then = () => Promise.resolve({ data: null, error: { message: 'panne' } })
+    return { ...q, select () { return this }, eq () { return this }, in () { return this }, limit () { return { then: (ok, ko) => then().then(ok, ko) } } }
+  }
+  await assert.rejects(() => lib.serruresDuLogement(base, COMPTE, BIEN, { perimetre: ['chx-bulle'] }), /illisibles/)
 })
