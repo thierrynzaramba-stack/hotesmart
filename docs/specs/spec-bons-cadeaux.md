@@ -1579,7 +1579,16 @@ Règle et lecture : KB §3.17. Fichiers : `lib/bons-cadeaux/fiche.js` (neuf),
 |---|---|---|---|
 | Airbnb, AVANT | 3 | 596 | 630 à 900 ms |
 | directe sans carte, AVANT | 3 | 574 | 378 à 1 158 ms |
-| APRÈS | à mesurer sur staging à la recette (attendu : 4, +19 octets ; vente par carte 6, annulée 7) | | |
+| Airbnb, APRÈS | 4 | 615 | 535 à 750 ms |
+| directe sans carte, APRÈS | 4 | 593 | 409 à 735 ms |
+| vente payée par carte (titulaire), APRÈS | 6 | 682 | 680 à 1 350 ms |
+| la même, annulée, APRÈS | 7 | 668 à 670 | — |
+
+APRÈS mesuré sur staging le 9 décembre 2026 (22 h 05), même compte, mêmes
+réservations, après le merge du lot dans `staging` (`95fdcc51`) : +1 requête et
++19 octets (`"carteCadeau":null`) sur une fiche sans carte, comme prévu ; une
+vente par carte, +3 requêtes au titulaire (+4 annulée). Les temps varient
+d'un passage à l'autre plus que l'écart mesuré (réseau, démarrage à froid).
 
 **Review** (une, indépendante ; trace : `docs/recette/reviews-dette-179.md`) :
 arbre `/home/claude/hotesmart-fiche-carte`, plage
@@ -1607,3 +1616,38 @@ nouvelle review (règle « une review par commit ») :
 Mutants tués après correctifs : jour UTC au lieu de Paris (parité), `await` de
 la tentative (parallélisme), règle « directe » seule sur panne, fin de code
 manquante tue.
+
+**Les réservations annulées ne s'ouvrent pas dans le calendrier**
+(`mapResa`, `shared/calendrier-resa.js`, masque `cancelled` et `demapped`) :
+relevé en préparant la recette. La ligne « Carte cadeau : recréditée / en
+cours / hors délai / à vérifier » n'est donc visible aujourd'hui que sur une
+réservation RÉTABLIE après un recrédit ; seules les deux lignes de paiement le
+sont sur une vente confirmée. **Décision de Thierry du 9 décembre 2026 (21 h 55)
+: garder pour plus tard** — le serveur rend déjà l'état ; il deviendra visible
+quand une page ouvrira la fiche d'une réservation annulée (page des bons, dette
+180). Écrit à la ligne 180 du registre.
+
+**Recette sur staging, 9 décembre 2026 (21 h 58 – 22 h 08) : conforme.** Choix
+de Thierry : une réservation de test écrite en base, comme au §17.5 (staging
+n'est relié à aucun canal, et n'a aucun cron).
+
+- Réservation `RECETTE-179-CARTE` sur « Recette — Studio Centre », 17 → 19
+  décembre, `Offline` marquée « moteur » ; tentative `booked` de 109 € dont
+  50 € de la carte de test `…PMZK` (solde resté à 200 € : une tentative seule ne
+  touche pas la carte).
+
+| # | pièce | attendu | constaté |
+|---|---|---|---|
+| 1 | Fiche, ordinateur (lue dans la page) | « Payé par carte cadeau : 50,00 € (code …PMZK) », « Payé par carte bancaire : 59,00 € » sous « Total payé » | conforme ; « Total payé » dit « non calculable » parce que la réservation de test n'a pas de payload provider (artefact du test, pas du lot) |
+| 2 | Fiche, téléphone | mêmes lignes | non éprouvé sur staging (la fenêtre du navigateur n'a pas pu être rétrécie) ; tenu par les tests du banc, à vérifier en production |
+| 3 | Annulée, journal non traité (API) | `en_cours`, 7 requêtes | conforme |
+| 4 | Annulée, traitée, dans le délai, sans recrédit (API) | `a_verifier` | conforme (arrivée 17 déc., j7, annulée le 9) |
+| 5 | Annulée le 12 décembre, traitée (API) | `hors_delai` | conforme |
+
+Le recrédit écrit (`recreditee`) n'est pas éprouvé sur staging :
+`gift_card_movements` est immuable, une ligne de test y resterait. Il l'est en
+production sur la vente réelle annulée de mars (carte recréditée le 9 décembre
+2026), par l'API puisque la fiche ne s'ouvre pas.
+
+**Retour arrière fait** : événement, tentative et réservation de test
+supprimés (1, 1, 1) ; carte `…PMZK` à 200 €.
