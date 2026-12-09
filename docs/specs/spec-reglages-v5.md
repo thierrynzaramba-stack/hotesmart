@@ -839,8 +839,13 @@ socle ; la page lui fournit leur équivalent V5, limité à ses trois fenêtres.
    compte les deux »).
 8. **Mesure AVANT** (production, 8 décembre 2026, Resource Timing) :
    `/connexions` 14 appels, 42 142 octets, 594 ms ; `/apps/reservation-directe/paiements`
-   12 appels (2 `/api`, 10 Supabase), 21 163 octets, 549 ms. **APRÈS** : en
-   recette sur staging.
+   12 appels (2 `/api`, 10 Supabase), 21 163 octets, 549 ms. **APRÈS**
+   (staging, 9 décembre 2026, mêmes conditions, `/settings?onglet=connexions`
+   rechargée) : **2 appels** — `onboarding_state` (`requireAuth`) et
+   `/api/ecran/connexions` (1 211 octets ; `Server-Timing` : **6 requêtes**,
+   291 ms côté serveur) —, contre 14 et 12 sur les deux anciennes pages ;
+   chargement 339 ms, dernier appel terminé à 973 ms. Le document `/settings`
+   (28 613 octets en brotli) est commun aux cinq rubriques (§4.1, point 8).
 
 ### 11.3 Sécurité
 
@@ -892,6 +897,33 @@ du commit `b36846ac` porte encore cette affirmation, et ne se corrige pas.
   `/apps/reservation-directe/paiements` : les deux renvoient à la rubrique.
   Son entrée « Booking & Airbnb » arrive donc sur une rubrique sans Airbnb ni
   Booking ; l'étape 3 la retire avec l'ancien menu.
+
+### 11.6 Recette du 9 décembre 2026 (staging, avec Thierry, captures montrées)
+
+Conformes : les quatre cartes (Beds24, Brevo et les derniers SMS, Seam,
+Stripe en mode test, clé par ses quatre derniers caractères), le lien
+« Connecter Brevo » qui ouvre la rubrique sur place, le lien « Connecter mes
+plateformes » de la fiche d'un logement (l'assistant s'ouvre sur ce logement),
+et le téléphone. Les champs de clé (Beds24, Brevo, Seam) n'étaient pas
+pré-remplis par Chrome (relecture 1, constat 13). Deux défauts, corrigés sur
+cette branche (règle 8, `27764d56`) :
+- « Connecter Brevo » ouvrait Connexions **à la hauteur des Notifications**,
+  au milieu de la carte Brevo, titre caché : la rubrique s'ouvre en haut
+  (étape 1), puis sur la carte Brevo ; `#brevo` dans l'adresse fait de même,
+  comme `#stripe`.
+- Au téléphone, le menu des logements des derniers SMS **dépassait de sa
+  carte** (il prend la largeur du nom le plus long) : `max-width: 100%`.
+
+**Restent pour la production, après le go** (staging ne peut pas les
+montrer) :
+- le contenu de la fenêtre de connexion des plateformes : le logement de test
+  pointe vers une propriété fictive (`STG-BIEN-1`), et le partenaire répond
+  502 à `/api/channel-mapping` — code inchangé par ce lot
+  (`components/connexions.js`) ; en production, sur La bulle, ouvrir la
+  fenêtre et la refermer sans rien changer ;
+- le retour d'Airbnb quand la fenêtre est bloquée ;
+- le nom du logement des anciens SMS après une bascule de référence
+  (relecture 1, constat 13) : staging n'a aucun SMS.
 
 ## 12. Étape 2a — Relecture 1 (agent distinct, 8 décembre 2026) — rapport mot pour mot
 
