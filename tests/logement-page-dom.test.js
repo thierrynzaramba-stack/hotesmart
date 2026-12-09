@@ -466,7 +466,8 @@ test('le menu complet est rendu : une page déléguée garde son sélecteur de c
   // Constat de la revue de l étape 1 : un menu réduit laisse un hôte basculé
   // sur le compte d un autre sans moyen de revenir.
   const appel = PAGE.slice(PAGE.indexOf('HSNav.renderMenu('))
-  for (const clef of ['comptes:', 'compteActif:', 'onCompte:', 'onDeconnexion:', 'reglages:', 'avis:', 'outils:']) {
+  // `outils:` en est sorti avec la section « Outils » (Réglages V5, étape 3).
+  for (const clef of ['comptes:', 'compteActif:', 'onCompte:', 'onDeconnexion:', 'reglages:', 'avis:']) {
     assert.ok(appel.includes(clef), `renderMenu sans \`${clef}\``)
   }
 })
