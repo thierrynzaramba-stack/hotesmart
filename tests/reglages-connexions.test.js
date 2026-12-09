@@ -479,7 +479,7 @@ test('LE TEST QUI COMPTE (Q3) : l\'ancienne page des paiements renvoie à la car
 test('les liens vers l\'assistant mènent à la rubrique : fiche du logement, retour Airbnb, Notifications', () => {
   assert.match(lire('shared/logement-fiche.js'), /href="\/settings\?onglet=connexions&amp;bien=\$\{esc\(id\)\}"/)
   assert.match(lire('pages/airbnb-retour.html'), /location\.replace\('\/settings\?onglet=connexions&airbnb_return=1'\)/)
-  assert.match(lire('pages/settings.html'), /<a href="\/settings\?onglet=connexions">\$\{esc\(t\('reglages\.connecter_brevo'\)\)\}<\/a>/)
+  assert.match(lire('pages/settings.html'), /<a href="\/settings\?onglet=connexions#brevo">\$\{esc\(t\('reglages\.connecter_brevo'\)\)\}<\/a>/)
   // Plus aucun lien vers les anciennes pages, hors menu provisoire (étape 3).
   for (const f of ['shared/logement-fiche.js', 'pages/airbnb-retour.html', 'shared/logements-liste.js']) {
     assert.ok(!/["'(]\/pages\/connexions/.test(lire(f)), f)
@@ -656,7 +656,7 @@ test('le lien « Connecter Brevo » des Notifications ouvre la rubrique Connexio
   })
   const lien = b.q('#n-brevo a')
   assert.ok(lien, 'le lien est affiché quand Brevo manque')
-  assert.equal(lien.getAttribute('href'), '/settings?onglet=connexions')
+  assert.equal(lien.getAttribute('href'), '/settings?onglet=connexions#brevo')
   // ⚠ jsdom ne suit pas les liens : sans `defaultPrevented`, le test passerait
   // aussi pour un lien qui recharge toute la page.
   const clic = new b.w.MouseEvent('click', { bubbles: true, cancelable: true })
@@ -667,6 +667,39 @@ test('le lien « Connecter Brevo » des Notifications ouvre la rubrique Connexio
   assert.equal(b.$('volet-titre').textContent, 'Connexions')
   assert.ok(urls(b).includes('/api/ecran/connexions'))
   assert.equal(b.w.location.search, '?onglet=connexions')
+})
+
+test('recette du 9 décembre 2026 : « Connecter Brevo » ouvre Connexions SUR LA CARTE BREVO, après le haut de page — et une seule fois', async () => {
+  // Avant : la rubrique gardait la hauteur des Notifications, et on arrivait
+  // au milieu de la carte Brevo, titre caché.
+  const b = await monter({
+    url: '/settings?onglet=notifications',
+    fetch: reseau(),
+    etatPush: { ok: true, pret: true, appareils: [], contacts: { brevo: false, biens: [], liste: [] } }
+  })
+  const hauts = b.journal.hauts.length
+  b.q('#n-brevo a').dispatchEvent(new b.w.MouseEvent('click', { bubbles: true, cancelable: true }))
+  await b.attendre()
+  assert.deepEqual(b.journal.defilements, ['card-brevo'])
+  assert.deepEqual(b.journal.hauts.slice(hauts), [[0, 0]], 'le haut de page d\'abord, puis la carte')
+  // La demande est consommée : revenir à Connexions par le menu ne redescend pas.
+  await b.cliquer(b.q('[data-rubrique="compte"]'))
+  await b.cliquer(b.q('[data-rubrique="connexions"]'))
+  assert.deepEqual(b.journal.defilements, ['card-brevo'])
+})
+
+test('recette du 9 décembre 2026 : `#brevo` dans l\'adresse (lien ouvert dans un onglet) amène à la carte Brevo, comme `#stripe` à la carte Stripe', async () => {
+  const b = await monter({ url: '/settings?onglet=connexions#brevo', fetch: reseau() })
+  assert.deepEqual(b.journal.defilements, ['card-brevo'])
+  const c = await monter({ url: '/settings?onglet=connexions', fetch: reseau() })
+  assert.deepEqual(c.journal.defilements, [], 'sans ancre, la rubrique reste en haut')
+})
+
+test('recette du 9 décembre 2026 : au téléphone, le menu des logements des derniers SMS ne dépasse jamais de sa carte', () => {
+  // Il prend la largeur du nom de logement le plus long (`width: auto`).
+  const regle = lire('pages/settings.html').match(/\.rgl select\.rgl-filtre \{([^}]*)\}/)
+  assert.ok(regle, 'la règle du menu existe')
+  assert.match(regle[1], /max-width:\s*100%/)
 })
 
 test('décision de Thierry (8 décembre 2026) : sur /logements vide, « Relier Airbnb ou Booking.com » mène à la CRÉATION d\'un logement, et l\'aide dit pourquoi', async () => {
