@@ -1536,3 +1536,74 @@ caractères). Aucune autre migration ne redéfinit les deux fonctions depuis le
 
 La vérification à l'écran avec Thierry suit le merge du chef de file ; elle ne
 montrera la part carte qu'à la première vente payée par carte.
+
+### 17.6 La fiche de réservation (dette 179)
+
+**Décision de Thierry du 9 décembre 2026** : sous « Total payé », « Payé par
+carte cadeau X (code …ABCD) » et « Payé par carte bancaire Y » ; après une
+annulation, une ligne « Carte cadeau » à quatre états — recréditée de X le J,
+recrédit en cours, non recréditée (hors délai), non recréditée — à vérifier —
+plus « détail indisponible » sur une panne. La fin du code au titulaire seul.
+Feu vert du chef de file sur les fichiers le même jour (le fil Calendrier ne
+les tient plus ; seul `messages-resa-directe` touche `pages/calendrier.html`,
+sur le bouton de la conversation, une autre zone).
+
+Règle et lecture : KB §3.17. Fichiers : `lib/bons-cadeaux/fiche.js` (neuf),
+`api/calendar.js`, `shared/calendrier-resa.js`, `pages/calendrier.html`,
+`shared/i18n/{fr,en,es}.json`, `tests/fiche-carte-cadeau.test.js`.
+
+**Case performance** (la fiche est une surface front) :
+
+1. Un endpoint : la carte entre dans la réponse existante de `?booking=` ;
+   aucun appel ajouté depuis le navigateur (test, ordinateur et téléphone).
+2. Donnée non urgente : aucune — état de paiement, **temps réel**.
+3. Cache navigateur : aucun (état de paiement, interdit).
+4. `private, no-store` : inchangé (même réponse).
+5. Statiques : aucun fichier neuf servi ; `shared/i18n/*.json` passe par
+   l'empreinte de `/api/i18n`.
+6. Pas de troncature : lectures unitaires (`limit 2` sur la tentative,
+   `limit 1` sur le recrédit, `limit 20` sur les annulations d'UNE réservation).
+7. Budget : la tentative part **en parallèle** de la réservation (test) ;
+   +1 requête sur toute fiche, +2 sur une vente par carte au titulaire (+1 au
+   membre), +1 si elle est annulée — les trois lectures d'une vente par carte
+   partent ensemble. `Server-Timing` porte le compte (test).
+   Écart au budget du §10 (+1) : assumé. Une seule requête embarquée
+   (`booking_attempts` → `gift_cards`, `gift_card_movements`) est ambiguë pour
+   PostgREST (`gift_card_holds` et `gift_card_movements` relient aussi les
+   deux tables) et ne se vérifie pas hors base réelle ; le surcoût ne touche
+   que les ventes payées par carte.
+8. Avant / après, mesuré sur staging (compte de recette, 9 décembre 2026,
+   20 h 55, trois passages chacun) :
+
+| fiche | requêtes (Server-Timing) | octets | temps |
+|---|---|---|---|
+| Airbnb, AVANT | 3 | 596 | 630 à 900 ms |
+| directe sans carte, AVANT | 3 | 574 | 378 à 1 158 ms |
+| APRÈS | à mesurer sur staging à la recette (attendu : 4, +19 octets ; vente par carte 6, annulée 7) | | |
+
+**Review** (une, indépendante ; trace : `docs/recette/reviews-dette-179.md`) :
+arbre `/home/claude/hotesmart-fiche-carte`, plage
+`d98125fe8da4d80645f124fed4908126211ca8d9..3141f86a1c2455ad7156f1d77b3bfba8690f3c3d`.
+Aucun constat de sécurité, aucun bloquant ; huit mineurs, corrigés sans
+nouvelle review (règle « une review par commit ») :
+
+1. le test du parallélisme passait contre un `await` de trop → les deux
+   lectures retardées, chacune doit commencer avant la fin de l'autre ;
+2. une panne disait « indisponible » sur les réservations saisies à la main →
+   règle de la vente du moteur (`raw.meta.source`), « directe » seulement sans
+   `raw` ;
+3. une fin de code illisible disparaissait sans le dire → « (code
+   indisponible) » au titulaire ;
+4. plusieurs annulations : écart prudent gardé et écrit (KB §3.17) ; borne du
+   journal portée à 100 lignes ;
+5. la mesure APRÈS se fait sur staging à la recette (ligne ci-dessus) ;
+6. un commentaire de `api/calendar.js` disait qu'une fiche Airbnb ne payait
+   aucune requête de plus → corrigé (+1) ;
+7. « Paid by card » → « Paid by bank card » ; un recrédit sans instant lisible
+   a sa phrase, sans « le » suivi de rien ;
+8. tests ajoutés : fin de code piégée rendue en texte, membre limité à un bien
+   (et refus avant toute lecture sur un autre bien), parité dispatcher / fiche.
+
+Mutants tués après correctifs : jour UTC au lieu de Paris (parité), `await` de
+la tentative (parallélisme), règle « directe » seule sur panne, fin de code
+manquante tue.
