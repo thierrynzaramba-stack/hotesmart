@@ -1469,6 +1469,16 @@ if ("serviceWorker" in navigator && !APERCU) {
   let newsItems = []
   let currentToken = null
   let isFlushingQueue = false
+  // ─── Relecture automatique (décision de Thierry, 9 décembre 2026) ──────────
+  // Spec : docs/specs/spec-menages-relecture-auto.md. Déclarés ICI, avec les
+  // autres états, parce que `renderSyncBanner` les lit dès le démarrage.
+  const RELECTURE_AUTO_MS = 5 * 60 * 1000       // toutes les 5 minutes, app ouverte
+  const RELECTURE_RETOUR_MIN_MS = 60 * 1000     // au retour : pas deux fois par minute
+  const LS_RELU_LE = 'menages-relu-le-v1'       // heure de la dernière relecture réussie, sur CE téléphone
+  let derniereRelectureOk = null                // ms ; null = jamais relu sur ce téléphone
+  let derniereTentative = 0                     // ms ; garde du retour dans l'app
+  let relectureEchouee = false                  // la dernière relecture n'a pas abouti
+  let relectureEnVol = false
   // ⚠ IL NE ROUTE PLUS RIEN — IL REPEINT LE CALENDRIER, qui est desormais la
   // page. `routeRender` distribuait entre trois vues (Semaine, Mois, Jour) et un
   // mini-calendrier lateral ; toutes disparaissent avec la page planning
@@ -1662,7 +1672,16 @@ if ("serviceWorker" in navigator && !APERCU) {
     }
 
     loadLocalState()
-    await loadData(currentToken)
+    const premiere = await loadData(currentToken)
+    // ⚠ UN REFUS DU SERVEUR AU DÉMARRAGE S'ARRÊTE ICI. `loadData` vient de
+    // remplacer tout l'écran par « Token invalide » : la suite repeignait des
+    // éléments qui n'existent plus (`filter-list` : TypeError, démarrage
+    // interrompu en erreur). Et la relecture ne s'arme pas — relire toutes les
+    // 5 minutes ne ferait que répéter le refus. Un échec RÉSEAU, lui, continue
+    // et arme la relecture : c'est le cas même pour lequel elle existe, l'app
+    // ouverte sur le cache, le réseau qui revient.
+    if (premiere && premiere.ok === false && premiere.statut) return
+    noterRelecture(premiere)
     rebuildDoneSet()
     renderFilters()
     renderNews()
@@ -1748,6 +1767,7 @@ if ("serviceWorker" in navigator && !APERCU) {
     chargerDisponibilites().catch(err => console.warn('[Dispo] chargement impossible', err))
 
     brancherResonde()
+    brancherRelectureAuto()
   }
 
   // ─── Local storage : chargement / persistance ──────────────────────────────
@@ -1790,7 +1810,107 @@ if ("serviceWorker" in navigator && !APERCU) {
       el.style.display = 'flex'
       return
     }
+    // ⚠ APRÈS « hors ligne » ET « en attente » : ces deux messages disent déjà
+    // pourquoi l'écran peut dater, et en disent plus. Celui-ci couvre le reste —
+    // réseau présent, mais la relecture a échoué (serveur en panne, lien refusé).
+    if (relectureEchouee) {
+      el.className = 'sync-banner'
+      el.textContent = derniereRelectureOk
+        ? `Pas à jour · dernière mise à jour à ${heureCourte(derniereRelectureOk)}`
+        : 'Pas à jour'
+      el.style.display = 'flex'
+      return
+    }
     el.style.display = 'none'
+  }
+
+  // L'heure locale du téléphone, « 14:32 ».
+  function heureCourte (ms) {
+    const d = new Date(ms)
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  }
+
+  // ─── Relecture automatique ─────────────────────────────────────────────────
+  // ⚠ L'ÉCRAN GARDE CE QU'IL A quand la relecture échoue — même règle que
+  // `rechargerApresPrise` : repeindre sur une réponse ratée viderait le
+  // planning d'une prestataire dont le réseau a bronché. On le DIT seulement,
+  // par le bandeau.
+  function noterRelecture (r) {
+    if (r && r.ok !== false) {
+      relectureEchouee = false
+      derniereRelectureOk = Date.now()
+      try { localStorage.setItem(LS_RELU_LE, String(derniereRelectureOk)) } catch (e) {}
+      return
+    }
+    relectureEchouee = true
+    // Sur un démarrage sans réseau, l'heure vient du dernier passage réussi
+    // sur CE téléphone : c'est celle des données en cache qu'elle regarde.
+    if (!derniereRelectureOk) {
+      try {
+        const v = Number(localStorage.getItem(LS_RELU_LE))
+        if (Number.isFinite(v) && v > 0) derniereRelectureOk = v
+      } catch (e) {}
+    }
+  }
+
+  // ⚠ PAS PENDANT UN GESTE. Une feuille ouverte, une prise, un retrait, un
+  // « Vu », un réglage de ses jours ou la file d'envoi en cours : la relecture
+  // repeindrait l'écran sous ses doigts, et `loadData` remet le filtre de biens
+  // à zéro. Elle est remise au prochain passage (5 min, ou son retour dans
+  // l'app) — rien n'est perdu, la donnée attend sur le serveur.
+  function relectureRemiseAPlusTard () {
+    return document.getElementById('modal').style.display === 'flex'
+      || !!priseEnCours || !!retraitEnCours || !!vuEnCours || isFlushingQueue
+      || envoiEnCours || ecrituresRegles > 0 || enVolParJour.size > 0 || gestePush
+  }
+
+  async function relireEnFond () {
+    if (APERCU || !currentToken || relectureEnVol) return
+    if (document.visibilityState !== 'visible') return
+    if (relectureRemiseAPlusTard()) return
+    derniereTentative = Date.now()
+    // Sans réseau, on ne tente rien : le bandeau « hors ligne » le dit déjà,
+    // et la relecture repart d'elle-même à l'événement `online`.
+    if (!navigator.onLine) { relectureEchouee = true; renderSyncBanner(); return }
+    relectureEnVol = true
+    // ⚠ LE FILTRE DE BIENS SURVIT À LA RELECTURE. `loadData` coche tous les
+    // biens ; toutes les 5 minutes, ce serait défaire son choix. On garde ce
+    // qu'elle a décoché, et un bien NOUVEAU arrive coché, comme au démarrage.
+    const avant = new Set(activeProps)
+    const connus = new Set(properties.map(p => p.id))
+    try {
+      const r = await loadData(currentToken, { silencieux: true })
+      noterRelecture(r)
+      if (!r || r.ok === false) return
+      activeProps = new Set(properties.map(p => p.id).filter(id => avant.has(id) || !connus.has(id)))
+      rebuildDoneSet()
+      renderFilters()
+      renderNews()
+      routeRender()
+      // Ses jours (règles, absences, congés) : même lecture silencieuse que
+      // le rattrapage, qui garde l'écran sur un échec et repose les écritures
+      // en vol.
+      await relireSilencieusement()
+    } catch (e) {
+      console.warn('[Relecture] impossible', e)
+      noterRelecture({ ok: false })
+    } finally {
+      relectureEnVol = false
+      renderSyncBanner()
+    }
+  }
+
+  function brancherRelectureAuto () {
+    if (APERCU) return
+    setInterval(() => { relireEnFond().catch(e => console.warn('[Relecture]', e)) }, RELECTURE_AUTO_MS)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return
+      if (Date.now() - derniereTentative < RELECTURE_RETOUR_MIN_MS) return
+      relireEnFond().catch(e => console.warn('[Relecture]', e))
+    })
+    window.addEventListener('online', () => {
+      relireEnFond().catch(e => console.warn('[Relecture]', e))
+    })
   }
 
   // ─── Flush de la file d actions ────────────────────────────────────────────
@@ -1902,12 +2022,12 @@ if ("serviceWorker" in navigator && !APERCU) {
       // Pas de reseau au demarrage : mode degraded, on reste avec le cache
       console.warn('[Init] Hors ligne, mode degraded')
       if (!silencieux) document.getElementById('presta-label').textContent = '(Hors ligne — donnees en cache)'
-      return { ok: false }
+      return { ok: false, reseau: true }
     }
     if (!res.ok) {
-      if (silencieux) { console.warn('[Menages] rechargement impossible', res.status); return { ok: false } }
+      if (silencieux) { console.warn('[Menages] rechargement impossible', res.status); return { ok: false, statut: res.status } }
       document.querySelector('.content').innerHTML = '<div style="text-align:center;padding:40px;color:var(--text2)">❌ Token invalide</div>'
-      return { ok: false }
+      return { ok: false, statut: res.status }
     }
     const data = await res.json()
     // L'état des notifications que le serveur connaît (PWA lot 3) — `null` si

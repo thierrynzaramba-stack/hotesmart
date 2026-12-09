@@ -162,6 +162,11 @@ function monter ({ regles = [], exceptions = [], conges = [], modifiable = true,
                                 runScripts: 'outside-only' })
   const w = dom.window
   w.alert = () => {}
+  // ⚠ LA RELECTURE TOUTES LES 5 MINUTES (spec-menages-relecture-auto.md) pose un
+  // `setInterval` : celui de jsdom garde le processus vivant, et le fichier ne
+  // finissait plus. Ce banc ne l'éprouve pas — `tests/pwa-presta-relecture-auto.test.js`
+  // le fait — donc il n'arme rien.
+  w.setInterval = () => 0
   // ⚠ jsdom n'implémente PAS `matchMedia`, et la page s'en sert pour choisir sa
   // mise en page. On répond « téléphone » : c'est la seule condition réelle de
   // cet écran-là, pas un raccourci de test.
