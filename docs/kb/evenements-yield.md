@@ -222,3 +222,28 @@ d'Aujourd'hui (`api/ecran/aujourdhui.js`, bloc `dates_a_preciser`).
 - **Les colonnes peuvent manquer** : les lectures se replient d'un cran
   (étape 3 → étape 2 → avant), le moteur ne tombe pas ; les rappels se taisent
   (`colonnes_absentes`).
+
+## 11. Une seule porte : la page des événements (sous-lot 4d, étape 4, 9 décembre 2026)
+
+Spec : `docs/specs/spec-yf-ecran-evenements.md` §19.13.
+
+- **La liste ne dépend pas du calcul.** Vacances, fériés, dates commerciales,
+  événements déclarés et réglages de l'hôte se lisent par
+  `lireLesEvenementsDuBien` (`lib/yield/contexte-du-bien.js`), la lecture que
+  `preparerContexte` fait aussi. Quand la grille, le calendrier ou les
+  réservations tombent, `GET /api/ecran/evenements` rend la liste par
+  `assemblerSansCalcul` : même forme, aucun niveau ni prix, chaque nuit avec le
+  motif `calcul_impossible`, et `calcul_indisponible` pour la page. Dette 138
+  soldée.
+- **Une réponse sans calcul ne se met pas en cache** et efface ce qui l'était :
+  la visite suivante relit au lieu de repeindre la panne. Elle n'a pas
+  d'heure de calcul (`calcule_a` absent) : rien n'a été calculé.
+- **L'ancienne fenêtre est retirée.** « Quand vos prix bougent » sur la
+  Prédiction de prix est un lien vers `/apps/yield/evenements`, avec le
+  logement choisi ; `?evenements=1` y redirige. Son module
+  `shared/yield-niveau-periode.js` est retiré avec elle.
+- **« Se comporte comme » n'existe plus nulle part** : l'ancienne fenêtre était
+  son dernier endroit (dette 170).
+- **`GET /api/yield-evenements` reste** pour la colonne « Prix de départ »
+  (son `calendrier`). Les champs que seule la fenêtre lisait y sont encore
+  servis.

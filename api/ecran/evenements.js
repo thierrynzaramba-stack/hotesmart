@@ -35,7 +35,7 @@ const { contexteDEcran, UUID_RE } = require('../../lib/require-permission')
 const { peutLire, peutEcrire } = require('../../lib/permissions')
 const { compterRequetes, requetesJusquIci } = require('../../lib/compte-requetes')
 const { sansArchives } = require('../../lib/biens-vivants')
-const { assemblerEcranEvenements } = require('../../lib/yield/ecran-evenements')
+const { assemblerEcranEvenements, assemblerSansCalcul } = require('../../lib/yield/ecran-evenements')
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 
@@ -189,10 +189,20 @@ async function traiter (req, res, t0) {
   try {
     ecran = await assemblerEcranEvenements(supabase, bien, compte, { aujourdHui: aujourdhui })
   } catch (e) {
-    // ⚠ LE SELECTEUR SURVIT A UN CALCUL EN PANNE : l'hote peut changer de
-    // logement, et la page dit pourquoi celui-ci ne s'affiche pas.
     console.error('[ecran/evenements] calcul :', e && e.message)
-    return sansCalcul('calcul_impossible')
+    // ⚠ DETTE 138 (sous-lot 4d, etape 4) : LA LISTE SURVIT AU CALCUL. Les
+    // evenements ne dependent ni de la grille, ni des reservations : ils se
+    // relisent seuls, et leurs niveaux se disent « non calculables ».
+    try {
+      ecran = await assemblerSansCalcul(supabase, bien, { aujourdHui: aujourdhui })
+    } catch (e2) {
+      // ⚠ LE SELECTEUR SURVIT AUSSI A CETTE PANNE-LA : l'hote peut changer de
+      // logement, et la page dit pourquoi celui-ci ne s'affiche pas.
+      console.error('[ecran/evenements] liste sans calcul :', e2 && e2.message)
+      return sansCalcul('calcul_impossible')
+    }
+    // Pas de `calcule_a` : rien n'a ete calcule.
+    return rendre(200, { ...entete, bien: bien.id, droits_ecriture: droitsEcriture, couches, ...ecran })
   }
   return rendre(200, {
     ...entete,

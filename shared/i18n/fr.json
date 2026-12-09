@@ -1495,6 +1495,7 @@
   "validate.title": "À valider",
   "validate.view": "Voir",
   "yfe.alerte_prix_main": "Les prix posés à la main n’ont pas pu être lus : certaines nuits peuvent en porter un.",
+  "yfe.alerte_sans_calcul": "Les niveaux et les prix n’ont pas pu être calculés : vos événements s’affichent sans eux. Réessayez dans un instant.",
   "yfe.alerte_vacances": "Le calendrier scolaire est publié jusqu’au {date} : au-delà, les vacances ne sont pas encore connues.",
   "yfe.aucun_bien": "Aucun logement accessible sur ce compte.",
   "yfe.aucun_dans_filtre": "Aucun événement de ce type dans les douze prochains mois.",

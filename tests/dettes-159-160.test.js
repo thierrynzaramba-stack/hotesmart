@@ -75,33 +75,21 @@ test('dette 159 : les lignes du tableau gardent chacune leur marque', () => {
   }
 })
 
-test('LE TEST QUI COMPTE (dette 160) : une période coupée atténue son fond et son bord, jamais l’encre', () => {
-  const regles = REGLES.filter(r => r.selecteurs.some(s => /\.qpb-l\.coupee\b/.test(s)))
-  assert.ok(regles.length >= 1, 'aucune règle pour une période coupée : elle ne se distinguerait plus')
-  const fautives = regles.filter(r => /\b(?:opacity|filter)\s*:/.test(r.corps))
-  assert.deepEqual(fautives.map(r => `${r.selecteurs.join(', ')} { ${r.corps.trim()} }`), [],
-    'une opacité ou un filtre sur la période coupée pâlit aussi le chiffre de sa pastille')
-  // La ligne reste distincte : par son fond ou son bord.
-  const ligne = regles.filter(r => r.selecteurs.includes('.qpb-l.coupee')).map(r => r.corps).join(';')
-  assert.match(ligne, /background:|border-style:/, 'la période coupée doit rester reconnaissable à son fond ou à son bord')
-  // Aucune regle de periode coupee ne touche la pastille.
-  assert.ok(!regles.some(r => r.selecteurs.some(s => /\.qpb-niveau|\.qpb-pt/.test(s))),
-    'la pastille d’une période coupée garde les couleurs de son niveau')
-  // Le texte d'une periode coupee reste lisible (4,5:1 sur le fond de la ligne).
-  // ⚠ TOUTE COULEUR posee par une regle de periode coupee, pas la derniere
-  // lue : sur la ligne, elle passe a tout texte qui n'a pas la sienne ; sur
-  // le nom, elle est celle du nom. Et une couleur que le test ne sait pas lire
-  // ROUGIT au lieu d'etre sautee (review du 2 decembre 2026 : `#ddd`, ou un
-  // `color` pose sur la ligne elle-meme, passaient sans un mot).
-  const fond = resoudre((/background:\s*([^;]+)/.exec(ligne) || [])[1]) || jeton('bg')
-  const illisibles = []
-  for (const r of regles) {
-    for (const m of r.corps.matchAll(/(?:^|[;\s])color:\s*([^;]+)/g)) {
-      const brute = m[1].trim()
-      const encre = resoudre(brute)
-      if (!encre) illisibles.push(`${r.selecteurs.join(', ')} : « ${brute} » — écrire un hexa ou un jeton du thème`)
-      else if (rapport(encre, fond) < 4.5) illisibles.push(`${r.selecteurs.join(', ')} : ${brute} à ${rapport(encre, fond).toFixed(2)}:1 de son fond`)
-    }
-  }
-  assert.deepEqual(illisibles, [], 'texte d’une période coupée sous 4,5:1, ou couleur que le test ne sait pas mesurer :\n' + illisibles.join('\n'))
+// ⚠ RETARGETE LE 9 DECEMBRE 2026 (sous-lot 4d, etape 4, spec
+// spec-yf-ecran-evenements.md §19.13) : la pop-up « Quand vos prix bougent »,
+// ou vivait `.qpb-l.coupee`, est retiree — elle mene a la page des evenements.
+// La promesse de la dette 160 se tient desormais LA : une periode coupee se
+// DIT (un badge), et rien n'en palit l'encre — aucune opacite, aucun filtre,
+// hors des controles desactives.
+test('LE TEST QUI COMPTE (dette 160) : une période coupée se dit par un badge, jamais en pâlissant l’encre', () => {
+  const rendu = fs.readFileSync(path.join(RACINE, 'shared/yield-evenements-rendu.js'), 'utf8')
+  assert.match(rendu, /if \(!e\.actif\) badges\.push\(`<span class="yfe-badge">\$\{esc\(fmt\.t\('yfe\.coupe'\)\)\}<\/span>`\)/,
+    'une période coupée doit se reconnaître à son badge')
+  const css = fs.readFileSync(path.join(RACINE, 'shared/yield-evenements.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ')
+  const fautives = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter(m => /\b(?:opacity|filter)\s*:/.test(m[2]))
+    .map(m => m[1].trim())
+    .filter(sel => !sel.split(',').every(x => /:disabled\b/.test(x)))
+  assert.deepEqual(fautives, [], 'une opacité ou un filtre pâlirait le chiffre d’une période coupée')
+  assert.doesNotMatch(SOURCE, /qpb-l\.coupee/, 'la pop-up est retirée : sa règle ne doit pas survivre seule')
 })

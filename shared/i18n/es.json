@@ -1495,6 +1495,7 @@
   "validate.title": "Por validar",
   "validate.view": "Ver",
   "yfe.alerte_prix_main": "No se han podido leer los precios fijados a mano: algunas noches pueden tener uno.",
+  "yfe.alerte_sans_calcul": "No se han podido calcular los niveles y los precios: sus eventos se muestran sin ellos. Vuelva a intentarlo en un momento.",
   "yfe.alerte_vacances": "El calendario escolar está publicado hasta el {date}: más allá, las vacaciones aún no se conocen.",
   "yfe.aucun_bien": "Ningún alojamiento accesible en esta cuenta.",
   "yfe.aucun_dans_filtre": "Ningún evento de este tipo en los próximos doce meses.",

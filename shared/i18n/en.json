@@ -1495,6 +1495,7 @@
   "validate.title": "To approve",
   "validate.view": "View",
   "yfe.alerte_prix_main": "Prices you set by hand could not be read: some nights may carry one.",
+  "yfe.alerte_sans_calcul": "Levels and prices could not be calculated: your events are shown without them. Try again in a moment.",
   "yfe.alerte_vacances": "The school calendar is published up to {date}: beyond that, holidays are not known yet.",
   "yfe.aucun_bien": "No property available on this account.",
   "yfe.aucun_dans_filtre": "No event of this kind in the next twelve months.",
