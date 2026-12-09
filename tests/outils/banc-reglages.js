@@ -76,6 +76,9 @@ async function monter (o = {}) {
   const journal = { fetch: [], membres: [], push: [], auth: [], lectures: [], confirmations: [], menus: [], gardes: 0, titresGarde: [], purges: 0, sorties: 0, assistant: [], defilements: [], navigations: [] }
   // Chaque retour en haut de page (`window.scrollTo`, que jsdom n'a pas).
   journal.hauts = []
+  // Les deux, dans l'ORDRE où la page les fait : 'haut', puis l'id de la carte
+  // (relecture des correctifs de recette, T1).
+  journal.ordreDefilements = []
 
   // Le réseau : les dictionnaires depuis le disque, le reste par `o.fetch`.
   w.fetch = async (url, opts = {}) => {
@@ -94,9 +97,9 @@ async function monter (o = {}) {
   if (!o.sansI18n) w.eval(lire('shared/i18n/i18n.modele.js'))
 
   // jsdom ne sait pas défiler : on note seulement QUI on fait défiler.
-  w.Element.prototype.scrollIntoView = function () { journal.defilements.push(this.id) }
+  w.Element.prototype.scrollIntoView = function () { journal.defilements.push(this.id); journal.ordreDefilements.push(this.id) }
   w.confirm = (texte) => { journal.confirmations.push(texte); return o.confirmer ? o.confirmer(texte) : true }
-  w.scrollTo = (x, y) => { journal.hauts.push([x, y]) }
+  w.scrollTo = (x, y) => { journal.hauts.push([x, y]); journal.ordreDefilements.push('haut') }
   // Un écran étroit qu'on peut ÉLARGIR (`banc.elargir()`) : une tablette qu'on
   // tourne. La liste des écouteurs est celle que la page pose.
   const ecouteurs = []

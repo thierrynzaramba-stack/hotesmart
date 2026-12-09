@@ -677,11 +677,13 @@ test('recette du 9 décembre 2026 : « Connecter Brevo » ouvre Connexions SUR L
     fetch: reseau(),
     etatPush: { ok: true, pret: true, appareils: [], contacts: { brevo: false, biens: [], liste: [] } }
   })
-  const hauts = b.journal.hauts.length
+  const avant = b.journal.ordreDefilements.length
   b.q('#n-brevo a').dispatchEvent(new b.w.MouseEvent('click', { bubbles: true, cancelable: true }))
   await b.attendre()
   assert.deepEqual(b.journal.defilements, ['card-brevo'])
-  assert.deepEqual(b.journal.hauts.slice(hauts), [[0, 0]], 'le haut de page d\'abord, puis la carte')
+  // ⚠ L'ORDRE est le défaut de la recette : la carte puis le haut de page
+  // ramènerait en haut de la rubrique (relecture des correctifs, T1).
+  assert.deepEqual(b.journal.ordreDefilements.slice(avant), ['haut', 'card-brevo'], 'le haut de page d\'abord, puis la carte')
   // La demande est consommée : revenir à Connexions par le menu ne redescend pas.
   await b.cliquer(b.q('[data-rubrique="compte"]'))
   await b.cliquer(b.q('[data-rubrique="connexions"]'))
