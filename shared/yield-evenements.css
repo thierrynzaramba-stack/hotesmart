@@ -121,6 +121,16 @@
 .yfe-pied-dates { display: flex; flex-direction: column; gap: var(--gap-s); border-top: 1px solid var(--line); padding-top: var(--gap-s); }
 .yfe-pied-dates p { margin: 0; }
 .yfe-pied-dates .yfe-nouvel__champs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* 4d, étape 3 : la période probable, son rappel (spec §19.11). */
+.yfe-pied-probable { display: flex; flex-direction: column; gap: var(--gap-xs); border-top: 1px solid var(--line); padding-top: var(--gap-s); }
+.yfe-pied-probable p { margin: 0; }
+.yfe-pied-probable .yfe-pied { border-top: 0; padding-top: 0; }
+.yfe-pied-rappel { display: flex; flex-direction: column; gap: var(--gap-s); border-top: 1px solid var(--line); padding-top: var(--gap-s); }
+.yfe-pied-rappel p { margin: 0; }
+.yfe-pied-rappel .yfe-nouvel__champs { grid-template-columns: minmax(0, 220px); }
+.yfe-nouvel__probable { display: flex; flex-direction: column; gap: var(--gap-xs); padding-left: 26px; }
+.yfe-nouvel__probable .yfe-nouvel__champ { max-width: 220px; }
+.yfe-badge--probable { background: var(--warn-soft); color: var(--warn); }
 .yfe-filtre {
   min-height: var(--control); padding: 0 14px; border-radius: var(--radius-pill);
   border: 1px solid var(--border); background: var(--surface);
@@ -322,6 +332,10 @@
   .yfe-pied__lien { min-height: 44px; }
   .yfe-pied-dates .yfe-nouvel__champs { grid-template-columns: minmax(0, 1fr); }
   .yfe-pied-dates .yfe-geste__actions .btn { flex: 1 1 auto; min-height: 44px; }
+  .yfe-pied-rappel .yfe-nouvel__champs { grid-template-columns: minmax(0, 1fr); }
+  .yfe-pied-rappel .yfe-geste__actions .btn { flex: 1 1 auto; min-height: 44px; }
+  .yfe-nouvel__probable { padding-left: 0; }
+  .yfe-nouvel__probable .yfe-nouvel__champ { max-width: none; }
   /* Les noms des mois s'espacent d'eux-mêmes : le rendu n'écrit que ceux qui
      tiennent (spec §18.1, point 5 ; il remplace le « un mois sur deux »). */
 }
