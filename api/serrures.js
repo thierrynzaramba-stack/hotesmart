@@ -7,7 +7,7 @@ const { createClient } = require('@supabase/supabase-js')
 const { requirePermission, verifierSession } = require('../lib/require-permission')
 const { etatSeam } = require('../lib/connexions/etat')
 const { getSeamKey } = require('../lib/providers/seam')
-const { compterRequetes } = require('../lib/compte-requetes')
+const { compterRequetes, requetesJusquIci } = require('../lib/compte-requetes')
 const codesDuLogement = require('../lib/serrures/du-logement')
 
 const supabase = createClient(
@@ -27,7 +27,15 @@ const supabase = createClient(
 // definition, sinon le correctif n'aurait ferme que la moitie du chemin.
 
 // ─── Handler Vercel ───────────────────────────────────────────────────────────
+// ⚠ LA REQUÊTE ENTIÈRE EST COMPTÉE ET CHRONOMÉTRÉE (constat 6 de la relecture 1
+// de l'étape 3) : session, garde, clé Seam et lecture. Un `Server-Timing` qui
+// ne compterait que la lecture annoncerait 2 requêtes là où il y en a 6.
 module.exports = async (req, res) => {
+  const t0 = Date.now()
+  await compterRequetes(() => gerer(req, res, t0))
+}
+
+async function gerer (req, res, t0) {
   // Endpoint appele uniquement par les pages HoteSmart : pas de raison d'ouvrir
   // l'origine a tout le web.
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
@@ -73,7 +81,7 @@ module.exports = async (req, res) => {
   const user = { id: garde.accountUserId }
 
   try {
-    if (duLogement) return await traiterLeLogement(req, res, user, garde.bien, actionDemandee)
+    if (duLogement) return await traiterLeLogement(req, res, user, garde.bien, actionDemandee, t0)
     return await traiter(req, res, user)
   } catch (e) {
     console.error('[serrures]', e.message)
@@ -83,21 +91,22 @@ module.exports = async (req, res) => {
 
 // Les codes d'accès d'UN logement (fiche du logement). Chaque appel relit Seam :
 // rien n'est mis en cache (la garde a posé `private, no-store`).
-async function traiterLeLogement (req, res, user, bien, action) {
-  const t0 = Date.now()
+async function traiterLeLogement (req, res, user, bien, action, t0) {
+  // La méthode AVANT la clé (constat 7) : un appel à contre-sens ne coûte
+  // aucune lecture, et rend 405 même sur un compte sans clé.
+  const methode = action === 'logement' ? 'GET' : 'POST'
+  if (req.method !== methode) return res.status(405).json({ error: 'Méthode non autorisée' })
+
   const apiKey = await getSeamKey(user.id)
   if (!apiKey) return res.status(400).json({ error: 'Clé Seam non configurée' })
 
   if (action === 'logement') {
-    if (req.method !== 'GET') return res.status(405).json({ error: 'Méthode non autorisée' })
-    const { resultat, requetes } = await compterRequetes(() =>
-      codesDuLogement.lireLeLogement({ sb: supabase, compte: user.id, bien, apiKey }))
+    const resultat = await codesDuLogement.lireLeLogement({ sb: supabase, compte: user.id, bien, apiKey })
     res.setHeader('Server-Timing',
-      `total;dur=${Date.now() - t0};desc="${requetes} requêtes, ${resultat.appelsSeam} appels Seam"`)
+      `total;dur=${Date.now() - t0};desc="${requetesJusquIci()} requêtes, ${resultat.appelsSeam} appels Seam"`)
     return res.status(200).json({ serrures: resultat.serrures })
   }
 
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Méthode non autorisée' })
   const corps = req.body || {}
 
   if (action === 'genererCode') {

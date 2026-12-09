@@ -734,6 +734,7 @@
   "serrures.err_seam": "This lock is not responding right now. Try again in a moment.",
   "serrures.err_sans_appareil": "This lock is not linked to any device.",
   "serrures.err_cle": "No Seam key is saved on this account.",
+  "serrures.err_cle_membre": "Ask the account holder to save the Seam key in their Settings.",
   "serrures.lien_connexions": "Open Settings › Connections",
   "serrures.err_droits": "Only for people who can edit this property’s bookings.",
   "serrures.err_lecture": "The codes cannot be read right now. Try again in a moment.",

@@ -1880,3 +1880,189 @@ Menu ≡ et `/apps/sms` : sans objet au-delà du point 8 (un renvoi ne lit rien)
 La fiche du logement et sa fenêtre suivent la coquille (une colonne au
 téléphone) ; la fenêtre des codes se lit et s'utilise au doigt (champs date et
 heure natifs).
+
+### 15.8 Relecture 1 (9 décembre 2026) — rapport copié tel quel
+
+Relecture par un agent distinct, sur `/home/claude/hotesmart-reglages-3`,
+branche `reglages-v5-etape3`, plage
+`7543748e8fc85d6148a7e978108a25c4552bb07c..15e04130bfee1110bfa0d08a41eae3e93d4ec176`.
+Tous les fichiers cités figurent dans le diff de la plage. Suites données
+sous le rapport.
+
+````markdown
+# Relecture 1 — Réglages V5, étape 3
+
+- **Arbre lu** : `/home/claude/hotesmart-reglages-3` (aucun autre arbre ouvert)
+- **Branche** : `reglages-v5-etape3`
+- **SHA de tête lu** : `15e04130bfee1110bfa0d08a41eae3e93d4ec176`
+- **Plage** : `7543748e8fc85d6148a7e978108a25c4552bb07c..15e04130bfee1110bfa0d08a41eae3e93d4ec176` (6 commits, 37 fichiers, ceux de `/tmp/etape3-fichiers.txt`)
+- **Tests** : les 13 fichiers de tests du diff sont verts, un par un. Suite complète sur l'arbre : **10705 tests, 10705 verts, 0 rouge**. Les tests neufs rougissent bien contre le code d'avant (vérifié à la lecture : anciennes actions `locks`/`generateCode`, envoi SMS, session absente).
+- Deux constats front (n° 3 et n° 8) ont été **mesurés** : module monté dans jsdom, en mémoire, sans écrire de fichier.
+
+---
+
+## 1. SÉCURITÉ — un membre limité à un logement peut atteindre la serrure d'un autre logement en la rattachant au sien
+
+**Où** : `lib/serrures/du-logement.js:25-48` (`serruresDuLogement`), utilisé par `api/serrures.js:76` et `:86-117` pour les trois actions.
+
+**Le problème.** Le serveur fait confiance au lien `property_locks` → `locks` comme seule preuve qu'une serrure « est celle du logement ». Or ce lien peut être écrit par un membre dont le périmètre est restreint :
+- d'après les politiques RLS, la table `locks` est lisible avec `reglages` en lecture **sans périmètre** (`can_read(user_id, 'reglages')`) : un membre voit les identifiants de **toutes** les serrures du compte ;
+- `property_locks` est inscriptible avec `reglages` en écriture **sur le bien de la ligne** : rien ne vérifie que `lock_id` désigne une serrure de ce logement, ni même de ce compte (la clé étrangère ne regarde pas les droits).
+
+Avant ce diff, c'était sans conséquence : les actions de codes n'étaient pas délégables (le compte visé était celui de l'appelant). Ce diff ouvre la **délégation** (Q11, avec la clé Seam du titulaire), donc l'intégrité de `property_locks` devient une frontière de sécurité.
+
+**Scénario concret.** Compte du titulaire T, logements A1 et A2, une serrure chacun (`lk-1` ↔ A1, `lk-2` ↔ A2). Membre M : périmètre « sélection » = {A1}, `reservations: write`, `reglages: write`.
+1. M lit `locks` depuis le navigateur (RLS) et obtient `lk-2`.
+2. M insère `property_locks { user_id: T, property_id: <clé texte de A1>, lock_id: lk-2 }`. La RLS accepte, puisque A1 est dans son périmètre. On peut aussi passer par l'écran d'association serrure ↔ bien, qui liste toutes les serrures du compte.
+3. `GET /api/serrures?action=logement&bien=A1` : la garde passe (A1 est dans le périmètre), `serruresDuLogement` rend `lk-2`, et Seam est interrogé avec la clé de T. **M lit les numéros de porte des voyageurs de A2.**
+4. `POST { action: 'genererCode', bien: A1, serrure: 'lk-2' }` crée **un code valide sur la porte de A2**. Sur une serrure connectée, `supprimerCode` permet aussi de retirer les codes des voyageurs de A2.
+
+Variante sans manœuvre : une serrure **réellement partagée** (porte d'immeuble rattachée à A1 et à A2) donne au membre limité à A1 les numéros des voyageurs de A2. C'est peut-être voulu, mais ce n'est écrit nulle part : la décision revient à Thierry.
+
+Variante entre comptes, plus faible : `locks.user_id` n'est jamais comparé au compte. Un rattachement vers la serrure d'un autre compte (UUID à connaître) ferait sortir son nom et sa marque. Les appels Seam échoueraient, puisque la clé n'est pas la bonne. La spec §15.5 (`docs/specs/spec-reglages-v5.md:1817-1820`) dit « le serveur vérifie que la serrure est rattachée à ce logement, **sur ce compte** » : c'est vrai pour la ligne de lien, pas pour la serrure.
+
+**Correctif proposé.**
+1. Dans `serruresDuLogement`, exiger que la serrure soit du compte : `locks!inner(id, label, brand, seam_device_id, user_id)` et `.eq('locks.user_id', compte)`, ou un filtre JS `k.user_id === compte`. Avant, mesurer en production les lignes `locks.user_id IS NULL`, puisque la colonne accepte la valeur nulle.
+2. Pour un appelant qui n'est pas titulaire, ne retenir une serrure que si **tous** les logements auxquels elle est rattachée (`property_locks` filtré par `lock_id` et `user_id = compte`) sont dans son périmètre. Il faut pour cela passer `garde.contexte` à la lib. Sinon, refuser en 403 ou ne pas exposer la serrure.
+3. Test : membre en `property_scope: 'selected'` sur A1, lien `lk-2` (serrure de A2) rattaché aussi à A1. Attendu : `lk-2` absente de `logement`, et `genererCode` refusé, sans aucun appel Seam.
+4. Si Thierry préfère accepter le risque (un membre `reglages: write` est de confiance), l'écrire au §15.5 comme risque accepté.
+
+---
+
+## 2. Défaut — chaque refus de la fenêtre affiche aussi la barre rouge globale (« deux messages pour un refus »)
+
+**Où** : `shared/api-client.js:139-145`. Les trois appels de `api.serrures` ne déclarent pas `refusGeres`.
+
+**Le problème.** La fenêtre affiche elle-même ses refus : clé absente (400), refus de dates (400), `hors_ligne` (409), panne (500/503). Le client journalise pourtant ces statuts sans `gere: true`. En production, la barre d'erreur globale ne passe sous silence que 401, 403 et 404 : pour 400, 409, 500 et 503, l'hôte lit le message de la fenêtre **et** la barre « Une erreur est survenue ». C'est exactement le défaut corrigé pour la fenêtre des entités juridiques (recette du 9 novembre 2026), dont le client déclare `{ refusGeres: [400, 404, 409, 503] }` quelques lignes plus bas.
+
+**Scénario.** Clé Seam désactivée sur le compte. L'hôte ouvre « Codes d'accès » et lit « Aucune clé Seam n'est enregistrée… » dans la fenêtre, plus la barre rouge générique en bas d'écran. Même chose pour « Un code dure au plus un an » (refus serveur `trop_long`).
+
+**Correctif.** Ajouter `{ refusGeres: [400, 409, 500, 503] }` aux trois appels de `serrures` dans `shared/api-client.js`, et un test qui vérifie la déclaration, comme pour les entités juridiques.
+
+---
+
+## 3. Défaut — le numéro d'un code fraîchement généré est perdu si la relecture échoue (mesuré)
+
+**Où** : `shared/serrures-vue.js:256-275`.
+
+**Le problème.** Après un `generer` réussi, la vue appelle `charger()`, qui **efface** `racine`. Le numéro n'est affiché que dans la section **relue**. Si la relecture échoue (Seam ou serveur indisponible juste après la création), `charger()` peint « Les codes ne sont pas lisibles… », la section n'existe plus, et le numéro reçu du serveur n'est jamais montré.
+
+**Scénario mesuré** (jsdom, `lire` qui réussit puis rend 500, `generer` qui rend `code: '4821'`) : après la soumission, la fenêtre affiche seulement `[serrures.err_lecture]`, et `4821` n'apparaît nulle part. Un vrai code de porte valable 7 jours existe donc chez Seam sans que l'hôte en connaisse le numéro. Il en génère un second, et deux codes valides circulent.
+
+**Correctif.** Afficher le résultat **indépendamment** de la relecture : le peindre dans une zone hors de la liste repeinte (en tête de `racine` après `charger()`, quel que soit son sort), ou ne pas repeindre la liste en cas d'échec de la relecture. Ajouter un test : relecture en panne après génération, le numéro reste visible.
+
+---
+
+## 4. Défaut — le droit du bouton « Codes d'accès » n'est pas celui que disent la spec et la KB
+
+**Où** : `shared/logement-fiche.js:1198-1212` (le bouton vit **dans** la branche du bloc `serrures`). Affirmations contredites : `docs/kb/codes-acces.md:118-119` (« présent dès qu'une serrure est rattachée et que le profil a `reservations` en écriture sur ce logement ») et `docs/specs/spec-reglages-v5.md:1875-1876` (« suit le même droit que « Publier mes prix » »).
+
+**Le problème.** Le bloc `serrures` de la fiche est refusé à qui n'a pas `reglages` en lecture. Le bouton exige donc **en plus** `reglages: read`, ce que ni Q11, ni la KB, ni le serveur n'exigent. Le test `tests/logement-fiche-dom.test.js` (« ABSENT … quand les serrures sont refusées ») fige ce comportement comme voulu. À l'inverse, `GET …action=logement` rend à un membre `reservations: write` / `reglages: none` le nom, la marque, l'état et la batterie des serrures. La fiche, elle, range ces informations sous `reglages`, et le commentaire qui justifiait ce rangement par l'ancienne action `locks: ['reglages', 'read']` ne correspond plus à rien, puisque `api/serrures.js:50-55` retire cette action.
+
+**Scénario.** Membre « réservations seulement » (`reservations: write`, `reglages: none`) sur La bulle : le serveur l'autorise (200), mais il ne voit jamais le bouton. La KB lui promet le contraire.
+
+**Correctif.** Faire trancher Thierry, puis aligner les trois :
+- (a) le bouton suit `reservations: write` seul : il faut alors savoir qu'une serrure existe sans le bloc `reglages`, par exemple un booléen « a une serrure » descendu par l'endpoint de la fiche ;
+- (b) on garde la double condition, et on corrige la KB, la spec §15.6 Q11 et peut-être la garde serveur (`reglages: read` en plus pour `logement`).
+
+---
+
+## 5. Mineur — une panne de Seam à la suppression est lue comme « ce code n'est pas sur cette serrure »
+
+**Où** : `lib/serrures/du-logement.js:165-169`.
+
+**Le problème.** `try { lu = await getCode(...) } catch { lu = null }`, puis 404 « Ce code n'est pas sur cette serrure ». Une panne Seam (500, délai dépassé) devient ainsi un refus de fait. Le dépôt pose que « je ne sais pas » n'est pas « non ». Côté écran, le libellé générique masque la différence, mais les journaux serveur et les codes de statut mentent.
+
+**Correctif.** Ne rendre 404 que si Seam répond « introuvable » (statut 404 de `seamFetch`) ou si le `device_id` diffère. Pour toute autre erreur, laisser lever (500) ou rendre 503.
+
+---
+
+## 6. Mineur — `Server-Timing` ne compte qu'une partie de la requête
+
+**Où** : `api/serrures.js:87-96`.
+
+**Le problème.** `t0` est pris **après** la garde, et `compterRequetes` n'enveloppe que `lireLeLogement`. La session, la résolution du bien, le profil et les droits, puis `getSeamKey`, ne sont ni chronométrés ni comptés. L'en-tête annonce environ 2 requêtes là où la requête en fait 5 à 7. La mesure « APRÈS » du §15.4 (point 8) s'appuiera sur ce chiffre. Les autres endpoints d'écran comptent depuis le début du handler.
+
+**Correctif.** Prendre `t0` en tête du handler et envelopper tout le traitement dans `compterRequetes`, ou utiliser `requetesJusquIci()` comme les endpoints d'écran.
+
+---
+
+## 7. Mineur — le 405 arrive après la lecture de la clé
+
+**Où** : `api/serrures.js:88-92` et `:100`.
+
+**Le problème.** `getSeamKey` est appelé avant le contrôle de méthode. Un `POST action=logement` coûte une lecture inutile, et sur un compte sans clé il rend 400 « Clé Seam non configurée » au lieu de 405. L'en-tête privé est bien déjà posé : ce n'est pas un problème de cache.
+
+**Correctif.** Contrôler la méthode attendue par action (GET pour `logement`, POST pour les deux autres) avant `getSeamKey`.
+
+---
+
+## 8. Mineur — « Actualiser » pendant une génération en vol fait perdre le message d'erreur (mesuré)
+
+**Où** : `shared/serrures-vue.js:347` (Actualiser sans garde d'état « en vol ») et `:276-282`.
+
+**Le problème.** « Actualiser » repeint `racine` pendant que `generer` est en vol. Si la génération échoue ensuite, le message est écrit dans le formulaire **détaché** : l'hôte ne voit rien, et le formulaire a disparu.
+
+**Scénario mesuré** (jsdom : soumission, `charger()` pendant l'attente, puis refus `trop_long`) : `refus_trop_long` n'apparaît pas dans la fenêtre. Deux clics rapides sur « Actualiser » lancent aussi deux lectures, et la dernière qui répond l'emporte.
+
+**Correctif.** Désactiver « Actualiser » tant que `enVol` vaut vrai (ou l'ignorer), et ne garder qu'une lecture à la fois (jeton de génération : on ignore une réponse périmée).
+
+---
+
+## 9. Mineur — accessibilité après une génération ou une suppression
+
+**Où** : `shared/serrures-vue.js:263-275` et `:220-223`.
+
+**Le problème.** Après la repeinte, le focus tombe sur `body`. Le résultat « Code généré » n'est ni annoncé (pas de `role="status"` ni d'`aria-live`) ni focalisé : un lecteur d'écran n'apprend pas le numéro. Le piège de focus rattrape la tabulation suivante, mais rien n'est dit.
+
+**Correctif.** Mettre `role="status"` sur `[data-resultat]` (ou y placer le focus, avec `tabindex="-1"`). Après une suppression, remettre le focus sur la section de la serrure ou sur « Actualiser ».
+
+---
+
+## 10. Mineur — le lien « Ouvrir Réglages › Connexions » est sans issue pour un membre
+
+**Où** : `shared/serrures-vue.js:175-178`.
+
+**Le problème.** Depuis Q11, la fenêtre sert aussi des membres délégués. Pour eux, « clé absente » mène à Réglages, qui est réservé au titulaire.
+
+**Correctif.** N'afficher le lien qu'au titulaire (la page connaît `estTitulaire()` : le passer en option), et dire aux autres « Demandez au titulaire du compte… ».
+
+---
+
+## 11. Mineur — voile en couleur littérale
+
+**Où** : `shared/serrures-vue.js:26`.
+
+**Le problème.** `background: rgb(0 0 0 / 0.4)` ne passe pas par le jeton `--scrim` du thème, qui existe et change en mode sombre. Il n'y a pas d'hexa, donc le test passe. Un précédent identique existe dans la fenêtre des entités juridiques.
+
+**Correctif.** `background: var(--scrim)`.
+
+---
+
+## 12. Mineur — trous de tests et de documentation
+
+- **Le périmètre restreint n'est jamais testé sur l'endpoint des codes.** Tous les profils de `tests/endpoints-groupe4.test.js` sont en `property_scope: 'all'`. La promesse centrale du §15.5 (« un membre limité à un logement ne touche plus aux serrures des autres ») n'a pas de test dédié : il faut un membre en `selected` sur un autre logement → 403 sur `logement`, `genererCode` et `supprimerCode`, sans appel Seam. Le test du constat 1 compléterait.
+- **Le chemin réel de génération n'est traversé par aucun test.** `tests/serrures-du-logement.test.js` injecte toujours `fournisseur`, et `tests/endpoints-groupe4.test.js` ne teste `genererCode` qu'en 403 et en 405. La chaîne `api/serrures.js` → `genererCode` → `lib/providers/seam.js` (`generateCode` avec `pollForPin: false`, puis `getCode`) n'est exécutée nulle part. Le contrat lu à la main est juste (`seam_code_id`, `code`), mais c'est exactement la famille du défaut « envoi par défaut jamais exécuté ». À ajouter : un test d'endpoint avec le banc `seamBanc` (route `/access_codes/create`) et une pause injectée ou un temporisateur factice.
+- **Guide utilisateur** : aucune section sur les codes d'accès de la fiche, alors que la règle du dépôt est d'alimenter le guide à chaque fonctionnalité.
+
+---
+
+## Catégories sans constat
+
+- **Identifiant d'appareil Seam venu du client** : aucun. Le client n'envoie que `bien`, `serrure` (id du cœur) et `code`, et `device_id` ne sort jamais vers l'écran (testé). Les anciennes actions rendent 400 « Action non reconnue » (testé), et `generateAccessCode` n'a plus aucun appelant.
+- **Suppression** : l'appartenance du code est bien vérifiée chez Seam (`device_id` du code = appareil de la serrure) avant `deleteCode`, et un code hors ligne est refusé en 409 avant toute suppression (testé, y compris par le vrai provider). Seule réserve : le constat 5.
+- **Clé Seam** : c'est celle du compte **du logement** (`garde.accountUserId` = propriétaire du bien), testé avec l'en-tête `Authorization`.
+- **`private, no-store`** : posé par `verifierSession` avant le premier refus, donc avant le 400 « Action non reconnue », le 400 « bien requis », le 403 et le 405 (testé). Aucun cache côté vue : pas de stockage, relecture à chaque ouverture.
+- **`api/sms.js`** : rien à signaler. `verifierSession` en tête (401 sans session, avant toute lecture, testé) ; l'identité reste la personne connectée, comme avant ; l'envoi HTTP rend 400 sans appel à Brevo ni écriture. `sendSms` reste exportée et inchangée, et ses appelants serveur (alertes, ménages, notifications, surréservation) la chargent par `require`. Les autres appelants HTTP n'utilisent que `saveConfig`, `toggleConfig`, `saveSender`, `senders` et `logs`.
+- **Front, autres points** : pas de texte en dur, d'hexa ou d'emoji dans la vue ; i18n complet (fr/en/es, 2376 clés chacune, vérificateur i18n du dépôt vert) ; `aria-modal` doublé d'un vrai piège de focus, Échap, voile et croix ferment, focus rendu (testé) ; double clic et double envoi gardés par `enVol` et `disabled` ; dates saisies en heure locale puis converties en ISO UTC, affichées en local (l'ancien décalage UTC est corrigé) ; « Supprimer » absent pour un code ou une serrure hors ligne.
+- **Menu ≡ et ancien menu** : plus de section « Outils » dans aucune page ; « Réservation directe » derrière le drapeau du titulaire ; liens de l'ancien menu repointés vers des renvois existants ; aucune clé i18n orpheline.
+- **À vérifier en recette (hors diff)** : `generateCode` force toujours `is_offline_access_code: true`. Sur une serrure **connectée**, « Générer un code » pourrait donc être refusé par Seam. Ce comportement est hérité de l'ancienne page, et les serrures réelles sont toutes Igloohome hors ligne.
+````
+
+**Suites (en cours, 9 décembre 2026 au soir).** Corrigés sans attendre
+(techniques) : 1, partie « la serrure doit être du compte » ; 2 ; 3 ; 5 ; 6 ;
+7 ; 8 ; 9 ; 10 ; 11 ; 12 (périmètre restreint testé, génération réelle
+traversée, guide utilisateur). **En attente de Thierry** : 1, partie « une
+serrure rattachée à un logement hors du périmètre du membre » (Q12), et 4, le
+droit du bouton (Q13). Le constat 1 est de sécurité : ses correctifs
+repasseront UNE relecture.

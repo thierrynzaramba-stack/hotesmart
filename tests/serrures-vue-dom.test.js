@@ -57,7 +57,7 @@ const ETAT = () => ({
 
 function erreur (status, message) { const e = new Error(message); e.status = status; return e }
 
-async function monter ({ etat = ETAT(), lire, generer, supprimer, confirmer = () => true } = {}) {
+async function monter ({ etat = ETAT(), lire, generer, supprimer, confirmer = () => true, titulaire } = {}) {
   const dom = new JSDOM('<!doctype html><div id="r"></div>')
   const doc = dom.window.document
   const journal = { lectures: [], generes: [], supprimes: [], copies: [], confirmations: [] }
@@ -71,7 +71,8 @@ async function monter ({ etat = ETAT(), lire, generer, supprimer, confirmer = ()
     racine: doc.getElementById('r'), api, bien: BIEN, t, esc, date,
     maintenant: () => new Date(MAINTENANT.getTime()),
     confirmer: (x) => { journal.confirmations.push(x); return confirmer(x) },
-    copier: async (x) => { journal.copies.push(x) }
+    copier: async (x) => { journal.copies.push(x) },
+    titulaire
   })
   await monte.pret
   return { doc, r: doc.getElementById('r'), journal, win: dom.window, monte }
@@ -158,8 +159,14 @@ test('aucune serrure : la fenêtre le dit', async () => {
   assert.deepStrictEqual(textesVisibles(r), ['[serrures.aucune]'])
 })
 
-test('clé Seam absente : la phrase ET le chemin vers Réglages › Connexions', async () => {
+test('clé Seam absente, chez un MEMBRE : la phrase et « demandez au titulaire » — pas de lien vers des Réglages qui lui sont fermés', async () => {
   const { r } = await monter({ lire: async () => { throw erreur(400, 'Clé Seam non configurée') } })
+  assert.deepStrictEqual(textesVisibles(r), ['[serrures.err_cle]', '[serrures.err_cle_membre]'])
+  assert.equal(r.querySelector('a[href^="/settings"]'), null)
+})
+
+test('clé Seam absente, chez le TITULAIRE : la phrase ET le chemin vers Réglages › Connexions', async () => {
+  const { r } = await monter({ titulaire: true, lire: async () => { throw erreur(400, 'Clé Seam non configurée') } })
   assert.ok(r.textContent.includes('[serrures.err_cle]'))
   const lien = r.querySelector('a[href="/settings?onglet=connexions"]')
   assert.ok(lien)
@@ -384,4 +391,87 @@ test('le client partagé ne parle que de logement, de serrure du cœur et de cod
   assert.deepStrictEqual([...bloc.matchAll(/^\s{4}(\w+):/gm)].map(m => m[1]), ['lire', 'generer', 'supprimer'])
   assert.match(bloc, /serrures\?action=logement&bien=\$\{encodeURIComponent\(bien\)\}/)
   assert.doesNotMatch(bloc.replace(/^\s*\/\/.*$/gm, ''), /device|lock_id|appareil/)
+})
+
+
+// ─── Correctifs de la relecture 1 (constats 3, 5, 8, 9) ──────────────────
+
+test('constat 3 : la relecture échoue après une génération — le NUMÉRO reste affiché, en tête de la fenêtre', async () => {
+  let n = 0
+  const { r, win } = await monter({ lire: async () => { if (n++ === 0) return ETAT(); throw erreur(500, 'Erreur serveur') } })
+  section(r, 'lk-2').querySelector('[data-action="ouvrir-form"]').click()
+  section(r, 'lk-2').querySelector('[data-form]').dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }))
+  await attendre(); await attendre()
+  const res = r.querySelector('[data-resultat]')
+  assert.ok(res, 'un bloc de résultat existe malgré la panne')
+  assert.equal(res.getAttribute('role'), 'status')
+  assert.ok(res.textContent.includes('4821'))
+  assert.ok(res.querySelector('[data-action="copier"]'))
+  assert.ok(r.textContent.includes('[serrures.err_lecture]'), 'la panne de relecture est dite aussi')
+})
+
+test('constat 9 : le résultat est annoncé (role=status), et après une suppression le focus revient sur la serrure', async () => {
+  const { r, doc } = await monter()
+  for (const res of r.querySelectorAll('[data-resultat]')) {
+    assert.equal(res.getAttribute('role'), 'status')
+    assert.equal(res.getAttribute('aria-live'), 'polite')
+  }
+  section(r, 'lk-2').querySelector('[data-action="supprimer"]').click()
+  await attendre(); await attendre()
+  assert.equal(doc.activeElement, section(r, 'lk-2').querySelector('[data-action="ouvrir-form"]'))
+})
+
+test('constat 8 : « Actualiser » pendant une génération est ignoré — le refus reste visible sous le formulaire', async () => {
+  let refuser
+  const { r, win, journal, monte } = await monter({ generer: () => new Promise((_, ko) => { refuser = ko }) })
+  section(r, 'lk-2').querySelector('[data-action="ouvrir-form"]').click()
+  const form = section(r, 'lk-2').querySelector('[data-form]')
+  form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }))
+  await attendre()
+  await monte.actualiser()
+  assert.equal(journal.lectures.length, 1, 'aucune relecture sous un geste en vol')
+  refuser(erreur(400, 'trop_long'))
+  await attendre(); await attendre()
+  assert.ok(form.isConnected, 'le formulaire est toujours dans la fenêtre')
+  assert.equal(form.querySelector('[data-erreur]').textContent, '[serrures.refus_trop_long]')
+})
+
+test('constat 8 : deux lectures concurrentes — la PLUS RÉCENTE l\'emporte, même si l\'ancienne répond après', async () => {
+  const attentes = []
+  let premiere = true
+  const { r, monte } = await monter({
+    lire: () => {
+      if (premiere) { premiere = false; return Promise.resolve(ETAT()) }
+      return new Promise(ok => attentes.push(ok))
+    }
+  })
+  const a = monte.actualiser()
+  const b = monte.actualiser()
+  attentes[1]({ serrures: [] })
+  await b
+  attentes[0](ETAT())
+  await a
+  assert.deepStrictEqual(textesVisibles(r), ['[serrures.aucune]'])
+})
+
+test('constat 5 : une panne de Seam à la suppression se dit comme une panne de serrure', async () => {
+  const { r } = await monter({ supprimer: async () => { throw erreur(503, 'seam') } })
+  const b = section(r, 'lk-2').querySelector('[data-action="supprimer"]')
+  b.click()
+  await attendre(); await attendre()
+  assert.equal(b.closest('.srr-code').nextElementSibling.textContent, '[serrures.err_seam]')
+})
+
+test('constat 11 : le voile passe par le jeton du thème', () => {
+  assert.match(src, /\.srr-voile \{[^}]*background: var\(--scrim\)/)
+  assert.doesNotMatch(src, /rgba?\(/)
+})
+
+test('constat 2 : les refus que la fenêtre dit elle-même sont déclarés gérés — pas de barre globale en plus', () => {
+  const client = fs.readFileSync(path.join(racine, 'shared/api-client.js'), 'utf8')
+  const bloc = (client.match(/\n  serrures: \{([\s\S]*?)\n  \},/) || [])[1]
+  for (const nom of ['lire', 'generer', 'supprimer']) {
+    const ligne = (bloc.match(new RegExp(nom + ':[\\s\\S]*?\\)\\s*(?:,\\n|\\n|$)')) || [])[0] || ''
+    for (const st of [400, 409, 500, 503]) assert.match(ligne, new RegExp('refusGeres: \\[[^\\]]*\\b' + st + '\\b'), `${nom} : ${st}`)
+  }
 })

@@ -24,10 +24,10 @@ const BIEN = { id: '58001ed1-e194-498a-94b4-606eece8f33d', user_id: COMPTE, prov
 
 // Le cœur : `property_locks` (clé TEXT du partenaire) → `locks`.
 const LIENS = [
-  { id: 'pl1', user_id: COMPTE, property_id: 'chx-bulle', role: 'entree', locks: { id: 'lk-1', label: 'Porte', brand: 'igloohome', seam_device_id: 'dev-porte' } },
-  { id: 'pl2', user_id: COMPTE, property_id: 'chx-bulle', role: 'boite', locks: { id: 'lk-2', label: 'Boîte à clés', brand: 'nuki', seam_device_id: 'dev-boite' } },
-  { id: 'pl3', user_id: COMPTE, property_id: 'chx-autre', role: 'entree', locks: { id: 'lk-3', label: 'Autre logement', brand: 'nuki', seam_device_id: 'dev-autre' } },
-  { id: 'pl4', user_id: 'compte-tiers', property_id: 'chx-bulle', role: 'entree', locks: { id: 'lk-4', label: 'Tiers', brand: 'nuki', seam_device_id: 'dev-tiers' } }
+  { id: 'pl1', user_id: COMPTE, property_id: 'chx-bulle', role: 'entree', locks: { id: 'lk-1', label: 'Porte', brand: 'igloohome', seam_device_id: 'dev-porte', user_id: COMPTE } },
+  { id: 'pl2', user_id: COMPTE, property_id: 'chx-bulle', role: 'boite', locks: { id: 'lk-2', label: 'Boîte à clés', brand: 'nuki', seam_device_id: 'dev-boite', user_id: COMPTE } },
+  { id: 'pl3', user_id: COMPTE, property_id: 'chx-autre', role: 'entree', locks: { id: 'lk-3', label: 'Autre logement', brand: 'nuki', seam_device_id: 'dev-autre', user_id: COMPTE } },
+  { id: 'pl4', user_id: 'compte-tiers', property_id: 'chx-bulle', role: 'entree', locks: { id: 'lk-4', label: 'Tiers', brand: 'nuki', seam_device_id: 'dev-tiers', user_id: 'compte-tiers' } }
 ]
 
 function sb ({ liens = LIENS, migreesLignes = [], panneLiens = false } = {}) {
@@ -94,6 +94,16 @@ test('serruresDuLogement : seulement les serrures DE CE logement ET de ce compte
   const s = await lib.serruresDuLogement(sb(), COMPTE, BIEN)
   assert.deepStrictEqual(s.map(x => x.id), ['lk-1', 'lk-2'])
   assert.deepStrictEqual(s[0], { id: 'lk-1', nom: 'Porte', marque: 'igloohome', role: 'entree', appareil: 'dev-porte' })
+})
+
+test('serruresDuLogement : un lien vers la serrure d\'un AUTRE compte, ou sans propriétaire, est ignoré (constat 1)', async () => {
+  const liens = [
+    ...LIENS,
+    { id: 'pl5', user_id: COMPTE, property_id: 'chx-bulle', role: 'entree', locks: { id: 'lk-9', label: 'Volée', brand: 'nuki', seam_device_id: 'dev-vol', user_id: 'compte-tiers' } },
+    { id: 'pl6', user_id: COMPTE, property_id: 'chx-bulle', role: 'entree', locks: { id: 'lk-8', label: 'Orpheline', brand: 'nuki', seam_device_id: 'dev-orph', user_id: null } }
+  ]
+  const s = await lib.serruresDuLogement(sb({ liens }), COMPTE, BIEN)
+  assert.deepStrictEqual(s.map(x => x.id), ['lk-1', 'lk-2'])
 })
 
 test('serruresDuLogement : une clé abandonnée par la migration ne rouvre pas sa serrure', async () => {
@@ -204,11 +214,21 @@ test('supprimerCode : un code d\'un AUTRE appareil est refusé en 404, et rien n
   assert.ok(!f.appels.some(a => a[0] === 'deleteCode'))
 })
 
-test('supprimerCode : un code introuvable chez Seam est refusé en 404', async () => {
-  const f = seam({ codeLu: () => { throw new Error('404') } })
+test('supprimerCode : un code introuvable chez Seam (404) est refusé en 404', async () => {
+  const f = seam({ codeLu: () => { const e = new Error('not found'); e.status = 404; throw e } })
   const r = await lib.supprimerCode({ sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-2', code: 'c9', apiKey: 'k', fournisseur: f })
   assert.strictEqual(r.refus, 404)
   assert.ok(!f.appels.some(a => a[0] === 'deleteCode'))
+})
+
+test('supprimerCode : une PANNE de Seam n\'est pas « ce code n\'est pas sur cette serrure » — 503, rien de supprimé', async () => {
+  // « Je ne sais pas » n'est pas « non » (constat 5 de la relecture 1).
+  for (const panne of [Object.assign(new Error('Seam 500'), { status: 500 }), new Error('délai dépassé')]) {
+    const f = seam({ codeLu: () => { throw panne } })
+    const r = await lib.supprimerCode({ sb: sb(), compte: COMPTE, bien: BIEN, serrure: 'lk-2', code: 'c9', apiKey: 'k', fournisseur: f })
+    assert.deepStrictEqual(r, { refus: 503, error: 'seam' }, panne.message)
+    assert.ok(!f.appels.some(a => a[0] === 'deleteCode'))
+  }
 })
 
 test('supprimerCode : un code HORS LIGNE est refusé en 409 — il expire à sa date', async () => {

@@ -722,6 +722,8 @@ async function ouvrirCodes () {
       doc: document, api: api.serrures, bien: (ficheCourante.bien && ficheCourante.bien.id) || idDuBien,
       nomBien: (ficheCourante.bien && ficheCourante.bien.nom) || '',
       t: OUTILS.t, esc: OUTILS.esc, langue: I18n.lang || 'fr',
+      // Le lien vers Réglages › Connexions n'aide que le titulaire.
+      titulaire: estTitulaire(),
       date: (iso) => { try { return I18n.date(new Date(iso), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) } catch { return iso } },
       retourFocus: () => document.querySelector('[data-bind="codes"]'),
       surFermeture: () => { codesOuverts = null }

@@ -734,6 +734,7 @@
   "serrures.err_seam": "Esta cerradura no responde por ahora. Vuelva a intentarlo en un momento.",
   "serrures.err_sans_appareil": "Esta cerradura no está vinculada a ningún dispositivo.",
   "serrures.err_cle": "No hay ninguna clave Seam registrada en esta cuenta.",
+  "serrures.err_cle_membre": "Pida al titular de la cuenta que registre la clave Seam en sus Ajustes.",
   "serrures.lien_connexions": "Abrir Ajustes › Conexiones",
   "serrures.err_droits": "Solo para quien puede modificar las reservas de este alojamiento.",
   "serrures.err_lecture": "Los códigos no se pueden leer por ahora. Vuelva a intentarlo en un momento.",

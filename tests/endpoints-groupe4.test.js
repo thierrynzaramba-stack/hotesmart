@@ -278,11 +278,11 @@ test('serrures : les anciennes actions à identifiant d\'appareil libre sont RET
 // Le banc Seam du logement : une serrure en ligne (dev-boite) et une hors ligne
 // (dev-porte), rattachées à La bulle ; une troisième, d'un autre logement.
 const LIENS_BULLE = [
-  { user_id: PROD, property_id: '209413', role: 'entree', locks: { id: 'lk-1', label: 'Porte', brand: 'igloohome', seam_device_id: 'dev-porte' } },
-  { user_id: PROD, property_id: '209413', role: 'boite', locks: { id: 'lk-2', label: 'Boîte', brand: 'nuki', seam_device_id: 'dev-boite' } },
-  { user_id: PROD, property_id: '777777', role: 'entree', locks: { id: 'lk-3', label: 'Ailleurs', brand: 'nuki', seam_device_id: 'dev-ailleurs' } }
+  { user_id: PROD, property_id: '209413', role: 'entree', locks: { id: 'lk-1', label: 'Porte', brand: 'igloohome', seam_device_id: 'dev-porte', user_id: PROD } },
+  { user_id: PROD, property_id: '209413', role: 'boite', locks: { id: 'lk-2', label: 'Boîte', brand: 'nuki', seam_device_id: 'dev-boite', user_id: PROD } },
+  { user_id: PROD, property_id: '777777', role: 'entree', locks: { id: 'lk-3', label: 'Ailleurs', brand: 'nuki', seam_device_id: 'dev-ailleurs', user_id: PROD } }
 ]
-function seamBanc (cles) {
+function seamBanc (cles, creations = []) {
   const json = (d, status = 200) => ({ ok: status < 400, status, json: async () => d, text: async () => JSON.stringify(d) })
   const CODES = {
     'c-porte': { access_code_id: 'c-porte', device_id: 'dev-porte', name: 'Marie', code: '1234', is_offline_access_code: true },
@@ -306,6 +306,11 @@ function seamBanc (cles) {
       return c ? json({ access_code: c }) : json({ error: { message: 'not found' } }, 404)
     }
     if (u.pathname.endsWith('/access_codes/delete')) return json({ ok: true })
+    if (u.pathname.endsWith('/access_codes/create')) {
+      const corps = JSON.parse((opts && opts.body) || '{}')
+      creations.push(corps)
+      return json({ access_code: { access_code_id: 'n1', device_id: corps.device_id, code: '4821', name: corps.name } })
+    }
     return null
   }
 }
@@ -362,6 +367,56 @@ test('serrures : une méthode à contre-sens est refusée en 405, en-tête priv�
     assert.strictEqual(res.code, 405, nom)
     assert.match(String(res.entetes['cache-control']), /no-store/, nom)
   }
+})
+
+test('serrures : un membre limité à UN AUTRE logement est refusé en 403 sur les trois actions, sans appel Seam', async () => {
+  // La promesse du §15.5 : « un membre limité à un logement ne touche plus aux
+  // serrures des autres » (constat 12 de la relecture 1 : aucun test ne la tenait).
+  const ailleurs = perms({ reservations: 'write', property_scope: 'selected',
+    property_ids: ['00000000-0000-4000-8000-000000000999'], property_refs: ['555555'] })
+  for (const [action, methode] of [['logement', 'GET'], ['genererCode', 'POST'], ['supprimerCode', 'POST']]) {
+    const etat = preparer({ user: MEMBRE, profil: profilActif(), permissions: ailleurs, liens: LIENS_BULLE, fetchStub: seamBanc([]) })
+    const res = reponse()
+    const r = methode === 'GET' ? req({ query: { action, bien: BIEN_A.id } })
+      : req({ method: 'POST', body: { action, bien: BIEN_A.id, serrure: 'lk-2', code: 'c-boite', debut: new Date(Date.now() + 864e5).toISOString(), fin: new Date(Date.now() + 3 * 864e5).toISOString() } })
+    await require('../api/serrures')(r, res)
+    assert.strictEqual(res.code, 403, action)
+    assert.deepStrictEqual(etat.appels.filter(a => a.url.includes('getseam')), [], action)
+  }
+})
+
+test('serrures : générer un code traverse le VRAI fournisseur — appareil du cœur, nom suffixé, numéro rendu', async () => {
+  // Le chemin api/serrures.js → lib/serrures/du-logement.js → lib/providers/seam.js
+  // n'était exécuté par aucun test (constat 12).
+  const creations = []
+  const debut = new Date(Date.now() + 864e5).toISOString()
+  const fin = new Date(Date.now() + 3 * 864e5).toISOString()
+  preparer({ user: PROD, liens: LIENS_BULLE, fetchStub: seamBanc([], creations) })
+  const res = reponse()
+  await require('../api/serrures')(req({ method: 'POST', body: { action: 'genererCode', bien: BIEN_A.id, serrure: 'lk-2', voyageur: 'Marie', debut, fin } }), res)
+  assert.strictEqual(res.code, 200)
+  assert.deepStrictEqual(res.body, { success: true, code: { id: 'n1', nom: 'Marie', code: '4821', debut, fin } })
+  assert.strictEqual(creations.length, 1)
+  assert.strictEqual(creations[0].device_id, 'dev-boite')
+  assert.strictEqual(creations[0].name, 'Marie - HôteSmart')
+  assert.strictEqual(creations[0].starts_at, debut)
+  assert.strictEqual(creations[0].ends_at, fin)
+})
+
+test('serrures : une méthode à contre-sens rend 405 AVANT la lecture de la clé — même sur un compte sans clé', async () => {
+  // Constat 7 : le 405 arrivait après `getSeamKey`, donc 400 « clé » sur un compte sans clé.
+  preparer({ user: PROD, cleSeam: { seam_api_key: null, seam_enabled: true }, liens: LIENS_BULLE })
+  const res = reponse()
+  await require('../api/serrures')(req({ method: 'POST', body: { action: 'logement', bien: BIEN_A.id } }), res)
+  assert.strictEqual(res.code, 405)
+})
+
+test('serrures : `Server-Timing` chronomètre et compte la requête ENTIÈRE (session, garde, clé, lecture)', () => {
+  // Constat 6. Le banc ne passe pas par `fetch` pour Supabase : on tient la
+  // forme — chrono pris en tête du handler, tout le traitement compté.
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'api', 'serrures.js'), 'utf8')
+  assert.match(src, /module\.exports = async \(req, res\) => \{\n  const t0 = Date\.now\(\)\n  await compterRequetes\(\(\) => gerer\(req, res, t0\)\)\n\}/)
+  assert.match(src, /requetesJusquIci\(\)\} requêtes, \$\{resultat\.appelsSeam\} appels Seam/)
 })
 
 test('serrures : action inconnue -> 400', async () => {

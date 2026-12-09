@@ -23,7 +23,7 @@
 // tel quel dans un DOM (tests/serrures-vue.test.js).
 
 export const STYLES = `
-  .srr-voile { position: fixed; inset: 0; z-index: 68; background: rgb(0 0 0 / 0.4); }
+  .srr-voile { position: fixed; inset: 0; z-index: 68; background: var(--scrim); }
   .srr-fenetre { position: fixed; z-index: 69; inset-block-start: 50%; inset-inline-start: 50%;
     transform: translate(-50%, -50%); width: min(560px, calc(100vw - 24px)); max-height: min(92vh, 900px);
     display: flex; flex-direction: column; gap: var(--gap-m); padding: 20px; overflow: auto;
@@ -86,6 +86,7 @@ const REFUS_CONNUS = ['dates_invalides', 'fin_avant_debut', 'fin_passee', 'trop_
 function phraseDuRefus (e, t, repli) {
   const code = e && (e.code || e.message)
   if (REFUS_CONNUS.includes(code)) return t('serrures.refus_' + code)
+  if (code === 'seam') return t('serrures.err_seam')
   if (e && e.status === 403) return t('serrures.err_droits')
   return t(repli)
 }
@@ -142,7 +143,7 @@ function serrureHtml (s, o) {
         <button type="button" class="btn btn--secondary" data-action="annuler">${esc(t('serrures.annuler'))}</button>
       </div>
     </form>
-    <div class="srr-resultat" data-resultat hidden></div>` : ''}
+    <div class="srr-resultat" data-resultat role="status" aria-live="polite" hidden></div>` : ''}
   </section>`
 }
 
@@ -156,6 +157,8 @@ function serrureHtml (s, o) {
  * @param {Function} [o.confirmer] (texte) → booléen
  * @param {Function} [o.copier]   (texte) → Promise
  * @param {Function} [o.maintenant]
+ * @param {boolean} [o.titulaire] le lien vers Réglages › Connexions n'est
+ *   montré qu'au titulaire : Réglages lui est réservé (constat 10).
  */
 export function monterFenetre (o) {
   const { racine, api, bien, t, esc } = o
@@ -165,21 +168,28 @@ export function monterFenetre (o) {
   const maintenant = o.maintenant || (() => new Date())
   const ctx = { t, esc, date }
   let enVol = false
+  // ⚠ UNE LECTURE À LA FOIS COMPTE (constat 8) : une réponse arrivée après une
+  // lecture plus récente est ignorée, sinon la dernière qui répond l'emporte.
+  let lecture = 0
 
   async function charger () {
+    const moi = ++lecture
     racine.innerHTML = `<p class="caption muted">${esc(t('common.loading'))}</p>`
     let r
     try {
       r = await api.lire(bien)
     } catch (e) {
+      if (moi !== lecture) return
       if (e && e.status === 400 && /Seam/.test(e.message || '')) {
-        racine.innerHTML = `<p>${esc(t('serrures.err_cle'))}</p>
-          <p><a class="btn btn--secondary" href="/settings?onglet=connexions">${esc(t('serrures.lien_connexions'))}</a></p>`
+        racine.innerHTML = `<p>${esc(t('serrures.err_cle'))}</p>` + (o.titulaire === true
+          ? `<p><a class="btn btn--secondary" href="/settings?onglet=connexions">${esc(t('serrures.lien_connexions'))}</a></p>`
+          : `<p class="caption muted">${esc(t('serrures.err_cle_membre'))}</p>`)
         return
       }
       racine.innerHTML = `<p class="srr-erreur">${esc(phraseDuRefus(e, t, 'serrures.err_lecture'))}</p>`
       return
     }
+    if (moi !== lecture) return
     const serrures = (r && Array.isArray(r.serrures)) ? r.serrures : []
     if (!serrures.length) { racine.innerHTML = `<p class="caption muted">${esc(t('serrures.aucune'))}</p>`; return }
     racine.innerHTML = serrures.map(s => serrureHtml(s, ctx)).join('')
@@ -217,10 +227,16 @@ export function monterFenetre (o) {
       if (!confirmer(t('serrures.confirmer_supprimer', { nom: bouton.dataset.nom || t('serrures.sans_nom') }))) return
       enVol = true
       bouton.disabled = true
+      const serrure = section.dataset.serrure
       try {
-        await api.supprimer({ bien, serrure: section.dataset.serrure, code: bouton.dataset.code })
-        enVol = false
+        await api.supprimer({ bien, serrure, code: bouton.dataset.code })
         await charger()
+        enVol = false
+        // Le focus ne tombe pas sur la page (constat 9) : il revient à la
+        // serrure dont on vient de retirer un code.
+        const relue = [...racine.querySelectorAll('[data-serrure]')].find(x => x.dataset.serrure === serrure)
+        const cible = relue && relue.querySelector('[data-action="ouvrir-form"]')
+        if (cible) cible.focus()
       } catch (e) {
         enVol = false
         bouton.disabled = false
@@ -259,20 +275,28 @@ export function monterFenetre (o) {
         voyageur: form.elements.voyageur.value.trim(), debut: debut.toISOString(), fin: fin.toISOString()
       })
       const c = (r && r.code) || {}
-      enVol = false
       await charger()
-      // La liste est repeinte : le résultat s'affiche dans la section relue.
+      enVol = false
+      // La liste est repeinte : le résultat s'affiche dans la section relue —
+      // ⚠ ET SI LA RELECTURE A ÉCHOUÉ, EN TÊTE DE LA FENÊTRE (constat 3) : un
+      // code de porte existe chez Seam, son numéro ne se perd jamais.
       const relue = [...racine.querySelectorAll('[data-serrure]')].find(x => x.dataset.serrure === section.dataset.serrure)
-      const res = relue && relue.querySelector('[data-resultat]')
-      if (res) {
-        res.innerHTML = c.code
-          ? `<p class="srr-ok caption">${esc(t('serrures.code_genere'))}</p>
-             <p class="srr-numero">${esc(c.code)}</p>
-             <p class="caption muted">${esc(t('serrures.du_au', { debut: date(c.debut), fin: date(c.fin) }))}</p>
-             <div class="srr-gestes"><button type="button" class="btn btn--secondary" data-action="copier" data-valeur="${esc(c.code)}">${esc(t('serrures.copier'))}</button></div>`
-          : `<p class="caption">${esc(t('serrures.code_attente'))}</p>`
-        res.hidden = false
+      let res = relue && relue.querySelector('[data-resultat]')
+      if (!res) {
+        res = racine.ownerDocument.createElement('div')
+        res.className = 'srr-resultat'
+        res.setAttribute('role', 'status')
+        res.setAttribute('aria-live', 'polite')
+        res.dataset.resultat = ''
+        racine.prepend(res)
       }
+      res.innerHTML = c.code
+        ? `<p class="srr-ok caption">${esc(t('serrures.code_genere'))}</p>
+           <p class="srr-numero">${esc(c.code)}</p>
+           <p class="caption muted">${esc(t('serrures.du_au', { debut: date(c.debut), fin: date(c.fin) }))}</p>
+           <div class="srr-gestes"><button type="button" class="btn btn--secondary" data-action="copier" data-valeur="${esc(c.code)}">${esc(t('serrures.copier'))}</button></div>`
+        : `<p class="caption">${esc(t('serrures.code_attente'))}</p>`
+      res.hidden = false
     } catch (e) {
       enVol = false
       valider.disabled = false
@@ -282,7 +306,11 @@ export function monterFenetre (o) {
     }
   })
 
-  return { charger, pret: charger() }
+  // « Actualiser » ne repeint pas la fenêtre sous un geste en vol (constat 8) :
+  // le résultat ou le refus de ce geste s'écrirait dans un formulaire détaché.
+  const actualiser = () => (enVol ? Promise.resolve() : charger())
+
+  return { charger, actualiser, pret: charger() }
 }
 
 /**
@@ -344,6 +372,6 @@ export function ouvrirFenetre (o) {
   d.body.appendChild(boite)
   try { boite.querySelector('[data-fenetre="fermer"]').focus() } catch (e) {}
   const montee = monterFenetre({ ...o, racine: boite.querySelector('.srr-corps') })
-  boite.querySelector('[data-fenetre="actualiser"]').addEventListener('click', () => { montee.charger() })
-  return { fermer, pret: montee.pret, recharger: montee.charger }
+  boite.querySelector('[data-fenetre="actualiser"]').addEventListener('click', () => { montee.actualiser() })
+  return { fermer, pret: montee.pret, recharger: montee.actualiser }
 }

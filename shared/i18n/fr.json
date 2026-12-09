@@ -734,6 +734,7 @@
   "serrures.err_seam": "Cette serrure ne répond pas pour l’instant. Réessayez dans un instant.",
   "serrures.err_sans_appareil": "Cette serrure n’est reliée à aucun appareil.",
   "serrures.err_cle": "Aucune clé Seam n’est enregistrée sur ce compte.",
+  "serrures.err_cle_membre": "Demandez au titulaire du compte d’enregistrer la clé Seam dans ses Réglages.",
   "serrures.lien_connexions": "Ouvrir Réglages › Connexions",
   "serrures.err_droits": "Réservé à qui peut modifier les réservations de ce logement.",
   "serrures.err_lecture": "Les codes ne sont pas lisibles pour l’instant. Réessayez dans un instant.",
