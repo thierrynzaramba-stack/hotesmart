@@ -356,3 +356,32 @@ apprend : réponse prête à créer ou à modifier) vient après sa recette.
   `shared/info-manquante.js` (page), copies tenues par
   `tests/info-manquante-regles.test.js` ; la page par
   `tests/info-manquante-dom.test.js` (banc `tests/outils/banc-messages.js`).
+
+## Le fil vide d'une réservation directe (décembre 2026)
+
+Spec : `docs/specs/spec-messages-reservation-directe.md` (décisions de
+Thierry des 7 et 8 décembre 2026 ; vécu : une vente du moteur sur Ofuro
+Futari impossible à contacter depuis HôteSmart).
+
+- **Ce qu'on peut ouvrir, c'est ce qu'on peut envoyer.** Une vente directe
+  (`Offline`) avec une adresse, à venir ou en cours, rattachée à un bien et
+  sans aucun message a un **fil vide** : la fiche du calendrier allume
+  « Ouvrir la conversation » (`GET /api/messages?booking_id=` → `peut_ecrire`,
+  sinon `motif`), et la liste de Messages le montre. Le premier message part
+  par e-mail par le chemin existant (`api/channel-message.js`, `canalPour`) et
+  crée le fil. Règle unique : `lib/messages/fil-vide.js`.
+- **La liste** : même forme de conversation (`conversationDe`), `filVide:
+  true`, `messages: []`, rangé à son entrée dans le cœur ; toujours en
+  première page, jamais redonné ensuite, et le curseur se calcule sans lui.
+  Aucun compteur ne s'allume (« non lu » exige un message entrant).
+- **Lecture dédiée et bornée** : les ventes directes à venir, filtrées en
+  SQL, paginées par curseur, lues en parallèle ; l'existence de leurs messages
+  par paquets de 100, échec fermé par paquet. La lecture générale des
+  instantanés de la liste, elle, n'a pas de borne (constat hors lot).
+- **Cloisonnement** : compte et périmètre sur chaque lecture ; un membre
+  limité à un autre bien reçoit `introuvable`. Le téléphone d'un fil vide
+  n'est rendu qu'au titulaire. La promesse « partira par e-mail » ne
+  s'affiche qu'à qui peut écrire.
+- « Offline » s'affiche « Direct » : c'est le mot du partenaire de canal
+  (marque blanche).
+

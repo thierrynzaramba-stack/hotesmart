@@ -1624,8 +1624,9 @@ cours / hors délai / à vérifier » n'est donc visible aujourd'hui que sur une
 réservation RÉTABLIE après un recrédit ; seules les deux lignes de paiement le
 sont sur une vente confirmée. **Décision de Thierry du 9 décembre 2026 (21 h 55)
 : garder pour plus tard** — le serveur rend déjà l'état ; il deviendra visible
-quand une page ouvrira la fiche d'une réservation annulée (page des bons, dette
-180). Écrit à la ligne 180 du registre.
+quand la fiche d'une réservation annulée pourra s'ouvrir (calendrier, ou page
+des bons — dette 180). **Dette 194** du registre (numéro donné par le chef de
+file : défaut du calendrier, pas de la page des bons).
 
 **Recette sur staging, 9 décembre 2026 (21 h 58 – 22 h 08) : conforme.** Choix
 de Thierry : une réservation de test écrite en base, comme au §17.5 (staging
