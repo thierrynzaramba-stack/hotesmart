@@ -212,13 +212,15 @@ autorisation CORS. Passager : un rechargement règle tout. Noté, pas corrigé.
 - **`vercel.json`**, en tête des `redirects` : pages de
   `hotesmart.vercel.app` → `https://www.hotesmart.com/:chemin`, **sauf toute
   forme de `/api`** (motif `/:chemin((?!/*[aA][pP][iI](?:/|$)).*)`), en
-  temporaire (`permanent: false`, 307) jusqu'à la recette, puis en définitif
-  (308) depuis le 9 décembre 2026 (§6 quater). La chaîne de requête
+  temporaire (`permanent: false`, 307) jusqu'à la recette ; passage en
+  définitif (308) décidé le 9 décembre 2026 (§6 quater). La chaîne de requête
   suit. Compilé par `@vercel/routing-utils` 6 :
   `^(?:/((?!/*[aA][pP][iI](?:/|$)).*))$`. Renvoyés : `/`, `/login`,
   `/apicole`, `/pages/diagnostic`, `/apps/menages/public`, `/.well-known/…`.
-  Servis : `/api`, `/api/`, `/api/cron`, `/api/book-webhook/…`, `/API/cron`,
-  `/Api/…`, `//api/cron`.
+  Servis : `/api`, `/api/cron`, `/api/book-webhook/…`, `/API/cron`, `/Api/…`,
+  `//api/cron`. `/api/` (et `/api/cron/`) : renvoyé en 308 vers `/api` sur le
+  MÊME hôte par la règle de slash final (`trailingSlash: false`), jamais vers
+  www (review 3, constat 3).
 - Restent volontairement sur l'ancienne adresse : `DOMAINES_APP` (CIBLE des
   webhooks Channex, §4.3), et les scripts locaux de `scripts/`.
   `pages/diagnostic.html`, elle, est renvoyée vers www comme les autres pages :
@@ -282,16 +284,22 @@ des pages de `hotesmart.vercel.app` passe de `permanent: false` (307) à
 destination ; `/api` n'est toujours jamais renvoyé.
 
 Ce que le 308 change, et pourquoi on l'a gardé en 307 jusque-là :
-- un navigateur et un moteur de recherche **retiennent** un 308 : l'ancienne
-  adresse est remplacée par www dans leurs signets, leur cache et leur index ;
-- ⚠ **ça ne se rattrape pas** : si un jour des pages devaient de nouveau être
-  servies sur `hotesmart.vercel.app`, les visiteurs déjà passés continueraient
-  d'être renvoyés par leur propre navigateur ;
+- les **moteurs de recherche** retiennent un 308 : leur index passe à www, et
+  un retour en arrière ne se voit chez eux qu'à leur prochain passage. C'est
+  ce qui le rend difficile à défaire ;
+- les **navigateurs**, eux, ne le gardent pas : Vercel sert ce renvoi avec
+  `cache-control: public, max-age=0, must-revalidate` (mesuré en review 3 sur
+  le 307 actuel et sur les 308 que Vercel produit déjà sur cet hôte), donc ils
+  redemandent au serveur avant de le réutiliser, et aucun ne réécrit les
+  signets. Si Vercel servait un jour ce 308 sans cet en-tête, les navigateurs
+  le garderaient aussi ;
 - les webhooks n'y sont pour rien : la règle ne couvre aucune forme de `/api`.
 
 Vérification après le merge : `curl -sI https://hotesmart.vercel.app/pages/login`
-rend `308` et `location: https://www.hotesmart.com/pages/login` ;
-`/api/cron` rend toujours 401, sans renvoi.
+rend `308`, `location: https://www.hotesmart.com/pages/login` et
+`cache-control: public, max-age=0, must-revalidate` ; `/api/cron` rend
+toujours 401, sans renvoi. Reviews : `docs/recette/reviews-domaines.md`
+(review 3).
 
 ## 7. Case performance
 

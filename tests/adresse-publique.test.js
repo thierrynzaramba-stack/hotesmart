@@ -146,9 +146,9 @@ test('les pages de hotesmart.vercel.app renvoient vers www.hotesmart.com en 308,
     source: '/:chemin((?!/*[aA][pP][iI](?:/|$)).*)',
     has: [{ type: 'host', value: 'hotesmart.vercel.app' }],
     destination: 'https://www.hotesmart.com/:chemin',
-    // DÉFINITIF (308) depuis la décision de Thierry du 9 décembre 2026, après
-    // la recette en production. ⚠ Un 308 reste en cache chez le visiteur : le
-    // défaire ne le rattrape pas (spec §6 quater).
+    // DÉFINITIF (308), décision de Thierry du 9 décembre 2026, après la
+    // recette en production. ⚠ Les moteurs de recherche le retiennent : le
+    // défaire ne se voit chez eux qu'à leur prochain passage (spec §6 quater).
     permanent: true
   })
   // Le motif, tel que Vercel le compile (@vercel/routing-utils 6.6 :
