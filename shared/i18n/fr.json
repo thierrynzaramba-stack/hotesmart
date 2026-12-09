@@ -2370,7 +2370,7 @@
   "reglages.abo_q_nombre": "Nombre",
   "reglages.abo_q_confirmer": "Démarrer mon essai",
   "reglages.abo_redirection": "Redirection vers Stripe…",
-  "reglages.abo_err_paiement": "Erreur de création du paiement.",
+  "reglages.abo_err_paiement": "Impossible d’ouvrir le paiement pour le moment.",
   "reglages.abo_err_reseau": "Erreur réseau. Réessayez.",
   "reglages.abo_err_portail": "Le portail de paiement n’a pas pu s’ouvrir.",
   "reglages.abo_erreur": "Une erreur est survenue.",

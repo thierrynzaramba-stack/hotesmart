@@ -39,6 +39,18 @@ export function allerVers (url) { window.location.href = url }
 
 export const quantiteBornee = (v) => Math.max(1, Math.min(50, Math.trunc(Number(v)) || 1))
 
+// ⚠ UN REFUS DU SERVEUR SE DIT, UNE PANNE NON (décision de Thierry, recette
+// du 9 décembre 2026). Un 4xx d'`/api/stripe` porte une phrase écrite pour
+// l'hôte (« Vous avez déjà une souscription active pour ce module. ») ; un 5xx
+// porte le message BRUT de Stripe, en anglais technique (« You must provide
+// one of `price` or `price_data`… »). L'ancienne page l'affichait tel quel.
+// L'hôte lit désormais la phrase traduite ; le détail reste au journal du
+// serveur (`console.error('[stripe] …')` d'`api/stripe.js`).
+export function messageDeRefus (r, cleDeRepli, t) {
+  const phrase = r && r.data && typeof r.data.error === 'string' ? r.data.error : ''
+  return r && r.status >= 400 && r.status < 500 && phrase ? phrase : t(cleDeRepli)
+}
+
 // L'adresse de retour de Stripe (`?success=true&module=…` ou `?canceled=true`),
 // en un bandeau. `module` n'est nommé que s'il est l'un des quatre.
 export function bandeauRetour (params, t) {
@@ -208,7 +220,7 @@ export function monterAbonnement (o) {
         o.aller(r.data.url)
         return
       }
-      erreur = (r.data && r.data.error) || t('reglages.abo_err_paiement')
+      erreur = messageDeRefus(r, 'reglages.abo_err_paiement', t)
     } catch (e) {
       erreur = t('reglages.abo_err_reseau')
     }
@@ -225,7 +237,7 @@ export function monterAbonnement (o) {
     b.disabled = true
     try {
       const r = await o.appeler('/api/stripe?action=cancel_subscription', { method: 'POST', corps: { action: 'cancel_subscription', module: m.id } })
-      if (!r.ok) { retour((r.data && r.data.error) || t('reglages.abo_erreur'), 'err'); return }
+      if (!r.ok) { retour(messageDeRefus(r, 'reglages.abo_erreur', t), 'err'); return }
       retour(t('reglages.abo_annule_ok'))
       await charger()
     } catch (e) {
@@ -237,7 +249,7 @@ export function monterAbonnement (o) {
     b.disabled = true
     try {
       const r = await o.appeler('/api/stripe?action=portal', { method: 'POST', corps: { action: 'portal' } })
-      if (!r.ok || !r.data || !r.data.url) { retour((r.data && r.data.error) || t('reglages.abo_err_portail'), 'err'); return }
+      if (!r.ok || !r.data || !r.data.url) { retour(messageDeRefus(r, 'reglages.abo_err_portail', t), 'err'); return }
       o.aller(r.data.url)
     } catch (e) {
       retour(t('reglages.abo_err_reseau'), 'err')
