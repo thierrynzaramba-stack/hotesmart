@@ -188,7 +188,9 @@
   .rgl-pastilles:empty { display: none; }
   .rgl-msg--info { background: var(--surface-2); color: var(--ink); }
   .rgl-msg--warn { background: var(--warn-soft); color: var(--amber-text); }
-  .rgl select.rgl-filtre { width: auto; min-width: 180px; }
+  /* max-width : le menu prend la largeur du nom de logement le plus long, et
+     dépassait de la carte au téléphone (recette du 9 décembre 2026). */
+  .rgl select.rgl-filtre { width: auto; min-width: 180px; max-width: 100%; }
   .rgl-compteurs { display: flex; gap: var(--gap-l); }
   .rgl-compteurs > div { display: flex; flex-direction: column; }
   .rgl-compteur { font-size: var(--fs-h2); font-weight: var(--fw-bold); }
@@ -1411,12 +1413,15 @@ function rendreContacts (etat) {
   if (!k) return
   $('n-brevo').hidden = k.brevo !== false
   if (k.brevo === false) {
-    $('n-brevo').innerHTML = `${esc(t('reglages.brevo_absent'))} <a href="/settings?onglet=connexions">${esc(t('reglages.connecter_brevo'))}</a>`
+    $('n-brevo').innerHTML = `${esc(t('reglages.brevo_absent'))} <a href="/settings?onglet=connexions#brevo">${esc(t('reglages.connecter_brevo'))}</a>`
     // La rubrique s'ouvre sur place, comme depuis la liste (relecture 1 de
     // l'étape 2a) ; Ctrl ou Cmd + clic garde le comportement d'un lien.
+    // ⚠ ET ELLE S'OUVRE SUR LA CARTE BREVO (recette du 9 décembre 2026) : le
+    // lien dit « Connecter Brevo », pas « Connexions ».
     $('n-brevo').querySelector('a').addEventListener('click', (ev) => {
       if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return
       ev.preventDefault()
+      carteDemandee = 'card-brevo'
       ouvrirRubrique('connexions', { historique: large() ? 'remplacer' : 'pousser' })
     })
   }
@@ -1757,6 +1762,11 @@ $('n-appareils').onclick = async (e) => {
 // session, la traduction et les messages. Monté dans `init`, APRÈS la garde.
 let connexions = null
 let assistantDemande = false
+// La carte où ouvrir la rubrique : posée par un lien de la page (le lien
+// « Connecter Brevo » des Notifications), consommée UNE fois.
+let carteDemandee = null
+// Les mêmes cartes, demandées par l'adresse (un lien ouvert dans un onglet).
+const CARTES_DE_L_ADRESSE = { '#stripe': 'stripe', '#brevo': 'card-brevo' }
 
 // Un appel à l'API avec la session de la personne connectée. Le compte est
 // le sien (page non délégable) : aucun en-tête X-Compte.
@@ -1775,8 +1785,11 @@ const dateHeure = (x) => I18n.date(new Date(x), { day: '2-digit', month: '2-digi
 
 async function ouvrirConnexions () {
   await connexions.charger()
-  // Venue de paiements (Q3) : la carte Stripe d'abord.
-  if (location.hash === '#stripe') $('stripe').scrollIntoView({ block: 'start' })
+  // Venue de paiements (Q3) : la carte Stripe d'abord. Venue du lien
+  // « Connecter Brevo » : la carte Brevo (recette du 9 décembre 2026).
+  const carte = carteDemandee || CARTES_DE_L_ADRESSE[location.hash]
+  carteDemandee = null
+  if (carte) $(carte).scrollIntoView({ block: 'start' })
   // La fiche d'un logement (`?bien=`) ou le retour Airbnb (`?airbnb_return=1`)
   // ouvrent l'assistant, UNE fois par chargement (Q6).
   if (!assistantDemande) {
