@@ -1269,7 +1269,12 @@ connu, et il est renvoyé au chantier facturation : ce lot n'y touche pas, et
 7. **Budget** : 1 appel à l'ouverture de la rubrique, tenu par un test ;
    `Server-Timing` porte le nombre de requêtes.
 8. **Mesure AVANT** (§4.0) : `/abonnement` 3 appels (Supabase), 20 838 octets,
-   370 ms. **APRÈS** : en recette sur staging.
+   370 ms. **APRÈS** (staging, 9 décembre 2026, mêmes conditions,
+   `/settings?onglet=abonnement` rechargée) : **2 appels** — `onboarding_state`
+   (`requireAuth`) et `/api/ecran/abonnement` (**331 octets** ;
+   `Server-Timing` : **3 requêtes**, 298 ms côté serveur) ; chargement 293 ms,
+   dernier appel terminé à 842 ms. Le document `/settings` (28 613 octets en
+   brotli) est commun aux cinq rubriques (§4.1, point 8).
 
 ### 13.3 Sécurité
 
@@ -1284,6 +1289,32 @@ connu, et il est renvoyé au chantier facturation : ce lot n'y touche pas, et
 
 La rubrique suit la coquille (liste, puis rubrique) ; les cartes passent sur
 une colonne au téléphone, comme l'ancien écran sous 720 px.
+
+### 13.5 Recette du 9 décembre 2026 (staging, avec Thierry, captures montrées)
+
+Conformes : les quatre cartes reprises telles quelles (GuestFlow AI
+« Requis », Ménages, Serrures, Caution « Bientôt » et inactive), la fenêtre
+« Combien de biens ? » (ordinateur et téléphone, « Annuler » ne part pas chez
+Stripe), le bandeau vert au retour d'un essai démarré et le bandeau orange au
+retour d'un paiement abandonné (par l'ancienne adresse
+`/pages/abonnement.html?success=true&module=guestflow`, puis `?canceled=true`).
+
+**Le vrai parcours n'a pas pu se faire sur staging.** « Démarrer mon essai »
+(GuestFlow AI, 1 bien, go de Thierry) a été refusé par Stripe :
+`api/stripe.js` résout les tarifs des modules par leur `lookup_key`
+(`guestflow_base`…), et le compte Stripe de test branché sur staging n'en a
+aucun. Code inchangé par ce lot. **Décision de Thierry : le parcours (essai,
+retour, annulation, portail) se teste en production après le go**, où Stripe
+est aussi en mode test ; le premier geste dira si les tarifs y existent — s'ils
+manquent, l'ancienne page d'abonnement était déjà en panne en production.
+
+**Un défaut, corrigé sur cette branche (décision de Thierry, `d321e92e`)** :
+le refus s'affichait tel que Stripe l'écrit (« You must provide one of
+`price` or `price_data`… »), comme sur l'ancienne page. Un 5xx d'`/api/stripe`
+affiche désormais la phrase traduite (« Impossible d'ouvrir le paiement pour
+le moment. » pour l'essai, les replis existants pour l'annulation et le
+portail) ; un 4xx garde sa phrase écrite pour l'hôte ; le détail reste au
+journal du serveur.
 
 ## 14. Étape 2b — Relecture 1 (agent distinct, 8 décembre 2026) — rapport mot pour mot
 
