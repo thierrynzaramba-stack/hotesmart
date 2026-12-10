@@ -3,6 +3,7 @@
 
 const { createClient } = require('@supabase/supabase-js')
 const { requirePermission, verifierSession } = require('../lib/require-permission')
+const { etatSeam } = require('../lib/connexions/etat')
 const { getSeamKey } = require('../lib/providers/seam')
 
 const supabase = createClient(
@@ -117,10 +118,9 @@ async function traiter (req, res, user) {
         .select('seam_api_key, seam_enabled')
         .eq('user_id', user.id)
         .maybeSingle()
-      return res.status(200).json({
-        configured: !!data?.seam_api_key,
-        enabled:    data?.seam_enabled !== false
-      })
+      // Règle de l'état : lib/connexions/etat.js (lue aussi par Réglages ›
+      // Connexions).
+      return res.status(200).json(etatSeam(data))
     }
 
     // GET serrures

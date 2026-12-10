@@ -273,7 +273,15 @@ const EXEMPTES = {
     + "`archives` pour que la ligne de revenus soit nommee et marquee. Et son "
     + "bloc entier depend d'agregats RPC : un double qui les rend vides ne "
     + "mesure rien. Couvert par tests/ecran-revenus-annee.test.js.",
-  'avis-recents.js': "ne lit pas `properties` : aucun bien a filtrer."
+  'avis-recents.js': "ne lit pas `properties` : aucun bien a filtrer.",
+  'connexions.js':
+    "Reglages › Connexions (Reglages V5, etape 2a) ne lit `properties` que pour "
+    + "NOMMER le logement d'un SMS deja envoye (« Derniers SMS envoyes ») et "
+    + "filtrer cet historique : un SMS parti pour un logement archive reste a "
+    + "son nom, comme une ligne de revenus. Aucun geste de travail ne porte sur "
+    + "ces logements. Couvert par tests/connexions-ecran.test.js.",
+  'abonnement.js': "ne lit pas `properties` : aucun bien a filtrer (Reglages › Abonnement, "
+    + "Reglages V5 etape 2b : `accounts.is_beta` et `subscriptions`)."
 }
 
 for (const e of ECRANS) {
