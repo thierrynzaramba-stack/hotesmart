@@ -893,6 +893,10 @@ module.exports = async function handler(req, res) {
           supabase, resteMs: () => 55000 - chrono.total()
         })
         results.totalTraductionsMessages = bilanTraductionMessages?.traduits || 0
+        // ⚠ LE BILAN ENTIER, PAS SEULEMENT LE COMPTE (review 1, constat 6) :
+        // « file vide », « plafond du jour » et « jamais assez de temps dans le
+        // cycle » rendent tous 0 traduit — seul le motif les distingue.
+        results.traductionMessages = bilanTraductionMessages || null
       })
     }
     catch (err) {

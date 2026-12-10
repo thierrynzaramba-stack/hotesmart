@@ -34,14 +34,33 @@ const ligne = (body, direction, ilYa, traduction) => ({
   sent_at: il(ilYa), created_at: il(ilYa), kind: 'message', origine: null, traduction
 })
 
-function preparer ({ lignes, sansTable = false } = {}) {
+const MEMBRE = '18920ead-1111-2222-3333-444444444444'
+
+function preparer ({ lignes, sansTable = false, membre = false, perimetre = ['209413'], archives = [] } = {}) {
   const etat = { lectures: [] }
   const client = {
-    auth: { getUser: async () => ({ data: { user: { id: PROD } }, error: null }) },
+    auth: { getUser: async () => ({ data: { user: { id: membre ? MEMBRE : PROD } }, error: null }) },
     from (nom) {
       const q = { colonnes: '', eq: {}, neq: {}, gte: {}, gt: {}, or: null, ordre: null, limite: null }
+      // ⚠ LE DOUBLE APPLIQUE VRAIMENT `.or(col.in.(…))` (review 1, constat 4) :
+      // un filtre de perimetre retire d'une lecture doit se VOIR ici.
+      const passeOr = (ligne) => {
+        if (!q.or) return true
+        const m = q.or.match(/(\w+)\.in\.\(([^)]*)\)/)
+        if (!m) throw new Error('double : filtre .or inattendu — ' + q.or)
+        return m[2].split(',').includes(String(ligne[m[1]]))
+      }
       const executer = () => {
         etat.lectures.push({ table: nom, ...q })
+        if (nom === 'profiles') {
+          return { data: [{ id: 'p1', account_user_id: PROD, member_user_id: MEMBRE, is_owner: false, active: true, accepted_at: '2026-09-01' }], error: null }
+        }
+        if (nom === 'profile_permissions') {
+          return { data: { profile_id: 'p1', property_scope: 'selected', property_ids: [], property_refs: perimetre, messages: 'read', reservations: 'read' }, error: null }
+        }
+        if (nom === 'properties') {
+          return { data: archives.map(ref => ({ user_id: PROD, provider_property_id: ref, archive_le: '2026-11-01T00:00:00Z' })), error: null }
+        }
         if (nom !== 'messages') return { data: [], error: null }
         const veutTrad = /messages_traductions/.test(q.colonnes)
         if (veutTrad && sansTable) {
@@ -52,6 +71,7 @@ function preparer ({ lignes, sansTable = false } = {}) {
           .filter(r => Object.entries(q.neq).every(([k, v]) => String(r[k]) !== String(v)))
           .filter(r => Object.entries(q.gte).every(([k, v]) => new Date(r[k]) >= new Date(v)))
           .filter(r => Object.entries(q.gt).every(([k, v]) => new Date(r[k]) > new Date(v)))
+          .filter(passeOr)
         if (/messages_traductions!inner/.test(q.colonnes)) rows = rows.filter(r => r.traduction)
         if (q.ordre) {
           const [col, asc] = q.ordre
@@ -160,9 +180,13 @@ test('LE TEST QUI COMPTE : les traductions recentes ne sont lues QUE sur demande
   const etat2 = preparer({ lignes: LIGNES })
   const avec = await appeler({ direct: '1', fil: 'B1', depuis: il(1 * MIN), langue: 'fr', traductions: '1' })
   assert.equal(etat2.lectures.filter(l => l.table === 'messages').length, lecturesSans + 1, 'une lecture de plus, une seule')
-  // Le message deja chez la page recoit sa traduction ; le francais et le
-  // perime n'ont rien a recevoir.
-  assert.deepEqual(avec.body.traductions, [{ direction: 'inbound', sent_at: LIGNES[0].sent_at, body: ES, traduction: { source: 'es', texte: T_ES.fr } }])
+  // Le message deja chez la page recoit sa traduction ; le francais, a jour
+  // sans rien a montrer, est REGLE (la page cesse de le demander) ; le perime
+  // n'a rien a recevoir, il attend le cron.
+  assert.deepEqual(avec.body.traductions, [
+    { direction: 'inbound', sent_at: LIGNES[0].sent_at, body: ES, traduction: { source: 'es', texte: T_ES.fr } },
+    { direction: 'outbound', sent_at: LIGNES[1].sent_at, body: FR, reglee: true }
+  ])
   const lecture = etat2.lectures.find(l => /!inner/.test(l.colonnes))
   assert.equal(lecture.eq.user_id, PROD)
   assert.equal(lecture.eq.booking_id, 'B1')
@@ -189,4 +213,39 @@ test('la liste des conversations porte la meme traduction, dans la langue de lec
   assert.equal('traduction' in parTexte[FR], false)
   assert.equal('traduction' in parTexte['Hola, llegamos a las 19h'], false)
   assert.ok(!JSON.stringify(res.body).includes(T_ES.en))
+})
+
+// ─── Review 1 ───────────────────────────────────────────────────────────────
+
+const AUTRE_BIEN = (body, ilYa) => ({ ...ligne(body, 'inbound', ilYa, trad(body, { source: 'es', fr: 'SECRET TRADUIT DU BIEN B', en: 'x' })),
+  booking_id: 'B2', property_id: '169567' })
+
+test('⚠ SECURITE (review 1, constat 4) : un membre limite au bien A ne recoit AUCUNE traduction du bien B, meme en demandant son fil', async () => {
+  const lignes = [...LIGNES, AUTRE_BIEN('Hola desde el otro piso', 2 * MIN)]
+  preparer({ lignes, membre: true, perimetre: ['209413'] })
+  const res = await appeler({ direct: '1', fil: 'B2', depuis: il(60 * MIN), langue: 'fr', traductions: '1' })
+  const brut = JSON.stringify(res.body)
+  assert.ok(!brut.includes('SECRET TRADUIT') && !brut.includes('otro piso'), 'une donnee du bien B est sortie : ' + brut)
+  assert.equal('traductions' in res.body, false)
+  // Et sur son propre fil, le membre recoit bien les siennes.
+  preparer({ lignes, membre: true, perimetre: ['209413'] })
+  const sien = await appeler({ direct: '1', fil: 'B1', depuis: il(1 * MIN), langue: 'fr', traductions: '1' })
+  assert.deepEqual(sien.body.traductions.map(x => x.body), [ES, FR])
+})
+
+test('un bien archive ne rend pas ses traductions recentes (review 1, constat 5)', async () => {
+  preparer({ lignes: LIGNES, archives: ['209413'] })
+  const res = await appeler({ direct: '1', fil: 'B1', depuis: il(1 * MIN), langue: 'fr', traductions: '1' })
+  assert.equal('traductions' in res.body, false, JSON.stringify(res.body))
+})
+
+test('sans la table, l\'absence est retenue : la lecture suivante ne la redemande pas (review 1, constat 10)', async () => {
+  const etat = preparer({ lignes: LIGNES, sansTable: true })
+  await appeler({ direct: '1', fil: 'B1', depuis: il(60 * MIN), langue: 'fr', traductions: '1' })
+  const avant = etat.lectures.length
+  const res = await appeler({ direct: '1', fil: 'B1', depuis: il(60 * MIN), langue: 'fr', traductions: '1' })
+  assert.equal(res.code, 200)
+  const secondes = etat.lectures.slice(avant)
+  assert.ok(secondes.every(l => !/messages_traductions/.test(l.colonnes)), 'la table absente a ete redemandee')
+  assert.equal(secondes.filter(l => l.table === 'messages' && l.eq.booking_id === 'B1').length, 1, 'une seule lecture du fil')
 })

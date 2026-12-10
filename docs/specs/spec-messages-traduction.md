@@ -79,18 +79,26 @@ La table `messages_traductions` compte une ligne par message :
 - `traduit_le` ;
 - `echec_le`, `echec_empreinte`, `echecs`.
 
-RLS : lecture par le même périmètre que `messages`, écriture par le cron
+RLS activée **sans aucune politique**, et tous les droits retirés à `anon` et
+`authenticated` : le navigateur ne lit jamais la table. Seul `/api/messages`
+la lit, avec la clé de service, à travers la lecture des messages, donc avec le
+périmètre du compte et du membre délégué. L'écriture se fait par le cron
 seulement. Le **writer unique** est `lib/messages/traduction.js`, calqué sur
 `lib/avis/traduction.js`. Il reprend :
 - la validation stricte de la réponse, sinon rien n'est écrit ;
 - l'empreinte, pour qu'une traduction périmée ne soit jamais servie ;
-- trois échecs sur le même texte, et le message sort de la file.
+- cinq échecs sur le même texte, et le message sort de la file (un échec
+  repasse après une heure).
 
 **Une garde de plus que les avis, parce qu'un message porte des chiffres qui
 comptent** (code, heure, téléphone, adresse) : chaque suite de chiffres, chaque
 adresse e-mail et chaque lien du texte source doit se retrouver **à
 l'identique** dans chaque traduction. Sinon cette traduction est refusée
-(motif `chiffres_alteres`) et le message garde son original.
+(motif `chiffres_alteres`) et le message garde son original. La comparaison se
+fait en extrayant liens, adresses et chiffres **des deux côtés**, à l'égalité
+exacte, et non par « contient » : `https://bit.ly/abcd` ne vaut pas
+`https://bit.ly/abc` (review 1, constat 3). Limite connue : l'ordre des chiffres
+n'est pas vérifié.
 
 **Rien à traduire** est une réussite vide, écrite avec son empreinte : un
 message vide, de moins de trois caractères, ou fait d'émojis seulement.
@@ -101,7 +109,10 @@ message vide, de moins de trois caractères, ou fait d'émojis seulement.
   `messages_a_traduire`. Cette file contient les messages **créés depuis moins
   de 48 h** qui n'ont pas de traduction à jour.
 - **Un appel par conversation** : tous les messages en attente d'un fil, jusqu'à
-  10 messages ou 3 000 caractères. Le modèle détecte la langue de **chaque**
+  10 messages ou 2 000 caractères, pour que l'appel tienne dans ses 20 s de
+  cron. Un message seul plus long fait un appel à lui, et au-delà de 3 000
+  caractères il garde son original. Les messages sans réservation n'entrent pas
+  dans la file. Le modèle détecte la langue de **chaque**
   message, puis le traduit en fr, en et es, sauf dans sa propre langue.
 - **Coût (validé par Thierry le 10 décembre 2026)** : 10 appels au plus par passage et 200 par
   jour pour toute la plateforme, avec zéro appel quand la file est vide. Au
@@ -111,7 +122,11 @@ message vide, de moins de trois caractères, ou fait d'émojis seulement.
   panne.
 - Le temps de chaque passage est borné comme pour les avis : la durée d'un
   appel est limitée, sans relance, et la tâche passe **après** les envois du
-  cycle.
+  cycle. Le bilan complet du passage remonte dans les résultats du cron
+  (`traductionMessages`). Il distingue « file vide », « plafond du jour » et
+  « pas assez de temps dans le cycle », qui donnent tous zéro traduction.
+  **À mesurer à la recette** : à quelle seconde le cycle atteint la tâche
+  (`cron_stats`), et la durée réelle d'un appel (`ia_appels.duree_ms`).
 
 ### 4.3 Ce que l'écran reçoit
 
@@ -123,7 +138,18 @@ message vide, de moins de trois caractères, ou fait d'émojis seulement.
   jour (empreinte), et seulement si le message n'est pas déjà dans cette langue.
   Les versions qu'on ne lira pas ne passent donc pas sur le réseau.
 - Si la table n'existe pas encore (migration en attente), la page est servie
-  sans traduction, comme pour les avis.
+  sans traduction, comme pour les avis. L'absence est retenue dix minutes :
+  pendant ce temps, aucune lecture ne la redemande.
+- **Une traduction qui arrive après son message.** Le cron la pose jusqu'à
+  5 minutes plus tard, et la relecture en direct ne rend que les messages
+  neufs. Tant que le fil ouvert a un message de moins de 15 minutes dont la
+  traduction n'est pas **réglée**, la page demande les traductions récentes
+  (`traductions=1`), **au plus une fois par minute**. Le serveur fait alors une
+  lecture de plus, bornée à 20 messages de ce fil sur 15 minutes et filtrée
+  comme les autres (compte, périmètre du membre, biens archivés). Il rend pour
+  chaque message sa traduction, ou `reglee: true` quand elle est à jour sans
+  rien à montrer : un message en français lu en français, ou « rien à
+  traduire ». La page cesse alors de le demander (review 1, constat 1).
 
 ### 4.4 Le fil
 
@@ -134,6 +160,12 @@ message vide, de moins de trois caractères, ou fait d'émojis seulement.
 - Cela vaut pour les messages reçus **et** envoyés : réponse de l'IA en
   espagnol, message programmé traduit à l'étape 2.
 - Un message pas encore traduit s'affiche dans sa langue, sans mention.
+- Une traduction qui arrive ne fait **ni pastille « Nouveau message » ni
+  saut** : la position de lecture est gardée. Si l'hôte tient le fil en main
+  (focus, menu ⋯ ouvert, bandeau d'échéance), elle attend qu'il l'ait lâché,
+  selon la même règle que le fil en direct (review 1, constat 2).
+- Un « Voir l'original » ouvert le reste après un repeint du fil (review 1,
+  constat 9).
 - **Téléphone** : c'est la même page et le même rendu, donc le même affichage
   (règle « le mobile suit l'ordinateur »).
 
@@ -202,7 +234,10 @@ Rien n'est retiré ni déplacé. L'original reste toujours accessible, à un cli
 5. **Statiques** : sans objet.
 6. **1 000 lignes** : la file est bornée (100 messages par passage, plafond SQL
    à 1 000), et rien d'autre ne lit en masse.
-7. **Budget** : aucune requête de plus, grâce à la jointure par clé étrangère.
+7. **Budget** : aucune requête de plus à l'ouverture, grâce à la jointure par
+   clé étrangère. En direct, une lecture de plus seulement pendant les
+   15 minutes qui suivent un message encore sans traduction réglée, et au plus
+   une fois par minute (§4.3).
    Les octets n'augmentent que des traductions dans la langue de lecture.
 8. **Mesure avant / après** : appels, requêtes et octets de l'ouverture de
    Messages, sur le compte de Thierry.
@@ -234,6 +269,7 @@ Rien n'est retiré ni déplacé. L'original reste toujours accessible, à un cli
 
 - **Nouveaux** :
   - `migrations/2026-12-10-messages-traductions.sql` (table, RLS, file SQL)
+  - `scripts/verifier-migration-messages-traductions.js`
   - `lib/messages/traduction.js`
   - `lib/cron-traduction-messages.js`
   - les tests
@@ -246,11 +282,20 @@ Rien n'est retiré ni déplacé. L'original reste toujours accessible, à un cli
 
 ## 11. Mise en production
 
-- La migration est appliquée sur staging, puis sur la prod, et prouvée par un
-  script.
+- La migration est appliquée sur staging, puis sur la prod, et prouvée par
+  `scripts/verifier-migration-messages-traductions.js`. Le script est en
+  lecture seule et peut donc tourner aussi sur la prod. Il vérifie que la table
+  et la file existent, que l'empreinte SQL est identique à celle du JS, et que
+  le visiteur comme la session connectée sont refusés.
 - La recette de l'étape 1 se fait sur staging, avec une conversation de test en
   espagnol.
 - La reprise part d'elle-même au premier passage du cron après la mise en
   production (§4.5). Je surveille le bilan des premiers passages.
 - L'étape 2 part en production avec Thierry présent, puis il surveille le
   premier message programmé envoyé à un voyageur étranger.
+
+## 12. Reviews
+
+Étape 1 : une review, plus une seconde limitée aux correctifs (deux au plus
+pour un lot sans envoi au voyageur). Trace :
+`docs/recette/reviews-messages-traduction.md`.

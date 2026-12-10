@@ -250,3 +250,27 @@ test('la migration se colle a la main : lignes de moins de 60 caracteres, droits
   // La signature des droits est celle de la fonction.
   assert.match(sql, /messages_a_traduire\(integer, timestamptz,\s+date, timestamptz, integer, integer\)\s+to service_role/)
 })
+
+test('⚠ un lien ou une adresse PROLONGES ne passent pas : comparaison exacte, pas « contient » (review 1, constat 3)', () => {
+  const cas = [
+    ['Voir https://bit.ly/abc', 'See https://bit.ly/abcd'],
+    ['Voir https://x.fr/a?b=2', 'See https://x.fr/a?b=23'],
+    ['Écrire à hote@exemple.fr', 'Write to jhote@exemple.fr'],
+    ['Écrire à hote@exemple.fr', 'Write to hote@exemple.fr.com']
+  ]
+  for (const [src, tr] of cas) assert.equal(T.protegesIntacts(src, tr), false, `${src} → ${tr}`)
+  // Les memes, recopies a l'identique, passent ; la ponctuation finale ne compte pas.
+  assert.equal(T.protegesIntacts('Voir https://bit.ly/abc.', 'See https://bit.ly/abc'), true)
+  assert.equal(T.protegesIntacts('Écrire à hote@exemple.fr !', 'Write to hote@exemple.fr'), true)
+  // Deux fois le meme lien a la source : deux fois a la traduction.
+  assert.equal(T.protegesIntacts('https://a.fr et https://a.fr', 'https://a.fr and that'), false)
+})
+
+test('la traduction REGLEE : a jour, avec ou sans quelque chose a montrer ; jamais perimee ni absente', () => {
+  const m = { body: 'Merci' }
+  assert.equal(T.traductionReglee(m, { empreinte: md5('Merci'), textes: { source: 'fr', en: 'Thanks', es: 'Gracias' } }), true)
+  assert.equal(T.traductionReglee(m, { empreinte: md5('Merci'), textes: {} }), true, 'rien a traduire')
+  assert.equal(T.traductionReglee(m, [{ empreinte: md5('Merci'), textes: {} }]), true)
+  assert.equal(T.traductionReglee(m, { empreinte: md5('Merci bien'), textes: {} }), false, 'perimee')
+  assert.equal(T.traductionReglee(m, null), false)
+})

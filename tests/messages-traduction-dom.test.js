@@ -131,3 +131,83 @@ test('un fil tenu en main n\'est pas repeint : la traduction attend le rendu sui
     assert.equal(bulle(v.doc).querySelector('.avt-t').textContent, TRADUIT)
   } finally { v.fermer() }
 })
+
+// ─── Review 1 ───────────────────────────────────────────────────────────────
+
+const FR = 'Merci, à demain'
+const sortant = (body, sent_at, extra = {}) => ({ sender: 'host', direction: 'outbound', body, sent_at, kind: 'message', origine: 'hote', ...extra })
+
+test('⚠ un message francais lu en francais n\'est plus redemande une fois REGLE (review 1, constat 1)', async () => {
+  const recent = sortant(FR, il(2 * MIN))
+  const v = await monterTraduction({
+    messages: [recent],
+    repondre: (chemin) => chemin.startsWith('/api/messages?direct=1')
+      ? { messages: [], taches: [], dernier: null, complet: true, curseur: 'C1',
+          traductions: [{ direction: 'outbound', sent_at: recent.sent_at, body: FR, reglee: true }] }
+      : {}
+  })
+  try {
+    const c = v.msg.etat.conversations[0]
+    assert.equal(v.msg.traductionsEnAttente(c), true, 'avant : pas encore reglee')
+    await v.msg.relireDirect()
+    assert.equal(v.msg.traductionsEnAttente(c), false, 'reglee : plus rien a demander')
+    v.msg.direct.traductionsDemandeesLe = 0
+    await v.msg.relireDirect()
+    const directs = v.appels.filter(a => a.chemin.startsWith('/api/messages?direct=1'))
+    assert.equal(new URL(directs[1].chemin, 'https://x.test').searchParams.get('traductions'), null)
+    assert.equal(bulle2(v.doc).textContent, FR, 'rien n\'a change a l\'ecran')
+  } finally { v.fermer() }
+})
+const bulle2 = (doc) => doc.querySelector('[data-list="fil"] .bulle--hote')
+
+test('les traductions recentes se demandent au plus UNE fois par minute', async () => {
+  const v = await monterTraduction({ messages: [entrant(ES, il(2 * MIN))] })
+  try {
+    const c = v.msg.etat.conversations[0]
+    const t0 = Date.now()
+    v.msg.direct.traductionsDemandeesLe = 0
+    assert.equal(v.msg.demanderTraductions(c, t0), true)
+    assert.equal(v.msg.demanderTraductions(c, t0 + 5000), false, '5 s plus tard : non')
+    assert.equal(v.msg.demanderTraductions(c, t0 + 59000), false)
+    assert.equal(v.msg.demanderTraductions(c, t0 + 61000), true, 'une minute plus tard : oui')
+  } finally { v.fermer() }
+})
+
+test('⚠ le menu ⋯ ouvert dans l\'en-tete n\'est pas referme par une traduction ; elle se peint quand il l\'est (review 1, constat 2)', async () => {
+  const recent = entrant(ES, il(2 * MIN))
+  const v = await monterTraduction({
+    messages: [recent],
+    repondre: (chemin) => chemin.startsWith('/api/messages?direct=1')
+      ? { messages: [], taches: [], dernier: null, complet: true, curseur: 'C1' } : {}
+  })
+  try {
+    const menu = v.doc.querySelector('[data-bind="fil-entete"] details')
+    assert.ok(menu, 'le menu ⋯ du fil existe')
+    menu.open = true
+    v.msg.appliquerTraductions(v.msg.etat.conversations[0], [{ direction: 'inbound', sent_at: recent.sent_at, body: ES, traduction: { source: 'es', texte: TRADUIT } }])
+    assert.equal(v.doc.querySelector('[data-bind="fil-entete"] details'), menu, 'le menu n\'a pas ete remplace')
+    assert.equal(menu.open, true, 'le menu reste ouvert')
+    assert.equal(bulle(v.doc).querySelector('.avt-t'), null)
+    // L'hote referme le menu : la relecture suivante peint la traduction, sans pastille.
+    menu.open = false
+    await v.msg.relireDirect()
+    assert.equal(bulle(v.doc).querySelector('.avt-t').textContent, TRADUIT)
+    assert.equal(v.doc.querySelector('[data-bind="fil-nouveau"]').hidden, true)
+  } finally { v.fermer() }
+})
+
+test('« Voir l\'original » reste ouvert apres un repeint du fil (review 1, constat 9)', async () => {
+  const v = await monterTraduction({ messages: [entrant(ES, il(60 * MIN), { traduction: { source: 'es', texte: TRADUIT } })] })
+  try {
+    bulle(v.doc).querySelector('[data-trad-bascule]').click()
+    assert.ok(visible(bulle(v.doc).querySelector('.avt-o')))
+    v.msg.renderFil()
+    const b = bulle(v.doc)
+    assert.ok(visible(b.querySelector('.avt-o')) && !visible(b.querySelector('.avt-t')), 'l\'original est toujours affiche')
+    assert.equal(b.querySelector('[data-trad-bascule]').textContent, 'Voir la traduction')
+    // Et revenir a la traduction est retenu aussi.
+    b.querySelector('[data-trad-bascule]').click()
+    v.msg.renderFil()
+    assert.ok(visible(bulle(v.doc).querySelector('.avt-t')))
+  } finally { v.fermer() }
+})
