@@ -219,6 +219,15 @@ liste des rubriques, puis rubrique en plein écran avec retour à la liste
 - **Q5 — Les cartes sans fonction** : **tranchée le 8 décembre 2026 :
   retirées** (« Mes plateformes », « Stripe — Bientôt », « Airbnb — Bientôt »).
 
+- **Q6 — Où s'ouvre l'assistant de connexion des plateformes, une fois la carte
+  « Mes plateformes » retirée** (question née du code, 8 décembre 2026 : la
+  carte n'était pas « sans fonction » — le bouton « Connecter » de la fiche d'un
+  logement mène à `/pages/connexions?bien=…`, et le retour de secours de la
+  connexion Airbnb revient sur `/pages/connexions?airbnb_return=1`).
+  **Tranchée le 8 décembre 2026 : comme aujourd'hui.** La fiche renvoie vers
+  Réglages › Connexions, qui ouvre l'assistant directement, sans afficher de
+  liste ; le retour Airbnb y revient aussi.
+
 Toutes les questions sont tranchées, et la case performance (§4) est remplie.
 
 ## 7. Découpage proposé (après les questions)
@@ -1026,3 +1035,437 @@ nouvelle relecture (règle « une review par commit »).
 | 5 | mineur | assertions `__pirate` retirées (jsdom ne charge pas les images) ; le test CSS refuse toute AUTRE règle qui cacherait la liste ou le volet ; un test fixe qu'aucune rubrique ne s'ouvre sans session | gardes de non-régression (vertes contre `60e472ba`) |
 | 6 | mineur | seul « définitive » est en gras (phrase traduite avec `{fort}`) ; espagnol : `nombre@correo.com` | le gras est vérifié mot pour mot |
 
+## 11. Étape 2a — Connexions (branche `reglages-v5-etape2`, partie de `reglages-v5`)
+
+L'étape 2 se coupe en deux sous-lots, chacun avec sa relecture et sa
+recette : **2a Connexions**, **2b Abonnement** (domaine argent, recette avec
+Thierry juste après le merge).
+
+### 11.1 Inventaire, carte par carte
+
+| Élément | Source | Sort | Raison |
+|---|---|---|---|
+| Beds24 : les 4 étapes, le code d'invitation à usage unique, « Connecter », l'état, l'information sur le jeton de renouvellement, le texte « expire après 24 h », « Renouveler le jeton », le lien vers l'API Beds24 | `/connexions` | conservé | D3 |
+| Brevo : « une seule clé, deux usages » (SMS facturés sur le compte Brevo de l'hôte, e-mails des réservations directes), les 4 étapes, la clé masquée, « Enregistrer », la bascule « Activer l'envoi SMS » | `/connexions` | conservé | D3 |
+| Brevo : l'expéditeur des e-mails voyageur — liste des expéditeurs VÉRIFIÉS lue chez Brevo, jamais un champ libre ; les quatre aides (Brevo n'a pas répondu, aucun expéditeur, l'adresse enregistrée n'est plus vérifiée, l'adresse par défaut) ; « gérer mes expéditeurs » ; l'encadré « Où arrivent les réponses de vos voyageurs » | `/connexions` | conservé | ces garde-fous viennent de reviews ; aucun n'est retiré |
+| Brevo : « Derniers SMS envoyés » — les 50 derniers, filtre par logement, « Actualiser », compteurs total / envoyés / erreurs, et pour chaque SMS : numéro, date et heure, message, statut, contexte, logement, erreur | `/apps/sms` | **déplacé en lecture** | Q2 bis. Deux corrections : le nom du logement vient du compte (l'ancienne page codait en dur deux noms), et tout est échappé (l'ancienne page injectait le message tel quel dans la page) |
+| Seam : les étapes, l'état, la clé (`seam_`) et la bascule « Activer les serrures » ; les serrures supportées (Igloo Home, Nuki, Yale, August, Schlage, Tedee…) et le tarif de Seam (gratuit jusqu'à 1000 appels par mois), repris tels quels | `/connexions` (état, étapes) et `/apps/serrures` (clé, bascule, serrures, tarif) | **regroupés ici** | D3 et Q1. `/apps/serrures` garde sa propre saisie jusqu'à l'étape 3, qui la retire avec le reste de la page. Serrures et tarif ajoutés après la relecture 1 (constat 12) |
+| Stripe des réservations directes : l'état (connecté, mode réel ou test, webhook manquant, les 4 derniers caractères de la clé), le guide en 5 étapes avec les 4 droits exacts, le champ `rk_` qui refuse une `sk_` avant l'envoi, « Connecter », « Remplacer la clé » / « Annuler », « Déconnecter » (avec confirmation), et le repli « webhook manuel » (adresse, événements, secret `whsec_`) | `/apps/reservation-directe/paiements` | **déplacé** | Q3. La clé ne se réaffiche jamais, comme avant |
+| « Mes plateformes » : la liste des logements | `/connexions` | **retirée** | Q5 |
+| « Mes plateformes » sans aucun logement : « Créez d'abord un bien » | `/connexions` | **déplacé** sur `/logements` vide : « Relier Airbnb ou Booking.com » mène à la création d'un logement, et l'aide le dit | décision de Thierry du 8 décembre 2026 (relecture 1, constat 1) |
+| « Mes plateformes » : `?bien=<id>` ouvre l'assistant sur ce logement, et le dit s'il ne le connaît pas ; `?airbnb_return=1` reprend la connexion Airbnb | `/connexions` | **conservés, sans la liste** | Q6. Le lien de la fiche (`shared/logement-fiche.js`) et le retour Airbnb (`pages/airbnb-retour.html`) pointent désormais `/settings?onglet=connexions&…` |
+| La fenêtre « EN SOMMEIL » (cadre Channex brut, `/api/channel-connect`) | `/connexions` | non reprise | aucun bouton ne l'ouvrait ; l'endpoint reste, et le code reste dans l'historique pour une réactivation |
+| « Stripe — Bientôt », « Airbnb — Bientôt » | `/connexions` | retirées | Q5 |
+| `/connexions`, `/pages/connexions` | — | **renvoi** vers `/settings?onglet=connexions`, en gardant `bien` et `airbnb_return` | une seule page pour ces réglages |
+| `/apps/reservation-directe/paiements` | — | **renvoi** vers `/settings?onglet=connexions#stripe` | Q3 |
+
+L'assistant lui-même (`components/connexions.js`, `airbnb-connect.js`,
+`booking-connect.js`) ne change pas. Il dessine avec les variables de l'ancien
+socle ; la page lui fournit leur équivalent V5, limité à ses trois fenêtres.
+
+### 11.2 Case performance
+
+1. **Un écran = un endpoint d'écran : `/api/ecran/connexions`.** Une seule
+   lecture de la ligne `api_keys` porte les états de Beds24, Brevo et Seam ;
+   en parallèle : `stripe_accounts`, les 50 derniers `sms_logs`, et les noms des
+   logements du compte. Les états viennent des MÊMES fonctions que les
+   endpoints d'origine (`lib/connexions/etat.js`), pour qu'ils ne divergent pas.
+   Deux appels restent à part, et c'est voulu : la liste des expéditeurs
+   Brevo (un appel à Brevo lui-même, lent, et seulement si Brevo est
+   configuré : elle arrive après le premier affichage) et `/api/channel-property`
+   (seulement quand `?bien=` est dans l'adresse).
+2. **Donnée non urgente** : sans objet (des états de configuration, lus tels
+   quels).
+3. **Cache navigateur** : aucun. Des réglages qu'on modifie sur place, et l'état
+   d'un compte de paiement (interdit de cache).
+4. **`private, no-store` avant le premier refus** : posé en tête du nouvel
+   endpoint, avant le 405 (test).
+5. **Fichiers statiques** : le module de la rubrique (`shared/reglages-connexions.js`)
+   suit le régime des autres modules partagés (revalidés à chaque chargement,
+   pas de cache long sans version).
+6. **1000 lignes** : `sms_logs` est borné à 50 (comme avant) ; les logements
+   d'un compte restent loin de 1000.
+7. **Budget** : la rubrique coûte 1 appel (l'écran), plus 1 si Brevo est
+   configuré (les expéditeurs) ; l'endpoint fait 4 requêtes, portées par
+   `Server-Timing`. Un test compte les appels de la rubrique
+   (`tests/reglages-connexions.test.js`) ; pour les requêtes, le test ne
+   vérifie que la présence de l'en-tête, et leur nombre se lit en recette
+   (corrigé après la relecture 1, constat 10 : la phrase disait « un test
+   compte les deux »).
+8. **Mesure AVANT** (production, 8 décembre 2026, Resource Timing) :
+   `/connexions` 14 appels, 42 142 octets, 594 ms ; `/apps/reservation-directe/paiements`
+   12 appels (2 `/api`, 10 Supabase), 21 163 octets, 549 ms. **APRÈS**
+   (staging, 9 décembre 2026, mêmes conditions, `/settings?onglet=connexions`
+   rechargée) : **2 appels** — `onboarding_state` (`requireAuth`) et
+   `/api/ecran/connexions` (1 211 octets ; `Server-Timing` : **6 requêtes**,
+   291 ms côté serveur) —, contre 14 et 12 sur les deux anciennes pages ;
+   chargement 339 ms, dernier appel terminé à 973 ms. Le document `/settings`
+   (28 613 octets en brotli) est commun aux cinq rubriques (§4.1, point 8).
+
+### 11.3 Sécurité
+
+- L'endpoint d'écran est réservé au titulaire du compte (`contexteDEcran` puis
+  `estTitulaireDuCompte`) : les cinq pages d'origine étaient non délégables.
+- Il ne rend AUCUNE valeur secrète : des booléens (« configuré », « activé »),
+  l'adresse de l'expéditeur, et pour Stripe le seul rendu public existant
+  (`etatPublic` : mode, 4 derniers caractères, état du webhook).
+- Les écritures restent sur leurs endpoints, avec leurs gardes, inchangées.
+
+
+### 11.4 Ce qui change à l'écran sans changer de fonction
+
+Trois corrections, faites en reprenant les textes, et dites ici pour qu'aucune
+ne passe pour un oubli :
+
+- **L'aide de l'expéditeur ne dit plus que les réponses arrivent dans la boîte
+  mail.** L'ancienne aide l'affirmait, alors que l'encadré juste en dessous —
+  et le circuit réel depuis l'inbound-email — dit l'inverse : les réponses
+  arrivent dans la messagerie, avec une copie par e-mail. La phrase périmée est
+  retirée ; l'encadré reste.
+- **« Attention : » remplace le symbole ⚠** dans les étapes Beds24 et Stripe
+  (règle V5 : aucun emoji).
+- **« Webhook manquant » ne s'affiche plus quand le webhook a été créé à la
+  main.** L'ancienne page l'affichait pour tout état autre qu'« automatique »,
+  donc aussi pour « manuel » — l'hôte qui avait suivi le repli lisait encore
+  qu'il manquait.
+
+Deux défauts des anciens écrans ne sont pas repris : la bascule SMS de Brevo
+qui affichait « Connecté » et « SMS activé » sans clé (le serveur l'accepte),
+désormais inerte tant que la clé manque ; et l'historique des SMS qui injectait
+le message tel quel dans la page. Les deux sont tenus par un test
+(`tests/reglages-connexions.test.js`).
+
+⚠ **Correction (relecture 1, constat 11)** : une première version de ce
+paragraphe disait que la bascule Seam de l'ancien écran affichait « Serrures
+activées » quand le serveur refusait. C'est faux : `/apps/serrures` lisait déjà
+la réponse. La rubrique la lit aussi ; ce n'est pas une correction. Le message
+du commit `b36846ac` porte encore cette affirmation, et ne se corrige pas.
+
+### 11.5 Ce que l'étape 2a laisse à l'étape 3
+
+- Le menu ≡ garde son entrée provisoire « Connexions » vers `/connexions`, qui
+  renvoie à la rubrique ; l'étape 3 retire la section Outils.
+- `/apps/serrures` garde sa propre saisie de clé jusqu'à l'étape 3 (le code
+  d'accès manuel part sur la fiche du logement, Q1).
+- `/apps/sms` reste en service jusqu'à l'étape 3 (retrait de l'envoi manuel, Q2).
+- `components/sidebar.js` (ancien menu) pointe encore `/connexions` et
+  `/apps/reservation-directe/paiements` : les deux renvoient à la rubrique.
+  Son entrée « Booking & Airbnb » arrive donc sur une rubrique sans Airbnb ni
+  Booking ; l'étape 3 la retire avec l'ancien menu.
+
+### 11.6 Recette du 9 décembre 2026 (staging, avec Thierry, captures montrées)
+
+Conformes : les quatre cartes (Beds24, Brevo et les derniers SMS, Seam,
+Stripe en mode test, clé par ses quatre derniers caractères), le lien
+« Connecter Brevo » qui ouvre la rubrique sur place, le lien « Connecter mes
+plateformes » de la fiche d'un logement (l'assistant s'ouvre sur ce logement),
+et le téléphone. Les champs de clé (Beds24, Brevo, Seam) n'étaient pas
+pré-remplis par Chrome (relecture 1, constat 13). Deux défauts, corrigés sur
+cette branche (règle 8, `27764d56`) :
+- « Connecter Brevo » ouvrait Connexions **à la hauteur des Notifications**,
+  au milieu de la carte Brevo, titre caché : la rubrique s'ouvre en haut
+  (étape 1), puis sur la carte Brevo ; `#brevo` dans l'adresse fait de même,
+  comme `#stripe`.
+- Au téléphone, le menu des logements des derniers SMS **dépassait de sa
+  carte** (il prend la largeur du nom le plus long) : `max-width: 100%`.
+
+**Restent pour la production, après le go** (staging ne peut pas les
+montrer) :
+- le contenu de la fenêtre de connexion des plateformes : le logement de test
+  pointe vers une propriété fictive (`STG-BIEN-1`), et le partenaire répond
+  502 à `/api/channel-mapping` — code inchangé par ce lot
+  (`components/connexions.js`) ; en production, sur La bulle, ouvrir la
+  fenêtre et la refermer sans rien changer ;
+- le retour d'Airbnb quand la fenêtre est bloquée ;
+- le nom du logement des anciens SMS après une bascule de référence
+  (relecture 1, constat 13) : staging n'a aucun SMS.
+
+## 12. Étape 2a — Relecture 1 (agent distinct, 8 décembre 2026) — rapport mot pour mot
+
+> # Relecture 1 — Réglages V5, étape 2a (Connexions)
+>
+> - Arbre lu : `/home/claude/hotesmart-reglages-2`
+> - Branche : `reglages-v5-etape2`
+> - HEAD lu : `b36846ac5e18be60b9e601bcbafff5b2bd1d3150` (`git rev-parse HEAD`)
+> - Plage relue : `b07ba4bd12bffd1fe4332c00d0790452a41954a5..b36846ac5e18be60b9e601bcbafff5b2bd1d3150`
+>   (3 commits : `1ccb8e08` spec, `1e9a727b` endpoint d'écran, `b36846ac` rubrique)
+> - Fichiers de la plage (33) : api/beds24-setup.js, api/ecran/connexions.js, api/serrures.js, api/sms.js,
+>   api/stripe-hote.js, apps/reservation-directe/paiements.html, docs/specs/spec-reglages-v5.md,
+>   lib/connexions/etat.js, pages/airbnb-retour.html, pages/connexions.html, pages/settings.html,
+>   shared/i18n/{fr,en,es}.json, shared/logement-fiche.js, shared/logements-liste.js,
+>   shared/reglages-assistant.js, shared/reglages-connexions.js, et 16 fichiers de tests
+>   (dont tests/outils/banc-reglages.js).
+> - Aucun fichier de l'arbre n'a été modifié. Les vérifications de comportement ont tourné sur le banc
+>   de la page (`tests/outils/banc-reglages.js`), par un script passé sur l'entrée standard, sans fichier.
+> - Tests lancés, fichier par fichier : reglages-connexions, connexions-ecran, bascule-logements-v5,
+>   reglages-v5, pages-non-delegables, expediteur-email, cache-prive-endpoints, garde-colonne-selectionnee,
+>   ecrans-sans-biens-archives, notifications-contacts-ecran, migration-adressage-provider,
+>   logements-liste-dom, logements-page-dom, logement-fiche-dom, inbound-email, masquage-hidden,
+>   i18n-parametres, i18n-doublons, i18n-version, require-se-resout, accueil-rapide,
+>   info-manquante-regles, stripe-hote : **730 tests, 0 rouge**.
+>
+> Bilan : **aucun constat de sécurité.** Un constat de fonction à trancher par Thierry (un lien « Relier
+> Airbnb ou Booking.com » qui ne mène plus à rien), quatre défauts de comportement (tous mesurés sur le
+> banc, deux hérités de l'ancienne page), quatre constats de tests et quelques mineurs.
+>
+> ---
+>
+> ## Constats
+>
+> ### 1. FONCTION (décision produit) — « Relier Airbnb ou Booking.com » mène à une rubrique sans Airbnb ni Booking
+>
+> **Où.** `shared/logements-liste.js:495` (état vide de /logements, bouton `logements.vide_connecter` =
+> « Relier Airbnb ou Booking.com »). Aussi l'ancien menu : `components/sidebar.js:94`, entrée
+> « Booking & Airbnb » vers `/connexions` (hors plage, mais son renvoi est dans la plage).
+>
+> **Ce qui se passe.** Un hôte sans aucun logement clique « Relier Airbnb ou Booking.com ». Il arrive sur
+> Réglages › Connexions, sans `?bien=`. La rubrique montre Beds24, Brevo, Seam et Stripe : le mot
+> Airbnb ou Booking n'y apparaît nulle part, et rien n'est dit. Avant, `/pages/connexions` montrait la
+> carte « Mes plateformes (Booking, Airbnb…) ». Sans bien éligible, elle disait « Aucun bien éligible
+> pour le moment. Créez d'abord un bien » avec un lien vers `/logements/nouveau`.
+>
+> Q5 retire la carte, et Q6 ne garde que `?bien=` et `?airbnb_return=1`. Ce lien-là n'est couvert ni
+> par Q6 ni par l'inventaire §11.1 : le commit le cite seulement parmi les liens retargetés.
+>
+> **Proposition.** À trancher par Thierry : pointer ce bouton vers `/logements/nouveau` (c'est ce que
+> l'ancienne page finissait par conseiller), ou changer son libellé pour Beds24, ou afficher un message
+> dans la rubrique quand on y arrive par ce chemin. L'ajouter ensuite à §11.1.
+>
+> ### 2. DÉFAUT (hérité, mais contraire à la règle que le module s'est donnée) — après « Enregistrer » la clé Brevo, l'écran annonce un expéditeur par défaut qui n'est pas celui du serveur
+>
+> **Où.** `shared/reglages-connexions.js:182` (`await chargerExpediteurs(null)`). L'adresse enregistrée
+> n'est pas non plus mise à jour après `saveSender` (`:262-264`).
+>
+> **Ce qui se passe** (mesuré sur le banc). L'expéditeur enregistré est `b@x.fr`, et la liste Brevo
+> porte `a@x.fr` puis `b@x.fr`. L'hôte recolle sa clé Brevo et clique « Enregistrer ». Le menu passe
+> alors sur `a@x.fr`, et l'aide dit « Par défaut : A — a@x.fr ». Or `saveConfig` ne touche pas
+> `brevo_sender_email`, donc le serveur continue d'envoyer au nom de `b@x.fr`. Si la nouvelle clé
+> vient d'un autre compte Brevo, l'adresse enregistrée n'y est plus vérifiée et plus aucun e-mail ne
+> part. L'écran dit pourtant « Par défaut », exactement ce que le commentaire de `:241-243` interdit.
+> Si l'hôte clique « Enregistrer » sous le menu sans y prêter attention, il change d'expéditeur sans le
+> vouloir. L'ancienne page avait le même `loadSenders(null)` : le défaut est hérité, pas introduit.
+>
+> **Proposition.** Garder l'adresse enregistrée dans l'état du module (`lu.brevo.senderEmail`, mise à
+> jour après un `saveSender` réussi). Passer cette adresse à `chargerExpediteurs`. Ajouter un test
+> avec un expéditeur enregistré, puis `saveConfig`.
+>
+> ### 3. DÉFAUT (introduit) — le filtre de l'historique reste sur un logement alors que la liste revient à « tous »
+>
+> **Où.** `shared/reglages-connexions.js:278-286` : le filtre n'est rempli qu'une fois
+> (`dataset.rempli`), et sa valeur n'est jamais remise à zéro. `:110` : `charger()` rappelle
+> `rendreHistorique(lu.sms, …)` à chaque ouverture de la rubrique.
+>
+> **Ce qui se passe** (mesuré). L'hôte filtre sur « La bulle » : total 1. Il passe sur Équipe, puis
+> revient sur Connexions. Le menu affiche toujours « La bulle », mais la liste et les compteurs
+> montrent les 50 derniers SMS de tous les logements (total 2 dans la mesure). L'ancienne page n'avait
+> pas ce défaut : son onglet relisait avec la valeur du filtre.
+>
+> **Proposition.** Dans `charger()`, remettre `sms-filtre` sur `''` avant `rendreHistorique`, ou
+> relancer la lecture filtrée si une valeur est choisie. Ajouter un test filtre → autre rubrique →
+> retour. Au passage, deux changements rapides du filtre peuvent répondre dans le désordre : prendre la
+> dernière demande seulement.
+>
+> ### 4. DÉFAUT (hérité) — sans clé Brevo, la bascule SMS affiche « Connecté »
+>
+> **Où.** `shared/reglages-connexions.js:188-200`, et côté serveur `api/sms.js` `toggleConfig` (hors
+> diff), qui répond `success: true` même sans ligne ni clé.
+>
+> **Ce qui se passe** (mesuré). L'état est « Non configuré ». Un clic sur « Activer l'envoi SMS »
+> affiche la pastille « Connecté » et le message « SMS activé. », alors qu'aucune clé n'existe. Même
+> chose quand l'état Brevo est « État indisponible » (`brevo: null`) : la bascule reste active.
+> L'ancienne page `/connexions` faisait pareil. Seam, lui, est protégé : le serveur rend 409 sans clé.
+> Le lot annonce pourtant « une bascule ne fait pas croire qu'elle a basculé ».
+>
+> **Proposition.** Désactiver la bascule tant que `configured` n'est pas vrai, ou laisser la pastille
+> sur « Non configuré » si la clé manque. Plus solide : un 409 côté serveur, comme pour Seam (mais
+> `api/sms.js` touche l'envoi de SMS, donc un lot à part).
+>
+> ### 5. DÉFAUT (introduit) — une panne réseau à l'ouverture laisse les quatre pastilles sur « Vérification… »
+>
+> **Où.** `shared/reglages-connexions.js:97-104`. `appeler` (`pages/settings.html:1679`) laisse
+> remonter le rejet de `fetch`.
+>
+> **Ce qui se passe** (mesuré). Si `fetch('/api/ecran/connexions')` rejette (hors ligne, coupure),
+> `charger()` lève une exception avant de toucher aux pastilles. Les quatre restent sur
+> « Vérification… », sous le message général « Lecture impossible ». Le test « une panne de l'écran ne
+> laisse aucun Vérification… » ne couvre que le statut 500. Même famille de défaut : `sms-filtre.onchange`
+> (`:309`) et `btn-stripe-annuler` (`:427`) n'ont pas de `try`. Un rejet y devient une promesse non
+> gérée, et l'écran reste sur son état d'avant.
+>
+> **Proposition.** Un `try/catch` dans `charger()` qui suit le même chemin que `!r.ok`, et le même
+> filet sur les deux gestes. Ajouter le cas « fetch rejette » au test de panne.
+>
+> ### 6. DÉFAUT (performance, mineur) — le SDK Stripe entre dans le démarrage à froid de trois endpoints
+>
+> **Où.** `lib/connexions/etat.js:20`, qui charge `../stripe-hote`, et donc `require('stripe')`.
+>
+> **Ce qui se passe.** `api/sms.js`, `api/serrures.js` et `api/beds24-setup.js` chargent maintenant le
+> SDK Stripe (19 Mo sur disque, environ 50 ms de `require` mesurés ici) pour trois booléens. Les
+> modules qui chargent `api/sms` le chargent aussi : `lib/alert-notify`,
+> `lib/cleaning/notifier-prestataire`, `lib/notifications/envoi`. Le cron le chargeait déjà, donc
+> rien ne change pour lui. Mais les trois endpoints HTTP paient ce coût à chaque démarrage à froid.
+>
+> **Proposition.** Charger `../stripe-hote` à l'intérieur d'`etatStripe` seulement, ou sortir
+> `etatPublic`, `urlWebhook` et `EVENEMENTS` dans un module léger, sans SDK.
+>
+> ### 7. TEST — le vrai parcours Q6 n'est exécuté par aucun test (recette obligatoire)
+>
+> **Où.** `tests/outils/banc-reglages.js` remplace `chargerAssistant` par un double.
+> `shared/reglages-assistant.js` n'est vérifié que par expression régulière
+> (`tests/bascule-logements-v5.test.js`).
+>
+> **Ce qui n'est pas couvert.** Le chargement à la demande de `components/connexions.js` et
+> `airbnb-connect.js` dans la page V5. Le rendu de leurs fenêtres avec les variables fournies par
+> `.cx-modal, .ab-modal, .bk-modal`. Et le vrai `bootstrapAirbnbReturn` : il lit `sessionStorage`,
+> puis fait `history.replaceState({}, …)`, qui garde `?onglet=connexions`. À la lecture, tout cela me
+> paraît juste : les composants n'utilisent pas `window._session`, `api-client` lit la session
+> lui-même, toutes les variables CSS utilisées existent dans `theme.css`, et il n'y a pas de collision
+> d'`id`. Seul `.btn-danger` (bouton « Déconnecter » de Booking) n'a pas de style, comme avant. Mais
+> rien de tout cela n'est exécuté par un test.
+>
+> **Proposition.** À la recette sur staging, trois cas : la fiche d'un bien Channex → « Connecter mes
+> plateformes » ; une popup Airbnb bloquée (repli pleine page) ; et le téléphone. Rien à coder.
+>
+> ### 8. TEST — « le secret du webhook manuel part » passe sans prouver la relecture
+>
+> **Où.** `tests/reglages-connexions.test.js:383-392`, assertion de la ligne 391.
+>
+> **Ce qui se passe.** L'état initial (`ECRAN()`) porte déjà `webhook: 'automatique'`, donc
+> « Webhook manquant » n'a jamais été affiché. L'assertion
+> `!includes('Webhook manquant')` passe donc même si `relireStripe()` était supprimé.
+>
+> **Proposition.** Partir d'un état `webhook: 'manquant'` avec `webhook_manuel`. Vérifier que
+> `GET /api/stripe-hote` part après le POST, et que la pastille et le repli disparaissent.
+>
+> ### 9. TEST — les quatre endpoints refactorés ne sont vérifiés que dans leur source
+>
+> **Où.** `tests/connexions-ecran.test.js:203-221`.
+>
+> **Ce qui se passe.** Le test cherche les chaînes `etatSeam(`, `etatBeds24(`, etc. Il passerait si
+> l'appel existait sans que son résultat soit rendu. Aucun test n'appelle par HTTP `api/serrures`
+> (`config`), `api/beds24-setup` (`status`) ou le `GET` d'`api/stripe-hote`. À la lecture, les quatre
+> réponses sont identiques à l'avant, cas nuls et repli de colonnes compris (voir plus bas) : le risque
+> est donc faible.
+>
+> **Proposition.** Facultatif : un appel par endpoint avec un client doublé, qui compare la réponse à
+> l'ancienne forme.
+>
+> ### 10. TEST / SPEC — Server-Timing : « un test compte les deux » n'est vrai qu'à moitié
+>
+> **Où.** Spec §11.2 point 7 (`docs/specs/spec-reglages-v5.md:799`) ; `tests/connexions-ecran.test.js:184-187`.
+>
+> **Ce qui se passe.** Le test ne vérifie que la forme de `Server-Timing` (`\d+ requêtes`). Avec le
+> client doublé, ce nombre vaut 0. Les quatre lectures sont bien comptées, mais par le journal du
+> double (`:140-149`), pas par l'en-tête. Point 8 de la case performance : la mesure APRÈS reste « en
+> recette ». La case n'est donc pas complète tant que la recette n'a pas eu lieu.
+>
+> **Proposition.** Corriger la phrase de la spec, et reporter les trois nombres APRÈS après la recette.
+>
+> ### 11. MINEUR (spec et journal) — la bascule Seam n'était pas un défaut de l'ancien écran
+>
+> **Où.** Spec §11.4 (`docs/specs/spec-reglages-v5.md:832`). Message de `b36846ac` : « Corrigés au
+> passage : la bascule Seam lit la réponse ». Titre du test `tests/reglages-connexions.test.js:264`.
+>
+> **Ce qui se passe.** À `b07ba4bd`, `apps/serrures/index.html` lisait déjà la réponse : `if (!r.ok)`,
+> remise de la case, message d'erreur, avec le commentaire « La reponse est LUE ». La correction date
+> au moins de `82720dc8`. Le test est juste pour le nouveau code. C'est l'affirmation « défaut de
+> l'ancien écran, corrigé ici » qui est fausse.
+>
+> **Proposition.** Corriger §11.4 et le titre du test. Le message de commit ne se corrige pas : la
+> spec doit donc dire juste.
+>
+> ### 12. MINEUR — informations de Seam et « Actualiser » absents, et non inventoriés
+>
+> - `/apps/serrures` (onglet Configuration) affichait : « Serrures supportées : Igloo Home, Nuki, Yale,
+>   August, Schlage, Tedee… », « Tarif Seam : gratuit jusqu'à 1000 appels/mois », et l'étape
+>   « Connectez vos serrures (Igloo Home, Nuki, Yale…) ». La carte Seam de la rubrique
+>   (`pages/settings.html:548`, `reglages.cx_seam_1..3`) ne les reprend pas, et §11.1 ne les cite pas.
+>   Elles restent visibles sur `/apps/serrures`, mais l'étape 3 retire cette page.
+> - `/apps/sms` (Historique) avait un bouton « ↻ Actualiser ». Il n'est pas repris : rouvrir la
+>   rubrique relit la liste. Ce n'est pas dit dans §11.1.
+>
+> **Proposition.** Les reprendre, ou les inscrire dans §11.1 avec leur raison.
+>
+> ### 13. MINEUR (divers)
+>
+> - `lib/connexions/etat.js:17` cite `tests/connexions-etat.test.js`, qui n'existe pas. Les tests sont
+>   dans `tests/connexions-ecran.test.js`.
+> - `api/sms.js:166` : le recensement des appelants HTTP nomme encore `pages/connexions.html`.
+>   L'appelant est maintenant `pages/settings.html`, ce qui ne change pas le raisonnement CORS.
+> - `pages/settings.html:1338` : le lien « Connecter Brevo » des Notifications recharge toute la page
+>   au lieu d'ouvrir la rubrique sur place. Cela fonctionne, mais c'est plus lent.
+> - `monterConnexions` exporte `expediteursLus`, que personne n'utilise.
+> - (incertain) Le nom d'un logement dans l'historique vient de `provider_property_id`. Si cette
+>   référence change à la bascule Beds24 → Channex, les SMS d'avant la bascule perdent leur nom, et le
+>   filtre ne les retrouve plus. Non mesuré.
+> - (incertain, hérité) Les champs de clé `brevo-key` et `seam-key` sont de type `password` avec
+>   `autocomplete="off"`, sur une page qui porte aussi des champs de mot de passe de connexion. Chrome
+>   ignore souvent `off` sur un champ mot de passe. Il pourrait remplir un champ de clé vide avec le
+>   mot de passe enregistré, ou proposer d'enregistrer une clé comme mot de passe. À regarder en
+>   recette.
+>
+> ---
+>
+> ## Vérifié et trouvé juste
+>
+> - **Endpoint d'écran.** `posterEnTetesPrives` est appelé avant le 405 (`Allow: GET`). Ensuite
+>   `contexteDEcran`, puis `estTitulaireDuCompte` : un membre, ou un `X-Compte` vers un autre compte,
+>   reçoit 403 sans aucune lecture (testé, 0 requête). Les quatre lectures sont bornées par
+>   `user_id = accountUserId`. `sms_logs` est limité à 50 et lu par colonnes nommées. Une lecture en
+>   panne rend `null`, jamais « non configuré ». La réponse ne contient que des booléens, l'expéditeur,
+>   `etatPublic` de Stripe et l'adresse du webhook quand il manque. Celle-ci était déjà rendue par
+>   `GET /api/stripe-hote`, et son jeton ne sert qu'à router. Aucune clé, aucun jeton de
+>   renouvellement, aucun chiffré n'en sort (testé avec des valeurs marquées). La fonction se
+>   déploie dans la région globale `cdg1`. On passe de 79 à 80 fonctions.
+> - **Refactor des quatre endpoints.** Les gardes sont inchangées. Les réponses sont identiques pour
+>   une ligne nulle (`etatSeam(null).enabled` reste `true`, `etatBrevo` n'est actif que sur `true`)
+>   et pour le repli de colonnes d'`api/sms.js`. Les imports retirés d'`api/stripe-hote.js` ne sont
+>   plus utilisés ailleurs. `node -c` passe sur les six fichiers serveur.
+> - **Injection HTML.** `rendreRiche` échappe tout avant de poser ses trois marques. L'URL d'un lien
+>   ne vient que des attributs `data-lien-*` de la page. La seule valeur serveur interpolée dans une
+>   traduction riche (`cx_exp_plus_verifie`, l'adresse) est échappée après l'interpolation, et `t()`
+>   interpole brut. Dans l'historique, tout est échappé (numéro, message, contexte, erreur, nom du
+>   logement). Les expéditeurs passent par le DOM, alors que l'ancienne page injectait le nom et
+>   l'adresse dans `innerHTML`.
+> - **Clés.** Une clé `sk_` est refusée avant l'envoi (testé, aucun appel). Les champs de clé sont
+>   vidés après acceptation. Les points du masque ne repartent jamais comme une clé. Les 4 derniers
+>   caractères seulement. Aucun bouton « afficher ». La page n'envoie aucun `X-Compte`.
+> - **Renvois.** `pages/connexions.html` ne transmet que `bien` et `airbnb_return=1`, vers un chemin
+>   fixe : pas de redirection ouverte. `paiements.html` renvoie vers `#stripe`. Les deux sortent bien
+>   de la liste des pages non délégables, puisqu'ils ne portent plus de fonction, et
+>   `pages/settings.html` porte la garde.
+> - **Fonctions de l'ancien écran conservées.** Beds24 (4 étapes, code, renouvellement, note 24 h,
+>   lien), Brevo (contexte, étapes, masque, bascule, expéditeur vérifié et ses quatre aides,
+>   encadré du circuit de retour), Stripe (guide, 4 droits, règle, `rk_`, Remplacer / Annuler,
+>   confirmation avant Déconnecter, repli `whsec_`, messages du serveur). Un refus de bascule Brevo ou
+>   Seam laisse la bascule où elle était.
+> - **Q6.** `?bien=` ouvre l'assistant sur ce logement, sans liste, une seule fois par chargement. Le
+>   critère d'éligibilité est celui d'avant (bien chez le canal ou en migration). Un identifiant
+>   inconnu ou une liste illisible sont signalés. `?airbnb_return=1` reprend la connexion sans lire la
+>   liste.
+> - **Budget.** Un appel à l'ouverture, puis les expéditeurs seulement si Brevo est configuré. Aucun
+>   appel avant la garde. Une autre rubrique ne lit rien des connexions. Au téléphone : vue liste,
+>   puis vue rubrique.
+> - **Traductions.** Toutes les clés `data-i18n` de la page existent en fr, en et es. Pas d'emoji.
+>   Chaque texte riche trouve ses liens dans les trois langues (testé).
+
+### Suite donnée
+
+Aucun constat de SÉCURITÉ : pas de re-relecture (règle « une review par
+commit »). Les défauts, tests et mineurs sont corrigés dans le commit suivant.
+
+| Constat | Suite |
+|---|---|
+| 1. FONCTION — « Relier Airbnb ou Booking.com » de `/logements` vide mène à une rubrique sans Airbnb ni Booking | **Tranché par Thierry le 8 décembre 2026 : « Créer d'abord »** — le bouton mène à la création d'un logement (`/logements/nouveau`), et l'aide dit « Créez le logement, puis reliez-le à Airbnb ou Booking depuis sa fiche. » ; test. L'entrée « Booking & Airbnb » de l'ancien menu (`components/sidebar.js`) reste vers `/connexions` jusqu'à l'étape 3, qui retire l'ancien menu |
+| 2. DÉFAUT — recoller la clé Brevo présélectionnait le premier expéditeur | corrigé : l'adresse enregistrée est gardée dans l'état du module, mise à jour après « Enregistrer » ; test |
+| 3. DÉFAUT — filtre de l'historique resté sur un logement au retour | corrigé : le filtre revient à « Tous » à chaque lecture de l'écran, et seule la réponse à la dernière demande est affichée ; deux tests |
+| 4. DÉFAUT — bascule SMS « activée » sans clé | corrigé : bascule inerte tant que la clé manque ou que l'état est illisible ; test. Le 409 côté serveur reste à faire, hors lot |
+| 5. DÉFAUT — réseau coupé : pastilles bloquées sur « Vérification… » | corrigé : même chemin qu'un refus (chaque carte « État indisponible ») ; le filtre, « Actualiser » et « Annuler » de Stripe protégés aussi ; test |
+| 6. Performance — la bibliothèque Stripe chargée par trois endpoints qui n'en ont pas besoin | corrigé : chargée à la demande dans `etatStripe` seulement ; test en processus neuf |
+| 7. TEST — le vrai parcours Q6 n'est exécuté par aucun test | trois cas ajoutés à la recette staging : fiche d'un bien Channex, retour Airbnb avec fenêtre bloquée, téléphone |
+| 8. TEST — l'assertion « pas de Webhook manquant » passait d'office | corrigé : le test part de « manquant » et vérifie la relecture après l'envoi du secret |
+| 9. TEST — les quatre endpoints refactorés vérifiés seulement par lecture du code | laissé : la relecture a vérifié les réponses identiques ; risque faible |
+| 10. SPEC — « un test compte les deux » | corrigé dans §11.2 point 7 ; la mesure APRÈS reste à faire en recette |
+| 11. MINEUR — affirmation fausse sur la bascule Seam | corrigé dans §11.4 et dans le titre du test ; le message du commit ne se corrige pas |
+| 12. MINEUR — serrures supportées, tarif Seam, « Actualiser » | repris dans la rubrique, et inscrits dans §11.1 |
+| 13. MINEUR — divers | commentaire de `lib/connexions/etat.js` et d'`api/sms.js` corrigés ; « Connecter Brevo » ouvre la rubrique sur place ; `expediteursLus` retiré. Les deux points incertains (nom de logement des anciens SMS après une bascule de référence, `autocomplete` des champs de clé dans Chrome) passent en recette |

@@ -36,7 +36,10 @@ test('LE TEST QUI COMPTE (budget, §4.1 point 7) : chaque rubrique coûte UN app
     // L'utilisateur relu au serveur, comme l'ancienne page /pages/compte.html.
     '/settings?onglet=compte': ['auth.getUser'],
     '/settings?onglet=equipe': ['membres.list'],
-    '/settings?onglet=notifications': ['push.etatServeur']
+    '/settings?onglet=notifications': ['push.etatServeur'],
+    // Étape 2a : l'écran des connexions (les expéditeurs Brevo ne viennent
+    // qu'APRÈS, et seulement si Brevo est configuré : tests/reglages-connexions.test.js).
+    '/settings?onglet=connexions': ['fetch /api/ecran/connexions']
   }
   for (const [url, appels] of Object.entries(attendu)) {
     const b = await monter({ url })
@@ -154,10 +157,11 @@ test('au téléphone, une rubrique ouverte par son adresse (lien de notification
   assert.equal(b.w.location.search, '')
 })
 
-test('les rubriques Connexions et Abonnement mènent à leur page jusqu\'à l\'étape 2 (rien n\'est perdu)', async () => {
+test('Connexions est une rubrique (étape 2a) ; Abonnement mène à sa page jusqu\'à l\'étape 2b (rien n\'est perdu)', async () => {
   const b = await monter()
   const hrefs = b.qq('.rgl-rubrique').map(a => a.getAttribute('href'))
-  assert.deepEqual(hrefs, ['/settings?onglet=compte', '/settings?onglet=equipe', '/settings?onglet=notifications', '/connexions', '/abonnement'])
+  assert.deepEqual(hrefs, ['/settings?onglet=compte', '/settings?onglet=equipe', '/settings?onglet=notifications', '/settings?onglet=connexions', '/abonnement'])
+  assert.deepEqual(b.qq('.rgl-rubrique[data-rubrique]').map(a => a.dataset.rubrique), ['compte', 'equipe', 'notifications', 'connexions'])
   assert.deepEqual(b.qq('.rgl-rubrique').map(texte), ['Mon compte', 'Équipe et droits', 'Notifications', 'Connexions', 'Abonnement'])
 })
 
