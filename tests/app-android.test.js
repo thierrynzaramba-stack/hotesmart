@@ -333,3 +333,81 @@ test('une page à barre latérale ouverte en premier dans l\'application note le
     assert.equal(w.sessionStorage.getItem('hs_app_android'), '1', JSON.stringify(cas))
   }
 })
+
+// ── /onboarding (décision de Thierry du 10 décembre 2026) ───────────────────
+
+const ONBOARDING = () => lire('pages/onboarding.html')
+
+function extraireDe (page, debut) {
+  const i = page.indexOf(debut)
+  assert.ok(i !== -1, `introuvable : ${debut}`)
+  let profondeur = 0
+  for (let j = page.indexOf('{', i); j < page.length; j++) {
+    if (page[j] === '{') profondeur++
+    else if (page[j] === '}' && --profondeur === 0) return page.slice(i, j + 1)
+  }
+  throw new Error('accolade non refermée')
+}
+
+function etapes (enApplication) {
+  const page = ONBOARDING()
+  const w = fenetre({ url: 'https://www.hotesmart.test/pages/onboarding.html', corps: '<div id="c"></div>' })
+  w.__pont = { enApplication }
+  w.eval(`window.__etapes = (function () {
+    const enApplication = window.__pont.enApplication
+    const getPath = () => [5, 6, 7], getNextStep = () => 6, goToStep = () => {}, finishOnboarding = () => {}
+    let currentStep = 5
+    ${extraireDe(page, 'function renderStep5Placeholder(c)')}
+    ${extraireDe(page, 'function renderStep7Placeholder(c)')}
+    return { renderStep5Placeholder, renderStep7Placeholder }
+  })()`)
+  const c = w.document.getElementById('c')
+  w.__etapes.renderStep5Placeholder(c)
+  const sms = c.textContent
+  w.__etapes.renderStep7Placeholder(c)
+  return { sms, fin: c.textContent, bouton: c.querySelector('#btn-finish').textContent }
+}
+
+test('dans l\'application, l\'onboarding ne parle ni d\'offre, ni d\'abonnement payant, ni d\'essai à activer', () => {
+  const app = etapes(true)
+  assert.doesNotMatch(app.sms, /offres|Pro et Premium|abonnement payant|souscri/i)
+  assert.match(app.sms, /alertes urgentes sont disponibles dans la messagerie/)
+  assert.doesNotMatch(app.fin, /essai|GuestFlow AI/i)
+  assert.match(app.fin, /Votre configuration est terminée\./)
+  assert.equal(app.bouton, 'Terminer →')
+})
+
+test('contre-épreuve : dans le navigateur, l\'onboarding garde ses phrases', () => {
+  const site = etapes(false)
+  assert.match(site.sms, /Les SMS sont inclus dans les offres Pro et Premium\./)
+  assert.match(site.sms, /après avoir souscrit à un abonnement payant/)
+  assert.match(site.fin, /activez votre essai gratuit GuestFlow AI/)
+  assert.equal(site.bouton, 'Activer mon essai →')
+})
+
+test('/onboarding note l\'application avant son premier await', () => {
+  const page = ONBOARDING()
+  const note = page.indexOf('const enApplication = estAppAndroid()')
+  const premierAwait = page.indexOf('await ', page.indexOf('<script type="module">'))
+  assert.ok(note !== -1 && note < premierAwait, 'la note précède le premier await du module')
+})
+
+test('se déconnecter de /onboarding dans l\'application garde la note (constat 1, hors du diff)', async () => {
+  const { viderLaSession } = await chargerModule()
+  const page = ONBOARDING()
+  const w = fenetre({ referent: REFERENT_APP, url: 'https://www.hotesmart.test/pages/onboarding.html', corps: '<a id="logout-link" href="#"></a>' })
+  w.sessionStorage.setItem('hs_app_android', '1')
+  w.sessionStorage.setItem('hs_autre', 'x')
+  const journal = {}
+  w.__pont = {
+    viderLaSession: () => viderLaSession({ referent: w.document.referrer, stockage: w.sessionStorage }),
+    signOut: async () => { journal.deconnecte = true }
+  }
+  const debut = "document.getElementById('logout-link').onclick = async function (e)"
+  w.eval(`(function () { const { viderLaSession, signOut } = window.__pont; ${extraireDe(page, debut)} })()`)
+  w.document.getElementById('logout-link').click()
+  await new Promise(r => setTimeout(r, 0))
+  assert.equal(journal.deconnecte, true)
+  assert.equal(w.sessionStorage.getItem('hs_autre'), null)
+  assert.equal(w.sessionStorage.getItem('hs_app_android'), '1')
+})
