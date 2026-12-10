@@ -455,6 +455,13 @@ changé accepté » : toutes attrapées.
 
 ## 6. Restes, hors de ce lot
 
+⚠ **Trois de ces restes sont au registre depuis le 8 décembre 2026**
+(`docs/kb/dettes-v1.md`, numéros donnés par le chef de file) : la propriété
+déjà effacée chez le partenaire est la **dette 184**, les SMS « Vu » d'un
+logement supprimé la **dette 185**, le total du relevé du compte en page 2 la
+**dette 186**. Le registre fait foi pour leur suivi ; ce paragraphe garde leur
+origine.
+
 - **Une propriété déjà effacée chez le partenaire reste insupprimable ici**
   (constat 2 de la relecture 1, rouvert par le retrait). Toute lecture en
   échec refuse, donc le 404 accepté par le DELETE n'est jamais atteint. Le
