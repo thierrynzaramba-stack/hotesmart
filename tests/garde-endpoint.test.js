@@ -1194,7 +1194,9 @@ test('le sous-menu de la reservation directe n existe QUE pour le titulaire', ()
   const libelles = [...bloc.matchAll(/><\/div>([A-Za-zÀ-ÿ]+)/g)].map(m => m[1])
   assert.deepStrictEqual(libelles, ['Liens', 'Paiements'])
   assert.match(bloc, /href="\/apps\/reservation-directe"/)
-  assert.match(bloc, /href="\/apps\/reservation-directe\/paiements"/)
+  // « Paiements » mène à la carte Stripe des Réglages depuis l'étape 3 (Q10) :
+  // l'ancienne page n'est plus qu'un renvoi.
+  assert.match(bloc, /href="\/settings\?onglet=connexions#stripe"/)
 })
 
 // ─── Lot Ménages V5, étape 1 : la photo du bien et la vérité « fait » ────────

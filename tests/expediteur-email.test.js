@@ -41,7 +41,8 @@ Module._load = function (d, ...reste) {
       }
     })
   }
-  if (d === '../lib/require-permission') return { posterEnTetesPrives: () => {}, requirePermission: async () => ({ ok: true }) }
+  // `verifierSession` : api/sms.js y passe depuis les Réglages V5, étape 3.
+  if (d === '../lib/require-permission') return { posterEnTetesPrives: () => {}, requirePermission: async () => ({ ok: true }), verifierSession: async () => 'hote-A' }
   return origine.apply(this, [d, ...reste])
 }
 

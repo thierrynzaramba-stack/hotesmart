@@ -26,6 +26,7 @@ const { refsDuPerimetre, peutLire, peutEcrire, estTitulaireDuCompte } = require(
 const { lireFiche, lireListe, compterPourSuppression } = require('../lib/logement/lecture')
 const { compterAvantArchivage } = require('../lib/logement/archive')
 const { entiteDuBien } = require('../lib/entites-juridiques')
+const { serruresDuLogement } = require('../lib/serrures/du-logement')
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -177,6 +178,18 @@ module.exports = async function handler (req, res) {
     const lectureFacturation = peutLire(garde.contexte, 'facturation', cible)
       ? entiteDuBien(garde.accountUserId, bienId, { db: supabase }).catch(() => ({ ok: false, motif: 'panne' }))
       : null
+    // ─── Le bouton « Codes d'accès » (Réglages V5, étape 3) ───
+    // Décision de Thierry du 9 décembre 2026 (Q13) : il suit le droit
+    // `reservations` EN ÉCRITURE SEUL — le même qu'api/serrures.js — et pas le
+    // bloc des serrures, gardé par `reglages`. La fiche descend donc un booléen
+    // à part : ce logement a-t-il une serrure dont CE profil peut gérer les
+    // codes (même règle de périmètre que la fenêtre, Q12). Une panne vaut
+    // `null` : on ne propose pas un geste qu'on n'a pas pu vérifier.
+    // ⚠ `.catch`, et lancé AVANT `lireFiche` : même raison que la facturation.
+    const lectureCodes = (garde.bien && peutEcrire(garde.contexte, 'reservations', cible))
+      ? serruresDuLogement(supabase, garde.accountUserId, garde.bien, { perimetre: refsDuPerimetre(garde.contexte) })
+        .then(s => s.length > 0).catch((e) => { console.error('[logement] serrures des codes :', e.message); return null })
+      : null
     try {
       const fiche = await lireFiche(supabase, {
         compte: garde.accountUserId, bienId,
@@ -185,6 +198,7 @@ module.exports = async function handler (req, res) {
       // La garde a deja rendu 404 pour un bien inconnu ; ici, c'est un bien
       // connu mais absent du compte proprietaire — on ne renseigne pas plus.
       if (!fiche) return res.status(404).json({ error: 'Bien introuvable' })
+      fiche.codes_acces = lectureCodes === null ? false : await lectureCodes
       // Le bloc « Facturation » (voir plus haut) : refusé, illisible, ou lu.
       if (lectureFacturation === null) {
         fiche.refuses = [...(fiche.refuses || []), 'facturation']
