@@ -57,3 +57,23 @@ plus rien (ni nuits passé son échéance, ni carte).
    deux parts.
 3. L'annuler dans le délai de la politique : la carte est recréditée seule
    (consommateur 5, D25), une fois.
+
+### 2 bis. Résultats — production (Thierry présent)
+
+| # | pièce | constaté |
+|---|---|---|
+| 1 | Migration, 3 décembre 2026 | contrôle avant : 7 × `false` ; migration collée à l'empreinte (SHA-256 `3c5fae94…f77f`, 18 525 octets) ; contrôle après : 7 × `true`. Puis merge dans `main` par le chef de file (`cd6fed71`, déployé à 22:52:39Z) |
+| 2 | Vente réelle, 4 décembre 2026, 12:31 UTC | La bulle, 19 → 20 janvier 2027, 120 € ; la carte réelle de Thierry (fin `ERBT`, 50 €) ; page : « Carte cadeau −50,00 € · À payer 70,00 € », 70 € payés par Stripe en mode réel. Tentative `7dbbac18` `booked`, part carte 5000 ; tenue `convertie` 5000 ; un seul mouvement `utilisation −5000 → solde 0`, carte `spent` ; réservation Channex `f4fa5413-cb63-4088-902e-82a16d240895` (Offline) arrivée au cœur ; e-mail au voyageur avec les deux parts, conforme |
+| 3 | Annulation dans le délai, 6 décembre 2026, 22:09:47 UTC | geste « Annuler la réservation et rembourser 70,00 € » du lot annuler-rembourser (fil Calendrier), cliqué par Thierry. Relu par cette session en base (lecture seule) : tentative `refunded`, 7000 remboursés par Stripe ; cœur `cancelled` ; **un seul** `recredit +5000 → solde 5000`, motif `annulation_politique`, acteur `dispatcher` (consommateur 5) à 22:10:34 UTC ; carte `active`, fin de validité inchangée (1er décembre 2027, déjà au-delà d'aujourd'hui + 3 mois) |
+
+Cron (`cron_stats`, lecture seule) : 857 passages de `cron` depuis le déploiement
+de B1 (3 décembre, 22:52:39Z) ; dernier relevé à 22:15:24Z le 6 décembre
+(8,7 s, 136 requêtes, 5 appels externes). Le fil Calendrier a relevé sur la carte
+20 le passage de 22:10:24Z, celui qui a porté le recrédit (`dispatch_changements` :
+3 événements, 1 changement).
+
+Observation, hors B1 : `bookings_snapshot.date_annulation` est vide pour cette
+annulation Offline. Le recrédit n'en dépend pas (il a eu lieu) ; à regarder par
+le fil du cœur.
+
+**Lot B1 clos le 6 décembre 2026.**
