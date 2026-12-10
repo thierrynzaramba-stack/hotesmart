@@ -354,6 +354,10 @@ h1, h2, h3, p { margin: 0; }
 .msg-saisie__echeance { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 20px 0; }
 .msg-saisie__echeance .bulle__echeance { margin: 0; }
 .msg-saisie__echeance .bulle__pied { margin: 0; }
+/* Un message traduit (spec-messages-traduction.md §4.4) : la mention « Traduit
+   (…) · Voir l'original » sous le texte, dans la bulle — la bascule agit sur
+   sa bulle seule. Le style de la mention est celui des avis. */
+.bulle .avt-mention { margin-top: 6px; }
 .bulle-meta { align-self: flex-end; display: flex; align-items: center; gap: 5px; font-size: var(--fs-caption); color: var(--muted); margin: 2px 4px 8px; }
 .bulle-meta--voyageur { align-self: flex-start; }
 .bulle-meta .icon { width: 13px; height: 13px; }

@@ -184,6 +184,10 @@ import { infoAAfficher, etatInitial as etatInfoInitial, memeCarte, choisir as ch
 import { corpsBase, propositionsInitiales, propositionsVisibles, corpsEnregistrer, cleErreurBase, MAX_SUJET_BASE, MAX_TEXTE_BASE }
   from '/shared/info-manquante.js'
 import { confirmerDansLaPage, OCCUPEE } from '/shared/confirmer.js'
+// La traduction d'un message (spec-messages-traduction.md §4.4) : le MEME rendu
+// que les avis — traduction visible, original masque, « Traduit (espagnol) ·
+// Voir l'original » —, partage, jamais recopie. La page ne traduit rien.
+import { paire as paireTraduite, mention as mentionTraduite, installer as installerTraductions, basculer as basculerTraduction } from '/shared/avis-traduction.js'
 
 initErrorHandler()
 const t = (k, v) => I18n.t(k, v)
@@ -193,6 +197,100 @@ const icone = (id, cls = 'icon') => `<svg class="${cls}" aria-hidden="true"><use
 const PAGE = 50            // conversations affichées, puis « afficher plus » (spec §3.2)
 // Une date illisible ne fait tomber NI la liste NI le fil.
 const valide = (iso) => iso != null && Number.isFinite(new Date(iso).getTime())
+
+// ─── La traduction d'un message (spec-messages-traduction.md §4.3 et §4.4) ──
+// La langue de lecture est celle d'affichage : le serveur ne renvoie que SA
+// version, a jour, et rien pour un message deja dans cette langue.
+const LANGUES_LECTURE = ['fr', 'en', 'es']
+const langueLue = () => (LANGUES_LECTURE.includes(I18n.lang) ? I18n.lang : 'fr')
+// La cle d'une zone traduite : STABLE d'un rendu a l'autre (le sens, l'instant
+// et le texte du message), pour qu'un « Voir l'original » ouvert le reste
+// apres un repeint (review 1, constat 9).
+function cleDeZone (m) {
+  let h = 5381
+  const s = `${m.direction}|${m.sent_at}|${m.body || ''}`
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0
+  return `msg-${h.toString(36)}`
+}
+// Les zones dont l'hote a demande l'original : reappliquees apres chaque rendu.
+const originauxAffiches = new Set()
+// Le contenu d'une bulle : la traduction visible et l'original masque, avec
+// « Traduit (…) · Voir l'original », dans une zone a elle — ou l'original
+// seul.
+// ⚠ SUR UNE SEULE LIGNE, SANS BLANC ENTRE LES BALISES : `.bulle` est en
+// `pre-wrap`, un retour a la ligne s'y verrait (recette 5 du lot « delai de
+// reponse IA », tests/delai-reponse-ia-messages.test.js).
+function contenuDeBulle (m) {
+  const trad = m && m.traduction && typeof m.traduction.texte === 'string' && m.traduction.texte.trim() ? m.traduction : null
+  if (!trad) return esc((m && m.body) || '')
+  const cle = cleDeZone(m)
+  return `<div class="msg-traduit" data-trad-zone="${cle}">${paireTraduite(m.body || '', trad, (x) => esc(x))}${mentionTraduite({ public: trad }, cle, t, langueLue())}</div>`
+}
+// Apres un rendu du fil : les originaux que l'hote avait demandes.
+function reappliquerOriginaux (deroule) {
+  for (const cle of originauxAffiches) basculerTraduction(deroule, cle, t)
+}
+// ⚠ LA TRADUCTION ARRIVE APRES LE MESSAGE (le cron la pose en 5 minutes au
+// plus). Tant que le fil ouvert a un message de moins de 15 minutes dont la
+// traduction n'est pas REGLEE, la relecture en direct demande les traductions
+// recentes — au plus une fois par minute (review 1, constat 1 : un message
+// francais lu en francais n'a jamais de traduction a montrer, et etait
+// redemande toutes les 5 s pendant 15 minutes).
+const FENETRE_TRADUCTIONS_MS = 15 * 60 * 1000
+const ECART_TRADUCTIONS_MS = 60 * 1000
+function traductionsEnAttente (c, maintenant = Date.now()) {
+  const borne = maintenant - FENETRE_TRADUCTIONS_MS
+  return (c.messages || []).some(m => !m._local && !m.traduction && !m._traductionReglee && String(m.body || '').trim()
+    && valide(m.sent_at) && new Date(m.sent_at).getTime() >= borne)
+}
+// La meme question, bornee dans le temps : faut-il demander a CE cycle ?
+function demanderTraductions (c, maintenant = Date.now()) {
+  if (!traductionsEnAttente(c, maintenant)) return false
+  // Une heure qui recule (sortie de veille) ne bloque pas : on redemande.
+  const ecart = maintenant - direct.traductionsDemandeesLe
+  if (direct.traductionsDemandeesLe && ecart >= 0 && ecart < ECART_TRADUCTIONS_MS) return false
+  direct.traductionsDemandeesLe = maintenant
+  return true
+}
+// ⚠ LE FIL « TENU EN MAIN » SE JUGE SUR LES TROIS ZONES QUE `renderFil`
+// REDESSINE (review 1, constat 2) : le deroule, l'en-tete (son menu ⋯) et le
+// bandeau d'echeance. La meme regle sert au fil en direct (`rafraichirFil`).
+function filEnMain () {
+  const deroule = $('[data-list="fil"]')
+  const actif = document.activeElement
+  const tenus = [deroule, $('[data-bind="fil-entete"]'), $('[data-bind="saisie-echeance"]')]
+  return !!((actif && actif !== document.body && tenus.some(z => z && z.contains(actif)))
+    || tenus.some(z => z && z.querySelector('details[open]')))
+}
+// Repeint le fil en gardant la position de lecture, SANS pastille : rien
+// n'est arrive, un texte a change.
+function repeindreSansPastille () {
+  const deroule = $('[data-list="fil"]')
+  const enBas = deroule.scrollHeight - deroule.scrollTop - deroule.clientHeight < 80
+  const position = deroule.scrollTop
+  renderFil()
+  if (!enBas) deroule.scrollTop = position
+}
+// Pose les traductions arrivees sur les messages deja affiches, reconnus par
+// leur sens, leur instant et leur texte ; un message REGLE ne sera plus
+// demande. Un fil tenu en main n'est pas repeint : la relecture suivante le
+// fera, quand l'hote l'aura lache.
+function appliquerTraductions (c, liste) {
+  if (String(etat.ouverte) !== String(c.bookId)) return
+  let change = false
+  for (const n of liste) {
+    if (!n || (!n.traduction && !n.reglee)) continue
+    const tn = new Date(n.sent_at).getTime()
+    const m = (c.messages || []).find(x => !x._local && !x.traduction && x.direction === n.direction
+      && new Date(x.sent_at).getTime() === tn && (x.body || '') === (n.body || ''))
+    if (!m) continue
+    if (n.traduction) { m.traduction = n.traduction; change = true } else m._traductionReglee = true
+  }
+  if (!change) return
+  if (filEnMain()) { direct.traductionsDifferees = true; return }
+  direct.traductionsDifferees = false
+  repeindreSansPastille()
+}
 const etat = {
   aujourdHui: jourParis(),
   conversations: [], chargementOk: null,
@@ -275,7 +373,7 @@ async function appel (chemin, corpsPost) {
 // ─── Lectures ────────────────────────────────────────────────────────────────
 async function charger () {
   const lectures = [
-    appel(`/api/messages?limit=${PAGE}`).then(r => {
+    appel(`/api/messages?limit=${PAGE}&langue=${langueLue()}`).then(r => {
       etat.conversations = r.conversations || []
       // L'instant de la lecture, horloge SERVEUR : le point de depart du fil en direct.
       etat.luLe = r.lu_le || null
@@ -502,7 +600,7 @@ function renderListe () {
 async function chargerPageSuivante () {
   if (etat.nextBefore == null) { etat.hasMore = false; renderListe(); return }
   try {
-    const r = await appel(`/api/messages?limit=${PAGE}&before=${encodeURIComponent(etat.nextBefore)}&before_id=${encodeURIComponent(etat.nextBeforeId || '')}`)
+    const r = await appel(`/api/messages?limit=${PAGE}&before=${encodeURIComponent(etat.nextBefore)}&before_id=${encodeURIComponent(etat.nextBeforeId || '')}&langue=${langueLue()}`)
     const connus = new Set(etat.conversations.map(c => String(c.bookId)))
     for (const c of r.conversations || []) {
       if (connus.has(String(c.bookId))) continue
@@ -676,7 +774,7 @@ function renderFil () {
       const m = e.m
       const voyageur = m.direction === 'inbound'
       const robot = !voyageur && (m.kind === 'auto' || /^ia_/.test(String(m.origine || '')))
-      morceaux.push(`<div class="bulle ${voyageur ? 'bulle--voyageur' : 'bulle--hote'}">${esc(m.body || '')}</div>
+      morceaux.push(`<div class="bulle ${voyageur ? 'bulle--voyageur' : 'bulle--hote'}">${contenuDeBulle(m)}</div>
         <span class="bulle-meta${voyageur ? ' bulle-meta--voyageur' : ''}">${robot ? icone('i-ai') : ''}${esc(valide(m.sent_at) ? I18n.time(new Date(m.sent_at)) : '')}</span>`)
     }
     return morceaux.join('')
@@ -740,6 +838,10 @@ function renderFil () {
   // AU-DESSUS, et chacun raccourcit la colonne. Descendre avant laissait le
   // dernier message coupe d'environ 70 px au premier fil ouvert (et par le
   // lien ?conv= de l'accueil). Invisible tant que la page entiere defilait.
+  // Les « Voir l'original » que l'hote avait ouverts restent ouverts — AVANT
+  // la descente (review 2, constat 3) : un original plus long change la
+  // hauteur, et la descente doit rester le dernier geste.
+  reappliquerOriginaux(deroule)
   deroule.scrollTop = deroule.scrollHeight
 }
 
@@ -4188,6 +4290,11 @@ const direct = {
   dernierConnu: null,      // instant du message le plus récent que la LISTE connaît
   derniereListe: 0,        // dernière relecture de la liste (au plus une par minute)
   differe: false,          // un rendu attend que l'hôte ait fini avec un élément du fil
+  // La traduction des messages (spec-messages-traduction.md §4.3) : la
+  // derniere demande des traductions recentes (au plus une par minute), et une
+  // traduction posee pendant que l'hote tenait le fil, a repeindre.
+  traductionsDemandeesLe: 0,
+  traductionsDifferees: false,
   generation: 0,           // change à chaque changement de fil : la réponse d'avant est jetée
   // Propositions closes ou retirées par la page, avec le NUMÉRO du retrait
   // (reviews 1 et 2) : une réponse lue AVANT le retrait ne les ressuscite pas,
@@ -4225,10 +4332,11 @@ async function relireDirect () {
   direct.enCours = true
   const generation = direct.generation
   const c = conversationOuverte()
-  const params = new URLSearchParams({ direct: '1' })
+  const params = new URLSearchParams({ direct: '1', langue: langueLue() })
   const lueA = ++direct.tic
   if (c) {
     params.set('fil', String(c.bookId))
+    if (demanderTraductions(c)) params.set('traductions', '1')
     // Le curseur d'insertion rendu par le serveur ; au premier cycle d'un fil,
     // l'instant de la lecture de la liste (review 1, constat 3).
     params.set('depuis', c._curseur || recul(c._luLe || etat.luLe))
@@ -4240,6 +4348,9 @@ async function relireDirect () {
     // Règle 6 : la réponse d'un fil qu'on a quitté entre-temps est jetée.
     if (generation !== direct.generation) return
     if (c && Array.isArray(r.messages)) appliquerFil(c, r, lueA)
+    if (c && Array.isArray(r.traductions)) appliquerTraductions(c, r.traductions)
+    // Une traduction posee pendant que l'hote tenait le fil : repeinte des qu'il l'a lache.
+    if (c && direct.traductionsDifferees && !filEnMain()) { direct.traductionsDifferees = false; repeindreSansPastille() }
     if (r.dernier) await traiterDernier(r.dernier)
     if (direct.differe) rafraichirFil()
   } catch (e) {
@@ -4284,14 +4395,11 @@ function appliquerFil (c, r, lueA = ++direct.tic) {
 // défilement est respecté.
 function rafraichirFil () {
   const deroule = $('[data-list="fil"]')
-  const actif = document.activeElement
   // ⚠ LE FIL DÉROULÉ, L'EN-TÊTE (son menu ⋯) ET LE BANDEAU D'ÉCHÉANCE : les
   // trois sont redessinés par `renderFil` (review 1, constat 6). La saisie,
-  // elle, ne l'est pas : on peut taper pendant qu'un message arrive.
-  const tenus = [deroule, $('[data-bind="fil-entete"]'), $('[data-bind="saisie-echeance"]')]
-  const enMain = (actif && actif !== document.body && tenus.some(z => z && z.contains(actif)))
-    || tenus.some(z => z && z.querySelector('details[open]'))
-  if (enMain) { direct.differe = true; montrerPastille(true); return }
+  // elle, ne l'est pas : on peut taper pendant qu'un message arrive. La règle
+  // est `filEnMain()`, partagée avec la pose des traductions.
+  if (filEnMain()) { direct.differe = true; montrerPastille(true); return }
   direct.differe = false
   const enBas = deroule.scrollHeight - deroule.scrollTop - deroule.clientHeight < 80
   const position = deroule.scrollTop
@@ -4314,7 +4422,7 @@ async function traiterDernier (dernier) {
 // minute, et seulement quand le serveur annonce du neuf. Les pages suivantes
 // déjà chargées restent ; le fil ouvert garde ses bulles locales.
 async function relireListe (dernier) {
-  const r = await appel(`/api/messages?limit=${PAGE}`)
+  const r = await appel(`/api/messages?limit=${PAGE}&langue=${langueLue()}`)
   // Chaque conversation porte l'instant de la lecture qui a produit ses
   // messages : le premier cycle de SON fil part de la (review 2, constat 5).
   for (const n of r.conversations || []) n._luLe = r.lu_le || null
@@ -4361,6 +4469,10 @@ function marquerLuDirect (c) {
 function changerDeFilDirect () {
   direct.generation++
   direct.differe = false
+  // Le nouveau fil a ses propres traductions a demander, tout de suite, et
+  // rien a repeindre de l'ancien (review 2, constat 6).
+  direct.traductionsDemandeesLe = 0
+  direct.traductionsDifferees = false
   montrerPastille(false)
   planifierDirect()
 }
@@ -4420,6 +4532,17 @@ async function init () {
   if (!session) return
   await I18n.init()
   document.addEventListener('i18n:changed', () => location.reload())
+  // « Voir l'original » / « Voir la traduction » : une bascule deleguee sur le
+  // fil, qui survit aux repeints (shared/avis-traduction.js).
+  installerTraductions($('[data-list="fil"]'), t)
+  // …et la page retient lesquelles montrent l'original (apres la bascule du
+  // module, qui vient d'ecrire l'etat sur le bouton).
+  $('[data-list="fil"]').addEventListener('click', (ev) => {
+    const b = ev.target && ev.target.closest ? ev.target.closest('[data-trad-bascule]') : null
+    if (!b) return
+    if (b.dataset.original === '1') originauxAffiches.add(b.dataset.tradBascule)
+    else originauxAffiches.delete(b.dataset.tradBascule)
+  })
   const user = await getUser()
   $('[data-bind="initials"]').textContent = (user?.email || '').slice(0, 2).toUpperCase()
   HSNav.renderMenu({
