@@ -1709,8 +1709,12 @@ servi) et le médiateur de la consommation, absent du texte.
   l'ouverture de la page** (409 `conditions_changees`, version ou empreinte
   différente) — aucune Session Stripe n'est créée. Accepté : la version et
   l'empreinte partent dans les metadata de la Session
-  (`conditions_version`, `conditions_empreinte`, avec `lang`). **C'est la
-  preuve**, retrouvable dans Stripe pour chaque achat. Aucune migration.
+  (`conditions_version`, `conditions_empreinte`, `conditions_offre` =
+  minimum/maximum/mois/devise de l'offre à l'achat, avec `lang`). C'est la
+  preuve de QUEL texte a été accepté, retrouvable dans Stripe pour chaque
+  achat. ⚠ Le texte lui-même n'est pas archivé : il se régénère depuis la
+  version et `conditions_offre`, sauf si le vendeur a changé depuis (dette à
+  numéroter, review constat 2). Aucune migration.
 - `pages/offrir.html` : une case « J'ai lu et j'accepte les conditions de
   vente », **non cochée d'avance**, un lien « Lire les conditions de vente »
   qui ouvre une fenêtre (texte du serveur, en `textContent` ; Échap, clic
@@ -1723,6 +1727,18 @@ vendeur) ; puis le vendeur écrit dans l'offre, sur staging pour la recette,
 en production après le go — SQL dans `docs/recette/recette-bons-cadeaux-conditions.md`.
 Dans les deux ordres, rien ne casse : une offre sans vendeur vend comme
 avant, et un vendeur posé sous l'ancien code est ignoré.
+
+**Article 6 corrigé après la review** (constat 1, décision de Thierry du
+10 décembre 2026, « dire la vraie règle ») : la première version disait « La
+date de fin de la carte ne change pas » ; or le recrédit prolonge une carte
+à qui il reste moins de 3 mois jusqu'à 3 mois après le recrédit (D12,
+`bon_recrediter`). Le texte dit désormais : « S'il reste moins de 3 mois de
+validité, la carte est prolongée jusqu'à 3 mois après le recrédit. » Un test
+relit la règle dans la migration B1 : si elle change, il rougit.
+
+**À signaler à Thierry, sans rouvrir le fond** : l'offre couvre aussi Ofuro
+Futari, détenu avec son épouse, dont le statut est soumis à son avocat ; le
+vendeur écrit est son entreprise individuelle.
 
 **Reste hors lot** : la page « Infos et conditions » (`/utiliser`, le petit
 QR de la carte) ne montre pas encore le texte complet ; le lien vers les
@@ -1747,3 +1763,10 @@ conditions dans l'e-mail de la carte non plus.
 | appels API de la page | 1 | à mesurer à la recette |
 | `GET /api/bon-public?page=offrir` | 1 749 octets, 230 à 355 ms | à mesurer à la recette (attendu : + environ 7 Ko avec le vendeur) |
 | page `offrir.html` | 21 703 octets | à mesurer à la recette |
+
+### 18.2 Review (une, indépendante ; trace : `docs/recette/reviews-bons-cadeaux-conditions.md`)
+
+Aucun constat de sécurité. Le constat 1 (article 6 faux) a été tranché par
+Thierry ; les autres sont corrigés sans nouvelle review, sauf le 2 (texte non
+archivé), réduit par `conditions_offre` et laissé en dette, et le 8 (passage
+de version), traité par l'ordre de mise en place (recette §1).

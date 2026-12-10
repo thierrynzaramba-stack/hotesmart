@@ -380,8 +380,12 @@ améliorera »), neuf articles, en français, anglais et espagnol :
 - **Le serveur exige l'acceptation** du texte COURANT de la langue de
   l'acheteur : 400 `conditions_non_acceptees`, 409 `conditions_changees` ;
   aucune Session sans elle. La case de la page n'est qu'un confort.
-- **La preuve** : `conditions_version` et `conditions_empreinte` dans les
-  metadata de la Session Stripe, avec `lang`.
+- **La preuve** : `conditions_version`, `conditions_empreinte` et
+  `conditions_offre` (min/max/mois/devise) dans les metadata de la Session
+  Stripe, avec `lang`. Le texte n'est pas archivé : il se régénère, sauf si le
+  vendeur a changé (dette).
+- **Article 6 = la règle du recrédit en base** (D12, prolongation à 3 mois) ;
+  un test relit la migration B1.
 - **À confirmer par l'avocat** : la rétractation et le médiateur de la
   consommation.
 

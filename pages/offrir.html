@@ -67,10 +67,11 @@
   .accord { display: flex; align-items: flex-start; gap: 10px; }
   .accord input { width: 20px; min-height: 20px; height: 20px; margin: 2px 0 0; padding: 0; flex: none; accent-color: var(--rose); }
   .accord label { text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 500; color: var(--nuit); margin: 0; }
-  .lien { border: 0; background: none; padding: 0; font: inherit; font-size: 14px; font-weight: 500; color: var(--rose); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; align-self: flex-start; min-height: 32px; }
+  .lien { border: 0; background: none; padding: 0; font: inherit; font-size: 14px; font-weight: 500; color: var(--rose); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; align-self: flex-start; min-height: 44px; }
   .fenetre { position: fixed; inset: 0; background: rgba(27, 35, 64, .45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
   .fenetre-boite { background: #fff; border-radius: 16px; max-width: 640px; width: 100%; max-height: 88vh; overflow: auto; padding: 22px 22px 18px; }
-  .fenetre-boite h2 { font-family: Outfit, sans-serif; font-weight: 700; font-size: 22px; line-height: 1.2; margin: 0 0 4px; }
+  .fenetre-boite h2 { font-family: Outfit, sans-serif; font-weight: 700; font-size: 22px; line-height: 1.2; margin: 0 0 4px; outline: none; }
+  body.fenetre-ouverte { overflow: hidden; }
   .fenetre-boite .cv-version { font-size: 13px; color: var(--texte2); margin: 0 0 14px; }
   .fenetre-boite h3 { font-size: 14px; font-weight: 600; margin: 14px 0 2px; }
   .fenetre-boite p { font-size: 14px; margin: 0; }
@@ -126,7 +127,7 @@
 </div>
 <div class="fenetre" id="fenetre" role="dialog" aria-modal="true" aria-labelledby="cv-titre" hidden>
   <div class="fenetre-boite">
-    <h2 id="cv-titre"></h2>
+    <h2 id="cv-titre" tabindex="-1"></h2>
     <p class="cv-version" id="cv-version"></p>
     <div id="cv-articles"></div>
     <button type="button" class="fermer" id="fermer-conditions"></button>
@@ -241,7 +242,12 @@ function langues () {
   Object.keys(T).forEach(function (l) {
     var b = document.createElement('button');
     b.type = 'button'; b.textContent = T[l]._nom; b.setAttribute('aria-pressed', String(l === langue));
-    b.addEventListener('click', function () { langue = l; document.documentElement.lang = l; rendre(); });
+    b.addEventListener('click', function () {
+      // L'acceptation vaut pour le texte d'UNE langue (review du lot, constat
+      // 7) : changer de langue decoche, l'acheteur accepte ce qu'il lit.
+      if (l !== langue && $('accepte')) $('accepte').checked = false;
+      langue = l; document.documentElement.lang = l; rendre();
+    });
     g.appendChild(b);
   });
 }
@@ -340,16 +346,22 @@ function remplirConditions () {
     z.appendChild(h); z.appendChild(p);
   });
 }
-var ouvreur = null;
+// La fenetre s'ouvre EN HAUT du texte : le focus va sur le titre, pas sur
+// « Fermer » au bout d'une boite qui defile (review du lot, constat 3). Le
+// fond ne defile plus, et le focus ne s'echappe pas derriere le voile. A la
+// fermeture, il revient TOUJOURS sur le lien — Safari ne donne pas le focus a
+// un bouton clique (constat 4).
 function ouvrirConditions () {
-  ouvreur = document.activeElement;
   remplirConditions();
   $('fenetre').hidden = false;
-  $('fermer-conditions').focus();
+  document.body.classList.add('fenetre-ouverte');
+  $('fenetre').querySelector('.fenetre-boite').scrollTop = 0;
+  $('cv-titre').focus();
 }
 function fermerConditions () {
   $('fenetre').hidden = true;
-  if (ouvreur && ouvreur.focus) ouvreur.focus();
+  document.body.classList.remove('fenetre-ouverte');
+  $('ouvrir-conditions').focus();
 }
 
 function erreur (code) {
@@ -432,6 +444,9 @@ $('ouvrir-conditions').addEventListener('click', ouvrirConditions);
 $('fermer-conditions').addEventListener('click', fermerConditions);
 $('fenetre').addEventListener('click', function (e) { if (e.target === $('fenetre')) fermerConditions(); });
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('fenetre').hidden) fermerConditions(); });
+document.addEventListener('focusin', function (e) {
+  if (!$('fenetre').hidden && !$('fenetre').contains(e.target)) $('cv-titre').focus();
+});
 charger();
 </script>
 </body>

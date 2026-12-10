@@ -8,6 +8,12 @@ apparaissent quand le SQL ci-dessous pose le vendeur dans l'offre.
 
 ## 1. Poser le vendeur dans l'offre
 
+⚠ **Après le déploiement, et pas dans la foulée** (review, constat 8) : une
+page d'achat ouverte AVANT le déploiement n'a pas la case ; si le vendeur est
+posé pendant qu'elle est ouverte, son achat est refusé avec « Le paiement n'a
+pas pu démarrer » jusqu'à ce que l'acheteur recharge. Laisser passer une
+heure entre le déploiement et ce SQL.
+
 À coller dans l'éditeur SQL Supabase (staging pour la recette, production
 après le go). Lignes courtes : collage manuel.
 
@@ -53,12 +59,14 @@ returning name;
    conditions de vente ».
 2. Cliquer le lien : la fenêtre montre « Conditions de vente des cartes
    cadeaux », « Version du 10 décembre 2026 », les neuf articles, avec
-   « de 50 € à 500 € » et « 12 mois ». Échap la ferme.
-3. Changer de langue (ES, EN) : la case, le lien et la fenêtre suivent.
+   « de 50 € à 500 € », « 12 mois » et, à l'article 6, la prolongation à
+   3 mois. La fenêtre s'ouvre en haut du texte ; Échap la ferme.
+3. Changer de langue (ES, EN) : la case, le lien et la fenêtre suivent, et
+   la case se décoche.
 4. Remplir le formulaire **sans** cocher, payer : message « Cochez la case
    pour accepter les conditions de vente. », aucune page de paiement.
 5. Cocher, payer : la page de paiement Stripe (test) s'ouvre.
-6. Dans Stripe (test), la Session porte `conditions_version = 2026-12-10` et
-   `conditions_empreinte`.
+6. Dans Stripe (test), la Session porte `conditions_version = 2026-12-10`,
+   `conditions_empreinte` et `conditions_offre = 5000/50000/12/EUR`.
 7. Mesure APRÈS (spec §18.1) : appels, octets de `GET /api/bon-public`,
    octets de la page.

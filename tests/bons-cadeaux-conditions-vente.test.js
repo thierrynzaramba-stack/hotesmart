@@ -54,7 +54,10 @@ test('LE TEST QUI COMPTE : le texte français est celui que Thierry a validé, m
     ['Envoi', 'La carte est envoyée par e-mail à l’adresse indiquée dès la confirmation du paiement.'],
     ['Validité et utilisation', 'Valable 12 mois à partir de la date de début choisie à l’achat. Utilisable en une ou plusieurs fois, selon les disponibilités, au tarif du jour de la réservation. Si le séjour coûte plus, le complément se paie en ligne. Le solde non utilisé à la date de fin est perdu.'],
     ['Rétractation', 'Vous pouvez annuler l’achat dans les 14 jours, tant que la carte n’a pas servi : remboursement intégral sur demande à coeurdevie65@gmail.com. Ensuite, la carte n’est ni remboursable ni échangeable contre de l’argent.'],
-    ['Annulation d’un séjour', 'Si un séjour payé avec la carte est annulé dans le délai prévu par la politique d’annulation du logement, le montant payé par la carte y est recrédité. La date de fin de la carte ne change pas.'],
+    // Article 6 : la vraie règle du recrédit (D12, bon_recrediter : fin =
+    // max(fin, recrédit + 3 mois)) — décision de Thierry du 10 décembre 2026,
+    // après la review (constat 1 : l'ancienne phrase disait le contraire).
+    ['Annulation d’un séjour', 'Si un séjour payé avec la carte est annulé dans le délai prévu par la politique d’annulation du logement, le montant payé par la carte y est recrédité. S’il reste moins de 3 mois de validité, la carte est prolongée jusqu’à 3 mois après le recrédit.'],
     ['Transmission et perte', 'La carte peut être offerte ou transmise. Son code vaut paiement : gardez-le comme de l’argent. En cas de perte, l’acheteur peut demander un nouvel envoi à coeurdevie65@gmail.com.'],
     ['Données personnelles', 'Le nom et l’e-mail servent uniquement à la vente, à l’envoi et à l’utilisation de la carte.'],
     ['Réclamations', 'coeurdevie65@gmail.com.']
@@ -69,6 +72,34 @@ test('LE TEST QUI COMPTE : les montants et la durée viennent de L\'OFFRE, jamai
   assert.notEqual(c.empreinte, CV.conditionsVente(OFFRE, 'fr').empreinte, 'un autre texte, une autre empreinte')
   assert.match(CV.conditionsVente({ ...OFFRE, validity_months: 6 }, 'en').articles[3].texte, /^Valid for 6 months /)
   assert.match(CV.conditionsVente({ ...OFFRE, validity_months: 6 }, 'es').articles[3].texte, /^Válida 6 meses /)
+})
+
+test('LE TEST QUI COMPTE : l\'article 6 dit la règle du recrédit qui est EN BASE (prolongation à 3 mois, D12)', () => {
+  const sql = fs.readFileSync(path.join(__dirname, '..', 'migrations', '2026-12-02-bons-cadeaux-b1.sql'), 'utf8')
+  assert.match(sql, /v_fin := greatest\(v\.expires_on,[\s\S]{0,80}interval '3 months'/, 'la règle de la base a changé : relire l\'article 6')
+  for (const [l, re] of [['fr', /moins de 3 mois de validité, la carte est prolongée jusqu’à 3 mois après le recrédit/],
+    ['en', /less than 3 months of validity remain, the gift card is extended to 3 months after the credit/],
+    ['es', /menos de 3 meses de validez, la tarjeta se prolonga hasta 3 meses después del abono/]]) {
+    assert.match(CV.conditionsVente(OFFRE, l).articles[5].texte, re, l)
+    assert.ok(!/ne change pas|does not change|no cambia/.test(CV.conditionsVente(OFFRE, l).articles[5].texte), l)
+  }
+})
+
+test('un montant non entier s\'écrit au centime, jamais arrondi', () => {
+  const c = CV.conditionsVente({ ...OFFRE, min_cents: 2550, max_cents: 50050 }, 'fr')
+  assert.match(n(c.articles[1].texte), /^Carte cadeau de 25,50 € à 500,50 €,/)
+})
+
+test('un vendeur présent mais incomplet coupe les conditions EN LE DISANT', () => {
+  const avant = console.error
+  const dits = []
+  console.error = (...a) => dits.push(a.join(' '))
+  try {
+    assert.equal(CV.conditionsVente({ ...OFFRE, content: { ...OFFRE.content, vendeur: { ...VENDEUR, email: 'x@gmail' } } }, 'fr'), null)
+    assert.equal(CV.conditionsVente({ ...OFFRE, content: { fr: {} } }, 'fr'), null)
+  } finally { console.error = avant }
+  assert.equal(dits.length, 1, 'un vendeur absent ne dit rien ; un vendeur incomplet, si')
+  assert.match(dits[0], /vendeur incomplet/)
 })
 
 test('trois langues, neuf articles chacune, même vendeur et même e-mail', () => {
@@ -223,6 +254,9 @@ test('LE TEST QUI COMPTE : accepté, la PREUVE part avec le paiement — version
   assert.equal(p.metadata.conditions_version, '2026-12-10')
   assert.equal(p.metadata.conditions_empreinte, CV.conditionsVente(OFFRE, 'es').empreinte)
   assert.equal(p.metadata.lang, 'es', 'la langue du texte accepté est dans les metadata')
+  // Le texte n'est pas archivé : les paramètres de l'offre au moment de
+  // l'achat partent avec la preuve (review, constat 2).
+  assert.equal(p.metadata.conditions_offre, '5000/50000/12/EUR')
   // Les metadata de la Charge ne changent pas (le webhook des remboursements).
   assert.deepEqual(p.payment_intent_data.metadata, { source: 'hotesmart-bon', offer_id: 'offre-1' })
 })
@@ -323,18 +357,51 @@ test('la fenêtre affiche le texte du serveur, en TEXTE, dans la langue de la pa
   assert.equal(titres.length, 9)
   assert.equal(titres[0], '1. Vendeur')
   assert.equal(p.d.querySelector('#cv-articles img'), null, 'aucune balise injectée')
-  assert.equal(p.w.__pirate, undefined)
-  assert.equal(p.d.activeElement, p.d.getElementById('fermer-conditions'))
+  assert.equal(p.d.querySelectorAll('#cv-articles p')[8].textContent, '<img src=x onerror="window.__pirate=1">', 'le texte tel quel')
+  // Le focus va sur le TITRE, en haut du texte (review, constat 3), et le
+  // fond ne défile plus.
+  assert.equal(p.d.activeElement, p.d.getElementById('cv-titre'))
+  assert.ok(p.d.body.classList.contains('fenetre-ouverte'))
   // La langue change pendant la lecture : le texte suit.
   ;[...p.d.querySelectorAll('#langues button')].find(b => b.textContent === 'ES').click()
   assert.equal(p.d.getElementById('cv-titre').textContent, 'Condiciones de venta de las tarjetas regalo')
   p.d.dispatchEvent(new p.w.KeyboardEvent('keydown', { key: 'Escape' }))
   assert.equal(f.hidden, true)
+  // Le focus revient TOUJOURS sur le lien, même si le clic ne le lui avait pas
+  // donné (Safari ; dans jsdom, `click()` ne le donne pas non plus) — constat 4.
+  assert.equal(p.d.activeElement, p.d.getElementById('ouvrir-conditions'))
+  assert.ok(!p.d.body.classList.contains('fenetre-ouverte'))
   p.d.getElementById('ouvrir-conditions').click()
   p.d.getElementById('fermer-conditions').click()
   assert.equal(f.hidden, true)
+  // Un clic sur le voile ferme ; un clic DANS la boîte, non.
+  p.d.getElementById('ouvrir-conditions').click()
+  p.d.getElementById('cv-articles').click()
+  assert.equal(f.hidden, false)
+  f.dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }))
+  assert.equal(f.hidden, true)
+  // Le focus ne s'échappe pas derrière le voile.
+  p.d.getElementById('ouvrir-conditions').click()
+  p.d.getElementById('nom').focus()
+  assert.equal(p.d.activeElement, p.d.getElementById('cv-titre'))
+  p.d.getElementById('fermer-conditions').click()
   // Ouvrir la fenêtre ne coche RIEN.
   assert.equal(p.d.getElementById('accepte').checked, false)
+})
+
+test('changer de langue DÉCOCHE la case : on accepte le texte qu\'on lit (review, constat 7)', async () => {
+  const p = chargerPage(`https://hote.test/offrir/${JETON_OFFRE}`, (u) => {
+    if (u.startsWith('/api/bon-public?')) return { status: 200, corps: OFFRE_PAGE(CV.conditionsDesLangues(OFFRE)) }
+  })
+  await attendre()
+  p.d.getElementById('accepte').checked = true
+  ;[...p.d.querySelectorAll('#langues button')].find(b => b.textContent === 'EN').click()
+  assert.equal(p.d.getElementById('accepte').checked, false)
+  assert.equal(p.d.getElementById('l-accepte').textContent, 'I have read and accept the terms of sale')
+  // Recliquer la MÊME langue ne décoche pas.
+  p.d.getElementById('accepte').checked = true
+  ;[...p.d.querySelectorAll('#langues button')].find(b => b.textContent === 'EN').click()
+  assert.equal(p.d.getElementById('accepte').checked, true)
 })
 
 test('un texte changé (409) : la page relit l\'offre, DÉCOCHE la case et le dit', async () => {

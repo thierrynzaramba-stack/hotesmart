@@ -392,9 +392,14 @@ async function acheter (body, res) {
   }
   // La PREUVE de l'acceptation, avec le paiement : la version et l'empreinte
   // du texte accepte (dans la langue `lang` ci-dessus).
+  // ⚠ LE TEXTE N'EST PAS ARCHIVE (review du lot, constat 2) : il depend des
+  // champs modifiables de l'offre. Les parametres de l'offre au moment de
+  // l'achat partent donc avec la preuve, pour qu'on puisse le regenerer avec
+  // la version ; seul le vendeur n'y est pas (dette notee, spec §18).
   if (accord.exigees) {
     metadata.conditions_version = accord.version
     metadata.conditions_empreinte = accord.empreinte
+    metadata.conditions_offre = `${offre.min_cents}/${offre.max_cents}/${offre.validity_months}/${String(offre.currency || 'EUR').toUpperCase()}`
   }
 
   // ⚠ UN DOUBLE CLIC NE CREE PAS DEUX SESSIONS : meme demande dans la meme
