@@ -300,6 +300,8 @@ function monter ({ appel = async () => ({}), titulaire = true, ecriture = true, 
       // Le fil en direct : le cycle, son etat, et son demarrage.
       relireDirect, planifierDirect, direct, demarrerDirect, changerDeFilDirect, indexerTaches,
       relireListe, chargerPageSuivante,
+      // La traduction d'un message (spec-messages-traduction.md §4.3 et §4.4).
+      traductionsEnAttente, appliquerTraductions,
       // Information manquante : l'envoi de la saisie, le bouton « IA » et son
       // « Annuler » (la carte, elle, se clique dans le fil).
       envoyer, redigerBrouillon, annulerIA, peindreSaisieIA, apresFrappeSaisie,

@@ -203,15 +203,18 @@ const valide = (iso) => iso != null && Number.isFinite(new Date(iso).getTime())
 // version, a jour, et rien pour un message deja dans cette langue.
 const LANGUES_LECTURE = ['fr', 'en', 'es']
 const langueLue = () => (LANGUES_LECTURE.includes(I18n.lang) ? I18n.lang : 'fr')
-// La fin de la balise d'une bulle et son contenu : la traduction visible et
-// l'original masque, avec « Traduit (…) · Voir l'original » — ou l'original
+// Le contenu d'une bulle : la traduction visible et l'original masque, avec
+// « Traduit (…) · Voir l'original », dans une zone a elle — ou l'original
 // seul. La cle de zone ne sert qu'a la bascule : elle change a chaque rendu.
+// ⚠ SUR UNE SEULE LIGNE, SANS BLANC ENTRE LES BALISES : `.bulle` est en
+// `pre-wrap`, un retour a la ligne s'y verrait (recette 5 du lot « delai de
+// reponse IA », tests/delai-reponse-ia-messages.test.js).
 let zonesTraduites = 0
-function bulleTraduite (m) {
+function contenuDeBulle (m) {
   const trad = m && m.traduction && typeof m.traduction.texte === 'string' && m.traduction.texte.trim() ? m.traduction : null
-  if (!trad) return `>${esc((m && m.body) || '')}`
+  if (!trad) return esc((m && m.body) || '')
   const cle = `msg-${++zonesTraduites}`
-  return ` data-trad-zone="${cle}">${paireTraduite(m.body || '', trad, (x) => esc(x))}${mentionTraduite({ public: trad }, cle, t, langueLue())}`
+  return `<div class="msg-traduit" data-trad-zone="${cle}">${paireTraduite(m.body || '', trad, (x) => esc(x))}${mentionTraduite({ public: trad }, cle, t, langueLue())}</div>`
 }
 // ⚠ LA TRADUCTION ARRIVE APRES LE MESSAGE (le cron la pose en 5 minutes au
 // plus). Tant que le fil ouvert a un message de moins de 15 minutes sans
@@ -730,7 +733,7 @@ function renderFil () {
       const m = e.m
       const voyageur = m.direction === 'inbound'
       const robot = !voyageur && (m.kind === 'auto' || /^ia_/.test(String(m.origine || '')))
-      morceaux.push(`<div class="bulle ${voyageur ? 'bulle--voyageur' : 'bulle--hote'}"${bulleTraduite(m)}</div>
+      morceaux.push(`<div class="bulle ${voyageur ? 'bulle--voyageur' : 'bulle--hote'}">${contenuDeBulle(m)}</div>
         <span class="bulle-meta${voyageur ? ' bulle-meta--voyageur' : ''}">${robot ? icone('i-ai') : ''}${esc(valide(m.sent_at) ? I18n.time(new Date(m.sent_at)) : '')}</span>`)
     }
     return morceaux.join('')
