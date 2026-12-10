@@ -1886,8 +1886,8 @@ Menu ≡ et `/apps/sms` : sans objet au-delà du point 8 (un renvoi ne lit rien)
   sans appel à Seam. Le titulaire et un membre « tous les logements » la
   gardent. Cela ferme la voie du RATTACHEMENT du constat 1 : une serrure
   qu'un membre rattacherait à son logement reste rattachée au sien, donc
-  écartée. **La voie de l'APPAREIL, elle, reste ouverte** (relecture 2,
-  constat 1, §15.9) : voir Q14.
+  écartée. **La voie de l'APPAREIL** (relecture 2, constat 1, §15.9) est
+  fermée par Q14 : seul le titulaire écrit une serrure.
 - **Q13 — Le droit du bouton « Codes d'accès »** : `reservations` en écriture
   seul, ou en plus `reglages` en lecture (le bloc des serrures) ? (Constat 4.)
   **Tranchée le 9 décembre 2026 : `reservations` en écriture seul.** La fiche
@@ -2107,7 +2107,8 @@ fournisseur), 7 (guide). Le test `Server-Timing` lit bien l'exécution :
 hors comptage, l'en-tête dirait « null requêtes » et la forme `\d+
 requêtes` rougirait.
 
-**Constat 1 : en attente de Thierry (Q14).** Il n'y aura pas de troisième
+**Constat 1 : Q14 tranchée (a) — migration ci-dessous ; fermé quand son
+contrôle est vert sur la base.** Il n'y aura pas de troisième
 relecture : si la migration est retenue, sa preuve est son script de
 vérification (un PATCH d'un membre limité refusé, celui du titulaire
 accepté), sur staging puis en production.
@@ -2119,6 +2120,19 @@ accepté), sur staging puis en production.
   et en obtenir les codes. Aucun écran n'écrit `locks` aujourd'hui.
   (a) Réserver ces écritures au titulaire, par une migration ; (b) accepter
   le risque et l'écrire ici.
+  **Tranchée le 10 décembre 2026 : (a), réserver au titulaire.** Migration
+  `migrations/2026-12-10-serrures-ecriture-titulaire.sql` : `locks_write`
+  devient `auth.uid() = user_id` (lecture inchangée). Contrôle
+  `migrations/2026-12-10-controle-serrures-ecriture-titulaire.sql`, en
+  lecture seule (transaction annulée) : la politique, puis un ESSAI
+  d'écriture sous le rôle des navigateurs — un autre que le titulaire
+  modifie 0 serrure, le titulaire 1. **À appliquer sur staging avant la
+  recette, et en production sur go de Thierry AVANT le merge** ; le contrôle
+  doit rendre 4 lignes `ok = true` sur chaque base. C'est la preuve du
+  correctif (pas de troisième relecture). Coût fonctionnel nul : aucun code
+  navigateur n'écrit `locks` (test). Effet de bord voulu : le cron des codes
+  d'arrivée lit lui aussi `locks.seam_device_id`, que plus personne d'autre
+  que le titulaire ne peut changer.
 
 ## 1. SÉCURITÉ — un membre limité à un logement peut atteindre la serrure d'un autre logement en la rattachant au sien
 
