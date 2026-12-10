@@ -359,6 +359,10 @@ après une annulation une ligne « Carte cadeau » : `recréditée de X le J`,
 - **La parité est tenue par un test** (`tests/dispatch-carte-cadeau.test.js`) :
   le consommateur 5 et `etatDuRecredit` sur les mêmes données, cinq politiques,
   été et hiver, aux heures où le jour bascule.
+- ⚠ **Le calendrier n'ouvre pas une réservation annulée** (`mapResa` la
+  masque) : la ligne d'état n'y est visible que sur une réservation rétablie
+  après un recrédit. Décision de Thierry du 9 décembre 2026 : garder pour plus
+  tard, visible quand la fiche d'une annulée pourra s'ouvrir (dette 194).
 - **Coût** : la tentative se lit en parallèle de la réservation, filtrée
   `gift_card_cents > 0` (index partiel `booking_attempts_carte_resa_idx`) :
   +1 requête sur toute fiche ; +2 pour une vente par carte au titulaire (fin

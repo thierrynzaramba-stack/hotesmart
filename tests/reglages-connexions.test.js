@@ -704,6 +704,19 @@ test('recette du 9 décembre 2026 : au téléphone, le menu des logements des de
   assert.match(regle[1], /max-width:\s*100%/)
 })
 
+test('revérification du 9 décembre 2026 : la RANGÉE du menu peut descendre sous sa largeur de contenu — sinon max-width: 100 % ne borne rien', () => {
+  // Mesuré à 390 px sur staging : menu de 314 px dans une carte de 294 px,
+  // avec la règle ci-dessus en place. La rangée (`.rgl-gestes`, élément flex
+  // de `.rgl-tete-carte`) gardait `min-width: auto`, donc la largeur du menu.
+  const page = lire('pages/settings.html')
+  const regle = page.match(/\.rgl-tete-carte > \.rgl-gestes \{([^}]*)\}/)
+  assert.ok(regle, 'la règle de la rangée existe')
+  assert.match(regle[1], /min-width:\s*0/)
+  assert.match(regle[1], /max-width:\s*100%/)
+  // Et le menu vit bien dans cette rangée, dans cet en-tête.
+  assert.match(page, /<div class="rgl-tete-carte">[\s\S]{0,600}<div class="rgl-gestes">\s*<select class="f rgl-filtre" id="sms-filtre"/)
+})
+
 test('décision de Thierry (8 décembre 2026) : sur /logements vide, « Relier Airbnb ou Booking.com » mène à la CRÉATION d\'un logement, et l\'aide dit pourquoi', async () => {
   // La rubrique Connexions ne porte plus Airbnb ni Booking (Q5) : une
   // plateforme se relie depuis la fiche d'un logement, qui doit exister.
