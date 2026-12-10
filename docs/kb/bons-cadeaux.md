@@ -368,6 +368,23 @@ après une annulation une ligne « Carte cadeau » : `recréditée de X le J`,
   +1 requête sur toute fiche ; +2 pour une vente par carte au titulaire (fin
   du code, recrédit), +1 si annulée (journal). Mesures : spec §17.6.
 
+### 3.18 Les conditions de vente (10 décembre 2026)
+
+Texte de base validé par Thierry (« on met des conditions basiques et on
+améliorera »), neuf articles, en français, anglais et espagnol :
+`lib/bons-cadeaux/conditions-vente.js` (spec §18).
+
+- **Montants et durée tirés de l'offre**, jamais recopiés ; **vendeur** dans
+  `gift_card_offers.content.vendeur`. Sans vendeur complet : pas de
+  conditions, rien d'exigé (l'offre vend comme avant).
+- **Le serveur exige l'acceptation** du texte COURANT de la langue de
+  l'acheteur : 400 `conditions_non_acceptees`, 409 `conditions_changees` ;
+  aucune Session sans elle. La case de la page n'est qu'un confort.
+- **La preuve** : `conditions_version` et `conditions_empreinte` dans les
+  metadata de la Session Stripe, avec `lang`.
+- **À confirmer par l'avocat** : la rétractation et le médiateur de la
+  consommation.
+
 ## 4. Les pages
 
 - **Autonomes**, comme `pages/book.html` : aucun CSS ni JS externe, règle
