@@ -43,3 +43,15 @@ export function estAppAndroid ({ referent, stockage } = {}) {
   try { if (s) s.setItem(CLE, '1') } catch { /* stockage refusé : vrai pour ce document seulement */ }
   return true
 }
+
+// ⚠ VIDER LA SESSION SANS OUBLIER L'APPLICATION (constat 1 de la review 1).
+// Une déconnexion qui fait `sessionStorage.clear()` effaçait aussi la note : à
+// la reconnexion, l'accueil a pour référent la page de connexion, et
+// l'application était traitée comme le navigateur jusqu'à sa fermeture —
+// offres, prix et paiement compris.
+export function viderLaSession ({ referent, stockage } = {}) {
+  const s = stockage !== undefined ? stockage : stockageDeLaPage()
+  const app = estAppAndroid({ referent, stockage: s })
+  try { if (s) s.clear() } catch { /* stockage refusé : rien à vider */ }
+  if (app) try { if (s) s.setItem(CLE, '1') } catch { /* idem */ }
+}

@@ -19,7 +19,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { JSDOM } = require('jsdom')
+const { JSDOM, VirtualConsole } = require('jsdom')
 
 const RACINE = path.join(__dirname, '..')
 const lire = (f) => fs.readFileSync(path.join(RACINE, f), 'utf8')
@@ -32,6 +32,7 @@ function stockage () {
   return {
     getItem: (k) => (m.has(k) ? m.get(k) : null),
     setItem: (k, v) => { m.set(k, String(v)) },
+    clear: () => { m.clear() },
     m
   }
 }
@@ -96,10 +97,28 @@ test('sans argument, la règle lit le document et le stockage de la page', async
   }
 })
 
+test('vider la session garde la note de l\'application, et seulement elle (review 1, constat 1)', async () => {
+  const { viderLaSession, CLE } = await chargerModule()
+  const s = stockage()
+  s.setItem(CLE, '1'); s.setItem('hs_autre', 'x')
+  viderLaSession({ referent: '', stockage: s })
+  assert.equal(s.getItem('hs_autre'), null, 'le reste est vidé')
+  assert.equal(s.getItem(CLE), '1', 'la note survit')
+  const n = stockage()
+  n.setItem('hs_autre', 'x')
+  viderLaSession({ referent: 'https://www.hotesmart.com/x', stockage: n })
+  assert.equal(n.m.size, 0, 'dans le navigateur, tout est vidé')
+  const refuse = { getItem () { throw new Error('r') }, setItem () { throw new Error('r') }, clear () { throw new Error('r') } }
+  assert.doesNotThrow(() => viderLaSession({ referent: REFERENT_APP, stockage: refuse }))
+})
+
 // ── shared/nav.js : la note au démarrage ────────────────────────────────────
 
 function fenetre ({ referent = '', url = 'https://www.hotesmart.test/pages/aujourdhui', corps = '' } = {}) {
-  const options = { url, runScripts: 'outside-only', pretendToBeVisual: true }
+  // Les navigations (redirection vers la connexion) ne sont pas implémentées
+  // par jsdom : on les tait, elles ne sont pas l'objet du banc.
+  const virtualConsole = new VirtualConsole()
+  const options = { url, runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole }
   if (referent) options.referrer = referent
   return new JSDOM(`<!doctype html><html><head></head><body>${corps}</body></html>`, options).window
 }
@@ -152,30 +171,42 @@ function supabaseFactice (journal, { subs = [], beta = false } = {}) {
   }
 }
 
-async function ouvrirAbonnement ({ referent = '', note = false, subs = [] } = {}) {
+async function ouvrirAbonnement ({ referent = '', note = false, subs = [], url = 'https://www.hotesmart.test/pages/abonnement.html', utilisateur = { id: 'u1' } } = {}) {
   const html = lire('pages/abonnement.html')
-  const { estAppAndroid } = await chargerModule()
+  const { estAppAndroid, viderLaSession } = await chargerModule()
   const corps = html.match(/<body>([\s\S]*?)<script type="module">/)[1]
-  const w = fenetre({ referent, url: 'https://www.hotesmart.test/pages/abonnement.html', corps })
+  const w = fenetre({ referent, url, corps })
   if (note) w.sessionStorage.setItem('hs_app_android', '1')
   const journal = { tables: [], fetch: [] }
   w.fetch = async (url) => { journal.fetch.push(String(url)); return { ok: false, json: async () => ({}) } }
   w.__pont = {
     exigerCompteProprePage: async () => true,
     supabase: supabaseFactice(journal, { subs }),
-    getUser: async () => ({ id: 'u1' }),
-    signOut: async () => {},
+    getUser: async () => utilisateur,
+    signOut: async () => { journal.deconnecte = true },
     markOnboardingCompleted: async () => {},
-    estAppAndroid: () => estAppAndroid({ referent: w.document.referrer, stockage: w.sessionStorage })
+    estAppAndroid: () => estAppAndroid({ referent: w.document.referrer, stockage: w.sessionStorage }),
+    viderLaSession: () => viderLaSession({ referent: w.document.referrer, stockage: w.sessionStorage })
   }
   const source = scriptDeModule(html)
     .replace(/^\s*import \{ exigerCompteProprePage \} from '\/shared\/compte-courant\.js'\s*$/m, 'const { exigerCompteProprePage } = window.__pont')
     .replace(/^import \{ supabase, getUser, signOut \} from '\/shared\/supabase\.js';$/m, 'const { supabase, getUser, signOut } = window.__pont;')
     .replace(/^import \{ markOnboardingCompleted \} from '\/components\/auth-guard\.js';$/m, 'const { markOnboardingCompleted } = window.__pont;')
-    .replace(/^import \{ estAppAndroid \} from '\/shared\/app-android\.js';$/m, 'const { estAppAndroid } = window.__pont;')
+    .replace(/^import \{ estAppAndroid, viderLaSession \} from '\/shared\/app-android\.js';$/m, 'const { estAppAndroid, viderLaSession } = window.__pont;')
   assert.doesNotMatch(source, /^\s*import /m, 'tous les imports de la page sont remplacés')
-  await w.eval(`(async () => {\n${source}\n})()`)
-  return { w, d: w.document, journal }
+  // Les imports d'un module sont remontés en tête : le banc les pose en tête aussi.
+  const tete = 'const { exigerCompteProprePage, supabase, getUser, signOut, markOnboardingCompleted, estAppAndroid, viderLaSession } = window.__pont;\n'
+  const corpsModule = source.replace(/^\s*const \{[^}]+\} = window\.__pont;?\s*$/gm, '')
+  let erreur = null
+  try { await w.eval(`(async () => {\n${tete}${corpsModule}\n})()`) } catch (e) { erreur = e }
+  return { w, d: w.document, journal, erreur }
+}
+
+const attendre = () => new Promise(r => setTimeout(r, 0))
+
+async function toutCliquer (d) {
+  for (const b of d.querySelectorAll('button')) { b.click(); await attendre() }
+  await attendre(); await attendre()
 }
 
 const SUB_ACTIF = [{ module: 'guestflow', status: 'active', current_period_end: '2027-01-10T00:00:00Z', cancel_at_period_end: false, quantity: 2 }]
@@ -188,7 +219,38 @@ test('LE TEST QUI COMPTE : /abonnement dans l\'application dit la phrase, et rie
   assert.doesNotMatch(contenu.textContent, /€|essai|Démarrer|Gérer le paiement|Annuler/i, 'aucune offre, aucun prix')
   assert.equal(d.querySelector('.ab-subtitle').hidden, true, 'le sous-titre promotionnel est masqué')
   assert.deepEqual(journal.tables, [], 'aucune lecture d\'abonnement ni de compte')
-  assert.deepEqual(journal.fetch, [], 'aucun appel Stripe')
+  await toutCliquer(d)
+  assert.deepEqual(journal.fetch, [], 'aucun appel Stripe, même en touchant chaque bouton de la page')
+})
+
+test('dans l\'application, le sous-titre promotionnel n\'est jamais visible, même avant le module (review 1, constat 2)', () => {
+  const html = lire('pages/abonnement.html')
+  const d = new JSDOM(html.replace(/<script[\s\S]*?<\/script>/g, '')).window.document
+  assert.equal(d.querySelector('.ab-subtitle').hidden, true, 'masqué dans le HTML, révélé par le module dans le navigateur')
+})
+
+test('/abonnement, premier document de l\'application, note le fait même si la session a expiré (review 1, constat 3)', async () => {
+  const { w, erreur } = await ouvrirAbonnement({ referent: REFERENT_APP, utilisateur: null })
+  assert.ok(erreur, 'la page renvoie vers la connexion')
+  assert.equal(w.sessionStorage.getItem('hs_app_android'), '1', 'noté avant le renvoi')
+})
+
+test('dans l\'application, un retour de Stripe n\'invite pas à payer (review 1, constat 4)', async () => {
+  for (const q of ['canceled=true', 'success=true&module=guestflow']) {
+    const { d } = await ouvrirAbonnement({ referent: REFERENT_APP, url: 'https://www.hotesmart.test/pages/abonnement.html?' + q })
+    assert.equal(d.getElementById('banners').textContent.trim(), '', q)
+    assert.match(d.getElementById('content').textContent, /se gère sur le site/)
+  }
+})
+
+test('se déconnecter dans l\'application garde la note pour la reconnexion (review 1, constat 1)', async () => {
+  const { w, d, journal } = await ouvrirAbonnement({ referent: REFERENT_APP })
+  w.sessionStorage.setItem('hs_autre', 'x')
+  d.getElementById('logout-link').click()
+  await attendre(); await attendre()
+  assert.equal(journal.deconnecte, true)
+  assert.equal(w.sessionStorage.getItem('hs_autre'), null, 'le reste de la session est vidé, comme avant')
+  assert.equal(w.sessionStorage.getItem('hs_app_android'), '1', 'la note survit')
 })
 
 test('la note de la session suffit : /abonnement ouverte depuis une autre page de l\'application', async () => {
@@ -205,6 +267,11 @@ test('contre-épreuve : dans le navigateur, /abonnement montre les offres comme 
   assert.doesNotMatch(d.getElementById('content').textContent, /se gère sur le site/)
   assert.equal(d.querySelector('.ab-subtitle').hidden, false)
   assert.ok(journal.tables.includes('subscriptions'))
+  // Le banc des clics distingue : dans le navigateur, l'essai part vers Stripe.
+  d.querySelector('[data-action="start"]').click()
+  d.getElementById('qty-confirm').click()
+  await attendre(); await attendre(); await attendre()
+  assert.ok(journal.fetch.some(u => u.includes('create_checkout')), 'le paiement part dans le navigateur')
 })
 
 test('contre-épreuve : un abonné dans le navigateur garde « Gérer le paiement »', async () => {
@@ -214,9 +281,10 @@ test('contre-épreuve : un abonné dans le navigateur garde « Gérer le paiemen
 
 // ── Le bandeau d'incitation ─────────────────────────────────────────────────
 
-async function rendreBandeau ({ referent = '', onboardingFini = true } = {}) {
+async function rendreBandeau ({ referent = '', onboardingFini = true, ferme = false, rendre = false } = {}) {
   const { estAppAndroid } = await chargerModule()
   const w = fenetre({ referent, url: 'https://www.hotesmart.test/pages/settings' })
+  if (ferme) w.sessionStorage.setItem('hs_ob_banner_dismissed', '1')
   const journal = { tables: [], fetch: [] }
   const base = supabaseFactice(journal)
   w.__pont = {
@@ -239,7 +307,7 @@ async function rendreBandeau ({ referent = '', onboardingFini = true } = {}) {
   assert.doesNotMatch(source, /^\s*import /m, 'tous les imports du bandeau sont remplacés')
   assert.doesNotMatch(source, /import\('/, 'l\'import dynamique est remplacé')
   await w.eval(`(async () => {\n${source}\nreturn renderOnboardingBanner()\n})()`)
-  return w.document.getElementById('hs-ob-banner')
+  return rendre ? w : w.document.getElementById('hs-ob-banner')
 }
 
 test('dans l\'application, aucun bandeau « Voir les offres »', async () => {
@@ -257,4 +325,11 @@ test('dans l\'application, le bandeau d\'onboarding reste', async () => {
   assert.ok(bandeau)
   assert.match(bandeau.textContent, /Finalisez la configuration/)
   assert.doesNotMatch(bandeau.textContent, /offres/)
+})
+
+test('une page à barre latérale ouverte en premier dans l\'application note le fait, même sans bandeau (review 1, constat 5)', async () => {
+  for (const cas of [{ ferme: true }, { onboardingFini: false }]) {
+    const w = await rendreBandeau({ referent: REFERENT_APP, rendre: true, ...cas })
+    assert.equal(w.sessionStorage.getItem('hs_app_android'), '1', JSON.stringify(cas))
+  }
 })

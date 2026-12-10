@@ -8,6 +8,12 @@ import { estAppAndroid } from '/shared/app-android.js'
 const DISMISS_KEY = 'hs_ob_banner_dismissed'
 
 export async function renderOnboardingBanner() {
+  // ⚠ EN TOUTE PREMIÈRE LIGNE, avant les retours anticipés (review 1 du lot
+  // « consultation seule », constat 5) : sur une page à barre latérale ouverte
+  // en premier dans l'application Android, c'est ce qui note le fait pour la
+  // session. Appelé seulement dans la branche « abonnement », il n'était pas
+  // noté pour un compte beta ou un onboarding en cours.
+  const enApplication = estAppAndroid()
   // Idempotent + ferme pour la session (sessionStorage -> revient a la prochaine visite)
   // + jamais sur les pages de finalisation elles-memes.
   if (document.getElementById('hs-ob-banner')) return
@@ -62,7 +68,7 @@ export async function renderOnboardingBanner() {
         text: 'Finalisez la configuration de votre compte' + step,
         cta: 'Reprendre', href: '/pages/onboarding.html'
       }
-    } else if (ob && ob.completed && !isBeta && !estAppAndroid()) {
+    } else if (ob && ob.completed && !isBeta && !enApplication) {
       // 2) Onboarding fini, hors beta, pas d'abonnement actif -> incitation abonnement.
       //    Beta : aucune incitation au paiement.
       //    ⚠ Application Android : aucune non plus (PWA lot 5, Q3). « Voir les
