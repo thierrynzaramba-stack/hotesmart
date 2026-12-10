@@ -147,6 +147,59 @@ export function messageCapacite (adultes, enfants, capacite) {
     : null
 }
 
+// ─── La carte cadeau, sur la fiche (dette 179, spec bons cadeaux §17.6) ─────
+// UNE règle pour l'ordinateur et le téléphone. Le SERVEUR a tout décidé
+// (lib/bons-cadeaux/fiche.js) : les deux parts, la fin du code — au titulaire
+// seul —, l'état du recrédit. Ce module rend des LIGNES faites de clés de
+// texte et de valeurs brutes (centimes, jour) ; la page les formate.
+// `null` ou absent : la vente n'a pas été payée par carte, aucune ligne.
+const CLES_RECREDIT = {
+  recreditee: 'cal.gc_recreditee', en_cours: 'cal.gc_en_cours', hors_delai: 'cal.gc_hors_delai',
+  a_verifier: 'cal.gc_a_verifier', indisponible: 'cal.gc_indisponible'
+}
+export function presentationCarteCadeau (cc) {
+  if (!cc || typeof cc !== 'object') return []
+  // Une panne n'est pas une absence : on DIT que le détail manque.
+  if (cc.indisponible) return [{ libelle: 'cal.gc_libelle', texte: 'cal.gc_indisponible' }]
+  const lignes = [
+    { libelle: 'cal.gc_paye_carte', centimes: Number(cc.carte_cents) || 0, codeFin: cc.code_fin || null, codeIndisponible: !!cc.code_indisponible },
+    { libelle: 'cal.gc_paye_banque', centimes: Number(cc.banque_cents) || 0 }
+  ]
+  const r = cc.recredit
+  if (r && r.etat) {
+    const recreditee = r.etat === 'recreditee'
+    const jour = recreditee ? jourLocalDe(r.le) : null
+    lignes.push({
+      libelle: 'cal.gc_libelle',
+      // Sans instant lisible, la phrase ne finit pas sur « le » suivi de rien.
+      texte: recreditee ? (jour ? 'cal.gc_recreditee' : 'cal.gc_recreditee_sans_date') : (CLES_RECREDIT[r.etat] || 'cal.gc_indisponible'),
+      centimes: recreditee ? Number(r.montant_cents) || 0 : null,
+      jour
+    })
+  }
+  return lignes
+}
+// Un montant en CENTIMES, au centime près : c'est de l'argent rendu ou payé,
+// pas un prix arrondi à l'euro comme `prixIntl`.
+export function centimesIntl (centimes, devise, langue) {
+  if (centimes == null) return ''
+  const v = Number(centimes)
+  if (!Number.isFinite(v)) return ''
+  try {
+    return new Intl.NumberFormat(langue || 'fr', { style: 'currency', currency: devise || 'EUR', minimumFractionDigits: 2 }).format(v / 100)
+  } catch {
+    return new Intl.NumberFormat(langue || 'fr', { minimumFractionDigits: 2 }).format(v / 100) + ' ' + (devise || 'EUR')
+  }
+}
+// Le JOUR LOCAL d'un instant ISO (AAAA-MM-JJ) — jamais `slice(0, 10)`, qui
+// rend le jour en UTC (recette de la facture, 17 novembre 2026).
+export function jourLocalDe (iso) {
+  const d = iso ? new Date(iso) : null
+  if (!d || Number.isNaN(d.getTime())) return null
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
 // ─── La facture du voyageur, sur la fiche (étape 2b du lot facture) ─────────
 // UNE règle pour l'ordinateur et le téléphone : ce que dit l'état, et quels
 // boutons montrer. Le SERVEUR a déjà décidé des droits (`facture.gestes`,
