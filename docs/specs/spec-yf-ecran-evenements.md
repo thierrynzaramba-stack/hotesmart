@@ -2047,3 +2047,19 @@ review :
 | 1 | hors de l'année, une fin non ISO disparaissait (« le 20/11/2027 » pour une période) ; dans l'année, elle restait brute | `jourLong(fin)` dans les deux cas : une fin brute se dit brute, une fin absente rend « le … » |
 | 2 | sans `aujourdhui`, l'année venait de l'horloge UTC (le 31 décembre à 23 h 30 UTC, Paris est déjà au 1er janvier) | repli en heure de Paris (`anneeDeParis`) ; aucun appelant de production ne passe par ce repli |
 | 3 | non fixés par un test : l'essai porte `aujourdhui`, la fin absente hors année, le cas à cheval en anglais et en espagnol | testés, dont l'essai à 23 h 30 UTC le 31 décembre (`aujourdhui = 2027-01-01`) |
+
+**Recette du bouton sur staging** (11 décembre 2026, 00 h 20, sur demande de
+Thierry, staging à `afeca8cf1ad6228c4778142dec0fd700c9dd4947`, compte de
+recette) :
+
+1. Prédiction de prix, logement « Recette — Studio Centre » : le lien « Quand
+   vos prix bougent » porte son identifiant ; un clic ouvre
+   `/apps/yield/evenements?bien=…` sur ce logement (35 événements listés).
+   Plus aucune fenêtre dans la page (`#yp-pop-ev` absent).
+2. Changement de logement vers « Recette — Maison Jardin » : le lien suit ; un
+   clic ouvre la page sur ce logement (33 événements).
+3. L'ancienne adresse `/apps/yield/prix?evenements=1` mène à
+   `/apps/yield/evenements`, sans le paramètre.
+
+Conforme. Le cas « calcul en panne » ne se provoque pas à la main sans casser
+le serveur : tenu par les tests (§19.13.6).
