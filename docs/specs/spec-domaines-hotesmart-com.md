@@ -16,7 +16,7 @@ ligne. Les questions se posent une par une (§5).
 | D0 bis | **Adresse canonique : `www.hotesmart.com`** ; `hotesmart.com` y renvoie (308, réglage Vercel, recommandation de Vercel suivie, comme `www.hotesmart.fr` déjà branché). | 7 déc. 2026 |
 | D0 ter | Le chantier est porté par le fil PWA. | 7 déc. 2026 |
 | D1 | **`hotesmart.vercel.app` : ses pages renvoient vers `www.hotesmart.com`, `/api` reste servi** pour les webhooks (Stripe, Channex, Brevo). Chaque hôte se reconnecte une fois. Choix de Thierry : « le plus propre » (option 1 de la question, celle recommandée). | 7 déc. 2026 |
-| D2 | **`hotesmart.fr` et `www.hotesmart.fr` renvoient vers `www.hotesmart.com`.** Les e-mails ne bougent pas (`contact@hotesmart.fr`, `reply.hotesmart.fr`). **`www.hotesmart.fr` : appliquée le 9 décembre 2026** (§6 quinquies) ; `hotesmart.fr` sans www : pas encore, chez IONOS, sur demande de Thierry. | 7 déc. 2026 |
+| D2 | **`hotesmart.fr` et `www.hotesmart.fr` renvoient vers `www.hotesmart.com`.** Les e-mails ne bougent pas (`contact@hotesmart.fr`, `reply.hotesmart.fr`). **`www.hotesmart.fr` : appliquée le 9 décembre 2026 ; `hotesmart.fr` sans www : appliquée le 10 décembre 2026** (§6 quinquies). | 7 déc. 2026 |
 | D3 | **Une seule adresse partout, prestataires compris** : `/apps/menages` suit la redirection ; les prestataires qui ont installé l'app ménage sont prévenus de la réinstaller depuis le nouveau lien et de réactiver leurs notifications. | 7 déc. 2026 |
 | — | Adresse par langue (`fr.hotesmart.com`) écartée pour l'application : chaque sous-domaine serait une session à part ; la langue se règle dans l'application. Pour un futur site public multilingue, des dossiers (`www.hotesmart.com/en/`) suffiront. | 7 déc. 2026 |
 
@@ -325,10 +325,32 @@ tableaux de bord, en lecture seule :
 aboutit sur `https://www.hotesmart.com/book/verif-chemin?x=1` — chemin et
 requête gardés.
 
-**Reste de D2 : `hotesmart.fr` sans www.** Il n'est pas dans le projet Vercel ;
-le faire suivre passe par un réglage DNS chez IONOS (sans toucher aux
-enregistrements de messagerie : `contact@hotesmart.fr` y est renvoyé).
-Seulement sur demande de Thierry.
+**Fin de D2 : `hotesmart.fr` sans www, appliquée le 10 décembre 2026.**
+Accord de Thierry (« go pour le 1 », puis « oui » pour la ligne DNS). Aucun
+code ne change.
+
+- **Vercel, projet `hotesmart`** : `hotesmart.fr` ajouté en « Redirect to
+  Another Domain », **308**, vers `www.hotesmart.com` (case « Include apex
+  and www variants » décochée : `www.hotesmart.fr` était déjà réglé). Même
+  contrôle des webhooks qu'au-dessus : aucune des destinations relevées le
+  9 décembre ne vise `hotesmart.fr`.
+- **IONOS, zone `hotesmart.fr`** : l'enregistrement `A @` pointait déjà vers
+  `76.76.21.21`, l'ancienne adresse de Vercel, encore valide — la
+  redirection marchait dès l'ajout du domaine. Vercel recommandait sa
+  nouvelle adresse : `A @` passé de `76.76.21.21` à `216.150.1.1` (la valeur
+  de `hotesmart.com`, §2). **Les 17 autres lignes de la zone sont intactes**,
+  dont MX et SPF IONOS (`contact@hotesmart.fr`), DKIM et DMARC, les MX Brevo
+  de `reply.hotesmart.fr` et le `CNAME www`. Le domaine `hotesmart.fr` est
+  dans un autre compte client IONOS que celui ouvert en premier : chercher
+  le bon compte avant de conclure qu'il manque.
+- **Mesuré après** : le DNS public (`dns.google`) rend `A = 216.150.1.1`, MX
+  IONOS et MX Brevo de `reply` inchangés ; Vercel affiche *Valid
+  Configuration* sans recommandation ; `https://hotesmart.fr/x?y=2` aboutit
+  sur `https://www.hotesmart.com/x?y=2` — chemin et requête gardés.
+
+**D2 est entièrement appliquée.** Les quatre adresses `hotesmart.com`,
+`hotesmart.fr`, `www.hotesmart.fr` et `hotesmart.vercel.app` (pages hors
+`/api`, §6 bis) renvoient en 308 vers `www.hotesmart.com`.
 
 ## 7. Case performance
 
