@@ -1,463 +1,1063 @@
-<!DOCTYPE html>
-<html lang="fr">
+<!doctype html>
+<html lang="fr" dir="auto">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>HôteSmart — Réglages</title>
-  <link rel="stylesheet" href="/public/style.css">
-  <style>
-    /* ⚠ PLUS DE `padding` SUR `body` : `.layout` est en `height:100vh` et le
-       retrait est porté par `.content` (24 px, comme partout). Le laisser ici
-       décalerait la sidebar elle-même et ferait déborder la hauteur. */
-    body { background: var(--bg2); }
-    .content { background: var(--bg2); }
-    .wrap { max-width: 880px; margin: 0 auto; }
-    .title-page { font-size: 22px; font-weight: 500; color: #C97B5C; margin-bottom: 4px; }
-    .sub-page { font-size: 13px; color: var(--text2); margin-bottom: 20px; }
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HôteSmart</title>
+<link rel="icon" href="/shared/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/shared/theme.css">
+<link rel="stylesheet" href="/shared/ui.css">
+<!-- PAGE « RÉGLAGES » — refonte UI V5, étape 1.
+     Spec : docs/specs/spec-reglages-v5.md (décisions D1 à D3, inventaire §3,
+     case performance §4). Une page à rubriques : la liste à gauche à
+     l'ordinateur ; au téléphone, la liste, puis la rubrique en plein écran avec
+     un retour (décision D1 de Thierry, 7 décembre 2026).
+     ⚠ UNE RUBRIQUE = UN APPEL, ET SEULEMENT LA RUBRIQUE OUVERTE (§4.1, point 1) :
+     Mon compte relit l'utilisateur (`getUser`), Équipe et droits appelle
+     `membres.list`, Notifications appelle `/api/push`. Les autres appels ne
+     partent que sur un geste. tests/reglages-v5.test.js le compte.
+     ⚠ AUCUN CACHE D'ÉCRAN (§4.1, point 3) : des droits et des réglages qu'on
+     modifie sur place ; enregistrer depuis un état périmé écraserait le vrai.
+     ⚠ PAGE NON DÉLÉGABLE (tests/pages-non-delegables.test.js) : elle montre les
+     données de la personne connectée, pas celles du compte sur lequel on
+     travaille.
+     RÈGLES V5 : aucun hexa, aucun texte en dur, aucune icône dessinée ici. -->
+<style>
+  .rgl-corps { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--gap-xl); align-items: start; }
+  .rgl-rubriques { display: flex; flex-direction: column; gap: 2px; position: sticky; top: var(--gap-m); }
+  .rgl-rubrique {
+    display: flex; align-items: center; gap: var(--gap-s);
+    min-height: var(--control); padding: 0 14px; border-radius: var(--radius-card);
+    color: var(--ink); text-decoration: none; font-weight: var(--fw-medium);
+  }
+  .rgl-rubrique:hover { background: var(--surface-2); }
+  .rgl-rubrique[aria-current="page"] { background: var(--ink); color: var(--on-ink); font-weight: var(--fw-semibold); }
+  .rgl-rubrique__nom { flex: 1; }
+  .rgl-rubrique__chevron { display: none; }
+  .rgl-volet { display: flex; flex-direction: column; gap: var(--gap-m); min-width: 0; }
+  .rgl-volet__tete { display: flex; align-items: center; gap: var(--gap-s); }
+  .rgl-retour { display: none; }
+  .rgl .card:hover { box-shadow: none; }
+  .rgl-sous { color: var(--muted); font-size: var(--fs-small); line-height: 1.5; margin: 0; }
+  .rgl-sous a, .rgl-msg a { text-decoration: underline; }
+  .rgl-titre-carte { font-weight: var(--fw-bold); }
+  .rgl-entete-carte { display: flex; align-items: flex-start; gap: var(--gap-m); }
+  .rgl-entete-carte > div { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+  .rgl-gestes { display: flex; gap: var(--gap-s); flex-wrap: wrap; }
+  .rgl-msg { border-radius: var(--radius-card); padding: 10px 14px; font-size: var(--fs-small); line-height: 1.5; }
+  .rgl-msg--err { background: var(--danger-soft); color: var(--danger-ink); }
+  .rgl-msg--ok { background: var(--ok-soft); color: var(--ok-ink); }
+  .rgl-erreur { color: var(--danger-ink); font-size: var(--fs-small); }
+  .rgl-succes { background: var(--ok-soft); color: var(--ok-ink); border-radius: var(--radius-card); padding: 10px 14px; font-size: var(--fs-small); }
+  .rgl-info-ligne { display: flex; justify-content: space-between; gap: var(--gap-m); font-size: var(--fs-small); padding: 4px 0; }
+  .rgl-info-ligne span:first-child { color: var(--muted); }
+  .rgl-danger-carte { border-color: var(--danger); }
+  .rgl-danger-carte .rgl-titre-carte { color: var(--danger-ink); }
+  .rgl-danger:hover { color: var(--danger-ink); border-color: var(--danger); }
+  .rgl label.f { display: block; font-size: var(--fs-small); color: var(--muted); margin: 10px 0 5px; }
+  .rgl input.f, .rgl select.f, .panel input.f, .panel select.f {
+    width: 100%; box-sizing: border-box; min-height: var(--control); padding: 0 12px;
+    border: 1px solid var(--border); border-radius: var(--radius-card);
+    background: var(--surface); color: var(--ink); font-size: var(--fs-body);
+  }
+  .panel label.f { display: block; font-size: var(--fs-small); color: var(--muted); margin: 10px 0 5px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
-    .tabs { display: flex; gap: 4px; border-bottom: 0.5px solid var(--border); margin-bottom: 20px; flex-wrap: wrap; }
-    .tab { padding: 9px 14px; font-size: 13px; color: var(--text2); text-decoration: none; border-bottom: 2px solid transparent; cursor: pointer; background: none; border-top: 0; border-left: 0; border-right: 0; font-family: inherit; }
-    .tab:hover { color: var(--text); }
-    .tab.active { color: #C97B5C; border-bottom-color: #C97B5C; font-weight: 500; }
-    .tab .ext { font-size: 10px; color: var(--text2); margin-left: 4px; }
+  /* Équipe et droits */
+  .rgl-ligne { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .rgl-ligne:last-child { border-bottom: 0; }
+  .rgl-ligne--titulaire { opacity: .7; }
+  .rgl-ligne__corps { flex: 1; min-width: 0; }
+  .rgl-ligne__nom { font-weight: var(--fw-semibold); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .rgl-ligne__meta { font-size: var(--fs-caption); color: var(--muted); margin-top: 3px; line-height: 1.5; }
+  .rgl-pastille { font-size: var(--fs-caption); padding: 2px 8px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--muted); white-space: nowrap; font-weight: var(--fw-medium); }
+  .rgl-pastille--ok { background: var(--ok-soft); color: var(--ok-ink); }
+  .rgl-pastille--wait { background: var(--warn-soft); color: var(--amber-text); }
+  .rgl-pastille--off { background: var(--danger-soft); color: var(--danger-ink); }
+  .vide { color: var(--muted); text-align: center; padding: 26px 0; font-size: var(--fs-small); }
 
+  .overlay { position: fixed; inset: 0; background: var(--scrim); display: none; align-items: flex-start; justify-content: center; padding: 24px; overflow-y: auto; z-index: 40; }
+  .overlay.open { display: flex; }
+  .panel { background: var(--surface); border-radius: var(--radius-card); padding: 22px; max-width: 560px; width: 100%; box-shadow: var(--shadow-sheet); }
+  .panel h3 { font-size: var(--fs-h2); font-weight: var(--fw-bold); margin: 0 0 12px; }
+  .panel-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
+  .bloc { padding: 14px 0; border-bottom: 1px solid var(--line); }
+  #zone-acces { border-bottom: 0; }
+  .bloc-titre { font-weight: var(--fw-semibold); margin-bottom: 10px; display: flex; align-items: center; gap: 6px; }
+  .regle { font-size: var(--fs-caption); color: var(--muted); margin-top: 10px; }
+  .aide-nom { font-size: var(--fs-caption); color: var(--amber-text); margin-top: 4px; }
+  .dom { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .dom:last-child { border-bottom: 0; }
+  .dom-name { flex: 1; min-width: 140px; display: flex; align-items: center; gap: 6px; }
+  .dom .seg__btn { min-height: 36px; padding: 0 12px; font-size: var(--fs-small); }
+  .dom .seg__btn:disabled { opacity: .38; cursor: not-allowed; }
+  .info {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 18px; height: 18px; border-radius: var(--radius-pill);
+    color: var(--muted); border: 1px solid var(--border); cursor: help;
+    position: relative; flex: none; font-size: var(--fs-caption);
+  }
+  .info .icon { width: 12px; height: 12px; }
+  .info:hover, .info:focus { color: var(--ink); outline: none; }
+  /* L'infobulle s'ouvre au survol ET au focus : accessible au clavier. */
+  .info:hover::after, .info:focus::after {
+    content: attr(data-aide); position: absolute; left: 50%; bottom: 130%;
+    transform: translateX(-50%); width: 230px; max-width: calc(100vw - 48px);
+    box-sizing: border-box; padding: 8px 10px;
+    background: var(--ink); color: var(--on-ink); border-radius: var(--radius-card);
+    font-size: var(--fs-caption); line-height: 1.45; text-align: left; z-index: 60;
+    pointer-events: none; white-space: normal; font-weight: var(--fw-regular);
+  }
+  .biens { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+  .bien { display: flex; align-items: center; gap: 7px; font-size: var(--fs-small); padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-card); }
+  .bien--disparu { opacity: .7; }
+  .lien-box { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .lien-box input { flex: 1; min-width: 180px; font-family: ui-monospace, monospace; font-size: var(--fs-caption); }
+  .envoi-email { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+  .envoi-email input { flex: 1; }
+  .zone-danger { border: 1px solid var(--danger); background: var(--danger-soft); border-radius: var(--radius-card); padding: 12px; margin-top: 16px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+  .zone-danger .t { font-weight: var(--fw-semibold); color: var(--danger-ink); }
+  .zone-danger .s { font-size: var(--fs-caption); color: var(--danger-ink); line-height: 1.5; }
 
-    .card { background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 20px; margin-bottom: 16px; }
-    .card-title { font-size: 15px; font-weight: 500; margin-bottom: 4px; }
-    .card-sub { font-size: 12px; color: var(--text2); margin-bottom: 16px; line-height: 1.5; }
+  /* Notifications (PWA lots 2a, 2b, 2c-3) */
+  .n-table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
+  .n-table th { font-size: var(--fs-caption); color: var(--muted); font-weight: var(--fw-medium); text-align: center; padding: 6px 4px; white-space: nowrap; }
+  .n-table th:first-child, .n-table td:first-child { text-align: left; padding-left: 0; }
+  .n-table td { padding: 8px 4px; border-bottom: 1px solid var(--line); text-align: center; vertical-align: middle; }
+  .n-table tr.n-groupe td { font-size: var(--fs-caption); font-weight: var(--fw-semibold); color: var(--muted); text-transform: uppercase; letter-spacing: .3px; border-bottom: 0; padding-top: 16px; }
+  .n-table input { width: 18px; height: 18px; cursor: pointer; }
+  .n-tableau-wrap { overflow-x: auto; }
+  .appareil { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .appareil:last-child { border-bottom: 0; }
+  .appareil__corps { flex: 1; min-width: 0; }
+  .plage { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-small); }
+  .plage input[type=time] { min-height: 40px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); color: var(--ink); }
+  .jours { display: flex; gap: 4px; }
+  .jours label { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 32px; height: 32px; border: 1px solid var(--border); border-radius: var(--radius-card); font-size: var(--fs-caption); cursor: pointer; color: var(--muted); }
+  .jours input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .jours input:checked + span { color: var(--ink); font-weight: var(--fw-bold); }
+  .jours label:has(input:checked) { border-color: var(--ink); background: var(--surface-2); }
+  .jours input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .contact { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-small); flex-wrap: wrap; }
+  .contact .qui { flex: 1; min-width: 200px; }
+  .contact .qui__nom { font-weight: var(--fw-semibold); }
+  .contact .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .contact.parti .qui { color: var(--muted); }
+  .choix { display: flex; gap: 6px 14px; flex-wrap: wrap; font-size: var(--fs-small); margin-top: 4px; }
+  .choix label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .n-form { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 4px; }
 
-    .row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 0.5px solid var(--border); }
-    .row:last-child { border-bottom: 0; }
-    .row-main { flex: 1; min-width: 0; }
-    .row-name { font-size: 14px; font-weight: 500; display: flex; align-items: center; gap: 8px; }
-    .row-meta { font-size: 11px; color: var(--text2); margin-top: 3px; line-height: 1.5; }
-    .row.owner { opacity: .62; }
+  /* Connexions (étape 2a) */
+  .rgl-tete-carte { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--gap-m); flex-wrap: wrap; }
+  .rgl-etapes { margin: 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-small); line-height: 1.6; color: var(--muted); }
+  .rgl-etapes b, .rgl-encadre b, .rgl-sous b { color: var(--ink); font-weight: var(--fw-semibold); }
+  .rgl-etapes a, .rgl-encadre a, .rgl-sous a { color: var(--ink); text-decoration: underline; }
+  .rgl-etapes code, .rgl-encadre code, .rgl-sous code, .rgl-droits code {
+    font-family: ui-monospace, monospace; font-size: var(--fs-caption);
+    background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px;
+  }
+  .rgl-droits { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  .rgl-saisie { display: flex; gap: var(--gap-s); flex-wrap: wrap; }
+  .rgl .rgl-saisie .f { flex: 1; min-width: 200px; width: auto; }
+  .rgl-mono { font-family: ui-monospace, monospace; }
+  .rgl-url { word-break: break-all; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 8px 10px; font-size: var(--fs-caption); }
+  .rgl-encadre { background: var(--surface-2); border-radius: var(--radius-card); padding: 12px 14px; font-size: var(--fs-small); line-height: 1.6; color: var(--muted); margin: 0; }
+  /* ⚠ PAS DE FLEX ICI : un encadré peut être UN paragraphe riche, et en flex
+     chaque <b> de son texte devenait une ligne à lui seul. */
+  .rgl-encadre p { margin: 0; }
+  .rgl-encadre > :not(:first-child) { margin-top: 8px; }
+  .rgl-encadre--attention { background: var(--warn-soft); color: var(--amber-text); margin-top: 8px; }
+  .rgl-sous-bloc { border-top: 1px solid var(--line); padding-top: var(--gap-m); display: flex; flex-direction: column; gap: var(--gap-s); }
+  .rgl-ligne-bascule { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-m); font-size: var(--fs-small); }
+  .rgl-sw {
+    width: 44px; height: 26px; flex: none; padding: 0; cursor: pointer; position: relative;
+    border: 0; border-radius: var(--radius-pill); background: var(--border);
+  }
+  .rgl-sw::after {
+    content: ""; position: absolute; inset-block-start: 3px; inset-inline-start: 3px;
+    width: 20px; height: 20px; border-radius: var(--radius-pill);
+    background: var(--surface); box-shadow: var(--shadow-dot);
+  }
+  .rgl-sw.is-on { background: var(--ink); }
+  .rgl-sw.is-on::after { inset-inline-start: 21px; }
+  .rgl-sw:disabled { cursor: default; opacity: 0.5; }
+  .rgl-sw:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .rgl-pastilles { display: flex; gap: 6px; flex-wrap: wrap; }
+  .rgl-pastilles:empty { display: none; }
+  .rgl-msg--info { background: var(--surface-2); color: var(--ink); }
+  /* max-width : le menu prend la largeur du nom de logement le plus long, et
+     dépassait de la carte au téléphone (recette du 9 décembre 2026). */
+  .rgl select.rgl-filtre { width: auto; min-width: 180px; max-width: 100%; }
+  /* ⚠ max-width: 100% NE SUFFIT PAS SEUL (revérification de Thierry, 9 décembre
+     2026, au téléphone) : la rangée qui porte le menu est un élément flex de
+     l'en-tête de carte, et un élément flex ne descend pas sous sa largeur de
+     contenu (min-width: auto). Elle prenait donc la largeur du menu, et 100 %
+     de cette largeur ne bornait rien : 20 px de débord à 390 px. */
+  .rgl-tete-carte > .rgl-gestes { min-width: 0; max-width: 100%; }
+  .rgl-compteurs { display: flex; gap: var(--gap-l); }
+  .rgl-compteurs > div { display: flex; flex-direction: column; }
+  .rgl-compteur { font-size: var(--fs-h2); font-weight: var(--fw-bold); }
+  .rgl-sms { border-bottom: 1px solid var(--line); padding: 10px 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-small); }
+  .rgl-sms:last-child { border-bottom: 0; }
+  .rgl-sms__tete { display: flex; justify-content: space-between; gap: var(--gap-m); }
+  .rgl-sms__num { font-weight: var(--fw-semibold); }
+  .rgl-sms__texte { white-space: pre-wrap; word-break: break-word; }
+  .rgl-sms__pied { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  /* L'ASSISTANT DE CONNEXION DES PLATEFORMES (Q6) dessine avec les variables
+     de l'ancien socle (components/connexions.js, airbnb-connect.js,
+     booking-connect.js). La page lui donne leur équivalent V5, LIMITÉ à ses
+     trois fenêtres : rien d'autre de la page ne les voit. */
+  .cx-modal, .ab-modal, .bk-modal {
+    --bg: var(--surface); --bg2: var(--surface-2); --text: var(--ink); --text2: var(--muted);
+    --green: var(--ok); --radius: var(--radius-card); --radius-lg: var(--radius-card);
+  }
+  .cx-modal .btn-primary, .ab-modal .btn-primary, .bk-modal .btn-primary { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
 
-    .badge { font-size: 10px; padding: 2px 7px; border-radius: 10px; border: 0.5px solid var(--border); color: var(--text2); white-space: nowrap; }
-    .badge.ok { color: #065F46; background: #D1FAE5; border-color: #6EE7B7; }
-    .badge.wait { color: #92400E; background: #FEF3C7; border-color: #FCD34D; }
-    .badge.off { color: #7F1D1D; background: #FEE2E2; border-color: #FCA5A5; }
-
-    .btn { background: #C97B5C; color: #fff; border: 0; border-radius: var(--radius); padding: 8px 14px; cursor: pointer; font-size: 12px; font-family: inherit; }
-    .btn:disabled { opacity: .5; cursor: not-allowed; }
-    .btn-ghost { background: transparent; border: 0.5px solid var(--border); color: var(--text2); border-radius: var(--radius); padding: 7px 12px; cursor: pointer; font-size: 12px; font-family: inherit; }
-    .btn-ghost:hover:not(:disabled) { color: var(--text); }
-    .btn-danger { background: transparent; border: 0.5px solid var(--border); color: var(--text2); border-radius: var(--radius); padding: 7px 12px; cursor: pointer; font-size: 12px; font-family: inherit; }
-    .btn-danger:hover { color: #E24B4A; border-color: #E24B4A; }
-
-    label.f { display: block; font-size: 12px; color: var(--text2); margin: 12px 0 5px; }
-    input.f, select.f { width: 100%; padding: 8px 10px; border: 0.5px solid var(--border); border-radius: var(--radius); font-size: 13px; font-family: inherit; background: var(--bg); color: var(--text); box-sizing: border-box; }
-    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-
-    .dom { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 0.5px solid var(--border); }
-    .dom:last-child { border-bottom: 0; }
-    .dom-name { flex: 1; font-size: 13px; }
-    .seg { display: flex; border: 0.5px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-    .seg button { background: var(--bg); border: 0; padding: 5px 11px; font-size: 11px; cursor: pointer; font-family: inherit; color: var(--text2); }
-    .seg button.on { background: #C97B5C; color: #fff; }
-    .seg button:disabled { opacity: .38; cursor: not-allowed; }
-
-    .biens { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
-    .bien { display: flex; align-items: center; gap: 7px; font-size: 12px; padding: 5px 8px; border: 0.5px solid var(--border); border-radius: var(--radius); }
-
-    .lien-box { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-    .lien-box input { flex: 1; font-family: ui-monospace, monospace; font-size: 11px; }
-    .zone-danger { border: 0.5px solid #FCA5A5; background: #FEF2F2; border-radius: var(--radius); padding: 12px; margin-top: 16px; }
-    .zone-danger .t { font-size: 12px; font-weight: 500; color: #7F1D1D; margin-bottom: 3px; }
-    .zone-danger .s { font-size: 11px; color: #991B1B; line-height: 1.5; margin-bottom: 10px; }
-
-    .note { font-size: 11px; color: var(--text2); line-height: 1.55; background: var(--bg2); border-radius: var(--radius); padding: 10px 12px; margin-top: 10px; }
-
-    /* Panneau de droits : quatre blocs, aucun paragraphe. Les explications
-       vivent dans les infobulles — huit paragraphes de domaine faisaient que
-       personne ne lisait la seule phrase qui compte. */
-    .bloc { padding: 14px 0; border-bottom: 0.5px solid var(--border); }
-    /* ⚠ `:last-of-type` designait `.panel-actions` (meme type `div`), donc la
-       regle ne s'appliquait a aucun `.bloc` : un trait restait sous Acces. */
-    #zone-acces { border-bottom: 0; }
-    .bloc-titre { font-size: 13px; font-weight: 500; margin-bottom: 10px; display: flex; align-items: center; gap: 6px; }
-    .regle { font-size: 11px; color: var(--text2); margin-top: 10px; }
-    .info {
-      display: inline-flex; align-items: center; justify-content: center;
-      width: 15px; height: 15px; border-radius: 50%; font-size: 10px;
-      color: var(--text2); border: 0.5px solid var(--border); cursor: help;
-      position: relative; flex: none;
-    }
-    .info:hover, .info:focus { color: var(--text); border-color: var(--text2); outline: none; }
-    /* L'infobulle s'ouvre au survol ET au focus : accessible au clavier. */
-    .info:hover::after, .info:focus::after {
-      content: attr(data-aide); position: absolute; left: 50%; bottom: 130%;
-      transform: translateX(-50%); width: 230px; max-width: calc(100vw - 48px);
-      box-sizing: border-box; padding: 8px 10px;
-      background: #1d1d1f; color: #fff; border-radius: var(--radius);
-      font-size: 11px; line-height: 1.45; text-align: left; z-index: 60;
-      pointer-events: none; white-space: normal; font-weight: 400;
-    }
-    .msg { font-size: 12px; padding: 9px 12px; border-radius: var(--radius); margin-bottom: 14px; display: none; line-height: 1.5; }
-    .msg.err { color: #7F1D1D; background: #FEE2E2; border: 0.5px solid #FCA5A5; }
-    .msg.ok  { color: #065F46; background: #D1FAE5; border: 0.5px solid #6EE7B7; }
-    .vide { font-size: 13px; color: var(--text2); text-align: center; padding: 26px 0; }
-
-    .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.34); display: none; align-items: flex-start; justify-content: center; padding: 24px; overflow-y: auto; z-index: 40; }
-    .overlay.open { display: flex; }
-    .panel { background: var(--bg); border-radius: var(--radius-lg); padding: 22px; max-width: 560px; width: 100%; }
-    .panel h3 { font-size: 16px; font-weight: 500; margin-bottom: 3px; }
-    .panel .h-sub { font-size: 12px; color: var(--text2); margin-bottom: 16px; }
-    .panel-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
-    /* Onglet Notifications, lot 2b : le tableau des événements et les heures calmes. */
-    .n-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    .n-table th { font-size: 11px; color: var(--text2); font-weight: 500; text-align: center; padding: 6px 4px; white-space: nowrap; }
-    .n-table th:first-child, .n-table td:first-child { text-align: left; padding-left: 0; }
-    .n-table td { padding: 8px 4px; border-bottom: 0.5px solid var(--border); text-align: center; vertical-align: middle; }
-    .n-table tr.n-groupe td { font-size: 11px; font-weight: 500; color: var(--text2); text-transform: uppercase; letter-spacing: .3px; border-bottom: 0; padding-top: 16px; }
-    .n-table input { width: 16px; height: 16px; cursor: pointer; }
-    .plage { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 0; border-bottom: 0.5px solid var(--border); font-size: 13px; }
-    .plage input[type=time] { padding: 6px 8px; border: 0.5px solid var(--border); border-radius: var(--radius); font-size: 13px; font-family: inherit; background: var(--bg); color: var(--text); }
-    .jours { display: flex; gap: 4px; }
-    .jours label { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; border: 0.5px solid var(--border); border-radius: var(--radius); font-size: 11px; cursor: pointer; color: var(--text2); }
-    .jours input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-    .jours input:checked + span { color: var(--text); font-weight: 600; }
-    .jours label:has(input:checked) { border-color: var(--text2); background: var(--bg2); }
-    .jours input:focus-visible + span { outline: 2px solid var(--text2); outline-offset: 2px; }
-    /* Lot 2c-3 : les contacts prévenus. */
-    .contact { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 0.5px solid var(--border); font-size: 13px; flex-wrap: wrap; }
-    .contact .qui { flex: 1; min-width: 200px; }
-    .contact .actions { display: flex; gap: 6px; flex-wrap: wrap; }
-    .contact.parti .qui { color: var(--text2); }
-    .choix { display: flex; gap: 6px 14px; flex-wrap: wrap; font-size: 13px; margin-top: 4px; }
-    .choix label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-    @media (max-width: 640px) { .grid2, .biens { grid-template-columns: 1fr; } }
-  </style>
+  /* Le téléphone : la liste, PUIS la rubrique en plein écran avec un retour
+     (D1). Même seuil que Messages (`.msg-retour`, 899 px). */
+  @media (max-width: 899px) {
+    .rgl-corps { grid-template-columns: 1fr; }
+    .rgl-rubriques { position: static; }
+    .rgl-rubrique { min-height: 52px; border-bottom: 1px solid var(--line); border-radius: 0; }
+    .rgl-rubrique[aria-current="page"] { background: transparent; color: var(--ink); font-weight: var(--fw-medium); }
+    .rgl-rubrique__chevron { display: inline-flex; color: var(--muted); }
+    .rgl[data-vue="liste"] .rgl-volet { display: none; }
+    .rgl[data-vue="rubrique"] .rgl-rubriques, .rgl[data-vue="rubrique"] .rgl-tete { display: none; }
+    .rgl-retour { display: inline-flex; }
+    .grid2, .biens { grid-template-columns: 1fr; }
+  }
+</style>
 </head>
 <body>
-
-<!-- ⚠ LE MENU, COMME TOUTES LES PAGES DE NAVIGATION COURANTE.
-     Cette page n'en avait pas : elle offrait un « ← Retour » qui suppose qu'on
-     sait d'où l'on vient. Décision de Thierry, 14 septembre 2026 : « aucune page
-     de navigation courante n'est un cul-de-sac ». Le lien de retour disparaît,
-     le menu le remplace.
-     Contrat : `.layout > .sidebar#sidebar + .main > .content` — `.content` est le
-     seul à porter `flex:1; overflow-y:auto`, sans lui le contenu serait tronqué
-     à la hauteur de la fenêtre (leçon des pages YieldFlow, le même jour). -->
-<div class="layout">
-<div class="sidebar" id="sidebar"></div>
-<div class="main">
-<div class="content">
-
-<div class="wrap">
-  <div class="title-page">Réglages</div>
-  <div class="sub-page">Tout ce qui configure votre compte, au même endroit.</div>
-
-  <div class="tabs">
-    <button class="tab active" id="tab-equipe">Équipe et droits</button>
-    <button class="tab" id="tab-notifications">Notifications</button>
-    <a class="tab" href="/connexions">Connexions <span class="ext">↗</span></a>
-    <a class="tab" href="/abonnement">Abonnement <span class="ext">↗</span></a>
-    <a class="tab" href="/pages/compte.html">Mon compte <span class="ext">↗</span></a>
-  </div>
-
-  <div id="msg" class="msg"></div>
-
-  <!-- ⚠ Cette zone ne s'affiche PAS aujourd'hui, et c'est normal : sans sélecteur
-       de compte (étape 5), un appelant est toujours titulaire de son propre
-       compte, donc le domaine `equipe` lui est ouvert — sur SON compte, pas sur
-       celui dont il serait membre. Elle est prête pour l'étape 5, qui pourra
-       cibler un autre compte et recevra alors un vrai refus. -->
-  <div id="zone-refus" style="display:none">
-    <div class="card">
-      <div class="card-title">Réservé au titulaire du compte</div>
-      <div class="card-sub">La gestion des profils et de leurs droits n’est pas déléguable. Contactez le titulaire du compte.</div>
-    </div>
-  </div>
-
-
-  <div id="zone-equipe" style="display:none">
-    <div class="card">
-      <div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:4px">
-        <div style="flex:1">
-          <div class="card-title">Profils</div>
-          <div class="card-sub">Les personnes qui se connectent à HôteSmart, et ce qu’elles peuvent y faire.
-            Les prestataires de ménage n’ont pas accès à HôteSmart : ils se gèrent depuis
-            <a href="/apps/menages/prestataires">Prestataires</a>.</div>
-        </div>
-        <button class="btn" id="btn-ajouter">Ajouter</button>
-      </div>
-      <div id="liste"></div>
-    </div>
-
-  </div>
-
-  <!-- NOTIFICATIONS (PWA lots 2a et 2b) — docs/specs/spec-pwa-lot2-notifications.md
-       §6 et §15.6. Lot 2a : abonner CET appareil, s'envoyer un essai, voir et
-       retirer ses appareils. Lot 2b : le tableau des quatorze événements et
-       les heures calmes du mode « urgence seulement ». Données de la PERSONNE
-       connectée, jamais celles d'un compte. -->
-  <div id="zone-notifications" style="display:none">
-    <div class="card">
-      <div class="card-title">Notifications sur cet appareil</div>
-      <div class="card-sub">Recevez les alertes d’HôteSmart sur ce téléphone ou cet ordinateur, même quand l’application est fermée.</div>
-      <div id="n-etat" class="card-sub" style="margin-bottom:12px"></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn" id="n-abonner" hidden>Recevoir les notifications sur cet appareil</button>
-        <button class="btn-ghost" id="n-essai" hidden>M’envoyer un essai</button>
-        <button class="btn-danger" id="n-desabonner" hidden>Ne plus recevoir sur cet appareil</button>
-      </div>
-    </div>
-    <div class="card">
-      <div class="card-title">Mes appareils abonnés</div>
-      <div class="card-sub">Chaque appareil où vous avez activé les notifications. Se déconnecter d’un appareil le retire aussi.</div>
-      <div id="n-appareils"></div>
-    </div>
-    <div class="card" id="n-quand" hidden>
-      <div class="card-title">Quand vous prévenir</div>
-      <div class="card-sub">Pour chaque événement, choisissez comment il vous arrive. « Urgent » le fait passer même pendant vos heures calmes. Le SMS ne part pas si l’un de vos appareils reçoit les notifications : elle le remplace. Vous ne recevez que ce que vos droits vous ouvrent sur chaque compte.</div>
-      <div id="n-tableau"></div>
-    </div>
-    <div class="card" id="n-calme" hidden>
-      <div class="card-title">Heures calmes</div>
-      <div class="card-sub">Pendant ces heures, seul l’urgent vous arrive, ainsi que ce qui concerne un voyageur qui arrive aujourd’hui ou demain, ou qui est sur place. Le reste vous arrive à la fin de la plage, regroupé. Le jour d’une plage est celui où elle commence : « 22:00 à 07:00, le vendredi » couvre la nuit du vendredi au samedi.</div>
-      <div id="n-plages"></div>
-      <button class="btn-ghost" id="n-ajouter-plage" style="margin-top:12px">Ajouter une plage</button>
-    </div>
-    <div style="display:flex;justify-content:flex-end;margin-bottom:16px">
-      <button class="btn" id="n-enregistrer" hidden>Enregistrer</button>
-    </div>
-    <!-- LOT 2c-3 (spec §16.8, Q33, Q34) : les contacts prévenus du COMPTE de la
-         personne connectée — montré seulement si elle a des logements. Chaque
-         geste a son propre appel, indépendant du bouton « Enregistrer » ci-dessus. -->
-    <div class="card" id="n-contacts" hidden>
-      <div class="card-title">Contacts prévenus</div>
-      <div class="card-sub">Des personnes sans accès à HôteSmart — un gardien, un voisin — reçoivent par e-mail ou par SMS les alertes que vous leur confiez, pour les logements choisis. Elles suivent vos heures calmes, reçoivent dans votre langue, et peuvent se désinscrire par le lien de chaque e-mail.</div>
-      <div id="n-brevo" class="card-sub" hidden></div>
-      <div id="n-contacts-liste"></div>
-      <div id="n-contact-form" hidden></div>
-      <button class="btn-ghost" id="n-contact-ajouter" style="margin-top:12px">Ajouter un contact</button>
-    </div>
-  </div>
-</div>
-
-<div class="overlay" id="overlay">
-  <div class="panel">
-    <h3 id="p-titre">Nouveau profil</h3>
-
-    <div class="bloc">
-      <div class="bloc-titre">Identité</div>
-      <div class="grid2">
-        <div><label class="f" for="f-prenom">Prénom *</label><input class="f" id="f-prenom" autocomplete="off"></div>
-        <div><label class="f" for="f-nom">Nom *</label><input class="f" id="f-nom" autocomplete="off">
-          <div class="f" id="aide-f-nom" style="font-size:11px;color:#b45309"></div></div>
-      </div>
-      <div class="grid2">
-        <div><label class="f" for="f-email">Email</label><input class="f" id="f-email" type="email" autocomplete="off"></div>
-        <div><label class="f" for="f-tel">Téléphone</label><input class="f" id="f-tel" autocomplete="off"></div>
-      </div>
-      <input type="hidden" id="f-mode" value="compte">
-    </div>
-
-    <div class="bloc">
-      <div class="bloc-titre">Biens</div>
-      <select class="f" id="f-scope">
-        <option value="all">Tous les biens, y compris ceux ajoutés plus tard</option>
-        <option value="selected">Une sélection</option>
-      </select>
-      <!-- ⚠ EN TEXTE VISIBLE, pas en infobulle : c'est une regle, pas un detail.
-           Reservee au survol, elle etait inatteignable au doigt (pas de hover) et
-           muette au lecteur d'ecran — et l'hote croyait un collaborateur couvert
-           sur un bien ajoute depuis. -->
-      <div class="regle" id="regle-perimetre">Une sélection reste figée : un bien ajouté plus tard n’y entre pas.</div>
-      <div class="biens" id="f-biens"></div>
-    </div>
-
-    <div class="bloc">
-      <div class="bloc-titre">Droits</div>
-      <div id="f-domaines"></div>
-      <div class="regle">Facturation et Équipe ne se délèguent pas en écriture.</div>
-    </div>
-
-    <div class="bloc" id="zone-acces"></div>
-
-    <div class="panel-actions">
-      <button class="btn-ghost" id="btn-annuler">Annuler</button>
-      <button class="btn" id="btn-enregistrer">Enregistrer</button>
-    </div>
-  </div>
-</div>
-
-</div><!-- .content -->
-</div><!-- .main -->
-</div><!-- .layout -->
-
 <script>
   // ⚠ AVANT TOUT : l'ancienne adresse des réglages des avis renvoie vers l'app
   // Avis (décision du 2 octobre 2026 au soir), y compris pour un compte délégué
   // que la garde de cette page refuserait.
   if (new URLSearchParams(location.search).get('onglet') === 'avis') location.replace('/avis?reglages=1')
 </script>
+
+<header class="topbar">
+  <a class="topbar__brand" href="/pages/aujourdhui">
+    <img src="/shared/logo.svg" width="34" height="34" alt="">
+    <span>HôteSmart</span>
+  </a>
+  <nav class="topbar__nav" data-i18n-attr="aria-label:nav.menu"><!-- rempli par nav.js --></nav>
+  <div class="topbar__actions">
+    <button type="button" class="btn btn--secondary" style="padding-inline: 14px 8px" data-menu-toggle aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
+      <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-menu"/></svg>
+      <span class="avatar" data-bind="initials"></span>
+    </button>
+    <div class="menu" data-menu hidden><!-- rempli par nav.js --></div>
+  </div>
+</header>
+
+<main class="page rgl" data-vue="liste">
+  <div class="rgl-tete">
+    <h1 class="h1" data-i18n="reglages.titre"></h1>
+    <p class="muted" data-i18n="reglages.sous_titre"></p>
+  </div>
+
+  <!-- ⚠ LE MESSAGE VIT HORS DU VOLET (relecture 1, constat 4) : au téléphone,
+       la vue « liste » cache le volet, et un échec ou une réponse arrivée après
+       le retour n'y était jamais lu. Ici, il se voit dans les deux vues. -->
+  <div id="msg" class="rgl-msg" role="status" hidden></div>
+
+  <div class="rgl-corps">
+    <!-- LES RUBRIQUES. Abonnement mène encore à sa page : il entre dans
+         celle-ci à l'étape 2b (spec §11). -->
+    <nav class="rgl-rubriques" data-i18n-attr="aria-label:reglages.rubriques">
+      <a class="rgl-rubrique" href="/settings?onglet=compte" data-rubrique="compte">
+        <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-lock"/></svg>
+        <span class="rgl-rubrique__nom" data-i18n="reglages.r_compte"></span>
+        <svg class="icon rgl-rubrique__chevron" aria-hidden="true"><use href="/shared/icons.svg#i-chevron"/></svg>
+      </a>
+      <a class="rgl-rubrique" href="/settings?onglet=equipe" data-rubrique="equipe">
+        <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-users"/></svg>
+        <span class="rgl-rubrique__nom" data-i18n="reglages.r_equipe"></span>
+        <svg class="icon rgl-rubrique__chevron" aria-hidden="true"><use href="/shared/icons.svg#i-chevron"/></svg>
+      </a>
+      <a class="rgl-rubrique" href="/settings?onglet=notifications" data-rubrique="notifications">
+        <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-bell"/></svg>
+        <span class="rgl-rubrique__nom" data-i18n="reglages.r_notifications"></span>
+        <svg class="icon rgl-rubrique__chevron" aria-hidden="true"><use href="/shared/icons.svg#i-chevron"/></svg>
+      </a>
+      <a class="rgl-rubrique" href="/settings?onglet=connexions" data-rubrique="connexions">
+        <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-link"/></svg>
+        <span class="rgl-rubrique__nom" data-i18n="reglages.r_connexions"></span>
+        <svg class="icon rgl-rubrique__chevron" aria-hidden="true"><use href="/shared/icons.svg#i-chevron"/></svg>
+      </a>
+      <a class="rgl-rubrique" href="/abonnement">
+        <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-euro"/></svg>
+        <span class="rgl-rubrique__nom" data-i18n="reglages.r_abonnement"></span>
+        <svg class="icon rgl-rubrique__chevron" aria-hidden="true"><use href="/shared/icons.svg#i-chevron"/></svg>
+      </a>
+    </nav>
+
+    <section class="rgl-volet">
+      <div class="rgl-volet__tete">
+        <button type="button" class="btn btn--secondary btn--icon rgl-retour" id="btn-retour" data-i18n-attr="aria-label:reglages.retour">
+          <svg class="icon" aria-hidden="true" style="transform: scaleX(-1)"><use href="/shared/icons.svg#i-chevron"/></svg>
+        </button>
+        <h2 class="h2" id="volet-titre"></h2>
+      </div>
+
+      <!-- ─── MON COMPTE (ancienne page /pages/compte.html) ─────────────── -->
+      <div id="zone-compte" class="stack" hidden>
+        <div class="card">
+          <div class="rgl-titre-carte" data-i18n="reglages.compte_infos"></div>
+          <p class="rgl-sous" data-i18n="reglages.compte_infos_sous"></p>
+          <div>
+            <div class="rgl-info-ligne"><span data-i18n="reglages.compte_email"></span><span id="info-email"></span></div>
+            <div class="rgl-info-ligne"><span data-i18n="reglages.compte_cree"></span><span id="info-created"></span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="rgl-titre-carte" data-i18n="reglages.mdp_titre"></div>
+          <p class="rgl-sous" data-i18n="reglages.mdp_sous"></p>
+          <div>
+            <!-- ⚠ L'IDENTIFIANT DU GESTIONNAIRE DE MOTS DE PASSE (recette du
+                 9 décembre 2026). Sans lui, Chrome cherchait l'identifiant
+                 du mot de passe enregistré dans les champs visibles et
+                 remplissait « Nouvel e-mail » avec l'adresse ACTUELLE. Ce
+                 champ caché porte l'adresse actuelle (rendreCompte). Chromium
+                 documente un identifiant caché pour un formulaire de
+                 changement de mot de passe, mais dans un <form> par parcours ;
+                 cette page n'en a aucun, et tous ses champs forment un seul
+                 groupe pour Chrome. L'effet réel se vérifie donc dans Chrome
+                 (spec §8), pas par le test, qui ne dit que la forme. -->
+            <input type="email" id="email-identifiant" autocomplete="username" hidden readonly tabindex="-1" aria-hidden="true">
+            <label class="f" for="pwd-current" data-i18n="reglages.mdp_actuel"></label>
+            <input class="f" type="password" id="pwd-current" autocomplete="current-password">
+            <label class="f" for="pwd-new" data-i18n="reglages.mdp_nouveau"></label>
+            <input class="f" type="password" id="pwd-new" minlength="8" autocomplete="new-password">
+            <label class="f" for="pwd-confirm" data-i18n="reglages.mdp_confirmer"></label>
+            <input class="f" type="password" id="pwd-confirm" minlength="8" autocomplete="new-password">
+          </div>
+          <div class="rgl-gestes"><button type="button" class="btn btn--primary" id="btn-pwd" data-i18n="reglages.enregistrer"></button></div>
+          <div class="rgl-erreur" id="pwd-error" hidden></div>
+          <div class="rgl-succes" id="pwd-success" data-i18n="reglages.mdp_ok" hidden></div>
+        </div>
+
+        <div class="card">
+          <div class="rgl-titre-carte" data-i18n="reglages.email_titre"></div>
+          <p class="rgl-sous" data-i18n="reglages.email_sous"></p>
+          <div>
+            <label class="f" for="email-current-pwd" data-i18n="reglages.mdp_actuel"></label>
+            <input class="f" type="password" id="email-current-pwd" autocomplete="current-password">
+            <label class="f" for="email-new" data-i18n="reglages.email_nouveau"></label>
+            <input class="f" type="email" id="email-new" autocomplete="off" data-i18n-attr="placeholder:reglages.email_placeholder">
+          </div>
+          <div class="rgl-gestes"><button type="button" class="btn btn--primary" id="btn-email" data-i18n="reglages.enregistrer"></button></div>
+          <div class="rgl-erreur" id="email-error" hidden></div>
+          <div class="rgl-succes" id="email-success" data-i18n="reglages.email_ok" hidden></div>
+        </div>
+
+        <div class="card">
+          <div class="rgl-gestes"><button type="button" class="btn btn--secondary" id="btn-logout">
+            <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-logout"/></svg>
+            <span data-i18n="reglages.deconnexion"></span></button></div>
+        </div>
+
+        <!-- Zone dangereuse : suppression du compte. -->
+        <div class="card rgl-danger-carte">
+          <div class="rgl-titre-carte" data-i18n="reglages.supp_titre"></div>
+          <p class="rgl-sous" id="supp-sous"></p>
+          <div id="del-step1" class="rgl-gestes">
+            <button type="button" class="btn btn--secondary rgl-danger" id="btn-show-delete" data-i18n="reglages.supp_ouvrir"></button>
+          </div>
+          <div id="del-step2" hidden>
+            <label class="f" for="del-password" data-i18n="reglages.mdp_actuel"></label>
+            <input class="f" type="password" id="del-password" autocomplete="current-password">
+            <label class="f" for="del-confirm" id="del-confirm-label"></label>
+            <input class="f" type="text" id="del-confirm" autocomplete="off">
+            <div class="rgl-gestes" style="margin-top: 12px">
+              <button type="button" class="btn btn--secondary rgl-danger" id="btn-delete-final" data-i18n="reglages.supp_definitif"></button>
+              <button type="button" class="btn btn--secondary" id="btn-delete-cancel" data-i18n="reglages.annuler"></button>
+            </div>
+            <div class="rgl-erreur" id="del-error" hidden></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ─── ÉQUIPE ET DROITS ─────────────────────────────────────────── -->
+      <div id="zone-equipe-chargement" class="muted" data-i18n="common.loading" hidden></div>
+
+      <!-- ⚠ Cette zone ne s'affiche qu'à un refus : un appelant est titulaire de
+           son propre compte, et la page refuse avant tout un compte basculé
+           (exigerCompteProprePage). Elle porte aussi l'échec de chargement. -->
+      <div id="zone-refus" hidden>
+        <div class="card">
+          <div class="rgl-titre-carte" id="refus-titre" data-i18n="reglages.refus_titre"></div>
+          <p class="rgl-sous" id="refus-sous" data-i18n="reglages.refus_sous"></p>
+        </div>
+      </div>
+
+      <div id="zone-equipe" hidden>
+        <div class="card">
+          <div class="rgl-entete-carte">
+            <div>
+              <div class="rgl-titre-carte" data-i18n="reglages.profils_titre"></div>
+              <p class="rgl-sous" data-i18n="reglages.profils_sous"></p>
+              <p class="rgl-sous"><span data-i18n="reglages.prestataires_note"></span>
+                <a href="/apps/menages/prestataires" data-i18n="reglages.lien_prestataires"></a></p>
+            </div>
+            <button type="button" class="btn btn--primary" id="btn-ajouter">
+              <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-plus"/></svg>
+              <span data-i18n="reglages.ajouter"></span>
+            </button>
+          </div>
+          <div id="liste"></div>
+        </div>
+      </div>
+
+      <!-- ─── NOTIFICATIONS (PWA lots 2a, 2b, 2c-3) ─────────────────────────
+           docs/specs/spec-pwa-lot2-notifications.md §6, §15.6, §16.8. Données
+           de la PERSONNE connectée, jamais celles d'un compte. -->
+      <div id="zone-notifications" class="stack" hidden>
+        <div class="card">
+          <div class="rgl-titre-carte" data-i18n="reglages.n_appareil_titre"></div>
+          <p class="rgl-sous" data-i18n="reglages.n_appareil_sous"></p>
+          <p id="n-etat" class="rgl-sous"></p>
+          <div class="rgl-gestes">
+            <button type="button" class="btn btn--primary" id="n-abonner" data-i18n="reglages.n_abonner" hidden></button>
+            <button type="button" class="btn btn--secondary" id="n-essai" data-i18n="reglages.n_essai" hidden></button>
+            <button type="button" class="btn btn--secondary rgl-danger" id="n-desabonner" data-i18n="reglages.n_desabonner" hidden></button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="rgl-titre-carte" data-i18n="reglages.n_appareils_titre"></div>
+          <p class="rgl-sous" data-i18n="reglages.n_appareils_sous"></p>
+          <div id="n-appareils"></div>
+        </div>
+        <div class="card" id="n-quand" hidden>
+          <div class="rgl-titre-carte" data-i18n="reglages.n_quand_titre"></div>
+          <p class="rgl-sous" data-i18n="reglages.n_quand_sous"></p>
+          <div id="n-tableau" class="n-tableau-wrap"></div>
+        </div>
+        <div class="card" id="n-calme" hidden>
+          <div class="rgl-titre-carte" data-i18n="reglages.n_calme_titre"></div>
+          <p class="rgl-sous" data-i18n="reglages.n_calme_sous"></p>
+          <div id="n-plages"></div>
+          <div class="rgl-gestes"><button type="button" class="btn btn--secondary" id="n-ajouter-plage" data-i18n="reglages.n_ajouter_plage"></button></div>
+        </div>
+        <div class="rgl-gestes" style="justify-content: flex-end">
+          <button type="button" class="btn btn--primary" id="n-enregistrer" data-i18n="reglages.enregistrer" hidden></button>
+        </div>
+        <!-- LOT 2c-3 (spec §16.8, Q33, Q34) : les contacts prévenus du COMPTE de
+             la personne connectée — montré seulement si elle a des logements.
+             Chaque geste a son propre appel, indépendant d'« Enregistrer ». -->
+        <div class="card" id="n-contacts" hidden>
+          <div class="rgl-titre-carte" data-i18n="reglages.n_contacts_titre"></div>
+          <p class="rgl-sous" data-i18n="reglages.n_contacts_sous"></p>
+          <p id="n-brevo" class="rgl-sous" hidden></p>
+          <div id="n-contacts-liste"></div>
+          <div id="n-contact-form" hidden></div>
+          <div class="rgl-gestes"><button type="button" class="btn btn--secondary" id="n-contact-ajouter" data-i18n="reglages.n_contact_ajouter"></button></div>
+        </div>
+      </div>
+
+      <!-- ─── CONNEXIONS (étape 2a, spec §11) ──────────────────────────────
+           Beds24 et Brevo viennent de /connexions, la clé Seam d'/apps/serrures,
+           l'historique d'/apps/sms (en lecture, Q2 bis), Stripe
+           d'/apps/reservation-directe/paiements (Q3). Les gestes vivent dans
+           shared/reglages-connexions.js. Les textes riches passent par
+           `data-riche` : gras, code et liens, rien d'autre, tout échappé. -->
+      <div id="zone-connexions" class="stack" hidden>
+        <div id="msg-assistant" class="rgl-msg rgl-msg--info" role="status" hidden></div>
+
+        <!-- Beds24 -->
+        <div class="card" id="card-beds24">
+          <div class="rgl-tete-carte">
+            <div class="rgl-titre-carte" data-i18n="reglages.cx_beds24_titre"></div>
+            <span class="rgl-pastille" id="st-beds24"></span>
+          </div>
+          <ol class="rgl-etapes">
+            <li data-riche="reglages.cx_beds24_1" data-lien-api="https://beds24.com/control3.php?pagetype=apiv2"></li>
+            <li data-riche="reglages.cx_beds24_2"></li>
+            <li data-riche="reglages.cx_beds24_3"></li>
+            <li data-riche="reglages.cx_beds24_4"></li>
+          </ol>
+          <div class="rgl-saisie">
+            <input class="f rgl-mono" type="text" id="invite-code" autocomplete="off" data-i18n-attr="placeholder:reglages.cx_beds24_placeholder;aria-label:reglages.cx_beds24_libelle">
+            <button type="button" class="btn btn--primary" id="btn-connect-beds24" data-i18n="reglages.cx_connecter"></button>
+          </div>
+          <p class="rgl-sous" id="info-beds24" hidden></p>
+          <p class="rgl-sous" data-riche="reglages.cx_beds24_note"></p>
+          <div class="rgl-gestes">
+            <button type="button" class="btn btn--secondary" id="btn-refresh-beds24" data-i18n="reglages.cx_renouveler"></button>
+            <a class="btn btn--secondary" href="https://beds24.com/control3.php?pagetype=apiv2" target="_blank" rel="noopener noreferrer">
+              <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-link"/></svg><span data-i18n="reglages.cx_beds24_ouvrir"></span></a>
+          </div>
+          <div class="rgl-msg" id="msg-beds24" role="status" hidden></div>
+        </div>
+
+        <!-- Brevo : une seule clé, deux usages (SMS, e-mails voyageur). -->
+        <div class="card" id="card-brevo">
+          <div class="rgl-tete-carte">
+            <div class="rgl-titre-carte" data-i18n="reglages.cx_brevo_titre"></div>
+            <span class="rgl-pastille" id="st-brevo"></span>
+          </div>
+          <p class="rgl-encadre" data-riche="reglages.cx_brevo_contexte"></p>
+          <ol class="rgl-etapes">
+            <li data-riche="reglages.cx_brevo_1" data-lien-site="https://www.brevo.com/fr/"></li>
+            <li data-riche="reglages.cx_brevo_2" data-lien-cles="https://app.brevo.com/settings/keys/api"></li>
+            <li data-riche="reglages.cx_brevo_3" data-lien-sms="https://app.brevo.com/billing/addon/customize/sms"></li>
+            <li data-riche="reglages.cx_brevo_4"></li>
+          </ol>
+          <div class="rgl-saisie">
+            <input class="f rgl-mono" type="password" id="brevo-key" autocomplete="off" data-i18n-attr="placeholder:reglages.cx_brevo_placeholder;aria-label:reglages.cx_brevo_libelle">
+            <button type="button" class="btn btn--primary" id="btn-save-brevo" data-i18n="reglages.enregistrer"></button>
+          </div>
+          <div class="rgl-ligne-bascule">
+            <span id="lbl-brevo-enabled" data-i18n="reglages.cx_brevo_activer"></span>
+            <button type="button" class="rgl-sw" id="brevo-enabled" role="switch" aria-checked="false" aria-labelledby="lbl-brevo-enabled"></button>
+          </div>
+
+          <!-- L'adresse d'expédition des e-mails voyageur.
+               ⚠ JAMAIS UN CHAMP LIBRE : Brevo n'envoie qu'au nom d'un expéditeur
+               vérifié. Une adresse tapée à la main serait acceptée ici et
+               refusée à l'envoi. -->
+          <div id="bloc-expediteur" class="rgl-sous-bloc" hidden>
+            <label class="rgl-titre-carte" for="brevo-sender" data-i18n="reglages.cx_exp_titre"></label>
+            <p class="rgl-sous" data-riche="reglages.cx_exp_aide" data-lien-senders="https://app.brevo.com/senders/list"></p>
+            <div class="rgl-saisie">
+              <select class="f" id="brevo-sender"><option value="" data-i18n="common.loading"></option></select>
+              <button type="button" class="btn btn--primary" id="btn-save-sender" data-i18n="reglages.enregistrer"></button>
+            </div>
+            <p class="rgl-sous" id="sender-aide"></p>
+            <!-- ⚠ LE CIRCUIT DE RETOUR, EXPLIQUÉ LÀ OÙ L'ADRESSE SE RÈGLE : les
+                 réponses arrivent dans la messagerie, pas dans la boîte mail. -->
+            <div class="rgl-encadre">
+              <p class="rgl-titre-carte" data-i18n="reglages.cx_circuit_titre"></p>
+              <p data-riche="reglages.cx_circuit_1"></p>
+              <p data-riche="reglages.cx_circuit_2"></p>
+            </div>
+          </div>
+          <div class="rgl-msg" id="msg-brevo" role="status" hidden></div>
+
+          <!-- Derniers SMS envoyés (Q2 bis) : en lecture. -->
+          <div class="rgl-sous-bloc">
+            <div class="rgl-tete-carte">
+              <div>
+                <div class="rgl-titre-carte" data-i18n="reglages.cx_hist_titre"></div>
+                <p class="rgl-sous" data-i18n="reglages.cx_hist_sous"></p>
+              </div>
+              <div class="rgl-gestes">
+                <select class="f rgl-filtre" id="sms-filtre" data-i18n-attr="aria-label:reglages.cx_hist_filtre"></select>
+                <button type="button" class="btn btn--secondary" id="btn-sms-actualiser" data-i18n="reglages.cx_hist_actualiser"></button>
+              </div>
+            </div>
+            <div class="rgl-compteurs">
+              <div><span class="rgl-compteur" id="sms-total"></span><span class="rgl-sous" data-i18n="reglages.cx_hist_total"></span></div>
+              <div><span class="rgl-compteur" id="sms-ok"></span><span class="rgl-sous" data-i18n="reglages.cx_hist_envoyes"></span></div>
+              <div><span class="rgl-compteur" id="sms-err"></span><span class="rgl-sous" data-i18n="reglages.cx_hist_erreurs"></span></div>
+            </div>
+            <div id="sms-liste"></div>
+          </div>
+        </div>
+
+        <!-- Seam : la clé et la bascule (l'outil des codes reste sur sa page
+             jusqu'à l'étape 3, qui le porte sur la fiche du logement, Q1). -->
+        <div class="card" id="card-seam">
+          <div class="rgl-tete-carte">
+            <div class="rgl-titre-carte" data-i18n="reglages.cx_seam_titre"></div>
+            <span class="rgl-pastille" id="st-seam"></span>
+          </div>
+          <ol class="rgl-etapes">
+            <li data-riche="reglages.cx_seam_1" data-lien-console="https://console.seam.co"></li>
+            <li data-riche="reglages.cx_seam_2"></li>
+            <li data-riche="reglages.cx_seam_3"></li>
+          </ol>
+          <!-- Repris d'/apps/serrures, que l'étape 3 retire (relecture 1, constat 12). -->
+          <p class="rgl-sous" data-riche="reglages.cx_seam_infos"></p>
+          <div class="rgl-saisie">
+            <input class="f rgl-mono" type="password" id="seam-key" autocomplete="off" data-i18n-attr="placeholder:reglages.cx_seam_placeholder;aria-label:reglages.cx_seam_libelle">
+            <button type="button" class="btn btn--primary" id="btn-save-seam" data-i18n="reglages.enregistrer"></button>
+          </div>
+          <div class="rgl-ligne-bascule">
+            <span id="lbl-seam-enabled" data-i18n="reglages.cx_seam_activer"></span>
+            <button type="button" class="rgl-sw" id="seam-enabled" role="switch" aria-checked="false" aria-labelledby="lbl-seam-enabled"></button>
+          </div>
+          <div class="rgl-msg" id="msg-seam" role="status" hidden></div>
+        </div>
+
+        <!-- Stripe des réservations directes (Q3).
+             ⚠ LA CLÉ NE SE RÉAFFICHE JAMAIS ; seules les clés RESTREINTES (rk_)
+             sont acceptées, le champ refuse une sk_ avant l'envoi. -->
+        <div class="card" id="stripe">
+          <div class="rgl-tete-carte">
+            <div class="rgl-titre-carte" data-i18n="reglages.cx_stripe_titre"></div>
+            <span class="rgl-pastille" id="st-stripe"></span>
+          </div>
+          <p class="rgl-sous" data-riche="reglages.cx_stripe_sous"></p>
+          <div class="rgl-pastilles" id="st-stripe-plus"></div>
+          <div id="stripe-guide" hidden>
+            <ol class="rgl-etapes">
+              <li data-riche="reglages.cx_stripe_1" data-lien-cles="https://dashboard.stripe.com/apikeys"></li>
+              <li data-riche="reglages.cx_stripe_2"></li>
+              <li data-riche="reglages.cx_stripe_3"></li>
+              <li>
+                <span data-riche="reglages.cx_stripe_4"></span>
+                <ul class="rgl-droits">
+                  <li data-riche="reglages.cx_stripe_droit_1"></li>
+                  <li data-riche="reglages.cx_stripe_droit_2"></li>
+                  <li data-riche="reglages.cx_stripe_droit_3"></li>
+                  <li data-riche="reglages.cx_stripe_droit_4"></li>
+                </ul>
+                <p class="rgl-encadre rgl-encadre--attention" data-riche="reglages.cx_stripe_regle"></p>
+              </li>
+              <li data-riche="reglages.cx_stripe_5"></li>
+            </ol>
+            <label class="f" for="stripe-cle" data-i18n="reglages.cx_stripe_cle_libelle"></label>
+            <input class="f rgl-mono" id="stripe-cle" type="password" autocomplete="off" spellcheck="false" aria-describedby="stripe-aide" data-i18n-attr="placeholder:reglages.cx_stripe_placeholder">
+            <p class="rgl-sous" id="stripe-aide" data-riche="reglages.cx_stripe_aide"></p>
+            <div class="rgl-gestes">
+              <button type="button" class="btn btn--primary" id="btn-stripe-connecter" data-i18n="reglages.cx_connecter"></button>
+              <button type="button" class="btn btn--secondary" id="btn-stripe-annuler" data-i18n="reglages.annuler" hidden></button>
+            </div>
+          </div>
+          <div id="stripe-connecte" class="rgl-gestes" hidden>
+            <button type="button" class="btn btn--secondary" id="btn-stripe-remplacer" data-i18n="reglages.cx_stripe_remplacer"></button>
+            <button type="button" class="btn btn--secondary rgl-danger" id="btn-stripe-deconnecter" data-i18n="reglages.cx_stripe_deconnecter"></button>
+          </div>
+          <div class="rgl-msg" id="msg-stripe" role="status" hidden></div>
+          <div class="rgl-encadre" id="stripe-repli" hidden>
+            <p data-riche="reglages.cx_stripe_repli_titre"></p>
+            <p data-riche="reglages.cx_stripe_repli_texte" data-lien-webhooks="https://dashboard.stripe.com/webhooks"></p>
+            <p class="rgl-mono rgl-url" id="repli-url"></p>
+            <p><span data-i18n="reglages.cx_stripe_repli_evenements"></span> <span id="repli-events"></span></p>
+            <label class="f" for="whsec" data-i18n="reglages.cx_whsec_libelle"></label>
+            <input class="f rgl-mono" id="whsec" type="password" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:reglages.cx_whsec_placeholder">
+            <div class="rgl-gestes"><button type="button" class="btn btn--primary" id="btn-whsec" data-i18n="reglages.cx_whsec_enregistrer"></button></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<!-- La fenêtre d'un profil : quatre blocs — Identité, Biens, Droits, Accès —
+     et rien d'autre (tests/pages-ids.test.js). -->
+<div class="overlay" id="overlay">
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="p-titre">
+    <h3 id="p-titre"></h3>
+
+    <div class="bloc">
+      <div class="bloc-titre" data-i18n="reglages.bloc_identite"></div>
+      <div class="grid2">
+        <div><label class="f" for="f-prenom" data-i18n="reglages.prenom"></label><input class="f" id="f-prenom" autocomplete="off">
+        </div>
+        <div><label class="f" for="f-nom" data-i18n="reglages.nom"></label><input class="f" id="f-nom" autocomplete="off">
+          <div class="aide-nom" id="aide-f-nom"></div></div>
+      </div>
+      <div class="grid2">
+        <div><label class="f" for="f-email" data-i18n="reglages.email"></label><input class="f" id="f-email" type="email" autocomplete="off"></div>
+        <div><label class="f" for="f-tel" data-i18n="reglages.telephone"></label><input class="f" id="f-tel" autocomplete="off"></div>
+      </div>
+      <input type="hidden" id="f-mode" value="compte">
+    </div>
+
+    <div class="bloc">
+      <div class="bloc-titre" data-i18n="reglages.bloc_biens"></div>
+      <select class="f" id="f-scope">
+        <option value="all" data-i18n="reglages.scope_tous"></option>
+        <option value="selected" data-i18n="reglages.scope_selection"></option>
+      </select>
+      <!-- ⚠ EN TEXTE VISIBLE, pas en infobulle : c'est une regle, pas un detail.
+           Reservee au survol, elle etait inatteignable au doigt (pas de hover) et
+           muette au lecteur d'ecran — et l'hote croyait un collaborateur couvert
+           sur un bien ajoute depuis. -->
+      <div class="regle" id="regle-perimetre" data-i18n="reglages.regle_perimetre"></div>
+      <div class="biens" id="f-biens"></div>
+    </div>
+
+    <div class="bloc">
+      <div class="bloc-titre" data-i18n="reglages.bloc_droits"></div>
+      <div id="f-domaines"></div>
+      <div class="regle" data-i18n="reglages.regle_droits"></div>
+    </div>
+
+    <div class="bloc" id="zone-acces"></div>
+
+    <div class="panel-actions">
+      <button type="button" class="btn btn--secondary" id="btn-annuler" data-i18n="reglages.annuler"></button>
+      <button type="button" class="btn btn--primary" id="btn-enregistrer" data-i18n="reglages.enregistrer"></button>
+    </div>
+  </div>
+</div>
+
+<nav class="bottombar" data-i18n-attr="aria-label:nav.menu"><!-- rempli par nav.js --></nav>
+
+<script src="/shared/i18n/i18n.js"></script>
+<script src="/shared/nav.js"></script>
 <script type="module">
-  // ⚠ PAGE NON DELEGABLE : elle montre les donnees de la personne connectee,
-  // pas celles du compte sur lequel on travaille. Sans ce garde-fou, elle
-  // s'ouvrait par URL directe en mode basculé et affichait un contresens.
-  import { exigerCompteProprePage, peutEcrire } from '/shared/compte-courant.js'
-  await exigerCompteProprePage({ nomPage: 'Les réglages' })
-
-  // Le menu. `renderSidebar` crie si son point de montage manque — c'est ce
-  // silence qui avait caché l'absence de menu sur les pages YieldFlow.
-  import { renderSidebar } from '/components/sidebar.js'
-  renderSidebar('settings').catch(e => console.error('[settings] sidebar', e))
-
-import { supabase } from '/shared/supabase.js'
+import { requireAuth } from '/components/auth-guard.js'
+import { signOut, supabase, getUser, purgerCachesLocaux } from '/shared/supabase.js'
+import { ENV } from '/shared/config.js'
 import { api } from '/shared/api-client.js'
+import { compteCourant, peutLire, estTitulaire, comptes, basculerVers, exigerCompteProprePage } from '/shared/compte-courant.js'
+import * as P from '/shared/push-appareil.js'
+import { monterConnexions, appliquerRiches, ouvrirAssistantDemande } from '/shared/reglages-connexions.js'
+import { chargerAssistant } from '/shared/reglages-assistant.js'
 
-// ⚠ L'ONGLET AVIS LIT SA SESSION ICI. `core/avis/appel.js` prend le jeton dans
-// `window._supabase` : sans cette ligne, chaque appel partait sans jeton et
-// l'onglet affichait « Non autorisé » (recette du 1er octobre 2026). Même pose
-// que pages/avis.html. Pas d'`enteteCompte` : cette page n'est pas délégable.
-window._supabase = supabase
+const t = (k, v) => I18n.t(k, v)
+const $ = id => document.getElementById(id)
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+// Une date courte dans la langue de l'écran (« 09/11/2026 » en français).
+const dateCourte = (x) => x ? I18n.date(new Date(x), { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
 
+// ─── Les rubriques ──────────────────────────────────────────────────────────
+// ⚠ L'ADRESSE GARDE `?onglet=` : c'est celle qu'ouvre la notification d'essai
+// (`/settings?onglet=notifications`) et celle de l'ancien lien `?onglet=avis`.
+// Une rubrique ouverte s'écrit dans l'adresse : un rechargement la rouvre.
+const RUBRIQUES = ['compte', 'equipe', 'notifications', 'connexions']
+const ZONES = { compte: ['zone-compte'], equipe: ['zone-equipe-chargement', 'zone-refus', 'zone-equipe'], notifications: ['zone-notifications'], connexions: ['zone-connexions'] }
+let rubriqueActive = null
+let equipeDemandee = false
+// ⚠ AUCUNE RUBRIQUE NE S'OUVRE AVANT LA GARDE (relecture 1, constat 1, sécurité).
+// Les gestionnaires de clic sont posés au chargement du module, alors que la
+// garde de compte propre ne rend la main qu'au bout d'`init` — après les
+// dictionnaires, et pendant qu'elle charge le contexte d'un compte basculé.
+// Un clic pendant ce temps lisait l'équipe avec `X-Compte` = le compte partagé.
+// Ce drapeau ne passe à vrai qu'APRÈS la garde et `requireAuth`.
+let pret = false
+
+// L'ordinateur montre la liste ET une rubrique ; le téléphone l'une ou
+// l'autre. Sans `matchMedia` (un navigateur ancien), on suit l'ordinateur.
+const ecranEtroit = window.matchMedia ? window.matchMedia('(max-width: 899px)') : null
+const large = () => !(ecranEtroit && ecranEtroit.matches)
+// Une tablette qu'on tourne, une fenêtre qu'on élargit : la vue « liste » du
+// téléphone devient l'ordinateur, et le volet ne doit pas y rester vide
+// (relecture 1, constat 3).
+if (ecranEtroit && ecranEtroit.addEventListener) {
+  ecranEtroit.addEventListener('change', () => {
+    if (pret && large() && !rubriqueActive) ouvrirRubrique('equipe', { historique: 'remplacer' })
+  })
+}
+
+function montrerListe () {
+  // La fenêtre d'un profil ne reste pas ouverte par-dessus la liste
+  // (relecture 1, constat 2).
+  if ($('overlay').classList.contains('open')) fermer()
+  rubriqueActive = null
+  document.querySelector('.rgl').dataset.vue = 'liste'
+  for (const a of document.querySelectorAll('[data-rubrique]')) a.removeAttribute('aria-current')
+}
+
+function ouvrirRubrique (nom, { historique = null } = {}) {
+  if (!pret || !RUBRIQUES.includes(nom)) return
+  rubriqueActive = nom
+  document.querySelector('.rgl').dataset.vue = 'rubrique'
+  for (const a of document.querySelectorAll('[data-rubrique]')) {
+    if (a.dataset.rubrique === nom) a.setAttribute('aria-current', 'page')
+    else a.removeAttribute('aria-current')
+  }
+  $('volet-titre').textContent = t('reglages.r_' + nom)
+  message('')
+  for (const [r, zones] of Object.entries(ZONES)) {
+    if (r !== nom) for (const z of zones) $(z).hidden = true
+  }
+  const adresse = location.pathname + '?onglet=' + nom
+  if (historique === 'pousser') history.pushState({ rgl: 'rubrique' }, '', adresse)
+  else if (historique === 'remplacer') history.replaceState(history.state, '', adresse)
+  // ⚠ UNE RUBRIQUE S'OUVRE EN HAUT (recette du 9 décembre 2026) : la page
+  // gardait la hauteur de la rubrique d'avant, donc on arrivait au milieu de
+  // la nouvelle — le menu de gauche reste visible quand on descend.
+  window.scrollTo(0, 0)
+
+  if (nom === 'compte') {
+    $('zone-compte').hidden = false
+    rendreCompte().catch(() => {})
+  } else if (nom === 'equipe') {
+    // ⚠ CHARGÉE UNE FOIS, À LA PREMIÈRE OUVERTURE (§4.1, point 1) : chaque geste
+    // relit la liste lui-même (`charger` après une écriture).
+    if (!equipeDemandee) { equipeDemandee = true; $('zone-equipe-chargement').hidden = false; charger() }
+    else afficherZonesEquipe()
+  } else if (nom === 'notifications') {
+    $('zone-notifications').hidden = false
+    rendreNotifications().catch(() => message(t('reglages.err_lecture')))
+  } else if (nom === 'connexions') {
+    $('zone-connexions').hidden = false
+    ouvrirConnexions().catch(() => message(t('reglages.err_lecture')))
+  }
+}
+
+// Un clic sur une rubrique l'ouvre sans quitter la page. Au téléphone, il
+// POUSSE l'adresse : le retour du téléphone ramène à la liste.
+document.querySelector('.rgl-rubriques').addEventListener('click', (ev) => {
+  const a = ev.target.closest('[data-rubrique]')
+  if (!a) return
+  // Ctrl, Cmd, Maj ou un autre bouton : le lien fait ce qu'un lien fait
+  // (un nouvel onglet), relecture 1, constat 6.
+  if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return
+  // Avant la garde, le toucher n'est pas perdu : le lien recharge la page sur
+  // cette rubrique, et la garde passe d'abord (relecture 2, constat 4).
+  if (!pret) return
+  ev.preventDefault()
+  ouvrirRubrique(a.dataset.rubrique, { historique: large() ? 'remplacer' : 'pousser' })
+})
+
+$('btn-retour').onclick = () => {
+  if (!pret) return
+  if (history.state && history.state.rgl === 'rubrique') { history.back(); return }
+  history.replaceState(null, '', location.pathname)
+  montrerListe()
+}
+
+window.addEventListener('popstate', () => {
+  if (!pret) return
+  const nom = new URLSearchParams(location.search).get('onglet')
+  if (RUBRIQUES.includes(nom)) ouvrirRubrique(nom)
+  else if (large()) ouvrirRubrique('equipe')
+  else montrerListe()
+})
+
+function message (texte, type = 'err') {
+  const m = $('msg')
+  m.textContent = texte
+  m.className = 'rgl-msg rgl-msg--' + type
+  m.hidden = !texte
+  if (texte && type === 'ok') setTimeout(() => { if (m.textContent === texte) m.hidden = true }, 4000)
+}
+
+// ─── Mon compte ─────────────────────────────────────────────────────────────
+// Repris de l'ancienne page /pages/compte.html, à l'identique.
+// ⚠ L'UTILISATEUR EST RELU AU SERVEUR À L'OUVERTURE (un appel, comme l'ancienne
+// page) : après un changement d'e-mail confirmé, la session peut porter
+// l'ancienne adresse jusqu'à son renouvellement — et c'est cette adresse qui
+// sert à vérifier le mot de passe actuel. La session n'est que le repli.
+let utilisateur = null
+
+async function rendreCompte () {
+  try { const frais = await getUser(); if (frais) utilisateur = frais } catch { /* la session suffit */ }
+  $('info-email').textContent = (utilisateur && utilisateur.email) || '—'
+  $('email-identifiant').value = (utilisateur && utilisateur.email) || ''
+  $('info-created').textContent = utilisateur && utilisateur.created_at
+    ? I18n.date(new Date(utilisateur.created_at), { day: '2-digit', month: 'long', year: 'numeric' })
+    : '—'
+  // « définitive » et le mot à taper, mis en valeur comme avant (`<strong>`),
+  // au milieu de leur phrase traduite.
+  $('supp-sous').replaceChildren(...phraseAvecFort('reglages.supp_sous', 'fort', t('reglages.supp_fort')))
+  const mot = t('reglages.supp_mot')
+  $('del-confirm-label').replaceChildren(...phraseAvecFort('reglages.supp_taper', 'mot', mot))
+  $('del-confirm').placeholder = mot
+}
+
+// Une phrase traduite dont UNE variable est mise en gras : le reste reste du
+// texte (`replaceChildren`), jamais du HTML.
+function phraseAvecFort (cle, variable, valeur) {
+  const [avant, apres = ''] = t(cle, { [variable]: '\u0000' }).split('\u0000')
+  const fort = document.createElement('strong')
+  fort.textContent = valeur
+  return [avant, fort, apres]
+}
+
+function erreurDe (el, texte) { el.textContent = texte; el.hidden = !texte }
+
+const btnPwd = $('btn-pwd')
+btnPwd.addEventListener('click', async () => {
+  const actuel = $('pwd-current').value
+  const nouveau = $('pwd-new').value
+  const confirmation = $('pwd-confirm').value
+  erreurDe($('pwd-error'), '')
+  $('pwd-success').hidden = true
+  if (!actuel) return erreurDe($('pwd-error'), t('reglages.err_mdp_actuel_requis'))
+  if (nouveau.length < 8) return erreurDe($('pwd-error'), t('reglages.err_mdp_court'))
+  if (nouveau !== confirmation) return erreurDe($('pwd-error'), t('reglages.err_mdp_differents'))
+  btnPwd.disabled = true; btnPwd.textContent = t('reglages.enregistrement')
+  try {
+    const { error: signErr } = await supabase.auth.signInWithPassword({ email: utilisateur.email, password: actuel })
+    if (signErr) return erreurDe($('pwd-error'), t('reglages.err_mdp_incorrect'))
+    const { error } = await supabase.auth.updateUser({ password: nouveau })
+    if (error) return erreurDe($('pwd-error'), error.message)
+    $('pwd-success').hidden = false
+    $('pwd-current').value = ''; $('pwd-new').value = ''; $('pwd-confirm').value = ''
+  } finally {
+    btnPwd.disabled = false; btnPwd.textContent = t('reglages.enregistrer')
+  }
+})
+
+const btnEmail = $('btn-email')
+btnEmail.addEventListener('click', async () => {
+  const actuel = $('email-current-pwd').value
+  const nouvelle = $('email-new').value.trim()
+  erreurDe($('email-error'), '')
+  $('email-success').hidden = true
+  if (!actuel) return erreurDe($('email-error'), t('reglages.err_mdp_actuel_requis'))
+  if (!nouvelle || !nouvelle.includes('@')) return erreurDe($('email-error'), t('reglages.err_email_invalide'))
+  if (nouvelle === utilisateur.email) return erreurDe($('email-error'), t('reglages.err_email_identique'))
+  btnEmail.disabled = true; btnEmail.textContent = t('reglages.enregistrement')
+  try {
+    const { error: signErr } = await supabase.auth.signInWithPassword({ email: utilisateur.email, password: actuel })
+    if (signErr) return erreurDe($('email-error'), t('reglages.err_mdp_incorrect'))
+    const { error } = await supabase.auth.updateUser({ email: nouvelle })
+    if (error) return erreurDe($('email-error'), error.message)
+    $('email-success').hidden = false
+    $('email-current-pwd').value = ''
+  } finally {
+    btnEmail.disabled = false; btnEmail.textContent = t('reglages.enregistrer')
+  }
+})
+
+$('btn-logout').addEventListener('click', () => signOut())
+
+// La suppression du compte : mot de passe, puis le mot de confirmation.
+const btnShowDelete = $('btn-show-delete')
+const btnDeleteFinal = $('btn-delete-final')
+const btnDeleteCancel = $('btn-delete-cancel')
+const delErr = $('del-error')
+btnShowDelete.addEventListener('click', () => { $('del-step1').hidden = true; $('del-step2').hidden = false })
+btnDeleteCancel.addEventListener('click', () => {
+  $('del-step1').hidden = false; $('del-step2').hidden = true
+  $('del-password').value = ''; $('del-confirm').value = ''
+  erreurDe(delErr, '')
+})
+btnDeleteFinal.addEventListener('click', async () => {
+  const motDePasse = $('del-password').value
+  const mot = t('reglages.supp_mot')
+  erreurDe(delErr, '')
+  if (!motDePasse) return erreurDe(delErr, t('reglages.err_mdp_requis'))
+  if ($('del-confirm').value !== mot) return erreurDe(delErr, t('reglages.err_supp_mot', { mot }))
+  btnDeleteFinal.disabled = true
+  btnDeleteFinal.textContent = t('reglages.supp_en_cours')
+  const rendre = () => { btnDeleteFinal.disabled = false; btnDeleteFinal.textContent = t('reglages.supp_definitif') }
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session) { erreurDe(delErr, t('reglages.err_session')); rendre(); return }
+  try {
+    // Cible résolue par shared/config.js, pas par une balise de page.
+    const res = await fetch(ENV.supabaseUrl + '/functions/v1/delete-account', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({ password: motDePasse })
+    })
+    const corps = await res.json().catch(() => ({}))
+    if (!res.ok) { erreurDe(delErr, corps.error || t('reglages.err_serveur', { code: res.status })); rendre(); return }
+    // ⚠ LE COMPTE EST SUPPRIME : RIEN NE DOIT RESTER SUR LE DISQUE. Le geste
+    // PARTAGÉ vide le compte courant ET le cache d'écran (tests/cache-ecran.test.js) ;
+    // `supabase.auth.signOut()` est appelé en direct, après lui.
+    try { await purgerCachesLocaux() } catch { /* la sortie prime */ }
+    await supabase.auth.signOut()
+    window.location.href = '/pages/login.html?deleted=1'
+  } catch (err) {
+    erreurDe(delErr, t('reglages.err_reseau', { detail: err.message }))
+    rendre()
+  }
+})
+
+// ─── Équipe et droits ───────────────────────────────────────────────────────
 const DOMAINES = [
-  ['reservations', 'Réservations', 'Calendrier, tarifs et disponibilités des biens du périmètre. « Modifier » publie vers les plateformes.'],
-  ['menages',      'Ménages',      'Planning des ménages et répartition entre prestataires.'],
-  ['prestataires', 'Prestataires', 'Fiches des prestataires et suivi de leur qualité.'],
-  ['messages',     'Messagerie',   'Conversations avec les voyageurs. « Modifier » permet d’envoyer.'],
-  ['avis',         'Avis',         'Avis laissés par les voyageurs sur les plateformes.'],
-  ['reglages',     'Réglages',     'Automatisation, modèles de messages, base de connaissances.'],
-  ['facturation',  'Facturation',  'Abonnement et paiements. Engage le compte : jamais délégable en écriture.'],
-  ['equipe',       'Équipe',       'Profils et droits. Engage le compte : jamais délégable en écriture.']
+  'reservations',
+  'menages',
+  'prestataires',
+  'messages',
+  'avis',
+  'reglages',
+  'facturation',
+  'equipe'
 ]
 const NON_DELEGABLES = ['facturation', 'equipe']
+// Les trois choix d'un domaine, dans le vocabulaire demandé : Rien, Voir, Modifier.
+const CHOIX = [['none', 'reglages.choix_rien'], ['read', 'reglages.choix_voir'], ['write', 'reglages.choix_modifier']]
+const STATUTS = { actif: 'ok', invitation_en_attente: 'wait', invitation_expiree: 'wait', desactive: 'off', sans_acces: 'off' }
 
 const VIDE = { property_scope: 'all', property_ids: [], reservations: 'none', menages: 'none',
                prestataires: 'none', messages: 'none', avis: 'none', reglages: 'none',
                facturation: 'none', equipe: 'none', self_availability: 'none', self_view_reviews: true }
 
 let biens = [], profils = [], edite = null, brouillon = { ...VIDE }, lienAffiche = ''
+// Ce que la rubrique montre : la liste, ou le refus (un membre sans droit
+// `equipe`, ou un échec de chargement).
+let equipeVisible = null
 
-// L'onglet affiché : « equipe » ou « notifications » (PWA lot 2a). ⚠ `charger`
-// finit APRÈS l'ouverture directe de `?onglet=notifications` (l'adresse qu'ouvre
-// la notification d'essai) : il ne rallume les zones de l'équipe que si c'est
-// leur onglet (constat de review).
-let ongletActif = 'equipe'
 function afficherZonesEquipe () {
-  const equipe = ongletActif === 'equipe'
-  $('zone-equipe').style.display = equipe && $('zone-equipe').dataset.visible === 'oui' ? 'block' : 'none'
-  $('zone-refus').style.display = equipe && $('zone-refus').dataset.visible === 'oui' ? 'block' : 'none'
+  if (rubriqueActive !== 'equipe') return
+  $('zone-equipe-chargement').hidden = equipeVisible !== null
+  $('zone-equipe').hidden = equipeVisible !== 'liste'
+  $('zone-refus').hidden = equipeVisible !== 'refus'
 }
-
-const $ = id => document.getElementById(id)
-const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
-  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-
-function message (texte, type = 'err') {
-  const m = $('msg')
-  m.textContent = texte; m.className = 'msg ' + type; m.style.display = texte ? 'block' : 'none'
-  if (texte && type === 'ok') setTimeout(() => { m.style.display = 'none' }, 4000)
-}
-
-// ─── Chargement ─────────────────────────────────────────────────────────────
 
 async function charger () {
   try {
     const d = await api.membres.list()
     profils = d.profils || []
     biens   = d.biens || []
-    // ⚠ On note CE QUI EST VISIBLE, pour que la bascule d'onglets sache quoi
-    // rallumer : un membre sans droit `equipe` voit `zone-refus`, et revenir de
-    // l'onglet Avis ne doit pas lui afficher une liste d'équipe vide.
-    $('zone-equipe').dataset.visible = 'oui'
-    $('zone-refus').dataset.visible = 'non'
+    equipeVisible = 'liste'
     afficherZonesEquipe()
     rendreListe()
   } catch (e) {
-    // 403 = domaine `equipe` non accordé. Ce n'est pas une erreur à afficher en
-    // rouge : c'est un état normal pour un membre.
+    equipeVisible = 'refus'
+    // 403 = domaine `equipe` non accordé : un état normal pour un membre, pas
+    // une erreur à afficher en rouge.
     if (/droits insuffisants/i.test(e.message)) {
-      $('zone-refus').dataset.visible = 'oui'
-      $('zone-equipe').dataset.visible = 'non'
+      $('refus-titre').textContent = t('reglages.refus_titre')
+      $('refus-sous').textContent = t('reglages.refus_sous')
       afficherZonesEquipe()
       return
     }
-    // ⚠ MEME SUR UN ECHEC NON PREVU, LES DRAPEAUX SE POSENT. Constat de review :
-    // sans eux, un aller-retour par l'onglet Avis laissait la page entierement
-    // vide, les deux zones restant a `display:none` sans que rien ne le dise.
-    $('zone-refus').dataset.visible = 'oui'
-    $('zone-equipe').dataset.visible = 'non'
+    $('refus-titre').textContent = t('reglages.chargement_impossible')
+    $('refus-sous').textContent = t('reglages.chargement_impossible_sous')
     afficherZonesEquipe()
-    $('zone-refus').querySelector('.card-title').textContent = 'Chargement impossible'
-    $('zone-refus').querySelector('.card-sub').textContent =
-      'La liste des profils n’a pas pu être chargée. Rechargez la page.'
     message(e.message)
   }
 }
 
-const LIBELLE_STATUT = {
-  actif: ['Actif', 'ok'],
-  invitation_en_attente: ['Invitation en attente', 'wait'],
-  invitation_expiree: ['Invitation expirée', 'wait'],
-  desactive: ['Désactivé', 'off'],
-  sans_acces: ['Sans accès', 'off']
-}
-
 function resumeDroits (p) {
-  if (p.is_owner) return 'Tous les droits — non modifiable'
+  if (p.is_owner) return t('reglages.tous_droits')
   const perm = p.permissions || {}
   const perimetre = perm.property_scope === 'selected'
-    ? `${(perm.property_ids || []).length} bien(s)` : 'Tous les biens'
-  // ⚠ Plus de mention des « disponibilités » : c'est un droit de PRESTATAIRE, et
-  // les profils `lien` ne sont plus affiches ici. Le libelle survivait a l'ecran
-  // pour des profils qui n'y figurent plus.
-  const actifs = DOMAINES.filter(([c]) => perm[c] && perm[c] !== 'none')
-    .map(([c, nom]) => `${nom} ${perm[c] === 'write' ? 'modifier' : 'voir'}`)
-  return `${perimetre} · ${actifs.length ? actifs.join(', ') : 'aucun droit'}`
+    ? t('reglages.n_biens', { n: (perm.property_ids || []).length }) : t('reglages.tous_biens')
+  const actifs = DOMAINES.filter(c => perm[c] && perm[c] !== 'none')
+    .map(c => t(perm[c] === 'write' ? 'reglages.domaine_modifier' : 'reglages.domaine_voir', { nom: t('reglages.dom_' + c) }))
+  return `${perimetre} · ${actifs.length ? actifs.join(', ') : t('reglages.aucun_droit')}`
 }
 
 // ⚠ « NOM MANQUANT » SE VOIT AVANT LE REFUS, pas au clic sur « Enregistrer ».
-// Le nom de famille est requis depuis le 15 septembre 2026 : sans marqueur,
-// l'hote reglait dix cases de droits puis decouvrait le refus. L'app menage
-// porte le meme marqueur, et pour la meme raison.
-// ⚠ PAS SUR LE TITULAIRE : son profil n'est pas modifiable (aucun bouton
-// « Modifier », et l'API le refuse), et son nom vient du trigger d'inscription
-// qui n'en pose aucun. Le marquer designerait un defaut que personne ne peut
-// reparer depuis cet ecran.
+// Le nom de famille est requis depuis le 15 septembre 2026. ⚠ PAS SUR LE
+// TITULAIRE : son profil n'est pas modifiable, et son nom vient du trigger
+// d'inscription qui n'en pose aucun.
 function nomManquant (p) {
   return !p.is_owner && !String(p.last_name || '').trim()
 }
 
 function ligneProfil (p) {
-    const [libelle, classe] = LIBELLE_STATUT[p.statut] || ['—', '']
-    const nom = [p.first_name, p.last_name].filter(Boolean).join(' ')
-    const mode = 'Compte'
-    return `<div class="row ${p.is_owner ? 'owner' : ''}">
-      <div class="row-main">
-        <div class="row-name">${esc(nom)}
-          ${p.is_owner ? '<span class="badge">Titulaire</span>' : ''}
-          <span class="badge ${classe}">${libelle}</span>
-          ${nomManquant(p) ? '<span class="badge" title="Le nom de famille est demandé au prochain enregistrement de ce profil.">⚠️ Nom manquant</span>' : ''}</div>
-        <div class="row-meta">${mode}${p.email ? ' · ' + esc(p.email) : ''}<br>${esc(resumeDroits(p))}</div>
-      </div>
-      ${p.is_owner ? '' : `<button class="btn-ghost" data-ouvrir="${p.id}">Modifier</button>`}
-    </div>`
+  const classe = STATUTS[p.statut]
+  const libelle = classe ? t('reglages.statut_' + p.statut) : '—'
+  const nom = [p.first_name, p.last_name].filter(Boolean).join(' ')
+  return `<div class="rgl-ligne${p.is_owner ? ' rgl-ligne--titulaire' : ''}">
+    <div class="rgl-ligne__corps">
+      <div class="rgl-ligne__nom">${esc(nom)}
+        ${p.is_owner ? `<span class="rgl-pastille">${esc(t('reglages.titulaire'))}</span>` : ''}
+        <span class="rgl-pastille${classe ? ' rgl-pastille--' + classe : ''}">${esc(libelle)}</span>
+        ${nomManquant(p) ? `<span class="rgl-pastille rgl-pastille--wait" title="${esc(t('reglages.nom_manquant_aide'))}">${esc(t('reglages.nom_manquant'))}</span>` : ''}</div>
+      <div class="rgl-ligne__meta">${esc(t('reglages.mode_compte'))}${p.email ? ' · ' + esc(p.email) : ''}<br>${esc(resumeDroits(p))}</div>
+    </div>
+    ${p.is_owner ? '' : `<button type="button" class="btn btn--secondary" data-ouvrir="${esc(p.id)}">${esc(t('reglages.modifier'))}</button>`}
+  </div>`
 }
 
-// ⚠ Les profils `access_mode = 'lien'` NE SONT PAS AFFICHES ICI.
-// Un prestataire n'a pas acces a HoteSmart : seulement a l'application menage.
-// Toute sa gestion — creation, identite, biens, lien, suppression — vit dans
-// apps/menages/prestataires.html. Le modele de donnees, lui, ne change pas : il
-// reste un profil `lien` en base, ce dont les avis et la qualite auront besoin.
+// ⚠ Les profils `access_mode = 'lien'` NE SONT PAS AFFICHES ICI : un prestataire
+// n'a pas accès à HôteSmart, seulement à l'application ménage, qui le gère.
 function rendreListe () {
   const membres = profils.filter(p => p.access_mode !== 'lien')
   $('liste').innerHTML = membres.length
     ? membres.map(ligneProfil).join('')
-    : '<div class="vide">Aucun profil.</div>'
+    : `<div class="vide">${esc(t('reglages.aucun_profil'))}</div>`
 }
 
-// ─── Panneau ────────────────────────────────────────────────────────────────
+// ─── La fenêtre d'un profil ─────────────────────────────────────────────────
 
-function segment (valeur, onChange, options, desactive) {
+function segment (valeur, onChange, desactive) {
   const el = document.createElement('div'); el.className = 'seg'
-  options.forEach(([v, libelle]) => {
+  CHOIX.forEach(([v, cle]) => {
     const b = document.createElement('button')
-    b.textContent = libelle
-    b.className = valeur === v ? 'on' : ''
+    b.type = 'button'
+    b.textContent = t(cle)
+    b.className = 'seg__btn' + (valeur === v ? ' is-on' : '')
+    b.setAttribute('aria-pressed', valeur === v ? 'true' : 'false')
     if (desactive && desactive(v)) b.disabled = true
     b.onclick = () => onChange(v)
     el.appendChild(b)
@@ -467,24 +1067,17 @@ function segment (valeur, onChange, options, desactive) {
 
 function rendrePanneau () {
   const estNouveau = !edite
-  const verrouille = !estNouveau
-  // ⚠ Plus de reference a `note-mode` ni a `f-mode.disabled`. Le premier element
-  // a ete supprime du HTML avec le selecteur de mode ; le second est devenu un
-  // input cache, ou `disabled` n'a aucun effet. La ligne survivante levait un
-  // TypeError sur `null.style`, AVANT l'ouverture de l'overlay : plus aucun
-  // profil ne pouvait etre cree ni modifie.
-
-  $('p-titre').textContent = estNouveau ? 'Nouveau profil' : [edite.first_name, edite.last_name].filter(Boolean).join(' ')
+  $('p-titre').textContent = estNouveau ? t('reglages.nouveau_profil') : [edite.first_name, edite.last_name].filter(Boolean).join(' ')
   // L'email identifie un compte réellement rattaché : il se fige à l'acceptation.
   $('f-email').disabled = !!(edite && edite.accepted_at)
 
   const biensEl = $('f-biens')
-  biensEl.style.display = brouillon.property_scope === 'selected' ? 'grid' : 'none'
+  biensEl.hidden = brouillon.property_scope !== 'selected'
   biensEl.innerHTML = ''
 
   const caseBien = (id, libelle, disparu) => {
-    const l = document.createElement('label'); l.className = 'bien'
-    if (disparu) { l.style.opacity = '.7'; l.title = 'Ce bien n’existe plus' }
+    const l = document.createElement('label'); l.className = 'bien' + (disparu ? ' bien--disparu' : '')
+    if (disparu) l.title = t('reglages.bien_disparu')
     const c = document.createElement('input'); c.type = 'checkbox'
     c.checked = (brouillon.property_ids || []).includes(id)
     c.onchange = () => {
@@ -500,28 +1093,25 @@ function rendrePanneau () {
   biens.forEach(b => caseBien(b.id, b.name || b.id, false))
 
   // ⚠ Un bien SUPPRIME reste dans le perimetre enregistre. Sans case pour lui, le
-  // titulaire n'avait aucun moyen de le retirer — et l'identifiant repartait tel
-  // quel a chaque enregistrement. On l'affiche donc, decochable.
+  // titulaire n'avait aucun moyen de le retirer : on l'affiche, decochable.
   const connus = new Set(biens.map(b => b.id))
   ;(brouillon.property_ids || []).filter(id => !connus.has(id))
-    .forEach(id => caseBien(id, 'Bien supprimé', true))
+    .forEach(id => caseBien(id, t('reglages.bien_supprime'), true))
 
   // ⚠ Une ligne par domaine, trois choix, rien d'autre. Les explications vivent
-  // dans l'infobulle : un paragraphe par domaine faisait huit paragraphes, et
-  // plus personne ne lisait la seule phrase qui compte.
+  // dans l'infobulle : un paragraphe par domaine faisait huit paragraphes.
   const dom = $('f-domaines'); dom.innerHTML = ''
-  DOMAINES.forEach(([cle, nom, aide]) => {
+  DOMAINES.forEach(cle => {
     const bloc = document.createElement('div'); bloc.className = 'dom'
     const g = document.createElement('div'); g.className = 'dom-name'
+    const aide = t('reglages.dom_' + cle + '_aide')
     // ⚠ `title` EN PLUS de `data-aide` : l'infobulle CSS est un confort de
-    // survol, `title` est ce qui reste au doigt et au lecteur d'ecran.
-    // Pas de `role="button"` — il annoncait huit boutons sans action, et
-    // intercalait huit arrets de tabulation steriles entre les choix.
-    g.innerHTML = `${esc(nom)} <span class="info" role="note" title="${esc(aide)}" data-aide="${esc(aide)}">ⓘ</span>`
+    // survol, `title` est ce qui reste au doigt et au lecteur d'ecran. Pas de
+    // `role="button"` : il annonçait huit boutons sans action.
+    g.innerHTML = `${esc(t('reglages.dom_' + cle))} <span class="info" role="note" title="${esc(aide)}" data-aide="${esc(aide)}"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-help"/></svg></span>`
     bloc.appendChild(g)
     bloc.appendChild(segment(brouillon[cle] || 'none',
       v => { brouillon[cle] = v; rendrePanneau() },
-      [['none', 'Rien'], ['read', 'Voir'], ['write', 'Modifier']],
       v => v === 'write' && NON_DELEGABLES.includes(cle)))
     dom.appendChild(bloc)
   })
@@ -532,46 +1122,38 @@ function rendrePanneau () {
 function rendreAcces () {
   const z = $('zone-acces'); z.innerHTML = ''
   if (!edite) {
-    z.innerHTML = `<div class="bloc-titre">Accès</div>
-      <div class="regle">Le lien s’affichera après l’enregistrement, à copier et transmettre vous-même.</div>`
+    z.innerHTML = `<div class="bloc-titre">${esc(t('reglages.bloc_acces'))}</div>
+      <div class="regle">${esc(t('reglages.acces_apres'))}</div>`
     return
   }
 
   const bloc = document.createElement('div')
   // ⚠ Le lien deja affiche est RESTITUE : chaque bascule de droit reconstruit ce
-  // bloc, et le vider faisait disparaitre le lien sous les yeux de l'hote entre
-  // le moment ou il l'affiche et celui ou il le copie.
-  //
-  // « Renouveler » est ICI, avec le lien : c'est la meme action vue par l'hote —
-  // obtenir un lien a transmettre. La confirmation, elle, reste explicite.
-  const aideAcces = esc(edite.access_mode === 'lien'
-    ? 'Ce lien ouvre l’application ménage sans mot de passe. Le renouveler coupe l’ancien immédiatement.'
-    : 'Lien d’invitation valable 7 jours. La personne devra accepter explicitement de rejoindre votre compte. Le renouveler annule le précédent.')
-  bloc.innerHTML = `<div class="bloc-titre">Accès
-      <span class="info" role="note" title="${aideAcces}" data-aide="${aideAcces}">ⓘ</span>
+  // bloc, et le vider le faisait disparaitre entre l'affichage et la copie.
+  // « Renouveler » est ICI, avec le lien : c'est la meme action vue par l'hote.
+  const aideAcces = esc(t(edite.access_mode === 'lien' ? 'reglages.aide_acces_lien' : 'reglages.aide_acces_compte'))
+  bloc.innerHTML = `<div class="bloc-titre">${esc(t('reglages.bloc_acces'))}
+      <span class="info" role="note" title="${aideAcces}" data-aide="${aideAcces}"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-help"/></svg></span>
     </div>
     <div class="lien-box">
-      <input class="f" id="f-lien" readonly value="${esc(lienAffiche)}" placeholder="Cliquez sur « Afficher »">
-      <button class="btn-ghost" id="btn-voir">Afficher</button>
-      <button class="btn-ghost" id="btn-copier"${lienAffiche ? '' : ' disabled'}>Copier</button>
-      <button class="btn-ghost" id="btn-regen">Renouveler</button>
+      <input class="f" id="f-lien" readonly value="${esc(lienAffiche)}" placeholder="${esc(t('reglages.lien_placeholder'))}">
+      <button type="button" class="btn btn--secondary" id="btn-voir">${esc(t('reglages.afficher'))}</button>
+      <button type="button" class="btn btn--secondary" id="btn-copier"${lienAffiche ? '' : ' disabled'}>${esc(t('reglages.copier'))}</button>
+      <button type="button" class="btn btn--secondary" id="btn-regen">${esc(t('reglages.renouveler'))}</button>
     </div>`
 
   if (edite.access_mode === 'compte') {
-    bloc.innerHTML += `<div style="display:flex;gap:8px;margin-top:8px;align-items:center">
-      <input class="f" id="f-envoi-email" style="flex:1" value="${esc(edite.email || '')}" disabled>
-      <button class="btn-ghost" disabled title="Bientôt disponible">Envoyer par email</button>
+    bloc.innerHTML += `<div class="envoi-email">
+      <input class="f" id="f-envoi-email" value="${esc(edite.email || '')}" disabled>
+      <button type="button" class="btn btn--secondary" disabled title="${esc(t('reglages.bientot'))}">${esc(t('reglages.envoyer_email'))}</button>
     </div>`
   }
 
-  // Désactiver reste SEUL, en bas : ce n'est pas une variante d'« obtenir un
-  // lien », c'est une coupure d'accès.
+  // Désactiver reste SEUL, en bas : c'est une coupure d'accès.
   bloc.innerHTML += `<div class="zone-danger">
-      <div class="t">${edite.active ? 'Désactiver ce profil' : 'Réactiver ce profil'}</div>
-      <div class="s">${edite.active
-        ? 'L’accès est coupé immédiatement. Les données restent.'
-        : 'L’accès est rétabli avec les droits enregistrés.'}</div>
-      <button class="btn-danger" id="btn-activite">${edite.active ? 'Désactiver' : 'Réactiver'}</button>
+      <div class="t">${esc(t(edite.active ? 'reglages.desactiver_titre' : 'reglages.reactiver_titre'))}</div>
+      <div class="s">${esc(t(edite.active ? 'reglages.desactiver_sous' : 'reglages.reactiver_sous'))}</div>
+      <button type="button" class="btn btn--secondary rgl-danger" id="btn-activite">${esc(t(edite.active ? 'reglages.desactiver' : 'reglages.reactiver'))}</button>
     </div>`
   z.appendChild(bloc)
 
@@ -584,29 +1166,32 @@ function rendreAcces () {
     } catch (e) { message(e.message) }
   }
   $('btn-copier').onclick = async () => {
-    try { await navigator.clipboard.writeText($('f-lien').value); message('Lien copié.', 'ok') }
+    try { await navigator.clipboard.writeText($('f-lien').value); message(t('reglages.lien_copie'), 'ok') }
     catch { $('f-lien').select() }
   }
   $('btn-regen').onclick = async () => {
-    const texte = edite.access_mode === 'lien'
-      ? 'Régénérer le lien ?\n\nL’ancien lien cessera de fonctionner IMMÉDIATEMENT. Tant que la personne n’aura pas reçu le nouveau, elle n’aura plus accès.'
-      : 'Renouveler l’invitation ?\n\nLe lien précédent sera annulé.'
+    const texte = t(edite.access_mode === 'lien' ? 'reglages.confirm_regen_lien' : 'reglages.confirm_regen_invit')
+    const id = edite.id
     if (!window.confirm(texte)) return
     try {
-      const d = await api.membres.regenerer(edite.id)
+      const d = await api.membres.regenerer(id)
       lienAffiche = d.lien
       $('f-lien').value = d.lien; $('btn-copier').disabled = false
-      message('Nouveau lien généré. Transmettez-le à la personne concernée.', 'ok')
+      message(t('reglages.regen_ok'), 'ok')
       await charger()
     } catch (e) { message(e.message) }
   }
   $('btn-activite').onclick = async () => {
-    if (edite.active && !window.confirm('Désactiver ce profil ?\n\nL’accès est coupé immédiatement.')) return
+    // ⚠ LE PROFIL SE LIT AVANT L'APPEL (relecture 2, constat 1) : « Annuler » ou
+    // le retour du téléphone pendant la requête ferment la fenêtre et vident
+    // `edite` ; le relire après l'`await` levait, et la liste n'était pas relue.
+    const actif = edite.active, id = edite.id
+    if (actif && !window.confirm(t('reglages.confirm_desactiver'))) return
     try {
-      const r = await (edite.active ? api.membres.desactiver(edite.id) : api.membres.reactiver(edite.id))
+      const r = await (actif ? api.membres.desactiver(id) : api.membres.reactiver(id))
       // La réactivation d'un prestataire ne rétablit pas ses biens : le serveur
       // le dit, la page doit le répéter.
-      message(r?.avertissement || (edite.active ? 'Profil désactivé.' : 'Profil réactivé.'),
+      message(r?.avertissement || t(actif ? 'reglages.profil_desactive' : 'reglages.profil_reactive'),
               r?.avertissement ? 'err' : 'ok')
       fermer(); await charger()
     } catch (e) { message(e.message) }
@@ -619,14 +1204,7 @@ function ouvrir (profil) {
   brouillon = profil && profil.permissions
     ? { ...VIDE, ...profil.permissions, property_ids: (profil.permissions.property_ids || []).map(String) }
     : { ...VIDE }
-  const aideNom = $('aide-f-nom')
-  if (aideNom) {
-    const manque = profil && nomManquant(profil)
-    aideNom.textContent = manque
-      ? '⚠️ Nom manquant sur ce profil. Il continue de fonctionner, mais son nom de ' +
-        'famille est demandé pour l\'enregistrer.'
-      : ''
-  }
+  $('aide-f-nom').textContent = profil && nomManquant(profil) ? t('reglages.nom_manquant_long') : ''
   $('f-prenom').value = profil?.first_name || ''
   $('f-nom').value    = profil?.last_name || ''
   $('f-email').value  = profil?.email || ''
@@ -640,15 +1218,11 @@ function fermer () { $('overlay').classList.remove('open'); edite = null; lienAf
 
 async function enregistrer () {
   const prenom = $('f-prenom').value.trim()
-  if (!prenom) return message('Le prénom est requis.')
-  // ⚠ LE NOM DE FAMILLE EST REQUIS, DES DEUX COTES (15 septembre 2026).
-  // Le serveur refuse déjà (`api/membres.js`) ; l'écran le dit AVANT l'aller-
-  // retour, sinon l'hôte remplit dix cases de droits pour se voir opposer un
-  // 400 sur la première. Un prénom seul ne désigne personne dès qu'il y a
-  // deux Marie — ni ici, ni dans le planning, ni dans le SMS qui arrive chez
-  // elle.
+  if (!prenom) return message(t('reglages.err_prenom'))
+  // ⚠ LE NOM DE FAMILLE EST REQUIS, DES DEUX COTES (15 septembre 2026) : le
+  // serveur refuse déjà (`api/membres.js`) ; l'écran le dit AVANT l'aller-retour.
   const nomFamille = $('f-nom').value.trim()
-  if (!nomFamille) return message('Le nom de famille est requis.')
+  if (!nomFamille) return message(t('reglages.err_nom'))
 
   const permissions = { ...brouillon, property_scope: $('f-scope').value }
   if (permissions.property_scope !== 'selected') permissions.property_ids = []
@@ -665,15 +1239,17 @@ async function enregistrer () {
   try {
     if (edite) {
       await api.membres.modifier({ profile_id: edite.id, ...corps })
-      message('Droits enregistrés.', 'ok')
+      message(t('reglages.droits_ok'), 'ok')
       fermer()
     } else {
       const d = await api.membres.creer({ ...corps, access_mode: $('f-mode').value })
-      message('Profil créé. Copiez le lien et transmettez-le.', 'ok')
+      message(t('reglages.profil_cree'), 'ok')
       // On rouvre sur le profil créé pour que le lien soit immédiatement copiable.
       await charger()
+      // ⚠ SEULEMENT SI ÉQUIPE EST ENCORE À L'ÉCRAN (relecture 2, constat 2) :
+      // après un retour à la liste, la fenêtre se rouvrait par-dessus elle.
       const frais = profils.find(p => p.id === d.profil.id)
-      if (frais) { ouvrir(frais); lienAffiche = d.lien; rendreAcces() }
+      if (frais && rubriqueActive === 'equipe') { ouvrir(frais); lienAffiche = d.lien; rendreAcces() }
       else fermer()
       return
     }
@@ -682,90 +1258,45 @@ async function enregistrer () {
   finally { $('btn-enregistrer').disabled = false }
 }
 
-// ─── Événements ─────────────────────────────────────────────────────────────
-
 $('btn-ajouter').onclick = () => ouvrir(null)
 $('btn-annuler').onclick = fermer
 $('btn-enregistrer').onclick = enregistrer
 $('overlay').onclick = e => { if (e.target === $('overlay')) fermer() }
 $('f-scope').onchange = () => { brouillon.property_scope = $('f-scope').value; rendrePanneau() }
 $('liste').onclick = e => {
-  const id = e.target?.dataset?.ouvrir
-  if (id) ouvrir(profils.find(p => p.id === id))
+  const b = e.target.closest('[data-ouvrir]')
+  if (b) ouvrir(profils.find(p => p.id === b.dataset.ouvrir))
 }
 
-// ─── L'onglet « Avis » a quitté cette page ──────────────────────────────────
-// Décision de Thierry du 2 octobre 2026 au soir : la configuration d'une app vit
-// DANS l'app (règle du dépôt). Les réglages des avis — grille, rédaction,
-// publication automatique par bien — s'ouvrent depuis « ⚙ Configuration » de la
-// page Avis. L'ancienne adresse y renvoie.
-// (Le renvoi de l'ancienne adresse se fait en tête de script, avant la garde
-// de compte propre : un membre délégué doit arriver aux réglages de l'app.)
-
-const { data: { session } } = await supabase.auth.getSession()
-if (!session) location.href = '/pages/login.html?next=' + encodeURIComponent('/settings' + location.search)
-else charger()
-
-// ─── Onglet « Notifications » (PWA lot 2a) ──────────────────────────────────
+// ─── Notifications (PWA lots 2a, 2b, 2c-3) ──────────────────────────────────
 // Tout ce que le navigateur fait des notifications vit dans
 // shared/push-appareil.js ; cette page ne fait qu'afficher et relayer les gestes.
-import * as P from '/shared/push-appareil.js'
 
-// L'état de l'onglet (lot 2b), déclaré AVANT toute fonction qui l'écrit.
-const CANAUX_ECRAN = [['push', 'Notification'], ['email', 'E-mail'], ['sms', 'SMS'], ['urgent', 'Urgent']]
-const JOURS_ECRAN = [[1, 'L', 'lundi'], [2, 'M', 'mardi'], [3, 'M', 'mercredi'], [4, 'J', 'jeudi'],
-  [5, 'V', 'vendredi'], [6, 'S', 'samedi'], [7, 'D', 'dimanche']]
+const CANAUX_ECRAN = ['push', 'email', 'sms', 'urgent']
 const PLAFOND_PLAGES_ECRAN = 6
 let groupes = [], brouillonNotif = null, notifModifie = false, versionNotif = 0, permissionVue = null
 // Chaque modification du brouillon fait avancer `versionNotif` : la réponse d'un
 // enregistrement ne remplace le brouillon que s'il n'a pas bougé PENDANT l'envoi.
 function brouillonTouche () { notifModifie = true; versionNotif++ }
-const ERREUR_LECTURE = 'Lecture impossible : vérifiez la connexion, puis rechargez la page.'
-
-function montrerOnglet (nom) {
-  const notif = nom === 'notifications'
-  ongletActif = notif ? 'notifications' : 'equipe'
-  $('tab-equipe').classList.toggle('active', !notif)
-  $('tab-notifications').classList.toggle('active', notif)
-  $('zone-notifications').style.display = notif ? 'block' : 'none'
-  // L'onglet Équipe rallume ce qui était visible avant (drapeaux de `charger`).
-  afficherZonesEquipe()
-  if (notif) rendreNotifications().catch(() => message(ERREUR_LECTURE))
-}
 
 async function jetonActuel () {
   const { data } = await supabase.auth.getSession()
   return data.session?.access_token || null
 }
 
-const MOTIFS = {
-  non_pris: 'Ce navigateur ne permet pas les notifications.',
-  iphone_hors_appli: 'Sur iPhone, posez d’abord HôteSmart sur l’écran d’accueil (Partager, puis « Sur l’écran d’accueil »), ouvrez-le depuis son icône, puis revenez ici.',
-  sans_service_worker: 'Ouvrez une fois l’accueil d’HôteSmart sur cet appareil, puis revenez ici.',
-  ignoree: 'La demande d’autorisation a été fermée sans réponse. Réessayez.',
-  cles_absentes: 'Les notifications ne sont pas encore activées sur HôteSmart.',
-  plafond_atteint: 'Vous avez déjà 10 appareils abonnés : retirez-en un d’abord.'
-}
+const MOTIFS = ['non_pris', 'iphone_hors_appli', 'sans_service_worker', 'ignoree', 'cles_absentes', 'plafond_atteint']
+const motif = (code) => MOTIFS.includes(code) ? t('reglages.motif_' + code) : null
 
 // ⚠ NOTIFICATIONS BLOQUÉES : LE CHEMIN EXACT DE CET APPAREIL (décision Q21 de
-// Thierry, 7 novembre 2026 : « le plus simple et clair pour l'utilisateur »).
-// Né de la recette du 2a : sur Android, c'est le réglage du SITE dans Chrome qui
-// bloquait, alors que l'appli installée avait ses notifications actives — et le
-// message ne parlait que « du navigateur ». L'adresse affichée est celle du
-// site ouvert (production ou staging), jamais une adresse écrite en dur.
+// Thierry, 7 novembre 2026). L'adresse affichée est celle du site ouvert
+// (production ou staging), jamais une adresse écrite en dur.
 function texteBloquee () {
   const site = location.host
   const p = P.plateforme()
-  if (p === 'android') {
-    return `Les notifications sont bloquées pour HôteSmart dans Chrome. Pour les autoriser : ouvrez Chrome, touchez ⋮ puis Paramètres → Paramètres des sites → Notifications, choisissez ${site}, puis Autoriser. Revenez ensuite ici.`
-  }
-  if (p === 'android-autre') {
-    return `Les notifications sont bloquées pour HôteSmart dans ce navigateur. Pour les autoriser : ouvrez ses paramètres, puis les autorisations des sites → Notifications, choisissez ${site}, puis Autoriser. Revenez ensuite ici.`
-  }
-  if (p === 'iphone') {
-    return 'Les notifications sont bloquées pour HôteSmart. Pour les autoriser : ouvrez l’app Réglages → Notifications → HôteSmart → Autoriser les notifications. Si HôteSmart n’y figure pas, supprimez son icône, reposez l’appli sur l’écran d’accueil, ouvrez-la et acceptez.'
-  }
-  return `Les notifications sont bloquées pour HôteSmart dans ce navigateur. Pour les autoriser : cliquez sur l’icône à gauche de l’adresse (${site}), puis Notifications → Autoriser, et rechargez la page.`
+  if (p === 'android') return t('reglages.bloque_android', { site })
+  if (p === 'android-autre') return t('reglages.bloque_android_autre', { site })
+  if (p === 'iphone') return t('reglages.bloque_iphone')
+  return t('reglages.bloque_ordi', { site })
 }
 
 // Le texte d'état, et le lien vers le guide quand il y a quelque chose à faire.
@@ -775,7 +1306,7 @@ function ecrireEtat (texte, avecGuide) {
   if (avecGuide) {
     const a = document.createElement('a')
     a.href = '/guide#appli'
-    a.textContent = 'Voir le guide pas à pas'
+    a.textContent = t('reglages.voir_guide')
     el.append(' ', a)
   }
 }
@@ -784,25 +1315,23 @@ async function rendreNotifications () {
   const jeton = await jetonActuel()
   if (!jeton) return
   const etat = await P.etatServeur(jeton)
-  if (!etat.ok) { message(etat.error || 'Lecture impossible, réessayez.'); return }
+  if (!etat.ok) { message(etat.error || t('reglages.err_lecture_court')); return }
   const sub = await P.abonnementActuel()
   const ici = sub ? await P.empreinte(sub.endpoint) : null
   const appareils = etat.appareils || []
   const abonneIci = !!ici && appareils.some(a => a.empreinte === ici)
 
   // ⚠ L'iPHONE D'ABORD : dans un onglet Safari, `PushManager` n'existe pas, donc
-  // `pris()` est faux — et l'hôte doit lire comment poser l'appli, pas
-  // « ce navigateur ne permet pas » (constat de review).
-  // ⚠ LE BLOCAGE SE DIT DÈS L'OUVERTURE (Q21), avant tout clic : le bouton
-  // « Recevoir » ne servirait à rien, le navigateur refuserait sans rien demander.
+  // `pris()` est faux — et l'hôte doit lire comment poser l'appli.
+  // ⚠ LE BLOCAGE SE DIT DÈS L'OUVERTURE (Q21), avant tout clic.
   let texte, guide = false
   const bloque = P.bloquee()
-  if (P.iphoneHorsAppli()) { texte = MOTIFS.iphone_hors_appli; guide = true }
-  else if (!P.pris()) texte = MOTIFS.non_pris
-  else if (!etat.pret) texte = MOTIFS.cles_absentes
+  if (P.iphoneHorsAppli()) { texte = motif('iphone_hors_appli'); guide = true }
+  else if (!P.pris()) texte = motif('non_pris')
+  else if (!etat.pret) texte = motif('cles_absentes')
   else if (bloque) { texte = texteBloquee(); guide = true }
-  else if (abonneIci) texte = 'Cet appareil reçoit les notifications.'
-  else texte = 'Cet appareil ne reçoit pas encore les notifications.'
+  else if (abonneIci) texte = t('reglages.etat_recoit')
+  else texte = t('reglages.etat_pas_encore')
   ecrireEtat(texte, guide)
   permissionVue = P.pris() ? Notification.permission : null
   const possible = P.pris() && !P.iphoneHorsAppli() && etat.pret && !bloque
@@ -811,11 +1340,11 @@ async function rendreNotifications () {
   $('n-desabonner').hidden = !abonneIci
 
   $('n-appareils').innerHTML = appareils.length
-    ? appareils.map(a => `<div class="appareil" style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:0.5px solid var(--border)">
-        <div style="flex:1"><div style="font-size:13px">${esc(a.appareil || 'Appareil')}${a.empreinte === ici ? ' <span class="card-sub">(cet appareil)</span>' : ''}</div>
-        <div class="card-sub" style="margin:0">Abonné le ${esc(new Date(a.cree_le).toLocaleDateString('fr-FR'))}${a.dernier_envoi_le ? ' · dernière notification le ' + esc(new Date(a.dernier_envoi_le).toLocaleDateString('fr-FR')) : ''}</div></div>
-        <button class="btn-danger" data-retirer="${esc(a.id)}">Retirer</button></div>`).join('')
-    : '<div class="card-sub" style="margin:0">Aucun appareil abonné pour le moment.</div>'
+    ? appareils.map(a => `<div class="appareil">
+        <div class="appareil__corps"><div>${esc(a.appareil || t('reglages.appareil'))}${a.empreinte === ici ? ` <span class="muted">${esc(t('reglages.cet_appareil'))}</span>` : ''}</div>
+        <div class="rgl-sous">${esc(t('reglages.abonne_le', { date: dateCourte(a.cree_le) }))}${a.dernier_envoi_le ? ' · ' + esc(t('reglages.dernier_envoi', { date: dateCourte(a.dernier_envoi_le) })) : ''}</div></div>
+        <button type="button" class="btn btn--secondary rgl-danger" data-retirer="${esc(a.id)}">${esc(t('reglages.retirer'))}</button></div>`).join('')
+    : `<p class="rgl-sous">${esc(t('reglages.aucun_appareil'))}</p>`
 
   rendreReglages(etat)
   rendreContacts(etat)
@@ -824,43 +1353,50 @@ async function rendreNotifications () {
 // ─── Lot 2c-3 : les contacts prévenus (spec §16.8) ─────────────────────────
 // La liste VIENT DU SERVEUR à chaque geste (`/api/push` rend la liste à jour) :
 // cette page ne tient que le formulaire ouvert, qu'une relecture ne referme pas.
-const ALERTES_ECRAN = [['urgences', 'Urgences', 'une intervention à faire : demande que l’IA ne sait pas traiter, code d’accès non résolu, ménage refusé, disponibilités modifiées, évaluation du voyageur'],
-  ['info_manquante', 'Info manquante', 'l’IA n’a pas trouvé la réponse à une question de voyageur']]
+const ALERTES_ECRAN = ['urgences', 'info_manquante']
 let contactsVus = null, contactOuvert = null
 
-function dateCourte (t) {
-  return t ? new Date(t).toLocaleDateString('fr-FR') : ''
-}
-
 function rendreContacts (etat) {
-  if (etat.contacts_indisponibles) message('Vos contacts prévenus n’ont pas pu être lus. Rechargez la page.')
+  if (etat.contacts_indisponibles) message(t('reglages.err_contacts_lus'))
   if (etat.contacts === undefined) return
   contactsVus = etat.contacts
   const k = contactsVus
   $('n-contacts').hidden = !k
   if (!k) return
   $('n-brevo').hidden = k.brevo !== false
-  if (k.brevo === false) $('n-brevo').innerHTML = 'Sans compte Brevo connecté, les SMS de vos contacts ne partent pas. <a href="/connexions">Connecter Brevo</a>'
-  const nomDe = (id) => (k.biens.find(b => String(b.id) === String(id)) || {}).nom || 'Logement retiré'
+  if (k.brevo === false) {
+    $('n-brevo').innerHTML = `${esc(t('reglages.brevo_absent'))} <a href="/settings?onglet=connexions#brevo">${esc(t('reglages.connecter_brevo'))}</a>`
+    // La rubrique s'ouvre sur place, comme depuis la liste (relecture 1 de
+    // l'étape 2a) ; Ctrl ou Cmd + clic garde le comportement d'un lien.
+    // ⚠ ET ELLE S'OUVRE SUR LA CARTE BREVO (recette du 9 décembre 2026) : le
+    // lien dit « Connecter Brevo », pas « Connexions ».
+    $('n-brevo').querySelector('a').addEventListener('click', (ev) => {
+      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return
+      ev.preventDefault()
+      carteDemandee = 'card-brevo'
+      ouvrirRubrique('connexions', { historique: large() ? 'remplacer' : 'pousser' })
+    })
+  }
+  const nomDe = (id) => (k.biens.find(b => String(b.id) === String(id)) || {}).nom || t('reglages.logement_retire')
   $('n-contacts-liste').innerHTML = (k.liste.length
     ? k.liste.map(c => {
-        const alertes = ALERTES_ECRAN.filter(([a]) => c.alertes.includes(a)).map(([, nom]) => nom).join(' · ')
+        const alertes = ALERTES_ECRAN.filter(a => c.alertes.includes(a)).map(a => t('reglages.alerte_' + a)).join(' · ')
         const adresses = [c.email, c.telephone].filter(Boolean).map(esc).join(' · ')
         const etatLigne = c.desinscrit_le
-          ? `<div class="card-sub" style="margin:4px 0 0">S’est désinscrit le ${esc(dateCourte(c.desinscrit_le))} : ne reçoit plus rien.</div>`
-          : (c.telephone && k.brevo === false ? '<div class="card-sub" style="margin:4px 0 0">Ses SMS ne partent pas : compte Brevo non connecté.</div>' : '')
+          ? `<div class="rgl-sous">${esc(t('reglages.desinscrit_le', { date: dateCourte(c.desinscrit_le) }))}</div>`
+          : (c.telephone && k.brevo === false ? `<div class="rgl-sous">${esc(t('reglages.sms_bloques'))}</div>` : '')
         const essai = c.desinscrit_le ? ''
-          : `<button class="btn-ghost" data-contact-essai="${esc(c.id)}"${c.essai_possible ? '' : ' disabled title="Un essai est déjà parti vers cette adresse aujourd’hui, ou vos dix essais du jour sont faits : vous pourrez recommencer demain."'}>${c.essai_possible ? 'Envoyer un essai' : 'Essai possible demain'}</button>`
+          : `<button type="button" class="btn btn--secondary" data-contact-essai="${esc(c.id)}"${c.essai_possible ? '' : ` disabled title="${esc(t('reglages.essai_demain_aide'))}"`}>${esc(t(c.essai_possible ? 'reglages.envoyer_essai' : 'reglages.essai_demain'))}</button>`
         return `<div class="contact${c.desinscrit_le ? ' parti' : ''}" data-contact="${esc(c.id)}">
-          <div class="qui"><div style="font-weight:500">${esc(c.nom || 'Sans nom')}</div>
+          <div class="qui"><div class="qui__nom">${esc(c.nom || t('reglages.sans_nom'))}</div>
             <div>${adresses}</div>
-            <div class="card-sub" style="margin:4px 0 0">${esc(alertes)} — ${esc(c.biens.map(nomDe).join(', '))}</div>${etatLigne}</div>
-          <div class="actions">${c.desinscrit_le ? `<button class="btn-ghost" data-contact-reinscrire="${esc(c.id)}">Réinscrire</button>` : ''}
-            ${essai}<button class="btn-ghost" data-contact-modifier="${esc(c.id)}">Modifier</button>
-            <button class="btn-danger" data-contact-retirer="${esc(c.id)}">Retirer</button></div></div>`
+            <div class="rgl-sous">${esc(alertes)} — ${esc(c.biens.map(nomDe).join(', '))}</div>${etatLigne}</div>
+          <div class="actions">${c.desinscrit_le ? `<button type="button" class="btn btn--secondary" data-contact-reinscrire="${esc(c.id)}">${esc(t('reglages.reinscrire'))}</button>` : ''}
+            ${essai}<button type="button" class="btn btn--secondary" data-contact-modifier="${esc(c.id)}">${esc(t('reglages.modifier'))}</button>
+            <button type="button" class="btn btn--secondary rgl-danger" data-contact-retirer="${esc(c.id)}">${esc(t('reglages.retirer'))}</button></div></div>`
       }).join('')
-    : '<div class="card-sub" style="margin:0">Aucun contact pour le moment.</div>')
-    + (k.tronque ? `<div class="card-sub" style="margin:8px 0 0">Seuls les ${k.plafond} premiers contacts sont affichés.</div>` : '')
+    : `<p class="rgl-sous">${esc(t('reglages.aucun_contact'))}</p>`)
+    + (k.tronque ? `<p class="rgl-sous">${esc(t('reglages.contacts_tronques', { n: k.plafond }))}</p>` : '')
   $('n-contact-ajouter').disabled = k.liste.length >= k.plafond
   $('n-contact-ajouter').hidden = contactOuvert !== null
 }
@@ -873,19 +1409,19 @@ function ouvrirContact (id) {
   contactOuvert = id || 'nouveau'
   const v = c || { nom: '', email: '', telephone: '', alertes: ['urgences'], biens: k.biens.filter(b => !b.archive).map(b => b.id) }
   // Un logement archivé ne se propose que s'il est déjà choisi.
-  const biens = k.biens.filter(b => !b.archive || v.biens.map(String).includes(String(b.id)))
-  $('n-contact-form').innerHTML = `<div style="border-top:0.5px solid var(--border);margin-top:12px;padding-top:4px">
+  const biensDuContact = k.biens.filter(b => !b.archive || v.biens.map(String).includes(String(b.id)))
+  $('n-contact-form').innerHTML = `<div class="n-form">
     <div class="grid2">
-      <div><label class="f" for="c-nom">Nom</label><input class="f" id="c-nom" maxlength="80" autocomplete="off" value="${esc(v.nom || '')}"></div>
+      <div><label class="f" for="c-nom">${esc(t('reglages.c_nom'))}</label><input class="f" id="c-nom" maxlength="80" autocomplete="off" value="${esc(v.nom || '')}"></div>
       <div></div>
-      <div><label class="f" for="c-email">E-mail</label><input class="f" id="c-email" type="email" autocomplete="off" value="${esc(v.email || '')}"></div>
-      <div><label class="f" for="c-tel">Numéro (SMS)</label><input class="f" id="c-tel" type="tel" autocomplete="off" value="${esc(v.telephone || '')}"></div>
+      <div><label class="f" for="c-email">${esc(t('reglages.c_email'))}</label><input class="f" id="c-email" type="email" autocomplete="off" value="${esc(v.email || '')}"></div>
+      <div><label class="f" for="c-tel">${esc(t('reglages.c_tel'))}</label><input class="f" id="c-tel" type="tel" autocomplete="off" value="${esc(v.telephone || '')}"></div>
     </div>
-    <label class="f">Ce qu’il reçoit</label>
-    <div class="choix">${ALERTES_ECRAN.map(([a, nom, quoi]) => `<label title="${esc(quoi)}"><input type="checkbox" data-c-alerte="${a}"${v.alertes.includes(a) ? ' checked' : ''}> ${esc(nom)}</label>`).join('')}</div>
-    <label class="f">Pour les logements</label>
-    <div class="choix">${biens.map(b => `<label><input type="checkbox" data-c-bien="${esc(b.id)}"${v.biens.map(String).includes(String(b.id)) ? ' checked' : ''}> ${esc(b.nom || 'Logement')}</label>`).join('')}</div>
-    <div class="panel-actions"><button class="btn-ghost" id="c-annuler">Annuler</button><button class="btn" id="c-enregistrer">Enregistrer le contact</button></div>
+    <label class="f">${esc(t('reglages.c_recoit'))}</label>
+    <div class="choix">${ALERTES_ECRAN.map(a => `<label title="${esc(t('reglages.alerte_' + a + '_aide'))}"><input type="checkbox" data-c-alerte="${a}"${v.alertes.includes(a) ? ' checked' : ''}> ${esc(t('reglages.alerte_' + a))}</label>`).join('')}</div>
+    <label class="f">${esc(t('reglages.c_logements'))}</label>
+    <div class="choix">${biensDuContact.map(b => `<label><input type="checkbox" data-c-bien="${esc(b.id)}"${v.biens.map(String).includes(String(b.id)) ? ' checked' : ''}> ${esc(b.nom || t('reglages.c_logement'))}</label>`).join('')}</div>
+    <div class="panel-actions"><button type="button" class="btn btn--secondary" id="c-annuler">${esc(t('reglages.annuler'))}</button><button type="button" class="btn btn--primary" id="c-enregistrer">${esc(t('reglages.c_enregistrer'))}</button></div>
   </div>`
   $('n-contact-form').hidden = false
   $('n-contact-ajouter').hidden = true
@@ -900,10 +1436,10 @@ function fermerContact () {
 }
 
 // Un geste sur les contacts : un appel, la liste à jour en retour — refus
-// compris. Une liste que le serveur n'a pas pu relire fait relire l'onglet.
+// compris. Une liste que le serveur n'a pas pu relire fait relire la rubrique.
 function listeDeLaReponse (r) {
   if (r.contacts !== undefined) rendreContacts({ contacts: r.contacts })
-  else if (r.contacts_indisponibles) rendreNotifications().catch(() => message(ERREUR_LECTURE))
+  else if (r.contacts_indisponibles) rendreNotifications().catch(() => message(t('reglages.err_lecture')))
 }
 
 async function gesteContact (corps, reussite) {
@@ -911,12 +1447,14 @@ async function gesteContact (corps, reussite) {
   // ⚠ UNE ADRESSE QUI S'EST DÉSINSCRITE (Q36) : le titulaire est prévenu, et
   // c'est lui qui choisit de lui renvoyer ses alertes.
   if (!r.ok && r.motif === 'adresse_desinscrite') {
-    const le = r.desinscrit_le ? ` le ${dateCourte(r.desinscrit_le)}` : ''
-    if (!window.confirm(`Cette adresse s’est désinscrite de vos alertes${le}.\n\nLui renvoyer vos alertes ?`)) { listeDeLaReponse(r); return false }
+    const question = r.desinscrit_le
+      ? t('reglages.confirm_desinscrite_date', { date: dateCourte(r.desinscrit_le) })
+      : t('reglages.confirm_desinscrite')
+    if (!window.confirm(question)) { listeDeLaReponse(r); return false }
     r = await P.contact(await jetonActuel(), { ...corps, confirme: true })
   }
   listeDeLaReponse(r)
-  if (!r.ok) { message(r.error || 'Écriture impossible, réessayez.'); return false }
+  if (!r.ok) { message(r.error || t('reglages.err_ecriture')); return false }
   if (reussite) message(reussite, 'ok')
   return true
 }
@@ -936,17 +1474,16 @@ $('n-contact-form').onclick = async (ev) => {
   }
   const id = contactOuvert === 'nouveau' ? null : contactOuvert
   // ⚠ CHANGER L'ADRESSE D'UN CONTACT DÉSINSCRIT LE RÉINSCRIT (Q35, Q38) ET
-  // EFFACE CETTE TRACE (re-review, R8) : l'écran le dit avant, comme pour
-  // « Retirer ».
+  // EFFACE CETTE TRACE (re-review, R8) : l'écran le dit avant.
   const avant = id && contactsVus ? contactsVus.liste.find(x => x.id === id) : null
   const cle = (x) => String(x || '').trim().toLowerCase().replace(/\s/g, '')
   if (avant && avant.desinscrit_le && (cle(avant.email) !== cle(contact.email) || cle(avant.telephone) !== cle(contact.telephone))) {
-    if (!window.confirm('Ce contact s’était désinscrit. Changer son adresse le réinscrit, et efface cette trace : rien ne vous préviendra si vous remettez l’ancienne adresse plus tard. Continuer ?')) return
+    if (!window.confirm(t('reglages.confirm_changer_adresse'))) return
   }
   ev.target.disabled = true
   try {
     const ok = await gesteContact(id ? { action: 'contact_modifier', id, contact } : { action: 'contact_creer', contact },
-      id ? 'Contact enregistré.' : 'Contact ajouté.')
+      t(id ? 'reglages.contact_enregistre' : 'reglages.contact_ajoute'))
     if (ok) { fermerContact(); rendreContacts({ contacts: contactsVus }) }
   } catch (e) { message(e.message) }
   finally { ev.target.disabled = false }
@@ -961,18 +1498,19 @@ $('n-contacts-liste').onclick = async (ev) => {
     b.disabled = true
     if (d.contactRetirer) {
       const lui = (contactsVus && contactsVus.liste || []).find(x => x.id === d.contactRetirer)
-      const trace = lui && lui.desinscrit_le ? '\n\nIl s’était désinscrit : le retirer efface aussi cette trace, et rien ne vous préviendra si vous l’ajoutez de nouveau.' : ''
-      if (!window.confirm('Retirer ce contact ? Il ne recevra plus aucune alerte.' + trace)) { b.disabled = false; return }
-      const ok = await gesteContact({ action: 'contact_retirer', id: d.contactRetirer }, 'Contact retiré.')
+      const question = t('reglages.confirm_retirer_contact') + (lui && lui.desinscrit_le ? '\n\n' + t('reglages.confirm_retirer_trace') : '')
+      if (!window.confirm(question)) { b.disabled = false; return }
+      const ok = await gesteContact({ action: 'contact_retirer', id: d.contactRetirer }, t('reglages.contact_retire'))
       if (ok && contactOuvert === d.contactRetirer) fermerContact()
     } else if (d.contactReinscrire) {
-      await gesteContact({ action: 'contact_reinscrire', id: d.contactReinscrire }, 'Contact réinscrit : il reçoit de nouveau vos alertes.')
+      await gesteContact({ action: 'contact_reinscrire', id: d.contactReinscrire }, t('reglages.contact_reinscrit'))
     } else if (d.contactEssai) {
       const r = await P.contact(await jetonActuel(), { action: 'contact_essai', id: d.contactEssai })
-      if (!r.ok) message(r.error || 'L’essai n’est pas parti, réessayez.')
+      if (!r.ok) message(r.error || t('reglages.err_essai'))
       else {
-        const par = [r.bilan && r.bilan.email ? 'e-mail' : null, r.bilan && r.bilan.sms ? 'SMS' : null].filter(Boolean).join(' et ')
-        message(`Essai envoyé par ${par}.`, 'ok')
+        const par = [r.bilan && r.bilan.email ? t('reglages.essai_canal_email') : null, r.bilan && r.bilan.sms ? t('reglages.essai_canal_sms') : null]
+          .filter(Boolean).join(' ' + t('reglages.et') + ' ')
+        message(t('reglages.essai_par', { canaux: par }), 'ok')
       }
       listeDeLaReponse(r)
     }
@@ -984,13 +1522,10 @@ $('n-contacts-liste').onclick = async (ev) => {
 // La liste des événements VIENT DU SERVEUR (lib/notifications/catalogue.js) :
 // cette page ne la recopie pas. Elle tient un brouillon, et n'écrit qu'au clic
 // sur « Enregistrer ».
-//
-// ⚠ UN BROUILLON MODIFIÉ N'EST JAMAIS ÉCRASÉ PAR UNE RELECTURE : chaque geste sur
-// les appareils (s'abonner, essai, retirer) relit l'état du serveur, et il ne
-// doit pas effacer ce que la personne est en train de régler.
+// ⚠ UN BROUILLON MODIFIÉ N'EST JAMAIS ÉCRASÉ PAR UNE RELECTURE.
 
 function rendreReglages (etat) {
-  if (etat.reglages_indisponibles) message('Vos réglages de notification n’ont pas pu être lus. Rechargez la page.')
+  if (etat.reglages_indisponibles) message(t('reglages.err_reglages_lus'))
   if (!Array.isArray(etat.evenements)) return
   if (!brouillonNotif || !notifModifie) {
     groupes = etat.groupes || []
@@ -1013,38 +1548,37 @@ function rendreTableau () {
     if (!evs.length) continue
     lignes.push(`<tr class="n-groupe"><td colspan="5">${esc(g.libelle)}</td></tr>`)
     for (const e of evs) {
-      lignes.push(`<tr><td>${esc(e.libelle)}</td>${CANAUX_ECRAN.map(([c, nom]) =>
-        `<td><input type="checkbox" data-code="${esc(e.code)}" data-canal="${c}"${e[c] ? ' checked' : ''} aria-label="${esc(nom + ' — ' + e.libelle)}"></td>`).join('')}</tr>`)
+      lignes.push(`<tr><td>${esc(e.libelle)}</td>${CANAUX_ECRAN.map(c =>
+        `<td><input type="checkbox" data-code="${esc(e.code)}" data-canal="${c}"${e[c] ? ' checked' : ''} aria-label="${esc(t('reglages.canal_' + c) + ' — ' + e.libelle)}"></td>`).join('')}</tr>`)
     }
   }
-  $('n-tableau').innerHTML = `<table class="n-table"><thead><tr><th scope="col">Événement</th>${CANAUX_ECRAN.map(([, nom]) => `<th scope="col">${nom}</th>`).join('')}</tr></thead><tbody>${lignes.join('')}</tbody></table>`
+  $('n-tableau').innerHTML = `<table class="n-table"><thead><tr><th scope="col">${esc(t('reglages.evenement'))}</th>${CANAUX_ECRAN.map(c => `<th scope="col">${esc(t('reglages.canal_' + c))}</th>`).join('')}</tr></thead><tbody>${lignes.join('')}</tbody></table>`
 }
 
 function rendrePlages () {
   const pl = brouillonNotif.plages
   $('n-plages').innerHTML = pl.length
     ? pl.map((p, i) => `<div class="plage" data-rang="${i}">
-        <span>De</span><input type="time" step="60" data-champ="debut" value="${esc(p.debut)}" aria-label="Début de la plage ${i + 1}">
-        <span>à</span><input type="time" step="60" data-champ="fin" value="${esc(p.fin)}" aria-label="Fin de la plage ${i + 1}">
-        <span class="jours">${JOURS_ECRAN.map(([j, court, long]) =>
-          `<label title="${long}"><input type="checkbox" data-jour="${j}"${p.jours.includes(j) ? ' checked' : ''} aria-label="${long}, plage ${i + 1}"><span>${court}</span></label>`).join('')}</span>
-        <button class="btn-danger" data-retirer-plage="${i}" aria-label="Retirer la plage ${i + 1}">Retirer</button>
+        <span>${esc(t('reglages.de'))}</span><input type="time" step="60" data-champ="debut" value="${esc(p.debut)}" aria-label="${esc(t('reglages.debut_plage', { n: i + 1 }))}">
+        <span>${esc(t('reglages.a'))}</span><input type="time" step="60" data-champ="fin" value="${esc(p.fin)}" aria-label="${esc(t('reglages.fin_plage', { n: i + 1 }))}">
+        <span class="jours">${[1, 2, 3, 4, 5, 6, 7].map(j => {
+          const long = t('reglages.jour_' + j)
+          return `<label title="${esc(long)}"><input type="checkbox" data-jour="${j}"${p.jours.includes(j) ? ' checked' : ''} aria-label="${esc(t('reglages.jour_plage', { jour: long, n: i + 1 }))}"><span>${esc(t('reglages.jour_' + j + '_court'))}</span></label>`
+        }).join('')}</span>
+        <button type="button" class="btn btn--secondary rgl-danger" data-retirer-plage="${i}" aria-label="${esc(t('reglages.retirer_plage', { n: i + 1 }))}">${esc(t('reglages.retirer'))}</button>
       </div>`).join('')
-    : '<div class="card-sub" style="margin:0">Aucune plage : tout vous arrive tout de suite.</div>'
+    : `<p class="rgl-sous">${esc(t('reglages.aucune_plage'))}</p>`
   $('n-ajouter-plage').disabled = pl.length >= PLAFOND_PLAGES_ECRAN
 }
 
 // ⚠ LA SURRÉSERVATION EST LA SEULE ALERTE QUI NE SE RATTRAPE PAS (spec §4.5) :
-// deux voyageurs devant la même porte. La retirer des urgences, ou lui retirer
-// tous ses canaux, se confirme — et l'écran dit pourquoi au moment du geste.
+// la retirer des urgences, ou lui retirer tous ses canaux, se confirme.
 function confirmerSurreservation (e, canal, coche) {
   if (e.code !== 'surreservation' || coche) return true
-  if (canal === 'urgent') {
-    return window.confirm('La surréservation est la seule alerte qui ne se rattrape pas : deux voyageurs devant la même porte.\n\nSans « Urgent », elle attendra la fin de vos heures calmes. Continuer ?')
-  }
+  if (canal === 'urgent') return window.confirm(t('reglages.confirm_surres_urgent'))
   const restants = ['push', 'email', 'sms'].filter(c => c !== canal && e[c])
   if (restants.length) return true
-  return window.confirm('La surréservation est la seule alerte qui ne se rattrape pas : deux voyageurs devant la même porte.\n\nSans aucun canal, elle ne vous préviendra plus du tout. Continuer ?')
+  return window.confirm(t('reglages.confirm_surres_aucun'))
 }
 
 $('n-tableau').onchange = (ev) => {
@@ -1095,20 +1629,18 @@ $('n-enregistrer').onclick = async () => {
       [e.code, { push: !!e.push, email: !!e.email, sms: !!e.sms, urgent: !!e.urgent }]))
     const r = await P.enregistrerReglages(await jetonActuel(), { evenements, plages: brouillonNotif.plages })
     if (!r.ok) {
-      const ou = Number.isInteger(r.rang) ? `Plage ${r.rang + 1} : ` : ''
-      message(ou + (r.error || 'Enregistrement impossible, réessayez.'))
+      const erreur = r.error || t('reglages.err_enregistrement')
+      message(Number.isInteger(r.rang) ? t('reglages.plage_erreur', { n: r.rang + 1, erreur }) : erreur)
       return
     }
-    // ⚠ UNE CASE COCHÉE PENDANT L'ENVOI N'EST PAS EFFACÉE (constat de review) :
-    // si le brouillon a bougé depuis le clic, il reste tel quel, et l'écran dit
-    // qu'il reste à enregistrer.
+    // ⚠ UNE CASE COCHÉE PENDANT L'ENVOI N'EST PAS EFFACÉE (constat de review).
     if (versionNotif !== versionEnvoyee) {
-      message('Réglages enregistrés, sauf vos dernières modifications : enregistrez de nouveau.')
+      message(t('reglages.enregistre_sauf'))
       return
     }
     notifModifie = false
     rendreReglages({ groupes, evenements: r.evenements, plages: r.plages })
-    message('Réglages enregistrés.', 'ok')
+    message(t('reglages.reglages_ok'), 'ok')
   } catch (e) { message(e.message) }
   finally { $('n-enregistrer').disabled = false }
 }
@@ -1116,12 +1648,9 @@ $('n-enregistrer').onclick = async () => {
 // Revenu des réglages du téléphone (Q21) : si la permission a changé, l'état se
 // relit. La comparaison est locale ; le réseau n'est touché que si elle bouge.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible' || ongletActif !== 'notifications' || !P.pris()) return
-  if (Notification.permission !== permissionVue) rendreNotifications().catch(() => message(ERREUR_LECTURE))
+  if (document.visibilityState !== 'visible' || rubriqueActive !== 'notifications' || !P.pris()) return
+  if (Notification.permission !== permissionVue) rendreNotifications().catch(() => message(t('reglages.err_lecture')))
 })
-
-$('tab-equipe').onclick = () => montrerOnglet('equipe')
-$('tab-notifications').onclick = () => montrerOnglet('notifications')
 
 // ⚠ LE CLIC APPELLE `abonner` SANS ATTENTE PRÉALABLE : sur iPhone, la demande
 // d'autorisation doit suivre le geste. La session est lue DANS `abonner`, après.
@@ -1134,8 +1663,8 @@ $('n-abonner').onclick = async () => {
         return { jeton: data.session?.access_token || null, userId: data.session?.user?.id || null }
       }
     })
-    if (!r.ok) message(r.motif === 'refusee' ? texteBloquee() : (MOTIFS[r.motif] || r.message || 'L’abonnement a échoué, réessayez.'))
-    else message('Cet appareil recevra les notifications. Envoyez-vous un essai pour vérifier.', 'ok')
+    if (!r.ok) message(r.motif === 'refusee' ? texteBloquee() : (motif(r.motif) || r.message || t('reglages.err_abonnement')))
+    else message(t('reglages.abonne_ok'), 'ok')
     await rendreNotifications()
   } catch (e) { message(e.message) }
   finally { $('n-abonner').disabled = false }
@@ -1145,9 +1674,9 @@ $('n-essai').onclick = async () => {
   $('n-essai').disabled = true
   try {
     const r = await P.essai(await jetonActuel())
-    if (!r.ok) message(r.error || 'L’essai a échoué, réessayez.')
-    else if (r.envoyes > 0) message(`Essai envoyé à ${r.envoyes} appareil${r.envoyes > 1 ? 's' : ''}.`, 'ok')
-    else message('Aucun appareil n’a pu recevoir l’essai. Réabonnez cet appareil.')
+    if (!r.ok) message(r.error || t('reglages.err_essai_appareil'))
+    else if (r.envoyes > 0) message(t('reglages.essai_envoye', { n: r.envoyes }), 'ok')
+    else message(t('reglages.essai_aucun'))
     await rendreNotifications()
   } catch (e) { message(e.message) }
   finally { $('n-essai').disabled = false }
@@ -1157,14 +1686,14 @@ $('n-desabonner').onclick = async () => {
   $('n-desabonner').disabled = true
   try {
     await P.oublierAppareil(await jetonActuel())
-    message('Cet appareil ne recevra plus les notifications.', 'ok')
+    message(t('reglages.desabonne'), 'ok')
     await rendreNotifications()
   } catch (e) { message(e.message) }
   finally { $('n-desabonner').disabled = false }
 }
 
 $('n-appareils').onclick = async (e) => {
-  const id = e.target?.dataset?.retirer
+  const id = e.target?.closest('[data-retirer]')?.dataset?.retirer
   if (!id) return
   try {
     const sub = await P.abonnementActuel()
@@ -1174,13 +1703,109 @@ $('n-appareils').onclick = async (e) => {
     if (lui && lui.empreinte === ici) await P.oublierAppareil(await jetonActuel())
     else {
       const r = await P.retirer(await jetonActuel(), id)
-      if (!r.ok) message(r.error || 'Retrait impossible, réessayez.')
+      if (!r.ok) message(r.error || t('reglages.err_retrait'))
     }
     await rendreNotifications()
   } catch (err) { message(err.message) }
 }
 
-if (new URLSearchParams(location.search).get('onglet') === 'notifications') montrerOnglet('notifications')
+// ─── Connexions (étape 2a) ──────────────────────────────────────────────────
+// Les gestes vivent dans shared/reglages-connexions.js ; la page fournit la
+// session, la traduction et les messages. Monté dans `init`, APRÈS la garde.
+let connexions = null
+let assistantDemande = false
+// La carte où ouvrir la rubrique : posée par un lien de la page (le lien
+// « Connecter Brevo » des Notifications), consommée UNE fois.
+let carteDemandee = null
+// Les mêmes cartes, demandées par l'adresse (un lien ouvert dans un onglet).
+const CARTES_DE_L_ADRESSE = { '#stripe': 'stripe', '#brevo': 'card-brevo' }
+
+// Un appel à l'API avec la session de la personne connectée. Le compte est
+// le sien (page non délégable) : aucun en-tête X-Compte.
+async function appeler (chemin, { method = 'GET', corps = null } = {}) {
+  const jeton = await jetonActuel()
+  const r = await fetch(chemin, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jeton },
+    body: corps ? JSON.stringify(corps) : undefined
+  })
+  const data = await r.json().catch(() => ({}))
+  return { ok: r.ok, status: r.status, data }
+}
+
+const dateHeure = (x) => I18n.date(new Date(x), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+
+async function ouvrirConnexions () {
+  await connexions.charger()
+  // Venue de paiements (Q3) : la carte Stripe d'abord. Venue du lien
+  // « Connecter Brevo » : la carte Brevo (recette du 9 décembre 2026).
+  const carte = carteDemandee || CARTES_DE_L_ADRESSE[location.hash]
+  carteDemandee = null
+  if (carte) $(carte).scrollIntoView({ block: 'start' })
+  // La fiche d'un logement (`?bien=`) ou le retour Airbnb (`?airbnb_return=1`)
+  // ouvrent l'assistant, UNE fois par chargement (Q6).
+  if (!assistantDemande) {
+    assistantDemande = true
+    await ouvrirAssistantDemande({
+      params: new URLSearchParams(location.search),
+      appeler, t,
+      charger: chargerAssistant,
+      retour: (texte) => { const m = $('msg-assistant'); m.textContent = texte; m.hidden = !texte }
+    })
+  }
+}
+
+// ─── Démarrage ──────────────────────────────────────────────────────────────
+async function init () {
+  // ⚠ DES DICTIONNAIRES EN PANNE N'EMPÊCHENT PAS LA GARDE (relecture 1, constat 1) :
+  // avant, un échec ici sautait la garde ET `requireAuth`, et un clic lisait
+  // quand même l'équipe.
+  try { await I18n.init() } catch (e) { console.error('[reglages] traductions', e) }
+  // ⚠ PAGE NON DÉLÉGABLE : sur un compte partagé, elle refuse AVANT toute
+  // lecture. Le serveur reste la garde réelle. Sans traduction (script ou
+  // dictionnaire absent), elle reçoit son titre par défaut, pas une clé brute
+  // (relecture 2, constat 3).
+  let nomPage
+  try { nomPage = t('reglages.titre') } catch { nomPage = undefined }
+  if (nomPage === 'reglages.titre') nomPage = undefined
+  await exigerCompteProprePage({ nomPage })
+  const session = await requireAuth()
+  if (!session) return
+  pret = true
+  utilisateur = session.user || null
+  document.addEventListener('i18n:changed', () => location.reload())
+  document.querySelector('[data-bind="initials"]').textContent = ((utilisateur && utilisateur.email) || '').slice(0, 2).toUpperCase()
+  HSNav.renderMenu({
+    comptes: comptes(), compteActif: compteCourant(),
+    onCompte: id => basculerVers(id), onDeconnexion: () => signOut(),
+    reglages: estTitulaire(), avis: peutLire('avis'),
+    // PROVISOIRE (décision de Thierry du 10 octobre 2026) : les outils sans
+    // onglet V5, comme sur les autres pages, jusqu'à l'étape 3 de ce lot qui
+    // retire la section (spec-reglages-v5.md §3.1).
+    outils: [
+      peutLire('reservations') && { href: '/apps/yield', key: 'nav.tool_yield', icon: 'i-price' },
+      estTitulaire() && { href: '/apps/serrures', key: 'nav.tool_locks', icon: 'i-key' },
+      estTitulaire() && { href: '/apps/sms', key: 'nav.tool_sms', icon: 'i-send' },
+      estTitulaire() && { href: '/apps/reservation-directe', key: 'nav.tool_direct', icon: 'i-calendar' },
+      estTitulaire() && { href: '/connexions', key: 'nav.tool_connections', icon: 'i-link' },
+      estTitulaire() && { href: '/abonnement', key: 'nav.tool_billing', icon: 'i-euro' }
+    ].filter(Boolean)
+  })
+  HSNav.render({ peutLire })
+  I18n.apply(document)
+  appliquerRiches(document, t)
+  connexions = monterConnexions({ $, t, appeler, dateHeure, confirmer: (x) => window.confirm(x), message })
+
+  const demandee = new URLSearchParams(location.search).get('onglet')
+  if (RUBRIQUES.includes(demandee)) ouvrirRubrique(demandee)
+  else if (large()) ouvrirRubrique('equipe')
+  else montrerListe()
+}
+
+init().catch(e => {
+  console.error('[reglages]', e)
+  try { message(t('reglages.err_lecture')) } catch { /* sans traductions, la console suffit */ }
+})
 </script>
 </body>
 </html>
