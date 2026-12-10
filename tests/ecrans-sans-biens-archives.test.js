@@ -279,7 +279,9 @@ const EXEMPTES = {
     + "NOMMER le logement d'un SMS deja envoye (« Derniers SMS envoyes ») et "
     + "filtrer cet historique : un SMS parti pour un logement archive reste a "
     + "son nom, comme une ligne de revenus. Aucun geste de travail ne porte sur "
-    + "ces logements. Couvert par tests/connexions-ecran.test.js."
+    + "ces logements. Couvert par tests/connexions-ecran.test.js.",
+  'abonnement.js': "ne lit pas `properties` : aucun bien a filtrer (Reglages › Abonnement, "
+    + "Reglages V5 etape 2b : `accounts.is_beta` et `subscriptions`)."
 }
 
 for (const e of ECRANS) {
