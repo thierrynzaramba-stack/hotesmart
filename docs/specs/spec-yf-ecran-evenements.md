@@ -2022,10 +2022,28 @@ autres alertes du matin y sont, envoyées et délivrées à l'adresse de l'hôte
 `web.push.apple.com`**. Brevo a donc refusé l'e-mail, ou l'appel a échoué en
 route ; le motif n'a été gardé nulle part (`lib/notifications/envoi.js` ne
 retient que `email_echec`). Garder le motif de Brevo touche le point d'envoi de
-toutes les alertes : proposé au chef de file comme dette, hors de ce lot.
+toutes les alertes : **dette 196** (numéro donné par le chef de file), hors de
+ce lot.
 
 **Le texte du rappel dit l'année** (décision de Thierry, 10 décembre 2026),
 dès que la période n'est pas dans l'année en cours : le rappel réel disait
 « du 20/11 au 21/11 » pour novembre 2027. `periodeDatee`
 (`lib/notifications/textes.js`), réservée à ce rappel ; le cron passe le jour
 de Paris (`donnees.aujourdhui`), l'essai depuis les réglages aussi.
+
+Review de `b0223c7d` (l'année du rappel) — arbre `/home/claude/hotesmart-4d4`,
+branche `yf-evenements-etape4`, plage
+`9ebfa82789794520f4229bdd9e34c8b1a4c1b81d..b0223c7d2e2ec21e092f1845bf9ab75fa49eb8db`
+(5 fichiers). **Aucun constat de sécurité, aucun bloquant.** Mesures de la
+review : 354 tests verts sur les fichiers qui chargent `textes` ou
+`retour-evenements` ; horloge décalée à J+21, J+22 (passage du 31 décembre au
+1er janvier), J+30, J+60, J+200, J+386, J+400 et J+750 sans rouge ;
+contre-épreuve contre `9ebfa827` : 2 rouges, pour la bonne raison. Trois
+mineurs, corrigés en `732f6f224c03be9c0662a7b158da5b7963afa5fc` sans nouvelle
+review :
+
+| # | constat | correctif |
+|---|---|---|
+| 1 | hors de l'année, une fin non ISO disparaissait (« le 20/11/2027 » pour une période) ; dans l'année, elle restait brute | `jourLong(fin)` dans les deux cas : une fin brute se dit brute, une fin absente rend « le … » |
+| 2 | sans `aujourdhui`, l'année venait de l'horloge UTC (le 31 décembre à 23 h 30 UTC, Paris est déjà au 1er janvier) | repli en heure de Paris (`anneeDeParis`) ; aucun appelant de production ne passe par ce repli |
+| 3 | non fixés par un test : l'essai porte `aujourdhui`, la fin absente hors année, le cas à cheval en anglais et en espagnol | testés, dont l'essai à 23 h 30 UTC le 31 décembre (`aujourdhui = 2027-01-01`) |
