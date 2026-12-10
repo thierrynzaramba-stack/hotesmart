@@ -51,8 +51,11 @@ const lire = (...p) => fs.readFileSync(path.join(RACINE, ...p), 'utf8')
 // DE VRAI comme les autres (spec-messages-fil-en-direct.md).
 // ⚠ `info-manquante` : la carte Oui / Non / Autre et le bouton « IA »
 // (spec-info-manquante-choix.md), evalues pour de vrai eux aussi.
+// ⚠ `avis-traduction` : la bulle traduite et sa bascule « Voir l'original »
+// (spec-messages-traduction.md §4.4), le MEME rendu que les avis.
 const PARTAGES = ['properties', 'aujourdhui', 'messages-programmes', 'calendrier-resa',
-  'confirmer', 'accueil-voyageur', 'connaissance-vue', 'messages-direct', 'info-manquante']
+  'confirmer', 'accueil-voyageur', 'connaissance-vue', 'messages-direct', 'info-manquante',
+  'avis-traduction']
 const scriptPartage = (nom) => lire('shared', nom + '.js')
   .replace(/^import[\s\S]*?from\s*'[^']*'\s*$/gm, '')
   .replace(/^export default /gm, 'const __defaut_' + nom.replace(/-/g, '_') + ' = ')

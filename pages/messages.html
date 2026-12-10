@@ -184,6 +184,10 @@ import { infoAAfficher, etatInitial as etatInfoInitial, memeCarte, choisir as ch
 import { corpsBase, propositionsInitiales, propositionsVisibles, corpsEnregistrer, cleErreurBase, MAX_SUJET_BASE, MAX_TEXTE_BASE }
   from '/shared/info-manquante.js'
 import { confirmerDansLaPage, OCCUPEE } from '/shared/confirmer.js'
+// La traduction d'un message (spec-messages-traduction.md §4.4) : le MEME rendu
+// que les avis — traduction visible, original masque, « Traduit (espagnol) ·
+// Voir l'original » —, partage, jamais recopie. La page ne traduit rien.
+import { paire as paireTraduite, mention as mentionTraduite, installer as installerTraductions } from '/shared/avis-traduction.js'
 
 initErrorHandler()
 const t = (k, v) => I18n.t(k, v)
@@ -193,6 +197,56 @@ const icone = (id, cls = 'icon') => `<svg class="${cls}" aria-hidden="true"><use
 const PAGE = 50            // conversations affichées, puis « afficher plus » (spec §3.2)
 // Une date illisible ne fait tomber NI la liste NI le fil.
 const valide = (iso) => iso != null && Number.isFinite(new Date(iso).getTime())
+
+// ─── La traduction d'un message (spec-messages-traduction.md §4.3 et §4.4) ──
+// La langue de lecture est celle d'affichage : le serveur ne renvoie que SA
+// version, a jour, et rien pour un message deja dans cette langue.
+const LANGUES_LECTURE = ['fr', 'en', 'es']
+const langueLue = () => (LANGUES_LECTURE.includes(I18n.lang) ? I18n.lang : 'fr')
+// La fin de la balise d'une bulle et son contenu : la traduction visible et
+// l'original masque, avec « Traduit (…) · Voir l'original » — ou l'original
+// seul. La cle de zone ne sert qu'a la bascule : elle change a chaque rendu.
+let zonesTraduites = 0
+function bulleTraduite (m) {
+  const trad = m && m.traduction && typeof m.traduction.texte === 'string' && m.traduction.texte.trim() ? m.traduction : null
+  if (!trad) return `>${esc((m && m.body) || '')}`
+  const cle = `msg-${++zonesTraduites}`
+  return ` data-trad-zone="${cle}">${paireTraduite(m.body || '', trad, (x) => esc(x))}${mentionTraduite({ public: trad }, cle, t, langueLue())}`
+}
+// ⚠ LA TRADUCTION ARRIVE APRES LE MESSAGE (le cron la pose en 5 minutes au
+// plus). Tant que le fil ouvert a un message de moins de 15 minutes sans
+// traduction, la relecture en direct demande les traductions recentes — et
+// seulement alors : le reste du temps, aucune lecture de plus.
+const FENETRE_TRADUCTIONS_MS = 15 * 60 * 1000
+function traductionsEnAttente (c, maintenant = Date.now()) {
+  const borne = maintenant - FENETRE_TRADUCTIONS_MS
+  return (c.messages || []).some(m => !m._local && !m.traduction && String(m.body || '').trim()
+    && valide(m.sent_at) && new Date(m.sent_at).getTime() >= borne)
+}
+// Pose les traductions arrivees sur les messages deja affiches, reconnus par
+// leur sens, leur instant et leur texte. Rien n'est ARRIVE : pas de pastille
+// « Nouveau message », et la position de lecture est gardee. Un fil que l'hote
+// tient en main n'est pas repeint ; la traduction s'y montrera au rendu suivant.
+function appliquerTraductions (c, liste) {
+  if (String(etat.ouverte) !== String(c.bookId)) return
+  let change = false
+  for (const n of liste) {
+    if (!n || !n.traduction) continue
+    const tn = new Date(n.sent_at).getTime()
+    const m = (c.messages || []).find(x => !x._local && !x.traduction && x.direction === n.direction
+      && new Date(x.sent_at).getTime() === tn && (x.body || '') === (n.body || ''))
+    if (m) { m.traduction = n.traduction; change = true }
+  }
+  if (!change) return
+  const deroule = $('[data-list="fil"]')
+  const actif = document.activeElement
+  const tenu = (actif && actif !== document.body && deroule.contains(actif)) || deroule.querySelector('details[open]')
+  if (tenu) return
+  const enBas = deroule.scrollHeight - deroule.scrollTop - deroule.clientHeight < 80
+  const position = deroule.scrollTop
+  renderFil()
+  if (!enBas) deroule.scrollTop = position
+}
 const etat = {
   aujourdHui: jourParis(),
   conversations: [], chargementOk: null,
@@ -275,7 +329,7 @@ async function appel (chemin, corpsPost) {
 // ─── Lectures ────────────────────────────────────────────────────────────────
 async function charger () {
   const lectures = [
-    appel(`/api/messages?limit=${PAGE}`).then(r => {
+    appel(`/api/messages?limit=${PAGE}&langue=${langueLue()}`).then(r => {
       etat.conversations = r.conversations || []
       // L'instant de la lecture, horloge SERVEUR : le point de depart du fil en direct.
       etat.luLe = r.lu_le || null
@@ -502,7 +556,7 @@ function renderListe () {
 async function chargerPageSuivante () {
   if (etat.nextBefore == null) { etat.hasMore = false; renderListe(); return }
   try {
-    const r = await appel(`/api/messages?limit=${PAGE}&before=${encodeURIComponent(etat.nextBefore)}&before_id=${encodeURIComponent(etat.nextBeforeId || '')}`)
+    const r = await appel(`/api/messages?limit=${PAGE}&before=${encodeURIComponent(etat.nextBefore)}&before_id=${encodeURIComponent(etat.nextBeforeId || '')}&langue=${langueLue()}`)
     const connus = new Set(etat.conversations.map(c => String(c.bookId)))
     for (const c of r.conversations || []) {
       if (connus.has(String(c.bookId))) continue
@@ -676,7 +730,7 @@ function renderFil () {
       const m = e.m
       const voyageur = m.direction === 'inbound'
       const robot = !voyageur && (m.kind === 'auto' || /^ia_/.test(String(m.origine || '')))
-      morceaux.push(`<div class="bulle ${voyageur ? 'bulle--voyageur' : 'bulle--hote'}">${esc(m.body || '')}</div>
+      morceaux.push(`<div class="bulle ${voyageur ? 'bulle--voyageur' : 'bulle--hote'}"${bulleTraduite(m)}</div>
         <span class="bulle-meta${voyageur ? ' bulle-meta--voyageur' : ''}">${robot ? icone('i-ai') : ''}${esc(valide(m.sent_at) ? I18n.time(new Date(m.sent_at)) : '')}</span>`)
     }
     return morceaux.join('')
@@ -4225,10 +4279,11 @@ async function relireDirect () {
   direct.enCours = true
   const generation = direct.generation
   const c = conversationOuverte()
-  const params = new URLSearchParams({ direct: '1' })
+  const params = new URLSearchParams({ direct: '1', langue: langueLue() })
   const lueA = ++direct.tic
   if (c) {
     params.set('fil', String(c.bookId))
+    if (traductionsEnAttente(c)) params.set('traductions', '1')
     // Le curseur d'insertion rendu par le serveur ; au premier cycle d'un fil,
     // l'instant de la lecture de la liste (review 1, constat 3).
     params.set('depuis', c._curseur || recul(c._luLe || etat.luLe))
@@ -4240,6 +4295,7 @@ async function relireDirect () {
     // Règle 6 : la réponse d'un fil qu'on a quitté entre-temps est jetée.
     if (generation !== direct.generation) return
     if (c && Array.isArray(r.messages)) appliquerFil(c, r, lueA)
+    if (c && Array.isArray(r.traductions)) appliquerTraductions(c, r.traductions)
     if (r.dernier) await traiterDernier(r.dernier)
     if (direct.differe) rafraichirFil()
   } catch (e) {
@@ -4314,7 +4370,7 @@ async function traiterDernier (dernier) {
 // minute, et seulement quand le serveur annonce du neuf. Les pages suivantes
 // déjà chargées restent ; le fil ouvert garde ses bulles locales.
 async function relireListe (dernier) {
-  const r = await appel(`/api/messages?limit=${PAGE}`)
+  const r = await appel(`/api/messages?limit=${PAGE}&langue=${langueLue()}`)
   // Chaque conversation porte l'instant de la lecture qui a produit ses
   // messages : le premier cycle de SON fil part de la (review 2, constat 5).
   for (const n of r.conversations || []) n._luLe = r.lu_le || null
@@ -4420,6 +4476,9 @@ async function init () {
   if (!session) return
   await I18n.init()
   document.addEventListener('i18n:changed', () => location.reload())
+  // « Voir l'original » / « Voir la traduction » : une bascule deleguee sur le
+  // fil, qui survit aux repeints (shared/avis-traduction.js).
+  installerTraductions($('[data-list="fil"]'), t)
   const user = await getUser()
   $('[data-bind="initials"]').textContent = (user?.email || '').slice(0, 2).toUpperCase()
   HSNav.renderMenu({
