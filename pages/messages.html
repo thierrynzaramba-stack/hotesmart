@@ -246,7 +246,9 @@ function traductionsEnAttente (c, maintenant = Date.now()) {
 // La meme question, bornee dans le temps : faut-il demander a CE cycle ?
 function demanderTraductions (c, maintenant = Date.now()) {
   if (!traductionsEnAttente(c, maintenant)) return false
-  if (direct.traductionsDemandeesLe && maintenant - direct.traductionsDemandeesLe < ECART_TRADUCTIONS_MS) return false
+  // Une heure qui recule (sortie de veille) ne bloque pas : on redemande.
+  const ecart = maintenant - direct.traductionsDemandeesLe
+  if (direct.traductionsDemandeesLe && ecart >= 0 && ecart < ECART_TRADUCTIONS_MS) return false
   direct.traductionsDemandeesLe = maintenant
   return true
 }
@@ -836,9 +838,11 @@ function renderFil () {
   // AU-DESSUS, et chacun raccourcit la colonne. Descendre avant laissait le
   // dernier message coupe d'environ 70 px au premier fil ouvert (et par le
   // lien ?conv= de l'accueil). Invisible tant que la page entiere defilait.
-  deroule.scrollTop = deroule.scrollHeight
-  // Les « Voir l'original » que l'hote avait ouverts restent ouverts.
+  // Les « Voir l'original » que l'hote avait ouverts restent ouverts — AVANT
+  // la descente (review 2, constat 3) : un original plus long change la
+  // hauteur, et la descente doit rester le dernier geste.
   reappliquerOriginaux(deroule)
+  deroule.scrollTop = deroule.scrollHeight
 }
 
 // ─── Envoi manuel (etape 2) ──────────────────────────────────────────────────
@@ -4465,6 +4469,10 @@ function marquerLuDirect (c) {
 function changerDeFilDirect () {
   direct.generation++
   direct.differe = false
+  // Le nouveau fil a ses propres traductions a demander, tout de suite, et
+  // rien a repeindre de l'ancien (review 2, constat 6).
+  direct.traductionsDemandeesLe = 0
+  direct.traductionsDifferees = false
   montrerPastille(false)
   planifierDirect()
 }

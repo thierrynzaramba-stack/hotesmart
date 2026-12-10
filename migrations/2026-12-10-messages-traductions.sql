@@ -73,7 +73,8 @@ $$;
 --   - ceux des sejours en cours et a venir (depart
 --     >= p_aujourdhui) : c'est la reprise, faite par
 --     le cron lui-meme, sous les memes plafonds.
--- Un message sans reservation (booking_id nul) ne
+-- Un message sans reservation (booking_id nul ou
+-- vide) ne
 -- s'affiche dans aucun fil : il n'entre pas.
 -- Un echec sur la meme empreinte attend
 -- p_echec_avant avant de repasser, et sort de la
@@ -107,7 +108,7 @@ as $$
            m.property_id, m.body, m.created_at
       from public.messages m
      where m.created_at >= p_depuis
-       and m.booking_id is not null
+       and coalesce(m.booking_id, '') <> ''
     union
     select m.id, m.user_id, m.booking_id,
            m.property_id, m.body, m.created_at

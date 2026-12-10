@@ -211,3 +211,30 @@ test('« Voir l\'original » reste ouvert apres un repeint du fil (review 1, con
     assert.ok(visible(bulle(v.doc).querySelector('.avt-t')))
   } finally { v.fermer() }
 })
+
+test('changer de fil remet la demande a zero ; une heure qui recule ne bloque pas (review 2, constat 6)', async () => {
+  const v = await monterTraduction({ messages: [entrant(ES, il(2 * MIN))] })
+  try {
+    const c = v.msg.etat.conversations[0]
+    const t0 = Date.now()
+    v.msg.direct.traductionsDemandeesLe = 0
+    assert.equal(v.msg.demanderTraductions(c, t0), true)
+    assert.equal(v.msg.demanderTraductions(c, t0 + 1000), false)
+    // L'heure du poste recule (sortie de veille) : on redemande.
+    assert.equal(v.msg.demanderTraductions(c, t0 - 30000), true)
+    v.msg.direct.traductionsDifferees = true
+    v.msg.changerDeFilDirect()
+    assert.equal(v.msg.direct.traductionsDemandeesLe, 0)
+    assert.equal(v.msg.direct.traductionsDifferees, false)
+  } finally { v.fermer() }
+})
+
+test('les originaux sont rouverts AVANT la descente au dernier message, qui reste le dernier geste (review 2, constat 3)', () => {
+  const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'pages', 'messages.html'), 'utf8')
+  const debut = html.indexOf('function renderFil ()')
+  const suite = html.slice(debut + 1).search(/\n(async )?function /)
+  const corps = html.slice(debut, debut + 1 + suite)
+  const rouvre = corps.indexOf('reappliquerOriginaux(deroule)')
+  const descend = corps.lastIndexOf('deroule.scrollTop = deroule.scrollHeight')
+  assert.ok(rouvre > 0 && descend > rouvre, 'la descente doit suivre la reouverture des originaux')
+})

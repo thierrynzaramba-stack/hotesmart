@@ -97,8 +97,12 @@ l'identique** dans chaque traduction. Sinon cette traduction est refusée
 (motif `chiffres_alteres`) et le message garde son original. La comparaison se
 fait en extrayant liens, adresses et chiffres **des deux côtés**, à l'égalité
 exacte, et non par « contient » : `https://bit.ly/abcd` ne vaut pas
-`https://bit.ly/abc` (review 1, constat 3). Limite connue : l'ordre des chiffres
-n'est pas vérifié.
+`https://bit.ly/abc` (review 1, constat 3). Les liens et les adresses doivent
+être **les mêmes, ni plus ni moins** : une traduction qui en ajoute est
+refusée. Les chiffres de la source doivent tous s'y retrouver, mais un chiffre
+de plus est admis (« dos adultos » → « 2 adults »). La ponctuation collée (point,
+guillemets, points de suspension) ne compte pas. Limite connue : l'ordre des
+chiffres n'est pas vérifié.
 
 **Rien à traduire** est une réussite vide, écrite avec son empreinte : un
 message vide, de moins de trois caractères, ou fait d'émojis seulement.
@@ -296,6 +300,7 @@ Rien n'est retiré ni déplacé. L'original reste toujours accessible, à un cli
 
 ## 12. Reviews
 
-Étape 1 : une review, plus une seconde limitée aux correctifs (deux au plus
-pour un lot sans envoi au voyageur). Trace :
+Étape 1 : une review, puis une seconde et dernière, limitée aux correctifs
+(deux au plus pour un lot sans envoi au voyageur). Les deux sont faites, et
+tous leurs constats sont corrigés. Trace :
 `docs/recette/reviews-messages-traduction.md`.

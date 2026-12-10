@@ -249,3 +249,16 @@ test('sans la table, l\'absence est retenue : la lecture suivante ne la redemand
   assert.ok(secondes.every(l => !/messages_traductions/.test(l.colonnes)), 'la table absente a ete redemandee')
   assert.equal(secondes.filter(l => l.table === 'messages' && l.eq.booking_id === 'B1').length, 1, 'une seule lecture du fil')
 })
+
+test('l\'absence retenue EXPIRE : passe dix minutes, la table est redemandee (review 2, constat 5)', async () => {
+  const etat = preparer({ lignes: LIGNES, sansTable: true })
+  await appeler({ direct: '1', fil: 'B1', depuis: il(60 * MIN), langue: 'fr' })
+  const vrai = Date.now
+  try {
+    const decale = vrai() + 10 * MIN + 1000
+    Date.now = () => decale
+    const avant = etat.lectures.length
+    await appeler({ direct: '1', fil: 'B1', depuis: il(60 * MIN), langue: 'fr' })
+    assert.ok(etat.lectures.slice(avant).some(l => /messages_traductions/.test(l.colonnes)), 'la table n\'a pas ete redemandee apres dix minutes')
+  } finally { Date.now = vrai }
+})

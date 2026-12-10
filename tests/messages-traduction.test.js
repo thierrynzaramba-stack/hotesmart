@@ -231,8 +231,13 @@ test('la langue de lecture demandee : fr, en ou es ; tout le reste vaut le franc
 test('migration absente : nos tables et fonctions seulement, par leurs codes', () => {
   assert.equal(T.migrationAbsente({ code: 'PGRST200', message: "Could not find a relationship between 'messages' and 'messages_traductions'" }), true)
   assert.equal(T.migrationAbsente({ code: 'PGRST200', message: "Could not find a relationship between 'messages' and 'conversation_flags'" }), false)
-  assert.equal(T.migrationAbsente({ code: 'PGRST202', message: 'x' }), true)
-  assert.equal(T.migrationAbsente({ code: '42P01', message: 'x' }), true)
+  assert.equal(T.migrationAbsente({ code: 'PGRST202', message: 'Could not find the function public.messages_a_traduire(...)' }), true)
+  assert.equal(T.migrationAbsente({ code: '42P01', message: 'relation "public.messages_traductions" does not exist' }), true)
+  // ⚠ LE NOM EST EXIGE POUR TOUS LES CODES (review 2, constat 5) : une autre
+  // table absente, ou « operator does not exist », ne coupe pas la traduction.
+  assert.equal(T.migrationAbsente({ code: 'PGRST202', message: 'x' }), false)
+  assert.equal(T.migrationAbsente({ code: '42P01', message: 'relation "public.autre_table" does not exist' }), false)
+  assert.equal(T.migrationAbsente({ code: '42883', message: 'operator does not exist: text = uuid' }), false)
   assert.equal(T.migrationAbsente({ code: '23505', message: 'duplicate' }), false)
   assert.equal(T.migrationAbsente({ message: 'relation "public.messages_traductions" does not exist' }), true)
   assert.equal(T.migrationAbsente(null), false)
@@ -273,4 +278,30 @@ test('la traduction REGLEE : a jour, avec ou sans quelque chose a montrer ; jama
   assert.equal(T.traductionReglee(m, [{ empreinte: md5('Merci'), textes: {} }]), true)
   assert.equal(T.traductionReglee(m, { empreinte: md5('Merci bien'), textes: {} }), false, 'perimee')
   assert.equal(T.traductionReglee(m, null), false)
+})
+
+test('la ponctuation collee a un lien ou une adresse ne compte pas, guillemets compris (review 2, constat 2)', () => {
+  assert.equal(T.protegesIntacts('Le livret : « https://x.fr/livret »', 'El libro: «https://x.fr/livret»'), true)
+  assert.equal(T.protegesIntacts('The guide: “https://x.fr/livret”', 'Le guide : « https://x.fr/livret »'), true)
+  assert.equal(T.protegesIntacts('Voir https://x.fr/livret…', 'See https://x.fr/livret'), true)
+  assert.equal(T.protegesIntacts('Écrivez à hote@exemple.fr’', 'Write to hote@exemple.fr'), true)
+})
+
+test('⚠ une traduction qui AJOUTE un lien ou une adresse est refusee ; un chiffre de plus, non (review 2, constat 4)', () => {
+  assert.equal(T.protegesIntacts('Voir https://x.fr/a', 'See https://x.fr/a and https://evil.example/login'), false)
+  assert.equal(T.protegesIntacts('Écrivez-moi', 'Write to me at pirate@exemple.fr'), false)
+  assert.equal(T.protegesIntacts('dos adultos', '2 adults'), true)
+})
+
+test('la migration ecarte les messages sans reservation, nulle ou vide (review 2, constat 7)', () => {
+  const sql = fs.readFileSync(path.join(__dirname, '..', 'migrations', '2026-12-10-messages-traductions.sql'), 'utf8')
+  assert.match(sql, /where m\.created_at >= p_depuis\s+and coalesce\(m\.booking_id, ''\) <> ''/)
+})
+
+test('⚠ le script de preuve ne compte comme refus QUE le code 42501 (review 2, constat 1)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'verifier-migration-messages-traductions.js'), 'utf8')
+  assert.match(src, /String\(r\.error\.code\) === '42501'/)
+  // « 0 ligne » ne vaut plus refus : une table ouverte et vide rendrait la meme chose.
+  assert.ok(!/length === 0\)\) ok\(/.test(src), 'une lecture vide est encore prise pour un refus')
+  assert.match(src, /if \(base === 'INCONNUE'\) \{[\s\S]{0,160}process\.exit\(1\)/)
 })
