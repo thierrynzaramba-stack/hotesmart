@@ -506,6 +506,14 @@ test('le texte du rappel dit le logement, l’événement et la période, dans l
   assert.match(textes.rediger('dates_evenement', 'fr', { ...d, debut: '2026-12-28', fin: '2027-01-03', aujourdhui: '2026-12-10' }).corps, /du 28\/12\/2026 au 03\/01\/2027\./)
   // Dans l'annee en cours, rien ne change.
   assert.match(textes.rediger('dates_evenement', 'fr', { ...d, aujourdhui: '2027-04-03' }).corps, /du 03\/07 au 18\/07\./)
+  // A cheval, dans les trois langues ; fin absente hors annee.
+  const cheval = { ...d, debut: '2026-12-28', fin: '2027-01-03', aujourdhui: '2026-12-10' }
+  assert.match(textes.rediger('dates_evenement', 'en', cheval).corps, /12\/28\/2026 to 01\/03\/2027\./)
+  assert.match(textes.rediger('dates_evenement', 'es', cheval).corps, /del 28\/12\/2026 al 03\/01\/2027\./)
+  assert.match(textes.rediger('dates_evenement', 'fr', { ...loin, fin: null }).corps, /période probable, le 20\/11\/2027\./)
+  // L'essai depuis les reglages porte le jour de PARIS : a 23 h 30 UTC le
+  // 31 decembre, c'est deja le 1er janvier.
+  assert.equal(textes.exemple('dates_evenement', Date.parse('2026-12-31T23:30:00Z')).aujourdhui, '2027-01-01')
   const cat = require('../lib/notifications/catalogue').evenement('dates_evenement')
   assert.deepEqual([cat.domaine, cat.ecriture, cat.urgent, cat.groupe], ['reglages', true, false, 'prix'])
   // Notification et e-mail par défaut (décision 5), SMS décoché.
