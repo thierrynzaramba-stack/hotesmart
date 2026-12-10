@@ -36,20 +36,28 @@ test('la migration ne touche QUE `locks_write` : la lecture et les autres tables
   assert.doesNotMatch(sql, /locks_select|property_locks|lock_alert_config|alter table (?!public\.locks enable row level security)/)
 })
 
-test('le contrôle ESSAIE une écriture sous le rôle des navigateurs, dans une transaction annulée', () => {
-  const sql = lire(CONTROLE)
-  const actif = sansCommentaires(sql)
-  assert.match(actif, /^begin;/m)
-  assert.match(actif, /rollback;\s*$/, 'le contrôle se termine par un rollback : rien n\'est écrit')
+test('le contrôle ESSAIE une écriture sous le rôle des navigateurs, et finit par une exception qui ANNULE tout', () => {
+  // L'éditeur SQL de Supabase n'affiche que le résultat de la dernière
+  // instruction : un `rollback` final ne montrait rien (constaté le
+  // 10 décembre 2026 au moment de l'appliquer sur staging). Le bloc `do`
+  // finit donc par `raise exception`, qui annule ET affiche le résultat.
+  const actif = sansCommentaires(lire(CONTROLE))
+  assert.match(actif, /^do \$\$/m)
+  assert.match(actif, /raise exception using message = format\(/)
   assert.doesNotMatch(actif, /\bcommit;/)
-  assert.match(actif, /set local role authenticated;/)
-  assert.equal((actif.match(/update public\.locks l set label = l\.label/g) || []).length, 2, 'deux essais : un autre, puis le titulaire')
-  for (const n of ['1 locks_write : titulaire seul', '2 lecture inchangee, RLS active', '3 un autre : 0 serrure modifiee', '4 le titulaire : 1 serrure modifiee']) {
-    assert.ok(actif.includes(`'${n}'`), `ligne de contrôle absente : ${n}`)
-  }
-  // Une ligne de contrôle doit être FAUSSE si son objet manque (REVIEW.md règle 16).
+  assert.match(actif, /perform set_config\('role',\s*'authenticated', true\);/)
+  assert.equal((actif.match(/update public\.locks\s+set label = label\s+where id = v_serrure;/g) || []).length, 2, 'deux essais : un autre, puis le titulaire')
+  assert.equal((actif.match(/get diagnostics n_(autre|tit) = row_count;/g) || []).length, 2)
+  // Chaque point est FAUX si son objet manque (REVIEW.md règle 16).
+  assert.match(actif, /ok1 := coalesce\(/)
+  assert.match(actif, /ok3 := v_serrure is not null\s+and n_autre = 0;/)
+  assert.match(actif, /ok4 := v_serrure is not null\s+and n_tit = 1;/)
   assert.match(actif, /'absente'/)
   assert.match(actif, /'aucune serrure'/)
+  assert.match(actif, /sur 4\./)  // La serrure d'essai est CRÉÉE par le bloc (staging n'en a aucune à un
+  // compte) — et l'exception finale l'efface avec le reste.
+  assert.match(actif, /insert into public\.locks\s+\(label, brand, seam_device_id, user_id\)/)
+  assert.ok(actif.lastIndexOf('raise exception') > actif.indexOf('insert into public.locks'))
 })
 
 test('SQL collé à la main dans l\'éditeur : lignes de moins de 60 caractères (règle du dépôt)', () => {

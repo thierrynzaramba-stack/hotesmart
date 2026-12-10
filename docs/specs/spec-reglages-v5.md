@@ -2133,6 +2133,16 @@ accepté), sur staging puis en production.
   navigateur n'écrit `locks` (test). Effet de bord voulu : le cron des codes
   d'arrivée lit lui aussi `locks.seam_device_id`, que plus personne d'autre
   que le titulaire ne peut changer.
+  **Appliquée sur STAGING le 10 décembre 2026 (23:32), par Thierry** ;
+  contrôle à 23:51 : « 4 sur 4 » — 1 titulaire seul (`(auth.uid() =
+  user_id)`), 2 RLS et lecture, 3 un autre : 0 serrure modifiée, 4 le
+  titulaire : 1 modifiée. Le contrôle a été réécrit deux fois ce soir-là :
+  l'éditeur SQL n'affiche que la dernière instruction (d'où le bloc `do` qui
+  finit par une exception, qui annule ET affiche), et staging n'avait aucune
+  serrure rattachée à un compte (d'où la serrure d'essai, créée par le bloc
+  au nom du premier compte de `profiles_legacy`, que la clé `fk_locks_user`
+  exige, et annulée avec le reste). **Production : à faire sur go de
+  Thierry, avant le merge.**
 
 ## 1. SÉCURITÉ — un membre limité à un logement peut atteindre la serrure d'un autre logement en la rattachant au sien
 
