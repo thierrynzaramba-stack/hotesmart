@@ -1713,8 +1713,8 @@ servi) et le médiateur de la consommation, absent du texte.
   minimum/maximum/mois/devise de l'offre à l'achat, avec `lang`). C'est la
   preuve de QUEL texte a été accepté, retrouvable dans Stripe pour chaque
   achat. ⚠ Le texte lui-même n'est pas archivé : il se régénère depuis la
-  version et `conditions_offre`, sauf si le vendeur a changé depuis (dette à
-  numéroter, review constat 2). Aucune migration.
+  version et `conditions_offre`, sauf si le vendeur a changé depuis (**dette 195**,
+  review constat 2). Aucune migration.
 - `pages/offrir.html` : une case « J'ai lu et j'accepte les conditions de
   vente », **non cochée d'avance**, un lien « Lire les conditions de vente »
   qui ouvre une fenêtre (texte du serveur, en `textContent` ; Échap, clic

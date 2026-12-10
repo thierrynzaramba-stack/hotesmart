@@ -26,7 +26,7 @@ améliorera »), texte validé le même jour. Spec : `docs/specs/spec-bons-cadea
 | # | constat | gravité | suite donnée |
 |---|---|---|---|
 | 1 | Article 6 : « La date de fin de la carte ne change pas », alors que `bon_recrediter` prolonge à 3 mois (D12) | bloquant pour le texte | **décision de Thierry, « dire la vraie règle »** : « S'il reste moins de 3 mois de validité, la carte est prolongée jusqu'à 3 mois après le recrédit » (fr, en, es) ; un test relit la règle dans la migration B1 |
-| 2 | La « preuve » ne se vérifie pas après coup : le texte n'est pas archivé et dépend de champs modifiables | mineur | `conditions_offre` (min/max/mois/devise) ajouté aux metadata ; la spec et la KB ne disent plus « c'est la preuve » sans réserve ; archivage du texte : **dette à numéroter** |
+| 2 | La « preuve » ne se vérifie pas après coup : le texte n'est pas archivé et dépend de champs modifiables | mineur | `conditions_offre` (min/max/mois/devise) ajouté aux metadata ; la spec et la KB ne disent plus « c'est la preuve » sans réserve ; archivage du texte : **dette 195** (numéro donné par le chef de file) |
 | 3 | Sur téléphone, la fenêtre s'ouvre à la fin du texte (focus sur « Fermer ») ; pas de piège à focus ; fond qui défile | mineur | focus sur le titre (`tabindex="-1"`), boîte remise en haut, fond bloqué, focus ramené dans la fenêtre s'il en sort ; testé |
 | 4 | Focus non rendu au lien sur Safari | mineur | focus TOUJOURS rendu au lien ; testé |
 | 5 | Un vendeur présent mais incomplet coupe les conditions sans bruit | mineur | `console.error` quand un vendeur présent est rejeté ; testé. Le refus à l'écriture viendra avec l'écran du lot C |
