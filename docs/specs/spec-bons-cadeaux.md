@@ -1652,3 +1652,121 @@ production sur la vente réelle annulée de mars (carte recréditée le 9 décem
 
 **Retour arrière fait** : événement, tentative et réservation de test
 supprimés (1, 1, 1) ; carte `…PMZK` à 200 €.
+
+**En production le 9 décembre 2026** : main `b3ea2411a892d4fe3c353d900629db11b3018049`,
+déployé à 22:24:48Z, sur le go de Thierry. Cron de 22:25:24Z sans erreur.
+
+**Recette en production, 9 décembre 2026 (vers 23 h 30) : aucun écart.**
+Compte de Thierry, lecture seule (aucune écriture en base). Thierry présent.
+
+| # | pièce | attendu | constaté |
+|---|---|---|---|
+| 1 | Vente annulée de mars (La bulle, `08ec76e7…`), `?booking=` | `recreditee`, 50,00 € | conforme : carte 5000, banque 5900, recrédit 5000 le 2026-12-09 à 13:25:37Z, fin du code présente, 7 requêtes ; égal au journal de la carte (un recrédit de 5000 à cette heure) |
+| 2 | Vente annulée de janvier (La bulle, `f4fa5413…`, recette B1), `?booking=` | `recreditee`, 50,00 € | conforme : carte 5000, banque 7000, recrédit 5000 le 2026-12-06 à 22:10Z |
+| 3 | Fiche d'une vente confirmée payée par carte, ordinateur et téléphone | les deux lignes de paiement | **non vérifiable** : la production ne porte aucune vente confirmée payée par carte (deux tentatives avec carte, toutes deux annulées et recréditées) ; la « vente du 9 décembre » est la vente de mars, annulée par Thierry à 14 h 23 |
+
+**Décision de Thierry (9 décembre 2026, vers 23 h 45) : valider ainsi.**
+L'écran a été vérifié sur staging à l'ordinateur (pièce 1 ci-dessus). Le
+téléphone n'est tenu que par les tests du banc
+(`tests/fiche-carte-cadeau.test.js`, ordinateur et téléphone) : **à regarder
+sur la prochaine vraie vente payée par carte.** Les deux fiches annulées ne
+s'ouvrent pas à l'écran (dette 194) : leur état a été lu dans la réponse du
+serveur.
+
+---
+
+## 18. Les conditions de vente des cartes cadeaux (10 décembre 2026)
+
+**Décision de Thierry du 10 décembre 2026** : pas de CGV complètes pour
+l'instant — « on met des conditions basiques et on améliorera ». Le texte de
+base est validé par lui le même jour (« oui je valide ») ; il reprend son
+souhait du 1er décembre : une case de validation sur la page d'achat, avec
+une fenêtre pour lire les conditions.
+
+**Le texte** (français, neuf articles) : vendeur ; la carte ; envoi ; validité
+et utilisation ; rétractation ; annulation d'un séjour ; transmission et
+perte ; données personnelles ; réclamations. Il est écrit UNE fois, dans
+`lib/bons-cadeaux/conditions-vente.js`, en français, anglais et espagnol, et
+`tests/bons-cadeaux-conditions-vente.test.js` garde le français mot pour mot.
+**Deux points à faire confirmer par l'avocat** : la rétractation (la règle
+déjà affichée sur la page est reprise : 14 jours tant que la carte n'a pas
+servi) et le médiateur de la consommation, absent du texte.
+
+**Ce que le lot code** :
+
+- `lib/bons-cadeaux/conditions-vente.js` (neuf). Les montants (« de 50 € à
+  500 € ») et la durée (« 12 mois ») viennent de L'OFFRE (`min_cents`,
+  `max_cents`, `validity_months`) : le texte ne peut pas mentir le jour où
+  l'offre change. Le vendeur vient du contenu de l'offre,
+  `gift_card_offers.content.vendeur` (nom, forme, SIREN, enseigne, adresse,
+  e-mail) : chaque hôte aura le sien (lot C). **Sans vendeur complet, pas de
+  conditions, et rien n'est exigé** : une offre d'avant ce lot vend comme
+  avant. Une **empreinte** (16 caractères de sha256) hache le texte exact de
+  chaque langue ; une **version** (`2026-12-10`) date le texte.
+- `api/bon-public.js` : la page d'achat reçoit les conditions dans les trois
+  langues (`vente.conditions`) ; l'achat est **refusé sans acceptation**
+  (400 `conditions_non_acceptees`) et **refusé si le texte a changé depuis
+  l'ouverture de la page** (409 `conditions_changees`, version ou empreinte
+  différente) — aucune Session Stripe n'est créée. Accepté : la version et
+  l'empreinte partent dans les metadata de la Session
+  (`conditions_version`, `conditions_empreinte`, `conditions_offre` =
+  minimum/maximum/mois/devise de l'offre à l'achat, avec `lang`). C'est la
+  preuve de QUEL texte a été accepté, retrouvable dans Stripe pour chaque
+  achat. ⚠ Le texte lui-même n'est pas archivé : il se régénère depuis la
+  version et `conditions_offre`, sauf si le vendeur a changé depuis (dette à
+  numéroter, review constat 2). Aucune migration.
+- `pages/offrir.html` : une case « J'ai lu et j'accepte les conditions de
+  vente », **non cochée d'avance**, un lien « Lire les conditions de vente »
+  qui ouvre une fenêtre (texte du serveur, en `textContent` ; Échap, clic
+  dehors et « Fermer » la referment ; le focus revient au lien). Sans la case,
+  la page n'envoie rien ; sur un 409, elle relit l'offre, décoche la case et
+  le dit. Le court résumé déjà affiché sous le formulaire reste.
+
+**Mise en place** : le code d'abord, sans effet (aucune offre n'a de
+vendeur) ; puis le vendeur écrit dans l'offre, sur staging pour la recette,
+en production après le go — SQL dans `docs/recette/recette-bons-cadeaux-conditions.md`.
+Dans les deux ordres, rien ne casse : une offre sans vendeur vend comme
+avant, et un vendeur posé sous l'ancien code est ignoré.
+
+**Article 6 corrigé après la review** (constat 1, décision de Thierry du
+10 décembre 2026, « dire la vraie règle ») : la première version disait « La
+date de fin de la carte ne change pas » ; or le recrédit prolonge une carte
+à qui il reste moins de 3 mois jusqu'à 3 mois après le recrédit (D12,
+`bon_recrediter`). Le texte dit désormais : « S'il reste moins de 3 mois de
+validité, la carte est prolongée jusqu'à 3 mois après le recrédit. » Un test
+relit la règle dans la migration B1 : si elle change, il rougit.
+
+**À signaler à Thierry, sans rouvrir le fond** : l'offre couvre aussi Ofuro
+Futari, détenu avec son épouse, dont le statut est soumis à son avocat ; le
+vendeur écrit est son entreprise individuelle.
+
+**Reste hors lot** : la page « Infos et conditions » (`/utiliser`, le petit
+QR de la carte) ne montre pas encore le texte complet ; le lien vers les
+conditions dans l'e-mail de la carte non plus.
+
+### 18.1 Case performance (le lot touche `pages/offrir.html`)
+
+1. Un écran = un endpoint : inchangé, la page fait un seul appel
+   (`GET /api/bon-public?page=offrir`), qui porte désormais les conditions.
+2. Donnée non urgente : aucune (texte de l'offre, lu avec elle).
+3. Cache navigateur : aucun (page publique, paiement).
+4. `private, no-store` : inchangé, posé avant le premier refus.
+5. Statiques : aucun fichier neuf servi au navigateur.
+6. Pas de lecture multiple : l'offre est déjà lue en une ligne.
+7. Budget : aucun appel ni aucune requête de plus ; le texte se calcule en
+   mémoire.
+8. Avant / après, sur staging (offre « Rien que nous deux », 10 décembre
+   2026, trois passages) :
+
+| mesure | AVANT | APRÈS |
+|---|---|---|
+| appels API de la page | 1 | à mesurer à la recette |
+| `GET /api/bon-public?page=offrir` | 1 749 octets, 230 à 355 ms | à mesurer à la recette (attendu : + environ 7 Ko avec le vendeur) |
+| page `offrir.html` | 21 703 octets | à mesurer à la recette |
+
+### 18.2 Review (une, indépendante ; trace : `docs/recette/reviews-bons-cadeaux-conditions.md`)
+
+Aucun constat de sécurité. Le constat 1 (article 6 faux) a été tranché par
+Thierry ; les autres sont corrigés sans nouvelle review, sauf le 2 (texte non
+archivé), réduit par `conditions_offre` et laissé en dette, et le 8 (passage
+de version), traité par l'ordre de mise en place (recette §1).
