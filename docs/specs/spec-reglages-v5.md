@@ -2153,8 +2153,15 @@ accepté), sur staging puis en production.
   finit par une exception, qui annule ET affiche), et staging n'avait aucune
   serrure rattachée à un compte (d'où la serrure d'essai, créée par le bloc
   au nom du premier compte de `profiles_legacy`, que la clé `fk_locks_user`
-  exige, et annulée avec le reste). **Production : à faire sur go de
-  Thierry, avant le merge.**
+  exige, et annulée avec le reste).
+  **Appliquée en PRODUCTION le 11 décembre 2026 (00:54), par Thierry, sur
+  son go** ; contrôle à 00:56 : « 4 sur 4 » (mêmes quatre points). Puis les
+  comptages en lecture seule (§15.8) : 3 serrures, 2 rattachements,
+  **0** serrure rattachée sans compte, **0** rattachement sans compte,
+  **0** rattachement dont le compte diffère de celui de la serrure, **0**
+  rattachement orphelin. Aucune serrure de production n'est écartée par
+  l'exigence `locks.user_id` ; la troisième serrure n'est rattachée à
+  aucun logement (Q9).
 
 ## 1. SÉCURITÉ — un membre limité à un logement peut atteindre la serrure d'un autre logement en la rattachant au sien
 
