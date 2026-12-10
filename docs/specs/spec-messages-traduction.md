@@ -139,10 +139,18 @@ message vide, de moins de trois caractères, ou fait d'émojis seulement.
 
 ### 4.5 La reprise (Q4)
 
-`scripts/traduire-messages-reprise.js` traduit les messages des séjours en
-cours et à venir. Il passe par le même writer et se lance à blanc d'abord, puis
-`--go` sur le go de Thierry. Il pagine par curseur et coûte environ
-70 appels, une seule fois.
+**Pas de script : c'est le cron qui fait la reprise.** Sa file
+(`messages_a_traduire`) a deux portes : les messages de moins de 48 h, et ceux
+des séjours en cours et à venir (départ aujourd'hui ou plus tard). Dès la mise
+en production, le passage automatique traduit donc aussi l'existant, **sous les
+mêmes plafonds**, en commençant par les messages les plus récents. Il y a
+environ 70 conversations à reprendre, à raison de quelques appels par passage
+(budget de 12 s) : la reprise se termine en quelques heures et coûte environ
+70 appels, une seule fois. C'est le même résultat que le script prévu au départ,
+sans clé de production à manier et sans geste à déclencher.
+
+Un message en échec repasse après une heure, et sort de la file après cinq
+échecs sur le même texte.
 
 ## 5. Étape 2 — les messages programmés dans la langue du voyageur (A)
 
@@ -192,12 +200,18 @@ Rien n'est retiré ni déplacé. L'original reste toujours accessible, à un cli
 3. **Cache** : aucun cache nouveau.
 4. **`private, no-store`** : déjà posé par `/api/messages`, sans changement.
 5. **Statiques** : sans objet.
-6. **1 000 lignes** : la file est bornée (limite) et la reprise pagine par
-   curseur.
+6. **1 000 lignes** : la file est bornée (100 messages par passage, plafond SQL
+   à 1 000), et rien d'autre ne lit en masse.
 7. **Budget** : aucune requête de plus, grâce à la jointure par clé étrangère.
    Les octets n'augmentent que des traductions dans la langue de lecture.
 8. **Mesure avant / après** : appels, requêtes et octets de l'ouverture de
-   Messages, mesurés sur le compte de Thierry avant de coder, puis à la recette.
+   Messages, sur le compte de Thierry.
+   - **Avant** (production, 10 décembre 2026 à 16:05) : **3 appels**
+     (`/api/messages?limit=50`, `/api/property-automation`, `/api/agent-config`),
+     **28 062 octets** transférés, dont **26 691** pour `/api/messages`.
+     `/api/messages` ne pose pas de `Server-Timing` sur la lecture de la liste,
+     donc le nombre de requêtes se mesure dans le test du lot.
+   - **Après** : mesuré à la recette, avec le même déroulé.
 
 ## 9. Tests attendus
 
@@ -222,7 +236,6 @@ Rien n'est retiré ni déplacé. L'original reste toujours accessible, à un cli
   - `migrations/2026-12-10-messages-traductions.sql` (table, RLS, file SQL)
   - `lib/messages/traduction.js`
   - `lib/cron-traduction-messages.js`
-  - `scripts/traduire-messages-reprise.js`
   - les tests
 - **Partagés** :
   - `api/cron.js` (une tâche ajoutée, fichier régénéré en entier)
@@ -237,6 +250,7 @@ Rien n'est retiré ni déplacé. L'original reste toujours accessible, à un cli
   script.
 - La recette de l'étape 1 se fait sur staging, avec une conversation de test en
   espagnol.
-- La reprise est lancée en production sur le go de Thierry.
+- La reprise part d'elle-même au premier passage du cron après la mise en
+  production (§4.5). Je surveille le bilan des premiers passages.
 - L'étape 2 part en production avec Thierry présent, puis il surveille le
   premier message programmé envoyé à un voyageur étranger.
