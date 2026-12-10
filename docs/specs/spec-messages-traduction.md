@@ -1,10 +1,10 @@
 # Messages — traduire dans la langue de chacun
 
-**Statut : SPEC À VALIDER PAR THIERRY.** Décisions du 10 décembre 2026
-(14:00 à 14:58). Branche `messages-traduction`, partie de `main` à
-`4645049fe024a53f46a13c6046a7567747841812`. Aucun code n'est écrit avant
-l'accord de Thierry sur cette spec, ni avant l'accord du chef de file sur les
-fichiers partagés (§10).
+**Statut : SPEC VALIDÉE PAR THIERRY le 10 décembre 2026 à 15:42 (« go »),
+plafonds de coût du §4.2 compris.** Décisions du même jour (14:00 à 14:58).
+Branche `messages-traduction`, partie de `main` à
+`4645049fe024a53f46a13c6046a7567747841812`. Les fichiers partagés (§10) ne se
+touchent qu'après l'accord du chef de file.
 
 ## 1. Pourquoi
 
@@ -103,7 +103,7 @@ message vide, de moins de trois caractères, ou fait d'émojis seulement.
 - **Un appel par conversation** : tous les messages en attente d'un fil, jusqu'à
   10 messages ou 3 000 caractères. Le modèle détecte la langue de **chaque**
   message, puis le traduit en fr, en et es, sauf dans sa propre langue.
-- **Coût (proposition, à valider)** : 10 appels au plus par passage et 200 par
+- **Coût (validé par Thierry le 10 décembre 2026)** : 10 appels au plus par passage et 200 par
   jour pour toute la plateforme, avec zéro appel quand la file est vide. Au
   volume mesuré (31 messages par jour), on reste à environ 30 appels par jour,
   pour un coût estimé autour de 2 € par mois. Au plafond, la tâche s'arrête
