@@ -118,7 +118,10 @@
   </header>
 
   <h1 class="ab-title">Mon abonnement</h1>
-  <p class="ab-subtitle">Activez les modules dont vous avez besoin. Essai gratuit de 15 jours sur tous les modules.</p>
+  <!-- `hidden` d'emblée : dans l'application Android, ce texte promotionnel ne
+       doit jamais s'afficher, même pendant le chargement (review 1, constat 2).
+       `render()` le révèle dans le navigateur. -->
+  <p class="ab-subtitle" hidden>Activez les modules dont vous avez besoin. Essai gratuit de 15 jours sur tous les modules.</p>
 
   <div id="banners"></div>
   <div id="content" class="ab-loading">Chargement…</div>
@@ -139,6 +142,12 @@
 </div>
 
 <script type="module">
+  // ⚠ L'APPLICATION ANDROID SE NOTE AVANT LE PREMIER `await` (review 1,
+  // constat 3) : si cette page est le premier document de l'application et que
+  // la session a expiré, elle renvoie vers la connexion avant d'avoir rien fait
+  // d'autre, et le référent serait perdu pour toute la session.
+  const enApplication = estAppAndroid();
+
   // ⚠ PAGE NON DELEGABLE : elle montre les donnees de la personne connectee,
   // pas celles du compte sur lequel on travaille. Sans ce garde-fou, elle
   // s'ouvrait par URL directe en mode basculé et affichait un contresens.
@@ -147,6 +156,7 @@
 
 import { supabase, getUser, signOut } from '/shared/supabase.js';
 import { markOnboardingCompleted } from '/components/auth-guard.js';
+import { estAppAndroid, viderLaSession } from '/shared/app-android.js';
 
 const MODULES = [
   {
@@ -204,7 +214,8 @@ const banners = document.getElementById('banners');
 // ── Logout
 document.getElementById('logout-link').onclick = async (e) => {
   e.preventDefault();
-  sessionStorage.clear();
+  // Tout sauf la note de l'application Android (review 1, constat 1).
+  viderLaSession();
   await signOut();
 };
 
@@ -226,6 +237,17 @@ if (!user) { window.location.replace('/pages/login.html'); throw new Error('not 
 await loadAndRender();
 
 async function loadAndRender() {
+  // ⚠ DANS L'APPLICATION ANDROID, NI OFFRE NI PAIEMENT (PWA lot 5, décision Q3
+  // de Thierry, docs/specs/spec-pwa-lot5-play-store.md §4 point 2). Le Play
+  // Store impose son propre paiement à toute application qui vend un
+  // abonnement, y compris par un bouton qui mène ailleurs ; l'application ne
+  // vend donc rien et dit seulement, SANS LIEN, où l'abonnement se gère. Le
+  // test vient AVANT toute lecture : rien des offres, des prix, des boutons
+  // Stripe ni du portail n'est construit. Le site, lui, vend normalement.
+  if (enApplication || estAppAndroid()) { afficherConsultationSeule(); return; }
+  // Dans le navigateur, le sous-titre revient pour tous les cas, comme avant.
+  document.querySelector('.ab-subtitle').hidden = false;
+
   // BETA : compte flague accounts.is_beta => aucun ecran de paiement. On affiche un etat
   // neutre et on n'affiche jamais les offres ni le checkout. (Table accounts possiblement absente.)
   try {
@@ -255,6 +277,16 @@ async function loadAndRender() {
   (subs || []).forEach(s => { subByModule[s.module] = s; });
 
   render(subByModule);
+}
+
+function afficherConsultationSeule() {
+  document.querySelector('.ab-subtitle').hidden = true;
+  // Les retours de Stripe (« vous pouvez réessayer… », « vos abonnements
+  // ci-dessous ») invitent à payer ou renvoient à ce qui n'est pas affiché
+  // (review 1, constat 4).
+  banners.innerHTML = '';
+  content.className = '';
+  content.innerHTML = '<div class="ab-card"><div class="ab-desc">Votre abonnement se gère sur le site HôteSmart, depuis un navigateur.</div></div>';
 }
 
 function render(subByModule) {
