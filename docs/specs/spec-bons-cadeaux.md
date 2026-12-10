@@ -1758,11 +1758,29 @@ conditions dans l'e-mail de la carte non plus.
 8. Avant / après, sur staging (offre « Rien que nous deux », 10 décembre
    2026, trois passages) :
 
-| mesure | AVANT | APRÈS |
+| mesure | AVANT | APRÈS (11 décembre 2026, vendeur posé) |
 |---|---|---|
-| appels API de la page | 1 | à mesurer à la recette |
-| `GET /api/bon-public?page=offrir` | 1 749 octets, 230 à 355 ms | à mesurer à la recette (attendu : + environ 7 Ko avec le vendeur) |
-| page `offrir.html` | 21 703 octets | à mesurer à la recette |
+| appels API de la page | 1 | 1 |
+| `GET /api/bon-public?page=offrir` | 1 749 octets, 230 à 355 ms | 7 921 octets (les conditions dans les trois langues), 189 à 469 ms |
+| page `offrir.html` | 21 703 octets | 28 368 octets |
+
+### 18.1 bis Recette sur staging (11 décembre 2026, 0 h 00 – 0 h 20) : conforme
+
+Staging à `464b91d6` (lot à `4821987b`). Le SQL du vendeur a été collé par
+Thierry (une ligne, « Rien que nous deux | Thierry Nzaramba »).
+
+| # | pièce | constaté |
+|---|---|---|
+| 1 | Case non cochée, lien sous le formulaire | conforme (Thierry) |
+| 2 | Fenêtre : titre, version, neuf articles, 50 € à 500 €, 12 mois, prolongation à 3 mois à l'article 6 | conforme (Thierry : « parfait ») |
+| 3 | Payer sans cocher : message, aucune page de paiement | conforme (Thierry) |
+| 4 | Cocher, payer : page de paiement Stripe en mode test | conforme (Thierry) |
+| 5 | Paiement de test avec la carte factice de Stripe : la carte est créée par le webhook | conforme : carte active de 50 €, origine Stripe, fin au 11 décembre 2027 |
+| 6 | La preuve chez Stripe (compte « Coeurdevie65 », mode test, événement `checkout.session.completed`) | conforme : `conditions_version` 2026-12-10, `conditions_offre` 5000/50000/12/EUR, `lang` fr, et `conditions_empreinte` égale à l'empreinte du texte français recalculée hors ligne |
+
+Le changement de langue (la case se décoche) n'a pas été éprouvé à la main :
+il est tenu par les tests de la page. Le vendeur reste posé sur l'offre de
+staging.
 
 ### 18.2 Review (une, indépendante ; trace : `docs/recette/reviews-bons-cadeaux-conditions.md`)
 
