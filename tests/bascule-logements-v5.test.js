@@ -160,33 +160,60 @@ test('LE TEST QUI COMPTE : les deux anciennes URL redirigent vers leur équivale
 // C'est exactement ce que la bascule d'un ecran vers un autre casse en silence :
 // un chemin de retour qui nommait l'ancienne page.
 
-test('LE TEST QUI COMPTE : le retour Airbnb aboutit sur la page qui le REPREND', () => {
+// ⚠ DEPUIS LES RÉGLAGES V5 (étape 2a, décision Q6 du 8 décembre 2026), la page
+// qui reprend le retour est Réglages › Connexions, servie par une RÉÉCRITURE
+// (`/settings` → `/pages/settings`) : le chemin de l'adresse ne désigne plus le
+// fichier, on le résout donc par `vercel.json`, comme le fait Vercel.
+function pageDuRetour () {
   const retour = fs.readFileSync(path.join(__dirname, '..', 'pages/airbnb-retour.html'), 'utf8')
-
-  // 1. Vers ou le repli pleine page renvoie-t-il ?
   const m = retour.match(/location\.replace\('([^']*airbnb_return=1[^']*)'\)/)
   assert.ok(m, 'le repli pleine page doit renvoyer quelque part avec `airbnb_return=1`')
-  const cible = m[1].split('?')[0]
+  const adresse = new URL(m[1], 'https://hotesmart.test')
+  const { rewrites = [] } = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8'))
+  const reecrite = rewrites.find(r => r.source === adresse.pathname)
+  // `cleanUrls` : pas de `.html` dans l URL
+  const cible = (reecrite ? reecrite.destination : adresse.pathname).replace(/^\//, '') + '.html'
+  return { adresse, fichier: path.join(__dirname, '..', cible), cible }
+}
 
-  // 2. Ce chemin designe quel fichier ? (`cleanUrls` : pas de `.html` dans l URL)
-  const fichier = path.join(__dirname, '..', cible.replace(/^\//, '') + '.html')
+test('LE TEST QUI COMPTE : le retour Airbnb aboutit sur la page qui le REPREND', async () => {
+  // 1. Vers où le repli pleine page renvoie-t-il, et quel fichier cela sert-il ?
+  const { adresse, fichier, cible } = pageDuRetour()
   assert.ok(fs.existsSync(fichier), `le retour renvoie vers ${cible}, qui n existe pas`)
-
-  // 3. Et cette page reprend-elle le retour ?
   const page = fs.readFileSync(fichier, 'utf8')
-  assert.match(page, /import \{[^}]*bootstrapAirbnbReturn[^}]*\} from '\/components\/airbnb-connect\.js'/,
-    `${cible} doit importer bootstrapAirbnbReturn`)
-  assert.match(page, /^\s*bootstrapAirbnbReturn\(\)/m,
-    `${cible} doit APPELER bootstrapAirbnbReturn : l importer sans l appeler ne reprend rien`)
+
+  // 2. La page ouvre-t-elle la rubrique qui reprend le retour ?
+  assert.equal(adresse.searchParams.get('onglet'), 'connexions', 'le retour doit ouvrir Réglages › Connexions')
+  assert.match(page, /import \{[^}]*ouvrirAssistantDemande[^}]*\} from '\/shared\/reglages-connexions\.js'/)
+  assert.match(page, /import \{[^}]*chargerAssistant[^}]*\} from '\/shared\/reglages-assistant\.js'/)
+  assert.match(page, /await ouvrirAssistantDemande\(\{[\s\S]{0,200}charger: chargerAssistant/,
+    `${cible} doit APPELER la reprise, avec le vrai assistant`)
+
+  // 3. L'assistant chargé est-il le vrai ?
+  const assistant = fs.readFileSync(path.join(__dirname, '..', 'shared/reglages-assistant.js'), 'utf8')
+  assert.match(assistant, /import\('\/components\/airbnb-connect\.js'\)/)
+  assert.match(assistant, /bootstrapAirbnbReturn: airbnb\.bootstrapAirbnbReturn/)
+
+  // 4. Et la reprise APPELLE-t-elle bootstrapAirbnbReturn sur cette adresse ?
+  // L'importer sans l'appeler ne reprendrait rien.
+  const R = await import('../shared/reglages-connexions.js')
+  const appels = []
+  const res = await R.ouvrirAssistantDemande({
+    params: adresse.searchParams,
+    appeler: async (u) => { appels.push(u); return { ok: true, data: {} } },
+    charger: async () => ({ openConnexions: () => appels.push('openConnexions'), bootstrapAirbnbReturn: () => appels.push('bootstrapAirbnbReturn') }),
+    retour: () => {}, t: (k) => k
+  })
+  assert.equal(res, 'airbnb')
+  assert.deepEqual(appels, ['bootstrapAirbnbReturn'], 'aucune autre lecture : l assistant résout le bien par le jeton')
 })
 
 test('la page qui reprend le retour est NON DELEGABLE', () => {
   // Rouvrir une connexion Airbnb est un geste `reglages`. Poser ce retour sur
   // la liste des logements — qui est deleguee — le mettrait a portee d un
   // membre.
-  const retour = fs.readFileSync(path.join(__dirname, '..', 'pages/airbnb-retour.html'), 'utf8')
-  const cible = retour.match(/location\.replace\('([^']*airbnb_return=1[^']*)'\)/)[1].split('?')[0]
-  const page = fs.readFileSync(path.join(__dirname, '..', cible.replace(/^\//, '') + '.html'), 'utf8')
+  const { fichier, cible } = pageDuRetour()
+  const page = fs.readFileSync(fichier, 'utf8')
   assert.match(page, /exigerCompteProprePage/,
     `${cible} doit porter la garde de page non delegable`)
 })

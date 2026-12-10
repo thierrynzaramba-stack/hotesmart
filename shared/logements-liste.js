@@ -475,11 +475,14 @@ export function etatHtml (quoi, { peutAjouter = false } = {}) {
     // panne ferait lire « Ajoutez votre premier logement » à un hôte qui en a
     // quatre — et, à l'onboarding, une réconciliation contre une liste amputée
     // CRÉE des biens en double chez le canal.
-    // ⚠ LES DEUX ACTIONS SONT GARDEES PAR LE DROIT (constat de la revue). Elles
-    // menent a `/pages/connexions` et `/biens/nouveau`, DEUX pages classees NON
-    // DELEGABLES : un membre delegue dont le perimetre est vide y verrait ses
-    // PROPRES cles en croyant regler le compte consulte, et le POST de creation
-    // le refuserait en 403. La regle de Thierry du 20 octobre : « on ne montre
+    // ⚠ LES DEUX ACTIONS MENENT A LA CREATION D'UN LOGEMENT (decision de
+    // Thierry, 8 decembre 2026, Reglages V5 etape 2a) : une plateforme se
+    // relie depuis la FICHE d'un logement, qui doit donc exister d'abord, et
+    // l'aide le dit. Avant, « Relier Airbnb ou Booking.com » menait a l'ancienne
+    // page /connexions, qui ne disait que « Creez d'abord un bien ».
+    // ⚠ ET ELLES SONT GARDEES PAR LE DROIT (constat de la revue) :
+    // `/logements/nouveau` est une page NON DELEGABLE, et le POST de creation
+    // refuse un membre delegue en 403. La regle de Thierry du 20 octobre : « on ne montre
     // jamais ce qui mene a un refus » — et c'est l'argument que ce meme fichier
     // applique deja au bouton « Reessayer » d'un refus de droit.
     // ⚠ LE TITRE SUIT LE DROIT, LUI AUSSI (constat FAIBLE 6 de la revue du
@@ -492,7 +495,7 @@ export function etatHtml (quoi, { peutAjouter = false } = {}) {
     return `<h2 class="h2" data-i18n="${peutAjouter ? 'logements.vide_titre' : 'logements.vide_titre_membre'}"></h2>
       <p class="muted" data-i18n="${peutAjouter ? 'logements.vide_aide' : 'logements.vide_aide_membre'}"></p>
       ${peutAjouter ? `<div class="log-etat__actions">
-        <a class="btn btn--primary" href="/pages/connexions" data-i18n="logements.vide_connecter"></a>
+        <a class="btn btn--primary" href="/logements/nouveau" data-i18n="logements.vide_connecter"></a>
         <a class="btn btn--secondary" href="/logements/nouveau" data-i18n="logements.vide_manuel"></a>
       </div>` : ''}`
   }

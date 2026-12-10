@@ -1659,7 +1659,8 @@ test('LE TEST QUI COMPTE : Connecter m\u00e8ne \u00e0 l assistant EXISTANT, avec
   const d = doc(M.ficheHtml(fiche(), OUTILS(), { peutSupprimer: true }))
   const a = d.querySelector('[data-bind="connecter"]')
   assert.ok(a, 'le bloc « O\u00f9 il est en vente » doit porter l action')
-  assert.equal(a.getAttribute('href'), '/pages/connexions?bien=b1')
+  // Réglages › Connexions depuis les Réglages V5, étape 2a (décision Q6).
+  assert.equal(a.getAttribute('href'), '/settings?onglet=connexions&bien=b1')
   assert.equal(a.tagName, 'A', 'un lien, pas un bouton : il change de page')
   // UNE SEULE action pour le bloc, pas une par canal.
   assert.equal(d.querySelectorAll('[data-bind="connecter"]').length, 1)
@@ -1679,35 +1680,51 @@ test('le libell\u00e9 suit l \u00e9tat : connecter quand rien n est en vente, g\
 test('LE TEST QUI COMPTE (S\u00c9CURIT\u00c9) : sans droit d \u00e9criture, aucun chemin vers l assistant', () => {
   const d = doc(M.ficheHtml(fiche(), OUTILS(), { peutSupprimer: false }))
   assert.equal(d.querySelector('[data-bind="connecter"]'), null)
-  assert.doesNotMatch(d.querySelector('#c').innerHTML, /pages\/connexions/)
+  assert.doesNotMatch(d.querySelector('#c').innerHTML, /connexions/)
 })
 
 test('LE TEST QUI COMPTE : un identifiant \u00e0 caract\u00e8res sp\u00e9ciaux ne casse pas le lien', () => {
   const d = doc(M.ficheHtml(fiche({ bien: { ...fiche().bien, id: 'a b&c' } }),
     OUTILS(), { peutSupprimer: true }))
   assert.equal(d.querySelector('[data-bind="connecter"]').getAttribute('href'),
-    '/pages/connexions?bien=a%20b%26c')
+    '/settings?onglet=connexions&bien=a%20b%26c')
 })
 
-test('LE TEST QUI COMPTE : la page des connexions SAIT ouvrir l assistant sur le bien demand\u00e9', () => {
-  // Le lien de la fiche ne vaut que si l'autre bout l'honore. \u26a0 Et la
-  // r\u00e9solution se fait L\u00c0-BAS, o\u00f9 la cl\u00e9 du partenaire est connue : la fiche
-  // n'envoie qu'un UUID.
-  const page = fs.readFileSync(path.join(__dirname, '..', 'pages', 'connexions.html'), 'utf8')
-  assert.match(page, /URLSearchParams\(location\.search\)\.get\('bien'\)/,
-    'la page doit lire le param\u00e8tre que la fiche lui envoie')
-  assert.match(page, /otaProps\.find\(x => String\(x\.id\) === String\(bienDemande\)\)/,
-    'elle r\u00e9sout l UUID en propri\u00e9t\u00e9 avant d ouvrir')
-  assert.match(page, /if \(cible\) openConnexions\(cible, null\)/)
-  // \u26a0 ET LES TROIS CAS MORTS SE DISENT (revue de l'\u00e9tape 3) : un bien que
-  // l'assistant ne sait pas traiter, et un compte sans aucun bien \u00e9ligible.
-  // Ne rien faire laissait l'h\u00f4te devant une page qui ignorait sa demande.
-  assert.match(page, /data-bien-inconnu/, 'un identifiant inconnu doit le DIRE')
-  // Le param\u00e8tre se lit AVANT le d\u00e9part sur liste vide, sinon il n'est jamais lu.
-  const iLecture = page.indexOf("get('bien')")
-  const iDepart = page.indexOf('if (!props.length)')
-  assert.ok(iLecture !== -1 && iLecture < iDepart,
-    'le param\u00e8tre doit \u00eatre lu avant le `return` de la liste vide')
+test('LE TEST QUI COMPTE : la page des connexions SAIT ouvrir l assistant sur le bien demandé', async () => {
+  // Le lien de la fiche ne vaut que si l'autre bout l'honore. ⚠ Et la
+  // résolution se fait LÀ-BAS, où la clé du partenaire est connue : la fiche
+  // n'envoie qu'un UUID. Depuis les Réglages V5 (étape 2a, Q6), l'autre bout
+  // est Réglages › Connexions : `ouvrirAssistantDemande` reçoit l'adresse.
+  const R = await import('../shared/reglages-connexions.js')
+  const page = fs.readFileSync(path.join(__dirname, '..', 'pages', 'settings.html'), 'utf8')
+  assert.match(page, /ouvrirAssistantDemande\(\{\s*params: new URLSearchParams\(location\.search\)/,
+    'la page doit passer son adresse, donc le paramètre que la fiche lui envoie')
+
+  const essai = async (bien, proprietes) => {
+    const ouverts = []
+    const dits = []
+    const res = await R.ouvrirAssistantDemande({
+      params: new URLSearchParams(bien == null ? '' : 'onglet=connexions&bien=' + encodeURIComponent(bien)),
+      appeler: async () => ({ ok: true, data: { properties: proprietes } }),
+      charger: async () => ({ openConnexions: (p) => ouverts.push(p.id), bootstrapAirbnbReturn: () => {} }),
+      retour: (x) => dits.push(x),
+      t: (k) => k
+    })
+    return { res, ouverts, dits }
+  }
+  const CANAL = { id: 'b1', provider: 'channex' }
+  // Elle résout l'UUID en propriété avant d'ouvrir.
+  assert.deepEqual((await essai('b1', [{ id: 'b0', provider: 'channex' }, CANAL])).ouverts, ['b1'])
+  // ⚠ ET LES CAS MORTS SE DISENT (revue de l'étape 3) : un bien que l'assistant
+  // ne sait pas traiter (Beds24 sans propriété cible), et un compte sans aucun
+  // bien éligible. Ne rien faire laissait l'hôte devant une page qui ignorait
+  // sa demande.
+  const beds24 = await essai('b1', [{ id: 'b1', provider: 'beds24' }])
+  assert.deepEqual(beds24.ouverts, [])
+  assert.deepEqual(beds24.dits, ['reglages.cx_bien_inconnu'])
+  assert.deepEqual((await essai('b1', [])).dits, ['reglages.cx_bien_inconnu'])
+  // Sans paramètre, rien ne s'ouvre et rien n'est lu.
+  assert.equal((await essai(null, [CANAL])).res, 'rien')
 })
 
 test('LE TEST QUI COMPTE : la liste de suppression n \u00e9crit pas de z\u00e9ro, et dit ce qu elle ignore', () => {

@@ -1536,3 +1536,139 @@ caractères). Aucune autre migration ne redéfinit les deux fonctions depuis le
 
 La vérification à l'écran avec Thierry suit le merge du chef de file ; elle ne
 montrera la part carte qu'à la première vente payée par carte.
+
+### 17.6 La fiche de réservation (dette 179)
+
+**Décision de Thierry du 9 décembre 2026** : sous « Total payé », « Payé par
+carte cadeau X (code …ABCD) » et « Payé par carte bancaire Y » ; après une
+annulation, une ligne « Carte cadeau » à quatre états — recréditée de X le J,
+recrédit en cours, non recréditée (hors délai), non recréditée — à vérifier —
+plus « détail indisponible » sur une panne. La fin du code au titulaire seul.
+Feu vert du chef de file sur les fichiers le même jour (le fil Calendrier ne
+les tient plus ; seul `messages-resa-directe` touche `pages/calendrier.html`,
+sur le bouton de la conversation, une autre zone).
+
+Règle et lecture : KB §3.17. Fichiers : `lib/bons-cadeaux/fiche.js` (neuf),
+`api/calendar.js`, `shared/calendrier-resa.js`, `pages/calendrier.html`,
+`shared/i18n/{fr,en,es}.json`, `tests/fiche-carte-cadeau.test.js`.
+
+**Case performance** (la fiche est une surface front) :
+
+1. Un endpoint : la carte entre dans la réponse existante de `?booking=` ;
+   aucun appel ajouté depuis le navigateur (test, ordinateur et téléphone).
+2. Donnée non urgente : aucune — état de paiement, **temps réel**.
+3. Cache navigateur : aucun (état de paiement, interdit).
+4. `private, no-store` : inchangé (même réponse).
+5. Statiques : aucun fichier neuf servi ; `shared/i18n/*.json` passe par
+   l'empreinte de `/api/i18n`.
+6. Pas de troncature : lectures unitaires (`limit 2` sur la tentative,
+   `limit 1` sur le recrédit, `limit 20` sur les annulations d'UNE réservation).
+7. Budget : la tentative part **en parallèle** de la réservation (test) ;
+   +1 requête sur toute fiche, +2 sur une vente par carte au titulaire (+1 au
+   membre), +1 si elle est annulée — les trois lectures d'une vente par carte
+   partent ensemble. `Server-Timing` porte le compte (test).
+   Écart au budget du §10 (+1) : assumé. Une seule requête embarquée
+   (`booking_attempts` → `gift_cards`, `gift_card_movements`) est ambiguë pour
+   PostgREST (`gift_card_holds` et `gift_card_movements` relient aussi les
+   deux tables) et ne se vérifie pas hors base réelle ; le surcoût ne touche
+   que les ventes payées par carte.
+8. Avant / après, mesuré sur staging (compte de recette, 9 décembre 2026,
+   20 h 55, trois passages chacun) :
+
+| fiche | requêtes (Server-Timing) | octets | temps |
+|---|---|---|---|
+| Airbnb, AVANT | 3 | 596 | 630 à 900 ms |
+| directe sans carte, AVANT | 3 | 574 | 378 à 1 158 ms |
+| Airbnb, APRÈS | 4 | 615 | 535 à 750 ms |
+| directe sans carte, APRÈS | 4 | 593 | 409 à 735 ms |
+| vente payée par carte (titulaire), APRÈS | 6 | 682 | 680 à 1 350 ms |
+| la même, annulée, APRÈS | 7 | 668 à 670 | — |
+
+APRÈS mesuré sur staging le 9 décembre 2026 (22 h 05), même compte, mêmes
+réservations, après le merge du lot dans `staging` (`95fdcc51`) : +1 requête et
++19 octets (`"carteCadeau":null`) sur une fiche sans carte, comme prévu ; une
+vente par carte, +3 requêtes au titulaire (+4 annulée). Les temps varient
+d'un passage à l'autre plus que l'écart mesuré (réseau, démarrage à froid).
+
+**Review** (une, indépendante ; trace : `docs/recette/reviews-dette-179.md`) :
+arbre `/home/claude/hotesmart-fiche-carte`, plage
+`d98125fe8da4d80645f124fed4908126211ca8d9..3141f86a1c2455ad7156f1d77b3bfba8690f3c3d`.
+Aucun constat de sécurité, aucun bloquant ; huit mineurs, corrigés sans
+nouvelle review (règle « une review par commit ») :
+
+1. le test du parallélisme passait contre un `await` de trop → les deux
+   lectures retardées, chacune doit commencer avant la fin de l'autre ;
+2. une panne disait « indisponible » sur les réservations saisies à la main →
+   règle de la vente du moteur (`raw.meta.source`), « directe » seulement sans
+   `raw` ;
+3. une fin de code illisible disparaissait sans le dire → « (code
+   indisponible) » au titulaire ;
+4. plusieurs annulations : écart prudent gardé et écrit (KB §3.17) ; borne du
+   journal portée à 100 lignes ;
+5. la mesure APRÈS se fait sur staging à la recette (ligne ci-dessus) ;
+6. un commentaire de `api/calendar.js` disait qu'une fiche Airbnb ne payait
+   aucune requête de plus → corrigé (+1) ;
+7. « Paid by card » → « Paid by bank card » ; un recrédit sans instant lisible
+   a sa phrase, sans « le » suivi de rien ;
+8. tests ajoutés : fin de code piégée rendue en texte, membre limité à un bien
+   (et refus avant toute lecture sur un autre bien), parité dispatcher / fiche.
+
+Mutants tués après correctifs : jour UTC au lieu de Paris (parité), `await` de
+la tentative (parallélisme), règle « directe » seule sur panne, fin de code
+manquante tue.
+
+**Les réservations annulées ne s'ouvrent pas dans le calendrier**
+(`mapResa`, `shared/calendrier-resa.js`, masque `cancelled` et `demapped`) :
+relevé en préparant la recette. La ligne « Carte cadeau : recréditée / en
+cours / hors délai / à vérifier » n'est donc visible aujourd'hui que sur une
+réservation RÉTABLIE après un recrédit ; seules les deux lignes de paiement le
+sont sur une vente confirmée. **Décision de Thierry du 9 décembre 2026 (21 h 55)
+: garder pour plus tard** — le serveur rend déjà l'état ; il deviendra visible
+quand la fiche d'une réservation annulée pourra s'ouvrir (calendrier, ou page
+des bons — dette 180). **Dette 194** du registre (numéro donné par le chef de
+file : défaut du calendrier, pas de la page des bons).
+
+**Recette sur staging, 9 décembre 2026 (21 h 58 – 22 h 08) : conforme.** Choix
+de Thierry : une réservation de test écrite en base, comme au §17.5 (staging
+n'est relié à aucun canal, et n'a aucun cron).
+
+- Réservation `RECETTE-179-CARTE` sur « Recette — Studio Centre », 17 → 19
+  décembre, `Offline` marquée « moteur » ; tentative `booked` de 109 € dont
+  50 € de la carte de test `…PMZK` (solde resté à 200 € : une tentative seule ne
+  touche pas la carte).
+
+| # | pièce | attendu | constaté |
+|---|---|---|---|
+| 1 | Fiche, ordinateur (lue dans la page) | « Payé par carte cadeau : 50,00 € (code …PMZK) », « Payé par carte bancaire : 59,00 € » sous « Total payé » | conforme ; « Total payé » dit « non calculable » parce que la réservation de test n'a pas de payload provider (artefact du test, pas du lot) |
+| 2 | Fiche, téléphone | mêmes lignes | non éprouvé sur staging (la fenêtre du navigateur n'a pas pu être rétrécie) ; tenu par les tests du banc, à vérifier en production |
+| 3 | Annulée, journal non traité (API) | `en_cours`, 7 requêtes | conforme |
+| 4 | Annulée, traitée, dans le délai, sans recrédit (API) | `a_verifier` | conforme (arrivée 17 déc., j7, annulée le 9) |
+| 5 | Annulée le 12 décembre, traitée (API) | `hors_delai` | conforme |
+
+Le recrédit écrit (`recreditee`) n'est pas éprouvé sur staging :
+`gift_card_movements` est immuable, une ligne de test y resterait. Il l'est en
+production sur la vente réelle annulée de mars (carte recréditée le 9 décembre
+2026), par l'API puisque la fiche ne s'ouvre pas.
+
+**Retour arrière fait** : événement, tentative et réservation de test
+supprimés (1, 1, 1) ; carte `…PMZK` à 200 €.
+
+**En production le 9 décembre 2026** : main `b3ea2411a892d4fe3c353d900629db11b3018049`,
+déployé à 22:24:48Z, sur le go de Thierry. Cron de 22:25:24Z sans erreur.
+
+**Recette en production, 9 décembre 2026 (vers 23 h 30) : aucun écart.**
+Compte de Thierry, lecture seule (aucune écriture en base). Thierry présent.
+
+| # | pièce | attendu | constaté |
+|---|---|---|---|
+| 1 | Vente annulée de mars (La bulle, `08ec76e7…`), `?booking=` | `recreditee`, 50,00 € | conforme : carte 5000, banque 5900, recrédit 5000 le 2026-12-09 à 13:25:37Z, fin du code présente, 7 requêtes ; égal au journal de la carte (un recrédit de 5000 à cette heure) |
+| 2 | Vente annulée de janvier (La bulle, `f4fa5413…`, recette B1), `?booking=` | `recreditee`, 50,00 € | conforme : carte 5000, banque 7000, recrédit 5000 le 2026-12-06 à 22:10Z |
+| 3 | Fiche d'une vente confirmée payée par carte, ordinateur et téléphone | les deux lignes de paiement | **non vérifiable** : la production ne porte aucune vente confirmée payée par carte (deux tentatives avec carte, toutes deux annulées et recréditées) ; la « vente du 9 décembre » est la vente de mars, annulée par Thierry à 14 h 23 |
+
+**Décision de Thierry (9 décembre 2026, vers 23 h 45) : valider ainsi.**
+L'écran a été vérifié sur staging à l'ordinateur (pièce 1 ci-dessus). Le
+téléphone n'est tenu que par les tests du banc
+(`tests/fiche-carte-cadeau.test.js`, ordinateur et téléphone) : **à regarder
+sur la prochaine vraie vente payée par carte.** Les deux fiches annulées ne
+s'ouvrent pas à l'écran (dette 194) : leur état a été lu dans la réponse du
+serveur.

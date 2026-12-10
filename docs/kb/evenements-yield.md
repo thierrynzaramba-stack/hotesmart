@@ -161,6 +161,18 @@ Spec : `docs/specs/spec-yf-ecran-evenements.md` §19.9. Writer unique :
   verrait la mauvaise « dernière édition », et recréerait une édition existante.
   Et il **relit la série juste avant d'écrire** : un geste de l'hôte entre-temps
   n'est pas défait.
+- ⚠ **POINT À OBSERVER EN PRODUCTION** (lot clos le 8 décembre 2026, accepté
+  ainsi par le chef de file). L'écriture d'une édition revenue seule
+  (`reconduit_auto = true`) n'a pas encore été exercée en prod : elle l'a été sur
+  staging (recette en six pièces du 8 décembre) et par
+  `tests/yf-evenements-etape2.test.js`. Le premier cas prod connu est « Aout
+  spacial » (Cœur de vie 23, 31 juillet → 28 août 2027, date fixe) : son édition
+  2028 doit être créée par le cron **le 31 juillet 2027**, ou plus tôt par tout
+  événement à date fixe dont l'édition suivante entre dans les 12 mois. Ce
+  jour-là : `select nom, date_debut, reconduit_auto from yield_events where
+  reconduit_auto` doit rendre la ligne, et la page la marquer « revenu tout seul ».
+  En prod, `cron_logs` id `retour_evenements` dit le dernier passage de la tâche
+  (premier passage : 8 décembre 2026, 12:00:37Z).
 
 ## 10. Les dates variables : période probable et rappel (sous-lot 4d, étape 3, 8 décembre 2026)
 

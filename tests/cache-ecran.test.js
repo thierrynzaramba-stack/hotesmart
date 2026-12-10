@@ -334,8 +334,11 @@ test("LE TEST QUI COMPTE : les CINQ sorties effacent le cache, par un seul geste
     ['shared/supabase.js', 'la deconnexion', /export async function signOut[\s\S]*?\n\}/],
     ['components/auth-guard.js', 'un autre utilisateur sur ce navigateur',
       /if \(cachedUserId && cachedUserId !== userId\)[\s\S]*?\n    \}/],
-    ['pages/compte.html', 'la suppression de compte',
-      /btnDeleteFinal[\s\S]*?login\.html\?deleted=1/],
+    // ⚠ LA SUPPRESSION DE COMPTE VIT DANS LA RUBRIQUE « MON COMPTE » DE
+    // pages/settings.html depuis la refonte V5 (étape 1) ; pages/compte.html
+    // n'est plus qu'une redirection, sans aucun geste.
+    ['pages/settings.html', 'la suppression de compte',
+      /btnDeleteFinal\.addEventListener[\s\S]*?login\.html\?deleted=1/],
     ['pages/invitation.html', "« ce n'est pas moi »",
       /\$\('b-non'\)\.onclick[\s\S]*?\n      \}/]
   ]
