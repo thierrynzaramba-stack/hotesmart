@@ -222,6 +222,17 @@ d'Aujourd'hui (`api/ecran/aujourdhui.js`, bloc `dates_a_preciser`).
 - **Les colonnes peuvent manquer** : les lectures se replient d'un cran
   (étape 3 → étape 2 → avant), le moteur ne tombe pas ; les rappels se taisent
   (`colonnes_absentes`).
+- **Un rappel « parti » n'est pas « parti en entier »** (vécu le 10 décembre
+  2026, premier rappel réel en prod : marqué parti à 9 h, aucun e-mail reçu).
+  La notification était partie vers le seul appareil abonné au compte — un
+  téléphone qui n'était pas celui de l'hôte —, l'e-mail n'a pas été reçu, et
+  `results.errors` finit sur la ligne `agent-ai` de `cron_logs`, réécrite toutes
+  les 5 minutes : à 9 h 05, plus rien. Depuis l'étape 4, un rappel **incomplet**
+  (un canal en échec) reste fait — il ne resonne pas le lendemain — mais se
+  compte (`incomplets`) et s'écrit, avec les rendus et les perdus, sur le
+  marqueur lui-même : `select last_run, errors from cron_logs where id =
+  'rappels_evenements'`. Des comptes par canal et des codes d'erreur, jamais une
+  adresse ni un texte ; vidé au passage du lendemain.
 
 ## 11. Une seule porte : la page des événements (sous-lot 4d, étape 4, 9 décembre 2026)
 

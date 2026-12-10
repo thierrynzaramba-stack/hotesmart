@@ -1954,3 +1954,40 @@ base. Corrigé sans nouvelle review, selon la règle.
 | 1 (bloquant) | sans calcul, la liste lisait depuis le 1er du mois : un événement **fini dans les cinq semaines d'avant** rayonne encore dans la fenêtre, et il manquait — ses nuits perdaient leur réglage, sa ligne se disait « ne s'applique nulle part » avec un bouton Retirer. Les doubles de test rendaient toute la fixture quelle que soit la plage, donc rien ne pouvait rougir | `bornesDuContexte` (`lib/yield/contexte-du-bien.js`) calcule les bornes **pour le moteur et pour l'écran sans calcul** : mêmes bornes par construction. Les doubles filtrent par chevauchement, comme la base ; un test pose une Foire finie le 20 octobre qui règle le 14-15 novembre, et compare avec le calcul — il rougit contre la plage d'avant |
 | 2 | la légende disait « pas encore assez de nuits vendues » à côté de la panne, et le motif promettait un retour « au prochain chargement » | en panne, la légende se tait (l'alerte dit la panne) ; le motif d'une nuit est réécrit, sans promesse |
 | 3 | sans calcul, l'horizon du calendrier scolaire n'était plus dit, alors que l'inventaire le disait conservé | `assemblerSansCalcul` lit la couverture comme l'assemblée complète, **isolée** : sans elle, seule l'alerte se perd |
+
+### 19.13.7 Recette (10 décembre 2026)
+
+**Le pilote à blanc sur staging, `main` contre la branche** (demandé par le chef
+de file, `preparerContexte` étant touché). Lancé par Thierry depuis son
+ordinateur, dans deux worktrees détachés, `--jour=2026-12-10`, sans `--go` :
+`origin/main` `4645049fe024a53f46a13c6046a7567747841812` (aucun fichier du
+moteur ni du script ne diffère de la base de la branche) contre
+`origin/yf-evenements-etape4` `09a65975f5df1fc8f22b97ccca89196232f9a94c`.
+Base `ortyofzzdsthlhqmzsnq` (staging). **Sorties identiques** : 13 lignes de
+part et d'autre, même empreinte SHA-256 (`a60ace6c…`).
+
+⚠ **Ce que ce vert prouve, et ce qu'il ne prouve pas.** Staging n'a qu'un bien
+piloté (« Recette — Studio Centre », fenêtre de 120 jours), sans historique :
+1 nuit ouverte, 0 calculable, grille non fiable, motif `segment_sous_le_seuil`.
+Les deux codes s'accordent sur « je ne sais pas tarifer », pas sur un prix. La
+parité qui MORD est celle de la veille (§19.13.6 et le message au chef de file
+du 9 décembre) : `preparerContexte` des deux versions, base doublée qui
+enregistre chaque requête, trois cas — **10 lectures identiques** (tables,
+filtres, bornes) et **contexte identique à l'octet** (145 097 octets).
+
+**Un défaut trouvé par le premier rappel réel (étape 3, en prod) — corrigé ici.**
+Le rappel de « Test rappel » (La bulle) est marqué parti le 10 décembre à 9 h 00,
+et l'hôte n'a reçu ni notification ni e-mail. La notification était partie vers
+le **seul appareil abonné au compte, un iPhone qui n'est pas celui de l'hôte**
+(une connexion partagée : un compte membre est la réponse, pas un correctif) ;
+l'e-mail n'a pas été reçu (Gmail : aucun « Dates à préciser » hors spam,
+alors que les autres alertes du jour sont arrivées ; la cause n'est pas connue). Le système ne pouvait pas le dire : un envoi dont
+UN canal réussit est « parti », l'échec de l'autre canal partait dans
+`results.errors`, et cette liste finit sur la ligne `agent-ai` de `cron_logs`,
+réécrite toutes les 5 minutes. **Correctif** (`lib/yield/retour-evenements.js`) :
+un rappel parti avec une erreur se compte `incomplets` et se dit dans
+`results.errors` ; les incomplets, les rendus et les perdus s'écrivent sur le
+marqueur `rappels_evenements` (colonne `errors`, déjà utilisée ainsi par les
+marqueurs d'ouverture et de grille), vidé au passage du lendemain. Une écriture
+de plus, et seulement les jours où un rappel n'est pas parti en entier. Ce qui
+est parti ne repart pas : sonner deux fois serait pire.
