@@ -222,17 +222,24 @@ d'Aujourd'hui (`api/ecran/aujourdhui.js`, bloc `dates_a_preciser`).
 - **Les colonnes peuvent manquer** : les lectures se replient d'un cran
   (étape 3 → étape 2 → avant), le moteur ne tombe pas ; les rappels se taisent
   (`colonnes_absentes`).
-- **Un rappel « parti » n'est pas « parti en entier »** (vécu le 10 décembre
-  2026, premier rappel réel en prod : marqué parti à 9 h, aucun e-mail reçu).
-  La notification était partie vers le seul appareil abonné au compte — un
-  téléphone qui n'était pas celui de l'hôte —, l'e-mail n'a pas été reçu, et
-  `results.errors` finit sur la ligne `agent-ai` de `cron_logs`, réécrite toutes
-  les 5 minutes : à 9 h 05, plus rien. Depuis l'étape 4, un rappel **incomplet**
-  (un canal en échec) reste fait — il ne resonne pas le lendemain — mais se
-  compte (`incomplets`) et s'écrit, avec les rendus et les perdus, sur le
-  marqueur lui-même : `select last_run, errors from cron_logs where id =
-  'rappels_evenements'`. Des comptes par canal et des codes d'erreur, jamais une
-  adresse ni un texte ; vidé au passage du lendemain.
+- **Chaque rappel dû laisse une trace jusqu'au lendemain** (vécu le 10 décembre
+  2026, premier rappel réel en prod : marqué parti à 9 h, l'hôte n'a reçu ni
+  notification ni e-mail). La notification était partie vers le seul appareil
+  abonné au compte — un téléphone qui n'était pas celui de l'hôte. Pour
+  l'e-mail, rien ne permettait de savoir : le code ne retenait les erreurs d'un
+  rappel parti **nulle part**, et `results.errors` (la ligne `agent-ai` de
+  `cron_logs`) n'aurait de toute façon pas survécu au passage suivant. Depuis
+  l'étape 4, les jours où un rappel est dû, le marqueur porte la trace :
+  `select last_run, errors from cron_logs where id = 'rappels_evenements'`.
+  Une ligne `bilan` (dus, envoyés, incomplets, rendus, perdus, archivés,
+  `budget_atteint`, `tronque` au-delà de 50 lignes), puis une ligne par rappel
+  (`parti`, `incomplet`, `rendu`, `perdu`, `archive`, `reservation_impossible`)
+  avec les comptes par canal et les codes d'erreur — jamais une adresse ni un
+  texte. ⚠ **Le compte par canal est ce qui parle** : `emails: 0` sans erreur =
+  l'e-mail n'a pas été tenté (canal décoché, pas d'adresse) ; `emails: 1` =
+  Brevo l'a accepté, chercher en aval. Un passage qui tombe après avoir pris le
+  jour écrit `echec`. Vidé au passage du lendemain. Deux passages simultanés :
+  la dernière écriture gagne (accepté, rare).
 
 ## 11. Une seule porte : la page des événements (sous-lot 4d, étape 4, 9 décembre 2026)
 

@@ -1975,19 +1975,42 @@ du 9 décembre) : `preparerContexte` des deux versions, base doublée qui
 enregistre chaque requête, trois cas — **10 lectures identiques** (tables,
 filtres, bornes) et **contexte identique à l'octet** (145 097 octets).
 
-**Un défaut trouvé par le premier rappel réel (étape 3, en prod) — corrigé ici.**
-Le rappel de « Test rappel » (La bulle) est marqué parti le 10 décembre à 9 h 00,
-et l'hôte n'a reçu ni notification ni e-mail. La notification était partie vers
-le **seul appareil abonné au compte, un iPhone qui n'est pas celui de l'hôte**
+**Un défaut trouvé par le premier rappel réel (étape 3, en prod).** Le rappel
+de « Test rappel » (La bulle) est marqué parti le 10 décembre à 9 h 00, et
+l'hôte n'a reçu ni notification ni e-mail. La notification était partie vers le
+**seul appareil abonné au compte, un iPhone qui n'est pas celui de l'hôte**
 (une connexion partagée : un compte membre est la réponse, pas un correctif) ;
-l'e-mail n'a pas été reçu (Gmail : aucun « Dates à préciser » hors spam,
-alors que les autres alertes du jour sont arrivées ; la cause n'est pas connue). Le système ne pouvait pas le dire : un envoi dont
-UN canal réussit est « parti », l'échec de l'autre canal partait dans
-`results.errors`, et cette liste finit sur la ligne `agent-ai` de `cron_logs`,
-réécrite toutes les 5 minutes. **Correctif** (`lib/yield/retour-evenements.js`) :
-un rappel parti avec une erreur se compte `incomplets` et se dit dans
-`results.errors` ; les incomplets, les rendus et les perdus s'écrivent sur le
-marqueur `rappels_evenements` (colonne `errors`, déjà utilisée ainsi par les
-marqueurs d'ouverture et de grille), vidé au passage du lendemain. Une écriture
-de plus, et seulement les jours où un rappel n'est pas parti en entier. Ce qui
-est parti ne repart pas : sonner deux fois serait pire.
+l'e-mail n'a pas été reçu (Gmail : aucun « Dates à préciser » hors spam, alors
+que les autres alertes du jour sont arrivées). **La cause de l'e-mail n'est pas
+connue**, et le système ne pouvait pas la dire : le code ne retenait les erreurs
+d'un rappel parti **nulle part** (un `console.log` seul), et `results.errors`
+n'aurait de toute façon pas survécu au passage suivant — il finit sur la ligne
+`agent-ai` de `cron_logs`, réécrite toutes les 5 minutes.
+
+**Correctif** (`lib/yield/retour-evenements.js`, commits `3ef8bc11` puis
+correctifs de sa review) : **chaque rappel dû** se trace sur le marqueur
+`rappels_evenements` (colonne `errors`, déjà utilisée ainsi par les marqueurs
+d'ouverture et de grille) — une ligne `bilan`, puis une ligne par rappel avec
+les comptes par canal et les codes d'erreur, jamais une adresse ni un texte. Le
+compte par canal est ce qui parle : un e-mail accepté par Brevo, ou jamais tenté,
+ne rend aucune erreur. Un rappel parti avec une erreur se compte `incomplets` ;
+un passage qui tombe après avoir pris le jour écrit `echec` ; au-delà de 50
+lignes, la coupe se compte. Vidé au passage du lendemain. Une écriture, les
+jours où un rappel était dû. Ce qui est parti ne repart pas : sonner deux fois
+serait pire. Le prochain rappel réel dira donc quel canal a manqué.
+
+Review de `3ef8bc11` — arbre `/home/claude/hotesmart-4d4`, branche
+`yf-evenements-etape4`, plage
+`09a65975f5df1fc8f22b97ccca89196232f9a94c..3ef8bc116c4c3f523a7cf934bde2bf6ecf2f41db`.
+**Aucun constat de sécurité** (la trace ne porte que des UUID, des comptes et des
+codes fixes ; `cron_logs` n'est lisible que par le rôle de service). Corrigé
+sans nouvelle review :
+
+| # | constat | correctif |
+|---|---|---|
+| 1 (bloquant) | la trace ne couvrait que les erreurs : un e-mail accepté par Brevo ou jamais tenté — les causes les plus probables du 10 décembre — laissait « jour sans accroc » | chaque rappel dû se trace (`parti` compris), précédé de la ligne `bilan`, dès qu'un rappel était dû |
+| 2 | le diagnostic écrit était faux : la trace n'avait pas « disparu à 9 h 05 », elle n'avait jamais existé | réécrit ici, dans la KB, le code et le test |
+| 3 | un passage tombé après avoir pris le jour laissait un marqueur « propre » | `echec` écrit, puis l'erreur relancée |
+| 4 | deux passages simultanés : la dernière écriture gagne | accepté et écrit (KB) — rare, sans double envoi |
+| 5 | coupe à 50 lignes et `budget_atteint` muets | dans la ligne `bilan` (`tronque`, `budget_atteint`) |
+| 6 | passages suivants du même jour, `perdu` et `echec` non testés | testés ; la contre-épreuve rougit contre `09a65975` et contre `3ef8bc11` |
