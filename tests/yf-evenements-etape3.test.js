@@ -315,7 +315,7 @@ test('LE TEST QUI COMPTE : le jour du rappel, notification et e-mail partent UNE
   const notifier = prevenir()
   const res = { errors: [] }
   const b = await R.faire(res, { supabase: db, now: () => midiParis('2027-04-03'), notifier })
-  assert.deepEqual(b.rappels, { dus: 2, envoyes: 1, deja: 0, archives: 1, rendus: 0, perdus: 0, erreurs: 0 })
+  assert.deepEqual(b.rappels, { dus: 2, envoyes: 1, deja: 0, archives: 1, rendus: 0, perdus: 0, incomplets: 0, erreurs: 0 })
   assert.equal(notifier.appels.length, 1)
   const [x] = de(db, 'Festival')
   assert.deepEqual(notifier.appels[0], {
@@ -327,6 +327,13 @@ test('LE TEST QUI COMPTE : le jour du rappel, notification et e-mail partent UNE
     sujet: `dates_evenement:${x.id}`
   })
   assert.ok(x.rappel_envoye_le, 'le rappel est marqué parti')
+  // Chaque rappel du se trace, meme sans accroc : un e-mail accepte ou jamais
+  // tente ne rend aucune erreur, seul le compte par canal le dit.
+  const t = db.tables.cron_logs.find(l => l.id === 'rappels_evenements').errors
+  assert.deepEqual(t.map(l => l.quoi).sort(), ['archive', 'bilan', 'parti'])
+  assert.deepEqual(t[0], { quoi: 'bilan', dus: 2, envoyes: 1, deja: 0, archives: 1, rendus: 0, perdus: 0, incomplets: 0, erreurs: 0, budget_atteint: false, tronque: 0 })
+  assert.deepEqual(t.find(l => l.quoi === 'parti'), { quoi: 'parti', evenement: x.id, bien: BIEN, destinataires: null,
+    push: 1, emails: 1, sms: 0, en_attente: 0, sans_canal: 0, contacts: 0, erreurs: [] })
   assert.equal(de(db, 'Plus tard')[0].rappel_envoye_le, null)
   assert.deepEqual(res.errors, [])
   // Le lendemain (forcé ici) : rien ne repart.
@@ -794,6 +801,71 @@ test('M2 : une période probable ne devient jamais une date fixe — ni par le r
   const [y] = de(db2, 'Fête')
   const rep = await appeler(chargerApi(db2), { id: y.id, recurrence: 'annuelle_fixe' })
   assert.deepEqual([rep.code, rep.corps.error], [400, 'dates_probables_a_preciser'])
+})
+
+test('LE TEST QUI COMPTE (vécu le 10 décembre 2026) : ce qui est parti par quel canal reste ÉCRIT sur le marqueur jusqu’au lendemain — passages suivants compris', async () => {
+  // Le premier rappel reel : marque parti a 9 h, ni notification ni e-mail
+  // recus, et aucune trace — le code ne retenait les erreurs d'un rappel parti
+  // nulle part. Deux cas, deux formes de trace.
+  const lire = (db) => db.tables.cron_logs.find(l => l.id === 'rappels_evenements').errors
+  // 1. L'e-mail ECHOUE : « incomplet », et le code d'erreur.
+  const db = base({ evenements: [probableDu({})] })
+  const res = { errors: [] }
+  const echoue = prevenir({ ok: true, destinataires: 1, push: 1, emails: 0, sms: 0, en_attente: 0, sans_canal: 0, contacts: 0,
+    personne_joignable: true, erreurs: ['email_echec'] })
+  const b = await R.faire(res, { supabase: db, now: () => midiParis('2027-04-03'), notifier: echoue })
+  assert.deepEqual([b.rappels.envoyes, b.rappels.incomplets, b.rappels.rendus], [1, 1, 0])
+  assert.ok(de(db, 'Festival')[0].rappel_envoye_le, 'ce qui est parti ne repart pas demain')
+  assert.match(res.errors.at(-1).error, /rappel parti avec erreurs : email_echec/)
+  const [x] = de(db, 'Festival')
+  assert.deepEqual(lire(db).find(l => l.quoi === 'incomplet'), { quoi: 'incomplet', evenement: x.id, bien: BIEN, destinataires: 1,
+    push: 1, emails: 0, sms: 0, en_attente: 0, sans_canal: 0, contacts: 0, erreurs: ['email_echec'] })
+  assert.doesNotMatch(JSON.stringify(lire(db)), /Festival|La bulle/, 'aucun nom : des comptes et des codes')
+  // Les passages suivants du MEME jour (9 h 05, 9 h 10…) ne l'effacent pas.
+  await R.faire({ errors: [] }, { supabase: db, now: () => midiParis('2027-04-03') + 5 * 60000, notifier: prevenir() })
+  assert.equal(lire(db).find(l => l.quoi === 'incomplet').evenement, x.id)
+  // Le lendemain, elle repart a vide.
+  await R.faire({ errors: [] }, { supabase: db, now: () => midiParis('2027-04-04'), notifier: prevenir() })
+  assert.deepEqual(lire(db), [])
+  // 2. L'e-mail n'est PAS TENTE (canal decoche, pas d'adresse) : aucune erreur,
+  // et c'est le compte par canal qui le dit — le cas qui restait invisible.
+  const db2 = base({ evenements: [probableDu({})] })
+  const sansEmail = prevenir({ ok: true, destinataires: 1, push: 1, emails: 0, sms: 0, en_attente: 0, sans_canal: 0, contacts: 0,
+    personne_joignable: true, erreurs: [] })
+  await R.faire({ errors: [] }, { supabase: db2, now: () => midiParis('2027-04-03'), notifier: sansEmail })
+  const p = lire(db2).find(l => l.quoi === 'parti')
+  assert.deepEqual([p.push, p.emails, p.erreurs], [1, 0, []])
+})
+
+test('un rappel rendu, un rappel perdu, et un passage qui tombe en route se tracent aussi sur le marqueur', async () => {
+  const lire = (db) => db.tables.cron_logs.find(l => l.id === 'rappels_evenements').errors
+  const db = base({ evenements: [probableDu({})] })
+  await R.faire({ errors: [] }, { supabase: db, now: () => midiParis('2027-04-03'), notifier: prevenir({ ok: false, erreurs: ['lecture_impossible'] }) })
+  const rendu = lire(db).find(l => l.quoi === 'rendu')
+  assert.deepEqual(rendu.erreurs, ['lecture_impossible'])
+  assert.equal(lire(db)[0].rendus, 1)
+  // Perdu : rien n'est parti, et la reddition echoue.
+  const db2 = base({ evenements: [probableDu({})],
+    panne: (st) => (st.op === 'update' && st.charge && st.charge.rappel_envoye_le === null ? { message: 'panne' } : null) })
+  await R.faire({ errors: [] }, { supabase: db2, now: () => midiParis('2027-04-03'), notifier: prevenir({ ok: false, erreurs: ['lecture_impossible'] }) })
+  assert.ok(lire(db2).some(l => l.quoi === 'perdu'))
+  // Le passage tombe APRES avoir pris le jour : le marqueur le dit, sinon il
+  // dirait « rien a signaler » alors que rien n'est parti.
+  const db3 = base({ evenements: [probableDu({})],
+    panne: (st) => (st.table === 'properties' && st.op === 'select' ? { message: 'panne biens' } : null) })
+  const res3 = { errors: [] }
+  const b3 = await R.faire(res3, { supabase: db3, now: () => midiParis('2027-04-03'), notifier: prevenir() })
+  assert.match(b3.rappels.erreur, /lecture des biens/)
+  assert.deepEqual(lire(db3), [{ quoi: 'echec', erreur: 'lecture des biens : panne biens' }])
+})
+
+test('au-delà de 50 rappels le même jour, la trace se coupe — et la coupe se compte', async () => {
+  const db = base({ evenements: Array.from({ length: 52 }, (_, i) => probableDu({ nom: 'Fête ' + i })) })
+  await R.faire({ errors: [] }, { supabase: db, now: () => midiParis('2027-04-03'), notifier: prevenir() })
+  const t = db.tables.cron_logs.find(l => l.id === 'rappels_evenements').errors
+  assert.equal(t[0].quoi, 'bilan')
+  assert.deepEqual([t[0].dus, t[0].envoyes, t[0].tronque], [52, 52, 2])
+  assert.equal(t.length, 51)
 })
 
 test('M3 : un envoi parti puis suivi d’une exception reste PARTI ; une reddition ratée se dit « perdu »', async () => {

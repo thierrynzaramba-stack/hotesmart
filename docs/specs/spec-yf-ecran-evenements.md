@@ -1954,3 +1954,63 @@ base. Corrigé sans nouvelle review, selon la règle.
 | 1 (bloquant) | sans calcul, la liste lisait depuis le 1er du mois : un événement **fini dans les cinq semaines d'avant** rayonne encore dans la fenêtre, et il manquait — ses nuits perdaient leur réglage, sa ligne se disait « ne s'applique nulle part » avec un bouton Retirer. Les doubles de test rendaient toute la fixture quelle que soit la plage, donc rien ne pouvait rougir | `bornesDuContexte` (`lib/yield/contexte-du-bien.js`) calcule les bornes **pour le moteur et pour l'écran sans calcul** : mêmes bornes par construction. Les doubles filtrent par chevauchement, comme la base ; un test pose une Foire finie le 20 octobre qui règle le 14-15 novembre, et compare avec le calcul — il rougit contre la plage d'avant |
 | 2 | la légende disait « pas encore assez de nuits vendues » à côté de la panne, et le motif promettait un retour « au prochain chargement » | en panne, la légende se tait (l'alerte dit la panne) ; le motif d'une nuit est réécrit, sans promesse |
 | 3 | sans calcul, l'horizon du calendrier scolaire n'était plus dit, alors que l'inventaire le disait conservé | `assemblerSansCalcul` lit la couverture comme l'assemblée complète, **isolée** : sans elle, seule l'alerte se perd |
+
+### 19.13.7 Recette (10 décembre 2026)
+
+**Le pilote à blanc sur staging, `main` contre la branche** (demandé par le chef
+de file, `preparerContexte` étant touché). Lancé par Thierry depuis son
+ordinateur, dans deux worktrees détachés, `--jour=2026-12-10`, sans `--go` :
+`origin/main` `4645049fe024a53f46a13c6046a7567747841812` (aucun fichier du
+moteur ni du script ne diffère de la base de la branche) contre
+`origin/yf-evenements-etape4` `09a65975f5df1fc8f22b97ccca89196232f9a94c`.
+Base `ortyofzzdsthlhqmzsnq` (staging). **Sorties identiques** : 13 lignes de
+part et d'autre, même empreinte SHA-256 (`a60ace6c…`).
+
+⚠ **Ce que ce vert prouve, et ce qu'il ne prouve pas.** Staging n'a qu'un bien
+piloté (« Recette — Studio Centre », fenêtre de 120 jours), sans historique :
+1 nuit ouverte, 0 calculable, grille non fiable, motif `segment_sous_le_seuil`.
+Les deux codes s'accordent sur « je ne sais pas tarifer », pas sur un prix. La
+parité qui MORD est celle de la veille (§19.13.6 et le message au chef de file
+du 9 décembre) : `preparerContexte` des deux versions, base doublée qui
+enregistre chaque requête, trois cas — **10 lectures identiques** (tables,
+filtres, bornes) et **contexte identique à l'octet** (145 097 octets).
+
+**Un défaut trouvé par le premier rappel réel (étape 3, en prod).** Le rappel
+de « Test rappel » (La bulle) est marqué parti le 10 décembre à 9 h 00, et
+l'hôte n'a reçu ni notification ni e-mail. La notification était partie vers le
+**seul appareil abonné au compte, un iPhone qui n'est pas celui de l'hôte**
+(une connexion partagée : un compte membre est la réponse, pas un correctif) ;
+l'e-mail n'a pas été reçu (Gmail : aucun « Dates à préciser » hors spam, alors
+que les autres alertes du jour sont arrivées). **La cause de l'e-mail n'est pas
+connue**, et le système ne pouvait pas la dire : le code ne retenait les erreurs
+d'un rappel parti **nulle part** (un `console.log` seul), et `results.errors`
+n'aurait de toute façon pas survécu au passage suivant — il finit sur la ligne
+`agent-ai` de `cron_logs`, réécrite toutes les 5 minutes.
+
+**Correctif** (`lib/yield/retour-evenements.js`, commits `3ef8bc11` puis
+correctifs de sa review) : **chaque rappel dû** se trace sur le marqueur
+`rappels_evenements` (colonne `errors`, déjà utilisée ainsi par les marqueurs
+d'ouverture et de grille) — une ligne `bilan`, puis une ligne par rappel avec
+les comptes par canal et les codes d'erreur, jamais une adresse ni un texte. Le
+compte par canal est ce qui parle : un e-mail accepté par Brevo, ou jamais tenté,
+ne rend aucune erreur. Un rappel parti avec une erreur se compte `incomplets` ;
+un passage qui tombe après avoir pris le jour écrit `echec` ; au-delà de 50
+lignes, la coupe se compte. Vidé au passage du lendemain. Une écriture, les
+jours où un rappel était dû. Ce qui est parti ne repart pas : sonner deux fois
+serait pire. Le prochain rappel réel dira donc quel canal a manqué.
+
+Review de `3ef8bc11` — arbre `/home/claude/hotesmart-4d4`, branche
+`yf-evenements-etape4`, plage
+`09a65975f5df1fc8f22b97ccca89196232f9a94c..3ef8bc116c4c3f523a7cf934bde2bf6ecf2f41db`.
+**Aucun constat de sécurité** (la trace ne porte que des UUID, des comptes et des
+codes fixes ; `cron_logs` n'est lisible que par le rôle de service). Corrigé
+sans nouvelle review :
+
+| # | constat | correctif |
+|---|---|---|
+| 1 (bloquant) | la trace ne couvrait que les erreurs : un e-mail accepté par Brevo ou jamais tenté — les causes les plus probables du 10 décembre — laissait « jour sans accroc » | chaque rappel dû se trace (`parti` compris), précédé de la ligne `bilan`, dès qu'un rappel était dû |
+| 2 | le diagnostic écrit était faux : la trace n'avait pas « disparu à 9 h 05 », elle n'avait jamais existé | réécrit ici, dans la KB, le code et le test |
+| 3 | un passage tombé après avoir pris le jour laissait un marqueur « propre » | `echec` écrit, puis l'erreur relancée |
+| 4 | deux passages simultanés : la dernière écriture gagne | accepté et écrit (KB) — rare, sans double envoi |
+| 5 | coupe à 50 lignes et `budget_atteint` muets | dans la ligne `bilan` (`tronque`, `budget_atteint`) |
+| 6 | passages suivants du même jour, `perdu` et `echec` non testés | testés ; la contre-épreuve rougit contre `09a65975` et contre `3ef8bc11` |
