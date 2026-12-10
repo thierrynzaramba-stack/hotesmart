@@ -380,9 +380,12 @@ reçoit 2b et tout le 2c ensemble (Q24).
 | Essai sur soi | `POST /api/push` `essai_evenement`, `vider_ma_file` |
 
 **Les règles, et pourquoi :**
-1. **Quinze événements** (Q27 : « Évaluation du voyageur à faire », trouvée à
-   l'inventaire), et deux exceptions aux défauts : le SMS de la surréservation
-   coché (Q26), l'e-mail du message d'un voyageur décoché (Q28).
+1. **Seize événements** (Q27 : « Évaluation du voyageur à faire », trouvée à
+   l'inventaire ; et depuis le 8 décembre 2026, **p** « Dates d'un événement à
+   préciser », groupe « Prix », domaine `reglages` en écriture — le rappel des
+   événements à date variable, `docs/kb/evenements-yield.md` §10), et deux
+   exceptions aux défauts : le SMS de la surréservation coché (Q26), l'e-mail
+   du message d'un voyageur décoché (Q28).
 2. **Les droits se relisent à chaque envoi.** La surréservation va à qui peut
    l'acquitter (`reservations` en écriture) ; un événement sans domaine (k) au
    titulaire seul.

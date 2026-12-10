@@ -16,7 +16,7 @@ ligne. Les questions se posent une par une (§5).
 | D0 bis | **Adresse canonique : `www.hotesmart.com`** ; `hotesmart.com` y renvoie (308, réglage Vercel, recommandation de Vercel suivie, comme `www.hotesmart.fr` déjà branché). | 7 déc. 2026 |
 | D0 ter | Le chantier est porté par le fil PWA. | 7 déc. 2026 |
 | D1 | **`hotesmart.vercel.app` : ses pages renvoient vers `www.hotesmart.com`, `/api` reste servi** pour les webhooks (Stripe, Channex, Brevo). Chaque hôte se reconnecte une fois. Choix de Thierry : « le plus propre » (option 1 de la question, celle recommandée). | 7 déc. 2026 |
-| D2 | **`hotesmart.fr` et `www.hotesmart.fr` renvoient vers `www.hotesmart.com`.** Les e-mails ne bougent pas (`contact@hotesmart.fr`, `reply.hotesmart.fr`). | 7 déc. 2026 |
+| D2 | **`hotesmart.fr` et `www.hotesmart.fr` renvoient vers `www.hotesmart.com`.** Les e-mails ne bougent pas (`contact@hotesmart.fr`, `reply.hotesmart.fr`). **`www.hotesmart.fr` : appliquée le 9 décembre 2026** (§6 quinquies) ; `hotesmart.fr` sans www : pas encore, chez IONOS, sur demande de Thierry. | 7 déc. 2026 |
 | D3 | **Une seule adresse partout, prestataires compris** : `/apps/menages` suit la redirection ; les prestataires qui ont installé l'app ménage sont prévenus de la réinstaller depuis le nouveau lien et de réactiver leurs notifications. | 7 déc. 2026 |
 | — | Adresse par langue (`fr.hotesmart.com`) écartée pour l'application : chaque sous-domaine serait une session à part ; la langue se règle dans l'application. Pour un futur site public multilingue, des dossiers (`www.hotesmart.com/en/`) suffiront. | 7 déc. 2026 |
 
@@ -212,12 +212,15 @@ autorisation CORS. Passager : un rechargement règle tout. Noté, pas corrigé.
 - **`vercel.json`**, en tête des `redirects` : pages de
   `hotesmart.vercel.app` → `https://www.hotesmart.com/:chemin`, **sauf toute
   forme de `/api`** (motif `/:chemin((?!/*[aA][pP][iI](?:/|$)).*)`), en
-  temporaire (`permanent: false`) jusqu'à la recette. La chaîne de requête
+  temporaire (`permanent: false`, 307) jusqu'à la recette ; passage en
+  définitif (308) décidé le 9 décembre 2026 (§6 quater). La chaîne de requête
   suit. Compilé par `@vercel/routing-utils` 6 :
   `^(?:/((?!/*[aA][pP][iI](?:/|$)).*))$`. Renvoyés : `/`, `/login`,
   `/apicole`, `/pages/diagnostic`, `/apps/menages/public`, `/.well-known/…`.
-  Servis : `/api`, `/api/`, `/api/cron`, `/api/book-webhook/…`, `/API/cron`,
-  `/Api/…`, `//api/cron`.
+  Servis : `/api`, `/api/cron`, `/api/book-webhook/…`, `/API/cron`, `/Api/…`,
+  `//api/cron`. `/api/` (et `/api/cron/`) : renvoyé en 308 vers `/api` sur le
+  MÊME hôte par la règle de slash final (`trailingSlash: false`), jamais vers
+  www (review 3, constat 3).
 - Restent volontairement sur l'ancienne adresse : `DOMAINES_APP` (CIBLE des
   webhooks Channex, §4.3), et les scripts locaux de `scripts/`.
   `pages/diagnostic.html`, elle, est renvoyée vers www comme les autres pages :
@@ -270,6 +273,62 @@ main) et éprouve ces formes.
 
 Contre-épreuve : contre la tête d'avant (`b3104a7e`), les deux tests modifiés
 rougissent (webhooks en production, formes de `/api`).
+
+### 6 quater. Le renvoi passe en définitif (308)
+
+**Décision de Thierry du 9 décembre 2026**, après la recette en production du
+8 décembre (connexion, lien d'e-mail, liens, webhook Stripe de l'hôte, cron,
+retour de paiement : tout conforme). Dans `vercel.json`, la règle de renvoi
+des pages de `hotesmart.vercel.app` passe de `permanent: false` (307) à
+`permanent: true` (308). Rien d'autre ne change : même motif, même hôte, même
+destination ; `/api` n'est toujours jamais renvoyé.
+
+Ce que le 308 change, et pourquoi on l'a gardé en 307 jusque-là :
+- les **moteurs de recherche** retiennent un 308 : leur index passe à www, et
+  un retour en arrière ne se voit chez eux qu'à leur prochain passage. C'est
+  ce qui le rend difficile à défaire ;
+- les **navigateurs**, eux, ne le gardent pas : Vercel sert ce renvoi avec
+  `cache-control: public, max-age=0, must-revalidate` (mesuré en review 3 sur
+  le 307 actuel et sur les 308 que Vercel produit déjà sur cet hôte), donc ils
+  redemandent au serveur avant de le réutiliser, et aucun ne réécrit les
+  signets. Si Vercel servait un jour ce 308 sans cet en-tête, les navigateurs
+  le garderaient aussi ;
+- les webhooks n'y sont pour rien : la règle ne couvre aucune forme de `/api`.
+
+Vérification après le merge : `curl -sI https://hotesmart.vercel.app/pages/login`
+rend `308`, `location: https://www.hotesmart.com/pages/login` et
+`cache-control: public, max-age=0, must-revalidate` ; `/api/cron` rend
+toujours 401, sans renvoi. Reviews : `docs/recette/reviews-domaines.md`
+(review 3).
+
+### 6 quinquies. D2 appliquée pour `www.hotesmart.fr` (9 décembre 2026)
+
+Accord de Thierry du 9 décembre (« 1 ok »). Dans Vercel, projet `hotesmart`,
+réglage du domaine : `www.hotesmart.fr` passe de « Production » à
+« Redirect to Another Domain », **308**, vers `www.hotesmart.com`. Aucun code
+ne change.
+
+**Avant le réglage, vérifié qu'aucun webhook ne vise `www.hotesmart.fr`.** Un
+renvoi posé sur un DOMAINE, dans Vercel, renvoie tout, `/api` compris — à la
+différence de la règle de `vercel.json` sur l'ancienne adresse (§6 bis), qui
+exclut `/api` — et un webhook ne suit pas un renvoi. Vérifié dans les
+tableaux de bord, en lecture seule :
+- Brevo (réponses des voyageurs) : `hotesmart.vercel.app/api/inbound-email`
+  (`scripts/inbound-webhook-brevo.js`) ;
+- Channex : `DOMAINES_APP` (`hotesmart.vercel.app`) ;
+- Stripe des logements (compte Coeurdevie65) : en réel sur
+  `hotesmart.vercel.app`, en test sur staging ;
+- Stripe des abonnements HôteSmart (compte « hotesmart.vercel.app ») : aucune
+  destination de webhook, ni en test ni en réel — c'est la **dette 193**.
+
+**Mesuré après le réglage** : `https://www.hotesmart.fr/book/verif-chemin?x=1`
+aboutit sur `https://www.hotesmart.com/book/verif-chemin?x=1` — chemin et
+requête gardés.
+
+**Reste de D2 : `hotesmart.fr` sans www.** Il n'est pas dans le projet Vercel ;
+le faire suivre passe par un réglage DNS chez IONOS (sans toucher aux
+enregistrements de messagerie : `contact@hotesmart.fr` y est renvoyé).
+Seulement sur demande de Thierry.
 
 ## 7. Case performance
 

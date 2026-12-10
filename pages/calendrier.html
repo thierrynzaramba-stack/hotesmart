@@ -132,7 +132,8 @@ import { toISO, computeDays, buildStateFromInventory, loadCalendarData, PARAMS }
   from '/shared/calendar-core.js'
 import { mapResa, familleSource, LIBELLE_CANAL, libelleStatut, droitsResa, badgeSansEmailVisible,
   TEXTE_SANS_EMAIL, urlConversation, messageCapacite, nuitsEntre, brancherEvaluation,
-  presentationFacture, cleRetourEnvoiFacture, cleRefusFacture, centimesSaisis }
+  presentationFacture, cleRetourEnvoiFacture, cleRefusFacture, centimesSaisis,
+  presentationCarteCadeau, centimesIntl }
   from '/shared/calendrier-resa.js'
 import { ACTIONS_BARRE, RUBRIQUES_POPUP, CHAMPS_FICHE, etatDeNuit, prixIntl, dateIntl }
   from '/shared/calendrier-contrat.js'
@@ -2237,6 +2238,17 @@ function ouvrirFicheResa (bienId, resaId) {
       const raison = d.totalVoyageur && d.totalVoyageur.raison
       deco.push([t('cal.price_total_paid'), t('cal.price_total_unknown') + (raison ? ' — ' + raison : '')])
     }
+    // La CARTE CADEAU d'une vente du moteur (dette 179) : les deux parts, la
+    // fin du code (titulaire seul, decide par le serveur) et, apres une
+    // annulation, ce qu'est devenue la carte. Au centime : c'est de l'argent.
+    const deviseCarte = (d.carteCadeau && d.carteCadeau.devise) || devise
+    for (const l of presentationCarteCadeau(d.carteCadeau)) {
+      const valeur = l.texte
+        ? t(l.texte, { montant: centimesIntl(l.centimes, deviseCarte, langue()), date: l.jour ? dateIntl(l.jour, langue()) : '' })
+        : centimesIntl(l.centimes, deviseCarte, langue()) + (l.codeFin ? ' ' + t('cal.gc_code', { fin: l.codeFin })
+          : l.codeIndisponible ? ' ' + t('cal.gc_code_indisponible') : '')
+      deco.push([t(l.libelle), valeur])
+    }
     // Taxe de sejour NON incluse dans le total : collectee en sus (montant
     // transmis), ou collectee par la plateforme sans montant — on le DIT.
     const ts = d.taxeSejourInfo || {}
@@ -2500,13 +2512,24 @@ function ouvrirFicheResa (bienId, resaId) {
     if (!encoreCetteResa()) return
     const btn = corps.querySelector('[data-fiche-conv]')
     if (!btn) return
-    if (rep && rep.has_conversation) {
+    // ⚠ LE SERVEUR DIT SI L'ON PEUT ECRIRE, la page ne le devine pas (spec
+    // messages-reservation-directe §4.1 et §5.1) : une vente du moteur avec un
+    // e-mail, a venir ou en cours, s'ouvre sur un fil VIDE, et le premier
+    // message part par e-mail. La regle vit dans lib/messages/fil-vide.js, la
+    // meme que celle de l'envoi.
+    if (rep && (rep.has_conversation || rep.peut_ecrire)) {
       btn.disabled = false
       btn.addEventListener('click', () => { location.href = urlConversation(bien, r) })
-    } else {
+    }
+    if (!(rep && rep.has_conversation)) {
       const note = corps.querySelector('[data-fiche-conv-note]')
       note.hidden = false
-      note.textContent = t(r.offline || familleSource(r.sourceBrute || r.source) === 'direct' ? 'cal.no_thread_direct' : 'cal.no_thread')
+      // La promesse d'envoi, a qui peut ecrire seulement (review 1, constat 6) ;
+      // a un membre en lecture, une note NEUTRE et vraie — pas « pas de fil »
+      // sous un bouton allume qui en ouvre un (review 2, constat 1).
+      note.textContent = t(rep && rep.peut_ecrire ? (peutEcrire('messages') ? 'cal.thread_empty_email' : 'cal.no_thread')
+        : rep && rep.motif === 'pas_d_email' ? 'cal.thread_no_email'
+          : r.offline || familleSource(r.sourceBrute || r.source) === 'direct' ? 'cal.no_thread_direct' : 'cal.no_thread')
     }
   }).catch(() => {
     if (!encoreCetteResa()) return
