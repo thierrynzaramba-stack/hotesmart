@@ -191,6 +191,12 @@
   /* max-width : le menu prend la largeur du nom de logement le plus long, et
      dépassait de la carte au téléphone (recette du 9 décembre 2026). */
   .rgl select.rgl-filtre { width: auto; min-width: 180px; max-width: 100%; }
+  /* ⚠ max-width: 100% NE SUFFIT PAS SEUL (revérification de Thierry, 9 décembre
+     2026, au téléphone) : la rangée qui porte le menu est un élément flex de
+     l'en-tête de carte, et un élément flex ne descend pas sous sa largeur de
+     contenu (min-width: auto). Elle prenait donc la largeur du menu, et 100 %
+     de cette largeur ne bornait rien : 20 px de débord à 390 px. */
+  .rgl-tete-carte > .rgl-gestes { min-width: 0; max-width: 100%; }
   .rgl-compteurs { display: flex; gap: var(--gap-l); }
   .rgl-compteurs > div { display: flex; flex-direction: column; }
   .rgl-compteur { font-size: var(--fs-h2); font-weight: var(--fw-bold); }

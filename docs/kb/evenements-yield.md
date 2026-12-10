@@ -129,10 +129,10 @@ Spec : `docs/specs/spec-yf-ecran-evenements.md` §19.9. Writer unique :
 `lib/yield/evenements.js` ; tâche du cron : `lib/yield/retour-evenements.js`.
 
 - **Une date fixe revient seule** (décisions de Thierry du 2 et du 7 décembre
-  2026). L'arbitrage du 13 septembre — « aucune reconduction silencieuse » —
-  ne tient plus que pour la **date variable** : elle se propose, l'hôte confirme.
-  Pour la date fixe, rien n'est deviné : mêmes jours l'année d'après, durée
-  gardée, 29 février reporté à l'année qui en a un.
+  2026). Pour la date fixe, rien n'est deviné : mêmes jours l'année d'après,
+  durée gardée, 29 février reporté à l'année qui en a un. (La **date variable**
+  revient seule aussi depuis l'étape 3, sur une période probable **marquée** :
+  §10.)
 - **Quand** : dès que l'édition commence au plus tard **le même jour un an plus
   tard** — douze mois de calendrier, la borne de la page. 365 jours laissaient
   dehors, en année bissextile, l'édition du jour anniversaire.
@@ -146,10 +146,10 @@ Spec : `docs/specs/spec-yf-ecran-evenements.md` §19.9. Writer unique :
   revenues seules qui suit l'édition modifiée la suit (décision 9), jusqu'à la
   première édition de l'hôte et jamais une édition commencée ; dès que l'hôte
   touche les dates d'une édition, elle devient la sienne et ne suit plus.
-- **L'interrupteur vaut pour l'événement**, posé sur toutes ses éditions. Couper,
-  ou passer à « date variable », **retire après confirmation** les éditions
-  revenues seules et **pas commencées**, celle qu'on règle comprise (décision 8) ;
-  une édition en cours n'est jamais retirée.
+- **L'interrupteur vaut pour l'événement**, posé sur toutes ses éditions. Couper
+  **retire après confirmation** les éditions revenues seules et **pas
+  commencées**, celle qu'on règle comprise (décision 8) ; changer de sorte
+  retire celles de l'autre sorte (§10). Une édition en cours n'est jamais retirée.
 - **Supprimer une édition à venir d'une date fixe arrête le retour**
   (décision 10) : sans cela, le cron la recréait le lendemain. Ordre d'écriture : la récurrence d'abord, le
   retrait ensuite — l'inverse laisserait le cron recréer ce que l'hôte vient de
@@ -161,3 +161,76 @@ Spec : `docs/specs/spec-yf-ecran-evenements.md` §19.9. Writer unique :
   verrait la mauvaise « dernière édition », et recréerait une édition existante.
   Et il **relit la série juste avant d'écrire** : un geste de l'hôte entre-temps
   n'est pas défait.
+- ⚠ **POINT À OBSERVER EN PRODUCTION** (lot clos le 8 décembre 2026, accepté
+  ainsi par le chef de file). L'écriture d'une édition revenue seule
+  (`reconduit_auto = true`) n'a pas encore été exercée en prod : elle l'a été sur
+  staging (recette en six pièces du 8 décembre) et par
+  `tests/yf-evenements-etape2.test.js`. Le premier cas prod connu est « Aout
+  spacial » (Cœur de vie 23, 31 juillet → 28 août 2027, date fixe) : son édition
+  2028 doit être créée par le cron **le 31 juillet 2027**, ou plus tôt par tout
+  événement à date fixe dont l'édition suivante entre dans les 12 mois. Ce
+  jour-là : `select nom, date_debut, reconduit_auto from yield_events where
+  reconduit_auto` doit rendre la ligne, et la page la marquer « revenu tout seul ».
+  En prod, `cron_logs` id `retour_evenements` dit le dernier passage de la tâche
+  (premier passage : 8 décembre 2026, 12:00:37Z).
+
+## 10. Les dates variables : période probable et rappel (sous-lot 4d, étape 3, 8 décembre 2026)
+
+Spec : `docs/specs/spec-yf-ecran-evenements.md` §19.11. Mêmes fichiers qu'au §9,
+plus le rappel (`dates_evenement`, `lib/notifications/`) et l'alerte
+d'Aujourd'hui (`api/ecran/aujourdhui.js`, bloc `dates_a_preciser`).
+
+- **Le mot de Thierry** : « on va mettre le tarif haut sur plusieurs dates en
+  attendant d'avoir la date précise et de descendre les prix ». Une date
+  variable qui « revient chaque année » revient donc **seule**, sur une
+  **période probable** : toutes ses nuits sont des nuits de l'événement pour le
+  moteur (segment de l'événement, son niveau). Le jour où l'hôte sait, il
+  **resserre** (« Modifier les dates ») et les nuits qui sortent redeviennent
+  ordinaires.
+- **La période probable** (hypothèse annoncée, sans réponse de Thierry) : la
+  **place dans le mois** de l'édition précédente (« le 2e samedi de juillet »,
+  règle de l'ancienne reconduction proposée), élargie de **7 jours de chaque
+  côté**. Une place absente l'année visée (5e dimanche) retombe sur les mêmes
+  jours. La marge se **rabote** plutôt que de dépasser 200 jours.
+- **Jamais une probable sur une probable** : la suivante se calcule depuis la
+  **dernière édition aux vraies dates**. Sans cette règle, chaque année
+  élargirait de deux semaines une date que personne n'a vue. Une probable **pas
+  finie** attend l'hôte ; une probable **finie sans avoir été resserrée** ne
+  bloque plus la série et ne sert jamais de source (review, constat B1 : un
+  rappel ignoré arrêtait le retour pour toujours). Elle reste dans l'historique
+  du segment, marquée.
+- **Une période probable ne devient jamais une date fixe** : ni par le retour
+  (`prochaineEditionFixe` l'ignore), ni par l'interrupteur — quitter la date
+  variable est refusé tant qu'une période probable non retirée n'est pas finie.
+- ⚠ **Point d'attention** : « Les dates sont les bonnes » garde la période
+  telle quelle — l'année suivante s'élargit à partir d'ELLE. Un hôte qui
+  confirme chaque année sans resserrer verrait la période grandir de deux
+  semaines par an. Le geste attendu est de resserrer ; à observer.
+- **Le rappel** (hypothèse annoncée) : **3 mois avant le début** de la période,
+  jamais dans le passé ; l'hôte le change (« Changer la date de rappel », qui
+  remet le rappel à envoyer). Une période probable a **toujours** un rappel :
+  contrainte `CHECK` en base, et le writer le dit.
+- **Les trois canaux** (décision 5) : notification et e-mail **une fois, à
+  partir de 9 h** (marqueur `rappels_evenements` ; la tâche du retour tourne
+  vers minuit, et personne n'a d'heures calmes par défaut), par
+  le point d'envoi unique (`notifier`, événement **p**, groupe « Prix »,
+  domaine `reglages` **en écriture**), réservé **avant** l'envoi
+  (`rappel_envoye_le` posé s'il était vide) et **rendu** si personne n'a été
+  joint sans que ce soit un choix ; et l'**alerte d'Aujourd'hui**, qui n'est
+  pas envoyée mais **lue** dans l'état de l'événement : elle reste tant que
+  `dates_probables` est vrai, que le rappel est arrivé **et que la période
+  n'est pas finie** (droits `reglages` **et** `reservations`, celui de la page
+  où elle mène), et s'éteint quand
+  l'hôte **resserre** ou dit **« les dates sont les bonnes »** (hypothèse
+  annoncée). Rien à acquitter : pas de seconde vérité à tenir à jour.
+- **Les niveaux posés nuit par nuit suivent la place dans la période** : sur une
+  période probable, « le 1er samedi » est celui de la période ; après le
+  resserrement, celui de l'événement ; une place qui n'existe plus passe en
+  « sans nuit ».
+- **Le changement de sorte retire l'autre sorte** : passer à « date variable »
+  retire l'édition exacte créée seule et crée la probable ; l'inverse aussi.
+  **Supprimer** une édition variable non finie arrête le retour (décision 10
+  étendue) : sinon le cron la recréerait le lendemain.
+- **Les colonnes peuvent manquer** : les lectures se replient d'un cran
+  (étape 3 → étape 2 → avant), le moteur ne tombe pas ; les rappels se taisent
+  (`colonnes_absentes`).
