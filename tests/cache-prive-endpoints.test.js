@@ -284,7 +284,9 @@ test('LE TEST QUI COMPTE : la garde de CANAL pose l en-tete avant ses quatre ref
 // comme les autres.
 const AVANT_GARDE_ATTENDU = [
   // GET ?action=config — la configuration Brevo du proprietaire, derriere le 401 de la l.197.
-  'api/sms.js : configured: !!data?.brevo_api_key,\n        enabled:    data?.brevo_ena',
+  // (Réglages V5, étape 2a : la règle de l'état vit dans lib/connexions/etat.js ;
+  // la réponse reste un objet littéral pour que cet audit la voie encore.)
+  'api/sms.js : ...etatBrevo(data)',
   // GET — l'historique sms_logs, derriere le 401 de la l.254.
   'api/sms.js : logs: data'
 ]

@@ -415,7 +415,9 @@ export function fraicheurAffichee (fiche, maintenant = Date.now()) {
 // besoin de la CLÉ DU PARTENAIRE pour lister les canaux ; la fiche ne la descend
 // pas, et ce lot ne commencera pas à la faire circuler. La page des connexions,
 // elle, la connaît déjà : on lui passe l'UUID du bien, et elle ouvre l'assistant
-// sur le bon logement.
+// sur le bon logement. Depuis les Réglages V5 (étape 2a, décision Q6 de Thierry
+// du 8 décembre 2026), c'est Réglages › Connexions, qui ouvre l'assistant sans
+// afficher de liste.
 //
 // ⚠ UNE SEULE ACTION POUR LE BLOC, pas une par canal : l'assistant traite déjà
 // chaque plateforme à l'intérieur, et une action par ligne ferait trois chemins
@@ -427,7 +429,7 @@ export function connecterHtml (fiche, outils, { peutModifier = false } = {}) {
   const cle = (noms && noms.length) ? 'fiche.connexions_gerer' : 'fiche.connecter'
   const id = encodeURIComponent((fiche.bien || {}).id || '')
   return `<p class="fic-liens"><a class="btn btn--secondary" data-bind="connecter"
-    href="/pages/connexions?bien=${esc(id)}">${icone('i-link', 'icon')}<span>${esc(t(cle))}</span></a></p>`
+    href="/settings?onglet=connexions&amp;bien=${esc(id)}">${icone('i-link', 'icon')}<span>${esc(t(cle))}</span></a></p>`
 }
 
 export function venteHtml (fiche, outils, { peutModifier = false } = {}) {

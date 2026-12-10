@@ -30,6 +30,7 @@ async function enregistrerLeJeton (supabase, userId, reponse, { upsert = false, 
   return error
 }
 const { requirePermission } = require('../lib/require-permission')
+const { etatBeds24 } = require('../lib/connexions/etat')
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -146,10 +147,9 @@ module.exports = async function handler(req, res) {
       .select('api_key, refresh_token')
       .eq('user_id', user.id).maybeSingle()
 
-    return res.json({
-      connected:   !!data?.api_key,
-      hasRefresh:  !!data?.refresh_token
-    })
+    // La règle de l'état vit dans lib/connexions/etat.js : l'écran Réglages ›
+    // Connexions la lit aussi, et deux copies divergeraient.
+    return res.json(etatBeds24(data))
   }
 
   return res.status(400).json({ error: 'Action inconnue' })

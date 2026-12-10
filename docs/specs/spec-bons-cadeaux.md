@@ -1652,3 +1652,23 @@ production sur la vente réelle annulée de mars (carte recréditée le 9 décem
 
 **Retour arrière fait** : événement, tentative et réservation de test
 supprimés (1, 1, 1) ; carte `…PMZK` à 200 €.
+
+**En production le 9 décembre 2026** : main `b3ea2411a892d4fe3c353d900629db11b3018049`,
+déployé à 22:24:48Z, sur le go de Thierry. Cron de 22:25:24Z sans erreur.
+
+**Recette en production, 9 décembre 2026 (vers 23 h 30) : aucun écart.**
+Compte de Thierry, lecture seule (aucune écriture en base). Thierry présent.
+
+| # | pièce | attendu | constaté |
+|---|---|---|---|
+| 1 | Vente annulée de mars (La bulle, `08ec76e7…`), `?booking=` | `recreditee`, 50,00 € | conforme : carte 5000, banque 5900, recrédit 5000 le 2026-12-09 à 13:25:37Z, fin du code présente, 7 requêtes ; égal au journal de la carte (un recrédit de 5000 à cette heure) |
+| 2 | Vente annulée de janvier (La bulle, `f4fa5413…`, recette B1), `?booking=` | `recreditee`, 50,00 € | conforme : carte 5000, banque 7000, recrédit 5000 le 2026-12-06 à 22:10Z |
+| 3 | Fiche d'une vente confirmée payée par carte, ordinateur et téléphone | les deux lignes de paiement | **non vérifiable** : la production ne porte aucune vente confirmée payée par carte (deux tentatives avec carte, toutes deux annulées et recréditées) ; la « vente du 9 décembre » est la vente de mars, annulée par Thierry à 14 h 23 |
+
+**Décision de Thierry (9 décembre 2026, vers 23 h 45) : valider ainsi.**
+L'écran a été vérifié sur staging à l'ordinateur (pièce 1 ci-dessus). Le
+téléphone n'est tenu que par les tests du banc
+(`tests/fiche-carte-cadeau.test.js`, ordinateur et téléphone) : **à regarder
+sur la prochaine vraie vente payée par carte.** Les deux fiches annulées ne
+s'ouvrent pas à l'écran (dette 194) : leur état a été lu dans la réponse du
+serveur.

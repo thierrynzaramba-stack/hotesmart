@@ -38,9 +38,7 @@ function sansCommentaires (src) {
 // compte courant. Elles doivent refuser quand on est basculé.
 const NON_DELEGABLES = [
   'pages/settings.html',            // équipe et droits du compte de l'appelant
-  'pages/connexions.html',          // clés PMS — RLS `auth.uid()` stricte
   'pages/abonnement.html',          // facturation — domaine non délégable
-  'pages/compte.html',              // identité pure
   'pages/onboarding.html',          // l'onboarding est celui de la personne
   'pages/logement-nouveau.html',    // création d'un logement (V5, étape 4) :
                                     // geste de TITULAIRE, refusé en 403 à un
@@ -63,13 +61,14 @@ const NON_DELEGABLES = [
                                     // tout autre compte et un compte basculé en 403
   'apps/agent-ai/analyze.html',     // conversations + clé Beds24
   'apps/menages/prestataires.html', // public_tokens — réservé au titulaire
-    'apps/reservation-directe/index.html',     // liens de réservation et
+    'apps/reservation-directe/index.html'      // liens de réservation et
                                     // conditions d'annulation : réglage de la
                                     // VENTE, sur le compte propre.
-  'apps/reservation-directe/paiements.html'  // clé Stripe de l'hôte —
-                                    // `facturation`, non délégable : un
-                                    // collaborateur ne branche pas le
-                                    // compte qui reçoit l'argent.
+  // ⚠ `pages/connexions.html` et `apps/reservation-directe/paiements.html`
+  // étaient ici. Depuis les Réglages V5 (étape 2a), ce sont des RENVOIS vers
+  // `pages/settings.html`, qui porte la garde et que cette liste couvre : clés
+  // PMS, Brevo, Seam, et la clé Stripe qui branche le compte qui reçoit
+  // l'argent — rien de tout ça n'est devenu délégable.
 ]
 
 // Pages qui fonctionnent RÉELLEMENT sur le compte courant : elles ne doivent
@@ -205,6 +204,14 @@ test('RECENSEMENT : toute page authentifiée est classée', () => {
     'pages/airbnb-retour.html', 'pages/guide.html', 'pages/invitation.html',
     'pages/diagnostic.html', 'pages/channels-test.html',
     'pages/index.html',          // simple redirection vers /pages/aujourdhui (refonte UI V5, lot 1)
+    'pages/compte.html',         // simple redirection vers /settings?onglet=compte (Réglages V5,
+                                 // étape 1) : « Mon compte » est une rubrique de
+                                 // pages/settings.html, non délégable, qui porte la garde
+    'pages/connexions.html',     // simple renvoi vers /settings?onglet=connexions
+                                 // (Réglages V5, étape 2a) : la rubrique de
+                                 // pages/settings.html, non délégable, porte la garde
+    'apps/reservation-directe/paiements.html', // simple renvoi vers la carte Stripe
+                                 // de la même rubrique (Q3) — même garde
     'apps/menages/public.html',  // PWA prestataire : jeton, pas de session
     'apps/agent-ai/messagerie.html', // redirection vers /messages (lot 2 etape 4), aucune session
     'apps/agent-ai/config.html',     // redirection vers /messages (go de Thierry, 12 octobre, apres recette 2)
