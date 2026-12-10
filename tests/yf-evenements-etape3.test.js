@@ -322,7 +322,7 @@ test('LE TEST QUI COMPTE : le jour du rappel, notification et e-mail partent UNE
     compte: COMPTE,
     code: 'dates_evenement',
     bien: { id: BIEN, ref: 'p-1' },
-    donnees: { bien: 'La bulle', nom: 'Festival', debut: '2027-07-03', fin: '2027-07-18' },
+    donnees: { bien: 'La bulle', nom: 'Festival', debut: '2027-07-03', fin: '2027-07-18', aujourdhui: '2027-04-03' },
     chemin: `/apps/yield/evenements?bien=${BIEN}&evenement=${x.id}`,
     sujet: `dates_evenement:${x.id}`
   })
@@ -492,9 +492,28 @@ test('le texte du rappel dit le logement, l’événement et la période, dans l
   const d = { bien: 'La bulle', nom: 'Festival de jazz', debut: '2027-07-03', fin: '2027-07-18' }
   const fr = textes.rediger('dates_evenement', 'fr', d)
   assert.equal(fr.titre, 'Dates à préciser — La bulle')
-  assert.match(fr.corps, /« Festival de jazz » est réglé sur une période probable, du 03\/07 au 18\/07\./)
-  assert.match(textes.rediger('dates_evenement', 'en', d).corps, /07\/03 to 07\/18/)
+  assert.match(fr.corps, /« Festival de jazz » est réglé sur une période probable, du 03\/07(\/2027)? au 18\/07(\/2027)?\./)
+  assert.match(textes.rediger('dates_evenement', 'en', { ...d, aujourdhui: '2027-01-01' }).corps, /07\/03 to 07\/18\./)
   assert.match(textes.rediger('dates_evenement', 'es', d).titre, /Fechas por precisar/)
+  // ⚠ L'ANNEE SE DIT DES QUE LA PERIODE N'EST PAS CELLE-CI (decision de
+  // Thierry, 10 decembre 2026). Vecu : le premier rappel reel disait « du
+  // 20/11 au 21/11 » pour novembre 2027.
+  const loin = { ...d, debut: '2027-11-20', fin: '2027-11-21', aujourdhui: '2026-12-10' }
+  assert.match(textes.rediger('dates_evenement', 'fr', loin).corps, /du 20\/11\/2027 au 21\/11\/2027\./)
+  assert.match(textes.rediger('dates_evenement', 'en', loin).corps, /11\/20\/2027 to 11\/21\/2027\./)
+  assert.match(textes.rediger('dates_evenement', 'es', loin).corps, /del 20\/11\/2027 al 21\/11\/2027\./)
+  // A cheval sur deux annees : les deux se disent.
+  assert.match(textes.rediger('dates_evenement', 'fr', { ...d, debut: '2026-12-28', fin: '2027-01-03', aujourdhui: '2026-12-10' }).corps, /du 28\/12\/2026 au 03\/01\/2027\./)
+  // Dans l'annee en cours, rien ne change.
+  assert.match(textes.rediger('dates_evenement', 'fr', { ...d, aujourdhui: '2027-04-03' }).corps, /du 03\/07 au 18\/07\./)
+  // A cheval, dans les trois langues ; fin absente hors annee.
+  const cheval = { ...d, debut: '2026-12-28', fin: '2027-01-03', aujourdhui: '2026-12-10' }
+  assert.match(textes.rediger('dates_evenement', 'en', cheval).corps, /12\/28\/2026 to 01\/03\/2027\./)
+  assert.match(textes.rediger('dates_evenement', 'es', cheval).corps, /del 28\/12\/2026 al 03\/01\/2027\./)
+  assert.match(textes.rediger('dates_evenement', 'fr', { ...loin, fin: null }).corps, /période probable, le 20\/11\/2027\./)
+  // L'essai depuis les reglages porte le jour de PARIS : a 23 h 30 UTC le
+  // 31 decembre, c'est deja le 1er janvier.
+  assert.equal(textes.exemple('dates_evenement', Date.parse('2026-12-31T23:30:00Z')).aujourdhui, '2027-01-01')
   const cat = require('../lib/notifications/catalogue').evenement('dates_evenement')
   assert.deepEqual([cat.domaine, cat.ecriture, cat.urgent, cat.groupe], ['reglages', true, false, 'prix'])
   // Notification et e-mail par défaut (décision 5), SMS décoché.

@@ -252,6 +252,11 @@ d'Aujourd'hui (`api/ecran/aujourdhui.js`, bloc `dates_a_preciser`).
   Brevo l'a accepté, chercher en aval. Un passage qui tombe après avoir pris le
   jour écrit `echec`. Vidé au passage du lendemain. Deux passages simultanés :
   la dernière écriture gagne (accepté, rare).
+- **Le texte du rappel dit l'année** dès que la période n'est pas dans l'année
+  en cours (décision de Thierry, 10 décembre 2026) : « du 20/11/2027 au
+  21/11/2027 », jamais « du 20/11 au 21/11 » pour un événement d'un an plus
+  tard. `periodeDatee` (`lib/notifications/textes.js`), le jour de Paris passé
+  par le cron (`donnees.aujourdhui`).
 
 ## 11. Une seule porte : la page des événements (sous-lot 4d, étape 4, 9 décembre 2026)
 

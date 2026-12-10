@@ -2014,3 +2014,18 @@ sans nouvelle review :
 | 4 | deux passages simultanés : la dernière écriture gagne | accepté et écrit (KB) — rare, sans double envoi |
 | 5 | coupe à 50 lignes et `budget_atteint` muets | dans la ligne `bilan` (`tronque`, `budget_atteint`) |
 | 6 | passages suivants du même jour, `perdu` et `echec` non testés | testés ; la contre-épreuve rougit contre `09a65975` et contre `3ef8bc11` |
+
+**Ce que le journal de Brevo dit du 10 décembre** (lu le jour même) : les
+autres alertes du matin y sont, envoyées et délivrées à l'adresse de l'hôte ;
+**aucun « Dates à préciser » vers 9 h**. Or `cron_stats` compte, pour la tâche
+`retour_evenements` du passage de 08:00:24Z, **un appel à Brevo et un à
+`web.push.apple.com`**. Brevo a donc refusé l'e-mail, ou l'appel a échoué en
+route ; le motif n'a été gardé nulle part (`lib/notifications/envoi.js` ne
+retient que `email_echec`). Garder le motif de Brevo touche le point d'envoi de
+toutes les alertes : proposé au chef de file comme dette, hors de ce lot.
+
+**Le texte du rappel dit l'année** (décision de Thierry, 10 décembre 2026),
+dès que la période n'est pas dans l'année en cours : le rappel réel disait
+« du 20/11 au 21/11 » pour novembre 2027. `periodeDatee`
+(`lib/notifications/textes.js`), réservée à ce rappel ; le cron passe le jour
+de Paris (`donnees.aujourdhui`), l'essai depuis les réglages aussi.
