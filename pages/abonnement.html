@@ -147,6 +147,7 @@
 
 import { supabase, getUser, signOut } from '/shared/supabase.js';
 import { markOnboardingCompleted } from '/components/auth-guard.js';
+import { estAppAndroid } from '/shared/app-android.js';
 
 const MODULES = [
   {
@@ -226,6 +227,15 @@ if (!user) { window.location.replace('/pages/login.html'); throw new Error('not 
 await loadAndRender();
 
 async function loadAndRender() {
+  // ⚠ DANS L'APPLICATION ANDROID, NI OFFRE NI PAIEMENT (PWA lot 5, décision Q3
+  // de Thierry, docs/specs/spec-pwa-lot5-play-store.md §4 point 2). Le Play
+  // Store impose son propre paiement à toute application qui vend un
+  // abonnement, y compris par un bouton qui mène ailleurs ; l'application ne
+  // vend donc rien et dit seulement, SANS LIEN, où l'abonnement se gère. Le
+  // test vient AVANT toute lecture : rien des offres, des prix, des boutons
+  // Stripe ni du portail n'est construit. Le site, lui, vend normalement.
+  if (estAppAndroid()) { afficherConsultationSeule(); return; }
+
   // BETA : compte flague accounts.is_beta => aucun ecran de paiement. On affiche un etat
   // neutre et on n'affiche jamais les offres ni le checkout. (Table accounts possiblement absente.)
   try {
@@ -255,6 +265,12 @@ async function loadAndRender() {
   (subs || []).forEach(s => { subByModule[s.module] = s; });
 
   render(subByModule);
+}
+
+function afficherConsultationSeule() {
+  document.querySelector('.ab-subtitle').hidden = true;
+  content.className = '';
+  content.innerHTML = '<div class="ab-card"><div class="ab-desc">Votre abonnement se gère sur le site HôteSmart, depuis un navigateur.</div></div>';
 }
 
 function render(subByModule) {

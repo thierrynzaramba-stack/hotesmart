@@ -3,6 +3,7 @@
 // renderSidebar). Priorite : onboarding tant qu'il n'est pas fini, puis abonnement.
 // Auto-suffisant (styles inline) : ne depend pas de style.css.
 import { supabase, getUser } from '/shared/supabase.js'
+import { estAppAndroid } from '/shared/app-android.js'
 
 const DISMISS_KEY = 'hs_ob_banner_dismissed'
 
@@ -61,9 +62,12 @@ export async function renderOnboardingBanner() {
         text: 'Finalisez la configuration de votre compte' + step,
         cta: 'Reprendre', href: '/pages/onboarding.html'
       }
-    } else if (ob && ob.completed && !isBeta) {
+    } else if (ob && ob.completed && !isBeta && !estAppAndroid()) {
       // 2) Onboarding fini, hors beta, pas d'abonnement actif -> incitation abonnement.
       //    Beta : aucune incitation au paiement.
+      //    ⚠ Application Android : aucune non plus (PWA lot 5, Q3). « Voir les
+      //    offres » est un appel à acheter, et l'application ne vend rien
+      //    (shared/app-android.js). Le bandeau d'onboarding, lui, reste.
       const { data: gf } = await supabase
         .from('subscriptions')
         .select('status')
