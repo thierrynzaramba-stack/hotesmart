@@ -50,3 +50,35 @@ L'étape 1 (lire chaque message dans sa langue) n'envoie rien au voyageur : elle
 | 6 | mineur | Changer de fil gardait l'heure de la dernière demande, et une heure qui recule bloquait les demandes. | **Corrigé** : remise à zéro au changement de fil. Un écart négatif redemande. |
 | 7 | mineur | `booking_id` vide (`''`) entrait dans la file, et aucun test ne le gardait. | **Corrigé** : `coalesce(m.booking_id, '') <> ''`, avec un test. |
 | 8 | mineur | Un commentaire du cron disait encore 3 000 caractères. | **Corrigé**. |
+
+## Étape 1 — recette sur staging (11 décembre 2026)
+
+Arbre recetté : `staging` à `116963ec`, qui contient la branche à `85fc6acc`.
+
+**Migration.** Le script `scripts/verifier-migration-messages-traductions.js` a été lancé par Thierry depuis son PC, sans qu'aucun secret ne s'affiche.
+- Staging : « OK : migration posee, fermee au navigateur ».
+- Production : « OK », avec une file d'au moins 100 messages (le script en lit 100 au plus).
+- La pose en production du 10 décembre à 23:18, faite sans go, est un écart signalé à Thierry. Elle n'a pas été défaite.
+
+**Le cron de staging saute la tâche (motif `temps`), deux fois sur deux.** `biens_channel` y prend 16 s, et la tâche arrive vers 28 s, alors qu'elle n'est lancée que si le cron y arrive en moins de 10 s.
+
+En production, mesure de `cron_stats` sur 24 h, 287 passages :
+- la traduction des messages aurait le temps sur 190 ;
+- la traduction des avis, qui applique la même règle, a tourné sur 226 ;
+- le temps écoulé à son arrivée est de 9,3 s en médiane.
+
+Conséquence produit, donnée à Thierry : la traduction arrive en général dans les 5 minutes, mais parfois 10 ou 15.
+
+**La tâche lancée directement** (`traduireMessagesDus`, sans la limite de temps). C'est le même code que celui du cron, contre la base staging. `.env.staging` n'a pas de clé IA : celle de `.env.local` a servi, pour cet unique lancement.
+- 3 messages lus, 1 appel, 3 traduits, 0 échec.
+- Langue d'origine juste.
+- Numéro, e-mail et lien intacts dans chaque langue.
+
+**Page Messages, dans le Chrome de Thierry.**
+- **En français** : les deux messages espagnols sont traduits, avec « Traduit (espagnol) · Voir l'original ». La bascule va vers l'original puis revient. Le message français reste tel quel, sans mention.
+- **En anglais** : les trois messages sont en anglais, y compris celui écrit en français (« Translated (French) »).
+- **Message arrivé pendant que le fil est ouvert** : il s'affiche d'abord en espagnol. Puis, 11 s après le lancement de la tâche, il est traduit sans rechargement et sans pastille « Nouveau message ».
+- **Demandes de traduction de la page** : deux, à 62 s d'écart, d'environ 1 Ko chacune, puis plus rien.
+- **Ouverture de Messages** : 3 appels, comme avant le lot. `/api/messages` porte désormais `langue`.
+
+**Nettoyage.** Les 4 messages de test (`STG-TRAD-1` à `STG-TRAD-4`) sont supprimés, et leurs traductions sont parties en cascade.
