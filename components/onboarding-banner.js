@@ -72,7 +72,8 @@ export async function renderOnboardingBanner() {
       const active = gf && (gf.status === 'trialing' || gf.status === 'active' || gf.status === 'past_due')
       if (!active) banner = {
         text: 'Activez votre abonnement pour débloquer toutes les fonctionnalités',
-        cta: 'Voir les offres', href: '/pages/abonnement.html'
+        // Réglages › Abonnement depuis la refonte V5, étape 2b.
+        cta: 'Voir les offres', href: '/settings?onglet=abonnement'
       }
     }
   } catch (e) {
