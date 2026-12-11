@@ -1469,3 +1469,873 @@ commit »). Les défauts, tests et mineurs sont corrigés dans le commit suivant
 | 11. MINEUR — affirmation fausse sur la bascule Seam | corrigé dans §11.4 et dans le titre du test ; le message du commit ne se corrige pas |
 | 12. MINEUR — serrures supportées, tarif Seam, « Actualiser » | repris dans la rubrique, et inscrits dans §11.1 |
 | 13. MINEUR — divers | commentaire de `lib/connexions/etat.js` et d'`api/sms.js` corrigés ; « Connecter Brevo » ouvre la rubrique sur place ; `expediteursLus` retiré. Les deux points incertains (nom de logement des anciens SMS après une bascule de référence, `autocomplete` des champs de clé dans Chrome) passent en recette |
+
+## 13. Étape 2b — Abonnement (branche `reglages-v5-etape2b`, partie de `reglages-v5-etape2`)
+
+**Décision Q7 de Thierry (8 décembre 2026, soir) : « reprends tel quel, nous
+verrons à la fin la facturation ».** La rubrique reprend à l'identique les
+quatre cartes de modules de `/abonnement` (GuestFlow, Ménages, Serrures,
+Caution « Bientôt »), avec leurs prix et leurs gestes. ⚠ Elles ne disent pas le
+modèle que le serveur applique déjà : `lib/billing.js` crée un abonnement
+UNIQUE par logement (19 € les deux premiers, 15 € du 3e au 9e, 10 € dès le
+10e, essai de 15 jours sans carte) pour tout compte hors beta. Cet écart est
+connu, et il est renvoyé au chantier facturation : ce lot n'y touche pas, et
+**`api/stripe.js` n'est pas modifié**.
+
+### 13.1 Inventaire
+
+| Élément | Avant (`/abonnement`) | Après | Raison |
+|---|---|---|---|
+| Titre « Mon abonnement » et sous-titre « Activez les modules… essai gratuit de 15 jours » | en tête de page | titre : celui de la rubrique (« Abonnement ») ; sous-titre **conservé** en tête de la rubrique | les cinq rubriques portent leur nom |
+| Logo, « Mon compte », « Se déconnecter » | en-tête de la page | **retirés** | la coquille V5 les porte : menu ≡, rubrique Mon compte, bouton Se déconnecter |
+| Bandeaux de retour de Stripe : essai démarré (avec le module), paiement abandonné | `?success=true&module=` / `?canceled=true` | **conservés** | Stripe revient toujours sur `/pages/abonnement.html` : le renvoi transmet `success`, `canceled` et `module`, et rien d'autre |
+| Compte en beta : « aucun paiement requis » à la place des offres | lecture `accounts.is_beta` | **conservé** | — |
+| Erreur de chargement | bandeau avec le message technique brut | **conservée**, en texte simple | le message technique de la base ne parle pas à l'hôte |
+| Les quatre cartes : nom, étiquette « Requis » / « Bientôt », état en mot, prix et détail, description, échéance (fin d'essai, renouvellement ou fin, paiement en échec), quantité | `MODULES` codé dans la page | **conservées à l'identique**, textes dans les trois dictionnaires | Q7 |
+| « Démarrer mon essai gratuit » : fenêtre « Combien de … ? », 1 à 50, aide propre à GuestFlow et aux Serrures, « Redirection vers Stripe… » | `POST /api/stripe?action=create_checkout` | **conservé**, même appel | — |
+| « Gérer le paiement » / « Mettre à jour la CB » (portail Stripe) | `action=portal` | **conservés**, même appel | — |
+| « Annuler » : confirmation, puis accès conservé jusqu'à la fin de la période | `action=cancel_subscription` | **conservé**, même appel, état relu ensuite | — |
+| Messages d'erreur rendus par `/api/stripe` | bandeau | **conservés**, échappés | — |
+| Symboles ✓ et ⚠ dans les bandeaux et l'état « Paiement en échec » | texte | **retirés** ; le mot reste | règle V5 : aucun emoji |
+| Dates en `fr-FR` | `toLocaleDateString('fr-FR')` | **dans la langue de l'interface** | i18n V5 |
+| Quantité saisie | `Number(valeur) \|\| 1`, bornée à 1-50 | bornée à 1-50 **et entière** | une quantité à virgule partait telle quelle chez Stripe, qui la refuse |
+| Bandeau de retour : le module nommé par son identifiant (« pour menage ») | `escHtml(mod)` | nommé par son **titre** (« pour Ménages »), et seulement s'il est l'un des quatre | — |
+| Bouton de la fenêtre « Démarrer mon essai → » | flèche dans le libellé | **sans la flèche** | règle V5 : aucun symbole décoratif |
+| Pendant un appel : « Annuler » et le portail | cliquables | **désactivés** jusqu'à la réponse | un double clic envoyait deux demandes |
+| « Démarrer mon essai » : bouton bloqué sur « Redirection vers Stripe… » | jusqu'au départ de la page | **conservé** ; la fenêtre ne se ferme ni ne se rouvre pendant l'appel, et se libère au retour par « précédent » | relecture 1, constat 1 |
+| Fermer la fenêtre « Combien de … ? » | « Annuler » ou clic à côté | **plus Échap**, et le retour du téléphone vers la liste | — |
+| Messages d'erreur par défaut (« Erreur », « Erreur Portal ») | libellés techniques | phrases (« Une erreur est survenue. », « Le portail de paiement n'a pas pu s'ouvrir. ») | — |
+| Couleurs d’état | « Impayé » sans couleur | « Impayé » en **ambre**, comme « Paiement en échec » ; le bandeau « paiement abandonné » reste orange | un impayé demande un geste |
+| Lecture de `accounts` en panne | traitée comme « pas en beta » : les offres s'affichaient | **« Erreur de chargement »**, aucune offre ; un compte sans ligne reste « pas en beta » | relecture 1, constat 2 : la table est dans le schéma versionné, une erreur est une vraie panne |
+
+### 13.2 Case performance
+
+1. **Un écran = un endpoint : `/api/ecran/abonnement`.** Deux lectures en
+   parallèle : `accounts.is_beta` et les lignes `subscriptions` du compte.
+   L'ancienne page les faisait depuis le navigateur, plus une lecture de
+   session.
+2. **Donnée non urgente** : sans objet. L'état d'un abonnement est un état de
+   paiement : lu tel quel, jamais résumé.
+3. **Cache navigateur** : aucun (paiement : interdit de cache).
+4. **`private, no-store` avant le premier refus**, 405 compris (test).
+5. **Fichiers statiques** : le module de la rubrique
+   (`shared/reglages-abonnement.js`) suit le régime des autres modules partagés.
+6. **1000 lignes** : au plus une ligne `subscriptions` par module.
+7. **Budget** : 1 appel à l'ouverture de la rubrique, tenu par un test ;
+   `Server-Timing` porte le nombre de requêtes.
+8. **Mesure AVANT** (§4.0) : `/abonnement` 3 appels (Supabase), 20 838 octets,
+   370 ms. **APRÈS** (staging, 9 décembre 2026, mêmes conditions,
+   `/settings?onglet=abonnement` rechargée) : **2 appels** — `onboarding_state`
+   (`requireAuth`) et `/api/ecran/abonnement` (**331 octets** ;
+   `Server-Timing` : **3 requêtes**, 298 ms côté serveur) ; chargement 293 ms,
+   dernier appel terminé à 842 ms. Le document `/settings` (28 613 octets en
+   brotli) est commun aux cinq rubriques (§4.1, point 8).
+
+### 13.3 Sécurité
+
+- L'endpoint d'écran est réservé au titulaire : `facturation` ne se délègue
+  jamais, et l'ancienne page était non délégable.
+- Les gestes restent sur `/api/stripe`, inchangé : sa garde
+  `facturation: write` et son refus des comptes en beta tiennent.
+- Le renvoi de `/pages/abonnement.html` ne transmet que `success`, `canceled`
+  et `module`, et `module` seulement s'il est l'un des quatre identifiants.
+
+### 13.4 Mobile
+
+La rubrique suit la coquille (liste, puis rubrique) ; les cartes passent sur
+une colonne au téléphone, comme l'ancien écran sous 720 px.
+
+### 13.5 Recette du 9 décembre 2026 (staging, avec Thierry, captures montrées)
+
+Conformes : les quatre cartes reprises telles quelles (GuestFlow AI
+« Requis », Ménages, Serrures, Caution « Bientôt » et inactive), la fenêtre
+« Combien de biens ? » (ordinateur et téléphone, « Annuler » ne part pas chez
+Stripe), le bandeau vert au retour d'un essai démarré et le bandeau orange au
+retour d'un paiement abandonné (par l'ancienne adresse
+`/pages/abonnement.html?success=true&module=guestflow`, puis `?canceled=true`).
+
+**Le vrai parcours n'a pas pu se faire sur staging.** « Démarrer mon essai »
+(GuestFlow AI, 1 bien, go de Thierry) a été refusé par Stripe :
+`api/stripe.js` résout les tarifs des modules par leur `lookup_key`
+(`guestflow_base`…), et le compte Stripe de test branché sur staging n'en a
+aucun. Code inchangé par ce lot. **Décision de Thierry : le parcours (essai,
+retour, annulation, portail) se teste en production après le go**, où Stripe
+est aussi en mode test ; le premier geste dira si les tarifs y existent — s'ils
+manquent, l'ancienne page d'abonnement était déjà en panne en production.
+
+**Un défaut, corrigé sur cette branche (décision de Thierry, `d321e92e`)** :
+le refus s'affichait tel que Stripe l'écrit (« You must provide one of
+`price` or `price_data`… »), comme sur l'ancienne page. Un 5xx d'`/api/stripe`
+affiche désormais la phrase traduite (« Impossible d'ouvrir le paiement pour
+le moment. » pour l'essai, les replis existants pour l'annulation et le
+portail) ; un 4xx garde sa phrase écrite pour l'hôte ; le détail reste au
+journal du serveur.
+
+## 14. Étape 2b — Relecture 1 (agent distinct, 8 décembre 2026) — rapport mot pour mot
+
+> # Relecture 1 — Réglages V5, étape 2b (rubrique Abonnement)
+>
+> - **Arbre lu** : `/home/claude/hotesmart-reglages-2b` (aucun autre clone ni worktree ouvert)
+> - **Branche** : `reglages-v5-etape2b` (HEAD = `824a7172981ef0a6f6cef6627556099a83b6aafa`)
+> - **Plage** : `e76e89e460c504bf99487a1ff7ca39db6106d0ed..824a7172981ef0a6f6cef6627556099a83b6aafa` (un commit, 15 fichiers)
+> - Lecture seule : aucun fichier modifié. Les sondes ont été lancées en `node -e` sur le banc `tests/outils/banc-reglages.js`, sans rien écrire dans l'arbre.
+>
+> **Aucun constat de sécurité** (fuite entre comptes, contournement de garde, injection). Deux constats ARGENT, deux DÉFAUTS, des trous de tests et des mineurs.
+>
+> ---
+>
+> ## 1. ARGENT — un essai peut partir deux fois vers Stripe (bouton réactivé pendant la redirection, Échap pendant l'appel)
+>
+> **Où** : `shared/reglages-abonnement.js:191-194` (le `finally` du bouton de confirmation), `:158` (`ouvrirFenetre` réactive le bouton), `:163-171` (fermeture par Échap ou par un clic à côté).
+>
+> **Ce qui se passe** :
+>
+> - (a) Après une réponse correcte de `create_checkout`, `o.aller(url)` affecte `location.href`, puis le `finally` **réactive tout de suite** le bouton et remet le libellé « Démarrer mon essai ». La fenêtre reste ouverte. Tant que Stripe Checkout n'a pas fini de charger (de quelques centaines de millisecondes à quelques secondes), un nouveau clic envoie un **second** `POST /api/stripe?action=create_checkout`. Sur le banc : 1er clic → `disabled=false`, texte « Démarrer mon essai », fenêtre ouverte ; 2e clic → **2 create_checkout**, 2 navigations.
+>   L'ancienne page laissait le bouton désactivé sur « Redirection vers Stripe… » en cas de succès : elle ne le réactivait que dans ses branches d'erreur. La spec §13.1 (ligne 1173) écrit « Redirection vers Stripe… » **conservé**, alors que ce libellé disparaît justement pendant la redirection.
+> - (b) Si on appuie sur Échap, ou si on clique à côté, **pendant** l'appel, la fenêtre se ferme mais l'appel continue. L'hôte croit avoir abandonné et part quand même chez Stripe. Pire : en ouvrant ensuite « Démarrer » sur un autre module, `ouvrirFenetre` remet `disabled = false` alors que le premier appel est encore en vol, ce qui permet un second appel en parallèle. Sur le banc : Échap pendant l'appel « menage », puis « serrure » → **2 create_checkout en vol, 2 navigations**. L'ancienne page ne réactivait pas le bouton en rouvrant la fenêtre : le second appel y était bloqué.
+>
+> **Pourquoi c'est de l'argent** : tant qu'aucune ligne `subscriptions` n'existe (premier essai), `/api/stripe` crée un **client Stripe** à chaque `create_checkout`. Deux appels donnent deux clients et deux sessions Checkout, dont un client orphelin chez Stripe. L'hôte peut aussi atterrir sur le paiement d'un module qu'il pensait avoir abandonné.
+>
+> **Proposition** :
+> - en cas de succès, ne rien réactiver : déplacer la remise à zéro du bouton dans les deux branches d'erreur, comme l'ancienne page ;
+> - tenir un drapeau « en cours » dans `monterAbonnement` : pendant l'appel, Échap et le clic à côté ne ferment pas la fenêtre, et `ouvrirFenetre` refuse de s'ouvrir ;
+> - sur `pageshow` avec `persisted` (retour arrière depuis Stripe, page restaurée du cache du navigateur), fermer la fenêtre et remettre le bouton.
+>
+> Même mécanisme, sans effet d'argent, pour le portail (`:218`) : le bouton se réactive pendant la redirection, et un second clic ouvre une seconde session de portail. MINEUR.
+>
+> ## 2. ARGENT (à trancher) — une lecture de `accounts` en panne fait proposer les offres à un compte en beta
+>
+> **Où** : `api/ecran/abonnement.js:18-22` et `:63` (`beta: !compteLu.error && …`) ; le test `tests/abonnement-ecran.test.js:130-132` fige ce choix.
+>
+> **Ce qui se passe** : si la lecture de `accounts` échoue (panne passagère de la base ou du réseau) → `beta: false` → les quatre cartes s'affichent avec « Démarrer mon essai gratuit » pour un compte **en beta**. C'est précisément le cas que la relecture devait chercher (« un écran qui proposerait Démarrer… à un compte en beta, lecture en panne »).
+>
+> **Pourquoi l'argument de parité est affaibli** : le commentaire justifie ce choix par « la table a longtemps pu manquer ». Or le schéma initial versionné des migrations définit maintenant `accounts.is_beta boolean NOT NULL DEFAULT false`. Une erreur sur cette lecture n'est donc plus une table absente, c'est une vraie panne. Le risque reste limité : au clic, `/api/stripe` relit `accounts` et refuse en 403 si la lecture passe cette fois. Mais si cette seconde lecture échoue aussi, le serveur laisse partir le paiement.
+>
+> **Point de procédure** : l'écart est documenté dans le code mais pas dans la spec §13.1 (ligne 1170, « conservé », sans mot sur la panne).
+>
+> **Proposition** (décision de Thierry) :
+> - `compteLu.error` → `beta: null` ;
+> - dans `rendre`, `beta == null` affiche « Erreur de chargement », sans offre ;
+> - une ligne absente (`data === null`, sans erreur) reste « pas en beta », ce qui est légitime ;
+> - adapter le test.
+>
+> À défaut, inscrire le choix dans §13.1 avec sa raison.
+>
+> ## 3. DÉFAUT — au téléphone, le retour laisse la fenêtre « Combien de… ? » ouverte par-dessus la liste
+>
+> **Où** : `pages/settings.html:770-777` (`montrerListe` ne ferme que `#overlay`), `:779` (`ouvrirRubrique`), `:838` (`popstate`). `shared/reglages-abonnement.js:221` n'expose pas de fermeture.
+>
+> **Ce qui se passe** : au téléphone, on ouvre Abonnement (l'adresse est poussée), on touche « Démarrer » (la fenêtre s'ouvre), puis on fait le retour du téléphone → `popstate` → `montrerListe()`. La vue passe à `liste`, l'adresse à `''`, et **la fenêtre reste ouverte**. Mesuré au banc avec `minuteurs: true` : `vue liste`, fenêtre `open` = true. Son bouton reste actif et part chez Stripe. C'est le défaut que la relecture 1 de l'étape 1 (constat 2) avait fermé pour la fenêtre d'un profil.
+>
+> **Proposition** : que `monterAbonnement` rende aussi `fermer`, et que `montrerListe` et `ouvrirRubrique` (quand `nom !== 'abonnement'`) l'appellent. Ajouter le test, calqué sur « relecture 1, constat 2 » de `tests/reglages-v5.test.js`.
+>
+> ## 4. DÉFAUT — un message de la rubrique reste affiché à tort quand on y revient
+>
+> **Où** : `pages/settings.html:788` (`message('')` ne vide que `#msg`) et `:1778-1790` (`ouvrirAbonnement`). `#msg-abonnement` n'est jamais vidé à l'ouverture.
+>
+> **Ce qui se passe** : « Gérer le paiement » → refus « Aucun compte de facturation trouvé ». On passe à Mon compte, puis on revient sur Abonnement : l'état est relu, mais **le message d'erreur est toujours là** (mesuré au banc). Même chose pour le bandeau « Votre essai gratuit a démarré pour Ménages », qui survit à tous les allers-retours. Le test `tests/reglages-abonnement.test.js:288` masque le message **à la main** avant de rouvrir la rubrique. Il vérifie bien que le bandeau n'est pas redit, mais il cache que le message persiste.
+>
+> **Proposition** : vider `#msg-abonnement` à chaque ouverture de la rubrique, sauf à la première quand le bandeau de retour de Stripe vient d'être posé.
+>
+> ## 5. TEST — les cas des constats 1, 3 et 4 ne sont pas couverts
+>
+> - `tests/reglages-abonnement.test.js:157-178` vérifie la navigation vers Stripe, mais ni l'état du bouton après la navigation, ni la fenêtre. Le constat 1 (a) passe donc au vert. À ajouter :
+>   - après la navigation, le bouton reste désactivé sur « Redirection vers Stripe… » ;
+>   - Échap ou un clic à côté pendant l'appel ne ferme pas la fenêtre, ou n'envoie rien vers Stripe ;
+>   - rouvrir la fenêtre pendant un appel ne réactive pas le bouton.
+> - Aucun test ne couvre le retour du téléphone avec la fenêtre ouverte (constat 3), ni le message périmé (constat 4).
+> - `tests/abonnement-ecran.test.js:130-132` fige la règle du constat 2 : à changer si Thierry tranche dans l'autre sens.
+>
+> ## 6. À SIGNALER, PRÉEXISTANT (pas une régression du lot) — au retour de Stripe, l'écran peut redire « Démarrer » pour le module qu'on vient de prendre
+>
+> **Où** : `pages/settings.html:1778-1790`, `shared/reglages-abonnement.js:132-138`.
+>
+> Au retour (`?success=true&module=menage`), la rubrique relit `subscriptions` immédiatement. Si le webhook `checkout.session.completed` n'est pas encore arrivé, la carte Ménages affiche « Non activé » et « Démarrer mon essai gratuit » sous le bandeau « Votre essai gratuit a démarré pour Ménages ». Un nouveau clic passe le contrôle « déjà une souscription » du serveur, faute de ligne, et peut ouvrir un second abonnement avec un second essai.
+>
+> C'est **identique** à l'ancienne page, donc conforme à Q7 : je ne le compte pas comme constat du lot. Je le signale parce qu'il touche l'argent. Piste peu coûteuse, à décider plus tard : quand `success=true&module=X` est présent, ne pas proposer « Démarrer » sur X tant qu'aucune ligne n'est lue, ou relire une fois après quelques secondes. Fréquence réelle non mesurée (**incertain**).
+>
+> ## 7. MINEUR — écarts avec l'ancienne page non inscrits dans la spec §13.1
+>
+> Tous sont visibles, aucun n'est dangereux. Il suffit de les inscrire, ou de revenir à l'identique.
+>
+> - La flèche de « Démarrer mon essai → » (bouton de la fenêtre) disparaît : la ligne 1177 ne cite que ✓ et ⚠.
+> - Le libellé « Redirection vers Stripe… » n'est pas tenu pendant la redirection (constat 1).
+> - « Annuler » et le portail sont désactivés pendant l'appel (nouveau, plutôt mieux).
+> - Échap ferme la fenêtre (nouveau).
+> - Textes de repli changés :
+>   - « Erreur » → « Une erreur est survenue. » ;
+>   - « Erreur Portal » → « Le portail de paiement n'a pas pu s'ouvrir. » ;
+>   - « Erreur de création du paiement » prend un point final.
+> - Couleurs :
+>   - le bandeau « paiement abandonné » passe d'orange (`warning`) à gris (`info`) ;
+>   - l'état `unpaid` devient ambre (il était sans couleur avant, `pages/settings.html:212`) ;
+>   - `incomplete` et `incomplete_expired` passent au gris.
+> - Si `success=true` et `canceled=true` arrivent ensemble, c'est maintenant « succès » qui l'emporte (avant : « abandon »). Sans portée réelle.
+>
+> ## 8. MINEUR — divers
+>
+> - `shared/i18n/es.json:2306` : « ¿Cuántos {unite}? » donne « ¿Cuántos cerraduras? » dans la fenêtre des Serrures (accord en genre). Proposition : « ¿Cuántas unidades? », ou une clé par unité.
+> - `pages/settings.html:1826` : le menu ≡ « Outils » des Réglages mène encore à `/abonnement`. Depuis la page Réglages elle-même, cela recharge toute la page par le renvoi pour arriver sur une rubrique qu'on pourrait ouvrir sur place. Même précédent que `/connexions` à l'étape 2a, et section provisoire : à retirer à l'étape 3.
+> - Spec §13.2, point 8 : la mesure APRÈS est renvoyée « en recette ». La règle demande trois nombres mesurés ; à compléter avant le go prod.
+>
+> ---
+>
+> ## Vérifié et trouvé juste
+>
+> - **Garde de l'endpoint**
+>   - `private, no-store` est posé avant le 405, et avant le 403 du membre.
+>   - Un membre délégué est refusé en 403 par `estTitulaireDuCompte` **avant** toute lecture de `accounts` ou `subscriptions`. Le test retire la vérification si on l'enlève, il n'est donc pas creux.
+>   - Les deux lectures sont bornées par `user_id` = compte et partent en parallèle.
+>   - Colonnes : celles de l'ancienne page, ni identifiant d'abonnement ni client Stripe.
+>   - Une panne de `subscriptions` rend `null`, donc « Erreur de chargement » et aucune carte.
+>   - Une exception rend 500 sans détail.
+>   - La page n'envoie aucun `X-Compte`.
+> - **Injection** : tout ce qui entre dans `innerHTML` passe par `esc` : état inconnu, quantité, textes traduits. Les classes viennent d'une liste fermée, `data-module` vient de constantes. Les messages de `/api/stripe` et le bandeau de retour passent par `textContent`.
+> - **Quantité** : toujours un entier entre 1 et 50 (`''`, `0`, `-3`, `2.7`, `80`, `abc`, `1e3` sondés).
+> - **Lecture en panne, réseau coupé, 401/403/500, corps non JSON** : aucune carte, jamais « Démarrer ».
+> - **Compte en beta** : aucune carte.
+> - **Renvoi `pages/abonnement.html`**
+>   - Il ne va que vers `/settings?…` (pas de redirection ouverte).
+>   - Il ne transmet que `success=true`, `canceled=true` et un module parmi les quatre, encodés par `URLSearchParams`.
+>   - `noscript` reste sûr.
+> - **Retour de Stripe, de bout en bout** :
+>   - `success_url`, `cancel_url` et `return_url` pointent toujours sur `/pages/abonnement.html` ;
+>   - le renvoi mène à `/settings?onglet=abonnement&…` ;
+>   - la rubrique s'ouvre après la garde et dit le bandeau une seule fois ;
+>   - l'adresse est nettoyée en `?onglet=abonnement`, et le retour du bouton de l'en-tête au téléphone ramène à la liste ;
+>   - le retour du portail n'affiche aucun bandeau, comme avant.
+> - **Parité des gestes et des libellés, état par état** : aucun, `trialing`, `active`, `active` avec fin de période, `past_due`, `unpaid`, `canceled`, `incomplete`, `incomplete_expired`, état inconnu, et Caution dans tous les états. Les échéances, la quantité et les prix sont identiques à `renderCard` de `e76e89e4`.
+> - **Échap** : le gestionnaire n'agit que si `#abo-fenetre` est ouverte. La page n'a aucun gestionnaire Échap pour `#overlay`, donc aucune fenêtre ne ferme l'autre.
+> - **Budget** : un appel à l'ouverture, aucun avant la garde (tests). `abonnement.js` est bien exempté dans `tests/ecrans-sans-biens-archives.test.js`, il ne lit pas `properties`.
+> - **Tests lancés** :
+>   - `tests/reglages-abonnement.test.js`, `tests/abonnement-ecran.test.js`, `tests/reglages-v5.test.js`, `tests/pages-non-delegables.test.js`, `tests/ecrans-sans-biens-archives.test.js` → **109/109** ;
+>   - six fichiers voisins (cache privé, budget, cache d'écran, contexte d'écran, masquage `hidden`, balises) → **76/76** ;
+>   - `scripts/i18n-check.js` → 2317 clés dans les trois langues.
+
+### Suite donnée
+
+Aucun constat de SÉCURITÉ (fuite entre comptes, contournement de garde,
+authentification) : pas de re-relecture. Tout est corrigé dans le commit
+suivant, sauf ce qui est dit.
+
+| Constat | Suite |
+|---|---|
+| 1. ARGENT — un essai peut partir deux fois | corrigé : le bouton reste bloqué sur « Redirection vers Stripe… » après la réponse (seul un échec rend la main) ; pendant l'appel, la fenêtre ne se ferme pas (Échap, Annuler, clic à côté, retour du téléphone) et ne se rouvre pas sur un autre module ; au retour par « précédent » (cache de navigation), elle se libère. Test qui rougit contre `824a7172` |
+| 2. ARGENT — une panne de lecture de `accounts` affiche les offres | corrigé dans le sens proposé : `beta: null` sur une panne, et l'écran dit « Erreur de chargement » ; un compte sans ligne reste « pas en beta ». C'est un choix technique (que dire quand une lecture échoue), sans effet sur ce que voit un compte qui se lit normalement ; inscrit au §13.1. Tests |
+| 3. DÉFAUT — au téléphone, la fenêtre reste ouverte sur la liste | corrigé : le retour vers la liste ferme la fenêtre (sauf pendant un appel) ; test |
+| 4. DÉFAUT — un message périmé survit aux allers-retours | corrigé : la rubrique efface son message à chaque ouverture ; le test qui le masquait à la main ne le fait plus, et un test le tient |
+| 5. TEST | couverts : quatre tests ajoutés, et le test de la beta suit le constat 2 |
+| 6. Préexistant — au retour de Stripe avant le webhook, la carte peut reproposer « Démarrer » | non changé (identique à l'ancienne page, Q7) ; inscrit au registre : **dette 188** (numéro donné par le chef de file le 8 décembre 2026) |
+| 7. MINEUR — écarts non inscrits | inscrits au §13.1 ; le bandeau « paiement abandonné » redevient orange, comme avant |
+| 8. MINEUR — espagnol, menu ≡, mesure APRÈS | espagnol corrigé (« ¿Qué cantidad de {unite}? ») ; l'entrée « Outils » du menu ≡ part avec l'étape 3 ; la mesure APRÈS se fait en recette |
+
+## 15. Étape 3 — menu ≡ sans Outils, codes d'accès sur la fiche, fin de l'envoi manuel de SMS (branche `reglages-v5-etape3`, partie de `reglages-v5-etape2b`)
+
+Statut : **inventaire écrit le 9 décembre 2026 ; Q8, Q9 et Q10 tranchées le
+même soir (§15.6)**. Rappel des décisions : D1, D2, Q1, Q2,
+Q2 bis, Q4 (§1 et §6).
+
+### 15.1 Le menu ≡ (D1, D2, Q4)
+
+| Élément | Sort | Où, et pourquoi |
+|---|---|---|
+| Section « Outils » et son libellé, et le libellé « Général » qui la séparait du reste | **retirés** de `shared/nav.js` | D1 |
+| Outils › YieldFlow | **retiré** | D2 : la page Calendrier porte déjà son lien (« Tarification », `/apps/yield/prix`) |
+| Outils › Serrures, SMS, Connexions, Abonnement | **retirés** | rubriques de Réglages (D3) ; les codes d'accès vont sur la fiche du logement (Q1), l'envoi manuel de SMS disparaît (Q2) |
+| Outils › Réservation directe | **déplacée : entrée propre du menu**, titulaire seul | Q4 ; `options.directe`, par défaut `options.reglages` (titulaire), sur le modèle de `options.charges` |
+| La liste « Outils » recopiée dans huit pages (`aujourdhui`, `calendrier`, `logements`, `logement`, `logement-nouveau`, `messages`, `menages`, `settings`) | **retirée** | plus de section ; `renderMenu` n'en reçoit plus |
+| Clés `nav.tools`, `nav.account_menu`, `nav.tool_*` | **retirées** des trois dictionnaires, sauf `nav.tool_direct` renommée `nav.direct` | plus aucun texte ne les porte |
+
+### 15.2 Les codes d'accès sur la fiche du logement (Q1)
+
+**Ce qu'est la serrure d'un logement aujourd'hui.** Le cœur porte le lien :
+`property_locks` (logement, rôle) → `locks` (`seam_device_id`, `label`,
+`brand`). La fiche lit déjà ce lien (`lib/logement/lecture.js`,
+`lireSerrures`) et affiche « Serrure : N » dans son bloc Réglages. Les codes
+automatiques des arrivées passent par lui (`lib/cron-arrival-code.js`).
+`/apps/serrures`, lui, ne le lit **pas** : il liste **tous** les appareils de
+la clé Seam, rattachés ou non.
+
+Inventaire de `/apps/serrures`, onglet Serrures, appareil par appareil :
+
+| Élément | Sort |
+|---|---|
+| Nom de l'appareil, marque | conservés : une ligne par serrure du logement (nom et marque du cœur) |
+| Verrouillée / ouverte, batterie, mode « connecté » ou « hors ligne » et son explication (codes hors ligne ni modifiables ni supprimables) | conservés, lus chez Seam **à l'ouverture** de la fenêtre des codes (temps réel, §15.4) |
+| Identifiant technique de l'appareil (`device_id`) affiché | **retiré** : il ne sert qu'au code, et le client n'en a plus besoin (§15.5) |
+| « Générer code » : voyageur, début, fin, défaut maintenant → +7 jours ; le code affiché, « Copier » | conservés — à la minute, en **heure locale** (l'ancienne page pré-remplissait l'heure UTC dans un champ local, donc décalée d'une à deux heures) ; un numéro encore en calcul chez Seam est dit, pas inventé |
+| « Voir codes » : nom, code, dates ; « Supprimer » (refusé pour un code hors ligne) avec confirmation | conservés |
+| État vide « module optionnel » avec « Configurer Seam » | **déplacé** : un logement sans serrure dit « Aucune serrure » (déjà le cas) ; la clé se règle dans Réglages › Connexions |
+| Onglet Configuration (clé, activer) | **déjà déplacé** dans Réglages › Connexions (étape 2a) |
+
+Un appareil Seam **non rattaché à un logement** n'apparaît sur aucune fiche
+(§15.6, question Q9).
+
+### 15.3 Le SMS manuel (Q2, Q2 bis)
+
+- `/apps/sms` (envoi à la main, modèles rapides) : **retiré**, la page devient
+  un renvoi vers Réglages › Connexions, sur la carte Brevo (l'historique y est
+  en lecture depuis l'étape 2a).
+- L'envoi HTTP de `/api/sms` (POST sans `action`) : **retiré**, plus aucun écran
+  ne l'appelle (recensé : seul `apps/sms/index.html`). `sendSms`, exportée et
+  utilisée par les alertes, les ménages et les notifications, **reste** : seule
+  la porte HTTP ferme (« pas de porte sans écran », Q2).
+
+### 15.4 Case performance
+
+1. **Un écran = un endpoint** : la fiche garde `/api/logement` (inchangé).
+   Les codes et l'état des serrures ne s'y ajoutent **pas** : ils coûtent un
+   appel à Seam par serrure et ne servent qu'à qui les demande. Ils se lisent
+   **à l'ouverture** de la fenêtre « Codes d'accès », en **un** appel
+   (`GET /api/serrures?action=logement&bien=<uuid>`), qui interroge Seam en
+   parallèle pour les serrures du logement.
+2. **Donnée non urgente** : sans objet — codes et état d'une serrure sont du
+   temps réel.
+3. **Cache navigateur** : **interdit** (un code d'accès) ; la fenêtre relit à
+   chaque ouverture.
+4. **`private, no-store`** sur l'action `logement`, posé avant le premier refus.
+5. **Fichiers statiques** : le module de la fenêtre suit le régime des modules
+   partagés.
+6. **1000 lignes** : les serrures d'un logement sont lues bornées par le
+   logement ; les codes viennent de Seam, une page par serrure (la réponse de
+   Seam n'est pas paginée côté HôteSmart : borne dite, à vérifier en recette).
+7. **Budget** : la fiche ne fait aucun appel de plus à son ouverture (test) ;
+   la fenêtre, un seul (test) ; `Server-Timing` porte les requêtes. Côté
+   serveur, `codes_acces` (Q13) ajoute à la fiche une à deux lectures du
+   cœur, en parallèle des autres, et seulement pour un profil qui a
+   `reservations` en écriture (test : aucune lecture des serrures sinon).
+8. **Mesure AVANT** (production, 9 décembre 2026, Resource Timing, page
+   rechargée) : `/apps/serrures` **10 appels** au chargement (1 `/api`
+   — `serrures?action=config`, 334 octets — et 9 lectures Supabase, dont
+   celles de l'ancien menu), chargement 1 239 ms, dernier appel à 3 315 ms ;
+   puis, à l'onglet Serrures, `action=locks` (Seam), et un appel `codes` par
+   serrure dépliée. **APRÈS** (staging, 11 décembre 2026, `d6421e5b`,
+   Resource Timing, fiche « Recette — Création V5 ») : la fiche fait **un
+   seul appel** `/api` (`/api/logement?id=`, 1 265 octets, `private,
+   no-store`) et 2 lectures Supabase (session) ; chargement 473 ms, dernier
+   appel à 1 747 ms ; `codes_acces: false` — staging n'a aucune serrure
+   rattachée à un compte, donc pas de bouton, et la fenêtre ne s'y mesure
+   pas : **sa mesure (un appel, `Server-Timing` requêtes et appels Seam) se
+   fait en production, avec Thierry, sur une vraie serrure.**
+   Recette du même jour, conforme : `/apps/serrures` → `/logements`,
+   `/apps/sms` → `/settings?onglet=connexions#brevo`, menu ≡ sans section
+   « Outils » (Réglages, Avis, Charges, Réservation directe, Aide,
+   Déconnexion), ancien menu latéral repointé vers les rubriques de
+   Réglages et sans « Booking & Airbnb ».
+
+Menu ≡ et `/apps/sms` : sans objet au-delà du point 8 (un renvoi ne lit rien).
+
+### 15.5 Sécurité
+
+- **Le client ne désigne plus un appareil Seam.** Aujourd'hui `generateCode`,
+  `codes` et `deleteCode` prennent un `lock_id` (identifiant Seam) venu du
+  client, et seule la clé Seam les borne. Sur la fiche, le client désigne un
+  **logement** et une **serrure du cœur** (`locks.id`) ; le serveur vérifie que
+  la serrure est rattachée à ce logement, sur ce compte, et en déduit
+  l'appareil.
+- **La garde devient celle du logement.** Les actions de codes restent du
+  domaine `reservations`, **en écriture pour les trois — lire compris**
+  (Q11) : un code ouvre la porte, le voir c'est pouvoir s'en servir. Et le
+  logement est la ressource : un membre limité à un logement ne touche plus
+  aux serrures des autres. Aujourd'hui, sans ressource, il le pouvait. La clé
+  Seam utilisée est celle du compte du logement (le titulaire) : c'est la
+  délégation voulue.
+- **Supprimer un code** : le serveur vérifie chez Seam que le code appartient
+  bien à l'appareil de cette serrure avant de le supprimer.
+- Les anciennes actions à `lock_id` libre (`locks`, `codes`, `generateCode`,
+  `deleteCode`) n'ont plus d'écran après le renvoi d'`/apps/serrures` :
+  **retirées**, et leur appel rend 400 « Action non reconnue » (test).
+  `generateAccessCode`, exportée, n'avait aucun autre appelant (mesuré par
+  `git grep`) : retirée avec elles ; `getSeamKey` reste.
+- **Un code hors ligne ne se supprime pas** : le serveur le refuse en 409
+  (`hors_ligne`) avant tout appel de suppression, et la fenêtre n'en propose
+  pas le geste.
+- Le code d'accès n'est jamais mis en cache, ni journalisé en clair côté
+  serveur.
+
+### 15.6 Questions à trancher (une par une)
+
+- **Q8 — Où mène l'ancienne adresse `/apps/serrures`** une fois la page
+  retirée ? Ce qu'elle portait est maintenant à deux endroits : la clé dans
+  Réglages › Connexions, les codes sur la fiche de chaque logement.
+  **Tranchée le 9 décembre 2026 : la liste des logements** (`/logements`) —
+  les codes se font logement par logement.
+- **Q9 — Une serrure Seam non rattachée à un logement** n'apparaît plus
+  nulle part pour générer un code à la main (aucun écran ne fait le
+  rattachement aujourd'hui). À mesurer en production avant de trancher : les
+  appareils de la clé contre les serrures des fiches.
+  **Mesuré en production le 9 décembre 2026** (lecture seule, compte de
+  Thierry) : la clé Seam porte **3** appareils. « Au 23 » est rattaché à Cœur
+  de vie 23 (rôle `main`), « La bulle » à La bulle (`main`), « Le 39
+  Colomiers » à **aucun** logement — Colomiers est archivé ; Ofuro Futari n'a
+  pas de serrure. **Tranchée le même soir : acceptable.** La serrure de
+  Colomiers ne reçoit plus de code manuel ; on la rattachera le jour où elle
+  resservira. (Au passage : `/apps/serrures` affichait l'état vide alors que
+  l'API rendait les trois appareils — un défaut de l'ancienne page, qui part
+  avec elle.)
+- **Q10 — L'ancien menu** (`components/sidebar.js`, encore porté par une
+  quinzaine d'anciennes pages) : ses entrées « Connexions », « Beds24 »,
+  « Booking & Airbnb », « Seam Serrures », « Brevo SMS », « Mon compte »,
+  « Abonnement » mènent à des pages devenues des renvois. Les repointer vers
+  les rubriques (et retirer « Booking & Airbnb », Q5), ou retirer l'ancien menu
+  lui-même (ce qui demande de passer ces pages à la coquille V5, hors lot) ?
+  **Tranchée le 9 décembre 2026 : repointer les entrées.** Chacune mène à sa
+  rubrique ; « Booking & Airbnb » est retirée ; l'ancien menu reste sur ces
+  pages.
+- **Q11 — Qui voit et génère les codes d'un logement ?** Le titulaire seul,
+  ou aussi un membre délégué sur ce logement ?
+  **Tranchée le 9 décembre 2026 : les membres avec droit Réservations** — un
+  membre qui peut modifier les réservations de ce logement peut aussi voir,
+  générer et supprimer ses codes. Lire demande donc `reservations` **en
+  écriture** (§15.5), et le bouton « Codes d'accès » de la fiche suit le même
+  droit que « Publier mes prix » (masquage doublé de la garde serveur : 403).
+- **Q12 — Une serrure rattachée à deux logements** (porte d'immeuble) : un
+  membre limité à l'un des deux voit-il et génère-t-il ses codes ? (Question
+  née du constat 1 de la relecture 1, §15.8.)
+  **Tranchée le 9 décembre 2026 : non.** Pour un membre limité, une serrure
+  rattachée AUSSI à un logement hors de son périmètre est écartée — elle
+  n'apparaît pas dans la fenêtre, et générer ou supprimer sur elle rend 404,
+  sans appel à Seam. Le titulaire et un membre « tous les logements » la
+  gardent. Cela ferme la voie du RATTACHEMENT du constat 1 : une serrure
+  qu'un membre rattacherait à son logement reste rattachée au sien, donc
+  écartée. **La voie de l'APPAREIL** (relecture 2, constat 1, §15.9) est
+  fermée par Q14 : seul le titulaire écrit une serrure.
+- **Q13 — Le droit du bouton « Codes d'accès »** : `reservations` en écriture
+  seul, ou en plus `reglages` en lecture (le bloc des serrures) ? (Constat 4.)
+  **Tranchée le 9 décembre 2026 : `reservations` en écriture seul.** La fiche
+  (`GET /api/logement?id=`) descend `codes_acces` : `true` si ce logement a une
+  serrure dont CE profil peut gérer les codes (même règle que Q12), `false`
+  sinon, `null` en cas de panne. Le bouton s'affiche sur `codes_acces === true`
+  et `peutPublier`, même quand le bloc des serrures est refusé. La garde
+  serveur reste `reservations` en écriture.
+
+### 15.7 Mobile
+
+La fiche du logement et sa fenêtre suivent la coquille (une colonne au
+téléphone) ; la fenêtre des codes se lit et s'utilise au doigt (champs date et
+heure natifs).
+
+### 15.8 Relecture 1 (9 décembre 2026) — rapport copié tel quel
+
+Relecture par un agent distinct, sur `/home/claude/hotesmart-reglages-3`,
+branche `reglages-v5-etape3`, plage
+`7543748e8fc85d6148a7e978108a25c4552bb07c..15e04130bfee1110bfa0d08a41eae3e93d4ec176`.
+Tous les fichiers cités figurent dans le diff de la plage. Suites données
+sous le rapport.
+
+````markdown
+# Relecture 1 — Réglages V5, étape 3
+
+- **Arbre lu** : `/home/claude/hotesmart-reglages-3` (aucun autre arbre ouvert)
+- **Branche** : `reglages-v5-etape3`
+- **SHA de tête lu** : `15e04130bfee1110bfa0d08a41eae3e93d4ec176`
+- **Plage** : `7543748e8fc85d6148a7e978108a25c4552bb07c..15e04130bfee1110bfa0d08a41eae3e93d4ec176` (6 commits, 37 fichiers, ceux de `/tmp/etape3-fichiers.txt`)
+- **Tests** : les 13 fichiers de tests du diff sont verts, un par un. Suite complète sur l'arbre : **10705 tests, 10705 verts, 0 rouge**. Les tests neufs rougissent bien contre le code d'avant (vérifié à la lecture : anciennes actions `locks`/`generateCode`, envoi SMS, session absente).
+- Deux constats front (n° 3 et n° 8) ont été **mesurés** : module monté dans jsdom, en mémoire, sans écrire de fichier.
+
+---
+
+
+### 15.9 Relecture 2 (10 décembre 2026) — les correctifs seulement, rapport copié tel quel
+
+Seule re-relecture permise (constat de sécurité en relecture 1). Agent
+distinct, sur `/home/claude/hotesmart-reglages-3`, branche
+`reglages-v5-etape3`, plage
+`15e04130bfee1110bfa0d08a41eae3e93d4ec176..4c4237cb5a246f61f9f3afad3702aada93d199f1`.
+Tous les fichiers cités figurent dans le diff de la plage.
+
+````markdown
+# Relecture 2 — Réglages V5, étape 3 (les correctifs seulement)
+
+- **Arbre lu** : `/home/claude/hotesmart-reglages-3`. Aucun autre arbre ni clone n'a été ouvert.
+- **Branche** : `reglages-v5-etape3`
+- **SHA de tête lu** : `4c4237cb5a246f61f9f3afad3702aada93d199f1`
+- **Plage** : `15e04130bfee1110bfa0d08a41eae3e93d4ec176..4c4237cb5a246f61f9f3afad3702aada93d199f1`, soit 2 commits (`55220a64`, `4c4237cb`) et 19 fichiers, ceux de `/tmp/etape3-correctifs.txt`. Tous les fichiers cités ci-dessous en font partie.
+- **Tests** :
+  - Les 5 fichiers de tests de la plage passent, lancés un par un : `endpoints-groupe4` 40/40, `logement-endpoint` 39/39, `logement-fiche-dom` 116/116, `serrures-du-logement` 22/22, `serrures-vue-dom` 35/35.
+  - Suite complète sur l'arbre : **10730 tests, 10730 verts, 0 rouge**.
+- **Mesures** : trois scénarios ont été rejoués en mémoire (`node -e`, sans écrire de fichier) contre le vrai `lib/serrures/du-logement.js`. Le vrai `getCode` de `lib/providers/seam.js` a aussi été appelé sur un 404 simulé. L'arbre n'a pas bougé (`git status` : seul `node_modules` non suivi).
+
+## Verdict sur le constat 1 de la relecture 1 : **NON FERMÉ**
+
+Ce qui est fermé :
+- Le **lien** `property_locks` est fermé sur les trois actions (`logement`, `genererCode`, `supprimerCode`) et sur `codes_acces`.
+- La serrure doit appartenir au compte, et une serrure sans `user_id` est écartée.
+- Pour un membre limité, une serrure rattachée aussi à un logement hors de son périmètre est écartée.
+- Les deux appelants passent le périmètre : `api/serrures.js:87` et `api/logement.js:189-192`.
+
+Ce qui reste ouvert : l'**appareil** désigné par la serrure. Le membre peut toujours réécrire cette colonne (constat 1 ci-dessous). Une seconde faille, conditionnée par les données, est décrite au constat 2.
+
+---
+
+## 1. SÉCURITÉ — un membre limité peut toujours viser la porte d'un autre logement, en réécrivant `locks.seam_device_id`
+
+**Où** :
+- `lib/serrures/du-logement.js:53-59` : l'appareil vient de `k.seam_device_id`, qui est la seule preuve retenue.
+- Affirmations contredites :
+  - `docs/specs/spec-reglages-v5.md:1887-1888` : « C'est aussi ce qui ferme le constat 1 ».
+  - `docs/kb/codes-acces.md:142-145`.
+  - `lib/serrures/du-logement.js:30-33`.
+
+**Le problème.** Q12 vérifie **à quels logements** une serrure est rattachée. Elle ne vérifie pas **quel appareil** cette serrure désigne. Or :
+- La table `locks` est lisible sans périmètre. La relecture 1 le relevait déjà (copiée en `docs/specs/spec-reglages-v5.md:1929`).
+- Elle est aussi **inscriptible sans périmètre**. La politique RLS `locks_write` est `for all` (insertion, modification, suppression) avec `can_write(user_id, 'reglages')`, sans bien.
+
+Un membre `reglages: write` limité à A1 peut donc modifier, créer ou supprimer **n'importe quelle** ligne `locks` du compte. Aucun écran ni endpoint du dépôt n'écrit `locks` : seul un appel direct à Supabase avec le jeton du membre le permet. C'est exactement la manœuvre du scénario de la relecture 1.
+
+**Scénario.**
+- **Données** : compte T, logements A1 (`lk-1`) et A2 (`lk-2`, appareil `dev-A2`). Membre M : `property_scope: selected` = {A1}, `reservations: write`, `reglages: write`.
+1. M lit `locks` et obtient `dev-A2`.
+2. M passe `lk-2.seam_device_id` à `'x'`, pour libérer la contrainte d'unicité, puis `lk-1.seam_device_id` à `dev-A2`. La RLS accepte les deux écritures.
+   - Variante : M supprime `lk-2`. La cascade efface aussi le rattachement à A2, que la RLS de `property_locks` lui aurait refusé. M crée ensuite une serrure `{ user_id: T, seam_device_id: dev-A2 }` et la rattache à A1.
+3. `lk-1` est du compte et rattachée à A1 seul : elle passe le filtre « du compte » **et** le filtre Q12. Avec `GET ?action=logement&bien=A1`, M lit les codes des voyageurs de A2. Avec `POST genererCode { bien: A1, serrure: 'lk-1' }`, il crée un code valide sur la porte de A2, avec la clé Seam de T.
+
+**Mesuré.** `genererCode({ perimetre: ['chx-bulle', <uuid>], serrure: 'lk-1' })`, où `lk-1` est rattachée à `chx-bulle` seule et porte l'appareil de l'autre logement. Résultat : 200, et `generateCode` est appelé sur `dev-autre`.
+
+**Effet de bord hors du diff, même cause.** Le cron des codes d'arrivée lit lui aussi `locks.seam_device_id`. Après l'échange, les voyageurs de A1 recevraient un code de la porte de A2. Ce chemin existait avant le lot. Le lot rend la faille exploitable directement depuis la fenêtre.
+
+**Correctif proposé** (une décision de Thierry, puis une migration) :
+- (a) **Réserver les écritures sur `locks` au titulaire du compte** (`auth.uid() = user_id`) ou, au minimum, aux membres « tous les logements ». Aucun écran n'écrit `locks`, donc ce changement ne coûte rien au fonctionnement.
+  - Appliquer la migration sur staging et en prod **avant le merge**.
+  - Joindre un script de vérification : un membre limité qui fait un PATCH sur `locks` est refusé, le titulaire passe.
+  - Il n'y a pas d'autre défense côté serveur : une fois l'échange fait, rien dans le cœur ne distingue un appareil réécrit d'un vrai.
+- (b) Sinon, écrire le risque comme **accepté** au §15.5. Cela contredirait l'intention de Q12.
+- Dans les deux cas, corriger les affirmations de fermeture, qui sont fausses aujourd'hui : « ferme le constat 1 » dans la spec et dans la lib, et la promesse de la KB qu'un rattachement ajouté à la main suffit à fermer la serrure.
+
+⚠ Selon la règle du dépôt, cette relecture est la dernière. Le correctif ne repassera pas en relecture : sa preuve doit donc être le script de vérification de la migration.
+
+---
+
+## 2. SÉCURITÉ (dépend des données) — la vérification des rattachements ignore ceux dont `user_id` est vide ou diffère
+
+**Où** : `lib/serrures/du-logement.js:65-71`. La seconde lecture filtre `.eq('user_id', compte)`.
+
+**Le problème.** La question posée par Q12 est : « cette serrure est-elle rattachée à un logement hors du périmètre ? ». Le code n'y répond qu'avec les lignes `property_locks` dont `user_id = compte`. Or `property_locks.user_id` accepte la valeur nulle. Un rattachement ancien de la serrure à A2 avec `user_id` nul est donc **invisible** pour le test, qui laisse passer : l'échec est ouvert.
+
+Ce filtre vient de la proposition de la relecture 1 (son point 2, « `property_locks` filtré par `lock_id` et `user_id = compte` »). C'est la proposition qui était trop large.
+
+**Scénario mesuré.**
+- Données : `lk-3` est rattachée à `chx-autre` par une ligne dont `user_id` est nul. M ajoute le rattachement `{ lk-3, chx-bulle, user_id: T }`, que la RLS lui accepte.
+- Résultat : `genererCode(serrure: 'lk-3', perimetre: ['chx-bulle', <uuid>])` rend 200, et `generateCode` est appelé sur `dev-autre`.
+- M ne peut pas créer lui-même la ligne au `user_id` nul (la RLS le refuse). Le risque dépend donc des données de production.
+
+**Correctif.**
+- Retirer `.eq('user_id', compte)` de la seconde lecture. `lock_id` désigne une serrure déjà prouvée du compte (ligne 53), donc **tout** rattachement de cette serrure compte, quel que soit son `user_id`. L'échec devient fermé.
+- Ajouter un test.
+- Élargir la mesure « À mesurer avant le go prod » (`docs/specs/spec-reglages-v5.md:2091-2096`) aux rattachements. SQL en lecture seule, lignes courtes pour le collage :
+
+```sql
+select count(*) from property_locks pl
+join locks l on l.id = pl.lock_id
+where pl.user_id is null
+   or pl.user_id <> l.user_id;
+```
+
+---
+
+## 3. Mineur (échec fermé, pas une fuite) — une serrure rattachée sous la clé CIBLE d'un bien en migration est retirée au membre qui a droit à ce logement
+
+**Où** :
+- `lib/serrures/du-logement.js:64` et `:71`.
+- Le périmètre vient de `refsDuPerimetre` (`api/serrures.js:87`, `api/logement.js:190`).
+
+**Le problème.** Le périmètre fusionne `property_ids` (UUID) et `property_refs`. Le trigger qui tient `property_refs` n'y met que le `provider_property_id`, jamais `migration_target_property_id`. Pourtant, `serruresDuLogement` lit bien les rattachements sous la clé cible (via `clesTextDuBien`).
+
+Conséquence : une serrure de A1 rattachée sous la clé cible de A1, ou sous une ancienne clé de A1 restée en base, est jugée « hors périmètre ». Le membre la perd dans la fenêtre, reçoit `codes_acces: false`, et un 404 sur ses codes. Le titulaire la garde. Le cas « UUID ou référence texte » est bien traité : `property_locks.property_id` est en texte et se compare aux références.
+
+**Mesuré.** Bien avec `provider_property_id: 'b24-1'` et `migration_target_property_id: 'chx-bulle'`, serrure rattachée à `chx-bulle`. Membre `[BIEN.id, 'b24-1']` : `[]`. Titulaire : `['lk-1']`.
+
+**Correctif.** Ajouter à l'ensemble des clés permises le `migration_target_property_id` des biens du périmètre (une lecture de `properties` sur leurs UUID). À défaut, l'écrire dans la KB comme limite connue.
+
+---
+
+## 4. Mineur — `.limit(500)` sur la lecture des rattachements tronque du côté OUVERT
+
+**Où** : `lib/serrures/du-logement.js:69`.
+
+**Le problème.** Si une serrure a plus de 500 rattachements, ceux qui sont coupés ne comptent pas dans `hors`, et la serrure passe. Un membre ne peut pas provoquer ce cas : la contrainte unique `(lock_id, property_id)` et la RLS limitent ses ajouts aux clés de son périmètre. Mais le code va contre la règle 6 du dépôt (« jamais de lecture tronquée en silence »), et du côté dangereux.
+
+**Correctif.** `if ((tous || []).length >= 500) throw new Error(...)` : échec fermé, comme la panne de lecture deux lignes plus haut. Sinon, paginer.
+
+---
+
+## 5. Mineur — l'option `perimetre` vaut `null` par défaut, c'est-à-dire « titulaire »
+
+**Où** : `lib/serrures/du-logement.js:35`, `:106`, `:128`, `:160`, `:186`.
+
+**Le problème.** Un futur appelant qui oublie l'option obtient la sémantique la plus large, sans erreur. Les deux appelants actuels la passent bien (`api/serrures.js:87`, `api/logement.js:190`).
+
+**Correctif.** Rendre l'option obligatoire : lever si elle vaut `undefined`, et faire passer `null` explicitement pour le titulaire. Les tests de la lib le passeront eux aussi.
+
+---
+
+## 6. Mineur — des tests qui ne peuvent pas voir ce qu'ils annoncent
+
+- **`Server-Timing`** (`tests/endpoints-groupe4.test.js:417`) : le test lit le **texte source** avec une expression régulière. Il passerait même si le compte était faux à l'exécution, par exemple si le contexte `AsyncLocalStorage` se perdait. À la lecture, le code est juste : tout le traitement est enveloppé dans `compterRequetes`, et `requetesJusquIci()` est lu avant de répondre. Le test, lui, ne le prouve pas.
+- **404 contre 503 à la suppression** : la distinction repose sur `e.status`, posé par `lib/providers/seam.js:61-62`. Le test de la lib (`tests/serrures-du-logement.test.js:221`) fournit un fournisseur factice qui pose `status` lui-même, et aucun test d'endpoint n'envoie `supprimerCode` vers un code inconnu, alors que le banc `seamBanc` rend déjà 404 sur `/access_codes/get` (`tests/endpoints-groupe4.test.js:307`). Si quelqu'un retirait `e.status = r.status`, tout 404 de Seam deviendrait un 503, et rien ne rougirait.
+  - Mesuré aujourd'hui : le vrai `getCode` lève bien avec `status = 404`.
+  - À ajouter : un test d'endpoint où un code inconnu donne 404, et un Seam qui rend 500 donne 503 sans suppression.
+- **Constat 2** : les deux bancs filtrent `property_locks` par `user_id` **exactement comme le code** (`tests/serrures-du-logement.test.js:52`, `tests/endpoints-groupe4.test.js:95`). Ils ne peuvent donc pas contenir un rattachement qui échappe à ce filtre.
+
+---
+
+## 7. Mineur — le guide ne dit pas ce que Q12 et Q13 ont décidé
+
+- `pages/guide.html:547` dit « sous « Serrure », touchez « Codes d'accès » ». Depuis Q13, un membre « réservations seulement » voit le bouton **sans** la ligne « Serrure », qui relève de `reglages` (`shared/logement-fiche.js:1198-1217`).
+- `pages/guide.html:554`, « Qui peut le faire », omet Q12 : une porte partagée avec un logement hors du périmètre d'un membre lui est fermée.
+
+---
+
+## Les autres correctifs, vérifiés sans constat
+
+- **Constat 5 (404 ou 503)** : un 404 de Seam donne 404. Toute autre erreur donne 503 `seam`, y compris une erreur sans statut (délai dépassé, réponse qui n'est pas du JSON), et rien n'est supprimé. Le message `err_seam` est affiché (`shared/serrures-vue.js:89`).
+- **Constat 6 (`Server-Timing`)** : `t0` est pris en tête du handler, et toute la requête est comptée (session, garde, clé Seam, lecture). Les appels à Seam ne sont pas comptés comme requêtes Supabase : c'est voulu, ils sont annoncés à part.
+- **Constat 7 (405 avant la clé)** : la méthode est contrôlée avant `getSeamKey` (`api/serrures.js:100-104`), après la garde. Un membre sans droit reçoit donc 403 avant 405, ce qui est acceptable. L'en-tête privé est déjà posé à ce moment-là. C'est testé.
+- **Constats 3 et 8 (numéro jamais perdu, état « en vol », lecture unique)** :
+  - `enVol` reste vrai pendant la relecture qui suit un geste.
+  - « Actualiser » est ignoré pendant un geste, et une lecture périmée est ignorée grâce au jeton `lecture`.
+  - Si la relecture échoue, le numéro est placé en tête de la fenêtre, avec `role="status"`.
+  - Tous ces cas sont testés.
+  - Réserve sans gravité : le prochain « Actualiser » efface ce bloc. Le code reste alors visible dans la liste dès que Seam répond.
+- **Constat 2 (`refusGeres`)** : les codes 400, 409, 500 et 503 sont déclarés, plus 404 pour la suppression. La barre globale tait déjà 401, 403 et 404 par défaut, donc plus aucun refus n'est dit deux fois.
+- **Constat 10 (lien vers Réglages)** : le lien n'est montré qu'au titulaire (`pages/logement.html:726`). Les autres lisent « demandez au titulaire » (`err_cle_membre`, présent dans les trois langues). C'est de l'interface seulement : la clé reste protégée par sa propre garde.
+- **Q13 (`codes_acces`, `api/logement.js:189-201`)** :
+  - Même droit (`reservations` en écriture sur le bien) et même règle de périmètre que la fenêtre.
+  - `false` sans le droit, sans aucune lecture des serrures (testé).
+  - `null` en cas de panne, la promesse est rattrapée, et la fiche ne tombe pas.
+  - Le bouton exige `codes_acces === true` **et** le droit de publier ; la garde serveur rend 403 de toute façon.
+- **Profil inactif ou invitation non acceptée** : `refsDuPerimetre` rend `[]`, donc rien n'est ouvert, et la garde refuse de toute façon.
+- **Membre « tous les logements »** : périmètre `null`, il garde la porte partagée, conformément à Q12.
+- **Serrure sans `user_id`** : écartée, l'échec est fermé. La mesure avant prod est prévue au §15.8 (à élargir, voir le constat 2).
+- **Q12 dans la fenêtre** : les tests rougissent bien contre le code d'avant. À `55220a64`, sans `perimetre`, `lk-3` serait listée puis générée en 200.
+````
+
+**Suites.** Corrigés sans nouvelle relecture : 2 (plus de filtre `user_id`
+sur les rattachements, testé avec un rattachement sans `user_id` et un
+d'un autre compte), 3 (les clés du logement lui-même comptent dans le
+périmètre, clé cible de migration comprise), 4 (borne atteinte = refus),
+5 (`perimetre` obligatoire), 6 (404 et 503 à la suppression par le vrai
+fournisseur), 7 (guide). Le test `Server-Timing` lit bien l'exécution :
+hors comptage, l'en-tête dirait « null requêtes » et la forme `\d+
+requêtes` rougirait.
+
+**Constat 1 : Q14 tranchée (a) — migration ci-dessous ; fermé quand son
+contrôle est vert sur la base.** Il n'y aura pas de troisième
+relecture : si la migration est retenue, sa preuve est son script de
+vérification (un PATCH d'un membre limité refusé, celui du titulaire
+accepté), sur staging puis en production.
+
+- **Q14 — Qui peut écrire une serrure (`locks`) dans la base ?** La règle
+  d'accès actuelle (`locks_write`) laisse un membre `reglages` en écriture,
+  même limité à un logement, modifier toute serrure du compte — donc
+  changer l'appareil d'une de ses serrures pour celui d'un autre logement,
+  et en obtenir les codes. Aucun écran n'écrit `locks` aujourd'hui.
+  (a) Réserver ces écritures au titulaire, par une migration ; (b) accepter
+  le risque et l'écrire ici.
+  **Tranchée le 10 décembre 2026 : (a), réserver au titulaire.** Migration
+  `migrations/2026-12-10-serrures-ecriture-titulaire.sql` : `locks_write`
+  devient `auth.uid() = user_id` (lecture inchangée). Contrôle
+  `migrations/2026-12-10-controle-serrures-ecriture-titulaire.sql`, en
+  lecture seule (transaction annulée) : la politique, puis un ESSAI
+  d'écriture sous le rôle des navigateurs — un autre que le titulaire
+  modifie 0 serrure, le titulaire 1. **À appliquer sur staging avant la
+  recette, et en production sur go de Thierry AVANT le merge** ; le contrôle
+  doit rendre 4 lignes `ok = true` sur chaque base. C'est la preuve du
+  correctif (pas de troisième relecture). Coût fonctionnel nul : aucun code
+  navigateur n'écrit `locks` (test). Effet de bord voulu : le cron des codes
+  d'arrivée lit lui aussi `locks.seam_device_id`, que plus personne d'autre
+  que le titulaire ne peut changer.
+  **Appliquée sur STAGING le 10 décembre 2026 (23:32), par Thierry** ;
+  contrôle à 23:51 : « 4 sur 4 » — 1 titulaire seul (`(auth.uid() =
+  user_id)`), 2 RLS et lecture, 3 un autre : 0 serrure modifiée, 4 le
+  titulaire : 1 modifiée. Le contrôle a été réécrit deux fois ce soir-là :
+  l'éditeur SQL n'affiche que la dernière instruction (d'où le bloc `do` qui
+  finit par une exception, qui annule ET affiche), et staging n'avait aucune
+  serrure rattachée à un compte (d'où la serrure d'essai, créée par le bloc
+  au nom du premier compte de `profiles_legacy`, que la clé `fk_locks_user`
+  exige, et annulée avec le reste).
+  **Appliquée en PRODUCTION le 11 décembre 2026 (00:54), par Thierry, sur
+  son go** ; contrôle à 00:56 : « 4 sur 4 » (mêmes quatre points). Puis les
+  comptages en lecture seule (§15.8) : 3 serrures, 2 rattachements,
+  **0** serrure rattachée sans compte, **0** rattachement sans compte,
+  **0** rattachement dont le compte diffère de celui de la serrure, **0**
+  rattachement orphelin. Aucune serrure de production n'est écartée par
+  l'exigence `locks.user_id` ; la troisième serrure n'est rattachée à
+  aucun logement (Q9).
+
+## 1. SÉCURITÉ — un membre limité à un logement peut atteindre la serrure d'un autre logement en la rattachant au sien
+
+**Où** : `lib/serrures/du-logement.js:25-48` (`serruresDuLogement`), utilisé par `api/serrures.js:76` et `:86-117` pour les trois actions.
+
+**Le problème.** Le serveur fait confiance au lien `property_locks` → `locks` comme seule preuve qu'une serrure « est celle du logement ». Or ce lien peut être écrit par un membre dont le périmètre est restreint :
+- d'après les politiques RLS, la table `locks` est lisible avec `reglages` en lecture **sans périmètre** (`can_read(user_id, 'reglages')`) : un membre voit les identifiants de **toutes** les serrures du compte ;
+- `property_locks` est inscriptible avec `reglages` en écriture **sur le bien de la ligne** : rien ne vérifie que `lock_id` désigne une serrure de ce logement, ni même de ce compte (la clé étrangère ne regarde pas les droits).
+
+Avant ce diff, c'était sans conséquence : les actions de codes n'étaient pas délégables (le compte visé était celui de l'appelant). Ce diff ouvre la **délégation** (Q11, avec la clé Seam du titulaire), donc l'intégrité de `property_locks` devient une frontière de sécurité.
+
+**Scénario concret.** Compte du titulaire T, logements A1 et A2, une serrure chacun (`lk-1` ↔ A1, `lk-2` ↔ A2). Membre M : périmètre « sélection » = {A1}, `reservations: write`, `reglages: write`.
+1. M lit `locks` depuis le navigateur (RLS) et obtient `lk-2`.
+2. M insère `property_locks { user_id: T, property_id: <clé texte de A1>, lock_id: lk-2 }`. La RLS accepte, puisque A1 est dans son périmètre. On peut aussi passer par l'écran d'association serrure ↔ bien, qui liste toutes les serrures du compte.
+3. `GET /api/serrures?action=logement&bien=A1` : la garde passe (A1 est dans le périmètre), `serruresDuLogement` rend `lk-2`, et Seam est interrogé avec la clé de T. **M lit les numéros de porte des voyageurs de A2.**
+4. `POST { action: 'genererCode', bien: A1, serrure: 'lk-2' }` crée **un code valide sur la porte de A2**. Sur une serrure connectée, `supprimerCode` permet aussi de retirer les codes des voyageurs de A2.
+
+Variante sans manœuvre : une serrure **réellement partagée** (porte d'immeuble rattachée à A1 et à A2) donne au membre limité à A1 les numéros des voyageurs de A2. C'est peut-être voulu, mais ce n'est écrit nulle part : la décision revient à Thierry.
+
+Variante entre comptes, plus faible : `locks.user_id` n'est jamais comparé au compte. Un rattachement vers la serrure d'un autre compte (UUID à connaître) ferait sortir son nom et sa marque. Les appels Seam échoueraient, puisque la clé n'est pas la bonne. La spec §15.5 (`docs/specs/spec-reglages-v5.md:1817-1820`) dit « le serveur vérifie que la serrure est rattachée à ce logement, **sur ce compte** » : c'est vrai pour la ligne de lien, pas pour la serrure.
+
+**Correctif proposé.**
+1. Dans `serruresDuLogement`, exiger que la serrure soit du compte : `locks!inner(id, label, brand, seam_device_id, user_id)` et `.eq('locks.user_id', compte)`, ou un filtre JS `k.user_id === compte`. Avant, mesurer en production les lignes `locks.user_id IS NULL`, puisque la colonne accepte la valeur nulle.
+2. Pour un appelant qui n'est pas titulaire, ne retenir une serrure que si **tous** les logements auxquels elle est rattachée (`property_locks` filtré par `lock_id` et `user_id = compte`) sont dans son périmètre. Il faut pour cela passer `garde.contexte` à la lib. Sinon, refuser en 403 ou ne pas exposer la serrure.
+3. Test : membre en `property_scope: 'selected'` sur A1, lien `lk-2` (serrure de A2) rattaché aussi à A1. Attendu : `lk-2` absente de `logement`, et `genererCode` refusé, sans aucun appel Seam.
+4. Si Thierry préfère accepter le risque (un membre `reglages: write` est de confiance), l'écrire au §15.5 comme risque accepté.
+
+---
+
+## 2. Défaut — chaque refus de la fenêtre affiche aussi la barre rouge globale (« deux messages pour un refus »)
+
+**Où** : `shared/api-client.js:139-145`. Les trois appels de `api.serrures` ne déclarent pas `refusGeres`.
+
+**Le problème.** La fenêtre affiche elle-même ses refus : clé absente (400), refus de dates (400), `hors_ligne` (409), panne (500/503). Le client journalise pourtant ces statuts sans `gere: true`. En production, la barre d'erreur globale ne passe sous silence que 401, 403 et 404 : pour 400, 409, 500 et 503, l'hôte lit le message de la fenêtre **et** la barre « Une erreur est survenue ». C'est exactement le défaut corrigé pour la fenêtre des entités juridiques (recette du 9 novembre 2026), dont le client déclare `{ refusGeres: [400, 404, 409, 503] }` quelques lignes plus bas.
+
+**Scénario.** Clé Seam désactivée sur le compte. L'hôte ouvre « Codes d'accès » et lit « Aucune clé Seam n'est enregistrée… » dans la fenêtre, plus la barre rouge générique en bas d'écran. Même chose pour « Un code dure au plus un an » (refus serveur `trop_long`).
+
+**Correctif.** Ajouter `{ refusGeres: [400, 409, 500, 503] }` aux trois appels de `serrures` dans `shared/api-client.js`, et un test qui vérifie la déclaration, comme pour les entités juridiques.
+
+---
+
+## 3. Défaut — le numéro d'un code fraîchement généré est perdu si la relecture échoue (mesuré)
+
+**Où** : `shared/serrures-vue.js:256-275`.
+
+**Le problème.** Après un `generer` réussi, la vue appelle `charger()`, qui **efface** `racine`. Le numéro n'est affiché que dans la section **relue**. Si la relecture échoue (Seam ou serveur indisponible juste après la création), `charger()` peint « Les codes ne sont pas lisibles… », la section n'existe plus, et le numéro reçu du serveur n'est jamais montré.
+
+**Scénario mesuré** (jsdom, `lire` qui réussit puis rend 500, `generer` qui rend `code: '4821'`) : après la soumission, la fenêtre affiche seulement `[serrures.err_lecture]`, et `4821` n'apparaît nulle part. Un vrai code de porte valable 7 jours existe donc chez Seam sans que l'hôte en connaisse le numéro. Il en génère un second, et deux codes valides circulent.
+
+**Correctif.** Afficher le résultat **indépendamment** de la relecture : le peindre dans une zone hors de la liste repeinte (en tête de `racine` après `charger()`, quel que soit son sort), ou ne pas repeindre la liste en cas d'échec de la relecture. Ajouter un test : relecture en panne après génération, le numéro reste visible.
+
+---
+
+## 4. Défaut — le droit du bouton « Codes d'accès » n'est pas celui que disent la spec et la KB
+
+**Où** : `shared/logement-fiche.js:1198-1212` (le bouton vit **dans** la branche du bloc `serrures`). Affirmations contredites : `docs/kb/codes-acces.md:118-119` (« présent dès qu'une serrure est rattachée et que le profil a `reservations` en écriture sur ce logement ») et `docs/specs/spec-reglages-v5.md:1875-1876` (« suit le même droit que « Publier mes prix » »).
+
+**Le problème.** Le bloc `serrures` de la fiche est refusé à qui n'a pas `reglages` en lecture. Le bouton exige donc **en plus** `reglages: read`, ce que ni Q11, ni la KB, ni le serveur n'exigent. Le test `tests/logement-fiche-dom.test.js` (« ABSENT … quand les serrures sont refusées ») fige ce comportement comme voulu. À l'inverse, `GET …action=logement` rend à un membre `reservations: write` / `reglages: none` le nom, la marque, l'état et la batterie des serrures. La fiche, elle, range ces informations sous `reglages`, et le commentaire qui justifiait ce rangement par l'ancienne action `locks: ['reglages', 'read']` ne correspond plus à rien, puisque `api/serrures.js:50-55` retire cette action.
+
+**Scénario.** Membre « réservations seulement » (`reservations: write`, `reglages: none`) sur La bulle : le serveur l'autorise (200), mais il ne voit jamais le bouton. La KB lui promet le contraire.
+
+**Correctif.** Faire trancher Thierry, puis aligner les trois :
+- (a) le bouton suit `reservations: write` seul : il faut alors savoir qu'une serrure existe sans le bloc `reglages`, par exemple un booléen « a une serrure » descendu par l'endpoint de la fiche ;
+- (b) on garde la double condition, et on corrige la KB, la spec §15.6 Q11 et peut-être la garde serveur (`reglages: read` en plus pour `logement`).
+
+---
+
+## 5. Mineur — une panne de Seam à la suppression est lue comme « ce code n'est pas sur cette serrure »
+
+**Où** : `lib/serrures/du-logement.js:165-169`.
+
+**Le problème.** `try { lu = await getCode(...) } catch { lu = null }`, puis 404 « Ce code n'est pas sur cette serrure ». Une panne Seam (500, délai dépassé) devient ainsi un refus de fait. Le dépôt pose que « je ne sais pas » n'est pas « non ». Côté écran, le libellé générique masque la différence, mais les journaux serveur et les codes de statut mentent.
+
+**Correctif.** Ne rendre 404 que si Seam répond « introuvable » (statut 404 de `seamFetch`) ou si le `device_id` diffère. Pour toute autre erreur, laisser lever (500) ou rendre 503.
+
+---
+
+## 6. Mineur — `Server-Timing` ne compte qu'une partie de la requête
+
+**Où** : `api/serrures.js:87-96`.
+
+**Le problème.** `t0` est pris **après** la garde, et `compterRequetes` n'enveloppe que `lireLeLogement`. La session, la résolution du bien, le profil et les droits, puis `getSeamKey`, ne sont ni chronométrés ni comptés. L'en-tête annonce environ 2 requêtes là où la requête en fait 5 à 7. La mesure « APRÈS » du §15.4 (point 8) s'appuiera sur ce chiffre. Les autres endpoints d'écran comptent depuis le début du handler.
+
+**Correctif.** Prendre `t0` en tête du handler et envelopper tout le traitement dans `compterRequetes`, ou utiliser `requetesJusquIci()` comme les endpoints d'écran.
+
+---
+
+## 7. Mineur — le 405 arrive après la lecture de la clé
+
+**Où** : `api/serrures.js:88-92` et `:100`.
+
+**Le problème.** `getSeamKey` est appelé avant le contrôle de méthode. Un `POST action=logement` coûte une lecture inutile, et sur un compte sans clé il rend 400 « Clé Seam non configurée » au lieu de 405. L'en-tête privé est bien déjà posé : ce n'est pas un problème de cache.
+
+**Correctif.** Contrôler la méthode attendue par action (GET pour `logement`, POST pour les deux autres) avant `getSeamKey`.
+
+---
+
+## 8. Mineur — « Actualiser » pendant une génération en vol fait perdre le message d'erreur (mesuré)
+
+**Où** : `shared/serrures-vue.js:347` (Actualiser sans garde d'état « en vol ») et `:276-282`.
+
+**Le problème.** « Actualiser » repeint `racine` pendant que `generer` est en vol. Si la génération échoue ensuite, le message est écrit dans le formulaire **détaché** : l'hôte ne voit rien, et le formulaire a disparu.
+
+**Scénario mesuré** (jsdom : soumission, `charger()` pendant l'attente, puis refus `trop_long`) : `refus_trop_long` n'apparaît pas dans la fenêtre. Deux clics rapides sur « Actualiser » lancent aussi deux lectures, et la dernière qui répond l'emporte.
+
+**Correctif.** Désactiver « Actualiser » tant que `enVol` vaut vrai (ou l'ignorer), et ne garder qu'une lecture à la fois (jeton de génération : on ignore une réponse périmée).
+
+---
+
+## 9. Mineur — accessibilité après une génération ou une suppression
+
+**Où** : `shared/serrures-vue.js:263-275` et `:220-223`.
+
+**Le problème.** Après la repeinte, le focus tombe sur `body`. Le résultat « Code généré » n'est ni annoncé (pas de `role="status"` ni d'`aria-live`) ni focalisé : un lecteur d'écran n'apprend pas le numéro. Le piège de focus rattrape la tabulation suivante, mais rien n'est dit.
+
+**Correctif.** Mettre `role="status"` sur `[data-resultat]` (ou y placer le focus, avec `tabindex="-1"`). Après une suppression, remettre le focus sur la section de la serrure ou sur « Actualiser ».
+
+---
+
+## 10. Mineur — le lien « Ouvrir Réglages › Connexions » est sans issue pour un membre
+
+**Où** : `shared/serrures-vue.js:175-178`.
+
+**Le problème.** Depuis Q11, la fenêtre sert aussi des membres délégués. Pour eux, « clé absente » mène à Réglages, qui est réservé au titulaire.
+
+**Correctif.** N'afficher le lien qu'au titulaire (la page connaît `estTitulaire()` : le passer en option), et dire aux autres « Demandez au titulaire du compte… ».
+
+---
+
+## 11. Mineur — voile en couleur littérale
+
+**Où** : `shared/serrures-vue.js:26`.
+
+**Le problème.** `background: rgb(0 0 0 / 0.4)` ne passe pas par le jeton `--scrim` du thème, qui existe et change en mode sombre. Il n'y a pas d'hexa, donc le test passe. Un précédent identique existe dans la fenêtre des entités juridiques.
+
+**Correctif.** `background: var(--scrim)`.
+
+---
+
+## 12. Mineur — trous de tests et de documentation
+
+- **Le périmètre restreint n'est jamais testé sur l'endpoint des codes.** Tous les profils de `tests/endpoints-groupe4.test.js` sont en `property_scope: 'all'`. La promesse centrale du §15.5 (« un membre limité à un logement ne touche plus aux serrures des autres ») n'a pas de test dédié : il faut un membre en `selected` sur un autre logement → 403 sur `logement`, `genererCode` et `supprimerCode`, sans appel Seam. Le test du constat 1 compléterait.
+- **Le chemin réel de génération n'est traversé par aucun test.** `tests/serrures-du-logement.test.js` injecte toujours `fournisseur`, et `tests/endpoints-groupe4.test.js` ne teste `genererCode` qu'en 403 et en 405. La chaîne `api/serrures.js` → `genererCode` → `lib/providers/seam.js` (`generateCode` avec `pollForPin: false`, puis `getCode`) n'est exécutée nulle part. Le contrat lu à la main est juste (`seam_code_id`, `code`), mais c'est exactement la famille du défaut « envoi par défaut jamais exécuté ». À ajouter : un test d'endpoint avec le banc `seamBanc` (route `/access_codes/create`) et une pause injectée ou un temporisateur factice.
+- **Guide utilisateur** : aucune section sur les codes d'accès de la fiche, alors que la règle du dépôt est d'alimenter le guide à chaque fonctionnalité.
+
+---
+
+## Catégories sans constat
+
+- **Identifiant d'appareil Seam venu du client** : aucun. Le client n'envoie que `bien`, `serrure` (id du cœur) et `code`, et `device_id` ne sort jamais vers l'écran (testé). Les anciennes actions rendent 400 « Action non reconnue » (testé), et `generateAccessCode` n'a plus aucun appelant.
+- **Suppression** : l'appartenance du code est bien vérifiée chez Seam (`device_id` du code = appareil de la serrure) avant `deleteCode`, et un code hors ligne est refusé en 409 avant toute suppression (testé, y compris par le vrai provider). Seule réserve : le constat 5.
+- **Clé Seam** : c'est celle du compte **du logement** (`garde.accountUserId` = propriétaire du bien), testé avec l'en-tête `Authorization`.
+- **`private, no-store`** : posé par `verifierSession` avant le premier refus, donc avant le 400 « Action non reconnue », le 400 « bien requis », le 403 et le 405 (testé). Aucun cache côté vue : pas de stockage, relecture à chaque ouverture.
+- **`api/sms.js`** : rien à signaler. `verifierSession` en tête (401 sans session, avant toute lecture, testé) ; l'identité reste la personne connectée, comme avant ; l'envoi HTTP rend 400 sans appel à Brevo ni écriture. `sendSms` reste exportée et inchangée, et ses appelants serveur (alertes, ménages, notifications, surréservation) la chargent par `require`. Les autres appelants HTTP n'utilisent que `saveConfig`, `toggleConfig`, `saveSender`, `senders` et `logs`.
+- **Front, autres points** : pas de texte en dur, d'hexa ou d'emoji dans la vue ; i18n complet (fr/en/es, 2376 clés chacune, vérificateur i18n du dépôt vert) ; `aria-modal` doublé d'un vrai piège de focus, Échap, voile et croix ferment, focus rendu (testé) ; double clic et double envoi gardés par `enVol` et `disabled` ; dates saisies en heure locale puis converties en ISO UTC, affichées en local (l'ancien décalage UTC est corrigé) ; « Supprimer » absent pour un code ou une serrure hors ligne.
+- **Menu ≡ et ancien menu** : plus de section « Outils » dans aucune page ; « Réservation directe » derrière le drapeau du titulaire ; liens de l'ancien menu repointés vers des renvois existants ; aucune clé i18n orpheline.
+- **À vérifier en recette (hors diff)** : `generateCode` force toujours `is_offline_access_code: true`. Sur une serrure **connectée**, « Générer un code » pourrait donc être refusé par Seam. Ce comportement est hérité de l'ancienne page, et les serrures réelles sont toutes Igloohome hors ligne.
+````
+
+**Suites (en cours, 9 décembre 2026 au soir).** Corrigés sans attendre
+(techniques) : 1, partie « la serrure doit être du compte » ; 2 ; 3 ; 5 ; 6 ;
+7 ; 8 ; 9 ; 10 ; 11 ; 12 (périmètre restreint testé, génération réelle
+traversée, guide utilisateur). Puis, sur les décisions de Thierry du même soir : 1,
+partie « serrure rattachée hors du périmètre du membre » (Q12 : écartée), et 4
+(Q13 : le bouton suit `reservations` en écriture seul, `codes_acces`
+descendu par la fiche). Le constat 1 est de sécurité : ses correctifs
+repassent UNE relecture.
+
+**À mesurer avant le go prod** : la serrure doit désormais appartenir au
+compte (`locks.user_id`). Une serrure de production sans `user_id` serait
+écartée — de la fenêtre comme de `codes_acces`. Compter en production, en
+lecture seule, les serrures rattachées à un logement dont `user_id` est vide
+ou diffère du compte du logement ; si le compte n'est pas zéro, c'est une
+correction de données à faire sur go de Thierry, avant le merge. Et compter
+aussi les rattachements incohérents (relecture 2, constat 2) :
+`select count(*) from property_locks pl join locks l on l.id = pl.lock_id
+where pl.user_id is null or pl.user_id <> l.user_id;`

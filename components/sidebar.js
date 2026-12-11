@@ -85,15 +85,21 @@ export async function renderSidebar(activePage = '') {
       ${renderApps(activePage)}
 
       ${estTitulaire() ? `
+      <!-- ⚠ CHAQUE ENTRÉE MÈNE À SA RUBRIQUE DES RÉGLAGES (décision Q10 de
+           Thierry, 9 décembre 2026 ; spec-reglages-v5.md §15.6). Les pages
+           d'avant (/connexions, /apps/serrures, /apps/sms, /pages/compte,
+           /abonnement, /apps/reservation-directe/paiements) ne sont plus que
+           des renvois. « Booking & Airbnb » est retirée : la rubrique
+           Connexions n'en porte plus (Q5), une plateforme se relie depuis la
+           fiche du logement. -->
       <div class="nav-section-label">Configuration</div>
-      <a class="nav-item ${activePage === 'api' ? 'active' : ''}" href="/connexions">
+      <a class="nav-item ${activePage === 'api' ? 'active' : ''}" href="/settings?onglet=connexions">
         <span class="nav-icon">⚡</span>
         <span class="nav-label">Connexions</span>
       </a>
-      ${renderApiItem('Beds24',           apiStatus.beds24, '/connexions')}
-      ${renderApiItem('Booking & Airbnb', apiStatus.ota,    '/connexions')}
-      ${renderApiItem('Seam Serrures',    apiStatus.seam,   '/apps/serrures')}
-      ${renderApiItem('Brevo SMS',        apiStatus.brevo,  '/connexions')}` : ''}
+      ${renderApiItem('Beds24',           apiStatus.beds24, '/settings?onglet=connexions')}
+      ${renderApiItem('Seam Serrures',    apiStatus.seam,   '/settings?onglet=connexions')}
+      ${renderApiItem('Brevo SMS',        apiStatus.brevo,  '/settings?onglet=connexions#brevo')}` : ''}
 
       <div class="nav-section-label">Compte</div>
       ${estTitulaire() ? `
@@ -101,14 +107,14 @@ export async function renderSidebar(activePage = '') {
         <span class="nav-icon">⚙</span>
         <span class="nav-label">Réglages</span>
       </a>` : ''}
-      <a class="nav-item ${activePage === 'compte' ? 'active' : ''}" href="/pages/compte.html">
+      <a class="nav-item ${activePage === 'compte' ? 'active' : ''}" href="/settings?onglet=compte">
         <span class="nav-icon">👤</span>
         <span class="nav-label">Mon compte</span>
       </a>
       <!-- « Mon compte » et « Abonnement » sont des donnees d'IDENTITE : ils
            restent visibles quel que soit le compte courant, et montrent ceux de
            la personne connectee (docs/kb/audit-user-id-front.md #9, #10). -->
-      <a class="nav-item ${activePage === 'abonnement' ? 'active' : ''}" href="/abonnement">
+      <a class="nav-item ${activePage === 'abonnement' ? 'active' : ''}" href="/settings?onglet=abonnement">
         <span class="nav-icon">◈</span>
         <span class="nav-label">Abonnement</span>
       </a>
@@ -354,7 +360,7 @@ function renderApps(activePage) {
         <a class="nav-sub ${activePage === 'reservation-directe' ? 'connected' : ''}" href="/apps/reservation-directe">
           <div class="sub-dot ${activePage === 'reservation-directe' ? 'green' : 'gray'}"></div>Liens
         </a>
-        <a class="nav-sub ${activePage === 'reservation-directe-paiements' ? 'connected' : ''}" href="/apps/reservation-directe/paiements">
+        <a class="nav-sub ${activePage === 'reservation-directe-paiements' ? 'connected' : ''}" href="/settings?onglet=connexions#stripe">
           <div class="sub-dot ${activePage === 'reservation-directe-paiements' ? 'green' : 'gray'}"></div>Paiements
         </a>` : ''
     }

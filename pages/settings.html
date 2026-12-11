@@ -187,6 +187,7 @@
   .rgl-pastilles { display: flex; gap: 6px; flex-wrap: wrap; }
   .rgl-pastilles:empty { display: none; }
   .rgl-msg--info { background: var(--surface-2); color: var(--ink); }
+  .rgl-msg--warn { background: var(--warn-soft); color: var(--amber-text); }
   /* max-width : le menu prend la largeur du nom de logement le plus long, et
      dépassait de la carte au téléphone (recette du 9 décembre 2026). */
   .rgl select.rgl-filtre { width: auto; min-width: 180px; max-width: 100%; }
@@ -205,6 +206,25 @@
   .rgl-sms__num { font-weight: var(--fw-semibold); }
   .rgl-sms__texte { white-space: pre-wrap; word-break: break-word; }
   .rgl-sms__pied { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  /* Abonnement (étape 2b) : deux colonnes à l'ordinateur, une au téléphone,
+     comme l'ancien écran sous 720 px. */
+  .abo-grille { display: grid; grid-template-columns: 1fr; gap: var(--gap-m); }
+  @media (min-width: 720px) { .abo-grille { grid-template-columns: 1fr 1fr; } }
+  .abo-carte { display: flex; flex-direction: column; gap: 10px; }
+  .abo-carte--requis { border-color: var(--ink); }
+  .abo-tete { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .abo-titre { font-size: var(--fs-body); font-weight: var(--fw-bold); margin: 0; }
+  .abo-tag { font-size: var(--fs-caption); font-weight: var(--fw-semibold); background: var(--ink); color: var(--surface); padding: 2px 8px; border-radius: var(--radius-pill); white-space: nowrap; }
+  .abo-tag--bientot { background: var(--surface-2); color: var(--muted); }
+  .abo-etat { align-self: flex-start; background: var(--surface-2); color: var(--muted); }
+  .abo-etat--trialing, .abo-etat--active { background: var(--ok-soft); color: var(--ok-ink); }
+  .abo-etat--past_due, .abo-etat--unpaid { background: var(--warn-soft); color: var(--amber-text); }
+  .abo-prix { font-size: var(--fs-h2); font-weight: var(--fw-bold); line-height: 1.3; }
+  .abo-prix small { font-size: var(--fs-small); font-weight: var(--fw-regular); color: var(--muted); }
+  .abo-desc { color: var(--muted); font-size: var(--fs-small); margin: 0; flex: 1; }
+  .abo-meta { color: var(--muted); font-size: var(--fs-caption); }
+  #abo-fenetre .panel { max-width: 420px; }
+  #abo-q-nombre { width: 100%; margin-bottom: 4px; }
   /* L'ASSISTANT DE CONNEXION DES PLATEFORMES (Q6) dessine avec les variables
      de l'ancien socle (components/connexions.js, airbnb-connect.js,
      booking-connect.js). La page lui donne leur équivalent V5, LIMITÉ à ses
@@ -265,8 +285,8 @@
   <div id="msg" class="rgl-msg" role="status" hidden></div>
 
   <div class="rgl-corps">
-    <!-- LES RUBRIQUES. Abonnement mène encore à sa page : il entre dans
-         celle-ci à l'étape 2b (spec §11). -->
+    <!-- LES RUBRIQUES. Les cinq s'ouvrent dans cette page : Connexions depuis
+         l'étape 2a (spec §11), Abonnement depuis l'étape 2b (spec §13). -->
     <nav class="rgl-rubriques" data-i18n-attr="aria-label:reglages.rubriques">
       <a class="rgl-rubrique" href="/settings?onglet=compte" data-rubrique="compte">
         <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-lock"/></svg>
@@ -288,7 +308,7 @@
         <span class="rgl-rubrique__nom" data-i18n="reglages.r_connexions"></span>
         <svg class="icon rgl-rubrique__chevron" aria-hidden="true"><use href="/shared/icons.svg#i-chevron"/></svg>
       </a>
-      <a class="rgl-rubrique" href="/abonnement">
+      <a class="rgl-rubrique" href="/settings?onglet=abonnement" data-rubrique="abonnement">
         <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-euro"/></svg>
         <span class="rgl-rubrique__nom" data-i18n="reglages.r_abonnement"></span>
         <svg class="icon rgl-rubrique__chevron" aria-hidden="true"><use href="/shared/icons.svg#i-chevron"/></svg>
@@ -635,6 +655,19 @@
           </div>
         </div>
       </div>
+
+      <!-- ─── ABONNEMENT (étape 2b, ancienne page /abonnement) ──────────────
+           Reprise À L'IDENTIQUE des quatre modules (décision Q7, spec §13).
+           Les cartes sont dessinées par shared/reglages-abonnement.js ; les
+           gestes passent par /api/stripe, inchangé. -->
+      <div id="zone-abonnement" class="stack" hidden>
+        <p class="muted" data-i18n="reglages.abo_sous_titre"></p>
+        <div id="msg-abonnement" class="rgl-msg" role="status" hidden></div>
+        <div id="abo-chargement" class="muted" data-i18n="common.loading" hidden></div>
+        <div id="abo-beta" class="rgl-msg rgl-msg--ok" data-i18n="reglages.abo_beta" hidden></div>
+        <div id="abo-erreur" class="rgl-msg rgl-msg--err" data-i18n="reglages.abo_err_chargement" hidden></div>
+        <div id="abo-cartes" class="abo-grille"></div>
+      </div>
     </section>
   </div>
 </main>
@@ -689,6 +722,20 @@
   </div>
 </div>
 
+<!-- « Combien de … ? » avant l'essai gratuit (Abonnement, étape 2b). -->
+<div class="overlay" id="abo-fenetre">
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="abo-q-titre">
+    <h3 id="abo-q-titre"></h3>
+    <p class="muted" id="abo-q-desc"></p>
+    <label class="f" for="abo-q-nombre" data-i18n="reglages.abo_q_nombre"></label>
+    <input class="f" id="abo-q-nombre" type="number" min="1" max="50" step="1" value="1">
+    <div class="panel-actions">
+      <button type="button" class="btn btn--secondary" id="abo-q-annuler" data-i18n="reglages.annuler"></button>
+      <button type="button" class="btn btn--primary" id="abo-q-confirmer"></button>
+    </div>
+  </div>
+</div>
+
 <nav class="bottombar" data-i18n-attr="aria-label:nav.menu"><!-- rempli par nav.js --></nav>
 
 <script src="/shared/i18n/i18n.js"></script>
@@ -702,6 +749,7 @@ import { compteCourant, peutLire, estTitulaire, comptes, basculerVers, exigerCom
 import * as P from '/shared/push-appareil.js'
 import { monterConnexions, appliquerRiches, ouvrirAssistantDemande } from '/shared/reglages-connexions.js'
 import { chargerAssistant } from '/shared/reglages-assistant.js'
+import { monterAbonnement, bandeauRetour, allerVers } from '/shared/reglages-abonnement.js'
 
 const t = (k, v) => I18n.t(k, v)
 const $ = id => document.getElementById(id)
@@ -714,8 +762,8 @@ const dateCourte = (x) => x ? I18n.date(new Date(x), { day: '2-digit', month: '2
 // ⚠ L'ADRESSE GARDE `?onglet=` : c'est celle qu'ouvre la notification d'essai
 // (`/settings?onglet=notifications`) et celle de l'ancien lien `?onglet=avis`.
 // Une rubrique ouverte s'écrit dans l'adresse : un rechargement la rouvre.
-const RUBRIQUES = ['compte', 'equipe', 'notifications', 'connexions']
-const ZONES = { compte: ['zone-compte'], equipe: ['zone-equipe-chargement', 'zone-refus', 'zone-equipe'], notifications: ['zone-notifications'], connexions: ['zone-connexions'] }
+const RUBRIQUES = ['compte', 'equipe', 'notifications', 'connexions', 'abonnement']
+const ZONES = { compte: ['zone-compte'], equipe: ['zone-equipe-chargement', 'zone-refus', 'zone-equipe'], notifications: ['zone-notifications'], connexions: ['zone-connexions'], abonnement: ['zone-abonnement'] }
 let rubriqueActive = null
 let equipeDemandee = false
 // ⚠ AUCUNE RUBRIQUE NE S'OUVRE AVANT LA GARDE (relecture 1, constat 1, sécurité).
@@ -743,6 +791,9 @@ function montrerListe () {
   // La fenêtre d'un profil ne reste pas ouverte par-dessus la liste
   // (relecture 1, constat 2).
   if ($('overlay').classList.contains('open')) fermer()
+  // Même chose pour « Combien de … ? » de l'Abonnement (relecture 1 de
+  // l'étape 2b, constat 3) — sauf pendant une demande à Stripe.
+  if (abonnement) abonnement.fermerFenetre()
   rubriqueActive = null
   document.querySelector('.rgl').dataset.vue = 'liste'
   for (const a of document.querySelectorAll('[data-rubrique]')) a.removeAttribute('aria-current')
@@ -783,6 +834,9 @@ function ouvrirRubrique (nom, { historique = null } = {}) {
   } else if (nom === 'connexions') {
     $('zone-connexions').hidden = false
     ouvrirConnexions().catch(() => message(t('reglages.err_lecture')))
+  } else if (nom === 'abonnement') {
+    $('zone-abonnement').hidden = false
+    ouvrirAbonnement().catch(() => message(t('reglages.err_lecture')))
   }
 }
 
@@ -1755,6 +1809,30 @@ async function ouvrirConnexions () {
   }
 }
 
+// ─── Abonnement (étape 2b) ──────────────────────────────────────────────────
+// Reprise à l'identique de /abonnement (Q7). Monté dans `init`, APRÈS la garde.
+let abonnement = null
+let retourStripeLu = false
+
+async function ouvrirAbonnement () {
+  // Un message d'une visite précédente (une erreur du portail, le bandeau de
+  // retour) ne survit pas à un aller-retour (relecture 1 de l'étape 2b,
+  // constat 4).
+  abonnement.retour('')
+  // Stripe revient sur /pages/abonnement.html, qui renvoie ici avec
+  // `success`, `canceled` et `module` : le bandeau se dit UNE fois, puis
+  // l'adresse est nettoyée (un rechargement ne le redirait pas).
+  if (!retourStripeLu) {
+    retourStripeLu = true
+    const b = bandeauRetour(new URLSearchParams(location.search), t)
+    if (b) {
+      abonnement.retour(b.texte, b.type)
+      history.replaceState(history.state, '', location.pathname + '?onglet=abonnement')
+    }
+  }
+  await abonnement.charger()
+}
+
 // ─── Démarrage ──────────────────────────────────────────────────────────────
 async function init () {
   // ⚠ DES DICTIONNAIRES EN PANNE N'EMPÊCHENT PAS LA GARDE (relecture 1, constat 1) :
@@ -1778,23 +1856,13 @@ async function init () {
   HSNav.renderMenu({
     comptes: comptes(), compteActif: compteCourant(),
     onCompte: id => basculerVers(id), onDeconnexion: () => signOut(),
-    reglages: estTitulaire(), avis: peutLire('avis'),
-    // PROVISOIRE (décision de Thierry du 10 octobre 2026) : les outils sans
-    // onglet V5, comme sur les autres pages, jusqu'à l'étape 3 de ce lot qui
-    // retire la section (spec-reglages-v5.md §3.1).
-    outils: [
-      peutLire('reservations') && { href: '/apps/yield', key: 'nav.tool_yield', icon: 'i-price' },
-      estTitulaire() && { href: '/apps/serrures', key: 'nav.tool_locks', icon: 'i-key' },
-      estTitulaire() && { href: '/apps/sms', key: 'nav.tool_sms', icon: 'i-send' },
-      estTitulaire() && { href: '/apps/reservation-directe', key: 'nav.tool_direct', icon: 'i-calendar' },
-      estTitulaire() && { href: '/connexions', key: 'nav.tool_connections', icon: 'i-link' },
-      estTitulaire() && { href: '/abonnement', key: 'nav.tool_billing', icon: 'i-euro' }
-    ].filter(Boolean)
+    reglages: estTitulaire(), avis: peutLire('avis')
   })
   HSNav.render({ peutLire })
   I18n.apply(document)
   appliquerRiches(document, t)
   connexions = monterConnexions({ $, t, appeler, dateHeure, confirmer: (x) => window.confirm(x), message })
+  abonnement = monterAbonnement({ $, t, appeler, dateCourte, confirmer: (x) => window.confirm(x), aller: (url) => allerVers(url) })
 
   const demandee = new URLSearchParams(location.search).get('onglet')
   if (RUBRIQUES.includes(demandee)) ouvrirRubrique(demandee)

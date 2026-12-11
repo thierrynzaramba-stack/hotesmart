@@ -38,7 +38,6 @@ function sansCommentaires (src) {
 // compte courant. Elles doivent refuser quand on est basculé.
 const NON_DELEGABLES = [
   'pages/settings.html',            // équipe et droits du compte de l'appelant
-  'pages/abonnement.html',          // facturation — domaine non délégable
   'pages/onboarding.html',          // l'onboarding est celui de la personne
   'pages/logement-nouveau.html',    // création d'un logement (V5, étape 4) :
                                     // geste de TITULAIRE, refusé en 403 à un
@@ -48,8 +47,6 @@ const NON_DELEGABLES = [
                                     // heures (2 décembre 2026) ; le fichier
                                     // reste, sa garde aussi
   'pages/biens-detail.html',        // connexion des annonces — `reglages`
-  'apps/serrures/index.html',       // clé Seam
-  'apps/sms/index.html',            // clé Brevo
   'pages/connaissance.html',        // base de connaissance V5 (lot 3) : TITULAIRE seul,
                                     // comme la page qu'elle remplace — l'endpoint
                                     // /api/ecran/connaissance refuse un membre en 403
@@ -64,7 +61,8 @@ const NON_DELEGABLES = [
     'apps/reservation-directe/index.html'      // liens de réservation et
                                     // conditions d'annulation : réglage de la
                                     // VENTE, sur le compte propre.
-  // ⚠ `pages/connexions.html` et `apps/reservation-directe/paiements.html`
+  // ⚠ `pages/connexions.html`, `apps/reservation-directe/paiements.html` et,
+  // depuis l'étape 3, `apps/sms/index.html` et `apps/serrures/index.html`
   // étaient ici. Depuis les Réglages V5 (étape 2a), ce sont des RENVOIS vers
   // `pages/settings.html`, qui porte la garde et que cette liste couvre : clés
   // PMS, Brevo, Seam, et la clé Stripe qui branche le compte qui reçoit
@@ -210,8 +208,17 @@ test('RECENSEMENT : toute page authentifiée est classée', () => {
     'pages/connexions.html',     // simple renvoi vers /settings?onglet=connexions
                                  // (Réglages V5, étape 2a) : la rubrique de
                                  // pages/settings.html, non délégable, porte la garde
+    'pages/abonnement.html',     // simple renvoi vers /settings?onglet=abonnement
+                                 // (Réglages V5, étape 2b) : la rubrique, non
+                                 // délégable (`facturation`), porte la garde
     'apps/reservation-directe/paiements.html', // simple renvoi vers la carte Stripe
                                  // de la même rubrique (Q3) — même garde
+    'apps/serrures/index.html',  // simple renvoi vers /logements (Réglages V5,
+                                 // étape 3, Q8) : la clé Seam est dans Réglages ›
+                                 // Connexions, les codes sur la fiche du logement
+    'apps/sms/index.html',       // simple renvoi vers la carte Brevo de la même
+                                 // rubrique (Réglages V5, étape 3) : l'envoi à la
+                                 // main est retiré (Q2), l'historique y est (Q2 bis)
     'apps/menages/public.html',  // PWA prestataire : jeton, pas de session
     'apps/agent-ai/messagerie.html', // redirection vers /messages (lot 2 etape 4), aucune session
     'apps/agent-ai/config.html',     // redirection vers /messages (go de Thierry, 12 octobre, apres recette 2)

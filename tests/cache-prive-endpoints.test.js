@@ -282,14 +282,12 @@ test('LE TEST QUI COMPTE : la garde de CANAL pose l en-tete avant ses quatre ref
 // d'avoir verifie quoi que ce soit. Une de moins : `api/sms.js` a ete nettoye
 // ou range sous une garde, et il faut la retirer d'ici pour qu'il soit protege
 // comme les autres.
-const AVANT_GARDE_ATTENDU = [
-  // GET ?action=config — la configuration Brevo du proprietaire, derriere le 401 de la l.197.
-  // (Réglages V5, étape 2a : la règle de l'état vit dans lib/connexions/etat.js ;
-  // la réponse reste un objet littéral pour que cet audit la voie encore.)
-  'api/sms.js : ...etatBrevo(data)',
-  // GET — l'historique sms_logs, derriere le 401 de la l.254.
-  'api/sms.js : logs: data'
-]
+// ⚠ VIDE DEPUIS LE 9 DECEMBRE 2026 (Reglages V5, etape 3) : `api/sms.js` est
+// « range sous une garde », comme ce commentaire le demandait. Il passe par
+// `verifierSession` en tete, et ses deux reponses a donnee de compte (la
+// configuration Brevo, l'historique `sms_logs`) viennent apres. Elles etaient
+// les deux seules de tout `api/`.
+const AVANT_GARDE_ATTENDU = []
 
 test('LE TEST QUI COMPTE : ce qui repond AVANT la garde ne porte aucune donnee de compte', () => {
   // ⚠ L'INVARIANT EXACT, ET POURQUOI CE N'EST PAS « tous les endpoints posent
