@@ -22,6 +22,48 @@ const { readStatus } = require('../lib/bookings-snapshot-status')
 const { clesArchivees, cleDuBien } = require('../lib/biens-vivants')
 const { questionsDe } = require('../lib/guestflow/rediger')
 const { filsVides, motifSansFilVide, lireCandidats } = require('../lib/messages/fil-vide')
+const traductionMessages = require('../lib/messages/traduction')
+
+// ─── La traduction des messages (spec-messages-traduction.md §4.3) ──────────
+// Servie DANS la lecture des messages, par la cle etrangere : aucune requete
+// de plus. La page envoie sa langue d'affichage (`langue=fr|en|es`), et seule
+// la version de CETTE langue repart — a jour (empreinte), et seulement si le
+// message n'est pas deja dans cette langue. Les versions qu'on ne lira pas ne
+// passent pas sur le reseau.
+const COLONNES_TRADUCTION = ', id, traduction:messages_traductions(empreinte, textes)'
+// La fenetre de la lecture des traductions recentes (direct, `traductions=1`) :
+// le cron traduit en 5 minutes au plus, on regarde trois fois plus loin.
+const FENETRE_TRADUCTIONS_MS = 15 * 60 * 1000
+// La table pas encore posee (migration en attente) : la page est servie sans
+// traduction, et on le dit une fois par instance.
+// ⚠ ET ON S'EN SOUVIENT DIX MINUTES (review 1, constat 10) : sans memoire,
+// chaque lecture de liste et chaque relecture du direct (toutes les 5 s)
+// payait deux requetes tant que la migration manquait.
+const OUBLI_ABSENCE_MS = 10 * 60 * 1000
+let repliTraductionDit = false
+let sansTableJusqua = 0
+const direRepliTraduction = (e) => {
+  sansTableJusqua = Date.now() + OUBLI_ABSENCE_MS
+  if (repliTraductionDit) return
+  repliTraductionDit = true
+  console.warn('[messages] traductions illisibles, page servie sans elles :', e && (e.code || e.message))
+}
+const tableAbsente = () => Date.now() < sansTableJusqua
+/** Lit avec la traduction, puis sans elle si la migration manque. */
+async function lireAvecTraduction (lire, colonnes) {
+  if (tableAbsente()) return lire(colonnes)
+  const r = await lire(colonnes + COLONNES_TRADUCTION)
+  if (r.error && traductionMessages.migrationAbsente(r.error)) {
+    direRepliTraduction(r.error)
+    return lire(colonnes)
+  }
+  return r
+}
+/** `{ traduction }` a etaler dans un message, ou rien (pas d'octet pour rien). */
+function traductionServie (ligne, langue) {
+  const t = traductionMessages.traductionPour(ligne, ligne && ligne.traduction, langue)
+  return t ? { traduction: t } : {}
+}
 
 // Jour de Paris (celui des biens), YYYY-MM-DD, a un decalage de jours pres.
 //
@@ -783,9 +825,9 @@ async function lireEnDirect (req, res) {
       }
       lectures.push((async () => {
         // `origine` (dette 66) avec repli, comme la collection.
-        let r = await lire('booking_id, property_id, sender, direction, body, sent_at, kind, created_at, origine')
+        let r = await lireAvecTraduction(lire, 'booking_id, property_id, sender, direction, body, sent_at, kind, created_at, origine')
         if (r.error && /origine/.test(r.error.message || '')) {
-          r = await lire('booking_id, property_id, sender, direction, body, sent_at, kind, created_at')
+          r = await lireAvecTraduction(lire, 'booking_id, property_id, sender, direction, body, sent_at, kind, created_at')
         }
         return r
       })())
@@ -806,8 +848,31 @@ async function lireEnDirect (req, res) {
       if (filtreOr) qt = qt.or(filtreOr)
       lectures.push(qt.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(50))
       lectures.push(clesArchivees(supabase, [userId]))
+      // ⚠ LA TRADUCTION ARRIVE APRES LE MESSAGE (spec-messages-traduction.md
+      // §4.3) : le cron la pose jusqu'a 5 minutes plus tard, et la lecture
+      // ci-dessus ne rend que les messages NEUFS — un message deja chez la page
+      // n'y reviendrait jamais traduit. La page demande donc `traductions=1`
+      // tant que son fil a un message recent dont la traduction n'est pas
+      // reglee, et au plus une fois par minute : une lecture de plus, bornee a
+      // 20 messages de 15 minutes. Elle ne fait jamais tomber le direct.
+      if (req.query.traductions === '1' && !tableAbsente()) {
+        lectures.push((async () => {
+          let q = supabase.from('messages')
+            .select('property_id, direction, body, sent_at, traduction:messages_traductions!inner(empreinte, textes)')
+            .eq('user_id', userId).eq('booking_id', fil)
+            .gte('created_at', new Date(Date.now() - FENETRE_TRADUCTIONS_MS).toISOString())
+          if (filtreOr) q = q.or(filtreOr)
+          const r = await q.order('created_at', { ascending: true }).limit(20)
+          if (r.error) {
+            if (traductionMessages.migrationAbsente(r.error)) direRepliTraduction(r.error)
+            else console.warn('[messages] traductions recentes illisibles :', r.error.message)
+            return []
+          }
+          return r.data || []
+        })())
+      }
     }
-    const [d, m, tch, arch] = await Promise.all(lectures)
+    const [d, m, tch, arch, trads] = await Promise.all(lectures)
     if (d.error || (m && m.error) || (tch && tch.error)) {
       console.error('[messages] lecture en direct', (d.error || (m && m.error) || tch.error).message)
       return repondre(503, { error: 'Lecture impossible' })
@@ -829,9 +894,10 @@ async function lireEnDirect (req, res) {
     if ([...lignes, ...(tch.data || [])].some(l => archive(l.property_id))) {
       return repondre(200, { messages: [], taches: [], infos: [], dernier, complet: true, curseur })
     }
+    const langueLecture = traductionMessages.langueDeLecture(req.query.langue)
     const messages = lignes.map(l => ({
       sender: l.sender, direction: l.direction, body: l.body, sent_at: l.sent_at,
-      kind: l.kind, origine: l.origine || null
+      kind: l.kind, origine: l.origine || null, ...traductionServie(l, langueLecture)
     }))
     const lues = (tch.data || []).slice().reverse()
     // `taches` : EXACTEMENT ce que la page recevait avant — les propositions,
@@ -851,7 +917,21 @@ async function lireEnDirect (req, res) {
         id: x.id, book_id: x.book_id, property_id: x.property_id,
         created_at: x.created_at, maj: x.updated_at || x.created_at, questions
       }))
-    return repondre(200, { messages, taches, infos, dernier, complet, curseur })
+    // Les traductions arrivees pour des messages que la page a deja : la forme
+    // d'un message (direction, sent_at, body, pour les reconnaitre), plus SA
+    // traduction dans la langue de lecture — ou `reglee: true` quand la
+    // traduction est a jour sans rien a montrer (deja dans cette langue, rien
+    // a traduire) : la page cesse alors de la demander (review 1, constat 1).
+    // ⚠ UN BIEN ARCHIVE NE SORT PAS (review 1, constat 5), comme ses messages.
+    const traductions = Array.isArray(trads)
+      ? trads.filter(l => !archive(l.property_id)).map(l => {
+        const servie = traductionServie(l, langueLecture)
+        if (servie.traduction) return { direction: l.direction, sent_at: l.sent_at, body: l.body, ...servie }
+        if (traductionMessages.traductionReglee(l, l.traduction)) return { direction: l.direction, sent_at: l.sent_at, body: l.body, reglee: true }
+        return null
+      }).filter(Boolean)
+      : []
+    return repondre(200, { messages, taches, infos, dernier, complet, curseur, ...(traductions.length ? { traductions } : {}) })
   })
   return resultat
 }
@@ -1055,9 +1135,9 @@ module.exports = async function handler(req, res) {
             .limit(2000)
         }
         // `origine` (dette 66) avec repli : migration pas encore posee.
-        let r = await lire('booking_id, property_id, provider, ota, sender, direction, body, sent_at, kind, origine')
+        let r = await lireAvecTraduction(lire, 'booking_id, property_id, provider, ota, sender, direction, body, sent_at, kind, origine')
         if (r.error && /origine/.test(r.error.message || '')) {
-          r = await lire('booking_id, property_id, provider, ota, sender, direction, body, sent_at, kind')
+          r = await lireAvecTraduction(lire, 'booking_id, property_id, provider, ota, sender, direction, body, sent_at, kind')
         }
         return r
       })(),
@@ -1097,6 +1177,7 @@ module.exports = async function handler(req, res) {
     // ── Group-by booking_id (un seul passage) ──
     const convMap = {}
     let nullBookingCount = 0
+    const langueLecture = traductionMessages.langueDeLecture(req.query.langue)
     for (const m of messages) {
       if (m.booking_id == null || m.booking_id === '') { nullBookingCount++; continue }
       const bookId = String(m.booking_id)
@@ -1118,7 +1199,8 @@ module.exports = async function handler(req, res) {
         body:      m.body,
         sent_at:   m.sent_at,
         kind:      m.kind,
-        origine:   m.origine || null
+        origine:   m.origine || null,
+        ...traductionServie(m, langueLecture)
       })
     }
 

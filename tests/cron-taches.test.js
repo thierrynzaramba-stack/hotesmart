@@ -76,6 +76,12 @@ const TACHES = [
   // 25 s, et le plafond de cout decide par Thierry (10 par passage, 100 par
   // jour, zero si la file est vide).
   'traduction_avis',
+  // ⚠ AJOUTEE LE 10 DECEMBRE 2026 (spec-messages-traduction.md §4.2) : les
+  // traductions des messages, reprise des sejours en cours et a venir
+  // comprise. Juste apres les avis, AVANT le dispatch, budget mur de 12 s,
+  // plancher de 25 s, et le plafond de cout decide par Thierry (10 par
+  // passage, 200 par jour, zero si la file est vide).
+  'traduction_messages',
   'dispatch_changements',
   // Dette 59, 19 octobre 2026 — la seule entree neuve de ce lot.
   'releve_canaux'
