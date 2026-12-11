@@ -34,6 +34,7 @@ const R = require('../lib/bons-cadeaux/regles')
 const { JETON_FORME, hacherJeton } = require('../lib/bons-cadeaux/code')
 const { contenuDuBon, libelles, texteOffre, cartesDesBiens, dateLongue, urlDuSite } = require('../lib/bons-cadeaux/contenu')
 const U = require('../lib/bons-cadeaux/utilisation')
+const { conditionsDesLangues, acceptationValide } = require('../lib/bons-cadeaux/conditions-vente')
 const { resoudreLien } = require('../lib/moteur-coeur')
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
@@ -174,7 +175,10 @@ function offrePublique (offre, biens, page, paiement) {
       validite_mois: offre.validity_months,
       debut_min: R.aujourdhuiParis(),
       debut_max: R.ajouterJours(R.aujourdhuiParis(), offre.max_start_days),
-      paiement: paiement || { actif: false, mode: null }
+      paiement: paiement || { actif: false, mode: null },
+      // Les conditions de vente dans les trois langues, avec leur version et
+      // leur empreinte (spec §18) ; null si l'offre n'a pas de vendeur complet.
+      conditions: conditionsDesLangues(offre)
     }
   } else {
     pub.reservation = {
@@ -345,6 +349,12 @@ async function acheter (body, res) {
   const message = R.texte(body.message, R.BORNES.message)
   const lang = R.langueValide(body.lang)
   const utm = R.texte(body.utm_source, R.BORNES.source)
+  // ⚠ LES CONDITIONS DE VENTE, CONTROLEES ICI (spec §18) : la case de la page
+  // est un confort, pas une preuve. L'acheteur doit avoir accepte le texte
+  // COURANT de sa langue — version ET empreinte. Un texte change depuis
+  // l'ouverture de la page : 409, la page recharge et il relit.
+  const accord = acceptationValide(offre, lang, body.conditions)
+  if (!accord.ok) return res.status(accord.raison === 'conditions_changees' ? 409 : 400).json({ error: accord.raison })
 
   let cleHote
   try {
@@ -379,6 +389,17 @@ async function acheter (body, res) {
     message,
     lang,
     utm_source: utm
+  }
+  // La PREUVE de l'acceptation, avec le paiement : la version et l'empreinte
+  // du texte accepte (dans la langue `lang` ci-dessus).
+  // ⚠ LE TEXTE N'EST PAS ARCHIVE (review du lot, constat 2) : il depend des
+  // champs modifiables de l'offre. Les parametres de l'offre au moment de
+  // l'achat partent donc avec la preuve, pour qu'on puisse le regenerer avec
+  // la version ; seul le vendeur n'y est pas (dette notee, spec §18).
+  if (accord.exigees) {
+    metadata.conditions_version = accord.version
+    metadata.conditions_empreinte = accord.empreinte
+    metadata.conditions_offre = `${offre.min_cents}/${offre.max_cents}/${offre.validity_months}/${String(offre.currency || 'EUR').toUpperCase()}`
   }
 
   // ⚠ UN DOUBLE CLIC NE CREE PAS DEUX SESSIONS : meme demande dans la meme

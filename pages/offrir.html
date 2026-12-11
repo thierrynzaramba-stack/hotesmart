@@ -63,6 +63,19 @@
   .message-page { background: var(--rose-doux); border-radius: 14px; padding: 18px 20px; font-size: 16px; margin-bottom: 22px; }
   .mode-test { background: #FDECEC; color: var(--refuse); font-weight: 600; border-radius: 12px; padding: 12px 16px; margin-bottom: 18px; }
   .conditions { font-size: 12px; line-height: 1.55; color: var(--texte2); }
+  /* Les conditions de vente (spec §18) : une case a cocher, un lien, une fenetre. */
+  .accord { display: flex; align-items: flex-start; gap: 10px; }
+  .accord input { width: 20px; min-height: 20px; height: 20px; margin: 2px 0 0; padding: 0; flex: none; accent-color: var(--rose); }
+  .accord label { text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 500; color: var(--nuit); margin: 0; }
+  .lien { border: 0; background: none; padding: 0; font: inherit; font-size: 14px; font-weight: 500; color: var(--rose); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; align-self: flex-start; min-height: 44px; }
+  .fenetre { position: fixed; inset: 0; background: rgba(27, 35, 64, .45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
+  .fenetre-boite { background: #fff; border-radius: 16px; max-width: 640px; width: 100%; max-height: 88vh; overflow: auto; padding: 22px 22px 18px; }
+  .fenetre-boite h2 { font-family: Outfit, sans-serif; font-weight: 700; font-size: 22px; line-height: 1.2; margin: 0 0 4px; outline: none; }
+  body.fenetre-ouverte { overflow: hidden; }
+  .fenetre-boite .cv-version { font-size: 13px; color: var(--texte2); margin: 0 0 14px; }
+  .fenetre-boite h3 { font-size: 14px; font-weight: 600; margin: 14px 0 2px; }
+  .fenetre-boite p { font-size: 14px; margin: 0; }
+  .fenetre-boite .fermer { margin-top: 18px; min-height: 44px; width: 100%; border: 1px solid var(--trait); background: #fff; border-radius: 10px; font: inherit; font-weight: 600; color: var(--nuit); cursor: pointer; }
 </style>
 </head>
 <body>
@@ -100,10 +113,25 @@
         <div><label for="email" id="l-email"></label><input id="email" type="email" maxlength="200" autocomplete="email"></div>
       </div>
       <p class="conditions" id="conditions"></p>
+      <div id="bloc-accord" hidden>
+        <div class="accord">
+          <input id="accepte" type="checkbox">
+          <label for="accepte" id="l-accepte"></label>
+        </div>
+        <button type="button" class="lien" id="ouvrir-conditions"></button>
+      </div>
       <div class="erreur" id="erreur" role="alert" hidden></div>
       <button class="payer" id="payer" type="submit"></button>
     </form>
   </main>
+</div>
+<div class="fenetre" id="fenetre" role="dialog" aria-modal="true" aria-labelledby="cv-titre" hidden>
+  <div class="fenetre-boite">
+    <h2 id="cv-titre" tabindex="-1"></h2>
+    <p class="cv-version" id="cv-version"></p>
+    <div id="cv-articles"></div>
+    <button type="button" class="fermer" id="fermer-conditions"></button>
+  </div>
 </div>
 <script>
 'use strict';
@@ -123,7 +151,9 @@ var T = {
     e_debut_invalide: 'Choisissez une date de début.', e_debut_passe: 'La date de début ne peut pas être passée.', e_debut_trop_loin: 'Cette date de début est trop lointaine.',
     e_nom_manquant: 'Indiquez votre nom.', e_email_invalide: 'Cette adresse e-mail ne semble pas valide.', e_beneficiaire_manquant: 'Indiquez le ou les prénoms des bénéficiaires.',
     mode_test: 'Mode test : aucun paiement réel n’est pris, et une carte achetée ici n’a aucune valeur.',
-    e_paiement_non_configure: 'Le paiement en ligne n’est pas disponible pour le moment.', e_defaut: 'Le paiement n’a pas pu démarrer. Merci de réessayer.'
+    e_paiement_non_configure: 'Le paiement en ligne n’est pas disponible pour le moment.', e_defaut: 'Le paiement n’a pas pu démarrer. Merci de réessayer.',
+    accepte: 'J’ai lu et j’accepte les conditions de vente', lire_conditions: 'Lire les conditions de vente', fermer: 'Fermer',
+    e_conditions_non_acceptees: 'Cochez la case pour accepter les conditions de vente.', e_conditions_changees: 'Les conditions de vente viennent d’être mises à jour : relisez-les, puis cochez la case.'
   },
   es: {
     _nom: 'ES', _loc: 'es-ES', bon_cadeau: 'Tarjeta regalo',
@@ -140,7 +170,9 @@ var T = {
     e_debut_invalide: 'Elija una fecha de inicio.', e_debut_passe: 'La fecha de inicio no puede ser pasada.', e_debut_trop_loin: 'Esta fecha de inicio es demasiado lejana.',
     e_nom_manquant: 'Indique su nombre.', e_email_invalide: 'Este correo no parece válido.', e_beneficiaire_manquant: 'Indique el nombre de los beneficiarios.',
     mode_test: 'Modo de prueba: no se cobra ningún pago real y una tarjeta comprada aquí no tiene ningún valor.',
-    e_paiement_non_configure: 'El pago en línea no está disponible por el momento.', e_defaut: 'No se ha podido iniciar el pago. Inténtelo de nuevo.'
+    e_paiement_non_configure: 'El pago en línea no está disponible por el momento.', e_defaut: 'No se ha podido iniciar el pago. Inténtelo de nuevo.',
+    accepte: 'He leído y acepto las condiciones de venta', lire_conditions: 'Leer las condiciones de venta', fermer: 'Cerrar',
+    e_conditions_non_acceptees: 'Marque la casilla para aceptar las condiciones de venta.', e_conditions_changees: 'Las condiciones de venta acaban de actualizarse: vuelva a leerlas y marque la casilla.'
   },
   en: {
     _nom: 'EN', _loc: 'en-GB', bon_cadeau: 'Gift card',
@@ -157,7 +189,9 @@ var T = {
     e_debut_invalide: 'Choose a start date.', e_debut_passe: 'The start date cannot be in the past.', e_debut_trop_loin: 'This start date is too far ahead.',
     e_nom_manquant: 'Please enter your name.', e_email_invalide: 'This email address does not look valid.', e_beneficiaire_manquant: 'Please enter the recipients’ first names.',
     mode_test: 'Test mode: no real payment is taken, and a gift card bought here has no value.',
-    e_paiement_non_configure: 'Online payment is not available at the moment.', e_defaut: 'The payment could not start. Please try again.'
+    e_paiement_non_configure: 'Online payment is not available at the moment.', e_defaut: 'The payment could not start. Please try again.',
+    accepte: 'I have read and accept the terms of sale', lire_conditions: 'Read the terms of sale', fermer: 'Close',
+    e_conditions_non_acceptees: 'Tick the box to accept the terms of sale.', e_conditions_changees: 'The terms of sale have just been updated: please read them again, then tick the box.'
   }
 };
 
@@ -208,7 +242,12 @@ function langues () {
   Object.keys(T).forEach(function (l) {
     var b = document.createElement('button');
     b.type = 'button'; b.textContent = T[l]._nom; b.setAttribute('aria-pressed', String(l === langue));
-    b.addEventListener('click', function () { langue = l; document.documentElement.lang = l; rendre(); });
+    b.addEventListener('click', function () {
+      // L'acceptation vaut pour le texte d'UNE langue (review du lot, constat
+      // 7) : changer de langue decoche, l'acheteur accepte ce qu'il lit.
+      if (l !== langue && $('accepte')) $('accepte').checked = false;
+      langue = l; document.documentElement.lang = l; rendre();
+    });
     g.appendChild(b);
   });
 }
@@ -268,6 +307,14 @@ function rendre () {
   majDebut();
   ['beneficiaires', 'de_la_part', 'message', 'nom', 'email'].forEach(function (k) { $('l-' + k.replace(/_/g, '-')).textContent = t(k); });
   $('conditions').textContent = t('conditions');
+  // Les conditions de vente : la case et le lien SEULEMENT si le serveur en
+  // rend (une offre sans vendeur vend comme avant, et le serveur n'exige rien).
+  var cv = conditionsCourantes();
+  $('bloc-accord').hidden = !cv;
+  $('l-accepte').textContent = t('accepte');
+  $('ouvrir-conditions').textContent = t('lire_conditions');
+  $('fermer-conditions').textContent = t('fermer');
+  if (!$('fenetre').hidden) remplirConditions();
   // ⚠ LE PAIEMENT, TEL QUE LE SERVEUR LE DIT (review 3 du lot A1, constats 1
   // et 2) : sans webhook, on ne propose pas de payer ; en mode test, on le dit.
   var p = v.paiement || {};
@@ -281,6 +328,42 @@ function rendre () {
   }
 }
 
+// Les conditions de vente dans la langue affichee, telles que le serveur les a
+// rendues (texte, version, empreinte). Rien n'est ecrit ici.
+function conditionsCourantes () {
+  var c = offre && offre.vente && offre.vente.conditions;
+  return (c && (c[langue] || c.fr)) || null;
+}
+function remplirConditions () {
+  var cv = conditionsCourantes();
+  if (!cv) return;
+  $('cv-titre').textContent = cv.titre;
+  $('cv-version').textContent = cv.sous_titre;
+  var z = $('cv-articles'); z.textContent = '';
+  (cv.articles || []).forEach(function (a, i) {
+    var h = document.createElement('h3'); h.textContent = (i + 1) + '. ' + a.titre;
+    var p = document.createElement('p'); p.textContent = a.texte;
+    z.appendChild(h); z.appendChild(p);
+  });
+}
+// La fenetre s'ouvre EN HAUT du texte : le focus va sur le titre, pas sur
+// « Fermer » au bout d'une boite qui defile (review du lot, constat 3). Le
+// fond ne defile plus, et le focus ne s'echappe pas derriere le voile. A la
+// fermeture, il revient TOUJOURS sur le lien — Safari ne donne pas le focus a
+// un bouton clique (constat 4).
+function ouvrirConditions () {
+  remplirConditions();
+  $('fenetre').hidden = false;
+  document.body.classList.add('fenetre-ouverte');
+  $('fenetre').querySelector('.fenetre-boite').scrollTop = 0;
+  $('cv-titre').focus();
+}
+function fermerConditions () {
+  $('fenetre').hidden = true;
+  document.body.classList.remove('fenetre-ouverte');
+  $('ouvrir-conditions').focus();
+}
+
 function erreur (code) {
   var v = (offre && offre.vente) || {};
   $('erreur').textContent = t('e_' + code, { min: v.min, max: v.max }) || t('e_defaut');
@@ -292,22 +375,38 @@ async function payer (ev) {
   // Le bouton grise ne suffit pas : un formulaire se soumet aussi autrement.
   if (!(offre && offre.vente && offre.vente.paiement && offre.vente.paiement.actif)) { erreur('paiement_non_configure'); return; }
   $('erreur').hidden = true;
+  // La case est un confort : le serveur refuse de toute facon sans elle.
+  var cv = conditionsCourantes();
+  if (cv && !$('accepte').checked) { erreur('conditions_non_acceptees'); $('accepte').focus(); return; }
   var corps = {
     action: 'acheter', token: jeton, montant: montantActuel(), debut: $('debut').value,
     acheteur: { nom: $('nom').value, email: $('email').value },
     beneficiaires: $('beneficiaires').value, de_la_part: $('de-la-part').value, message: $('message').value,
     lang: langue, utm_source: params.get('utm_source') || ''
   };
+  if (cv) corps.conditions = { acceptees: $('accepte').checked, version: cv.version, empreinte: cv.empreinte };
   $('payer').disabled = true; $('payer').textContent = t('redirection');
   try {
     var r = await fetch('/api/bon-public', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
     var j = await r.json().catch(function () { return {}; });
     if (r.ok && j.url) { location.assign(j.url); return; }
+    // Le texte a change depuis l'ouverture de la page : on relit l'offre, on
+    // decoche, et l'acheteur relit avant d'accepter.
+    if (j.error === 'conditions_changees') await rafraichirConditions();
     erreur(j.error || 'defaut');
   } catch (e) {
     erreur('defaut');
   }
   $('payer').disabled = false; majBouton();
+}
+
+async function rafraichirConditions () {
+  try {
+    var r = await fetch('/api/bon-public?page=offrir&offre=' + encodeURIComponent(jeton));
+    if (r.ok) { offre = await r.json(); }
+  } catch (e) { /* on garde l'offre affichee ; le serveur refusera encore */ }
+  $('accepte').checked = false;
+  rendre();
 }
 
 async function charger () {
@@ -341,6 +440,13 @@ async function charger () {
 $('montant-libre').addEventListener('input', function () { rendre(); });
 $('debut').addEventListener('change', majDebut);
 $('formulaire').addEventListener('submit', payer);
+$('ouvrir-conditions').addEventListener('click', ouvrirConditions);
+$('fermer-conditions').addEventListener('click', fermerConditions);
+$('fenetre').addEventListener('click', function (e) { if (e.target === $('fenetre')) fermerConditions(); });
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('fenetre').hidden) fermerConditions(); });
+document.addEventListener('focusin', function (e) {
+  if (!$('fenetre').hidden && !$('fenetre').contains(e.target)) $('cv-titre').focus();
+});
 charger();
 </script>
 </body>

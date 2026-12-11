@@ -1,5 +1,7 @@
 // api/sms.js — Module SMS Brevo centralisé HôteSmart
-// Usage : POST /api/sms { to, message, property_id, context }
+// Usage interne : sendSms(to, message, property_id, context, ownerUserId).
+// Par HTTP : la configuration Brevo du compte et l'historique, plus aucun envoi
+// (Réglages V5, étape 3).
 //
 // ⚠ IL PORTE AUSSI LA CONFIGURATION BREVO DU COMPTE, e-mails compris.
 // Le nom du fichier dit « sms », mais la clé Brevo d'un hôte sert aux deux
@@ -10,7 +12,7 @@
 // nul — un renommage n'est pas une correction.
 
 const { createClient } = require('@supabase/supabase-js');
-const { requirePermission, posterEnTetesPrives } = require('../lib/require-permission');
+const { posterEnTetesPrives, verifierSession } = require('../lib/require-permission');
 const { etatBrevo } = require('../lib/connexions/etat');
 
 const supabase = createClient(
@@ -146,14 +148,14 @@ function normalizePhone(phone) {
 
 // ─── Handler Vercel ───────────────────────────────────────────────────────────
 module.exports = async (req, res) => {
-  // ⚠ L'EN-TETE PRIVE EST POSE ICI, ET SUR CE SEUL ENDPOINT.
-  // `api/sms.js` ne passe pas par la garde partagee pour ses lectures : il
-  // resout `user` lui-meme (`auth.getUser`) et borne chaque requete par
-  // `user_id`. L'autorisation est donc bien la — mais l'en-tete prive, pose par
-  // `requirePermission`, ne l'etait pas, et SES REPONSES PORTENT DES DONNEES DE
-  // COMPTE : la configuration Brevo (`configured`, `brevo_enabled`, les
-  // expediteurs verifies) et l'historique `sms_logs`. Verification HTTPS du
-  // 22 octobre 2026 : `public, max-age=0, must-revalidate`.
+  // ⚠ L'EN-TETE PRIVE EST POSE ICI, AVANT MÊME LA SESSION.
+  // Jusqu'aux Réglages V5 (étape 3), `api/sms.js` résolvait `user` lui-même
+  // (`auth.getUser`) ; il passe désormais par `verifierSession`, qui pose aussi
+  // l'en-tête. Celui-ci reste en tête pour la réponse d'OPTIONS. SES RÉPONSES
+  // PORTENT DES DONNÉES DE COMPTE : la configuration Brevo (`configured`,
+  // `brevo_enabled`, les expéditeurs vérifiés) et l'historique `sms_logs`.
+  // Vérification HTTPS du 22 octobre 2026 : `public, max-age=0,
+  // must-revalidate` — d'où cette pose.
   // C'est le SEUL des trente endpoints qui repondent avant leur garde dont le
   // corps ne soit pas un libelle generique — les autres ne rendent qu'une
   // methode, un parametre ou un jeton refuses, et un `public` sur une reponse
@@ -183,13 +185,17 @@ module.exports = async (req, res) => {
   // par un AUTRE domaine perdrait l'acces, et il n'en existe pas.
   if (req.method === 'OPTIONS') return res.status(200).end();
 
-  // Auth Supabase — nécessaire pour rattacher l'envoi au propriétaire (sa clé Brevo)
-  const token = req.headers.authorization?.replace('Bearer ', '');
-  let user = null;
-  if (token) {
-    const { data } = await supabase.auth.getUser(token);
-    user = data?.user;
-  }
+  // ⚠ LA SESSION PAR LA GARDE PARTAGÉE (Réglages V5, étape 3). Chaque branche
+  // exigeait déjà un utilisateur (`if (!user) return 401`) ; c'est désormais
+  // `verifierSession`, en tête, qui le fait pour toutes. Avant, l'endpoint
+  // résolvait `user` lui-même, et l'audit des réponses émises avant une garde
+  // ne le voyait que grâce à la garde de l'ENVOI de SMS — partie avec lui
+  // (tests/cache-prive-endpoints.test.js, AVANT_GARDE_ATTENDU).
+  // L'identité reste celle de la PERSONNE connectée, comme avant : la clé Brevo
+  // et l'historique sont les siens.
+  const userId = await verifierSession(req, res);
+  if (!userId) return;
+  const user = { id: userId };
 
   // GET /api/sms → config Brevo (action=config) OU historique des logs
   if (req.method === 'GET') {
@@ -197,7 +203,6 @@ module.exports = async (req, res) => {
 
     // Statut de configuration Brevo du propriétaire
     if (action === 'config') {
-      if (!user) return res.status(401).json({ error: 'Non autorisé' });
       // Repli si la migration 2026-09-17 n'est pas encore passee : sans lui, un
       // SELECT qui nomme les colonnes d'expediteur echoue en entier et l'ecran
       // annonce « Non configuré » a un hote dont la cle est pourtant enregistrée.
@@ -227,7 +232,6 @@ module.exports = async (req, res) => {
     // adresse réglée et découvrirait l'échec devant un voyageur.
     // Lecture seule, avec SA clé, sur SON compte : rien d'un autre hôte ici.
     if (action === 'senders') {
-      if (!user) return res.status(401).json({ error: 'Non autorisé' });
       const { data } = await supabase
         .from('api_keys').select('brevo_api_key').eq('user_id', user.id).maybeSingle();
       if (!data?.brevo_api_key) {
@@ -254,7 +258,6 @@ module.exports = async (req, res) => {
     }
 
     // Historique : cloisonné par hôte (numéros voyageurs = données réelles)
-    if (!user) return res.status(401).json({ error: 'Non autorisé' });
 
     const { property_id, limit = 50 } = req.query;
     let query = supabase
@@ -271,9 +274,8 @@ module.exports = async (req, res) => {
     return res.status(200).json({ logs: data });
   }
 
-  // POST /api/sms → config Brevo (saveConfig/toggleConfig) OU envoi SMS
+  // POST /api/sms → config Brevo (saveConfig/saveSender/toggleConfig) — plus d'envoi
   if (req.method === 'POST') {
-    if (!user) return res.status(401).json({ error: 'Non autorisé' });
 
     const body = req.body || {};
     const { action } = body;
@@ -355,38 +357,13 @@ module.exports = async (req, res) => {
       return res.status(200).json({ success: true });
     }
 
-    // Envoi SMS (action 'send' ou appel legacy sans action)
-    const { to, message, property_id, context } = body;
-
-    if (!to || !message) {
-      return res.status(400).json({ error: 'Paramètres manquants : to, message requis' });
-    }
-
-    // ⚠ `property_id` vient du CLIENT. Sans revalidation, un utilisateur pouvait
-    // imputer un envoi au bien d'un autre compte : la ligne sms_logs portait
-    // alors un property_id etranger, faussant l'historique et les sondes de
-    // volume. L'envoi lui-meme part vers un numero libre et consomme la cle
-    // Brevo de l'appelant, pas celle d'autrui — mais la tracabilite, si.
-    // ⚠ Garde INCONDITIONNELLE. Une garde posee seulement « si property_id est
-    // fourni » se contourne en omettant le champ : un membre sans le domaine
-    // `messages`, ou un profil desactive, pouvait alors envoyer un SMS malgre
-    // tout. C'est l'ENVOI qu'on controle, pas seulement sa tracabilite.
-    const garde = await requirePermission(req, res, {
-      domaine: 'messages', niveau: 'write', bien: property_id || null
-    });
-    if (!garde.ok) return;
-    const propertyIdValide = garde.bien ? garde.bien.provider_property_id : null;
-
-    if (message.length > 320) {
-      return res.status(400).json({ error: 'Message trop long (max 320 caractères / 2 SMS)' });
-    }
-
-    try {
-      const result = await sendSms(to, message, propertyIdValide, context, user.id);
-      return res.status(result.success ? 200 : 500).json(result);
-    } catch (err) {
-      return res.status(500).json({ error: err.message });
-    }
+    // ⚠ PLUS D'ENVOI DE SMS PAR HTTP (Réglages V5, étape 3 ; décision Q2 de
+    // Thierry, 8 décembre 2026 : l'envoi à la main est retiré). Son seul
+    // appelant, `apps/sms/index.html`, est devenu un renvoi : la porte restait
+    // ouverte sans écran (« pas de porte sans écran », spec-reglages-v5.md
+    // §15.3). Les SMS automatiques passent par `sendSms`, exportée plus bas, et
+    // ne dépendent pas de cette route.
+    return res.status(400).json({ error: 'Action non reconnue' });
   }
 
   return res.status(405).json({ error: 'Méthode non autorisée' });

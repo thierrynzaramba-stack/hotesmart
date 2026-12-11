@@ -2051,3 +2051,36 @@ test('un bien ARCHIVÉ montre ses infos d accueil, sans crayon ni champ (la base
   assert.equal(d.querySelectorAll('[data-acc-modifier]').length, 0)
   assert.equal(d.querySelector('[data-bloc="accueil"] [data-acc-saisie]'), null)
 })
+
+// ═════════════════════════════════════════════════════════════════════════
+// Réglages V5, étape 3 — les codes d'accès sur la fiche (Q1, Q11, Q13)
+// ═════════════════════════════════════════════════════════════════════════
+
+test('« Codes d\'accès » : présent quand le SERVEUR dit qu\'il y a une serrure à gérer ET que le profil peut modifier les réservations', () => {
+  const d = doc(M.ficheHtml(fiche({ codes_acces: true }), OUTILS(), { peutPublier: true }))
+  const b = d.querySelector('[data-bind="codes"]')
+  assert.ok(b, 'le bouton doit être là')
+  assert.equal(b.textContent.trim(), FR['fiche.codes'])
+  assert.equal(b.tagName, 'BUTTON')
+  assert.equal(b.getAttribute('type'), 'button')
+})
+
+test('Q13 (Thierry, 9 décembre 2026) : un membre « réservations seulement » voit le bouton SANS la ligne « Serrure » — le bloc serrures lui est refusé', () => {
+  const d = doc(M.ficheHtml(fiche({ codes_acces: true, serrures: null, taxe: null, refuses: ['serrures', 'taxe'] }), OUTILS(), { peutPublier: true }))
+  assert.ok(d.querySelector('[data-bind="codes"]'))
+  assert.doesNotMatch(d.querySelector('#c').textContent, new RegExp(FR['fiche.serrure'] + '\\b'))
+})
+
+test('« Codes d\'accès » : ABSENT sans le droit, ou quand le serveur ne l\'annonce pas (aucune serrure, hors périmètre, panne)', () => {
+  const cas = [
+    [fiche({ codes_acces: true }), {}, 'sans droit'],
+    [fiche({ codes_acces: true }), { peutPublier: false }, 'droit refusé'],
+    [fiche({ codes_acces: false }), { peutPublier: true }, 'rien à gérer'],
+    [fiche({ codes_acces: null }), { peutPublier: true }, 'panne'],
+    [fiche(), { peutPublier: true }, 'champ absent (ancien serveur)']
+  ]
+  for (const [f, droits, nom] of cas) {
+    const d = doc(M.ficheHtml(f, OUTILS(), droits))
+    assert.equal(d.querySelector('[data-bind="codes"]'), null, nom)
+  }
+})
