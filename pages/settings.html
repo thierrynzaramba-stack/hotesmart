@@ -661,7 +661,10 @@
            Les cartes sont dessinées par shared/reglages-abonnement.js ; les
            gestes passent par /api/stripe, inchangé. -->
       <div id="zone-abonnement" class="stack" hidden>
-        <p class="muted" id="abo-sous-titre" data-i18n="reglages.abo_sous_titre"></p>
+        <!-- `hidden` d'emblée : dans l'application Android, ce texte promotionnel
+             ne doit jamais paraître (review 2, constat 3) ; `charger()` le révèle
+             dans le navigateur. -->
+        <p class="muted" id="abo-sous-titre" data-i18n="reglages.abo_sous_titre" hidden></p>
         <div id="msg-abonnement" class="rgl-msg" role="status" hidden></div>
         <!-- Application Android : la seule chose que dit la rubrique (PWA lot 5,
              consultation seule). Une phrase, sans lien. -->

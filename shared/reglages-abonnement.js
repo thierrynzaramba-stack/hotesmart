@@ -169,6 +169,7 @@ export function monterAbonnement (o) {
       $('abo-application').hidden = false
       return
     }
+    $('abo-sous-titre').hidden = false
     $('abo-chargement').hidden = false
     let r
     try { r = await o.appeler('/api/ecran/abonnement') } catch (e) { r = { ok: false } }

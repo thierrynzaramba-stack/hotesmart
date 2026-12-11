@@ -139,6 +139,20 @@ test('LE TEST QUI COMPTE : nav.js note le fait exactement quand la règle le rec
   }
 })
 
+test('LE TEST QUI COMPTE : le renvoi /abonnement note le fait exactement quand la règle le reconnaît (review 2, constat 1)', async () => {
+  const { vientDeLApplication, CLE } = await chargerModule()
+  const page = lire('pages/abonnement.html')
+  const script = page.match(/<script>([\s\S]*?)<\/script>/)
+  assert.ok(script, 'le script du renvoi')
+  for (const [ref, attendu] of REFERENTS) {
+    const w = fenetre({ referent: ref, url: 'https://www.hotesmart.test/pages/abonnement?canceled=true' })
+    w.eval(script[1])
+    const note = w.sessionStorage.getItem(CLE) === '1'
+    assert.equal(note, vientDeLApplication(w.document.referrer), `le renvoi et la règle d'accord pour ${ref || '(vide)'}`)
+    assert.equal(note, attendu, ref || '(vide)')
+  }
+})
+
 test('nav.js ne lève pas quand le stockage est refusé', () => {
   const w = fenetre({ referent: REFERENT_APP })
   Object.defineProperty(w, 'sessionStorage', { get () { throw new Error('refusé') } })
@@ -169,10 +183,32 @@ test('LE TEST QUI COMPTE : dans l\'application, la rubrique Abonnement dit la ph
   assert.equal(b.$('abo-cartes').innerHTML, '', 'aucune carte, aucun prix')
   assert.equal(b.$('abo-sous-titre').hidden, true, 'pas de sous-titre promotionnel')
   assert.deepEqual(appels(b), [], 'aucune lecture des offres, aucun appel Stripe')
-  for (const bouton of b.qq('#zone-abonnement button')) await b.cliquer(bouton)
-  assert.deepEqual(appels(b), [], 'même en touchant chaque bouton de la rubrique')
-  assert.deepEqual(b.journal.navigations, [])
   assert.equal(b.w.sessionStorage.getItem('hs_app_android'), '1')
+})
+
+test('dans l\'application, un geste de carte reste inerte, même s\'il existait (review 2, constat 2)', async () => {
+  const b = await ouvrirRubrique({ referent: REFERENT_APP })
+  // La rubrique ne dessine aucune carte dans l'application : on pose à la main
+  // les boutons qu'elle dessinerait, pour éprouver la garde des gestes.
+  b.$('abo-cartes').innerHTML = ['demarrer', 'portail', 'annuler']
+    .map(g => `<button type="button" data-geste="${g}" data-module="guestflow">${g}</button>`).join('')
+  for (const bouton of b.qq('#abo-cartes [data-geste]')) await b.cliquer(bouton)
+  assert.equal(b.$('abo-fenetre').classList.contains('open'), false, 'la fenêtre « Combien de… » ne s\'ouvre pas')
+  assert.deepEqual(appels(b), [], 'ni essai, ni annulation, ni portail')
+  assert.deepEqual(b.journal.navigations, [])
+  assert.deepEqual(b.journal.confirmations, [])
+})
+
+test('contre-épreuve : dans le navigateur, les mêmes gestes partent', async () => {
+  const b = await ouvrirRubrique()
+  await b.cliquer(b.q('[data-geste="demarrer"]'))
+  assert.equal(b.$('abo-fenetre').classList.contains('open'), true)
+})
+
+test('le sous-titre promotionnel est masqué dans le HTML des Réglages, révélé par le navigateur seulement (review 2, constat 3)', async () => {
+  const html = lire('pages/settings.html')
+  const d = new JSDOM(html.replace(/<script[\s\S]*?<\/script>/g, '')).window.document
+  assert.equal(d.getElementById('abo-sous-titre').hidden, true)
 })
 
 test('la note de la session suffit : la rubrique ouverte depuis une autre page de l\'application', async () => {
