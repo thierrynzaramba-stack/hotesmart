@@ -1856,18 +1856,7 @@ async function init () {
   HSNav.renderMenu({
     comptes: comptes(), compteActif: compteCourant(),
     onCompte: id => basculerVers(id), onDeconnexion: () => signOut(),
-    reglages: estTitulaire(), avis: peutLire('avis'),
-    // PROVISOIRE (décision de Thierry du 10 octobre 2026) : les outils sans
-    // onglet V5, comme sur les autres pages, jusqu'à l'étape 3 de ce lot qui
-    // retire la section (spec-reglages-v5.md §3.1).
-    outils: [
-      peutLire('reservations') && { href: '/apps/yield', key: 'nav.tool_yield', icon: 'i-price' },
-      estTitulaire() && { href: '/apps/serrures', key: 'nav.tool_locks', icon: 'i-key' },
-      estTitulaire() && { href: '/apps/sms', key: 'nav.tool_sms', icon: 'i-send' },
-      estTitulaire() && { href: '/apps/reservation-directe', key: 'nav.tool_direct', icon: 'i-calendar' },
-      estTitulaire() && { href: '/connexions', key: 'nav.tool_connections', icon: 'i-link' },
-      estTitulaire() && { href: '/abonnement', key: 'nav.tool_billing', icon: 'i-euro' }
-    ].filter(Boolean)
+    reglages: estTitulaire(), avis: peutLire('avis')
   })
   HSNav.render({ peutLire })
   I18n.apply(document)

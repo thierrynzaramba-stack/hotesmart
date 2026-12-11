@@ -133,6 +133,19 @@ export const api = {
     archiver: (id, motif) => apiCall('logement-archive', 'POST', { id, motif }),
     reactiver: (id) => apiCall('logement-archive', 'POST', { id, action: 'reactiver' })
   },
+  // Les codes d'accès d'UN logement (fiche du logement, Réglages V5, étape 3).
+  // ⚠ JAMAIS D'IDENTIFIANT D'APPAREIL SEAM : le logement et la serrure du cœur
+  // suffisent, le serveur en déduit l'appareil (lib/serrures/du-logement.js).
+  // ⚠ LA FENÊTRE DIT ELLE-MÊME SES REFUS (clé absente, dates, code hors ligne,
+  // panne) : ils sont déclarés gérés, sinon la barre globale s'ajoute à son
+  // message — deux messages pour un refus (constat 2 de la relecture 1).
+  serrures: {
+    lire: (bien) => apiCall(`serrures?action=logement&bien=${encodeURIComponent(bien)}`, 'GET', null, { refusGeres: [400, 409, 500, 503] }),
+    generer: ({ bien, serrure, voyageur, debut, fin }) =>
+      apiCall('serrures', 'POST', { action: 'genererCode', bien, serrure, voyageur, debut, fin }, { refusGeres: [400, 409, 500, 503] }),
+    supprimer: ({ bien, serrure, code }) =>
+      apiCall('serrures', 'POST', { action: 'supprimerCode', bien, serrure, code }, { refusGeres: [400, 404, 409, 500, 503] })
+  },
   // Les ECRITURES de la fiche passent par les endpoints existants, inchanges.
   bien: {
     modifier: (id, champs) =>

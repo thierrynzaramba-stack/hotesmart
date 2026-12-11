@@ -109,10 +109,13 @@
   // options.onCompte(id)   : bascule (la page se recharge)
   // options.onDeconnexion()
   // options.reglages / options.avis : afficher ces entrées (droits)
-  // options.outils : [{ href, key, icon }] — section « Outils » PROVISOIRE
-  //   (décision de Thierry, 10 octobre 2026) : les écrans qui n'ont pas encore
-  //   rejoint un onglet V5. Chaque lot retire la ligne de l'outil qu'il fusionne
-  //   (YieldFlow → Calendrier, Réservation directe et Connexions → Logements…).
+  // options.directe : l'entrée « Réservation directe » (titulaire seul, comme
+  //   l'app) ; par défaut `options.reglages`, comme `options.charges`.
+  // ⚠ PLUS DE SECTION « OUTILS » (Réglages V5, étape 3 ; spec-reglages-v5.md
+  //   §15.1). Elle était PROVISOIRE depuis le 10 octobre 2026 : YieldFlow est
+  //   un lien de la page Calendrier (D2), Serrures, SMS, Connexions et
+  //   Abonnement sont des rubriques de Réglages (D3), et Réservation directe
+  //   garde une entrée à elle (Q4).
   function renderMenu(options = {}) {
     const bouton = document.querySelector('[data-menu-toggle]');
     const panneau = document.querySelector('[data-menu]');
@@ -130,12 +133,6 @@
         }).join('')}</select>
         ${actif && !actif.titulaire ? '<span class="caption muted" data-i18n="nav.account_shared"></span>' : ''}`);
     }
-    const outils = options.outils || [];
-    if (outils.length) {
-      parts.push(`<span class="menu__label caption muted" data-i18n="nav.tools"></span>`);
-      for (const o of outils) parts.push(`<a class="menu__item" href="${esc(o.href)}">${icon(o.icon)}<span data-i18n="${esc(o.key)}"></span></a>`);
-      parts.push(`<span class="menu__label caption muted" data-i18n="nav.account_menu"></span>`);
-    }
     if (options.reglages) parts.push(`<a class="menu__item" href="/settings">${icon('i-settings')}<span data-i18n="nav.settings"></span></a>`);
     if (options.avis) parts.push(`<a class="menu__item" href="/avis">${icon('i-review')}<span data-i18n="nav.reviews"></span></a>`);
     // Le compte de charges : titulaire seul (Q9). `options.charges` vaut par
@@ -144,6 +141,10 @@
     // elles-mêmes. ⚠ Le masquage ne protège rien : /api/ecran/charges et
     // /api/charges refusent un membre en 403 (spec du compte de charges §13.4).
     if (options.charges ?? options.reglages) parts.push(`<a class="menu__item" href="/charges">${icon('i-euro')}<span data-i18n="nav.charges"></span></a>`);
+    // ⚠ Le masquage ne protège rien ici non plus : l'app Réservation directe
+    // et ses endpoints refusent un membre (domaine `facturation`, non
+    // délégable).
+    if (options.directe ?? options.reglages) parts.push(`<a class="menu__item" href="/apps/reservation-directe">${icon('i-calendar')}<span data-i18n="nav.direct"></span></a>`);
     parts.push(`<a class="menu__item" href="/guide">${icon('i-help')}<span data-i18n="nav.help"></span></a>`);
     parts.push(`<div class="menu__item">${icon('i-globe')}<span data-menu-langue></span></div>`);
     parts.push(`<button type="button" class="menu__item" data-menu-sortie>${icon('i-logout')}<span data-i18n="nav.logout"></span></button>`);

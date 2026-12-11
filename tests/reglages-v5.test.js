@@ -167,11 +167,11 @@ test('les cinq rubriques s\'ouvrent dans la page : Connexions depuis l\'étape 2
   assert.deepEqual(b.qq('.rgl-rubrique').map(texte), ['Mon compte', 'Équipe et droits', 'Notifications', 'Connexions', 'Abonnement'])
 })
 
-test('le menu ≡ garde ses outils provisoires jusqu\'à l\'étape 3 (mêmes droits que les autres pages)', async () => {
+test('étape 3 : le menu ≡ ne reçoit plus d\'outils — Réservation directe y entre par le drapeau du titulaire', async () => {
   const b = await monter()
   const menu = b.journal.menus[0]
   assert.equal(menu.reglages, true)
-  assert.deepEqual(JSON.parse(JSON.stringify(menu.outils.map(o => o.href))), ['/apps/yield', '/apps/serrures', '/apps/sms', '/apps/reservation-directe', '/connexions', '/abonnement'])
+  assert.equal(menu.outils, undefined)
 })
 
 test('recette du 9 décembre 2026 : chaque rubrique ouverte remonte en HAUT de page — à l\'ordinateur comme au téléphone', async () => {
