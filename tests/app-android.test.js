@@ -145,13 +145,80 @@ test('nav.js ne lève pas quand le stockage est refusé', () => {
   assert.doesNotThrow(() => w.eval(lire('shared/nav.js')))
 })
 
-// ── /abonnement ─────────────────────────────────────────────────────────────
+// ── La rubrique Abonnement des Réglages ─────────────────────────────────────
+//
+// Depuis l'étape 2b des Réglages V5, /abonnement n'est plus qu'un renvoi vers
+// /settings?onglet=abonnement : la règle vit dans la rubrique
+// (shared/reglages-abonnement.js, option `consultationSeule`), et le banc des
+// Réglages exécute la VRAIE page.
 
-function scriptDeModule (html) {
-  const m = html.match(/<script type="module">([\s\S]*?)<\/script>/)
-  assert.ok(m, 'le module de la page')
-  return m[1]
-}
+const { monter } = require('./outils/banc-reglages')
+
+const ECRAN_ABO = { status: 200, corps: { beta: false, abonnements: [{ module: 'guestflow', status: 'active', current_period_end: '2027-01-10T00:00:00Z', cancel_at_period_end: false, quantity: 2 }] } }
+const reseauAbo = async (u) => (u === '/api/ecran/abonnement' ? ECRAN_ABO : { status: 404, corps: {} })
+const ouvrirRubrique = (o = {}) => monter({ url: '/settings?onglet=abonnement', fetch: reseauAbo, ...o })
+const appels = (b) => b.journal.fetch.map(f => f.url)
+const texteDe = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '')
+
+test('LE TEST QUI COMPTE : dans l\'application, la rubrique Abonnement dit la phrase, et rien d\'autre', async () => {
+  const b = await ouvrirRubrique({ referent: REFERENT_APP })
+  assert.equal(b.$('zone-abonnement').hidden, false)
+  assert.equal(b.$('abo-application').hidden, false)
+  assert.equal(texteDe(b.$('abo-application')), 'Votre abonnement se gère sur le site HôteSmart, depuis un navigateur.')
+  assert.equal(b.$('abo-application').querySelectorAll('a, button').length, 0, 'sans lien')
+  assert.equal(b.$('abo-cartes').innerHTML, '', 'aucune carte, aucun prix')
+  assert.equal(b.$('abo-sous-titre').hidden, true, 'pas de sous-titre promotionnel')
+  assert.deepEqual(appels(b), [], 'aucune lecture des offres, aucun appel Stripe')
+  for (const bouton of b.qq('#zone-abonnement button')) await b.cliquer(bouton)
+  assert.deepEqual(appels(b), [], 'même en touchant chaque bouton de la rubrique')
+  assert.deepEqual(b.journal.navigations, [])
+  assert.equal(b.w.sessionStorage.getItem('hs_app_android'), '1')
+})
+
+test('la note de la session suffit : la rubrique ouverte depuis une autre page de l\'application', async () => {
+  const b = await ouvrirRubrique({ referent: 'https://hotesmart.vercel.app/pages/aujourdhui', applicationNotee: true })
+  assert.equal(b.$('abo-application').hidden, false)
+  assert.equal(b.$('abo-cartes').innerHTML, '')
+  assert.deepEqual(appels(b), [])
+})
+
+test('dans l\'application, un retour de Stripe n\'invite pas à payer, et l\'adresse est nettoyée', async () => {
+  for (const q of ['canceled=true', 'success=true&module=guestflow']) {
+    const b = await ouvrirRubrique({ referent: REFERENT_APP, url: '/settings?onglet=abonnement&' + q })
+    assert.equal(b.$('msg-abonnement').hidden, true, q)
+    assert.equal(texteDe(b.$('msg-abonnement')), '', q)
+    assert.equal(b.w.location.search, '?onglet=abonnement', q)
+  }
+})
+
+test('les Réglages notent l\'application avant le premier await, même si la garde ne rend jamais la main', async () => {
+  const b = await monter({ url: '/settings', referent: REFERENT_APP, fetch: reseauAbo, garde: () => new Promise(() => {}) })
+  await b.attendre()
+  assert.equal(b.w.sessionStorage.getItem('hs_app_android'), '1')
+})
+
+test('contre-épreuve : dans le navigateur, la rubrique montre les offres et les gestes Stripe comme avant', async () => {
+  const b = await ouvrirRubrique({ referent: 'https://hotesmart.vercel.app/pages/aujourdhui' })
+  assert.deepEqual(appels(b), ['/api/ecran/abonnement'])
+  assert.equal(b.$('abo-application').hidden, true)
+  assert.equal(b.$('abo-sous-titre').hidden, false)
+  assert.equal(b.qq('.abo-carte').length, 4)
+  assert.ok(b.q('[data-geste="portail"]'), 'le portail pour le module actif')
+  assert.ok(b.q('[data-geste="demarrer"]'), 'l\'essai pour les autres')
+  assert.equal(b.w.sessionStorage.getItem('hs_app_android'), null)
+})
+
+test('contre-épreuve : dans le navigateur, le retour de Stripe se dit', async () => {
+  const b = await ouvrirRubrique({ url: '/settings?onglet=abonnement&canceled=true' })
+  assert.equal(b.$('msg-abonnement').hidden, false)
+  assert.notEqual(texteDe(b.$('msg-abonnement')), '')
+})
+
+test('le renvoi /abonnement reste celui de l\'étape 2b : il ne vend rien lui-même', () => {
+  const page = lire('pages/abonnement.html')
+  assert.match(page, /location\.replace\('\/settings\?' \+ p\.toString\(\)\)/)
+  assert.doesNotMatch(page, /create_checkout|action=portal|€/)
+})
 
 function supabaseFactice (journal, { subs = [], beta = false } = {}) {
   return {
@@ -171,113 +238,6 @@ function supabaseFactice (journal, { subs = [], beta = false } = {}) {
   }
 }
 
-async function ouvrirAbonnement ({ referent = '', note = false, subs = [], url = 'https://www.hotesmart.test/pages/abonnement.html', utilisateur = { id: 'u1' } } = {}) {
-  const html = lire('pages/abonnement.html')
-  const { estAppAndroid, viderLaSession } = await chargerModule()
-  const corps = html.match(/<body>([\s\S]*?)<script type="module">/)[1]
-  const w = fenetre({ referent, url, corps })
-  if (note) w.sessionStorage.setItem('hs_app_android', '1')
-  const journal = { tables: [], fetch: [] }
-  w.fetch = async (url) => { journal.fetch.push(String(url)); return { ok: false, json: async () => ({}) } }
-  w.__pont = {
-    exigerCompteProprePage: async () => true,
-    supabase: supabaseFactice(journal, { subs }),
-    getUser: async () => utilisateur,
-    signOut: async () => { journal.deconnecte = true },
-    markOnboardingCompleted: async () => {},
-    estAppAndroid: () => estAppAndroid({ referent: w.document.referrer, stockage: w.sessionStorage }),
-    viderLaSession: () => viderLaSession({ referent: w.document.referrer, stockage: w.sessionStorage })
-  }
-  const source = scriptDeModule(html)
-    .replace(/^\s*import \{ exigerCompteProprePage \} from '\/shared\/compte-courant\.js'\s*$/m, 'const { exigerCompteProprePage } = window.__pont')
-    .replace(/^import \{ supabase, getUser, signOut \} from '\/shared\/supabase\.js';$/m, 'const { supabase, getUser, signOut } = window.__pont;')
-    .replace(/^import \{ markOnboardingCompleted \} from '\/components\/auth-guard\.js';$/m, 'const { markOnboardingCompleted } = window.__pont;')
-    .replace(/^import \{ estAppAndroid, viderLaSession \} from '\/shared\/app-android\.js';$/m, 'const { estAppAndroid, viderLaSession } = window.__pont;')
-  assert.doesNotMatch(source, /^\s*import /m, 'tous les imports de la page sont remplacés')
-  // Les imports d'un module sont remontés en tête : le banc les pose en tête aussi.
-  const tete = 'const { exigerCompteProprePage, supabase, getUser, signOut, markOnboardingCompleted, estAppAndroid, viderLaSession } = window.__pont;\n'
-  const corpsModule = source.replace(/^\s*const \{[^}]+\} = window\.__pont;?\s*$/gm, '')
-  let erreur = null
-  try { await w.eval(`(async () => {\n${tete}${corpsModule}\n})()`) } catch (e) { erreur = e }
-  return { w, d: w.document, journal, erreur }
-}
-
-const attendre = () => new Promise(r => setTimeout(r, 0))
-
-async function toutCliquer (d) {
-  for (const b of d.querySelectorAll('button')) { b.click(); await attendre() }
-  await attendre(); await attendre()
-}
-
-const SUB_ACTIF = [{ module: 'guestflow', status: 'active', current_period_end: '2027-01-10T00:00:00Z', cancel_at_period_end: false, quantity: 2 }]
-
-test('LE TEST QUI COMPTE : /abonnement dans l\'application dit la phrase, et rien d\'autre', async () => {
-  const { d, journal } = await ouvrirAbonnement({ referent: REFERENT_APP, subs: SUB_ACTIF })
-  const contenu = d.getElementById('content')
-  assert.match(contenu.textContent, /Votre abonnement se gère sur le site HôteSmart, depuis un navigateur\./)
-  assert.equal(contenu.querySelectorAll('a, button').length, 0, 'aucun lien, aucun bouton')
-  assert.doesNotMatch(contenu.textContent, /€|essai|Démarrer|Gérer le paiement|Annuler/i, 'aucune offre, aucun prix')
-  assert.equal(d.querySelector('.ab-subtitle').hidden, true, 'le sous-titre promotionnel est masqué')
-  assert.deepEqual(journal.tables, [], 'aucune lecture d\'abonnement ni de compte')
-  await toutCliquer(d)
-  assert.deepEqual(journal.fetch, [], 'aucun appel Stripe, même en touchant chaque bouton de la page')
-})
-
-test('dans l\'application, le sous-titre promotionnel n\'est jamais visible, même avant le module (review 1, constat 2)', () => {
-  const html = lire('pages/abonnement.html')
-  const d = new JSDOM(html.replace(/<script[\s\S]*?<\/script>/g, '')).window.document
-  assert.equal(d.querySelector('.ab-subtitle').hidden, true, 'masqué dans le HTML, révélé par le module dans le navigateur')
-})
-
-test('/abonnement, premier document de l\'application, note le fait même si la session a expiré (review 1, constat 3)', async () => {
-  const { w, erreur } = await ouvrirAbonnement({ referent: REFERENT_APP, utilisateur: null })
-  assert.ok(erreur, 'la page renvoie vers la connexion')
-  assert.equal(w.sessionStorage.getItem('hs_app_android'), '1', 'noté avant le renvoi')
-})
-
-test('dans l\'application, un retour de Stripe n\'invite pas à payer (review 1, constat 4)', async () => {
-  for (const q of ['canceled=true', 'success=true&module=guestflow']) {
-    const { d } = await ouvrirAbonnement({ referent: REFERENT_APP, url: 'https://www.hotesmart.test/pages/abonnement.html?' + q })
-    assert.equal(d.getElementById('banners').textContent.trim(), '', q)
-    assert.match(d.getElementById('content').textContent, /se gère sur le site/)
-  }
-})
-
-test('se déconnecter dans l\'application garde la note pour la reconnexion (review 1, constat 1)', async () => {
-  const { w, d, journal } = await ouvrirAbonnement({ referent: REFERENT_APP })
-  w.sessionStorage.setItem('hs_autre', 'x')
-  d.getElementById('logout-link').click()
-  await attendre(); await attendre()
-  assert.equal(journal.deconnecte, true)
-  assert.equal(w.sessionStorage.getItem('hs_autre'), null, 'le reste de la session est vidé, comme avant')
-  assert.equal(w.sessionStorage.getItem('hs_app_android'), '1', 'la note survit')
-})
-
-test('la note de la session suffit : /abonnement ouverte depuis une autre page de l\'application', async () => {
-  const { d, journal } = await ouvrirAbonnement({ referent: 'https://www.hotesmart.test/pages/settings', note: true, subs: SUB_ACTIF })
-  assert.match(d.getElementById('content').textContent, /se gère sur le site HôteSmart/)
-  assert.equal(d.querySelectorAll('[data-action]').length, 0)
-  assert.deepEqual(journal.tables, [])
-})
-
-test('contre-épreuve : dans le navigateur, /abonnement montre les offres comme avant', async () => {
-  const { d, journal } = await ouvrirAbonnement({ referent: 'https://www.hotesmart.test/pages/settings' })
-  assert.equal(d.querySelectorAll('.ab-card').length, 4, 'les quatre modules')
-  assert.ok(d.querySelectorAll('[data-action="start"]').length >= 1, 'le bouton d\'essai')
-  assert.doesNotMatch(d.getElementById('content').textContent, /se gère sur le site/)
-  assert.equal(d.querySelector('.ab-subtitle').hidden, false)
-  assert.ok(journal.tables.includes('subscriptions'))
-  // Le banc des clics distingue : dans le navigateur, l'essai part vers Stripe.
-  d.querySelector('[data-action="start"]').click()
-  d.getElementById('qty-confirm').click()
-  await attendre(); await attendre(); await attendre()
-  assert.ok(journal.fetch.some(u => u.includes('create_checkout')), 'le paiement part dans le navigateur')
-})
-
-test('contre-épreuve : un abonné dans le navigateur garde « Gérer le paiement »', async () => {
-  const { d } = await ouvrirAbonnement({ subs: SUB_ACTIF })
-  assert.ok(d.querySelector('[data-action="portal"]'), 'le portail Stripe reste sur le site')
-})
 
 // ── Le bandeau d'incitation ─────────────────────────────────────────────────
 

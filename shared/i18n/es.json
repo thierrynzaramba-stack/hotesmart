@@ -2332,6 +2332,7 @@
   "reglages.cx_seam_infos": "**Cerraduras compatibles:** Igloo Home, Nuki, Yale, August, Schlage, Tedee y muchas más a través de Seam. **Tarifa de Seam:** gratis hasta 1000 llamadas al mes.",
   "reglages.abo_sous_titre": "Active los módulos que necesite. Prueba gratuita de 15 días en todos los módulos.",
   "reglages.abo_beta": "Su cuenta está en beta: no se requiere ningún pago. Todas las funciones están disponibles sin suscripción.",
+  "reglages.abo_application": "Su suscripción se gestiona en el sitio web de HôteSmart, desde un navegador.",
   "reglages.abo_err_chargement": "Error de carga.",
   "reglages.abo_essai_demarre": "Su prueba gratuita ha comenzado. Puede gestionar sus suscripciones a continuación.",
   "reglages.abo_essai_demarre_pour": "Su prueba gratuita de {module} ha comenzado. Puede gestionar sus suscripciones a continuación.",

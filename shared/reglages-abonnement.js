@@ -65,6 +65,14 @@ export function bandeauRetour (params, t) {
 
 export function monterAbonnement (o) {
   const { $, t } = o
+  // ⚠ CONSULTATION SEULE DANS L'APPLICATION ANDROID (PWA lot 5, décision Q3 de
+  // Thierry ; docs/specs/spec-pwa-lot5-play-store.md §4 point 2). Le Play Store
+  // impose son propre paiement à toute application qui vend un abonnement, y
+  // compris par un bouton qui mène ailleurs : l'application ne vend donc rien,
+  // et la rubrique dit seulement, SANS LIEN, où l'abonnement se gère. Rien des
+  // offres, des prix ni des gestes Stripe n'est lu ni dessiné. La page décide
+  // (`shared/app-android.js`) ; ce module n'importe toujours rien.
+  const consultationSeule = o.consultationSeule === true
   let module = null   // le module de la fenêtre « Combien de… » ouverte
   // ⚠ UN ESSAI NE PART QU'UNE FOIS (relecture 1, constat 1). Tant que la
   // demande à Stripe est en vol, puis tant que la page part vers Stripe, la
@@ -152,6 +160,15 @@ export function monterAbonnement (o) {
   }
 
   async function charger () {
+    if (consultationSeule) {
+      $('abo-chargement').hidden = true
+      $('abo-beta').hidden = true
+      $('abo-erreur').hidden = true
+      $('abo-sous-titre').hidden = true
+      $('abo-cartes').innerHTML = ''
+      $('abo-application').hidden = false
+      return
+    }
     $('abo-chargement').hidden = false
     let r
     try { r = await o.appeler('/api/ecran/abonnement') } catch (e) { r = { ok: false } }
@@ -161,6 +178,7 @@ export function monterAbonnement (o) {
 
   // ── Les gestes, sur les cartes (délégation : elles sont redessinées) ──────
   $('abo-cartes').addEventListener('click', (ev) => {
+    if (consultationSeule) return
     const b = ev.target.closest('[data-geste]')
     if (!b || b.disabled) return
     const m = MODULES.find(x => x.id === b.dataset.module)

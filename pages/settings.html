@@ -661,8 +661,11 @@
            Les cartes sont dessinées par shared/reglages-abonnement.js ; les
            gestes passent par /api/stripe, inchangé. -->
       <div id="zone-abonnement" class="stack" hidden>
-        <p class="muted" data-i18n="reglages.abo_sous_titre"></p>
+        <p class="muted" id="abo-sous-titre" data-i18n="reglages.abo_sous_titre"></p>
         <div id="msg-abonnement" class="rgl-msg" role="status" hidden></div>
+        <!-- Application Android : la seule chose que dit la rubrique (PWA lot 5,
+             consultation seule). Une phrase, sans lien. -->
+        <div id="abo-application" class="rgl-msg" data-i18n="reglages.abo_application" hidden></div>
         <div id="abo-chargement" class="muted" data-i18n="common.loading" hidden></div>
         <div id="abo-beta" class="rgl-msg rgl-msg--ok" data-i18n="reglages.abo_beta" hidden></div>
         <div id="abo-erreur" class="rgl-msg rgl-msg--err" data-i18n="reglages.abo_err_chargement" hidden></div>
@@ -750,6 +753,7 @@ import * as P from '/shared/push-appareil.js'
 import { monterConnexions, appliquerRiches, ouvrirAssistantDemande } from '/shared/reglages-connexions.js'
 import { chargerAssistant } from '/shared/reglages-assistant.js'
 import { monterAbonnement, bandeauRetour, allerVers } from '/shared/reglages-abonnement.js'
+import { estAppAndroid } from '/shared/app-android.js'
 
 const t = (k, v) => I18n.t(k, v)
 const $ = id => document.getElementById(id)
@@ -757,6 +761,12 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 // Une date courte dans la langue de l'écran (« 09/11/2026 » en français).
 const dateCourte = (x) => x ? I18n.date(new Date(x), { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
+
+// ⚠ L'APPLICATION ANDROID SE NOTE AU CHARGEMENT DU MODULE, avant le premier
+// `await` d'`init` (PWA lot 5, consultation seule ; shared/app-android.js).
+// Dans l'application, la rubrique Abonnement ne lit ni ne montre aucune offre.
+const enApplication = estAppAndroid()
+const dansLApplication = () => enApplication || estAppAndroid()
 
 // ─── Les rubriques ──────────────────────────────────────────────────────────
 // ⚠ L'ADRESSE GARDE `?onglet=` : c'est celle qu'ouvre la notification d'essai
@@ -1826,7 +1836,10 @@ async function ouvrirAbonnement () {
     retourStripeLu = true
     const b = bandeauRetour(new URLSearchParams(location.search), t)
     if (b) {
-      abonnement.retour(b.texte, b.type)
+      // Application Android : aucun retour de paiement (« vous pouvez
+      // réessayer… ») — l'application ne vend rien. L'adresse est nettoyée
+      // quand même.
+      if (!dansLApplication()) abonnement.retour(b.texte, b.type)
       history.replaceState(history.state, '', location.pathname + '?onglet=abonnement')
     }
   }
@@ -1873,7 +1886,7 @@ async function init () {
   I18n.apply(document)
   appliquerRiches(document, t)
   connexions = monterConnexions({ $, t, appeler, dateHeure, confirmer: (x) => window.confirm(x), message })
-  abonnement = monterAbonnement({ $, t, appeler, dateCourte, confirmer: (x) => window.confirm(x), aller: (url) => allerVers(url) })
+  abonnement = monterAbonnement({ $, t, appeler, dateCourte, confirmer: (x) => window.confirm(x), aller: (url) => allerVers(url), consultationSeule: dansLApplication() })
 
   const demandee = new URLSearchParams(location.search).get('onglet')
   if (RUBRIQUES.includes(demandee)) ouvrirRubrique(demandee)
