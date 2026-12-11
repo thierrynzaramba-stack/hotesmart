@@ -62,6 +62,11 @@ function pushParDefaut (journal, etat) {
  * @param o.assistant  le double de l'assistant de connexion des plateformes
  *                     ({ openConnexions, bootstrapAirbnbReturn }) ; noté dans
  *                     `journal.assistant`
+ * @param o.referent   référent du document (`android-app://com.hotesmart.app/` :
+ *                     la page s'ouvre dans l'application Android, PWA lot 5)
+ * @param o.applicationNotee vrai : la session de l'onglet a déjà noté
+ *                     l'application (`sessionStorage`), le référent étant une
+ *                     autre page du site
  * @param o.minuteurs  vrai : garder le vrai `setTimeout` (faux par défaut, pour
  *                     que le message « ok » de quatre secondes ne retienne pas
  *                     le processus)
@@ -70,9 +75,11 @@ async function monter (o = {}) {
   const html = lire('pages/settings.html')
   const corps = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script src="/shared/i18n/i18n.js">'))
   const hote = o.hote || 'hotesmart.vercel.app'
-  const dom = new JSDOM(`<!doctype html><html><body>${corps}</body></html>`,
-    { url: `https://${hote}${o.url || '/settings'}`, runScripts: 'outside-only', pretendToBeVisual: true })
+  const options = { url: `https://${hote}${o.url || '/settings'}`, runScripts: 'outside-only', pretendToBeVisual: true }
+  if (o.referent) options.referrer = o.referent
+  const dom = new JSDOM(`<!doctype html><html><body>${corps}</body></html>`, options)
   const w = dom.window
+  if (o.applicationNotee) w.sessionStorage.setItem('hs_app_android', '1')
   const journal = { fetch: [], membres: [], push: [], auth: [], lectures: [], confirmations: [], menus: [], gardes: 0, titresGarde: [], purges: 0, sorties: 0, assistant: [], defilements: [], navigations: [] }
   // Chaque retour en haut de page (`window.scrollTo`, que jsdom n'a pas).
   journal.hauts = []
@@ -169,6 +176,9 @@ async function monter (o = {}) {
   // (shared/reglages-abonnement.js) ; seule sa navigation vers Stripe est
   // remplacée, pour être NOTÉE au lieu d'être subie.
   w.eval(lire('shared/reglages-abonnement.js').replace(/^export (const|function|async function) /gm, '$1 '))
+  // La VRAIE règle de l'application Android, sans ses `export`, et sans rien
+  // poser d'autre dans la portée de la page.
+  w.estAppAndroid = w.eval(`(function () {\n${lire('shared/app-android.js').replace(/^export /gm, '')}\nreturn estAppAndroid\n})()`)
   w.allerVers = (url) => { journal.navigations.push(url) }
   // L'assistant de connexion des plateformes, chargé à la demande en vrai
   // (shared/reglages-assistant.js) : ici, un double qui note ce qu'on lui fait.

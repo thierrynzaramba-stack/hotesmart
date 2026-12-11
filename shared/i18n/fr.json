@@ -2369,6 +2369,7 @@
   "reglages.cx_seam_infos": "**Serrures supportées :** Igloo Home, Nuki, Yale, August, Schlage, Tedee et bien d’autres via Seam. **Tarif Seam :** gratuit jusqu’à 1000 appels par mois.",
   "reglages.abo_sous_titre": "Activez les modules dont vous avez besoin. Essai gratuit de 15 jours sur tous les modules.",
   "reglages.abo_beta": "Votre compte est en beta : aucun paiement requis. Toutes les fonctionnalités sont accessibles sans abonnement.",
+  "reglages.abo_application": "Votre abonnement se gère sur le site HôteSmart, depuis un navigateur.",
   "reglages.abo_err_chargement": "Erreur de chargement.",
   "reglages.abo_essai_demarre": "Votre essai gratuit a démarré. Vous pouvez gérer vos abonnements ci-dessous.",
   "reglages.abo_essai_demarre_pour": "Votre essai gratuit a démarré pour {module}. Vous pouvez gérer vos abonnements ci-dessous.",
