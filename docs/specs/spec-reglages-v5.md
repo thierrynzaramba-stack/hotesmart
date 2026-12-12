@@ -1809,7 +1809,19 @@ Un appareil Seam **non rattaché à un logement** n'apparaît sur aucune fiche
    — `serrures?action=config`, 334 octets — et 9 lectures Supabase, dont
    celles de l'ancien menu), chargement 1 239 ms, dernier appel à 3 315 ms ;
    puis, à l'onglet Serrures, `action=locks` (Seam), et un appel `codes` par
-   serrure dépliée. **APRÈS** : la fiche et sa fenêtre, en recette.
+   serrure dépliée. **APRÈS** (staging, 11 décembre 2026, `d6421e5b`,
+   Resource Timing, fiche « Recette — Création V5 ») : la fiche fait **un
+   seul appel** `/api` (`/api/logement?id=`, 1 265 octets, `private,
+   no-store`) et 2 lectures Supabase (session) ; chargement 473 ms, dernier
+   appel à 1 747 ms ; `codes_acces: false` — staging n'a aucune serrure
+   rattachée à un compte, donc pas de bouton, et la fenêtre ne s'y mesure
+   pas : **sa mesure (un appel, `Server-Timing` requêtes et appels Seam) se
+   fait en production, avec Thierry, sur une vraie serrure.**
+   Recette du même jour, conforme : `/apps/serrures` → `/logements`,
+   `/apps/sms` → `/settings?onglet=connexions#brevo`, menu ≡ sans section
+   « Outils » (Réglages, Avis, Charges, Réservation directe, Aide,
+   Déconnexion), ancien menu latéral repointé vers les rubriques de
+   Réglages et sans « Booking & Airbnb ».
 
 Menu ≡ et `/apps/sms` : sans objet au-delà du point 8 (un renvoi ne lit rien).
 
@@ -2141,8 +2153,15 @@ accepté), sur staging puis en production.
   finit par une exception, qui annule ET affiche), et staging n'avait aucune
   serrure rattachée à un compte (d'où la serrure d'essai, créée par le bloc
   au nom du premier compte de `profiles_legacy`, que la clé `fk_locks_user`
-  exige, et annulée avec le reste). **Production : à faire sur go de
-  Thierry, avant le merge.**
+  exige, et annulée avec le reste).
+  **Appliquée en PRODUCTION le 11 décembre 2026 (00:54), par Thierry, sur
+  son go** ; contrôle à 00:56 : « 4 sur 4 » (mêmes quatre points). Puis les
+  comptages en lecture seule (§15.8) : 3 serrures, 2 rattachements,
+  **0** serrure rattachée sans compte, **0** rattachement sans compte,
+  **0** rattachement dont le compte diffère de celui de la serrure, **0**
+  rattachement orphelin. Aucune serrure de production n'est écartée par
+  l'exigence `locks.user_id` ; la troisième serrure n'est rattachée à
+  aucun logement (Q9).
 
 ## 1. SÉCURITÉ — un membre limité à un logement peut atteindre la serrure d'un autre logement en la rattachant au sien
 

@@ -383,7 +383,7 @@ améliorera »), neuf articles, en français, anglais et espagnol :
 - **La preuve** : `conditions_version`, `conditions_empreinte` et
   `conditions_offre` (min/max/mois/devise) dans les metadata de la Session
   Stripe, avec `lang`. Le texte n'est pas archivé : il se régénère, sauf si le
-  vendeur a changé (dette).
+  vendeur a changé (dette 195).
 - **Article 6 = la règle du recrédit en base** (D12, prolongation à 3 mois) ;
   un test relit la migration B1.
 - **À confirmer par l'avocat** : la rétractation et le médiateur de la
