@@ -124,6 +124,15 @@ message vide, de moins de trois caractères, ou fait d'émojis seulement.
   pour un coût estimé autour de 2 € par mois. Au plafond, la tâche s'arrête
   jusqu'au lendemain sans alerte : une traduction qui attend n'est pas une
   panne.
+- **Les messages des voyageurs d'abord** (décision de Thierry du 11 décembre
+  2026, migration `2026-12-12-messages-a-traduire-voyageurs`). La file rend
+  d'abord les messages **entrants**, puis les autres, les plus récents en tête
+  dans chaque groupe. Une direction absente ou inconnue passe avec les
+  messages de l'hôte. Pourquoi : en production, la tâche fait **un appel par
+  passage au plus**, car un appel dure 7 à 9 s et la garde exige 45 s de cycle
+  devant soi. Une file triée par date seule traduisait d'abord les messages
+  sortants de l'hôte, déjà dans sa langue (les 5 premiers traduits étaient
+  tous en français), avant les messages étrangers plus anciens.
 - Le temps de chaque passage est borné comme pour les avis : la durée d'un
   appel est limitée, sans relance, et la tâche passe **après** les envois du
   cycle. Le bilan complet du passage remonte dans les résultats du cron
@@ -179,10 +188,12 @@ message vide, de moins de trois caractères, ou fait d'émojis seulement.
 (`messages_a_traduire`) a deux portes : les messages de moins de 48 h, et ceux
 des séjours en cours et à venir (départ aujourd'hui ou plus tard). Dès la mise
 en production, le passage automatique traduit donc aussi l'existant, **sous les
-mêmes plafonds**, en commençant par les messages les plus récents. Il y a
-environ 70 conversations à reprendre, à raison de quelques appels par passage
-(budget de 12 s) : la reprise se termine en quelques heures et coûte environ
-70 appels, une seule fois. C'est le même résultat que le script prévu au départ,
+mêmes plafonds**, en commençant par les messages des voyageurs, puis les plus
+récents (voir §4.2). Il y a
+environ 70 conversations à reprendre. **Mesuré en production le 11 décembre
+2026** : un appel par passage au plus, et seulement sur environ deux passages
+sur trois (190 sur 287 en 24 h). La reprise prend donc plusieurs heures, et
+coûte environ 70 appels, une seule fois. C'est le même résultat que le script prévu au départ,
 sans clé de production à manier et sans geste à déclencher.
 
 Un message en échec repasse après une heure, et sort de la file après cinq

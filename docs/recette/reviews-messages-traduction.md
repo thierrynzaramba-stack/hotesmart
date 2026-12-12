@@ -82,3 +82,32 @@ Conséquence produit, donnée à Thierry : la traduction arrive en général dan
 - **Ouverture de Messages** : 3 appels, comme avant le lot. `/api/messages` porte désormais `langue`.
 
 **Nettoyage.** Les 4 messages de test (`STG-TRAD-1` à `STG-TRAD-4`) sont supprimés, et leurs traductions sont parties en cascade.
+
+## Contrôle de production (11 décembre 2026)
+
+Lu par Thierry dans l'éditeur SQL de production, de 17:04 à 17:11 (heure de Paris), après la mise en production de `b93fb432` (16:30). Aucune erreur, aucune donnée fausse.
+- 2 appels à l'IA, 0 en échec, 7,3 s en moyenne, 0,011 $ en tout.
+- 5 messages traduits, 5 messages vides (sans texte), 0 en échec.
+
+**Les passages de 16:35 à 17:05** (`cron_stats`) :
+
+| heure | ce que la tâche a fait |
+|---|---|
+| 16:35 | vides seulement (5 requêtes, 0,5 s) |
+| 16:40 | sautée (motif « temps ») |
+| 16:45 | 1 appel (7,0 s) |
+| 16:50 | 1 appel (9,0 s) |
+| 16:55, 17:00, 17:05 | sautée (motif « temps ») |
+
+**Écart de débit, pas un défaut.** Il y a un appel par passage au plus, puisque la garde exige 45 s de cycle devant soi et qu'un appel dure 7 à 9 s.
+
+**Les 5 messages traduits étaient tous en français** : 4 sortants de l'hôte et 1 entrant.
+
+**Décision de Thierry, la piste (a)** : les messages des voyageurs d'abord. La piste (b), un créneau propre dans le cron, n'est pas retenue pour l'instant.
+
+## Correctif « voyageurs d'abord » (branche `messages-traduction-voyageurs`, partie de `main` `b93fb432`)
+
+- **Migration `2026-12-12-messages-a-traduire-voyageurs.sql`** : seul le tri de `messages_a_traduire` change. Les entrants passent d'abord, puis le reste, du plus récent au plus ancien. Le tri passe par un `CASE` et non par un booléen, parce qu'en ordre décroissant Postgres met les NULL en tête. La signature et le type de retour ne bougent pas : un `create or replace` suffit, sans `drop`.
+- **Un test compare la nouvelle fonction à l'ancienne.** Une fois le tri ramené à l'ancien, les deux doivent être identiques. Il rougit si une porte ou une garde est perdue en recopiant ; trois mutations l'ont prouvé.
+- **Le script de preuve mesure maintenant l'ordre sur la base.** Il relit les directions des messages rendus par la file, toujours en lecture seule. Un voyageur placé après l'hôte est un échec. Une file vide, ou qui ne contient qu'une seule direction, s'affiche « -- » et ne compte pas comme « ok ».
+- **Contre-épreuve** : les 5 tests neufs rougissent tous contre `b93fb432`.

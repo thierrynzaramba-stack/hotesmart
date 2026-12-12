@@ -305,3 +305,67 @@ test('⚠ le script de preuve ne compte comme refus QUE le code 42501 (review 2,
   assert.ok(!/length === 0\)\) ok\(/.test(src), 'une lecture vide est encore prise pour un refus')
   assert.match(src, /if \(base === 'INCONNUE'\) \{[\s\S]{0,160}process\.exit\(1\)/)
 })
+
+// ─── Les voyageurs d'abord (migration 2026-12-12, decision de Thierry du 11 decembre 2026) ───
+
+const MIGRATION_VOYAGEURS = path.join(__dirname, '..', 'migrations', '2026-12-12-messages-a-traduire-voyageurs.sql')
+const fonctionFile = (sql) => {
+  const debut = sql.indexOf('create or replace function public.messages_a_traduire(')
+  const fin = sql.indexOf('\n$$;', debut)
+  assert.ok(debut >= 0 && fin > debut, 'definition de messages_a_traduire introuvable')
+  return sql.slice(debut, fin)
+}
+const compact = (s) => s.replace(/\s+/g, ' ').trim()
+
+test('LE TEST QUI COMPTE : la file trie les messages des voyageurs AVANT ceux de l\'hote, puis par date', () => {
+  const sql = fs.readFileSync(MIGRATION_VOYAGEURS, 'utf8')
+  assert.match(sql, /order by\s+case when e\.direction = 'inbound'\s+then 0 else 1 end,\s+e\.created_at desc, e\.id/)
+  // ⚠ Pas un booleen en DESC : Postgres y met les NULL en TETE, donc un
+  // message sans direction passerait devant les voyageurs.
+  assert.ok(!/order by\s+\(?e\.direction = 'inbound'\)?\s+desc/.test(sql), 'tri booleen : les NULL passeraient en tete')
+})
+
+test('la nouvelle file est l\'ancienne a l\'identique, au tri pres (memes portes, memes gardes, meme retour)', () => {
+  const avant = fonctionFile(fs.readFileSync(path.join(__dirname, '..', 'migrations', '2026-12-10-messages-traductions.sql'), 'utf8'))
+  const apres = fonctionFile(fs.readFileSync(MIGRATION_VOYAGEURS, 'utf8'))
+  const ramenee = apres
+    .replace(/,\n\s+m\.direction/g, '')
+    .replace(/order by\n\s+case when e\.direction = 'inbound'\n\s+then 0 else 1 end,\n\s+e\.created_at desc, e\.id/, 'order by e.created_at desc, e.id')
+  assert.equal(compact(ramenee), compact(avant))
+  // La direction n'est lue que pour trier : elle ne sort pas (meme type de
+  // retour, donc CREATE OR REPLACE suffit, sans DROP).
+  assert.equal((apres.match(/m\.direction/g) || []).length, 2)
+})
+
+test('la migration voyageurs se colle a la main : lignes de moins de 60 caracteres, droits au service seul', () => {
+  const sql = fs.readFileSync(MIGRATION_VOYAGEURS, 'utf8')
+  const longues = sql.split('\n').map((l, i) => [i + 1, l.length]).filter(([, n]) => n >= 60)
+  assert.deepEqual(longues, [])
+  assert.ok(!/drop function/i.test(sql), 'un DROP retirerait les droits et ouvrirait une fenetre sans fonction')
+  assert.match(sql, /messages_a_traduire\(integer, timestamptz,\s+date, timestamptz, integer, integer\)\s+from public, anon, authenticated/)
+  assert.match(sql, /messages_a_traduire\(integer, timestamptz,\s+date, timestamptz, integer, integer\)\s+to service_role/)
+})
+
+test('ordreDeLaFile : voyageurs d\'abord mesure sur les directions rendues', () => {
+  assert.deepEqual(T.ordreDeLaFile(['inbound', 'inbound', 'outbound', 'outbound']), { entrants: 2, autres: 2, rupture: -1 })
+  // Un voyageur APRES l'hote : la position (base 0) du premier en desordre.
+  assert.deepEqual(T.ordreDeLaFile(['outbound', 'inbound', 'inbound']), { entrants: 2, autres: 1, rupture: 1 })
+  assert.deepEqual(T.ordreDeLaFile(['inbound', 'outbound', 'inbound', 'outbound', 'inbound']), { entrants: 3, autres: 2, rupture: 2 })
+  // Une direction absente ou inconnue compte avec l'hote, comme le tri SQL.
+  assert.deepEqual(T.ordreDeLaFile(['inbound', undefined, null, 'system']), { entrants: 1, autres: 3, rupture: -1 })
+  assert.deepEqual(T.ordreDeLaFile([undefined, 'inbound']), { entrants: 1, autres: 1, rupture: 1 })
+  assert.deepEqual(T.ordreDeLaFile([]), { entrants: 0, autres: 0, rupture: -1 })
+  assert.deepEqual(T.ordreDeLaFile(null), { entrants: 0, autres: 0, rupture: -1 })
+})
+
+test('le script de preuve mesure l\'ordre sur la base, et ne compte pas « ok » une file qui ne prouve rien', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'verifier-migration-messages-traductions.js'), 'utf8')
+  assert.match(src, /const \{ ordreDeLaFile \} = require\('\.\.\/lib\/messages\/traduction'\)/)
+  assert.match(src, /from\('messages'\)\.select\('id, direction'\)\.in\('id', ids\)/)
+  // Un desordre est un ECHEC ; une file vide ou d'une seule direction est « -- », pas « ok ».
+  assert.match(src, /if \(o\.rupture >= 0\) ko\(/)
+  assert.match(src, /else if \(!o\.entrants \|\| !o\.autres\) console\.log\(`  --/)
+  // Toujours en lecture seule dans les tables du produit.
+  // (`crypto…update(` est le hachage md5, pas une ecriture.)
+  assert.ok(!/\.(insert|upsert|delete)\(|from\('[a-z_]+'\)\s*\.update\(/.test(src), 'le script ecrit dans une table')
+})

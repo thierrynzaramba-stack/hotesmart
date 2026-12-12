@@ -3,8 +3,10 @@
 // Spec : docs/specs/spec-messages-traduction.md §11 (review 1, constat 10).
 //
 // PROUVE, SUR LA BASE, QUE LA MIGRATION 2026-12-10-messages-traductions EST
-// POSEE ET FERMEE AU NAVIGATEUR. Une regex sur le fichier SQL dit ce qu'on a
-// ECRIT ; ce script dit ce que la base FAIT.
+// POSEE ET FERMEE AU NAVIGATEUR, et que 2026-12-12-messages-a-traduire-
+// voyageurs l'est aussi (la file rend les messages des voyageurs d'abord).
+// Une regex sur le fichier SQL dit ce qu'on a ECRIT ; ce script dit ce que la
+// base FAIT.
 //
 // Usage :
 //   node --env-file=.env.staging scripts/verifier-migration-messages-traductions.js
@@ -21,6 +23,7 @@
 const crypto = require('node:crypto')
 const { createClient } = require('@supabase/supabase-js')
 const { nomDeLaBase } = require('../lib/empreinte-base')
+const { ordreDeLaFile } = require('../lib/messages/traduction')
 
 const URL = process.env.SUPABASE_URL
 const KEY = process.env.SUPABASE_SERVICE_KEY
@@ -64,6 +67,23 @@ async function refuse (client, etiquette) {
   }
 }
 
+// ⚠ L'ORDRE DE LA FILE, MESURE SUR LA BASE (migration 2026-12-12) : les
+// messages des voyageurs d'abord. La file ne rend pas la direction : elle se
+// relit dans `messages` pour les identifiants rendus, en lecture seule. Une
+// file vide ou d'une seule direction ne prouve rien dans un sens ni dans
+// l'autre, et le script le dit au lieu de compter un « ok ».
+async function ordreMesure (service, lignes) {
+  const ids = (lignes || []).map(l => l.id)
+  if (!ids.length) { console.log('  --    ordre de la file non mesurable : file vide'); return }
+  const d = await service.from('messages').select('id, direction').in('id', ids)
+  if (d.error) { ko('directions de la file illisibles : ' + d.error.message); return }
+  const par = new Map((d.data || []).map(r => [r.id, r.direction]))
+  const o = ordreDeLaFile(ids.map(id => par.get(id)))
+  if (o.rupture >= 0) ko(`file : un message de voyageur en position ${o.rupture + 1}, apres un message de l'hote — la migration 2026-12-12 (voyageurs d'abord) n'est pas posee`)
+  else if (!o.entrants || !o.autres) console.log(`  --    ordre de la file non mesurable : ${o.entrants} message(s) de voyageur, ${o.autres} autre(s)`)
+  else ok(`file : les ${o.entrants} message(s) de voyageur passent avant les ${o.autres} autre(s)`)
+}
+
 async function main () {
   console.log(`Base : ${base} (${projet})`)
   const service = createClient(URL, KEY, { auth: { persistSession: false } })
@@ -81,7 +101,10 @@ async function main () {
   else ok(`messages_a_traduire executable par le service (${Array.isArray(f.data) ? f.data.length : '?'} ligne pour une limite de 0)`)
   const plein = await service.rpc('messages_a_traduire', { ...ARGS_FILE, p_limite: 100, p_depuis: new Date(Date.now() - 48 * 3600e3).toISOString() })
   if (plein.error) ko('file : ' + plein.error.message)
-  else ok(`file du jour : ${plein.data.length} message(s) a traduire`)
+  else {
+    ok(`file du jour : ${plein.data.length} message(s) a traduire`)
+    await ordreMesure(service, plein.data)
+  }
 
   // 2. Fermee : ni le visiteur, ni une session connectee.
   await refuse(createClient(URL, ANON, { auth: { persistSession: false } }), 'visiteur (cle publique)')
