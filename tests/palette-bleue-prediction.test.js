@@ -87,7 +87,8 @@ test('« pas encore ouverte » : gris pointillé, distinct de « non renseignée
   for (const h of inconnue.match(/#[0-9A-Fa-f]{6}/g) || []) {
     assert.ok(rapport(text3, h) >= 1.3, `« pas encore ouverte » (${text3}) et « non renseignée » (${h}) se confondent`)
   }
-  assert.match(sansCommentaires, /\.qpb-bande--auto \{[^}]*dashed var\(--text2\)/)
+  // (La bande « automatique » de la pop-up « Quand vos prix bougent » vivait
+  // ici ; la pop-up est retirée le 9 décembre 2026, sous-lot 4d étape 4.)
 })
 
 test('LE TEST QUI COMPTE : « Le marché global » — les trois années ne prennent pas la couleur d’un niveau', () => {

@@ -93,21 +93,38 @@ test('LE TEST QUI COMPTE : le calendrier et le menu YieldFlow ouvrent la PAGE, p
   assert.doesNotMatch(menu, /prix\?evenements=1/)
 })
 
-test('LE TEST QUI COMPTE : l’ancienne fenêtre reste atteignable jusqu’à l’étape 4 de 4d, par la Prédiction de prix seule', () => {
+// ⚠ CE TEST A CHANGÉ LE 9 DÉCEMBRE 2026 : c'est l'ÉTAPE 4 de 4d (spec §19.13).
+// L'ancienne fenêtre était atteignable « jusqu'à l'étape 4 » ; elle REDIRIGE
+// maintenant vers la page, qui porte tout son inventaire.
+test('LE TEST QUI COMPTE : l’ancienne fenêtre redirige vers la page — le bouton y mène avec le logement, `?evenements=1` aussi', () => {
   const prix = lire('apps/yield/prix.html')
-  assert.match(prix, /id="yp-ouvrir-ev"/, 'la Prédiction de prix garde son bouton « Quand vos prix bougent »')
-  assert.match(prix, /id="ev-ajouter"/, 'la fenêtre garde son geste d’ajout (reconductions comprises) jusqu’à sa redirection')
+  assert.match(prix, /<a class="yp-btn-ev" id="yp-ouvrir-ev" href="\/apps\/yield\/evenements"/, 'le bouton « Quand vos prix bougent » est un lien vers la page')
+  assert.doesNotMatch(prix, /id="ev-ajouter"|ouvrirPopup|yp-pop-ev/, 'la fenêtre est retirée, geste d’ajout compris')
   const page = lire('apps/yield/evenements.html')
   assert.doesNotMatch(page, /prix\?evenements=1/, 'la page n’y mène plus : elle ajoute chez elle (4d)')
-  // Et à l'arrivée, la Prédiction de prix OUVRE la fenêtre et prend le
-  // logement demandé : c'est tout l'intérêt du bouton (review du lien,
-  // constat 3) — sans ces deux lectures, il mènerait sur une page sans fenêtre.
-  assert.match(prix, /get\('evenements'\) === '1'\) setTimeout\(ouvrirPopup/, '?evenements=1 ouvre la fenêtre')
-  assert.match(prix, /get\('bien'\)\s*\n\s*if \(voulu && data\.some\(b => b\.id === voulu\)\) el\('yp-bien'\)\.value = voulu/, '?bien= choisit le logement')
+  // Une adresse gardée en favori mène à la page, avec le logement s'il est
+  // nommé — et un identifiant de logement valide seulement.
+  assert.match(prix, /if \(q\.get\('evenements'\) === '1'\) \{\s*location\.replace\(adresseEvenements\(q\.get\('bien'\)\)\)/, '?evenements=1 redirige')
+  assert.match(prix, /bien && UUID_BIEN\.test\(bien\) \? '\?' \+ new URLSearchParams\(\{ bien \}\)/, 'le logement passe, s’il est valide')
+  // La page, elle, prend le logement demandé.
+  assert.match(page, /const voulu = new URL\(location\.href\)\.searchParams\.get\('bien'\)/, '?bien= choisit le logement sur la page')
 })
 
-// (La relecture au retour arrière reste : l'ancienne fenêtre ajoute encore,
-// depuis la Prédiction de prix, jusqu'à l'étape 4 de 4d.)
+test('l’adresse de la page des événements : le logement passe s’il est un identifiant, sinon rien — jamais une adresse fabriquée', () => {
+  // La fonction de la page, exécutée telle quelle (pas recopiée).
+  const src = lire('apps/yield/prix.html')
+  const corps = src.slice(src.indexOf('const UUID_BIEN'), src.indexOf('function lienEvenements'))
+  const adresse = new Function(corps + '; return adresseEvenements')()
+  const id = '22222222-2222-4222-8222-222222222222'
+  assert.equal(adresse(id), '/apps/yield/evenements?bien=' + id)
+  assert.equal(adresse(id.toUpperCase()), '/apps/yield/evenements?bien=' + id.toUpperCase(), 'la page des événements accepte les majuscules')
+  for (const x of [null, undefined, '', 'abc', id + '&x=1', '//autre.site', 'javascript:alert(1)', ' ' + id]) {
+    assert.equal(adresse(x), '/apps/yield/evenements', `« ${x} » ne doit rien ajouter à l’adresse`)
+  }
+})
+
+// (La relecture au retour arrière de la Prédiction de prix reste, pour ses
+// propres écritures ; l'ancienne fenêtre, elle, est retirée à l'étape 4.)
 test('revenu par le bouton retour depuis la fenêtre, la page se relit (cache de pages du navigateur)', async () => {
   const d = await reponseEcran()
   const b = await monter({ ecran: async () => d })

@@ -1801,3 +1801,265 @@ comportement déjà juste, rougissent sous mutation (`propertyId: body.bien`,
 événement **p** sans écriture). Recette inchangée, sauf : le rappel de
 l'étape 1 de la recette arrive à 9 h en production, pas tout de suite.
 
+## 19.13 Étape 4 — la liste survit au calcul, et l'ancienne fenêtre mène à la page (9 décembre 2026, branche `yf-evenements-etape4`)
+
+Partie de `main` `747f7e3be0b097e07705ecce94ad122ef1a1c8ea` (l'étape 3 en
+production). Dernière étape de 4d.
+
+### 19.13.1 Ce qui est décidé
+
+- **Dette 138, échéance écrite au registre** : « au plus tard avant la
+  redirection de l'ancienne pop-up ». Elle est soldée dans le même lot que la
+  redirection, et avant elle dans la branche.
+- **La redirection** : décidée avec le découpage de 4d (§19, étape 4). Le
+  bouton « Quand vos prix bougent » de la Prédiction de prix mène à la page ;
+  une adresse gardée en favori (`/apps/yield/prix?evenements=1`) aussi. La mise
+  en production attend le go de Thierry.
+- **« Se comporte comme » disparaît avec la fenêtre** (décision 6, §19.1 ;
+  dette 170) : l'ancienne fenêtre était le dernier endroit où l'hôte pouvait le
+  choisir. Un événement déclaré garde son `parent_segment` s'il en a un ; un
+  nouveau part du choix de HôteSmart.
+
+### 19.13.2 Ce qui se construit
+
+**Dette 138 — la liste ne dépend plus du calcul.**
+
+- `lireLesEvenementsDuBien(supabase, bien, debut, fin)`
+  (`lib/yield/contexte-du-bien.js`) : la lecture des vacances, des événements
+  déclarés, des dates commerciales et des réglages, **sortie** de
+  `preparerContexte`, qui l'appelle. Une seule lecture, un seul endroit : le
+  moteur et l'écran dégradé lisent la même matière.
+- `assemblerSansCalcul(supabase, bien, { aujourdHui })`
+  (`lib/yield/ecran-evenements.js`) : **la même forme** que
+  `assemblerEcranEvenements`, sans grille ni prix. Les événements, les réglages
+  de l'hôte (des faits, pas des calculs), chaque nuit avec
+  `non_calculable: ['calcul_impossible']`, et `calcul_indisponible`. Les années
+  passées (4b) se taisent : elles lisent les réservations, que le calcul n'a pas
+  pu lire.
+- `GET /api/ecran/evenements` : si l'assemblée complète tombe, il rend la liste
+  dégradée en **200, sans `calcule_a`** (rien n'a été calculé). Si la lecture
+  des événements tombe aussi, il rend le motif seul, comme avant. Le message de
+  la base ne sort jamais.
+- La page : une alerte, « Les niveaux et les prix n'ont pas pu être calculés :
+  vos événements s'affichent sans eux » (fr, en, es), la légende dit le motif
+  par la table du moteur (`DRAPEAUX_ECRAN.calcul_impossible`), et **la réponse
+  ne se met pas en cache** — elle efface le cache, pour que la visite suivante
+  relise au lieu de repeindre la panne.
+
+**La redirection, et le retrait de la fenêtre.**
+
+- `apps/yield/prix.html` : le bouton devient un **lien**
+  `/apps/yield/evenements`, qui suit le logement choisi (`?bien=` si c'est un
+  identifiant, rien sinon) ; `?evenements=1` fait `location.replace` vers la
+  page. La fenêtre est retirée : CSS, balisage, script, et les deux imports
+  qu'elle seule utilisait (−777 lignes).
+- `shared/yield-niveau-periode.js` est **retiré** : plus aucune page ne
+  l'importait (la pastille et la borne des flèches de la fenêtre).
+- `GET /api/yield-evenements` **reste** : la colonne « Prix de départ » de la
+  Prédiction de prix lit son `calendrier`. Sa réponse garde des champs que seule
+  la fenêtre lisait (`reconductions`, `parents`, `dates_commerciales`…) ;
+  l'alléger est un geste à part, sans urgence (la réponse n'est lue qu'une
+  fois par logement et gardée en mémoire).
+
+### 19.13.3 Inventaire — clôture du §7 et du §19.4
+
+Chaque fonction de l'ancienne fenêtre, et où elle vit désormais.
+
+| fonction de l'ancienne fenêtre | devient |
+|---|---|
+| frise 13 mois, couleur = niveau | la frise de la page (4a) |
+| une ligne par période, niveau par jour | la liste et le calendrier ouvert (4a) |
+| ▲ / ▼ un cran | **retirés** (Q6) ; les crans d'avant montrés et retirables (4a) |
+| « remettre en automatique » | conservé (4a) |
+| « chaque année » | conservé (4a) |
+| « ne plus en tenir compte / reprendre » | conservé (4d, étape 1) |
+| « Supprimer » un événement déclaré | conservé (4d, étape 1) |
+| « + Ajouter une période », brouillon gardé après un refus | « Ajouter un événement » (4d, étape 1) |
+| récurrence (une fois / chaque année / date variable) | le panneau d'ajout (4d, étapes 1 à 3) |
+| reconductions proposées | **sans objet** : l'édition revient d'elle-même (décision 11, étape 2) |
+| « ressemble à » (`parent_segment`) | **retiré** avec la fenêtre (décision 6, dette 170) |
+| lecture seule sans `reglages: write` | conservée, garde serveur en 403 (4a) |
+| `null` dit pourquoi | conservé, par la table du moteur (4a) |
+| libellés des fériés par la table | conservés (4a) |
+| horizon du calendrier scolaire dit | conservé (`vacances_incertaines_apres`, 4a) |
+
+### 19.13.4 Les garde-fous de la fenêtre — où ils sont passés
+
+Vingt-sept tests de rendu de `tests/yf-ecran-periodes.test.js` sont partis
+avec la fenêtre ; cinq tests serveur et moteur restent dans ce fichier. Les
+deux tests de `tests/prix-hote.test.js` et celui de
+`tests/yf-evenements-lien.test.js` qui gardaient « ce qui reste de la
+pop-up » gardent maintenant **la porte** : le lien, le logement qu'il
+emporte, la redirection, et l'absence de tout reste de la fenêtre. Les
+assertions de la pop-up dans `tests/dettes-159-160.test.js` (période coupée)
+et `tests/palette-bleue-prediction.test.js` (bande « automatique ») sont
+retargetées ou retirées, chacune avec sa raison en commentaire.
+
+| garde-fou retiré | tenu désormais par |
+|---|---|
+| douze mois, sans bornes, en un appel | page : « UN appel au chargement » |
+| plus de navigation par mois ; `moisLong` | **sans objet** (pas de mois affiché seul) |
+| treize mois quand la fenêtre en touche treize | rendu : `moisDeLaFenetre` |
+| aucun mot du moteur ; les mots de remplacement | page : règle 2 (« 3 · Haut ») et motifs par la table |
+| un seul code couleur, le niveau ; couleurs réservées | page : règle 1, et « aucun hexa » (règles V5) |
+| dates en toutes lettres | rendu : `periodeLisible` |
+| « chaque année », jamais sur une ligne automatique | gestes : « chaque année » |
+| fériés par la table | page : « la table des fériés » |
+| case d'un mois sans période | **sans objet** |
+| week-end prolongé, nom réel, une fois | assemblée : « un NOM retrouvé à sa source » |
+| droits lus du serveur ; lecture seule | gestes : « masquage + garde » ; gérer : « sans droit d'écriture » |
+| « remettre en automatique » seulement si réglé | gestes : « rien à remettre en automatique = aucun appel » |
+| flèches bornées, mesure au-delà de ±2, pas de flèches sur coupée ni sur « Automatique » | **sans objet** (Q6) |
+| « remettre en automatique » vise la clé ; réglage partagé dit | gestes : crans d'avant (Q6) ; assemblée : crans partagés |
+| formulaire derrière un bouton ; un refus ne perd rien | gérer : ajout, brouillon |
+| aucune période perdue aux deux bouts | assemblée : **transposé**, avec et sans calcul |
+| la mesure du moteur atteignable | assemblée : crans d'avant MONTRÉS |
+| un `null` dit pourquoi | page : motifs par la table |
+| le bouton parle du bon écran | prix-hote et lien : la porte |
+| au-dessus du bouton ☰ | **sans objet** (page entière) |
+
+### 19.13.5 PERFORMANCE (case obligatoire) — étape 4
+
+1. Un écran = un endpoint : **inchangé**. La liste dégradée ne coûte rien
+   quand le calcul marche ; quand il tombe, **une lecture de plus côté
+   serveur** (la liste), jamais un appel de plus depuis le navigateur.
+2. Non urgent = résumé : **sans objet** (aucun chiffre nouveau).
+3. Cache navigateur : une réponse dégradée **n'est pas écrite**, et efface ce
+   qui l'était.
+4. `private, no-store` : **inchangé**, posé avant le premier refus.
+5. Fichiers statiques versionnés : **inchangé**. Un module de moins
+   (`shared/yield-niveau-periode.js`, 11 728 octets) et un import de moins
+   (`shared/yield-libelles-feries.js`) chargés par la Prédiction de prix.
+6. Lecture tronquée : **sans objet** (aucune lecture nouvelle ; la liste
+   dégradée réutilise celle du moteur).
+7. Budget : la Prédiction de prix ne fait plus le second
+   `GET /api/yield-evenements` qu'ouvrait la fenêtre.
+8. Avant / après, mesurés au fichier : `apps/yield/prix.html` passe de
+   **188 029 à 135 475 octets** (59 029 → 42 055 compressés), et la page
+   charge **deux modules de moins**. Appels réseau : la mesure du §8 (5 appels
+   `/api` avec la fenêtre ouverte) se refait en recette sur staging, fenêtre
+   remplacée par la page.
+
+### 19.13.6 Review de l'étape 4 — corrigée (9 décembre 2026)
+
+Review indépendante — arbre `/home/claude/hotesmart-4d4`, branche
+`yf-evenements-etape4`, plage
+`747f7e3be0b097e07705ecce94ad122ef1a1c8ea..8fd67135c2ecc4b4a1d379a53e367d97e62da7f6`
+(22 fichiers). **Aucun constat de sécurité** : le repli n'arrive qu'après
+toutes les gardes, ne lit que le bien validé, et ne sort aucun message de la
+base. Corrigé sans nouvelle review, selon la règle.
+
+| # | constat | correctif |
+|---|---|---|
+| 1 (bloquant) | sans calcul, la liste lisait depuis le 1er du mois : un événement **fini dans les cinq semaines d'avant** rayonne encore dans la fenêtre, et il manquait — ses nuits perdaient leur réglage, sa ligne se disait « ne s'applique nulle part » avec un bouton Retirer. Les doubles de test rendaient toute la fixture quelle que soit la plage, donc rien ne pouvait rougir | `bornesDuContexte` (`lib/yield/contexte-du-bien.js`) calcule les bornes **pour le moteur et pour l'écran sans calcul** : mêmes bornes par construction. Les doubles filtrent par chevauchement, comme la base ; un test pose une Foire finie le 20 octobre qui règle le 14-15 novembre, et compare avec le calcul — il rougit contre la plage d'avant |
+| 2 | la légende disait « pas encore assez de nuits vendues » à côté de la panne, et le motif promettait un retour « au prochain chargement » | en panne, la légende se tait (l'alerte dit la panne) ; le motif d'une nuit est réécrit, sans promesse |
+| 3 | sans calcul, l'horizon du calendrier scolaire n'était plus dit, alors que l'inventaire le disait conservé | `assemblerSansCalcul` lit la couverture comme l'assemblée complète, **isolée** : sans elle, seule l'alerte se perd |
+
+### 19.13.7 Recette (10 décembre 2026)
+
+**Le pilote à blanc sur staging, `main` contre la branche** (demandé par le chef
+de file, `preparerContexte` étant touché). Lancé par Thierry depuis son
+ordinateur, dans deux worktrees détachés, `--jour=2026-12-10`, sans `--go` :
+`origin/main` `4645049fe024a53f46a13c6046a7567747841812` (aucun fichier du
+moteur ni du script ne diffère de la base de la branche) contre
+`origin/yf-evenements-etape4` `09a65975f5df1fc8f22b97ccca89196232f9a94c`.
+Base `ortyofzzdsthlhqmzsnq` (staging). **Sorties identiques** : 13 lignes de
+part et d'autre, même empreinte SHA-256 (`a60ace6c…`).
+
+⚠ **Ce que ce vert prouve, et ce qu'il ne prouve pas.** Staging n'a qu'un bien
+piloté (« Recette — Studio Centre », fenêtre de 120 jours), sans historique :
+1 nuit ouverte, 0 calculable, grille non fiable, motif `segment_sous_le_seuil`.
+Les deux codes s'accordent sur « je ne sais pas tarifer », pas sur un prix. La
+parité qui MORD est celle de la veille (§19.13.6 et le message au chef de file
+du 9 décembre) : `preparerContexte` des deux versions, base doublée qui
+enregistre chaque requête, trois cas — **10 lectures identiques** (tables,
+filtres, bornes) et **contexte identique à l'octet** (145 097 octets).
+
+**Un défaut trouvé par le premier rappel réel (étape 3, en prod).** Le rappel
+de « Test rappel » (La bulle) est marqué parti le 10 décembre à 9 h 00, et
+l'hôte n'a reçu ni notification ni e-mail. La notification était partie vers le
+**seul appareil abonné au compte, un iPhone qui n'est pas celui de l'hôte**
+(une connexion partagée : un compte membre est la réponse, pas un correctif) ;
+l'e-mail n'a pas été reçu (Gmail : aucun « Dates à préciser » hors spam, alors
+que les autres alertes du jour sont arrivées). **La cause de l'e-mail n'est pas
+connue**, et le système ne pouvait pas la dire : le code ne retenait les erreurs
+d'un rappel parti **nulle part** (un `console.log` seul), et `results.errors`
+n'aurait de toute façon pas survécu au passage suivant — il finit sur la ligne
+`agent-ai` de `cron_logs`, réécrite toutes les 5 minutes.
+
+**Correctif** (`lib/yield/retour-evenements.js`, commits `3ef8bc11` puis
+correctifs de sa review) : **chaque rappel dû** se trace sur le marqueur
+`rappels_evenements` (colonne `errors`, déjà utilisée ainsi par les marqueurs
+d'ouverture et de grille) — une ligne `bilan`, puis une ligne par rappel avec
+les comptes par canal et les codes d'erreur, jamais une adresse ni un texte. Le
+compte par canal est ce qui parle : un e-mail accepté par Brevo, ou jamais tenté,
+ne rend aucune erreur. Un rappel parti avec une erreur se compte `incomplets` ;
+un passage qui tombe après avoir pris le jour écrit `echec` ; au-delà de 50
+lignes, la coupe se compte. Vidé au passage du lendemain. Une écriture, les
+jours où un rappel était dû. Ce qui est parti ne repart pas : sonner deux fois
+serait pire. Le prochain rappel réel dira donc quel canal a manqué.
+
+Review de `3ef8bc11` — arbre `/home/claude/hotesmart-4d4`, branche
+`yf-evenements-etape4`, plage
+`09a65975f5df1fc8f22b97ccca89196232f9a94c..3ef8bc116c4c3f523a7cf934bde2bf6ecf2f41db`.
+**Aucun constat de sécurité** (la trace ne porte que des UUID, des comptes et des
+codes fixes ; `cron_logs` n'est lisible que par le rôle de service). Corrigé
+sans nouvelle review :
+
+| # | constat | correctif |
+|---|---|---|
+| 1 (bloquant) | la trace ne couvrait que les erreurs : un e-mail accepté par Brevo ou jamais tenté — les causes les plus probables du 10 décembre — laissait « jour sans accroc » | chaque rappel dû se trace (`parti` compris), précédé de la ligne `bilan`, dès qu'un rappel était dû |
+| 2 | le diagnostic écrit était faux : la trace n'avait pas « disparu à 9 h 05 », elle n'avait jamais existé | réécrit ici, dans la KB, le code et le test |
+| 3 | un passage tombé après avoir pris le jour laissait un marqueur « propre » | `echec` écrit, puis l'erreur relancée |
+| 4 | deux passages simultanés : la dernière écriture gagne | accepté et écrit (KB) — rare, sans double envoi |
+| 5 | coupe à 50 lignes et `budget_atteint` muets | dans la ligne `bilan` (`tronque`, `budget_atteint`) |
+| 6 | passages suivants du même jour, `perdu` et `echec` non testés | testés ; la contre-épreuve rougit contre `09a65975` et contre `3ef8bc11` |
+
+**Ce que le journal de Brevo dit du 10 décembre** (lu le jour même) : les
+autres alertes du matin y sont, envoyées et délivrées à l'adresse de l'hôte ;
+**aucun « Dates à préciser » vers 9 h**. Or `cron_stats` compte, pour la tâche
+`retour_evenements` du passage de 08:00:24Z, **un appel à Brevo et un à
+`web.push.apple.com`**. Brevo a donc refusé l'e-mail, ou l'appel a échoué en
+route ; le motif n'a été gardé nulle part (`lib/notifications/envoi.js` ne
+retient que `email_echec`). Garder le motif de Brevo touche le point d'envoi de
+toutes les alertes : **dette 196** (numéro donné par le chef de file), hors de
+ce lot.
+
+**Le texte du rappel dit l'année** (décision de Thierry, 10 décembre 2026),
+dès que la période n'est pas dans l'année en cours : le rappel réel disait
+« du 20/11 au 21/11 » pour novembre 2027. `periodeDatee`
+(`lib/notifications/textes.js`), réservée à ce rappel ; le cron passe le jour
+de Paris (`donnees.aujourdhui`), l'essai depuis les réglages aussi.
+
+Review de `b0223c7d` (l'année du rappel) — arbre `/home/claude/hotesmart-4d4`,
+branche `yf-evenements-etape4`, plage
+`9ebfa82789794520f4229bdd9e34c8b1a4c1b81d..b0223c7d2e2ec21e092f1845bf9ab75fa49eb8db`
+(5 fichiers). **Aucun constat de sécurité, aucun bloquant.** Mesures de la
+review : 354 tests verts sur les fichiers qui chargent `textes` ou
+`retour-evenements` ; horloge décalée à J+21, J+22 (passage du 31 décembre au
+1er janvier), J+30, J+60, J+200, J+386, J+400 et J+750 sans rouge ;
+contre-épreuve contre `9ebfa827` : 2 rouges, pour la bonne raison. Trois
+mineurs, corrigés en `732f6f224c03be9c0662a7b158da5b7963afa5fc` sans nouvelle
+review :
+
+| # | constat | correctif |
+|---|---|---|
+| 1 | hors de l'année, une fin non ISO disparaissait (« le 20/11/2027 » pour une période) ; dans l'année, elle restait brute | `jourLong(fin)` dans les deux cas : une fin brute se dit brute, une fin absente rend « le … » |
+| 2 | sans `aujourdhui`, l'année venait de l'horloge UTC (le 31 décembre à 23 h 30 UTC, Paris est déjà au 1er janvier) | repli en heure de Paris (`anneeDeParis`) ; aucun appelant de production ne passe par ce repli |
+| 3 | non fixés par un test : l'essai porte `aujourdhui`, la fin absente hors année, le cas à cheval en anglais et en espagnol | testés, dont l'essai à 23 h 30 UTC le 31 décembre (`aujourdhui = 2027-01-01`) |
+
+**Recette du bouton sur staging** (11 décembre 2026, 00 h 20, sur demande de
+Thierry, staging à `afeca8cf1ad6228c4778142dec0fd700c9dd4947`, compte de
+recette) :
+
+1. Prédiction de prix, logement « Recette — Studio Centre » : le lien « Quand
+   vos prix bougent » porte son identifiant ; un clic ouvre
+   `/apps/yield/evenements?bien=…` sur ce logement (35 événements listés).
+   Plus aucune fenêtre dans la page (`#yp-pop-ev` absent).
+2. Changement de logement vers « Recette — Maison Jardin » : le lien suit ; un
+   clic ouvre la page sur ce logement (33 événements).
+3. L'ancienne adresse `/apps/yield/prix?evenements=1` mène à
+   `/apps/yield/evenements`, sans le paramètre.
+
+Conforme. Le cas « calcul en panne » ne se provoque pas à la main sans casser
+le serveur : tenu par les tests (§19.13.6).

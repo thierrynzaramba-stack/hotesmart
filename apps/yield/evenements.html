@@ -210,7 +210,9 @@ const etat = { data: null, idx: new Map(), filtre: 'tous', ouvert: null, nuit: n
 // ⚠ UNE SEULE RÈGLE POUR METTRE UNE RÉPONSE EN CACHE (review de l'étape 2,
 // constat 13) : le chargement et le clic sur une année passent par elle. Une
 // réponse sans logement, indisponible ou sans événements ne s'y garde pas.
-const cachable = d => !!(d && d.bien && !d.indisponible && Array.isArray(d.evenements))
+// ⚠ NI UNE LISTE SANS CALCUL (dette 138) : elle dit une panne du moment, et
+// le cache la resservirait comme l'état du logement.
+const cachable = d => !!(d && d.bien && !d.indisponible && !d.calcul_indisponible && Array.isArray(d.evenements))
 
 // ⚠ RÉGLER EXIGE UNE RÉPONSE FRAÎCHE DU SERVEUR : un écran peint depuis le cache
 // n'a ni l'état des nuits, ni la certitude des droits ni des lignes posées.
@@ -290,6 +292,8 @@ function peindre () {
   const alertes = []
   if (!etat.biens.length) alertes.push(t('yfe.aucun_bien'))
   if (d.indisponible) alertes.push(t('yfe.indisponible_' + d.indisponible))
+  // Dette 138 : la liste est là, sans ses niveaux ni ses prix — et ça se dit.
+  if (d.calcul_indisponible) alertes.push(t('yfe.alerte_sans_calcul'))
   if (d.vacances_incertaines_apres) alertes.push(t('yfe.alerte_vacances', { date: fmt.date(dateLocale(d.vacances_incertaines_apres), { day: 'numeric', month: 'long', year: 'numeric' }) }))
   if (d.prix_hote_illisibles) alertes.push(t('yfe.alerte_prix_main'))
   $('[data-bind="alertes"]').innerHTML = alertes.map(a => `<p class="yfe-alerte">${esc(a)}</p>`).join('')

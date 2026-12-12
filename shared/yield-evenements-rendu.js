@@ -500,6 +500,10 @@ const motifDe = (code, fmt) => (code && typeof fmt.motif === 'function' ? fmt.mo
 const prixOuMotif = (p, fmt) => (p != null ? fmt.money(p) : fmt.t('yfe.prix_non_calculable'))
 
 export function rendreLegende (niveaux, motif, fmt) {
+  // ⚠ CALCUL EN PANNE : LA LÉGENDE SE TAIT (review de l'étape 4, constat 2).
+  // L'alerte de la page dit déjà la panne ; la phrase générique ci-dessous
+  // (« pas encore assez de nuits vendues ») en donnerait une fausse cause.
+  if (motif === 'calcul_impossible') return ''
   if (!niveaux || !niveaux.length) {
     const m = motifDe(motif, fmt)
     return `<p class="yfe-alerte">${esc(fmt.t('yfe.niveaux_non_calculables'))}${m ? ' ' + esc(m.quoi) : ''}</p>`

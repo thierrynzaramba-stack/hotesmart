@@ -234,3 +234,53 @@ d'Aujourd'hui (`api/ecran/aujourdhui.js`, bloc `dates_a_preciser`).
 - **Les colonnes peuvent manquer** : les lectures se replient d'un cran
   (étape 3 → étape 2 → avant), le moteur ne tombe pas ; les rappels se taisent
   (`colonnes_absentes`).
+- **Chaque rappel dû laisse une trace jusqu'au lendemain** (vécu le 10 décembre
+  2026, premier rappel réel en prod : marqué parti à 9 h, l'hôte n'a reçu ni
+  notification ni e-mail). La notification était partie vers le seul appareil
+  abonné au compte — un téléphone qui n'était pas celui de l'hôte. Pour
+  l'e-mail, rien ne permettait de savoir : le code ne retenait les erreurs d'un
+  rappel parti **nulle part**, et `results.errors` (la ligne `agent-ai` de
+  `cron_logs`) n'aurait de toute façon pas survécu au passage suivant. Depuis
+  l'étape 4, les jours où un rappel est dû, le marqueur porte la trace :
+  `select last_run, errors from cron_logs where id = 'rappels_evenements'`.
+  Une ligne `bilan` (dus, envoyés, incomplets, rendus, perdus, archivés,
+  `budget_atteint`, `tronque` au-delà de 50 lignes), puis une ligne par rappel
+  (`parti`, `incomplet`, `rendu`, `perdu`, `archive`, `reservation_impossible`)
+  avec les comptes par canal et les codes d'erreur — jamais une adresse ni un
+  texte. ⚠ **Le compte par canal est ce qui parle** : `emails: 0` sans erreur =
+  l'e-mail n'a pas été tenté (canal décoché, pas d'adresse) ; `emails: 1` =
+  Brevo l'a accepté, chercher en aval. Un passage qui tombe après avoir pris le
+  jour écrit `echec`. Vidé au passage du lendemain. Deux passages simultanés :
+  la dernière écriture gagne (accepté, rare).
+- **Le texte du rappel dit l'année** dès que la période n'est pas dans l'année
+  en cours (décision de Thierry, 10 décembre 2026) : « du 20/11/2027 au
+  21/11/2027 », jamais « du 20/11 au 21/11 » pour un événement d'un an plus
+  tard. `periodeDatee` (`lib/notifications/textes.js`), le jour de Paris passé
+  par le cron (`donnees.aujourdhui`).
+
+## 11. Une seule porte : la page des événements (sous-lot 4d, étape 4, 9 décembre 2026)
+
+Spec : `docs/specs/spec-yf-ecran-evenements.md` §19.13.
+
+- **La liste ne dépend pas du calcul.** Vacances, fériés, dates commerciales,
+  événements déclarés et réglages de l'hôte se lisent par
+  `lireLesEvenementsDuBien` (`lib/yield/contexte-du-bien.js`), la lecture que
+  `preparerContexte` fait aussi, **sur les mêmes bornes** (`bornesDuContexte`) :
+  un événement fini avant le 1er du mois rayonne encore dans la fenêtre, et
+  ses réglages avec. Quand la grille, le calendrier ou les
+  réservations tombent, `GET /api/ecran/evenements` rend la liste par
+  `assemblerSansCalcul` : même forme, aucun niveau ni prix, chaque nuit avec le
+  motif `calcul_impossible`, et `calcul_indisponible` pour la page. Dette 138
+  soldée.
+- **Une réponse sans calcul ne se met pas en cache** et efface ce qui l'était :
+  la visite suivante relit au lieu de repeindre la panne. Elle n'a pas
+  d'heure de calcul (`calcule_a` absent) : rien n'a été calculé.
+- **L'ancienne fenêtre est retirée.** « Quand vos prix bougent » sur la
+  Prédiction de prix est un lien vers `/apps/yield/evenements`, avec le
+  logement choisi ; `?evenements=1` y redirige. Son module
+  `shared/yield-niveau-periode.js` est retiré avec elle.
+- **« Se comporte comme » n'existe plus nulle part** : l'ancienne fenêtre était
+  son dernier endroit (dette 170).
+- **`GET /api/yield-evenements` reste** pour la colonne « Prix de départ »
+  (son `calendrier`). Les champs que seule la fenêtre lisait y sont encore
+  servis.
