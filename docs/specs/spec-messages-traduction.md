@@ -133,6 +133,10 @@ message vide, de moins de trois caractères, ou fait d'émojis seulement.
   devant soi. Une file triée par date seule traduisait d'abord les messages
   sortants de l'hôte, déjà dans sa langue (les 5 premiers traduits étaient
   tous en français), avant les messages étrangers plus anciens.
+  **L'ordre tient jusqu'au lot qui part** : un fil est découpé dans l'ordre de
+  la conversation, mais ses lots sont rangés selon le message le mieux placé
+  dans la file. Le premier lot envoyé contient donc le message du voyageur, et
+  non les plus anciens messages de l'hôte (review, constat 1).
 - Le temps de chaque passage est borné comme pour les avis : la durée d'un
   appel est limitée, sans relance, et la tâche passe **après** les envois du
   cycle. Le bilan complet du passage remonte dans les résultats du cron

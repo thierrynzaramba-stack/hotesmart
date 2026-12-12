@@ -109,5 +109,19 @@ Lu par Thierry dans l'éditeur SQL de production, de 17:04 à 17:11 (heure de Pa
 
 - **Migration `2026-12-12-messages-a-traduire-voyageurs.sql`** : seul le tri de `messages_a_traduire` change. Les entrants passent d'abord, puis le reste, du plus récent au plus ancien. Le tri passe par un `CASE` et non par un booléen, parce qu'en ordre décroissant Postgres met les NULL en tête. La signature et le type de retour ne bougent pas : un `create or replace` suffit, sans `drop`.
 - **Un test compare la nouvelle fonction à l'ancienne.** Une fois le tri ramené à l'ancien, les deux doivent être identiques. Il rougit si une porte ou une garde est perdue en recopiant ; trois mutations l'ont prouvé.
-- **Le script de preuve mesure maintenant l'ordre sur la base.** Il relit les directions des messages rendus par la file, toujours en lecture seule. Un voyageur placé après l'hôte est un échec. Une file vide, ou qui ne contient qu'une seule direction, s'affiche « -- » et ne compte pas comme « ok ».
+- **Le script de preuve mesure maintenant l'ordre sur la base.** Il relit les directions des messages rendus par la file, toujours en lecture seule. Un voyageur placé après l'hôte est un échec. « ok » exige une **preuve** : un voyageur placé devant un message de l'hôte plus récent que lui, ce que l'ancien tri ne produit jamais. Sans ce cas, le script affiche « -- » et le bilan final dit « NON prouvé ».
 - **Contre-épreuve** : les 5 tests neufs rougissent tous contre `b93fb432`.
+
+### Review du correctif (12 décembre 2026)
+
+- **Arbre** : `/home/claude/hotesmart-voyageurs`, branche `messages-traduction-voyageurs`.
+- **Plage** : `b93fb432decc950b326a8f7555e76867633d4779..d486631c0b0e5ad82906acf0c1e9d8802862fbc6`.
+- **Contrôle de l'arbre** : la review rend HEAD `d486631c…`. Les fichiers qu'elle cite sont dans la plage, sauf `lib/cron-traduction-messages.js`. Elle le désigne elle-même comme l'endroit où le tri se défait, et le fichier entre dans le lot.
+- **Sécurité** : aucun constat. Une seule review, donc ; tout est corrigé sans nouvelle review.
+
+| # | gravité | constat | suite |
+|---|---|---|---|
+| 1 | à corriger | `lotsDeLaFile` découpait chaque fil par date croissante. Le premier lot envoyé contenait donc les messages les plus anciens du fil, souvent ceux de l'hôte, et le voyageur attendait 2 ou 3 passages, en bloquant aussi les autres fils. | **Corrigé** : les lots sont rangés selon le message le mieux placé dans la file. Un test avec un fil long exige que le premier lot contienne le message du voyageur ; il rougit contre `b93fb432`. |
+| 2 | à corriger | Le script affichait « ok » dès qu'aucun voyageur n'était placé après l'hôte. Or l'ancien tri rend le même ordre quand tous les voyageurs sont plus récents. Fausse preuve possible. | **Corrigé** : « ok » exige un voyageur placé devant un message de l'hôte plus récent. Sans ce cas, le script affiche « -- » et le bilan final dit « NON prouvé ». |
+| 3 | mineur | Un message supprimé entre les deux lectures comptait avec l'hôte : faux échec possible. | **Corrigé** : il est compté à part, hors mesure, et le script l'affiche. |
+| 4 | mineur | Le test « droits au service seul » passait encore avec un `grant … to authenticated` ou un `security definer` ajouté après la fonction. | **Corrigé** : tout ce qui suit la fonction est comparé, exactement, aux deux instructions attendues. Une mutation le prouve. |

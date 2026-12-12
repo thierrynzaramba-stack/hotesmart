@@ -342,29 +342,48 @@ test('la migration voyageurs se colle a la main : lignes de moins de 60 caracter
   const longues = sql.split('\n').map((l, i) => [i + 1, l.length]).filter(([, n]) => n >= 60)
   assert.deepEqual(longues, [])
   assert.ok(!/drop function/i.test(sql), 'un DROP retirerait les droits et ouvrirait une fenetre sans fonction')
-  assert.match(sql, /messages_a_traduire\(integer, timestamptz,\s+date, timestamptz, integer, integer\)\s+from public, anon, authenticated/)
-  assert.match(sql, /messages_a_traduire\(integer, timestamptz,\s+date, timestamptz, integer, integer\)\s+to service_role/)
+  // ⚠ « Au service SEUL » se prouve sur TOUT ce qui suit la fonction (review,
+  // constat 4) : un `grant … to authenticated` ou un `security definer` ajoute
+  // apres passait les recherches ponctuelles.
+  const apres = sql.slice(sql.indexOf('\n$$;') + 4).replace(/--.*$/gm, '')
+  assert.equal(compact(apres), compact(`
+    revoke execute on function public.messages_a_traduire(integer, timestamptz, date, timestamptz, integer, integer) from public, anon, authenticated;
+    grant execute on function public.messages_a_traduire(integer, timestamptz, date, timestamptz, integer, integer) to service_role;`))
+  assert.ok(!/security definer/i.test(sql))
+  assert.match(sql, /\nsecurity invoker\n/)
 })
 
-test('ordreDeLaFile : voyageurs d\'abord mesure sur les directions rendues', () => {
-  assert.deepEqual(T.ordreDeLaFile(['inbound', 'inbound', 'outbound', 'outbound']), { entrants: 2, autres: 2, rupture: -1 })
+test('ordreDeLaFile : voyageurs d\'abord mesure sur la file rendue, avec sa preuve', () => {
+  const m = (direction, hh) => ({ direction, created_at: `2026-12-11T${hh}:00:00Z` })
+  // L'ancien tri par date rend le MEME ordre : pas de rupture, mais pas de preuve.
+  assert.deepEqual(T.ordreDeLaFile([m('inbound', '10'), m('inbound', '09'), m('outbound', '08')]),
+    { entrants: 2, autres: 1, absents: 0, rupture: -1, prouve: false })
+  // La preuve : un voyageur DEVANT un message de l'hote plus recent que lui.
+  assert.deepEqual(T.ordreDeLaFile([m('inbound', '09'), m('outbound', '10'), m('outbound', '08')]),
+    { entrants: 1, autres: 2, absents: 0, rupture: -1, prouve: true })
   // Un voyageur APRES l'hote : la position (base 0) du premier en desordre.
-  assert.deepEqual(T.ordreDeLaFile(['outbound', 'inbound', 'inbound']), { entrants: 2, autres: 1, rupture: 1 })
-  assert.deepEqual(T.ordreDeLaFile(['inbound', 'outbound', 'inbound', 'outbound', 'inbound']), { entrants: 3, autres: 2, rupture: 2 })
-  // Une direction absente ou inconnue compte avec l'hote, comme le tri SQL.
-  assert.deepEqual(T.ordreDeLaFile(['inbound', undefined, null, 'system']), { entrants: 1, autres: 3, rupture: -1 })
-  assert.deepEqual(T.ordreDeLaFile([undefined, 'inbound']), { entrants: 1, autres: 1, rupture: 1 })
-  assert.deepEqual(T.ordreDeLaFile([]), { entrants: 0, autres: 0, rupture: -1 })
-  assert.deepEqual(T.ordreDeLaFile(null), { entrants: 0, autres: 0, rupture: -1 })
+  assert.deepEqual(T.ordreDeLaFile([m('outbound', '10'), m('inbound', '09'), m('inbound', '08')]),
+    { entrants: 2, autres: 1, absents: 0, rupture: 1, prouve: false })
+  // Une direction inconnue compte avec l'hote, comme le tri SQL.
+  assert.equal(T.ordreDeLaFile([m('system', '10'), m('inbound', '09')]).rupture, 1)
+  // ⚠ Un message introuvable a la relecture est HORS mesure (review, constat 3) :
+  // il ne fabrique ni rupture ni preuve.
+  assert.deepEqual(T.ordreDeLaFile([m('inbound', '10'), null, m('inbound', '09')]),
+    { entrants: 2, autres: 0, absents: 1, rupture: -1, prouve: false })
+  assert.deepEqual(T.ordreDeLaFile([]), { entrants: 0, autres: 0, absents: 0, rupture: -1, prouve: false })
+  assert.deepEqual(T.ordreDeLaFile(null), { entrants: 0, autres: 0, absents: 0, rupture: -1, prouve: false })
 })
 
-test('le script de preuve mesure l\'ordre sur la base, et ne compte pas « ok » une file qui ne prouve rien', () => {
+test('le script de preuve mesure l\'ordre sur la base, et ne dit « ok » que sur PREUVE (review, constat 2)', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'verifier-migration-messages-traductions.js'), 'utf8')
   assert.match(src, /const \{ ordreDeLaFile \} = require\('\.\.\/lib\/messages\/traduction'\)/)
-  assert.match(src, /from\('messages'\)\.select\('id, direction'\)\.in\('id', ids\)/)
-  // Un desordre est un ECHEC ; une file vide ou d'une seule direction est « -- », pas « ok ».
+  assert.match(src, /from\('messages'\)\.select\('id, direction'\)\.in\('id', file\.map\(l => l\.id\)\)/)
+  // La date vient de la file elle-meme ; un message introuvable passe en null.
+  assert.match(src, /par\.has\(l\.id\) \? \{ direction: par\.get\(l\.id\), created_at: l\.created_at \} : null/)
+  // Desordre = ECHEC ; « ok » seulement si prouve ; sinon « -- » et un bilan qui le redit.
   assert.match(src, /if \(o\.rupture >= 0\) ko\(/)
-  assert.match(src, /else if \(!o\.entrants \|\| !o\.autres\) console\.log\(`  --/)
+  assert.match(src, /else if \(o\.prouve\) \{ ordreProuve = true; ok\(/)
+  assert.match(src, /if \(!ordreProuve\) console\.log\('Ordre « voyageurs d\\'abord » NON prouve/)
   // Toujours en lecture seule dans les tables du produit.
   // (`crypto…update(` est le hachage md5, pas une ecriture.)
   assert.ok(!/\.(insert|upsert|delete)\(|from\('[a-z_]+'\)\s*\.update\(/.test(src), 'le script ecrit dans une table')
