@@ -432,7 +432,7 @@ import { requireAuth } from '/components/auth-guard.js'
 // premiere version du 401 avait fait, et il en resultait une boucle de
 // redirection, `login` renvoyant vers l'accueil tant que la session locale
 // existait.
-import { supabase, signOut } from '/shared/supabase.js'
+import { supabase, signOut, estPanneReseau } from '/shared/supabase.js'
 import { initErrorHandler } from '/shared/error-handler.js'
 import { logger } from '/shared/logger.js'
 import { escapeHtml as esc } from '/shared/properties.js'
@@ -771,9 +771,22 @@ let sessionPerdue = false
 //     la forme DOMINANTE de « session expiree », et c'est le constat n. 1 de
 //     Thierry qui se reproduisait a l'identique.
 //     `pages/messages.html` a deja la bonne ligne ; on la copie.
+//
+// ⚠ ET UNE SESSION NULLE PAR PANNE DE RÉSEAU NE SE REFERME PAS
+// (spec-session-iphone.md, défaut 2 — « sur iPhone, le compte se déconnecte
+// après une pause »). Après une heure, le jeton doit être renouvelé ; si le
+// réseau manque, le client rend `null` mais GARDE la session sur le disque,
+// toujours bonne. La refermer ici l'EFFAÇAIT (`signOut`) : un trou de réseau au
+// réveil du téléphone valait une déconnexion. C'est une lecture qui échoue,
+// rien de plus : le bloc affiche sa panne, et la session reste.
 async function appel (chemin) {
-  const { data: { session } } = await supabase.auth.getSession()
-  if (!session || !session.access_token) return refermerLaSession()
+  const { data: { session }, error } = await supabase.auth.getSession()
+  if (!session || !session.access_token) {
+    if (estPanneReseau(error)) {
+      const e = new Error('réseau indisponible'); e.status = 0; e.reseau = true; throw e
+    }
+    return refermerLaSession()
+  }
   const r = await fetch(chemin, {
     headers: { Authorization: 'Bearer ' + session.access_token, ...enteteCompte() }
   })

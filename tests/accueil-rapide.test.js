@@ -412,9 +412,11 @@ function lancerRequireAuth (branchements, options = {}) {
       return chaine
     }
   }
-  const getSession = async () => {
+  // `lireSession` (spec-session-iphone.md) : la lecture de session AVEC sa
+  // raison. `getSessionLeve` garde son sens : la lecture LÈVE.
+  const lireSession = async () => {
     if (options.getSessionLeve) throw new Error('lecture de session impossible')
-    return options.session === undefined ? { user: { id: 'u1' } } : options.session
+    return { session: options.session === undefined ? { user: { id: 'u1' } } : options.session, panneReseau: false }
   }
   // Stockage qui leve : la meme configuration de navigateur que pour la sonde.
   const leve = () => { throw new Error('SecurityError: acces au stockage refuse') }
@@ -423,10 +425,10 @@ function lancerRequireAuth (branchements, options = {}) {
   const console_ = { error: (...a) => journal.push(a.map(String).join(' ')), warn: () => {}, log: () => {} }
 
   const sorti = new Function(
-    'supabase', 'getSession', 'chargerContexte', 'reinitialiser',
+    'supabase', 'lireSession', 'chargerContexte', 'reinitialiser',
     'window', 'sessionStorage', 'localStorage', 'console',
     batirRequireAuth()
-  )(supabase, getSession, chargerContexte, () => {},
+  )(supabase, lireSession, chargerContexte, () => {},
     window,
     options.sessionStorageLeve ? stockageMort : faireStockage(),
     options.localStorage || faireStockage(),
@@ -920,6 +922,9 @@ function ouvrirAujourdhui (options = {}) {
     // comparables (spec-revenus-comparables §7). Le VRAI module, pas un
     // double — c'est son rendu qu'on juge.
     'detailComparablesHtml', 'refuseTout',
+    // La panne de réseau qu'`appel()` distingue d'une session absente
+    // (spec-session-iphone.md) : la VRAIE règle, lue dans shared/supabase.js.
+    'estPanneReseau',
     batirAujourdhui(options.sansInit)
   )(requireAuth, supabase, rien, rien, journal, ESC,
     () => 'u1', () => 'u1', () => true, () => true, () => true, () => [],
@@ -948,7 +953,8 @@ function ouvrirAujourdhui (options = {}) {
     require('../shared/ibulle.js').brancherInfoBulles,
     require('../shared/rail-fleches.js').brancherFleches,
     require('../shared/comparables-detail.js').detailComparablesHtml,
-    require('../shared/comparables-detail.js').refuseTout)
+    require('../shared/comparables-detail.js').refuseTout,
+    require('./outils/session-reseau').estPanneReseau)
 
   return {
     // Le corps que le test a fourni. Depuis le lot (b), les tests nourrissent

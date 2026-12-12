@@ -268,9 +268,11 @@ async function lancerRequireAuth ({ navigateur, permission = 'granted', changeme
   }
   const Notification = permission ? { permission } : undefined
   // eslint-disable-next-line no-new-func
-  const sorti = new Function('supabase', 'getSession', 'purgerCachesLocaux', 'chargerContexte', 'reinitialiser',
+  // `lireSession` (spec-session-iphone.md) : la lecture de session AVEC sa
+  // raison ; ici une session présente, sans panne de réseau.
+  const sorti = new Function('supabase', 'lireSession', 'purgerCachesLocaux', 'chargerContexte', 'reinitialiser',
     'window', 'sessionStorage', 'localStorage', 'console', 'navigator', 'Notification', '__importer', batirRequireAuth())(
-    supabase, async () => session, async (o) => { appels.push('purge:' + JSON.stringify(o || {})) },
+    supabase, async () => ({ session, panneReseau: false }), async (o) => { appels.push('purge:' + JSON.stringify(o || {})) },
     async () => ({ comptes: [{ user_id: A }] }), () => {},
     fenetre, sessionStorage, stockage(), { error: () => {}, warn: () => {}, log: () => {} },
     navigateur, Notification, importer)

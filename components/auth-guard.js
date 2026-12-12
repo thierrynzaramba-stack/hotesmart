@@ -1,4 +1,4 @@
-import { supabase, getSession, purgerCachesLocaux } from '/shared/supabase.js'
+import { supabase, lireSession, purgerCachesLocaux } from '/shared/supabase.js'
 import { chargerContexte, reinitialiser } from '/shared/compte-courant.js'
 
 const CACHE_KEY = 'hs_onboarding_completed'
@@ -24,19 +24,126 @@ function adresseDeConnexion () {
   } catch { return LOGIN }
 }
 
+// ⚠ HORS CONNEXION N'EST PAS DÉCONNECTÉ (spec-session-iphone.md, défaut 1).
+// Après une pause de plus d'une heure, la session doit renouveler son jeton.
+// Si le réseau manque, le client garde la session sur le disque — elle est
+// toujours bonne — mais rend `null`. Cette garde envoyait alors l'hôte au
+// formulaire de connexion, et sur iPhone, où l'appli gelée en arrière-plan se
+// réveille avant son réseau, c'était le symptôme vu par Thierry : « après une
+// pause, le compte se déconnecte ».
+// On reste donc sur la page, sous un écran « Vous êtes hors connexion » (les
+// clés de la page hors-ligne du service worker), et on relit la session au
+// retour du réseau, au retour de l'appli, ou sur « Réessayer ». Relue : la page
+// repart. Absente pour de bon : la connexion, comme avant.
+// ⚠ Les textes de repli sont ceux de shared/i18n/fr.json, au caractère
+// (un test les compare) : ils ne servent que si le moteur i18n est absent.
+const HORS_CONNEXION_REPLI = { titre: 'Vous êtes hors connexion', bouton: 'Réessayer' }
+let attenteDuReseau = false
+
+function afficherHorsConnexion () {
+  const existant = document.querySelector('[data-hors-connexion]')
+  if (existant) return existant
+  const boite = document.createElement('div')
+  boite.setAttribute('data-hors-connexion', '')
+  boite.setAttribute('role', 'alert')
+  // Plein écran, sans feuille : la garde sert aussi des pages qui ne chargent
+  // pas la charte. Les jetons de la charte quand elle est là, sinon les
+  // couleurs système (`Canvas`, `CanvasText`) — aucun hexa.
+  boite.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;' +
+    'align-items:center;justify-content:center;gap:24px;padding:24px;text-align:center;' +
+    'background:var(--surface,Canvas);color:var(--ink,CanvasText)'
+  const titre = document.createElement('h1')
+  titre.setAttribute('data-i18n', 'offline.title')
+  titre.textContent = HORS_CONNEXION_REPLI.titre
+  const bouton = document.createElement('button')
+  bouton.type = 'button'
+  bouton.className = 'btn btn--primary btn--lg'
+  bouton.setAttribute('data-reessayer', '')
+  bouton.setAttribute('data-i18n', 'offline.retry')
+  bouton.textContent = HORS_CONNEXION_REPLI.bouton
+  boite.append(titre, bouton)
+  ;(document.body || document.documentElement).append(boite)
+  // La langue de l'hôte si la page charge le moteur (ses dictionnaires sont
+  // dans la liste du service worker, donc lisibles hors ligne).
+  try {
+    const I18n = window.I18n
+    if (I18n && typeof I18n.init === 'function') {
+      Promise.resolve(I18n.init()).then(() => { if (typeof I18n.apply === 'function') I18n.apply(boite) }).catch(() => {})
+    }
+  } catch { /* le repli français reste affiché */ }
+  return boite
+}
+
+function attendreLeReseau () {
+  if (attenteDuReseau) return
+  attenteDuReseau = true
+  const boite = afficherHorsConnexion()
+  const bouton = boite.querySelector('[data-reessayer]')
+  // Une seule navigation, quel que soit le signal qui l'emporte.
+  let parti = false
+  const partir = (geste) => { if (!parti) { parti = true; geste() } }
+  let enCours = null
+  const relire = () => {
+    if (enCours) return enCours
+    if (bouton) { bouton.disabled = true; bouton.setAttribute('aria-busy', 'true') }
+    enCours = (async () => {
+      let lu = null
+      try { lu = await lireSession() } catch (e) { console.error('[auth-guard] lecture de session impossible:', e) }
+      // Toujours pas de réseau : on attend le prochain signal, sans boucle.
+      if (lu && lu.panneReseau) return
+      if (lu && lu.session) partir(() => window.location.reload())
+      else partir(() => window.location.replace(adresseDeConnexion()))
+    })().finally(() => {
+      enCours = null
+      if (bouton) { bouton.disabled = false; bouton.removeAttribute('aria-busy') }
+    })
+    return enCours
+  }
+  if (bouton) bouton.addEventListener('click', () => { relire() })
+  window.addEventListener('online', () => { relire() })
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') relire()
+  })
+  // ⚠ ET LE CLIENT A SA PROPRE MÉMOIRE (review 1, constat 1). supabase-js
+  // 2.118 — celui du CDN — garde un renouvellement échoué 60 s par jeton
+  // (`REFRESH_FAILURE_COOLDOWN_MS`) : pendant ce délai, toute relecture rend la
+  // même panne SANS requête. Le retour du réseau, que `online` ne signale
+  // qu'une fois, serait donc consommé pour rien, et l'hôte resterait « hors
+  // connexion » en ligne. Son minuteur de renouvellement, lui, réessaie seul
+  // après le délai tant que l'appli est visible : on écoute son résultat.
+  // `INITIAL_SESSION`, émis à l'abonnement, ne dit rien de neuf : ignoré.
+  try {
+    if (supabase && supabase.auth && typeof supabase.auth.onAuthStateChange === 'function') {
+      supabase.auth.onAuthStateChange((evenement) => {
+        if (evenement === 'TOKEN_REFRESHED' || evenement === 'SIGNED_IN') partir(() => window.location.reload())
+        else if (evenement === 'SIGNED_OUT') partir(() => window.location.replace(adresseDeConnexion()))
+      })
+    }
+  } catch (e) {
+    console.error('[auth-guard] écoute de la session impossible:', e)
+  }
+}
+
 export async function requireAuth() {
   // ⚠ REQUIREAUTH NE REJETTE JAMAIS. Les appelants font tous
   // `const session = await requireAuth()` sans `catch` : un rejet les laisse
   // sur leur ecran de chargement, sans message et sans renvoi vers /login.
   // Chaque chose qui peut lever est donc gardee, ici comme plus bas.
-  let session = null
+  let lu = null
   try {
-    session = await getSession()
+    lu = await lireSession()
   } catch (e) {
     // Pas de session PROUVABLE : on traite comme une absence. /login affiche
     // son formulaire sans dependre du stockage, donc sans boucler.
     console.error('[auth-guard] lecture de session impossible:', e)
   }
+  // ⚠ Le réseau manque, la session n'est pas perdue : on ne quitte pas la page.
+  // `null`, comme pour une redirection — les appelants s'arrêtent déjà dessus.
+  if (lu && lu.panneReseau) {
+    attendreLeReseau()
+    return null
+  }
+  const session = lu && lu.session
   if (!session) {
     window.location.replace(adresseDeConnexion())
     return null
