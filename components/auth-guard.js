@@ -79,6 +79,9 @@ function attendreLeReseau () {
   attenteDuReseau = true
   const boite = afficherHorsConnexion()
   const bouton = boite.querySelector('[data-reessayer]')
+  // Une seule navigation, quel que soit le signal qui l'emporte.
+  let parti = false
+  const partir = (geste) => { if (!parti) { parti = true; geste() } }
   let enCours = null
   const relire = () => {
     if (enCours) return enCours
@@ -88,8 +91,8 @@ function attendreLeReseau () {
       try { lu = await lireSession() } catch (e) { console.error('[auth-guard] lecture de session impossible:', e) }
       // Toujours pas de réseau : on attend le prochain signal, sans boucle.
       if (lu && lu.panneReseau) return
-      if (lu && lu.session) window.location.reload()
-      else window.location.replace(adresseDeConnexion())
+      if (lu && lu.session) partir(() => window.location.reload())
+      else partir(() => window.location.replace(adresseDeConnexion()))
     })().finally(() => {
       enCours = null
       if (bouton) { bouton.disabled = false; bouton.removeAttribute('aria-busy') }
@@ -101,6 +104,24 @@ function attendreLeReseau () {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') relire()
   })
+  // ⚠ ET LE CLIENT A SA PROPRE MÉMOIRE (review 1, constat 1). supabase-js
+  // 2.118 — celui du CDN — garde un renouvellement échoué 60 s par jeton
+  // (`REFRESH_FAILURE_COOLDOWN_MS`) : pendant ce délai, toute relecture rend la
+  // même panne SANS requête. Le retour du réseau, que `online` ne signale
+  // qu'une fois, serait donc consommé pour rien, et l'hôte resterait « hors
+  // connexion » en ligne. Son minuteur de renouvellement, lui, réessaie seul
+  // après le délai tant que l'appli est visible : on écoute son résultat.
+  // `INITIAL_SESSION`, émis à l'abonnement, ne dit rien de neuf : ignoré.
+  try {
+    if (supabase && supabase.auth && typeof supabase.auth.onAuthStateChange === 'function') {
+      supabase.auth.onAuthStateChange((evenement) => {
+        if (evenement === 'TOKEN_REFRESHED' || evenement === 'SIGNED_IN') partir(() => window.location.reload())
+        else if (evenement === 'SIGNED_OUT') partir(() => window.location.replace(adresseDeConnexion()))
+      })
+    }
+  } catch (e) {
+    console.error('[auth-guard] écoute de la session impossible:', e)
+  }
 }
 
 export async function requireAuth() {

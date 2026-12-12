@@ -84,13 +84,18 @@ function monterGarde ({ lectures, I18n } = {}) {
   // les mêmes conditions : ce que `getSession()` rendait sur cette lecture.
   const getSession = async () => { const r = await lireSession(); return r.session }
   const chaine = { select: () => chaine, eq: () => chaine, maybeSingle: async () => ({ data: { current_step: 3, completed: true }, error: null }), insert: async () => ({ error: null }) }
+  // Les abonnés à l'état de session : la garde écoute le minuteur de
+  // renouvellement de supabase-js (review 1, constat 1).
+  const abonnes = []
+  const auth = { onAuthStateChange: (fn) => { abonnes.push(fn); return { data: { subscription: { unsubscribe () {} } } } } }
   // eslint-disable-next-line no-new-func
   const sorti = new Function('supabase', 'lireSession', 'getSession', 'purgerCachesLocaux', 'chargerContexte', 'reinitialiser',
     'window', 'document', 'sessionStorage', 'localStorage', 'console', 'navigator', 'Notification', batirRequireAuth())(
-    { from: () => chaine }, lireSession, getSession, async () => {}, async () => ({ comptes: [{ user_id: 'u1' }] }), () => {},
+    { from: () => chaine, auth }, lireSession, getSession, async () => {}, async () => ({ comptes: [{ user_id: 'u1' }] }), () => {},
     window, document, stockage(), stockage(), { error: () => {}, warn: () => {}, log: () => {} }, {}, undefined)
   const signal = async (type) => { for (const fn of ecouteurs[type] || []) fn(); await tours() }
-  return { requireAuth: sorti.requireAuth, document, journal, signal, ecouteurs }
+  const emettre = async (evenement) => { for (const fn of abonnes) fn(evenement, null); await tours() }
+  return { requireAuth: sorti.requireAuth, document, journal, signal, ecouteurs, emettre, abonnes }
 }
 
 test('LE TEST QUI COMPTE (défaut 1) : une session nulle PAR PANNE DE RÉSEAU ne renvoie pas au formulaire — l hôte reste, sous « Vous êtes hors connexion »', async () => {
@@ -188,6 +193,44 @@ test('les chemins d avant ne changent pas : session absente ou illisible → la 
   const presente = monterGarde({ lectures: [{ session: SESSION, panneReseau: false }] })
   assert.equal((await presente.requireAuth()).user.id, 'u1')
   assert.deepEqual(presente.journal.redirections, [])
+})
+
+test('LE TEST QUI COMPTE (review 1, constat 1) : pendant les 60 s où supabase-js 2.118 mémorise l échec, la relecture rend la même panne — c est le renouvellement de son minuteur qui fait repartir la page', async () => {
+  // Le double reproduit la mémoire : toutes les relectures rendent la panne,
+  // sans requête, comme le vrai client pendant `REFRESH_FAILURE_COOLDOWN_MS`.
+  const g = monterGarde({ lectures: [{ session: null, panneReseau: true }] })
+  await g.requireAuth()
+  await g.signal('online')
+  assert.equal(g.journal.rechargements, 0, 'le signal du réseau est consommé pendant la mémoire')
+  assert.equal(g.abonnes.length, 1, 'la garde n écoute pas le minuteur de renouvellement')
+  await g.emettre('INITIAL_SESSION')
+  assert.equal(g.journal.rechargements, 0, 'l événement émis à l abonnement ne dit rien de neuf')
+  await g.emettre('TOKEN_REFRESHED')
+  assert.equal(g.journal.rechargements, 1, 'la session est renouvelée, la page reste « hors connexion »')
+  // Une seule navigation, même si un autre signal arrive ensuite.
+  await g.emettre('SIGNED_IN'); await g.signal('online')
+  assert.equal(g.journal.rechargements, 1)
+  assert.deepEqual(g.journal.redirections, [])
+  // Un refus définitif pendant l'attente : la connexion.
+  const refus = monterGarde({ lectures: [{ session: null, panneReseau: true }] })
+  await refus.requireAuth()
+  await refus.emettre('SIGNED_OUT')
+  assert.deepEqual(refus.journal.redirections, ['/pages/login.html?next=%2Fpages%2Faujourdhui'])
+  assert.equal(refus.journal.rechargements, 0)
+})
+
+test('review 1, constat 3 : une appli qui passe en ARRIÈRE-PLAN ne relit rien ; une relecture qui LÈVE mène à la connexion, comme au chargement', async () => {
+  const cachee = monterGarde({ lectures: [{ session: null, panneReseau: true }, { session: SESSION, panneReseau: false }] })
+  await cachee.requireAuth()
+  Object.defineProperty(cachee.document, 'visibilityState', { value: 'hidden', configurable: true })
+  cachee.document.dispatchEvent(new cachee.document.defaultView.Event('visibilitychange'))
+  await tours()
+  assert.equal(cachee.journal.lectures, 1, 'une relecture part quand l appli se cache')
+  assert.equal(cachee.journal.rechargements, 0)
+  const leve = monterGarde({ lectures: [{ session: null, panneReseau: true }, 'leve'] })
+  await leve.requireAuth()
+  await leve.signal('online')
+  assert.deepEqual(leve.journal.redirections, ['/pages/login.html?next=%2Fpages%2Faujourdhui'])
 })
 
 // ─── 3. appel() de l'accueil (pages/aujourdhui.html), EXÉCUTÉ ────────────────
