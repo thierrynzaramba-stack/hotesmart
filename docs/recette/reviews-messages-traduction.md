@@ -125,3 +125,17 @@ Lu par Thierry dans l'éditeur SQL de production, de 17:04 à 17:11 (heure de Pa
 | 2 | à corriger | Le script affichait « ok » dès qu'aucun voyageur n'était placé après l'hôte. Or l'ancien tri rend le même ordre quand tous les voyageurs sont plus récents. Fausse preuve possible. | **Corrigé** : « ok » exige un voyageur placé devant un message de l'hôte plus récent. Sans ce cas, le script affiche « -- » et le bilan final dit « NON prouvé ». |
 | 3 | mineur | Un message supprimé entre les deux lectures comptait avec l'hôte : faux échec possible. | **Corrigé** : il est compté à part, hors mesure, et le script l'affiche. |
 | 4 | mineur | Le test « droits au service seul » passait encore avec un `grant … to authenticated` ou un `security definer` ajouté après la fonction. | **Corrigé** : tout ce qui suit la fonction est comparé, exactement, aux deux instructions attendues. Une mutation le prouve. |
+
+### Recette du correctif (12-13 décembre 2026)
+
+Arbre recetté : `staging` à `c66f3d6f`, qui contient la branche à `0d168ed3`. Le script de preuve a été lancé par Thierry depuis son PC, dans le worktree `~/hotesmart-verif` détaché à `0d168ed3`, sans qu'aucun secret ne s'affiche.
+
+**Staging.**
+- Migration collée par Thierry le 12 décembre à 23:47.
+- Décor de deux messages dans le fil `STG-RECETTE-BALISES-1` : un message de voyageur daté de 10 minutes plus tôt, un message de l'hôte daté de 2 minutes plus tôt.
+- Le script affiche **« ordre prouvé »** : le message du voyageur passe devant celui de l'hôte, plus récent que lui. Toutes les autres lignes sont « ok », dont les refus 42501 pour le visiteur et pour la session connectée.
+- Décor supprimé (2 lignes).
+
+**Production.** Migration collée par Thierry le 13 décembre à 22:15, sur sa décision, avant le merge comme le chef de file le demandait.
+- Le script affiche tout « ok », refus 42501 compris. L'ordre est en revanche **« NON prouvé »** : la file ne contient qu'un seul message, de l'hôte, puisque la reprise est terminée et que rien ne départage les deux tris.
+- **Lecture directe de la définition posée** : `position('inbound' in pg_get_functiondef('public.messages_a_traduire'::regproc)) > 0` rend `true`. La fonction en production est bien la nouvelle.
