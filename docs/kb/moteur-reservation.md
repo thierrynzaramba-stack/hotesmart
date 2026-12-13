@@ -238,6 +238,25 @@ Aucune policy RLS n'est ajoutée : la page n'interroge jamais Supabase depuis le
 navigateur. Exposer `booking_links` à `anon` permettrait d'énumérer les jetons de
 tous les biens.
 
+### L'écran de l'hôte en V5 (13 décembre 2026)
+
+`apps/reservation-directe/index.html` est passée en V5 (lot 1 du chantier des
+pages V5, docs/specs/spec-pages-v5.md §3) : même adresse, même endpoint, mêmes
+fonctions — seuls l'habillage et le menu changent. L'entrée vit dans le menu ≡,
+titulaire seul. Le rendu et les gestes sont dans
+`shared/reservation-directe-vue.js`, les textes dans les clés `directe.*` des
+trois langues ; les cinq motifs de `raisonNonVendable` y ont chacun leur phrase,
+garde-fou dans tests/moteur-reservation.test.js.
+
+`api/booking-links.js` y a gagné trois choses, sans changer de contrat :
+- **`private, no-store` avant le premier refus**, le 405 compris (dette 90) ;
+- **`Server-Timing`** sur la liste, avec le nombre de requêtes de la requête
+  entière (`lib/compte-requetes.js`) ;
+- **des lectures bornées** — 500 logements, 5 000 liens — lues à la borne + 1 :
+  une borne atteinte **refuse** (500 `indisponible`) au lieu de tronquer. Une
+  liste coupée montrerait un logement sans ses liens, et l'hôte en recréerait un
+  pour une adresse qui vend déjà.
+
 ## 7 bis. Ce qui interdit de vendre (mis à jour le 8 septembre 2026)
 
 `raisonNonVendable` refuse trois choses, et une quatrième a disparu.

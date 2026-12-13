@@ -69,6 +69,16 @@ testé dans un DOM ; la page ne fait que l'amorcer.
 
 Aucune fonction retirée.
 
+**Trois retouches de texte, nommées pour qu'aucune ne passe pour un oubli :**
+« bien par bien » devient « logement par logement » (le vocabulaire V5) ; la
+phrase du motif `bien_archive` envoie réactiver « depuis Logements » et non plus
+« depuis Mes biens », l'écran qui porte ce geste aujourd'hui (`/biens` redirige
+vers `/logements`) ; un motif inconnu de l'écran affiche « Ce logement ne peut
+pas vendre pour l'instant » au lieu du code technique — les cinq connus gardent
+chacun leur phrase, dans les trois langues, et le garde-fou le vérifie pour
+chaque motif que ses cas font sortir de `raisonNonVendable` (un motif neuf n'y
+entre que si l'on ajoute son cas).
+
 ### 3.3 Case performance
 
 1. **Un endpoint d'écran** : `GET /api/booking-links` (liste du compte), un

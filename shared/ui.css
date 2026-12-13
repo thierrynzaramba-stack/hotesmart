@@ -2396,6 +2396,68 @@ select.avp-prop { padding-inline-end: 10px; cursor: pointer; }
   .avp-court { display: inline; }
 }
 
+/* ═══ PAGE RÉSERVATION DIRECTE (passage en V5, lot 1 — spec-pages-v5.md §3) ══
+   Rendue par /shared/reservation-directe-vue.js. À l'ordinateur, un lien est
+   une LIGNE (état, site, prix, adresse, gestes) ; au téléphone, une CARTE
+   empilée, cibles à 44 px (§3.4). Aucun hexa : les jetons de theme.css.
+   ⚠ PLACÉE AVANT LA PAGE CHARGES, et c'est voulu : tests/charges-page.test.js
+   lit le DERNIER bloc `@media (max-width: 899px)` de cette feuille comme celui
+   des Charges. Ajoutée en fin de fichier, cette section le lui prenait. */
+.rd { gap: var(--gap-m); }
+.rd-tete .h1 { margin: 0; }
+.rd-tete p { margin: 4px 0 0; }
+.rd-etat { margin: 0; padding: var(--gap-l) 0; text-align: center; color: var(--muted); }
+/* Le message suit l'écran : un coefficient changé en bas d'une longue page ne
+   doit pas répondre hors champ (constat de revue de l'ancienne page). */
+.rd-message { position: sticky; top: var(--gap-s); z-index: 5; margin: 0; padding: 10px 14px; border-radius: var(--radius-tile); font-size: var(--fs-small); border: 1px solid var(--border); background: var(--surface); }
+.rd-message--ok { background: var(--ok-soft); color: var(--ok-ink); border-color: var(--ok); }
+.rd-message--ko { background: var(--danger-soft); color: var(--danger-ink); border-color: var(--danger); }
+.rd-biens { display: flex; flex-direction: column; gap: var(--gap-m); }
+.rd-bien { gap: var(--gap-m); }
+.rd-bien:hover { box-shadow: none; }
+.rd-tete { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--gap-m); }
+.rd-tete__nom { min-width: 0; }
+.rd-nom { margin: 0; }
+.rd-tete__nom .caption { margin: 2px 0 0; }
+.rd-pastille { flex: none; padding: 4px 10px; border-radius: var(--radius-pill); font-size: var(--fs-caption); font-weight: var(--fw-semibold); white-space: nowrap; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+.rd-pastille--ok { background: var(--ok-soft); color: var(--ok-ink); border-color: transparent; }
+.rd-pastille--danger { background: var(--danger-soft); color: var(--danger-ink); border-color: transparent; }
+.rd-bloquant { margin: 0; padding: 10px 14px; border-radius: var(--radius-tile); background: var(--danger-soft); color: var(--danger-ink); border: 1px solid var(--danger); font-size: var(--fs-small); line-height: 1.5; }
+.rd-section { display: flex; flex-direction: column; gap: 10px; padding-top: var(--gap-m); border-top: 1px solid var(--line); }
+.rd-section .caption { margin: 0; line-height: 1.5; }
+.rd-titre { margin: 0; font-size: var(--fs-caption); font-weight: var(--fw-bold); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.rd-input { font: inherit; font-size: var(--fs-small); color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; min-height: var(--control); width: 100%; min-width: 0; }
+.rd-input:disabled { color: var(--muted); background: var(--surface-2); }
+.rd-select { width: auto; max-width: 100%; align-self: flex-start; }
+.rd-champ { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rd-coef { display: flex; align-items: center; gap: 6px; }
+.rd-coef .rd-input { width: 84px; }
+.rd-liens { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rd-lien { display: grid; grid-template-columns: 170px minmax(140px, 1fr) 120px minmax(160px, 1.4fr) auto; align-items: end; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.rd-lien:first-child { border-top: 0; }
+.rd-lien--revoque, .rd-lien--suspendu { color: var(--muted); }
+.rd-lien__etat { align-self: center; }
+.rd-lien__url { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rd-url { font-family: ui-monospace, monospace; font-size: var(--fs-caption); color: var(--muted); word-break: break-all; min-height: var(--control); display: flex; align-items: center; }
+.rd-gestes { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.rd-gestes .btn { height: var(--control); padding: 0 14px; }
+.rd-creer { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.rd-creer .rd-champ:first-child { flex: 1 1 220px; max-width: 320px; }
+@media (max-width: 899px) {
+  .rd-tete { flex-direction: column; gap: 8px; }
+  .rd-lien { grid-template-columns: 1fr 120px; grid-template-areas: "etat etat" "site prix" "url url" "gestes gestes"; align-items: end; padding: 14px 0; }
+  .rd-lien__etat { grid-area: etat; }
+  .rd-lien > .rd-champ:not(.rd-champ--coef) { grid-area: site; }
+  .rd-lien > .rd-champ--coef { grid-area: prix; }
+  .rd-lien__url { grid-area: url; }
+  .rd-gestes { grid-area: gestes; justify-content: flex-start; }
+  .rd-gestes .btn { flex: 1 1 0; }
+  .rd-coef .rd-input { width: 100%; }
+  .rd-creer .rd-champ:first-child { max-width: none; flex-basis: 100%; }
+  .rd-creer .btn { flex: 1 1 auto; height: var(--control); }
+  .rd-select { width: 100%; }
+}
+
 /* ═══ PAGE CHARGES (lot 3 du compte de charges) ═══════════════════════════
    docs/specs/spec-compte-de-charges.md §13. Une seule vue
    (shared/charges-vue.js) : l'ordinateur et le téléphone ne diffèrent que
