@@ -8,6 +8,30 @@ export async function getSession() {
   return session
 }
 
+// ⚠ UNE PANNE DE RÉSEAU N'EST PAS UNE SESSION ABSENTE (spec-session-iphone.md).
+// Après une pause de plus d'une heure, le jeton d'accès a expiré : la lecture
+// de session le renouvelle, en réessayant d'elle-même une trentaine de
+// secondes. Si le réseau manque tout ce temps (téléphone qui se réveille,
+// couverture faible), le client rend `{ session: null, error }` avec une
+// `AuthRetryableFetchError`, ET GARDE LA SESSION SUR LE DISQUE : elle est
+// toujours bonne. La traiter comme une absence envoyait l'hôte au formulaire
+// de connexion, et l'accueil allait jusqu'à l'EFFACER (`signOut`).
+// Seule cette erreur-là est une panne : un refus définitif du serveur (jeton
+// de rafraîchissement révoqué ou déjà utilisé) n'en est pas une, et le client
+// efface alors la session lui-même.
+export function estPanneReseau(erreur) {
+  return !!erreur && erreur.name === 'AuthRetryableFetchError'
+}
+
+// La lecture de session AVEC sa raison : `{ session, panneReseau }`. Elle lève
+// comme `supabase.auth.getSession()` lève (stockage inaccessible, verrou) ;
+// `getSession()`, plus haut, garde son contrat pour ses autres appelants.
+export async function lireSession() {
+  const { data, error } = await supabase.auth.getSession()
+  const session = (data && data.session) || null
+  return { session, panneReseau: !session && estPanneReseau(error) }
+}
+
 export async function getUser() {
   const { data: { user } } = await supabase.auth.getUser()
   return user
