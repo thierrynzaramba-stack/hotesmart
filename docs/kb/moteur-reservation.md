@@ -252,10 +252,13 @@ garde-fou dans tests/moteur-reservation.test.js.
 - **`private, no-store` avant le premier refus**, le 405 compris (dette 90) ;
 - **`Server-Timing`** sur la liste, avec le nombre de requêtes de la requête
   entière (`lib/compte-requetes.js`) ;
-- **des lectures bornées** — 500 logements, 5 000 liens — lues à la borne + 1 :
+- **des lectures bornées** — 500 logements, 999 liens — lues à la borne + 1 :
   une borne atteinte **refuse** (500 `indisponible`) au lieu de tronquer. Une
   liste coupée montrerait un logement sans ses liens, et l'hôte en recréerait un
-  pour une adresse qui vend déjà.
+  pour une adresse qui vend déjà. ⚠ La borne + 1 reste **sous 1000**, le
+  plafond de PostgREST : une première version bornait à 5 000, que PostgREST
+  ramenait à 1000 sans erreur — la garde ne mordait jamais (relecture 1 du lot,
+  constat 1).
 
 ## 7 bis. Ce qui interdit de vendre (mis à jour le 8 septembre 2026)
 

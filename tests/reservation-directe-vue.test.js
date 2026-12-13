@@ -15,10 +15,23 @@ const { JSDOM } = require('jsdom')
 const racine = path.join(__dirname, '..')
 const lire = (p) => fs.readFileSync(path.join(racine, p), 'utf8')
 const FR = JSON.parse(lire('shared/i18n/fr.json'))
+// ⚠ LE PLURIEL EST EXÉCUTÉ, pas laissé brut (relecture 1, constat 5) : la
+// même règle que shared/i18n/i18n.modele.js. Sans lui, la pastille rendait le
+// MODÈLE `{n, plural, …}`, et une assertion sur « lien actif » trouvait son
+// texte dans le modèle lui-même, quel que soit le compte passé.
+function pluriel (str, vars) {
+  return str.replace(/\{(\w+),\s*plural,\s*((?:[^{}]|\{[^{}]*\})*)\}/g, (_, cle, corps) => {
+    const n = Number(vars[cle] ?? 0)
+    const cas = {}
+    corps.replace(/(=\d+|\w+)\s*\{([^{}]*)\}/g, (__, k, v) => { cas[k] = v })
+    const choisi = cas[`=${n}`] ?? cas[new Intl.PluralRules('fr').select(n)] ?? cas.other ?? ''
+    return choisi.replace(/#/g, String(n))
+  })
+}
 const t = (k, v = {}) => {
   const s = FR[k]
   if (s == null) return k
-  return s.replace(/\{(\w+)\}/g, (_, x) => (v[x] ?? `{${x}}`))
+  return pluriel(s, v).replace(/\{(\w+)\}/g, (_, x) => (v[x] ?? `{${x}}`))
 }
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -84,7 +97,7 @@ test('le rendu porte chaque information de l ancienne page', async () => {
   assert.match(texte, /Le Nid/)
   assert.match(texte, /80 EUR par nuit · 4 voyageurs/)
   assert.match(texte, /aucun prix de base · 2 voyageurs/, 'un logement sans prix le dit')
-  assert.match(texte, /1 lien actif|lien actif/, 'la pastille des liens actifs a disparu')
+  assert.equal($('[data-bien="b1"] .rd-tete .rd-pastille').textContent, '1 lien actif', 'la pastille des liens actifs a disparu')
   assert.match(texte, /ne peut pas vendre/)
   assert.match(texte, /Ce logement est archivé/, 'le motif du blocage n est pas dit en clair')
   // Les quatre conditions, celle du logement choisie.
@@ -104,6 +117,18 @@ test('le rendu porte chaque information de l ancienne page', async () => {
   assert.ok(!$('[data-creer="b2"]'), 'un logement archivé propose encore la création')
   assert.match($('[data-bien="b2"]').textContent, /Réactivez d’abord ce logement/)
   assert.match(texte, /Le coefficient majore ou minore le prix/, 'l aide du coefficient a disparu')
+})
+
+test('la pastille compte les liens ACTIFS seulement', async () => {
+  // Deux actifs et un révoqué : « 2 liens actifs ». Une mutation qui compterait
+  // le révoqué, ou oublierait de passer `n`, rougit ici.
+  const l = LISTE()
+  l.biens[0].liens = [{ ...LIEN }, { ...LIEN, id: 'l3' }, { ...LIEN, id: 'l4', active: false }]
+  const v = await monterVue({ liste: l })
+  assert.equal(v.$('[data-bien="b1"] .rd-tete .rd-pastille').textContent, '2 liens actifs')
+  l.biens[0].liens = [{ ...LIEN, active: false }]
+  const w = await monterVue({ liste: l })
+  assert.equal(w.$('[data-bien="b1"] .rd-tete .rd-pastille').textContent, FR['directe.aucun_lien_actif'])
 })
 
 test('AUCUN TEXTE EN DUR : sans traductions, il ne reste que les donnees', async () => {

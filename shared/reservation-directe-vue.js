@@ -47,6 +47,10 @@ export function phraseErreur (code, t) {
 
 // Une ligne de lien.
 //
+// `maxlength="120"` : la même borne que le serveur (api/booking-links.js tronque
+// le libellé à 120). Une borne plus courte bloquerait la saisie sur un libellé
+// déjà plus long, créé par le script de service (relecture 1, constat 4).
+//
 // ⚠ `archive` VIENT DU BIEN, PAS DU LIEN (retouche de recette de Thierry,
 // 3 novembre 2026). Le lien d'un logement archivé est SUSPENDU : ni Copier ni
 // Aperçu — l'adresse répondrait « ce logement n'est plus proposé à la
@@ -71,7 +75,7 @@ export function ligneLien (l, archive, { t, esc }) {
   return `<li class="rd-lien rd-lien--${etat}" data-lien="${esc(l.id)}">
     <div class="rd-lien__etat">${pastille}</div>
     <label class="rd-champ"><span class="caption">${esc(t('directe.site'))}</span>
-      <input class="rd-input" value="${esc(l.label)}" data-champ="label" data-id="${esc(l.id)}" maxlength="80"${off}></label>
+      <input class="rd-input" value="${esc(l.label)}" data-champ="label" data-id="${esc(l.id)}" maxlength="120"${off}></label>
     <label class="rd-champ rd-champ--coef"><span class="caption">${esc(t('directe.prix'))}</span>
       <span class="rd-coef"><input class="rd-input" type="number" inputmode="numeric" min="1" max="1000" value="${esc(l.coefficient)}" data-champ="coefficient" data-id="${esc(l.id)}"${off}><span>%</span></span></label>
     <div class="rd-lien__url"><span class="caption">${esc(t('directe.adresse'))}</span>
@@ -99,7 +103,7 @@ export function carteBien (b, o) {
     ? `<p class="caption muted">${esc(t(archive ? 'directe.creer_archive' : 'directe.creer_bloque'))}</p>`
     : `<div class="rd-creer">
         <label class="rd-champ"><span class="caption">${esc(t('directe.site'))}</span>
-          <input class="rd-input" data-neuf-label="${esc(b.id)}" maxlength="80" placeholder="${esc(t('directe.site_exemple'))}"></label>
+          <input class="rd-input" data-neuf-label="${esc(b.id)}" maxlength="120" placeholder="${esc(t('directe.site_exemple'))}"></label>
         <label class="rd-champ rd-champ--coef"><span class="caption">${esc(t('directe.coefficient'))}</span>
           <span class="rd-coef"><input class="rd-input" type="number" inputmode="numeric" min="1" max="1000" value="100" data-neuf-coef="${esc(b.id)}"><span>%</span></span></label>
         <button type="button" class="btn btn--primary" data-creer="${esc(b.id)}">${esc(t('directe.creer'))}</button>

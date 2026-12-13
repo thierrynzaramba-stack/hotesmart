@@ -66,6 +66,8 @@ testé dans un DOM ; la page ne fait que l'amorcer.
 | Une modification de champ ne repeint pas la page (le focus et la saisie d'un autre logement restent) | conservé |
 | Compte sans logement : phrase dédiée ; panne de lecture : phrase dédiée | conservés |
 | Ancien menu latéral | **remplacé** par le menu V5 (aucun onglet du haut actif : la page vit dans le menu ≡) |
+| Sous-entrée « Paiements » de l'ancien menu latéral (vers `/settings?onglet=connexions#stripe`) | **déplacée** : menu ≡ → Réglages → Connexions (relecture 1, constat 6) |
+| Libellé d'un lien : aucune limite de saisie dans l'ancienne page, 120 caractères côté serveur | `maxlength="120"`, la borne du serveur (relecture 1, constat 4) |
 
 Aucune fonction retirée.
 
@@ -117,3 +119,78 @@ Aucune garde ne change : la page reste non délégable, le serveur reste la gard
 réelle (`reglages` en lecture pour la liste, écriture et titulaire pour les
 gestes). Le seul changement serveur est d'ordre (en-tête privé avant le 405),
 de borne et de mesure.
+
+### 3.6 Tests et contre-épreuve
+
+- Suite complète à l'heure réelle (13 décembre 2026, avant relecture) : **10 942 tests, 1 rouge** — `tests/charges-page.test.js`, causé par la position de la section `rd-*` dans `shared/ui.css` (son test lit le DERNIER bloc mobile de la feuille) ; section déplacée avant la page Charges, 86/86.
+- Balayage à **J+60** : **10 942 tests, 1 rouge**, le §22.11 connu (dette 124).
+- Contre-épreuve sur `44d6a75a` : 3 tests de l'endpoint, les 2 garde-fous reciblés de `tests/moteur-reservation.test.js` et les 16 tests DOM rougissent ; la ligne du test de budget reste verte (règle 19, notée dans le test : les huit autres appels venaient de l'ancien menu, que ce test ne lit pas).
+
+### 3.7 Relecture 1 (agent distinct, `44d6a75a..51495787`) — rapport intégral
+
+Copie mot pour mot de `/home/claude/revues/pages-v5-lot1-relecture-1.md`. **Aucun constat de sécurité** : les six constats sont corrigés sans nouvelle relecture (règle « une review par commit »).
+
+Arbre lu : `/home/claude/hotesmart-pages-v5`, branche `pages-v5-petites`, HEAD `514957875020020b64f240a9d16f8d2dc9ed9b82`, plage `44d6a75ae0c05050188bc79e0ca25341f1d44ab7..514957875020020b64f240a9d16f8d2dc9ed9b82`. Fichiers examinés, tous dans la plage : `api/booking-links.js`, `apps/reservation-directe/index.html` (avant et après), `shared/reservation-directe-vue.js`, `shared/ui.css`, `shared/i18n/fr.json`, `en.json`, `es.json`, `tests/booking-links-endpoint.test.js`, `tests/budget-ecran.test.js`, `tests/moteur-reservation.test.js`, `tests/reservation-directe-vue.test.js`, `docs/specs/spec-pages-v5.md`, `docs/kb/moteur-reservation.md`.
+Lus seulement pour comprendre, aucun n'est cité dans un constat : `lib/compte-requetes.js`, `lib/require-permission.js`, `shared/i18n/i18n.modele.js`, `shared/nav.js`, `components/sidebar.js`, `shared/compte-courant.js`, `REVIEW.md`.
+
+**Aucun constat de sécurité.**
+- **Échappement :** tout ce qui vient du serveur ou d'une traduction passe par `esc`. Ça vaut pour le texte, les attributs `value` et `data-*`, l'adresse du lien et l'`aria-label`. `riche()` échappe avant de mettre le gras. Les messages et les erreurs passent par `textContent`.
+- **Gardes inchangées :** le contrôle titulaire en écriture (`:184`) et la vérification par bien sont intacts.
+- **En-tête privé :** `private, no-store` est posé en tête de `gerer`, avant OPTIONS, le 405 et le 400 « corps illisible ».
+- **Le wrapper `compterRequetes` :** il ne change aucun statut ni aucun corps de réponse. La fonction rend désormais `undefined` au lieu de `res`, mais Vercel n'utilise pas cette valeur.
+- **Les bornes :** chaque `throw` de borne est attrapé et finit en 500 `indisponible`, sur la liste comme sur la lecture d'un bien. Le constat 1 porte sur la valeur de la borne, pas sur ce chemin.
+
+**Tests :** les 7 fichiers ciblés sont verts, ainsi que 46 fichiers qui touchent la page ou `ui.css` (1433 sur 1433). La suite complète n'a pas fini en moins de 10 minutes, je ne l'ai donc pas mesurée. `scripts/i18n-check.js` donne 2479 clés dans les trois langues.
+
+#### Constats
+
+**1. Défaut — `api/booking-links.js:79` (`LIENS_MAX = 5000`), lectures `:133` et `:284`, test `tests/booking-links-endpoint.test.js:49`, `:356-372`, KB `docs/kb/moteur-reservation.md:255`.**
+- **Le problème :** PostgREST plafonne `.limit(5001)` à 1000 lignes, sans erreur. Le dépôt le sait déjà (même constat déjà relevé dans `spec-compte-de-charges.md`). Donc `l.length > 5000` n'arrive jamais : au-delà de 1000 liens, la liste est **tronquée en silence**. C'est exactement ce que le lot annonce empêcher (point 6, et la KB qui parle de « 5 000 liens »).
+- **Pourquoi le test ne le voit pas :** le double de Supabase applique `limit` sans le plafond de 1000. Il est plus permissif que le vrai (`REVIEW.md` règle 22). Les deux tests de borne valident donc une garantie qui n'existe pas.
+- **Scénario mesuré :** j'ai relancé le fichier de tests avec un double plafonné comme PostgREST (`Math.min(limite, 1000)`). Le test 22 (5001 liens) rend **200 au lieu de 500**, et le test 23 rend **1000 liens au lieu de 5000**.
+- **Impact aujourd'hui :** aucun, le compte de Thierry a 14 liens.
+- **Correction :**
+  - `LIENS_MAX` à 999 au plus (ou 500, comme pour les logements), ou une lecture paginée par `range`.
+  - Plafonner le double à 1000.
+  - Remplacer 5000 par 999 dans le test « sous la borne ».
+  - Corriger la KB.
+
+**2. Mineur (visuel, mesuré) — `shared/ui.css:2418` et `apps/reservation-directe/index.html:48`.**
+- **Le problème :** la classe `.rd-tete` sert à deux endroits, l'en-tête de la page et l'en-tête de chaque carte. La règle de la carte (`display:flex; justify-content:space-between`) s'applique donc aussi à l'en-tête de page.
+- **Effet à l'ordinateur :** le titre et le sous-titre sont sur la même ligne, le sous-titre est poussé au bord droit. Mesuré dans Chrome headless : à 1280 px, le h1 est à x=81 et le sous-titre à x=842, à la même hauteur. Au-dessous de 900 px ils s'empilent correctement.
+- **Correction :** donner un autre nom de classe à l'en-tête de page (par exemple `rd-entete`), ou écrire `.rd-bien .rd-tete`.
+
+**3. Mineur (visuel, mesuré) — `shared/ui.css:2436` (première colonne à 170 px) et `:2422` (`white-space:nowrap`).**
+- **Le problème :** la pastille « suspendu (logement archivé) » mesure 206 px en français, 218 en anglais et 247 en espagnol, dans une colonne de 170 px. Elle déborde sur le champ « Site » de la même ligne, pour chaque lien d'un logement archivé.
+- **Au téléphone :** à 320 px en espagnol, la ligne déborde de 24 px.
+- **Limite de la mesure :** police de repli, Plus Jakarta Sans n'étant pas téléchargeable depuis ici.
+- **Correction :** colonne en `minmax(170px, max-content)`, ou autoriser le retour à la ligne de la pastille dans `.rd-lien__etat`.
+
+**4. Mineur — `shared/reservation-directe-vue.js:74` et `:102`.**
+- **Le problème :** `maxlength="80"` est nouveau. Le serveur accepte 120 caractères (`api/booking-links.js:217`, `:263`) et l'ancienne page n'avait aucune limite. Le changement n'est pas nommé dans l'inventaire §3.2.
+- **Scénario :** un lien créé avec 100 caractères de libellé (ancienne page ou script de service). Le navigateur interdit d'y insérer un caractère tant que l'hôte n'en a pas effacé au moins 20.
+- **Correction :** `maxlength="120"`, ou nommer la limite dans l'inventaire.
+
+**5. Mineur (test) — `tests/reservation-directe-vue.test.js:18-22` et `:87`.**
+- **Le problème :** le double de `t` n'exécute pas le pluriel ICU. Dans le test, la pastille rendue est littéralement `{n, plural, one {# lien actif} other {# liens actifs}}` (vérifié). L'assertion `/1 lien actif|lien actif/` trouve donc son texte dans le modèle lui-même (`REVIEW.md` règle 22, seconde moitié).
+- **Conséquence :** une mutation qui passerait un mauvais compte resterait verte (compter les liens révoqués, ou oublier `{ n }`).
+- **Correction :** utiliser la vraie fonction `plural`, affirmer exactement « 1 lien actif », et ajouter un cas avec 2 liens actifs et 1 révoqué qui doit donner « 2 liens actifs ».
+
+**6. Mineur (inventaire) — `docs/specs/spec-pages-v5.md:68`.**
+- **Le problème :** l'ancien menu latéral de cette page avait une sous-entrée « Paiements » (vers `/settings?onglet=connexions#stripe`). La ligne d'inventaire « Ancien menu latéral remplacé » ne la nomme pas.
+- **Ce qui reste :** aucune fonction n'est perdue. On y accède par le menu ≡ → Réglages → Connexions.
+- **Correction :** une ligne dans l'inventaire : « déplacée : Réglages → Connexions ».
+
+#### Vérifié sans constat
+- **Régressions :** l'inventaire de l'ancienne page est complet. Les phrases françaises sont identiques, à part les trois retouches annoncées. Les gestes, la confirmation, la relecture après un refus et le fait qu'une modification de champ ne repeigne pas la page sont conservés. L'en-tête `X-Compte` est maintenant envoyé, sans effet puisque la page reste sur le compte propre.
+- **Mobile :** à 320 et 375 px, la grille en cartes tient sans défilement horizontal (hors constat 3), et toutes les cibles font 44 px.
+- **Échappement :** il est correct partout, mais aucun test ne rend une donnée hostile. Je ne le compte pas comme constat, puisqu'il n'y a pas de défaut derrière.
+
+#### Suites données
+
+1. `LIENS_MAX` à 999 (borne + 1 = 1000, le plafond PostgREST) ; le double plafonne `limit` à 1000 comme le vrai ; tests à 1500 liens (refus) et 999 (passe), plus la lecture des liens d'UN bien ; KB corrigée.
+2. En-tête de page en `.rd-entete`.
+3. La pastille d'état passe à la ligne dans sa colonne (`white-space: normal`).
+4. `maxlength="120"`, la borne du serveur ; nommé dans l'inventaire.
+5. Le test exécute le vrai pluriel ; « 1 lien actif » exact, et un cas 2 actifs + 1 révoqué → « 2 liens actifs ». Mutation « compter tous les liens » : le test rougit.
+6. Sous-entrée « Paiements » nommée dans l'inventaire (déplacée vers Réglages → Connexions).

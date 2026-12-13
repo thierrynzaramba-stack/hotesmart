@@ -30,7 +30,10 @@ function table (nom) {
     order () { return chaine },
     // La borne est ENREGISTRÉE et APPLIQUÉE comme PostgREST : au-delà, des
     // lignes manquent sans erreur — c'est ce que la garde de borne doit voir.
-    limit (n) { q.limite = n; return chaine },
+    // ⚠ ET PLAFONNÉE À 1000 COMME LE VRAI (REVIEW.md règle 22 ; constat 1 de
+    // la relecture du lot V5) : un double qui rendait `limit(5001)` lignes
+    // validait une garde qui ne mordait jamais en production.
+    limit (n) { q.limite = Math.min(n, 1000); return chaine },
     update (m) { q.maj = m; etat.ecritures.push({ table: nom, maj: m, filtres: q.filtres }); return chaine },
     insert (r) { q.insert = r; etat.ecritures.push({ table: nom, insert: r }); return chaine },
     async maybeSingle () {
@@ -353,22 +356,31 @@ test('LE TEST QUI COMPTE : une borne atteinte REFUSE au lieu de tronquer', async
   // logement sans ses liens, et l'hôte en recréerait un pour une adresse qui
   // vend déjà. On lit une ligne de plus que la borne : si elle vient, 500.
   reinit()
-  etat.liens = Array.from({ length: 5001 }, (_, i) =>
+  etat.liens = Array.from({ length: 1500 }, (_, i) =>
     ({ id: 'l' + i, property_id: 'uuid-bien', token: 't' + i, label: '', price_coefficient: 100, active: true }))
   const r = await appeler('GET', {})
   assert.equal(r.code, 500)
   assert.equal(r.corps.error, 'indisponible')
   const lect = etat.requetes.filter(q => q.table === 'booking_links')
-  assert.ok(lect.length && lect.every(q => q.limite === 5001), 'chaque lecture des liens est bornee a la borne + 1')
+  assert.ok(lect.length && lect.every(q => q.limite === 1000), 'chaque lecture des liens est bornee a la borne + 1, sous le plafond PostgREST')
   const props = etat.requetes.filter(q => q.table === 'properties')
   assert.ok(props.every(q => q.limite === 501), 'la lecture des logements aussi')
 })
 
-test('sous la borne, rien ne change : 5000 liens passent', async () => {
+test('sous la borne, rien ne change : 999 liens passent', async () => {
   reinit()
-  etat.liens = Array.from({ length: 5000 }, (_, i) =>
+  etat.liens = Array.from({ length: 999 }, (_, i) =>
     ({ id: 'l' + i, property_id: 'uuid-bien', token: 't' + i, label: '', price_coefficient: 100, active: true }))
   const r = await appeler('GET', {})
   assert.equal(r.code, 200)
-  assert.equal(r.corps.biens[0].liens.length, 5000)
+  assert.equal(r.corps.biens[0].liens.length, 999)
+})
+
+test('la lecture des liens d UN bien est bornee aussi', async () => {
+  reinit()
+  etat.liens = Array.from({ length: 1000 }, (_, i) =>
+    ({ id: 'l' + i, property_id: 'uuid-bien', token: 't' + i, label: '', price_coefficient: 100, active: true }))
+  const r = await appeler('GET', { bien: 'uuid-bien' })
+  assert.equal(r.code, 500)
+  assert.equal(r.corps.error, 'indisponible')
 })

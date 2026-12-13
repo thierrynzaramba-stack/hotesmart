@@ -75,8 +75,12 @@ function coefficientValide (v) {
 // tronquée en silence montrerait à l'hôte un logement sans ses liens — et il en
 // créerait un second pour une adresse qui vend déjà. On lit une ligne de plus
 // que la borne : si elle vient, on refuse plutôt que d'afficher faux.
+// ⚠ LA BORNE + 1 NE DÉPASSE JAMAIS 1000, le plafond de PostgREST (constat 1 de
+// la relecture du lot) : une première version lisait `limit(5001)`, que
+// PostgREST ramène à 1000 SANS ERREUR — la garde ne mordait donc jamais, et la
+// liste se tronquait en silence au-delà de 1000 liens.
 const BIENS_MAX = 500
-const LIENS_MAX = 5000
+const LIENS_MAX = 999
 
 function borne (lignes, max, quoi) {
   const l = lignes || []

@@ -2404,8 +2404,11 @@ select.avp-prop { padding-inline-end: 10px; cursor: pointer; }
    lit le DERNIER bloc `@media (max-width: 899px)` de cette feuille comme celui
    des Charges. Ajoutée en fin de fichier, cette section le lui prenait. */
 .rd { gap: var(--gap-m); }
-.rd-tete .h1 { margin: 0; }
-.rd-tete p { margin: 4px 0 0; }
+/* L'en-tête de PAGE a sa propre classe : `.rd-tete` est celui de chaque carte
+   (flex, nom à gauche, pastille à droite) et tirait le sous-titre au bord droit
+   (relecture 1 du lot, constat 2). */
+.rd-entete .h1 { margin: 0; }
+.rd-entete p { margin: 4px 0 0; }
 .rd-etat { margin: 0; padding: var(--gap-l) 0; text-align: center; color: var(--muted); }
 /* Le message suit l'écran : un coefficient changé en bas d'une longue page ne
    doit pas répondre hors champ (constat de revue de l'ancienne page). */
@@ -2436,7 +2439,11 @@ select.avp-prop { padding-inline-end: 10px; cursor: pointer; }
 .rd-lien { display: grid; grid-template-columns: 170px minmax(140px, 1fr) 120px minmax(160px, 1.4fr) auto; align-items: end; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
 .rd-lien:first-child { border-top: 0; }
 .rd-lien--revoque, .rd-lien--suspendu { color: var(--muted); }
-.rd-lien__etat { align-self: center; }
+.rd-lien__etat { align-self: center; min-width: 0; }
+/* « suspendu (logement archivé) » dépasse 170 px en fr, en et es : dans sa
+   colonne, la pastille passe à la ligne au lieu de recouvrir le champ Site
+   (relecture 1 du lot, constat 3). */
+.rd-lien__etat .rd-pastille { white-space: normal; display: inline-block; max-width: 100%; }
 .rd-lien__url { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .rd-url { font-family: ui-monospace, monospace; font-size: var(--fs-caption); color: var(--muted); word-break: break-all; min-height: var(--control); display: flex; align-items: center; }
 .rd-gestes { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
