@@ -485,13 +485,27 @@ test('un bien a plusieurs unites n est PAS vendable par le moteur', () => {
 })
 
 // ─── Tout motif de refus a une phrase pour l'hote ───────────────────────────
-test("LE TEST QUI COMPTE : tout motif rendu a une phrase dans l ecran de l hote", () => {
+// ⚠ DEPUIS LE PASSAGE EN V5 (13 decembre 2026, spec-pages-v5.md §3), l'ecran
+// vit dans `shared/reservation-directe-vue.js` et ses textes dans
+// `shared/i18n/*.json` (cles `directe.*`). Les deux garde-fous ci-dessous ne
+// lisent plus la page : ils IMPORTENT le module et RENDENT ses morceaux, ce qui
+// ferme la limite que le second avouait (il verifiait la FORME d'un appel dans
+// la source, pas son effet).
+const lireDico = (langue) => JSON.parse(require('node:fs').readFileSync(
+  require('node:path').join(__dirname, '..', 'shared/i18n', langue + '.json'), 'utf8'))
+const tDe = (dico) => (k, v = {}) => {
+  const s = dico[k]
+  if (s == null) return k            // une cle manquante se lit comme son nom : c'est le defaut a attraper
+  return s.replace(/\{(\w+)\}/g, (_, x) => (v[x] ?? `{${x}}`))
+}
+
+test("LE TEST QUI COMPTE : tout motif rendu a une phrase dans l ecran de l hote", async () => {
   // ⚠ CE GARDE-FOU MANQUAIT AU DEPOT, et son absence s'est payee le jour meme :
-  // `raisonNonVendable` a gagne un cinquieme motif (`bien_archive`) et
-  // `apps/reservation-directe/index.html` n'en declarait que quatre. Son repli
-  // est `BLOQUANTS[b.bloquant] || b.bloquant` : l'hote lisait donc la chaine
-  // technique « bien_archive » dans un encadre rouge. Constat de la revue de
-  // 3ab472d9 — rien, ni test ni i18n-check, ne pouvait l'attraper.
+  // `raisonNonVendable` a gagne un cinquieme motif (`bien_archive`) et l'ecran
+  // n'en declarait que quatre. Son repli etait `BLOQUANTS[b.bloquant] ||
+  // b.bloquant` : l'hote lisait donc la chaine technique « bien_archive » dans
+  // un encadre rouge. Constat de la revue de 3ab472d9 — rien, ni test ni
+  // i18n-check, ne pouvait l'attraper.
   //
   // ⚠ LES MOTIFS SONT OBTENUS EN APPELANT LA FONCTION, pas en grepant ses
   // `return` : une branche devenue inatteignable sortirait quand meme d'un grep,
@@ -507,48 +521,43 @@ test("LE TEST QUI COMPTE : tout motif rendu a une phrase dans l ecran de l hote"
   assert.ok(motifs.length >= 5,
     `${motifs.length} motifs obtenus (${motifs}) : les cas de ce test ne couvrent plus la fonction`)
 
-  // ⚠ LE DICTIONNAIRE EST **EVALUE**, pas cherche a la sous-chaine : on veut ses
-  // VRAIES cles. Un `grep` de presence resterait vert sur une cle commentee.
-  const src = require('node:fs').readFileSync(
-    require('node:path').join(__dirname, '..', 'apps/reservation-directe/index.html'), 'utf8')
-  const bloc = src.match(/const BLOQUANTS = (\{[\s\S]*?\n  \})/)
-  assert.ok(bloc, 'le dictionnaire BLOQUANTS n a pas ete trouve dans l ecran')
-  // eslint-disable-next-line no-new-func
-  const BLOQUANTS = new Function(`return ${bloc[1]}`)()
-  assert.ok(Object.keys(BLOQUANTS).length >= 5,
-    `BLOQUANTS n a que ${Object.keys(BLOQUANTS).length} entrees`)
-
-  for (const m of motifs) {
-    assert.ok(typeof BLOQUANTS[m] === 'string' && BLOQUANTS[m].length > 20,
-      `le motif « ${m} » n a pas de phrase dans apps/reservation-directe : l hote lirait ce nom technique`)
+  const V = await import('../shared/reservation-directe-vue.js')
+  // ⚠ DANS LES TROIS LANGUES, et par la fonction que l'ecran appelle : une cle
+  // presente en francais seulement laisserait l'hote anglais lire le nom
+  // technique, et le repli generique masquerait un motif oublie de la liste.
+  for (const langue of ['fr', 'en', 'es']) {
+    const dico = lireDico(langue)
+    const t = tDe(dico)
+    for (const m of motifs) {
+      assert.ok(V.BLOQUANTS.includes(m),
+        `le motif « ${m} » n est pas dans BLOQUANTS : l hote lirait la phrase generique`)
+      const phrase = V.phraseBloquant(m, t)
+      assert.equal(phrase, dico['directe.bloquant_' + m],
+        `le motif « ${m} » n a pas de phrase en ${langue}`)
+      assert.ok(phrase.length > 20 && !phrase.includes(m),
+        `la phrase du motif « ${m} » en ${langue} est vide ou technique : ${phrase}`)
+    }
   }
 })
 
 // ─── L'ecran Liens : un lien suspendu, pas revoque ──────────────────────────
-test("LE TEST QUI COMPTE : le lien d un bien ARCHIVE est suspendu, pas actif", () => {
+test("LE TEST QUI COMPTE : le lien d un bien ARCHIVE est suspendu, pas actif", async () => {
   // ⚠ RETOUCHE DE RECETTE DE THIERRY DU 3 NOVEMBRE 2026, apres la mise en
   // production du point 1 : le lien d un bien archive restait affiche « actif »
   // avec Copier et Apercu. L hote pouvait donc diffuser une adresse qui repond
   // « ce logement n est plus propose a la reservation ».
-  //
-  // ⚠ LA VRAIE FONCTION EST EXTRAITE ET EVALUEE, pas recopiee : la page n est
-  // pas modularisee, et une copie dans le test diverge au premier changement.
-  // Meme geste que pour `BLOQUANTS` juste au-dessus.
-  const src = require('node:fs').readFileSync(
-    require('node:path').join(__dirname, '..', 'apps/reservation-directe/index.html'), 'utf8')
-  const bloc = src.match(/(function ligneLien\(l, archive\) \{[\s\S]*?\n  \})/)
-  assert.ok(bloc, 'ligneLien n a pas ete trouvee, ou sa signature a change')
-  // eslint-disable-next-line no-new-func
-  const ligneLien = new Function('esc', `return ${bloc[1]}`)((s) => String(s == null ? '' : s))
+  const V = await import('../shared/reservation-directe-vue.js')
+  const dico = lireDico('fr')
+  const o = { t: tDe(dico), esc: (s) => String(s == null ? '' : s) }
 
   const lien = { id: 'l1', label: 'Site vitrine', coefficient: 100, url: 'https://x.test/book/abc', active: true }
 
-  const vivant = ligneLien(lien, false)
+  const vivant = V.ligneLien(lien, false, o)
   assert.match(vivant, />actif</, 'le lien d un bien vivant n est plus actif')
   assert.match(vivant, /data-copier=/, 'le bien vivant a perdu son bouton Copier')
   assert.match(vivant, /data-voir=/, 'le bien vivant a perdu son Apercu')
 
-  const archive = ligneLien(lien, true)
+  const archive = V.ligneLien(lien, true, o)
   assert.match(archive, /suspendu \(logement archiv/, `l etat affiche n est pas « suspendu » : ${archive.slice(0, 120)}`)
   assert.ok(!/>actif</.test(archive), 'le lien d un bien archive s affiche encore « actif »')
   assert.ok(!/data-copier=/.test(archive), 'Copier est encore propose sur un bien archive')
@@ -559,21 +568,25 @@ test("LE TEST QUI COMPTE : le lien d un bien ARCHIVE est suspendu, pas actif", (
 
   // ⚠ ET UN LIEN DEJA REVOQUE RESTE REVOQUE, archive ou non : « suspendu » ne
   // doit pas recouvrir un etat definitif.
-  const revoque = ligneLien({ ...lien, active: false }, true)
+  const revoque = V.ligneLien({ ...lien, active: false }, true, o)
   assert.match(revoque, />révoqué</, 'un lien revoque sur un bien archive affiche autre chose')
   assert.ok(!/suspendu/.test(revoque), 'un lien revoque est annonce « suspendu »')
 
-  // ⚠ ET LE CABLAGE, parce que tout ce qui precede reste VERT si l appelant
-  // cesse de passer l etat du bien. Mesure : la mutation
-  // `ligneLien(l, false)` dans `rendre` ne faisait rougir AUCUNE des
-  // assertions ci-dessus — la fonction est juste, personne ne l appelle plus
-  // correctement, et l ecran affiche « actif » de nouveau.
-  //
-  // ⚠ CETTE ASSERTION LIT LA SOURCE, et c est sa limite : elle verifie la
-  // FORME de l appel, pas son effet. Elle resterait verte si `b.bloquant`
-  // changeait de nom de valeur cote serveur. Ce que le depot a de mieux sans
-  // rendre cette page en jsdom — et c est ce qu il faudra faire le jour ou
-  // l ecran grossit.
-  assert.match(src, /ligneLien\(l,\s*b\.bloquant === 'bien_archive'\)/,
-    'l appel de ligneLien ne passe plus l etat archive du bien : la fonction est juste et inutile')
+  // ⚠ ET LE CABLAGE, par son EFFET cette fois : tout ce qui precede reste VERT
+  // si l appelant cesse de passer l etat du bien (mutation mesuree sur
+  // l ancienne page : `ligneLien(l, false)` dans le rendu ne faisait rougir
+  // aucune des assertions ci-dessus). On rend donc la CARTE du logement, comme
+  // l ecran le fait, et on regarde le lien qu elle porte.
+  const carte = (bloquant) => V.carteBien({
+    id: 'b1', nom: 'Le Nid', devise: 'EUR', prix_de_base: 80, capacite: 4,
+    politique: 'j7', bloquant, liens: [lien]
+  }, o)
+  const range = carte('bien_archive')
+  assert.match(range, /rd-lien--suspendu/, 'la carte d un logement archive ne suspend plus son lien')
+  assert.ok(!/data-copier=/.test(range), 'la carte d un logement archive propose encore Copier')
+  assert.match(range, /data-revoquer="l1"/, 'la carte d un logement archive a perdu Revoquer')
+  // ⚠ ET SEUL L ARCHIVAGE SUSPEND : un autre motif dit pourquoi le logement ne
+  // vend pas, mais son lien reste celui que l hote a cree.
+  assert.match(carte('sans_ecriture_crs'), /rd-lien--actif/, 'un motif autre que l archivage suspend le lien')
+  assert.match(carte(null), /data-copier=/, 'la carte d un logement vivant a perdu Copier')
 })
