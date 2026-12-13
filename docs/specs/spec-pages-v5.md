@@ -194,3 +194,32 @@ Lus seulement pour comprendre, aucun n'est cité dans un constat : `lib/compte-r
 4. `maxlength="120"`, la borne du serveur ; nommé dans l'inventaire.
 5. Le test exécute le vrai pluriel ; « 1 lien actif » exact, et un cas 2 actifs + 1 révoqué → « 2 liens actifs ». Mutation « compter tous les liens » : le test rougit.
 6. Sous-entrée « Paiements » nommée dans l'inventaire (déplacée vers Réglages → Connexions).
+
+### 3.8 Recette staging (13 décembre 2026, avec Thierry)
+
+Staging `fb3c88f5` (contient `9ac77e1a`). Gestes faits sur go de Thierry, sur le seul logement « Recette — Création V5 ».
+
+**Lecture seule — conforme.** Menu V5, aucun onglet actif, ancien menu absent ; 8 logements, motifs en clair (« Ce logement n'est pas encore géré par Channex… »), « aucun prix de base » dit quand il manque, création proposée seulement sur les logements qui peuvent vendre, liens révoqués grisés et sans gestes.
+
+**Gestes — tous conformes :**
+- Créer « Recette V5 » à 105 % : « Lien créé. », lien actif avec Copier, Aperçu et Révoquer, pastille « 1 lien actif ».
+- Prix à 110 % : « Modifié. », sans repeindre la page (une saisie témoin dans le champ de création est restée intacte).
+- Copier : « Adresse copiée. » (presse-papiers réel).
+- Aperçu : ouvre l'adresse du lien ; la page publique répond 200.
+- Conditions à « Remboursable jusqu'à J-14 » : « Conditions enregistrées. », relues identiques après rechargement, puis remises à « Non remboursable ».
+- Révoquer, confirmation refusée : aucun appel ne part, le lien reste actif. Confirmation acceptée : « Lien révoqué. », état « révoqué », champs grisés, plus de gestes, pastille « aucun lien actif » ; l'API publique répond **404 `lien_inconnu`** pour ce jeton.
+- La fenêtre de confirmation a été simulée dans la page (une vraie boîte de dialogue bloque le pilotage de Chrome) ; son texte est bien celui de la clé `directe.confirmer_revoquer`.
+
+**Mesure APRÈS (point 8), staging, compte de recette à 8 logements :**
+
+| | AVANT (prod, 13/12) | APRÈS, premier chargement | APRÈS, rechargement |
+|---|---|---|---|
+| Appels | 9 (2 `/api` + 7 Supabase) | 4 (session, `membres`, `onboarding_state`, `booking-links`) | 2 (`onboarding_state`, `booking-links`) |
+| Document | 17 364 o | 6 558 o | 6 558 o |
+| `load` | 1 435 ms | 1 074 ms | 194 ms |
+| Écran complet (fin du dernier appel) | 5 440 ms | 3 757 ms (session rafraîchie + fonctions froides) | **1 036 ms** |
+| `booking-links` | 1 603 o, sans Server-Timing | 1 126 o | 450 ms, **5 requêtes** |
+
+Les deux mesures ne sont pas prises au même endroit (prod contre staging, comptes différents) : la mesure APRÈS en production se fera après le go. Les appels qui restent hors de l'écran (`membres`, `onboarding_state`) sont ceux du socle V5, communs à toutes les pages.
+
+**Reste à voir :** le téléphone. Thierry n'a pas pu regarder ce soir, et la fenêtre de Chrome n'a pas pu être réduite d'ici. La relecture 1 a mesuré l'affichage en cartes à 320 et 375 px (Chrome headless) : pas de défilement horizontal, cibles à 44 px.
