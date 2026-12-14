@@ -459,5 +459,5 @@ performance).
 - Une suggestion qui porte un code, une info du logement ou un nom arrive
   **décochée et signalée**.
 - **Limites connues** : le plafond se dépasse par des analyses lancées en même
-  temps (dette) ; une info du logement est cherchée telle qu'enregistrée (un
+  temps (dette 201) ; une info du logement est cherchée telle qu'enregistrée (un
   téléphone réécrit sans espaces n'est pas masqué).

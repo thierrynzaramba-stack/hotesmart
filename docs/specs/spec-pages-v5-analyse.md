@@ -44,7 +44,7 @@ dure plusieurs secondes et ne doit pas peser sur la lecture de l'écran.
 2. **Plafond** : 3 appels de la fonction `kb_suggestions` pour ce logement dans
    `ia_appels` sur 24 h glissantes → 429 avec une phrase. Lecture du journal
    impossible → on n'appelle pas (on ne sait pas si le plafond est atteint).
-   **Limite, en dette** (décision de Thierry) : la ligne du journal s'écrit
+   **Limite, en dette 201** (décision de Thierry) : la ligne du journal s'écrit
    après la réponse du modèle, donc des analyses lancées en même temps passent
    toutes la garde.
 3. **Lectures, en parallèle et bornées** :
@@ -288,7 +288,7 @@ par commit »). Deux points sont revenus à Thierry, le 14 décembre 2026.
 
 | Constat | Correctif |
 |---|---|
-| 1. Plafond dépassable | **Décision de Thierry : noté en dette** (numéro donné par le chef de file). Dès ce lot : l'appel s'arrête à 45 s, sans nouvelle tentative (`{ timeout: 45000, maxRetries: 0 }`), donc il revient et se journalise avant la coupure de la fonction à 60 s. |
+| 1. Plafond dépassable | **Décision de Thierry : noté en dette — dette 201.** Dès ce lot : l'appel s'arrête à 45 s, sans nouvelle tentative (`{ timeout: 45000, maxRetries: 0 }`), donc il revient et se journalise avant la coupure de la fonction à 60 s. |
 | 2. Fenêtre sur `created_at` | Filtre et tri sur `sent_at` (toujours rempli par `lib/record-message.js`, indexé par `messages_user_sent_idx`). Le test exige `sent_at` et refuse `created_at` ; le jeu d'essai porte un message importé hier, échangé il y a deux ans. |
 | 3. Saisie effacée | La réponse de l'analyse ne repeint que la liste au repos (`etat.mode === 'liste'` et rien en cours) ; sinon l'état est gardé et paraît au retour à la liste. |
 | 4. Modification périmée | À l'ajout, la réponse visée est comparée à celle relue par la vue (présente, même sujet, même texte, pas « Hors IA ») ; sinon refus avec motif. Une modification n'envoie plus `lisible_par_ia`. |
