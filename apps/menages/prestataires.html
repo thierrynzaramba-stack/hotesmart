@@ -32,14 +32,20 @@
       --radius: var(--radius-tile); --radius-lg: var(--radius-card);
       --dispo-red: var(--danger); --dispo-red-bg: var(--danger-soft);
     }
-    /* Les quatre classes que la page empruntait à l'ancienne feuille. */
-    .prs .btn { background: var(--surface); color: var(--ink); border-color: var(--border); cursor: pointer; }
-    .prs .btn-primary { border-color: var(--ink); }
-    .prs .section-title { font-size: var(--fs-small); font-weight: var(--fw-semibold); margin-bottom: 12px; color: var(--ink); }
-    .prs .form-input { width: 100%; padding: 8px 12px; min-height: 40px; border: 1px solid var(--border);
+    /* Les quatre classes que la page empruntait à l'ancienne feuille.
+       ⚠ SOUS `:where(.prs)`, ET C'EST VOULU (relecture 1 du lot, constat 1) :
+       `:where()` ne compte pas dans la force d'une règle, qui reste donc
+       celle d'une classe seule, comme dans l'ancienne feuille. Écrites
+       `.prs .form-input`, elles étaient plus fortes que `.visibility-select`,
+       `.rang-select` et `.rang-num`, qui gagnaient jusque-là par l'ordre :
+       les menus passaient à toute la largeur et le texte s'écrasait à côté. */
+    :where(.prs) .btn { background: var(--surface); color: var(--ink); border-color: var(--border); cursor: pointer; }
+    :where(.prs) .btn-primary { border-color: var(--ink); }
+    :where(.prs) .section-title { font-size: var(--fs-small); font-weight: var(--fw-semibold); margin-bottom: 12px; color: var(--ink); }
+    :where(.prs) .form-input { width: 100%; padding: 8px 12px; min-height: 40px; border: 1px solid var(--border);
                        border-radius: 10px; font-size: var(--fs-caption); color: var(--ink);
                        background: var(--surface); font-family: inherit; }
-    .prs .form-input:focus { outline: none; border-color: var(--ok); }
+    :where(.prs) .form-input:focus { outline: none; border-color: var(--ok); }
     .prs-retour { display: inline-flex; align-items: center; gap: 6px; color: var(--muted);
                   font-size: var(--fs-small); font-weight: var(--fw-semibold); text-decoration: none; }
     .prs-retour .icon { transform: rotate(180deg); width: 16px; height: 16px; }
@@ -123,7 +129,7 @@
                   line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
     .dispo-rond[disabled] { opacity: .3; cursor: not-allowed; }
     .dispo-months { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
-    .dispo-mois h6 { font-size: 12px; font-weight: 600; margin-bottom: 6px; text-transform: capitalize; }
+    .dispo-mois h6 { font-size: 12px; font-weight: 600; margin: 0 0 6px; text-transform: capitalize; }
     .dispo-grille { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
     .dispo-grille.alt { grid-template-columns: 16px repeat(7, 1fr); }
     .dispo-sem { display: flex; align-items: center; justify-content: center;
@@ -174,6 +180,11 @@
       /* Le rang et l'engagement, au pouce (spec proposition-par-rang). */
       .rang-select, .rang-num { min-height: 44px; }
       .rang-num { margin-left: 0; margin-top: 6px; }
+      /* Voir / Modifier / Supprimer débordaient de la carte à 375 px (déjà
+         avant le lot) ; sans l'ancienne zone de défilement, toute la page
+         défilait de côté (relecture 1, constat 6). */
+      .presta-card-header { flex-wrap: wrap; gap: 8px; }
+      .presta-actions { flex-wrap: wrap; }
     }
     .btn-mini { background: none; border: 0.5px solid var(--border); border-radius: 12px;
                 font-size: 11px; color: var(--text2); padding: 2px 10px; cursor: pointer; }
@@ -199,8 +210,8 @@
     .copy-toast.show { opacity: 1; }
 
     .empty-state { text-align: center; padding: 30px; color: var(--text2); font-size: 13px; }
-    .prs .btn-danger { background: var(--surface); border-color: var(--danger); color: var(--danger); }
-    .prs .btn-danger:hover { background: var(--danger-soft); }
+    :where(.prs) .btn-danger { background: var(--surface); border-color: var(--danger); color: var(--danger); }
+    :where(.prs) .btn-danger:hover { background: var(--danger-soft); }
   </style>
 </head>
 <body>
@@ -528,15 +539,30 @@
     // Le menu V5 remplace l'ancien menu latéral (lot 2a). Les traductions ne
     // servent qu'au socle (barre, menu ≡, lien « Ménages ») : les textes de la
     // page restent en français jusqu'au lot 2b.
-    await I18n.init()
-    HSNav.renderMenu({
-      comptes: comptes(), compteActif: compteCourant(),
-      onCompte: id => basculerVers(id), onDeconnexion: () => signOut(),
-      reglages: estTitulaire(), avis: peutLire('avis')
-    })
-    HSNav.render({ peutLire })
-    I18n.apply(document)
-    document.addEventListener('i18n:changed', () => location.reload())
+    // ⚠ LE MENU NE BLOQUE JAMAIS LA PAGE (relecture 1, constat 3) : il n'est
+    // qu'un décor ici, les textes de la page ne dépendent pas des
+    // traductions. Si elles ne répondent pas, on journalise et on charge.
+    try {
+      await I18n.init()
+      HSNav.renderMenu({
+        comptes: comptes(), compteActif: compteCourant(),
+        onCompte: id => basculerVers(id), onDeconnexion: () => signOut(),
+        reglages: estTitulaire(), avis: peutLire('avis')
+      })
+      HSNav.render({ peutLire })
+      I18n.apply(document)
+    } catch (e) {
+      console.error('Prestataires : menu V5 indisponible', e)
+    }
+    const initiales = document.querySelector('[data-bind="initials"]')
+    if (initiales) initiales.textContent = ((currentSession.user && currentSession.user.email) || '').slice(0, 2).toUpperCase()
+    // ⚠ LA PAGE RESTE EN FRANÇAIS JUSQU'AU LOT 2B (relecture 1, constat 5) :
+    // `I18n.apply` pose la langue de l'hôte sur <html>, et le lecteur d'écran
+    // comme le correcteur des champs partiraient en anglais sur du français.
+    // Et un changement de langue ne recharge pas : la barre se retraduit seule,
+    // et un rechargement perdrait la fiche en cours de saisie.
+    document.documentElement.lang = 'fr'
+    document.addEventListener('i18n:changed', () => { document.documentElement.lang = 'fr' })
 
     await loadProperties()
     await loadPrestataires()

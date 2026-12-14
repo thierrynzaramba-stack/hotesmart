@@ -94,10 +94,33 @@ test('CHAQUE VARIABLE EMPLOYEE EXISTE : jeton V5 ou traduite par la page', () =>
   assert.deepEqual(orphelines, [], `variables sans valeur : ${orphelines.join(', ')}`)
 })
 
-test('les classes empruntees a l ancienne feuille ont un style dans la page', () => {
-  for (const sel of ['.prs .btn ', '.prs .btn-primary', '.prs .section-title', '.prs .form-input', '.prs .btn-danger']) {
+test('les classes empruntees a l ancienne feuille ont un style, SANS gagner en force', () => {
+  for (const sel of [':where(.prs) .btn ', ':where(.prs) .btn-primary', ':where(.prs) .section-title', ':where(.prs) .form-input', ':where(.prs) .btn-danger']) {
     assert.ok(PAGE.includes(sel), `${sel.trim()} n a plus de style`)
   }
+  // ⚠ Relecture 1, constat 1 : écrite `.prs .form-input` (deux classes), la
+  // règle écrasait la largeur de `.visibility-select`, `.rang-select` et
+  // `.rang-num` (une classe), qui gagnaient jusque-là par l'ordre.
+  const style = PAGE.slice(PAGE.indexOf('<style>'), PAGE.indexOf('</style>')).replace(/\/\*[\s\S]*?\*\//g, '')
+  assert.ok(!/(^|[\s,}])\.prs \.(btn|btn-primary|btn-danger|section-title|form-input)\b/.test(style),
+    'une classe reprise de l ancienne feuille est écrite `.prs .x`, plus forte que les règles de la page')
+  // Et les trois règles de largeur viennent APRÈS la règle reprise : c'est
+  // l'ordre qui les fait gagner, à force égale.
+  const iForm = style.indexOf(':where(.prs) .form-input')
+  for (const cl of ['.visibility-select', '.rang-select', '.rang-num']) {
+    assert.ok(style.indexOf(cl + ' {') > iForm, `${cl} est déclarée avant la règle reprise : elle perdrait`)
+  }
+})
+
+test('le menu V5 ne bloque jamais le chargement, et la page reste en francais', () => {
+  const init = SANS_COMMENTAIRES.match(/async function init\(\) \{([\s\S]*?)\n {2}\}/)[1]
+  const iTry = init.indexOf('try {'); const iI18n = init.indexOf('await I18n.init()'); const iCatch = init.indexOf('} catch')
+  const iCharge = init.indexOf('await loadProperties()')
+  assert.ok(iTry >= 0 && iTry < iI18n && iI18n < iCatch && iCatch < iCharge,
+    'I18n.init() n est plus dans un try placé avant le chargement des données')
+  assert.ok(!/location\.reload\(\)/.test(init), 'un changement de langue recharge encore la page (fiche perdue)')
+  assert.match(init, /document\.documentElement\.lang = 'fr'/)
+  assert.match(init, /\[data-bind="initials"\]/)
 })
 
 test('les ouvertures directes depuis /menages sont intactes', () => {
