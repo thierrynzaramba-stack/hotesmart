@@ -191,6 +191,8 @@ ajoutée après la relecture), fr / en / es ; `node scripts/i18n-check.js` vert.
   partie, appel sans délai, demandes et séjours sans nom envoyés (deux tests),
   prompt avec les valeurs en clair et l'historique importé, module sans
   masquage, alerte `[info du logement]` absente, refus non déclarés au client.
+- **Suite complète, après correctifs** (`d61b0824`) : **10 966 / 10 966** à la
+  date réelle ; à J+60, 10 965 — le seul rouge est §22.11, connu (dette 124).
 
 ## 10. Relecture 1 (14 décembre 2026, rapport reproduit tel quel)
 
