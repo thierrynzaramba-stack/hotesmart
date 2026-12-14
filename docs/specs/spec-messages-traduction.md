@@ -256,8 +256,10 @@ coordination).
     « su código es 123456 o 654321 » est refusé ;
   - chaque **valeur posée par la substitution** et qui doit partir mot pour mot
     se retrouve à l'identique : le code d'accès, le nom et le mot de passe du
-    wifi, l'adresse, le téléphone, le nom du logement (`fixes`,
-    `lib/balises.js`). Elles sont aussi nommées dans la consigne ;
+    wifi, l'adresse, le téléphone, le nom du logement, et le **prénom du
+    voyageur** (`fixes`, `lib/balises.js`). Elles sont aussi nommées dans la
+    consigne. Le prénom est entré à la recette du 14 décembre 2026 :
+    « Maria » ressortait « María » de la traduction espagnole ;
   - une réponse vide, ou coupée par la limite de jetons, est refusée.
   Elle s'applique aussi au message français « légèrement amélioré », qui n'était
   protégé par rien jusqu'ici. En cas d'écart, c'est le texte substitué (français,

@@ -239,11 +239,15 @@ test('LE TEST QUI COMPTE (review 1, constat 2) : la substitution rend les valeur
   const parCle = Object.fromEntries(r.fixes.map(f => [f.cle, f.valeur]))
   assert.deepEqual(parCle, { logement: 'Cœur de vie 23', adresse: '23 rue de l\'Horloge, 65200 Bagnères', telephone_hote: '06 12 34 56 78',
     wifi_nom: 'Box-23', wifi_mdp: 'soleil-couchant65', code_acces: '123456' })
-  assert.equal(r.fixes.length, 6)
-  // Ce que le modele n'utilise pas n'est pas exige ; les dates et heures se traduisent.
+  assert.equal(r.fixes.length, 6, 'le texte n\'utilise pas {prenom} : il n\'est pas exige')
+  // Ce que le modele n'utilise pas n'est pas exige ; les dates et heures se
+  // traduisent. Le prenom, lui, est exige tel que la reservation le porte
+  // (recette du 14 decembre 2026 : « Maria » est ressorti « María »).
   assert.deepEqual(remplacerBalises('Bonjour {prenom}, arrivée {arrivee} à {checkin}.', {
     reservation: { prenom: 'Ana', logement: 'La bulle', arrivee: '2026-12-20' }, connaissance: { wifi_mdp: 'x' }, replis: { checkin: '16:00' }
-  }).fixes, [])
+  }).fixes, [{ cle: 'prenom', valeur: 'Ana' }])
+  // Sans prenom, la formule neutre : rien a exiger.
+  assert.deepEqual(remplacerBalises('Bonjour {prenom},', { reservation: {} }).fixes, [])
   // Un marqueur (valeur absente) n'est pas une valeur : le message ne partira pas, de toute facon.
   assert.deepEqual(remplacerBalises('Wifi {wifi_mdp}', { connaissance: {} }).fixes, [])
 })
@@ -285,4 +289,10 @@ test('LIMITE ASSUMEE (review 2, constat 1) : une date traduite en japonais ajout
   // garde doit l'accepter un jour, ce test le dira.
   const v = L.sortieValable('Arrivée lundi 2 novembre à 16:00.', rep('11月2日（月）16:00に到着。'))
   assert.equal(v.motif, 'elements_proteges')
+})
+
+test('LE TEST QUI COMPTE (recette du 14 decembre 2026) : un prenom « corrige » par le modele renvoie au FRANCAIS', async () => {
+  const { mod } = charger(rep('¡Hola María! Puede llegar desde las 16h; llame al 06 12 34 56 78.'))
+  const m = await mod.generateAutoMessage(MODELE, { ...resa, firstName: 'Maria' }, bien, 'Maria', {}, 'u1', 'es')
+  assert.equal(m, 'Bonjour Maria, arrivée dès 16h, appelez le 06 12 34 56 78.')
 })
