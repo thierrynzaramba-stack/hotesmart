@@ -56,11 +56,14 @@ const NON_DELEGABLES = [
   'pages/labo-ia.html',             // labo IA (20 novembre 2026) : FONDATEUR seul,
                                     // sur son compte propre — /api/labo-ia refuse
                                     // tout autre compte et un compte basculé en 403
-  'apps/agent-ai/analyze.html',     // conversations + clé Beds24
   'apps/menages/prestataires.html', // public_tokens — réservé au titulaire
     'apps/reservation-directe/index.html'      // liens de réservation et
                                     // conditions d'annulation : réglage de la
                                     // VENTE, sur le compte propre.
+  // ⚠ `apps/agent-ai/analyze.html` était ici. Depuis le lot 3 du passage des
+  // pages en V5 (14 décembre 2026), c'est un RENVOI vers `/connaissance`, dont
+  // la page porte la garde et que cette liste couvre ; l'analyse passe par
+  // `api/connaissance-suggestions.js`, qui refuse un membre en 403.
   // ⚠ `pages/connexions.html`, `apps/reservation-directe/paiements.html` et,
   // depuis l'étape 3, `apps/sms/index.html` et `apps/serrures/index.html`
   // étaient ici. Depuis les Réglages V5 (étape 2a), ce sont des RENVOIS vers
@@ -224,6 +227,8 @@ test('RECENSEMENT : toute page authentifiée est classée', () => {
     'apps/agent-ai/config.html',     // redirection vers /messages (go de Thierry, 12 octobre, apres recette 2)
     'apps/agent-ai/messages.html',   // redirection vers /messages (idem)
     'apps/agent-ai/knowledge.html',  // redirection vers /messages?volet=connaissance (go de Thierry, 5 novembre, KB V5 lot 3)
+    'apps/agent-ai/analyze.html',    // redirection vers /connaissance (pages V5, lot 3, décision de Thierry
+                                     // du 14 décembre 2026) : la Base, non délégable, porte la garde
     'pages/book.html',           // moteur de reservation : page VOYAGEUR,
                                  // jeton dans l'URL, aucune session, aucune
                                  // donnee de compte. Marque blanche : elle ne

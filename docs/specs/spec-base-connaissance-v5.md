@@ -433,3 +433,31 @@ session staging, et un chiffre de fixture ne serait pas une mesure.
   messagerie.
 - `kb_question_templates` : rôle non tranché.
 - La réécriture du contenu des réponses : c'est Thierry qui écrit ses textes.
+
+---
+
+## 8. « Suggérer depuis mes conversations » (14 décembre 2026)
+
+L'ancienne **Analyse historique** (`apps/agent-ai/analyze.html`) est entrée
+dans la Base, sur décision de Thierry : lot 3 du passage des pages en V5,
+spec `docs/specs/spec-pages-v5-analyse.md` (décisions, inventaire, case
+performance).
+
+- **La page `/connaissance` seule** porte le bouton : elle fournit à la vue
+  l'option `suggerer` ; le tiroir de Messages ne la fournit pas.
+- **Le serveur** (`api/connaissance-suggestions.js`) lit les messages du cœur
+  des 12 derniers mois (date d'échange, `sent_at`), seulement ceux d'une
+  réservation dont le voyageur est connu, retire leurs noms et remplace les
+  infos du logement par leur balise avant l'envoi au modèle, ne lui montre pas
+  les réponses « Hors IA », et **n'écrit rien**. Plafond : 3 analyses par logement sur 24 h (`ia_appels`,
+  `kb_suggestions`).
+- **L'ajout** passe par le writer de cette Base (`action: 'enregistrer'` ;
+  une création `lisible_par_ia: true`, une modification avec son `id` et sans
+  toucher ce réglage), une suggestion à la fois : ses bornes, son sujet unique
+  et sa date de vérification s'appliquent. Une modification dont la réponse a
+  changé depuis l'analyse est refusée.
+- Une suggestion qui porte un code, une info du logement ou un nom arrive
+  **décochée et signalée**.
+- **Limites connues** : le plafond se dépasse par des analyses lancées en même
+  temps (dette) ; une info du logement est cherchée telle qu'enregistrée (un
+  téléphone réécrit sans espaces n'est pas masqué).
