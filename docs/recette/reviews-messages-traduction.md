@@ -125,3 +125,58 @@ Lu par Thierry dans l'éditeur SQL de production, de 17:04 à 17:11 (heure de Pa
 | 2 | à corriger | Le script affichait « ok » dès qu'aucun voyageur n'était placé après l'hôte. Or l'ancien tri rend le même ordre quand tous les voyageurs sont plus récents. Fausse preuve possible. | **Corrigé** : « ok » exige un voyageur placé devant un message de l'hôte plus récent. Sans ce cas, le script affiche « -- » et le bilan final dit « NON prouvé ». |
 | 3 | mineur | Un message supprimé entre les deux lectures comptait avec l'hôte : faux échec possible. | **Corrigé** : il est compté à part, hors mesure, et le script l'affiche. |
 | 4 | mineur | Le test « droits au service seul » passait encore avec un `grant … to authenticated` ou un `security definer` ajouté après la fonction. | **Corrigé** : tout ce qui suit la fonction est comparé, exactement, aux deux instructions attendues. Une mutation le prouve. |
+
+### Recette du correctif (12-13 décembre 2026)
+
+Arbre recetté : `staging` à `c66f3d6f`, qui contient la branche à `0d168ed3`. Le script de preuve a été lancé par Thierry depuis son PC, dans le worktree `~/hotesmart-verif` détaché à `0d168ed3`, sans qu'aucun secret ne s'affiche.
+
+**Staging.**
+- Migration collée par Thierry le 12 décembre à 23:47.
+- Décor de deux messages dans le fil `STG-RECETTE-BALISES-1` : un message de voyageur daté de 10 minutes plus tôt, un message de l'hôte daté de 2 minutes plus tôt.
+- Le script affiche **« ordre prouvé »** : le message du voyageur passe devant celui de l'hôte, plus récent que lui. Toutes les autres lignes sont « ok », dont les refus 42501 pour le visiteur et pour la session connectée.
+- Décor supprimé (2 lignes).
+
+**Production.** Migration collée par Thierry le 13 décembre à 22:15, sur sa décision, avant le merge comme le chef de file le demandait.
+- Le script affiche tout « ok », refus 42501 compris. L'ordre est en revanche **« NON prouvé »** : la file ne contient qu'un seul message, de l'hôte, puisque la reprise est terminée et que rien ne départage les deux tris.
+- **Lecture directe de la définition posée** : `position('inbound' in pg_get_functiondef('public.messages_a_traduire'::regproc)) > 0` rend `true`. La fonction en production est bien la nouvelle.
+
+## Étape 2 — les messages programmés dans la langue du voyageur (branche `messages-traduction-envoi`, partie de `main` `1f58824e`)
+
+Le lot touche l'**envoi au voyageur** : trois reviews au plus, la deuxième et la troisième limitées au diff des correctifs.
+
+### Review 1 (14 décembre 2026)
+
+- **Arbre** : `/home/claude/hotesmart-envoi`, branche `messages-traduction-envoi`.
+- **Plage** : `1f58824ee1315ec16d0bfd2bb4a6b7b00d4a9c2f..7ac9b6b0af7df39827623cd749dcb6db9fed0917`.
+- **Contrôle de l'arbre** : la review rend HEAD `7ac9b6b0…`, et ses constats portent sur les fichiers de la plage. `lib/email-guestflow.js` et `lib/heures-logement.js` ne sont cités que comme contexte.
+- **Sécurité** : aucun constat.
+
+| # | gravité | constat | suite |
+|---|---|---|---|
+| 1 | à corriger | `tests/ia-journal-garde.test.js` rouge sur `7ac9b6b`. L'étiquette de l'appel était écrite `{ fonction, … }`, une forme abrégée que ce test ne reconnaît pas. | **Corrigé** : l'étiquette est écrite en entier. |
+| 2 | à corriger | La traduction pouvait changer un mot de passe wifi, une adresse ou un nom de logement, ou ajouter un chiffre, sans que la garde le voie : elle admettait un chiffre en plus. | **Corrigé** : `remplacerBalises` rend les valeurs à garder mot pour mot (`fixes` : le code, le wifi, l'adresse, le téléphone, le logement). La garde exige ces valeurs à l'identique, et les mêmes nombres, ni plus ni moins. Les valeurs sont aussi nommées dans la consigne. |
+| 3 | à corriger | Aucune limite de durée sur l'appel. Le client relance deux fois et attend jusqu'à 10 minutes, ce qui pouvait tuer le cycle du cron pendant le message du code. | **Corrigé** : `{ timeout: 8000, maxRetries: 0 }` sur les deux appels. Au-delà, le message part en français. |
+| 4 | à corriger | Les deux moteurs de messages programmés n'étaient vérifiés que par des expressions régulières sur le source. | **Corrigé** : `tests/messages-langue-voyageur-moteurs.test.js` traverse pour de vrai `triggerTemplates` (confirmation de réservation, mode Auto, jusqu'au partenaire) et `checkAndSendTemplate` (mode Test). |
+| 5 | mineur | La valeur de `lang` chez Beds24 n'est pas mesurée. | **Mesure prévue avant le merge** (spec §11). |
+| 6 | mineur | La garde refuse aussi des améliorations légitimes du français (« 16:00 » écrit « 16h »), et ses refus ne vont que dans la console. | **Assumé et écrit dans la spec §5.1.** Le taux se mesure à la recette ; un compteur durable reste une dette. |
+| 7 | mineur | La langue était relue à chaque tick pour un message bloqué ; une traduction était payée pour un message d'arrivée portant déjà une balise inconnue. | **Corrigé** : la langue n'est lue qu'après les gardes, et pas d'appel quand une balise inconnue est présente. Le rejeu après un refus « trop de requêtes » paie de nouveau la traduction, dans la limite du budget de refus. |
+| 8 | mineur | Le sujet de l'e-mail et la signature Beds24 restent en français. | **Hors lot**, à décider par Thierry (spec §6). |
+| 9 | mineur | La spec contenait des affirmations inexactes : la lecture Beds24, la lenteur de l'IA, le journal. | **Corrigé.** |
+
+### Review 2 (14 décembre 2026), limitée au diff des correctifs
+
+- **Arbre** : `/home/claude/hotesmart-envoi`, branche `messages-traduction-envoi`.
+- **Plage** : `7ac9b6b0af7df39827623cd749dcb6db9fed0917..6bd666d5ee483a857ef4697d36b2cf67c9389d8b`.
+- **Contrôle de l'arbre** : la review rend HEAD `6bd666d5…`. Les fichiers qu'elle cite sont dans la plage, sauf `lib/ia/journal.js` et le SDK, qu'elle a lus pour vérifier que les options de l'appel sont bien transmises.
+- **Ce qu'elle confirme** : sécurité, aucun constat ; les constats 3 et 7 de la review 1 sont bien fermés ; aucun message ne part en double ni faux. Contre-épreuve : 12 tests neufs rougissent contre `7ac9b6b`.
+- **Suite** : deux reviews sans constat de sécurité, donc tout est corrigé sans nouvelle review.
+
+| # | gravité | constat | suite |
+|---|---|---|---|
+| 1 | mineur | Une date traduite en japonais ou en chinois ajoute un nombre, le mois, et renvoie le message au français. | **Limite assumée**, écrite dans la spec §5.1 et figée par un test. Aucun voyageur de ces langues dans les mesures. |
+| 2 | mineur | Une apostrophe courbe ou une espace insécable dans l'adresse renvoyait au français tous les messages du bien. | **Corrigé** : le nom du logement et l'adresse sont comparés sans tenir compte de la typographie. Le wifi, le code et le téléphone restent comparés au caractère près, et un test couvre les deux cas. |
+| 3 | mineur | `maxRetries: 0` coupe aussi la relance sur une surcharge passagère. | **Choix gardé et écrit** dans la spec et le code : le message part toujours, au pire en français. |
+| 4 | mineur | La limite de 8 s n'a pas été mesurée. | **Mesure prévue avant le merge** : médiane et 95e centile de `ia_appels.duree_ms` (spec §11). |
+| 5 | mineur | Une valeur tapée en clair dans le modèle n'est protégée que par ses chiffres. | **Limite écrite** dans la spec §5.1. |
+| 6 | mineur | Aucun test ne prouvait que l'enveloppe du journal transmet les options de l'appel. | **Corrigé** : test ajouté dans `tests/ia-journal.test.js`. |
+| — | détail | La JSDoc de `remplacerBalises` était incomplète. | **Corrigé.** |
