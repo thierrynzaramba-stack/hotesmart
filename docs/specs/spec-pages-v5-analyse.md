@@ -337,8 +337,7 @@ Ce que la recette a montré :
 suggestions montre les balises avec leurs accolades (« utilisez le code
 d'accès {code_acces} », « Actuellement : {wifi_mdp}{prenom}… »), là où le reste
 de la Base les montre en étiquettes (direction du 3 novembre 2026 : jamais
-d'accolades sous les yeux de l'hôte). Numéro de dette à donner par le chef de
-file.
+d'accolades sous les yeux de l'hôte). **Dette 203.**
 
 Déjà connu, hors de ce lot : la description de `Server-Timing` arrive encodée
 (`requ%C3%AAtes`), comme sur les autres endpoints.
