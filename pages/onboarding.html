@@ -184,6 +184,11 @@
   // pas celles du compte sur lequel on travaille. Sans ce garde-fou, elle
   // s'ouvrait par URL directe en mode basculé et affichait un contresens.
   import { exigerCompteProprePage } from '/shared/compte-courant.js'
+  import { estAppAndroid, viderLaSession } from '/shared/app-android.js'
+  // ⚠ L'APPLICATION ANDROID SE NOTE AVANT LE PREMIER `await` (PWA lot 5,
+  // « consultation seule » ; même raison que pour /abonnement) : elle ne vend
+  // rien, donc ce parcours n'y parle ni d'offre ni d'essai à activer.
+  const enApplication = estAppAndroid()
   await exigerCompteProprePage({ nomPage: 'L’onboarding' })
 
 import { supabase, getUser, signOut } from '/shared/supabase.js';
@@ -1403,8 +1408,12 @@ import { HEURE_RE } from '/shared/logement-nouveau.js';
       '<h2>SMS d\'alerte</h2>',
       '<p class="lead">Recevez des SMS instantanés quand un voyageur signale une urgence (panne, problème grave, demande urgente).</p>',
       '<div style="background:#fafaf7; border:1px solid var(--border); border-radius:10px; padding:20px; margin:24px 0;">',
-      '<p style="margin-bottom:8px;"><strong>📱 Les SMS sont inclus dans les offres Pro et Premium.</strong></p>',
-      '<p style="color:var(--text-muted); font-size:14px; margin:0;">Vous activerez cette fonctionnalité depuis votre tableau de bord après avoir souscrit à un abonnement payant. En attendant, les alertes urgentes restent disponibles dans la messagerie HôteSmart.</p>',
+      // Application Android : ni offre ni abonnement payant (décision de
+      // Thierry du 10 décembre 2026, PWA lot 5) ; reste ce qui est disponible.
+      enApplication
+        ? '<p style="color:var(--text-muted); font-size:14px; margin:0;">Les alertes urgentes sont disponibles dans la messagerie HôteSmart.</p>'
+        : '<p style="margin-bottom:8px;"><strong>📱 Les SMS sont inclus dans les offres Pro et Premium.</strong></p>' +
+          '<p style="color:var(--text-muted); font-size:14px; margin:0;">Vous activerez cette fonctionnalité depuis votre tableau de bord après avoir souscrit à un abonnement payant. En attendant, les alertes urgentes restent disponibles dans la messagerie HôteSmart.</p>',
       '</div>',
       '<div class="ob-actions">',
       '<button class="ob-btn ob-btn-ghost" id="btn-back">← Retour</button>',
@@ -1425,10 +1434,16 @@ import { HEURE_RE } from '/shared/logement-nouveau.js';
   function renderStep7Placeholder(c) {
     c.innerHTML = [
       '<h1>C\'est prêt 🎉</h1>',
-      '<p class="lead">Votre configuration est terminée. Dernière étape : activez votre essai gratuit GuestFlow AI (15 jours, sans engagement) pour accéder à votre tableau de bord.</p>',
+      // Application Android : pas d'essai à activer (PWA lot 5). Le bouton fait
+      // la même chose dans les deux cas : il termine et ouvre les logements.
+      enApplication
+        ? '<p class="lead">Votre configuration est terminée.</p>'
+        : '<p class="lead">Votre configuration est terminée. Dernière étape : activez votre essai gratuit GuestFlow AI (15 jours, sans engagement) pour accéder à votre tableau de bord.</p>',
       '<div class="ob-actions">',
       '<button class="ob-btn ob-btn-ghost" id="btn-back">← Retour</button>',
-      '<button class="ob-btn ob-btn-primary" id="btn-finish">Activer mon essai →</button>',
+      enApplication
+        ? '<button class="ob-btn ob-btn-primary" id="btn-finish">Terminer →</button>'
+        : '<button class="ob-btn ob-btn-primary" id="btn-finish">Activer mon essai →</button>',
       '</div>'
     ].join('');
     document.getElementById('btn-back').onclick = function () {
@@ -1792,7 +1807,9 @@ import { HEURE_RE } from '/shared/logement-nouveau.js';
 
   document.getElementById('logout-link').onclick = async function (e) {
     e.preventDefault();
-    sessionStorage.clear();
+    // Tout sauf la note de l'application Android (review 1 du lot
+    // « consultation seule », constat 1, hors du diff ; décision de Thierry).
+    viderLaSession();
     await signOut();
   };
 

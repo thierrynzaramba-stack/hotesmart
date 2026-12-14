@@ -19,6 +19,17 @@
   if (q.get('canceled') === 'true') p.set('canceled', 'true')
   var m = q.get('module')
   if (['guestflow', 'menage', 'serrure', 'caution'].indexOf(m) !== -1) p.set('module', m)
+  // ⚠ L'APPLICATION ANDROID SE NOTE AVANT LE RENVOI (PWA lot 5, consultation
+  // seule ; review 2, constat 1). Ouverte en premier dans l'application, cette
+  // page est le seul document dont le référent dit `android-app://…` : après
+  // le renvoi, les Réglages ne le voient plus, et montreraient les offres.
+  // Même règle que shared/nav.js et shared/app-android.js : le test de parité
+  // de tests/app-android.test.js exécute les trois.
+  try {
+    var r = String(document.referrer || '')
+    var app = 'android-app://com.hotesmart.app'
+    if (r === app || r.indexOf(app + '/') === 0) sessionStorage.setItem('hs_app_android', '1')
+  } catch (e) { /* stockage refusé : la page suivante relira son référent */ }
   location.replace('/settings?' + p.toString())
 })()
 </script>
