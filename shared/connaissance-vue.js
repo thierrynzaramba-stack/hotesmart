@@ -386,6 +386,13 @@ export function monterConnaissance ({ racine, appel, t, esc, bien = null, resa =
     return t('kb.suggest.error')
   }
 
+  // ⚠ LA RÉPONSE DE L'ANALYSE NE REPEINT QUE LA LISTE AU REPOS (relecture 1,
+  // constat 3). L'analyse dure 10 à 30 s ; pendant ce temps l'hôte peut ouvrir
+  // l'éditeur, remplir une info ou enregistrer. Repeindre à ce moment effaçait
+  // sa saisie et dégelait un Enregistrer en vol. L'état est gardé : le bloc
+  // apparaît à la prochaine peinture, au retour à la liste.
+  const peindreSiAuRepos = () => { if (etat.mode === 'liste' && !enCours) peindre() }
+
   async function lancerSuggestions () {
     if (typeof suggerer !== 'function' || !etat.ref || (etat.sug && etat.sug.chargement) || enCours) return
     const ref = etat.ref
@@ -398,7 +405,7 @@ export function monterConnaissance ({ racine, appel, t, esc, bien = null, resa =
     } catch (e) {
       if (etat.detruite || etat.ref !== ref || g !== generation) return
       etat.sug = { ref, erreur: texteErreurSuggestion(e) }
-      peindre()
+      peindreSiAuRepos()
       return
     }
     // ⚠ UNE RÉPONSE EN RETARD NE PEINT PAS UN AUTRE LOGEMENT.
@@ -415,7 +422,21 @@ export function monterConnaissance ({ racine, appel, t, esc, bien = null, resa =
       ref, lus: (r && r.lus) || { messages: 0, conversations: 0, mois: 12 },
       sujets: (r && r.sujets) || [], items, note: null
     }
-    peindre()
+    peindreSiAuRepos()
+  }
+
+  // ⚠ UNE MODIFICATION NE PART QUE SUR LA RÉPONSE QUI A ÉTÉ ANALYSÉE (relecture
+  // 1, constat 4). Le bloc survit aux relectures : entre l'analyse et le clic,
+  // l'hôte a pu réécrire la réponse, la renommer, la passer « Hors IA » ou la
+  // supprimer. L'ajout l'aurait écrasée — et remise lisible par l'IA. Rend le
+  // motif du refus, ou '' si la réponse est celle que le modèle a vue.
+  function suggestionPerimee (x) {
+    if (x.action !== 'modifier') return ''
+    const c = ((etat.donnees || {}).reponses || []).find(r => String(r.id) === String(x.id))
+    if (!c || c.horsIa || String(c.sujet) !== String(x.sujet) || String(c.brut).trim() !== String(x.avant).trim()) {
+      return t('kb.suggest.changed')
+    }
+    return ''
   }
 
   async function ajouterSuggestions () {
@@ -435,13 +456,16 @@ export function monterConnaissance ({ racine, appel, t, esc, bien = null, resa =
         const texte = String(x.texteCourant || '').trim()
         if (!sujet || !texte) { x.sort = 'refusee'; x.motif = t(!sujet ? 'kb.subject_required' : 'kb.message_required'); continue }
         if (texte.length > KB_MAX_TEXTE || sujet.length > KB_MAX_SUJET) { x.sort = 'refusee'; x.motif = t('kb.too_long'); continue }
+        const perimee = suggestionPerimee(x)
+        if (perimee) { x.sort = 'refusee'; x.motif = perimee; x.coche = false; continue }
         try {
           await appel('/api/ecran/connaissance', {
             action: 'enregistrer', bien: ref, type: 'faq',
-            ...(x.action === 'modifier' ? { id: x.id } : {}),
-            // ⚠ LISIBLE PAR L'IA TOUT DE SUITE (décision de Thierry du
-            // 14 décembre 2026), comme le faisait l'ancienne page.
-            key: sujet, value: texte, lisible_par_ia: true
+            // ⚠ UNE CRÉATION EST LISIBLE PAR L'IA TOUT DE SUITE (décision de
+            // Thierry du 14 décembre 2026), comme le faisait l'ancienne page.
+            // Une modification ne touche pas ce réglage : le writer le garde.
+            ...(x.action === 'modifier' ? { id: x.id } : { lisible_par_ia: true }),
+            key: sujet, value: texte
           })
           x.sort = 'ajoutee'; x.motif = ''; x.coche = false
           ajoutees++

@@ -49,6 +49,12 @@ const PAQUET_RESAS = 50
 // La réponse du modèle porte jusqu'à huit textes complets : le défaut de
 // `requeteClassification` (1000 jetons pour Haiku) les couperait.
 const JETONS_REPONSE = 3000
+// ⚠ L'APPEL AU MODÈLE S'ARRÊTE AVANT LA FONCTION (60 s, vercel.json), ET SANS
+// NOUVELLE TENTATIVE (relecture 1, constat 1). Le client attend sinon jusqu'à
+// 10 minutes et retente deux fois : coupée par Vercel avant d'avoir écrit son
+// journal, la fonction aurait consommé un appel que le plafond ne compte pas.
+// Ici l'échec revient à temps, et l'enveloppe le journalise (lib/ia/journal.js).
+const OPTIONS_IA = { timeout: 45000, maxRetries: 0 }
 
 // Le texte de la réponse du modèle (rend null si rien d'exploitable).
 const jsonDe = S.jsonDe
@@ -91,6 +97,11 @@ module.exports = async (req, res) => {
     // ─── Le plafond : 3 analyses de ce logement sur 24 h ──────────────────
     // Lecture impossible : on n'appelle pas — on ne sait pas si le plafond est
     // atteint, et un appel de trop se paie.
+    // ⚠ LIMITE CONNUE, INSCRITE EN DETTE (décision de Thierry du 14 décembre
+    // 2026) : la ligne du journal s'écrit APRÈS la réponse du modèle, donc des
+    // analyses lancées en même temps (deux onglets) passent toutes la garde.
+    // Le coût d'un dépassement est de quelques centimes ; un plafond strict
+    // demande une réservation atomique en base (migration).
     const { data: recents, error: eJ } = await supabase.from('ia_appels').select('id')
       .eq('fonction', S.FONCTION_IA).eq('user_id', accountUserId).eq('property_id', ref)
       .gte('created_at', new Date(Date.now() - S.FENETRE_MS).toISOString())
@@ -114,15 +125,22 @@ module.exports = async (req, res) => {
       return res.status(409).json({ error: 'base_trop_grande', message: 'Ce logement a trop de réponses prêtes pour être analysé en une fois.' })
     }
 
-    if (!messages.length) {
+    const vide = () => {
       timing()
       return res.status(200).json({ ok: true, lus: { messages: 0, conversations: 0, mois: S.MOIS }, sujets: [], suggestions: [] })
     }
+    if (!messages.length) return vide()
 
     // Les noms des voyageurs de CES séjours : pour anonymiser ce qui part au
     // modèle, et pour signaler un nom dans ce qui en revient. Jamais envoyés.
+    // Les infos du logement et l'adresse : remplacées par leur balise avant
+    // l'envoi (relecture 1, constat 5), cherchées dans ce qui revient.
     const nomsParResa = await nomsDesSejours(accountUserId, ref, messages, compteur)
-    const { texte, lus } = S.conversationsPourLeModele(messages, nomsParResa)
+    const faits = [...base.faits, { cle: 'adresse', valeur: bien.address }]
+    const { texte, lus } = S.conversationsPourLeModele(messages, nomsParResa, faits)
+    // Tout ce qui a été lu venait de séjours sans voyageur connu : rien ne
+    // part, et le plafond n'est pas entamé.
+    if (!lus.messages) return vide()
 
     const balises = Object.keys(BALISES).map(cle => ({ cle, libelle: etiquetteDe(cle) }))
     const prompt = S.promptSuggestions({ conversations: texte, existantes: base.montrees, bienNom: bien.name, balises })
@@ -132,7 +150,7 @@ module.exports = async (req, res) => {
     let brut
     try {
       const reponse = await avecContexteIA({ fonction: S.FONCTION_IA, userId: accountUserId, propertyId: ref, bookingId: null },
-        () => anthropic.messages.create(requete))
+        () => anthropic.messages.create(requete, OPTIONS_IA))
       brut = jsonDe(reponse)
     } catch (err) {
       console.error('[connaissance-suggestions] appel IA en echec', err && err.message)
@@ -145,7 +163,6 @@ module.exports = async (req, res) => {
     }
 
     const tousLesNoms = [...nomsParResa.values()].flat()
-    const faits = [...base.faits, bien.address].filter(Boolean)
     const { sujets, suggestions } = S.suggestionsDe(brut, {
       existantes: base.montrees, sujetsReserves: base.reserves, noms: tousLesNoms, faits
     })
@@ -162,17 +179,27 @@ module.exports = async (req, res) => {
  * Les messages du logement sur la période, du plus récent au plus ancien,
  * par tranches, jusqu'à la borne du module. Les messages programmés (`auto`)
  * et du système ne sont pas lus : ce sont les modèles de l'hôte, pas ses
- * conversations.
+ * conversations. Les demandes d'avant réservation (`booking_id` vide) non
+ * plus : leur voyageur n'a pas de nom connu (décision de Thierry du
+ * 14 décembre 2026).
+ *
+ * ⚠ LA DATE EST CELLE DE L'ÉCHANGE (`sent_at`), PAS CELLE DE L'INSERTION
+ * (relecture 1, constat 2) : l'import d'historique écrit le vrai `sent_at` du
+ * canal, et `created_at` y vaut le jour de l'import — la fenêtre de 12 mois
+ * laissait entrer des années d'historique, et les « plus récents » étaient les
+ * derniers importés. `sent_at` est toujours rempli (lib/record-message.js), et
+ * indexé avec le compte (`messages_user_sent_idx`).
  */
 async function messagesDuBien (compte, ref, depuis, compteur) {
   const acc = []
   for (let debut = 0; acc.length < S.MAX_MESSAGES; debut += PAGE) {
     const { data, error } = await supabase.from('messages')
-      .select('booking_id, sender, body, created_at')
+      .select('booking_id, sender, body, sent_at')
       .eq('user_id', compte).eq('property_id', ref).eq('kind', 'message')
       .in('sender', ['guest', 'host', 'ai'])
-      .gte('created_at', depuis)
-      .order('created_at', { ascending: false }).order('id', { ascending: true })
+      .not('booking_id', 'is', null)
+      .gte('sent_at', depuis)
+      .order('sent_at', { ascending: false }).order('id', { ascending: true })
       .range(debut, debut + PAGE - 1)
     compteur.n++
     if (error) throw new Error(error.message)
@@ -216,7 +243,7 @@ async function baseDuBien (compte, ref, compteur) {
   const reserves = []
   const faits = []
   for (const l of r.lignes) {
-    if (l.type === 'fixed') { faits.push(l.value); continue }
+    if (l.type === 'fixed') { faits.push({ cle: l.key, valeur: l.value }); continue }
     if (l.type !== 'faq') continue
     const texte = String(l.value || '')
     if (l.lisible_par_ia === false || texte.length > S.MAX_TEXTE_EXISTANT) reserves.push(l.key)
@@ -230,9 +257,8 @@ async function baseDuBien (compte, ref, compteur) {
  * d'identifiants. ⚠ UNE LECTURE EN ÉCHEC ARRÊTE L'ANALYSE (500) : sans les
  * noms, l'anonymisation ne peut pas se faire, et un nom de voyageur ne part
  * pas au modèle par défaut de lecture.
- * Limite connue : un séjour absent du cœur (`bookings_snapshot`) n'a pas de
- * nom à retirer ; ses messages partent tels quels, et le contrôle des noms ne
- * le couvre pas (KB connaissance, lot 3).
+ * Un séjour absent du cœur (`bookings_snapshot`), ou sans nom, n'a pas de nom
+ * à retirer : ses messages ne partent pas (`conversationsPourLeModele`).
  */
 async function nomsDesSejours (compte, ref, messages, compteur) {
   const ids = [...new Set(messages.map(m => m.booking_id).filter(x => x != null && x !== '').map(String))]

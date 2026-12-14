@@ -60,7 +60,7 @@ const t = (k, v = {}) => {
 }
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
-async function monter ({ suggerer = async () => SUGGESTIONS, avecSuggerer = true, repondre = null, selecteur = true } = {}) {
+async function monter ({ suggerer = async () => SUGGESTIONS, avecSuggerer = true, repondre = null, selecteur = true, lireEcran = ecran } = {}) {
   const dom = new JSDOM('<!doctype html><html><body><div id="r"></div></body></html>',
     { runScripts: 'outside-only', url: 'https://exemple.test/connaissance' })
   const w = dom.window
@@ -77,7 +77,7 @@ async function monter ({ suggerer = async () => SUGGESTIONS, avecSuggerer = true
     if (!corps) {
       const m = /bien=(\w+)/.exec(chemin)
       refActuelle = m ? m[1] : 'P1'
-      return ecran(refActuelle)
+      return lireEcran(refActuelle)
     }
     return r || { ok: true }
   }
@@ -164,7 +164,9 @@ test('une MODIFICATION part avec l identifiant de la réponse visée et son suje
   clic(b, $(b, '[data-kb-sug-ajouter]'))
   for (let i = 0; i < 6; i++) await attendre()
   assert.deepEqual(ecritures(b).map(e => e.corps), [
-    { action: 'enregistrer', bien: 'P1', type: 'faq', id: 'r1', key: 'Animaux', value: 'Les chiens sont acceptés.', lisible_par_ia: true }
+    // ⚠ Pas de `lisible_par_ia` : une modification garde le réglage de la
+    // réponse (relecture 1, constat 4).
+    { action: 'enregistrer', bien: 'P1', type: 'faq', id: 'r1', key: 'Animaux', value: 'Les chiens sont acceptés.' }
   ])
   // Le texte actuel est montré à côté de la proposition.
   b.fermer()
@@ -252,4 +254,56 @@ test('« Fermer » retire le bloc', async () => {
   assert.equal($(b, '[data-kb-sug]'), null)
   assert.ok($(b, '[data-kb-suggerer]'))
   b.fermer()
+})
+
+test('LE TEST QUI COMPTE : une analyse qui répond pendant une saisie n efface pas ce que l hôte tape', async () => {
+  for (const issue of ['reponse', 'refus']) {
+    let lacher, rejeter
+    const b = await monter({ suggerer: () => new Promise((ok, ko) => { lacher = ok; rejeter = ko }) })
+    clic(b, $(b, '[data-kb-suggerer]')); await attendre()
+    // Pendant l'analyse, l'hôte ouvre l'éditeur et tape un sujet.
+    clic(b, $(b, '[data-kb-ajouter]')); await attendre()
+    const sujet = $(b, '[data-kb-sujet]')
+    sujet.value = 'Parking'
+    sujet.dispatchEvent(new b.w.Event('input', { bubbles: true }))
+    if (issue === 'reponse') lacher(SUGGESTIONS)
+    else { const e = new Error('x'); e.status = 502; rejeter(e) }
+    for (let i = 0; i < 4; i++) await attendre()
+    assert.equal($(b, '[data-kb-sujet]'), sujet, `${issue} : l éditeur a été repeint`)
+    assert.equal(sujet.value, 'Parking', `${issue} : la saisie est perdue`)
+    assert.ok(b.vue.enEdition(), `${issue} : l éditeur n est plus en saisie`)
+    // De retour à la liste, le résultat de l'analyse est là.
+    clic(b, $(b, '[data-kb-annuler]')); await attendre()
+    if (issue === 'reponse') assert.equal(b.racine.querySelectorAll('[data-kb-sug-item]').length, 3)
+    else assert.equal($(b, '[data-kb-sug-erreur]').textContent, FR['kb.suggest.error'])
+    b.fermer()
+  }
+})
+
+test('LE TEST QUI COMPTE : une modification PÉRIMÉE n écrase pas la réponse (réécrite, renommée, passée Hors IA ou supprimée)', async () => {
+  const variantes = {
+    reecrite: (r) => ({ ...r, brut: 'Petits chiens seulement, sur demande.' }),
+    renommee: (r) => ({ ...r, sujet: 'Animaux de compagnie' }),
+    hors_ia: (r) => ({ ...r, horsIa: true }),
+    supprimee: () => null
+  }
+  for (const [nom, changer] of Object.entries(variantes)) {
+    let change = false
+    const lireEcran = (ref) => {
+      const e = ecran(ref)
+      if (change) e.reponses = e.reponses.map(changer).filter(Boolean)
+      return e
+    }
+    const b = await monter({ lireEcran })
+    clic(b, $(b, '[data-kb-suggerer]')); await attendre(); await attendre()
+    // Entre l'analyse et le clic, la réponse a changé (relue par la vue).
+    change = true
+    await b.vue.recharger()
+    const c = $(b, '[data-kb-sug-coche="1"]'); c.checked = false; c.dispatchEvent(new b.w.Event('change', { bubbles: true }))
+    clic(b, $(b, '[data-kb-sug-ajouter]'))
+    for (let i = 0; i < 6; i++) await attendre()
+    assert.equal(ecritures(b).length, 0, `${nom} : la modification est partie`)
+    assert.equal($(b, '[data-kb-sug-item="0"] [data-kb-sug-sort]').textContent, 'Non ajoutée : ' + FR['kb.suggest.changed'], nom)
+    b.fermer()
+  }
 })

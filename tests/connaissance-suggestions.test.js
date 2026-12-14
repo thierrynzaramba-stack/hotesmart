@@ -29,16 +29,26 @@ const BASE = [
   { id: 1, user_id: TITULAIRE, property_id: REF, type: 'faq', key: 'Animaux', value: 'Les animaux ne sont pas acceptés.', lisible_par_ia: true },
   { id: 2, user_id: TITULAIRE, property_id: REF, type: 'faq', key: 'Code wifi', value: 'REPONSE-HORS-IA', lisible_par_ia: false },
   { id: 3, user_id: TITULAIRE, property_id: REF, type: 'fixed', key: 'wifi_mdp', value: 'Bulle2026!' },
+  { id: 5, user_id: TITULAIRE, property_id: REF, type: 'fixed', key: 'boite_cles', value: 'Boîte grise derrière le portail' },
   { id: 4, user_id: TITULAIRE, property_id: 'AUTRE', type: 'faq', key: 'Piscine', value: 'AUTRE-BIEN' }
 ]
 const il_y_a = (jours) => new Date(Date.now() - jours * 86400000).toISOString()
+// `sent_at` est la date de l'échange ; `created_at` celle de l'insertion — qui
+// vaut le jour de l'import pour un historique importé (m7).
+const msg = (id, jours, champs) => ({ id, user_id: TITULAIRE, property_id: REF, kind: 'message', sent_at: il_y_a(jours), created_at: il_y_a(jours), ...champs })
 const MESSAGES = [
-  { id: 'm1', user_id: TITULAIRE, property_id: REF, kind: 'message', sender: 'guest', booking_id: 'B1', body: 'Bonjour, je suis Anna Lefèvre. Peut-on venir avec un chien ?', created_at: il_y_a(10) },
-  { id: 'm2', user_id: TITULAIRE, property_id: REF, kind: 'message', sender: 'host', booking_id: 'B1', body: 'Bonjour Anna, oui les chiens sont acceptés.', created_at: il_y_a(9) },
-  { id: 'm3', user_id: TITULAIRE, property_id: REF, kind: 'auto', sender: 'auto', booking_id: 'B1', body: 'MESSAGE-PROGRAMME', created_at: il_y_a(8) },
-  { id: 'm4', user_id: TITULAIRE, property_id: 'AUTRE', kind: 'message', sender: 'guest', booking_id: 'B9', body: 'MESSAGE-AUTRE-BIEN', created_at: il_y_a(5) },
-  { id: 'm5', user_id: TITULAIRE, property_id: REF, kind: 'message', sender: 'guest', booking_id: 'B2', body: 'Où se garer ?', created_at: il_y_a(3) },
-  { id: 'm6', user_id: TITULAIRE, property_id: REF, kind: 'message', sender: 'host', booking_id: 'B2', body: 'Le parking est gratuit devant l’immeuble.', created_at: il_y_a(2) }
+  msg('m1', 10, { sender: 'guest', booking_id: 'B1', body: 'Bonjour, je suis Anna Lefèvre. Peut-on venir avec un chien ?' }),
+  msg('m2', 9, { sender: 'host', booking_id: 'B1', body: 'Bonjour Anna, oui les chiens sont acceptés. Le wifi : Bulle2026!' }),
+  msg('m3', 8, { kind: 'auto', sender: 'auto', booking_id: 'B1', body: 'MESSAGE-PROGRAMME' }),
+  msg('m4', 5, { property_id: 'AUTRE', sender: 'guest', booking_id: 'B9', body: 'MESSAGE-AUTRE-BIEN' }),
+  msg('m5', 3, { sender: 'guest', booking_id: 'B2', body: 'Où se garer ?' }),
+  msg('m6', 2, { sender: 'host', booking_id: 'B2', body: 'Le parking est gratuit devant l’immeuble, au 12 rue des Thermes. Boîte grise derrière le portail.' }),
+  // Importé hier, échangé il y a plus de deux ans : hors des 12 mois.
+  { ...msg('m7', 800, { sender: 'guest', booking_id: 'B1', body: 'MESSAGE-ANCIEN-IMPORTE' }), created_at: il_y_a(1) },
+  // Une demande d'avant réservation : son voyageur n'a pas de nom connu.
+  msg('m8', 4, { sender: 'guest', booking_id: null, body: 'Bonjour, Julien Moreau ici, DEMANDE-SANS-RESA' }),
+  // Un séjour absent du cœur : pas de nom à retirer.
+  msg('m9', 4, { sender: 'guest', booking_id: 'B3', body: 'Claire Petit, SEJOUR-SANS-NOM' })
 ]
 const SNAPS = [
   { user_id: TITULAIRE, property_id: REF, booking_id: 'B1', prenom: 'Anna', nom: 'Lefèvre' },
@@ -61,10 +71,10 @@ const IA_DEFAUT = async () => ({ content: [{ type: 'text', text: JSON.stringify(
 }) }] })
 
 function preparer ({ appelant = TITULAIRE, messages = MESSAGES, base = BASE, appels = 0, bien = BIEN, ia = IA_DEFAUT, snapsEnPanne = false } = {}) {
-  const etat = { lectures: [], ecritures: [], prompts: [], contextes: [], demandes: [] }
+  const etat = { lectures: [], ecritures: [], prompts: [], contextes: [], demandes: [], options: [] }
   const client = {
     from (nom) {
-      const q = { table: nom, eq: {}, in: {}, gt: {}, gte: {}, limite: null, plage: null, colonnes: null }
+      const q = { table: nom, eq: {}, in: {}, gt: {}, gte: {}, not: {}, ordre: null, limite: null, plage: null, colonnes: null }
       const ecrire = (op) => () => { etat.ecritures.push({ table: nom, op }); return chain }
       const executer = () => {
         etat.lectures.push(q)
@@ -79,7 +89,8 @@ function preparer ({ appelant = TITULAIRE, messages = MESSAGES, base = BASE, app
         rows = rows.filter(r => Object.entries(q.in).every(([k, v]) => v.map(String).includes(String(r[k]))))
         rows = rows.filter(r => Object.entries(q.gt).every(([k, v]) => r[k] > v))
         rows = rows.filter(r => Object.entries(q.gte).every(([k, v]) => r[k] >= v))
-        if (nom === 'messages') rows = rows.slice().sort((a, b) => b.created_at.localeCompare(a.created_at))
+        rows = rows.filter(r => Object.entries(q.not).every(([k, [op, v]]) => op === 'is' && v === null ? r[k] != null : true))
+        if (nom === 'messages' && q.ordre) rows = rows.slice().sort((a, b) => String(b[q.ordre]).localeCompare(String(a[q.ordre])))
         if (nom === 'knowledge') rows = rows.slice().sort((a, b) => a.id - b.id)
         if (q.plage) rows = rows.slice(q.plage[0], q.plage[1] + 1)
         if (q.limite != null) rows = rows.slice(0, q.limite)
@@ -92,7 +103,8 @@ function preparer ({ appelant = TITULAIRE, messages = MESSAGES, base = BASE, app
         in (k, v) { q.in[k] = v; return chain },
         gt (k, v) { q.gt[k] = v; return chain },
         gte (k, v) { q.gte[k] = v; return chain },
-        order () { return chain },
+        not (k, op, v) { q.not[k] = [op, v]; return chain },
+        order (k) { if (!q.ordre) q.ordre = k; return chain },
         limit (n) { q.limite = n; return chain },
         range (a, b) { q.plage = [a, b]; return chain },
         insert: ecrire('insert'), update: ecrire('update'), upsert: ecrire('upsert'), delete: ecrire('delete'),
@@ -112,8 +124,9 @@ function preparer ({ appelant = TITULAIRE, messages = MESSAGES, base = BASE, app
   })
   const { contexteIA } = require('../lib/ia/journal')
   doubler('../lib/cron-shared', {
-    anthropic: { messages: { create: async (demande) => {
+    anthropic: { messages: { create: async (demande, options) => {
       etat.prompts.push(demande.messages[0].content)
+      etat.options.push(options)
       etat.demandes.push(demande)
       etat.contextes.push({ ...contexteIA() })
       return ia(demande)
@@ -159,6 +172,16 @@ test('LE TEST QUI COMPTE : le titulaire reçoit sujets et suggestions vérifiés
   assert.equal(etat.contextes[0].fonction, 'kb_suggestions')
   assert.equal(etat.contextes[0].propertyId, REF)
   assert.ok(etat.demandes[0].max_tokens >= 3000, 'la réponse du modèle porte huit textes : 1000 jetons la couperaient')
+  // ⚠ L'appel s'arrête avant la fonction (60 s), sans nouvelle tentative.
+  assert.deepEqual(etat.options[0], { timeout: 45000, maxRetries: 0 })
+})
+
+test('seuls des messages de demandes ou de séjours sans nom : 200 à zéro, et AUCUN appel au modèle', async () => {
+  const etat = preparer({ messages: MESSAGES.filter(m => ['m8', 'm9'].includes(m.id)) })
+  const res = await appeler()
+  assert.equal(res.code, 200)
+  assert.deepEqual(res.body.lus, { messages: 0, conversations: 0, mois: 12 })
+  assert.equal(etat.prompts.length, 0)
 })
 
 test('LE TEST QUI COMPTE : un MEMBRE délégué est refusé en 403 AVANT toute lecture, sans appel au modèle', async () => {
@@ -174,9 +197,14 @@ test('LE TEST QUI COMPTE : le modèle ne reçoit ni le nom du voyageur, ni une i
   const etat = preparer()
   await appeler()
   const p = etat.prompts[0]
-  for (const absent of ['Anna', 'Lefèvre', 'Bulle2026!', 'REPONSE-HORS-IA', 'AUTRE-BIEN', 'MESSAGE-AUTRE-BIEN', 'MESSAGE-PROGRAMME', '12 rue des Thermes']) {
+  for (const absent of ['Anna', 'Lefèvre', 'Bulle2026!', 'REPONSE-HORS-IA', 'AUTRE-BIEN', 'MESSAGE-AUTRE-BIEN', 'MESSAGE-PROGRAMME', '12 rue des Thermes', 'Boîte grise',
+    'MESSAGE-ANCIEN-IMPORTE', 'Julien', 'Moreau', 'DEMANDE-SANS-RESA', 'Claire', 'SEJOUR-SANS-NOM']) {
     assert.ok(!p.includes(absent), `« ${absent} » est parti au modèle`)
   }
+  // Les infos du logement sont remplacées dans les conversations, pas retirées.
+  assert.match(p, /Le wifi : \{wifi_mdp\}/, 'le mot de passe wifi n est pas remplacé par sa balise')
+  assert.match(p, /au \{adresse\}/, 'l adresse n est pas remplacée par sa balise')
+  assert.match(p, /\[info du logement\] derrière|\[info du logement\]\./, 'une info sans balise n est pas masquée')
   assert.match(p, /\[voyageur\]/, 'le nom n a pas été remplacé')
   assert.match(p, /Peut-on venir avec un chien/)
   assert.match(p, /Le parking est gratuit/)
@@ -186,7 +214,10 @@ test('LE TEST QUI COMPTE : le modèle ne reçoit ni le nom du voyageur, ni une i
   for (const q of lu(etat, 'messages')) {
     assert.equal(q.eq.user_id, TITULAIRE); assert.equal(q.eq.property_id, REF); assert.equal(q.eq.kind, 'message')
     assert.deepEqual(q.in.sender, ['guest', 'host', 'ai'])
-    assert.ok(q.gte.created_at, 'les messages ne sont pas bornés à 12 mois')
+    assert.ok(q.gte.sent_at, 'les 12 mois ne se comptent pas sur la date de l échange')
+    assert.ok(!q.gte.created_at, 'les 12 mois se comptent sur la date d insertion')
+    assert.equal(q.ordre, 'sent_at', 'les plus récents ne sont pas les derniers échangés')
+    assert.deepEqual(q.not.booking_id, ['is', null], 'les demandes sans réservation sont lues')
   }
   for (const q of lu(etat, 'knowledge')) { assert.equal(q.eq.user_id, TITULAIRE); assert.equal(q.eq.property_id, REF) }
 })
@@ -282,7 +313,7 @@ test('les lectures sont bornées : messages par tranches de 200 jusqu à 600, ba
 // ─── Le module pur ──────────────────────────────────────────────────────────
 test('conversationsPourLeModele : chronologique dans chaque conversation, anonymisé, borné', () => {
   const S = require('../lib/connaissance-suggestions')
-  const msgs = MESSAGES.filter(m => m.property_id === REF && m.kind === 'message').sort((a, b) => b.created_at.localeCompare(a.created_at))
+  const msgs = MESSAGES.filter(m => m.property_id === REF && m.kind === 'message' && m.sent_at > il_y_a(365)).sort((a, b) => b.sent_at.localeCompare(a.sent_at))
   const noms = new Map([['B1', ['Anna', 'Lefèvre']], ['B2', ['Paul', 'Martin']]])
   const { texte, lus } = S.conversationsPourLeModele(msgs, noms)
   assert.deepEqual(lus, { messages: 4, conversations: 2 })
@@ -290,7 +321,7 @@ test('conversationsPourLeModele : chronologique dans chaque conversation, anonym
   assert.ok(!/Anna|Lefèvre/.test(texte))
   // La borne en caractères : un message trop long est coupé, la somme tient.
   const longs = Array.from({ length: 200 }, (_, i) => ({ booking_id: 'B' + i, sender: 'guest', body: 'x'.repeat(2000) }))
-  const r = S.conversationsPourLeModele(longs, new Map())
+  const r = S.conversationsPourLeModele(longs, new Map(longs.map(m => [m.booking_id, ['Xavier']])))
   assert.ok(r.texte.length <= S.MAX_CARACTERES + 200 * 40, `texte de ${r.texte.length} caractères`)
   assert.ok(r.lus.messages < 200)
 })
@@ -315,4 +346,33 @@ test('la page /connaissance fournit `suggerer`, le tiroir de Messages non', () =
   assert.ok(!/suggerer/.test(messages), 'le tiroir de Messages monte le bouton')
   const client = fs.readFileSync(path.join(__dirname, '..', 'shared/api-client.js'), 'utf8')
   assert.match(client, /suggerer: \(corps\) => apiCall\('connaissance-suggestions', 'POST', corps/)
+  // Chaque refus de l'analyse a sa phrase à l'écran : pas de barre rouge en plus.
+  assert.match(client, /'connaissance-suggestions', 'POST', corps, \{ refusGeres: \[409, 429, 500, 502, 503\] \}/)
+})
+
+test('conversationsPourLeModele : une demande ou un séjour sans nom ne part pas ; les infos du logement sont masquées', () => {
+  const S = require('../lib/connaissance-suggestions')
+  const msgs = [
+    { booking_id: 'B1', sender: 'host', body: 'Le wifi est Bulle2026! et la boîte au 12 rue des Thermes, Bagnères. Code PORTAIL-77.' },
+    { booking_id: '', sender: 'guest', body: 'Julien ici' },
+    { booking_id: null, sender: 'guest', body: 'Julien encore' },
+    { booking_id: 'B2', sender: 'guest', body: 'Claire ici' },
+    { booking_id: 'B3', sender: 'guest', body: 'Snapshot sans nom' }
+  ]
+  const noms = new Map([['B1', ['Anna']], ['B3', []]])
+  const faits = [{ cle: 'wifi_mdp', valeur: 'Bulle2026!' }, { cle: 'adresse', valeur: '12 rue des Thermes, 65200 Bagnères' },
+    { cle: 'portail', valeur: 'PORTAIL-77' }, { cle: 'wifi_nom', valeur: 'Bul' }]
+  const { texte, lus } = S.conversationsPourLeModele(msgs, noms, faits)
+  assert.deepEqual(lus, { messages: 1, conversations: 1 })
+  assert.ok(!/Julien|Claire|Snapshot/.test(texte), texte)
+  assert.match(texte, /Le wifi est \{wifi_mdp\} et la boîte au \{adresse\}, Bagnères\. Code \[info du logement\]\./)
+})
+
+test('suggestionsDe : une suggestion qui recopie [info du logement] est signalée', () => {
+  const S = require('../lib/connaissance-suggestions')
+  const { suggestions } = S.suggestionsDe({ suggestions: [
+    { action: 'creer', sujet: 'Portail', texte: 'Le code du portail est [info du logement].', frequence: 1 },
+    { action: 'creer', sujet: 'Wifi', texte: 'Le mot de passe est {wifi_mdp}.', frequence: 1 }
+  ] }, { faits: [{ cle: 'wifi_mdp', valeur: 'Bulle2026!' }] })
+  assert.deepEqual(suggestions.map(s => s.alertes), [['info_logement'], []])
 })

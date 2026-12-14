@@ -2443,6 +2443,7 @@
   "kb.suggest.close": "Fermer",
   "kb.suggest.added": "Ajoutée",
   "kb.suggest.refused": "Non ajoutée : {motif}",
+  "kb.suggest.changed": "la réponse a changé depuis l’analyse, relancez-la",
   "kb.suggest.done": "{n, plural, one {# réponse ajoutée} other {# réponses ajoutées}}",
   "kb.suggest.none_checked": "Cochez au moins une suggestion.",
   "kb.suggest.cap": "Ce logement a déjà été analysé 3 fois en 24 h : réessayez demain.",

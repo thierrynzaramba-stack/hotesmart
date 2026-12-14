@@ -446,15 +446,18 @@ performance).
 - **La page `/connaissance` seule** porte le bouton : elle fournit à la vue
   l'option `suggerer` ; le tiroir de Messages ne la fournit pas.
 - **Le serveur** (`api/connaissance-suggestions.js`) lit les messages du cœur
-  des 12 derniers mois, retire les noms des voyageurs avant l'envoi au modèle,
-  ne lui montre ni les infos du logement ni les réponses « Hors IA », et **n'écrit
-  rien**. Plafond : 3 analyses par logement sur 24 h (`ia_appels`,
+  des 12 derniers mois (date d'échange, `sent_at`), seulement ceux d'une
+  réservation dont le voyageur est connu, retire leurs noms et remplace les
+  infos du logement par leur balise avant l'envoi au modèle, ne lui montre pas
+  les réponses « Hors IA », et **n'écrit rien**. Plafond : 3 analyses par logement sur 24 h (`ia_appels`,
   `kb_suggestions`).
-- **L'ajout** passe par le writer de cette Base (`action: 'enregistrer'`,
-  `lisible_par_ia: true`, l'`id` pour une modification), une suggestion à la
-  fois : ses bornes, son sujet unique et sa date de vérification s'appliquent.
+- **L'ajout** passe par le writer de cette Base (`action: 'enregistrer'` ;
+  une création `lisible_par_ia: true`, une modification avec son `id` et sans
+  toucher ce réglage), une suggestion à la fois : ses bornes, son sujet unique
+  et sa date de vérification s'appliquent. Une modification dont la réponse a
+  changé depuis l'analyse est refusée.
 - Une suggestion qui porte un code, une info du logement ou un nom arrive
   **décochée et signalée**.
-- **Limite connue** : un séjour absent de `bookings_snapshot` n'a pas de nom à
-  retirer ; ses messages partent tels quels au modèle, et le contrôle des noms
-  ne le couvre pas.
+- **Limites connues** : le plafond se dépasse par des analyses lancées en même
+  temps (dette) ; une info du logement est cherchée telle qu'enregistrée (un
+  téléphone réécrit sans espaces n'est pas masqué).

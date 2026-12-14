@@ -2443,6 +2443,7 @@
   "kb.suggest.close": "Close",
   "kb.suggest.added": "Added",
   "kb.suggest.refused": "Not added: {motif}",
+  "kb.suggest.changed": "the reply has changed since the analysis, run it again",
   "kb.suggest.done": "{n, plural, one {# reply added} other {# replies added}}",
   "kb.suggest.none_checked": "Tick at least one suggestion.",
   "kb.suggest.cap": "This property has already been analysed 3 times in 24 h: try again tomorrow.",
