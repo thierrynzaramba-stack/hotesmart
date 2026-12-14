@@ -159,7 +159,9 @@ test('la knowledge est transmise aux deux appels de generateAutoMessage', () => 
   // comme un appel, et le test annoncait trois appels pour deux.
   const appels = messages.match(/await generateAutoMessage\([^)]*\)/g) || []
   assert.equal(appels.length, 2, appels.join(' | '))
-  appels.forEach(a => assert.match(a, /guestName, k, userId\)$/, a))
+  // Depuis l'etape 2 du chantier traduction, la langue du voyageur suit la
+  // knowledge : les DEUX sites la passent (un oubli enverrait en francais).
+  appels.forEach(a => assert.match(a, /guestName, k, userId, langueT?\)$/, a))
 })
 
 

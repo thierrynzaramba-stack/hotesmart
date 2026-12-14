@@ -305,3 +305,86 @@ test('⚠ le script de preuve ne compte comme refus QUE le code 42501 (review 2,
   assert.ok(!/length === 0\)\) ok\(/.test(src), 'une lecture vide est encore prise pour un refus')
   assert.match(src, /if \(base === 'INCONNUE'\) \{[\s\S]{0,160}process\.exit\(1\)/)
 })
+
+// ─── Les voyageurs d'abord (migration 2026-12-12, decision de Thierry du 11 decembre 2026) ───
+
+const MIGRATION_VOYAGEURS = path.join(__dirname, '..', 'migrations', '2026-12-12-messages-a-traduire-voyageurs.sql')
+const fonctionFile = (sql) => {
+  const debut = sql.indexOf('create or replace function public.messages_a_traduire(')
+  const fin = sql.indexOf('\n$$;', debut)
+  assert.ok(debut >= 0 && fin > debut, 'definition de messages_a_traduire introuvable')
+  return sql.slice(debut, fin)
+}
+const compact = (s) => s.replace(/\s+/g, ' ').trim()
+
+test('LE TEST QUI COMPTE : la file trie les messages des voyageurs AVANT ceux de l\'hote, puis par date', () => {
+  const sql = fs.readFileSync(MIGRATION_VOYAGEURS, 'utf8')
+  assert.match(sql, /order by\s+case when e\.direction = 'inbound'\s+then 0 else 1 end,\s+e\.created_at desc, e\.id/)
+  // ⚠ Pas un booleen en DESC : Postgres y met les NULL en TETE, donc un
+  // message sans direction passerait devant les voyageurs.
+  assert.ok(!/order by\s+\(?e\.direction = 'inbound'\)?\s+desc/.test(sql), 'tri booleen : les NULL passeraient en tete')
+})
+
+test('la nouvelle file est l\'ancienne a l\'identique, au tri pres (memes portes, memes gardes, meme retour)', () => {
+  const avant = fonctionFile(fs.readFileSync(path.join(__dirname, '..', 'migrations', '2026-12-10-messages-traductions.sql'), 'utf8'))
+  const apres = fonctionFile(fs.readFileSync(MIGRATION_VOYAGEURS, 'utf8'))
+  const ramenee = apres
+    .replace(/,\n\s+m\.direction/g, '')
+    .replace(/order by\n\s+case when e\.direction = 'inbound'\n\s+then 0 else 1 end,\n\s+e\.created_at desc, e\.id/, 'order by e.created_at desc, e.id')
+  assert.equal(compact(ramenee), compact(avant))
+  // La direction n'est lue que pour trier : elle ne sort pas (meme type de
+  // retour, donc CREATE OR REPLACE suffit, sans DROP).
+  assert.equal((apres.match(/m\.direction/g) || []).length, 2)
+})
+
+test('la migration voyageurs se colle a la main : lignes de moins de 60 caracteres, droits au service seul', () => {
+  const sql = fs.readFileSync(MIGRATION_VOYAGEURS, 'utf8')
+  const longues = sql.split('\n').map((l, i) => [i + 1, l.length]).filter(([, n]) => n >= 60)
+  assert.deepEqual(longues, [])
+  assert.ok(!/drop function/i.test(sql), 'un DROP retirerait les droits et ouvrirait une fenetre sans fonction')
+  // ⚠ « Au service SEUL » se prouve sur TOUT ce qui suit la fonction (review,
+  // constat 4) : un `grant … to authenticated` ou un `security definer` ajoute
+  // apres passait les recherches ponctuelles.
+  const apres = sql.slice(sql.indexOf('\n$$;') + 4).replace(/--.*$/gm, '')
+  assert.equal(compact(apres), compact(`
+    revoke execute on function public.messages_a_traduire(integer, timestamptz, date, timestamptz, integer, integer) from public, anon, authenticated;
+    grant execute on function public.messages_a_traduire(integer, timestamptz, date, timestamptz, integer, integer) to service_role;`))
+  assert.ok(!/security definer/i.test(sql))
+  assert.match(sql, /\nsecurity invoker\n/)
+})
+
+test('ordreDeLaFile : voyageurs d\'abord mesure sur la file rendue, avec sa preuve', () => {
+  const m = (direction, hh) => ({ direction, created_at: `2026-12-11T${hh}:00:00Z` })
+  // L'ancien tri par date rend le MEME ordre : pas de rupture, mais pas de preuve.
+  assert.deepEqual(T.ordreDeLaFile([m('inbound', '10'), m('inbound', '09'), m('outbound', '08')]),
+    { entrants: 2, autres: 1, absents: 0, rupture: -1, prouve: false })
+  // La preuve : un voyageur DEVANT un message de l'hote plus recent que lui.
+  assert.deepEqual(T.ordreDeLaFile([m('inbound', '09'), m('outbound', '10'), m('outbound', '08')]),
+    { entrants: 1, autres: 2, absents: 0, rupture: -1, prouve: true })
+  // Un voyageur APRES l'hote : la position (base 0) du premier en desordre.
+  assert.deepEqual(T.ordreDeLaFile([m('outbound', '10'), m('inbound', '09'), m('inbound', '08')]),
+    { entrants: 2, autres: 1, absents: 0, rupture: 1, prouve: false })
+  // Une direction inconnue compte avec l'hote, comme le tri SQL.
+  assert.equal(T.ordreDeLaFile([m('system', '10'), m('inbound', '09')]).rupture, 1)
+  // ⚠ Un message introuvable a la relecture est HORS mesure (review, constat 3) :
+  // il ne fabrique ni rupture ni preuve.
+  assert.deepEqual(T.ordreDeLaFile([m('inbound', '10'), null, m('inbound', '09')]),
+    { entrants: 2, autres: 0, absents: 1, rupture: -1, prouve: false })
+  assert.deepEqual(T.ordreDeLaFile([]), { entrants: 0, autres: 0, absents: 0, rupture: -1, prouve: false })
+  assert.deepEqual(T.ordreDeLaFile(null), { entrants: 0, autres: 0, absents: 0, rupture: -1, prouve: false })
+})
+
+test('le script de preuve mesure l\'ordre sur la base, et ne dit « ok » que sur PREUVE (review, constat 2)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'verifier-migration-messages-traductions.js'), 'utf8')
+  assert.match(src, /const \{ ordreDeLaFile \} = require\('\.\.\/lib\/messages\/traduction'\)/)
+  assert.match(src, /from\('messages'\)\.select\('id, direction'\)\.in\('id', file\.map\(l => l\.id\)\)/)
+  // La date vient de la file elle-meme ; un message introuvable passe en null.
+  assert.match(src, /par\.has\(l\.id\) \? \{ direction: par\.get\(l\.id\), created_at: l\.created_at \} : null/)
+  // Desordre = ECHEC ; « ok » seulement si prouve ; sinon « -- » et un bilan qui le redit.
+  assert.match(src, /if \(o\.rupture >= 0\) ko\(/)
+  assert.match(src, /else if \(o\.prouve\) \{ ordreProuve = true; ok\(/)
+  assert.match(src, /if \(!ordreProuve\) console\.log\('Ordre « voyageurs d\\'abord » NON prouve/)
+  // Toujours en lecture seule dans les tables du produit.
+  // (`crypto…update(` est le hachage md5, pas une ecriture.)
+  assert.ok(!/\.(insert|upsert|delete)\(|from\('[a-z_]+'\)\s*\.update\(/.test(src), 'le script ecrit dans une table')
+})

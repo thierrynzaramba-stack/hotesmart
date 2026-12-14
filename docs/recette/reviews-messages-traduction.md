@@ -82,3 +82,122 @@ Conséquence produit, donnée à Thierry : la traduction arrive en général dan
 - **Ouverture de Messages** : 3 appels, comme avant le lot. `/api/messages` porte désormais `langue`.
 
 **Nettoyage.** Les 4 messages de test (`STG-TRAD-1` à `STG-TRAD-4`) sont supprimés, et leurs traductions sont parties en cascade.
+
+## Contrôle de production (11 décembre 2026)
+
+Lu par Thierry dans l'éditeur SQL de production, de 17:04 à 17:11 (heure de Paris), après la mise en production de `b93fb432` (16:30). Aucune erreur, aucune donnée fausse.
+- 2 appels à l'IA, 0 en échec, 7,3 s en moyenne, 0,011 $ en tout.
+- 5 messages traduits, 5 messages vides (sans texte), 0 en échec.
+
+**Les passages de 16:35 à 17:05** (`cron_stats`) :
+
+| heure | ce que la tâche a fait |
+|---|---|
+| 16:35 | vides seulement (5 requêtes, 0,5 s) |
+| 16:40 | sautée (motif « temps ») |
+| 16:45 | 1 appel (7,0 s) |
+| 16:50 | 1 appel (9,0 s) |
+| 16:55, 17:00, 17:05 | sautée (motif « temps ») |
+
+**Écart de débit, pas un défaut.** Il y a un appel par passage au plus, puisque la garde exige 45 s de cycle devant soi et qu'un appel dure 7 à 9 s.
+
+**Les 5 messages traduits étaient tous en français** : 4 sortants de l'hôte et 1 entrant.
+
+**Décision de Thierry, la piste (a)** : les messages des voyageurs d'abord. La piste (b), un créneau propre dans le cron, n'est pas retenue pour l'instant.
+
+## Correctif « voyageurs d'abord » (branche `messages-traduction-voyageurs`, partie de `main` `b93fb432`)
+
+- **Migration `2026-12-12-messages-a-traduire-voyageurs.sql`** : seul le tri de `messages_a_traduire` change. Les entrants passent d'abord, puis le reste, du plus récent au plus ancien. Le tri passe par un `CASE` et non par un booléen, parce qu'en ordre décroissant Postgres met les NULL en tête. La signature et le type de retour ne bougent pas : un `create or replace` suffit, sans `drop`.
+- **Un test compare la nouvelle fonction à l'ancienne.** Une fois le tri ramené à l'ancien, les deux doivent être identiques. Il rougit si une porte ou une garde est perdue en recopiant ; trois mutations l'ont prouvé.
+- **Le script de preuve mesure maintenant l'ordre sur la base.** Il relit les directions des messages rendus par la file, toujours en lecture seule. Un voyageur placé après l'hôte est un échec. « ok » exige une **preuve** : un voyageur placé devant un message de l'hôte plus récent que lui, ce que l'ancien tri ne produit jamais. Sans ce cas, le script affiche « -- » et le bilan final dit « NON prouvé ».
+- **Contre-épreuve** : les 5 tests neufs rougissent tous contre `b93fb432`.
+
+### Review du correctif (12 décembre 2026)
+
+- **Arbre** : `/home/claude/hotesmart-voyageurs`, branche `messages-traduction-voyageurs`.
+- **Plage** : `b93fb432decc950b326a8f7555e76867633d4779..d486631c0b0e5ad82906acf0c1e9d8802862fbc6`.
+- **Contrôle de l'arbre** : la review rend HEAD `d486631c…`. Les fichiers qu'elle cite sont dans la plage, sauf `lib/cron-traduction-messages.js`. Elle le désigne elle-même comme l'endroit où le tri se défait, et le fichier entre dans le lot.
+- **Sécurité** : aucun constat. Une seule review, donc ; tout est corrigé sans nouvelle review.
+
+| # | gravité | constat | suite |
+|---|---|---|---|
+| 1 | à corriger | `lotsDeLaFile` découpait chaque fil par date croissante. Le premier lot envoyé contenait donc les messages les plus anciens du fil, souvent ceux de l'hôte, et le voyageur attendait 2 ou 3 passages, en bloquant aussi les autres fils. | **Corrigé** : les lots sont rangés selon le message le mieux placé dans la file. Un test avec un fil long exige que le premier lot contienne le message du voyageur ; il rougit contre `b93fb432`. |
+| 2 | à corriger | Le script affichait « ok » dès qu'aucun voyageur n'était placé après l'hôte. Or l'ancien tri rend le même ordre quand tous les voyageurs sont plus récents. Fausse preuve possible. | **Corrigé** : « ok » exige un voyageur placé devant un message de l'hôte plus récent. Sans ce cas, le script affiche « -- » et le bilan final dit « NON prouvé ». |
+| 3 | mineur | Un message supprimé entre les deux lectures comptait avec l'hôte : faux échec possible. | **Corrigé** : il est compté à part, hors mesure, et le script l'affiche. |
+| 4 | mineur | Le test « droits au service seul » passait encore avec un `grant … to authenticated` ou un `security definer` ajouté après la fonction. | **Corrigé** : tout ce qui suit la fonction est comparé, exactement, aux deux instructions attendues. Une mutation le prouve. |
+
+### Recette du correctif (12-13 décembre 2026)
+
+Arbre recetté : `staging` à `c66f3d6f`, qui contient la branche à `0d168ed3`. Le script de preuve a été lancé par Thierry depuis son PC, dans le worktree `~/hotesmart-verif` détaché à `0d168ed3`, sans qu'aucun secret ne s'affiche.
+
+**Staging.**
+- Migration collée par Thierry le 12 décembre à 23:47.
+- Décor de deux messages dans le fil `STG-RECETTE-BALISES-1` : un message de voyageur daté de 10 minutes plus tôt, un message de l'hôte daté de 2 minutes plus tôt.
+- Le script affiche **« ordre prouvé »** : le message du voyageur passe devant celui de l'hôte, plus récent que lui. Toutes les autres lignes sont « ok », dont les refus 42501 pour le visiteur et pour la session connectée.
+- Décor supprimé (2 lignes).
+
+**Production.** Migration collée par Thierry le 13 décembre à 22:15, sur sa décision, avant le merge comme le chef de file le demandait.
+- Le script affiche tout « ok », refus 42501 compris. L'ordre est en revanche **« NON prouvé »** : la file ne contient qu'un seul message, de l'hôte, puisque la reprise est terminée et que rien ne départage les deux tris.
+- **Lecture directe de la définition posée** : `position('inbound' in pg_get_functiondef('public.messages_a_traduire'::regproc)) > 0` rend `true`. La fonction en production est bien la nouvelle.
+
+## Étape 2 — les messages programmés dans la langue du voyageur (branche `messages-traduction-envoi`, partie de `main` `1f58824e`)
+
+Le lot touche l'**envoi au voyageur** : trois reviews au plus, la deuxième et la troisième limitées au diff des correctifs.
+
+### Review 1 (14 décembre 2026)
+
+- **Arbre** : `/home/claude/hotesmart-envoi`, branche `messages-traduction-envoi`.
+- **Plage** : `1f58824ee1315ec16d0bfd2bb4a6b7b00d4a9c2f..7ac9b6b0af7df39827623cd749dcb6db9fed0917`.
+- **Contrôle de l'arbre** : la review rend HEAD `7ac9b6b0…`, et ses constats portent sur les fichiers de la plage. `lib/email-guestflow.js` et `lib/heures-logement.js` ne sont cités que comme contexte.
+- **Sécurité** : aucun constat.
+
+| # | gravité | constat | suite |
+|---|---|---|---|
+| 1 | à corriger | `tests/ia-journal-garde.test.js` rouge sur `7ac9b6b`. L'étiquette de l'appel était écrite `{ fonction, … }`, une forme abrégée que ce test ne reconnaît pas. | **Corrigé** : l'étiquette est écrite en entier. |
+| 2 | à corriger | La traduction pouvait changer un mot de passe wifi, une adresse ou un nom de logement, ou ajouter un chiffre, sans que la garde le voie : elle admettait un chiffre en plus. | **Corrigé** : `remplacerBalises` rend les valeurs à garder mot pour mot (`fixes` : le code, le wifi, l'adresse, le téléphone, le logement). La garde exige ces valeurs à l'identique, et les mêmes nombres, ni plus ni moins. Les valeurs sont aussi nommées dans la consigne. |
+| 3 | à corriger | Aucune limite de durée sur l'appel. Le client relance deux fois et attend jusqu'à 10 minutes, ce qui pouvait tuer le cycle du cron pendant le message du code. | **Corrigé** : `{ timeout: 8000, maxRetries: 0 }` sur les deux appels. Au-delà, le message part en français. |
+| 4 | à corriger | Les deux moteurs de messages programmés n'étaient vérifiés que par des expressions régulières sur le source. | **Corrigé** : `tests/messages-langue-voyageur-moteurs.test.js` traverse pour de vrai `triggerTemplates` (confirmation de réservation, mode Auto, jusqu'au partenaire) et `checkAndSendTemplate` (mode Test). |
+| 5 | mineur | La valeur de `lang` chez Beds24 n'est pas mesurée. | **Mesure prévue avant le merge** (spec §11). |
+| 6 | mineur | La garde refuse aussi des améliorations légitimes du français (« 16:00 » écrit « 16h »), et ses refus ne vont que dans la console. | **Assumé et écrit dans la spec §5.1.** Le taux se mesure à la recette ; un compteur durable reste une dette. |
+| 7 | mineur | La langue était relue à chaque tick pour un message bloqué ; une traduction était payée pour un message d'arrivée portant déjà une balise inconnue. | **Corrigé** : la langue n'est lue qu'après les gardes, et pas d'appel quand une balise inconnue est présente. Le rejeu après un refus « trop de requêtes » paie de nouveau la traduction, dans la limite du budget de refus. |
+| 8 | mineur | Le sujet de l'e-mail et la signature Beds24 restent en français. | **Hors lot**, à décider par Thierry (spec §6). |
+| 9 | mineur | La spec contenait des affirmations inexactes : la lecture Beds24, la lenteur de l'IA, le journal. | **Corrigé.** |
+
+### Review 2 (14 décembre 2026), limitée au diff des correctifs
+
+- **Arbre** : `/home/claude/hotesmart-envoi`, branche `messages-traduction-envoi`.
+- **Plage** : `7ac9b6b0af7df39827623cd749dcb6db9fed0917..6bd666d5ee483a857ef4697d36b2cf67c9389d8b`.
+- **Contrôle de l'arbre** : la review rend HEAD `6bd666d5…`. Les fichiers qu'elle cite sont dans la plage, sauf `lib/ia/journal.js` et le SDK, qu'elle a lus pour vérifier que les options de l'appel sont bien transmises.
+- **Ce qu'elle confirme** : sécurité, aucun constat ; les constats 3 et 7 de la review 1 sont bien fermés ; aucun message ne part en double ni faux. Contre-épreuve : 12 tests neufs rougissent contre `7ac9b6b`.
+- **Suite** : deux reviews sans constat de sécurité, donc tout est corrigé sans nouvelle review.
+
+| # | gravité | constat | suite |
+|---|---|---|---|
+| 1 | mineur | Une date traduite en japonais ou en chinois ajoute un nombre, le mois, et renvoie le message au français. | **Limite assumée**, écrite dans la spec §5.1 et figée par un test. Aucun voyageur de ces langues dans les mesures. |
+| 2 | mineur | Une apostrophe courbe ou une espace insécable dans l'adresse renvoyait au français tous les messages du bien. | **Corrigé** : le nom du logement et l'adresse sont comparés sans tenir compte de la typographie. Le wifi, le code et le téléphone restent comparés au caractère près, et un test couvre les deux cas. |
+| 3 | mineur | `maxRetries: 0` coupe aussi la relance sur une surcharge passagère. | **Choix gardé et écrit** dans la spec et le code : le message part toujours, au pire en français. |
+| 4 | mineur | La limite de 8 s n'a pas été mesurée. | **Mesure prévue avant le merge** : médiane et 95e centile de `ia_appels.duree_ms` (spec §11). |
+| 5 | mineur | Une valeur tapée en clair dans le modèle n'est protégée que par ses chiffres. | **Limite écrite** dans la spec §5.1. |
+| 6 | mineur | Aucun test ne prouvait que l'enveloppe du journal transmet les options de l'appel. | **Corrigé** : test ajouté dans `tests/ia-journal.test.js`. |
+| — | détail | La JSDoc de `remplacerBalises` était incomplète. | **Corrigé.** |
+
+### Recette sur staging (14 décembre 2026), en mode Test
+
+**Mesures en production, avant le merge** (spec §11.1, lues par Thierry) :
+- langue des réservations Beds24 : pas de défaut généralisé ;
+- durée des appels `message_auto` : médiane 1,8 s, 95e centile 4,4 s.
+
+**Le vrai moteur, la vraie IA.** `triggerTemplates` a été lancé depuis le PC de Thierry (worktree `~/hotesmart-verif` à `b453edd2`) contre la base staging, avec la clé IA de `.env.local`.
+- Le mode est forcé sur Test et la pause du logement levée, **dans la commande seulement** : rien ne pouvait partir.
+- La réservation de test est celle du fil `STG-RECETTE-BALISES-1`, avec `lang: 'es'`. Le modèle utilisé est la confirmation de réservation du logement STG-BIEN-3.
+- La trace d'une préparation précédente a d'abord été retirée de `message_sent_log` (1 ligne).
+
+**Résultat :** une proposition, en espagnol.
+- Les dates sont traduites (« jueves 24 de diciembre », « lunes 28 de diciembre »).
+- Les heures et le téléphone sont intacts.
+
+**Un écart, corrigé sur la branche (règle 8) :** le prénom « Maria » est ressorti « María ». Le prénom du voyageur entre dans les valeurs à garder mot pour mot (`VERBATIM`, `lib/balises.js`). Un test le fige, et le fixture de `tests/cron-messages-prenom.test.js` devient une amélioration réaliste, qui garde le prénom.
+
+**Seconde préparation, après le correctif (`ad46e02e`, 14 décembre 2026 à 20:24).** Même commande, même réservation. La proposition est en espagnol, avec « **Hola Maria** » sans accent : nommer le prénom dans la consigne a suffi à l'IA pour le respecter. Les dates sont traduites, les heures et le téléphone intacts. **Recette conforme.**
+
+**Nettoyage.** Les deux propositions de test sont supprimées de `agent_tasks`. La trace `message_sent_log` de la confirmation sur ce fil existait avant la recette, et elle existe de nouveau : l'état est le même qu'avant.

@@ -211,3 +211,21 @@ test('lotsDeLaFile : par fil, dans l\'ordre de la conversation, le fil le plus r
   ]
   assert.deepEqual(C.lotsDeLaFile(lignes).map(l => l.map(m => m.id)), [['a1', 'a2'], ['b1'], ['c1']])
 })
+
+test('LE TEST QUI COMPTE : le lot qui part d\'abord contient le message du voyageur, pas les plus anciens de l\'hote (review voyageurs d\'abord, constat 1)', () => {
+  // La file telle que la rend la migration 2026-12-12 : voyageurs d'abord,
+  // puis l'hote, chaque groupe du plus recent au plus ancien. Le fil A est
+  // long : ses messages d'hote, plus anciens, remplissent deux lots a eux seuls.
+  const x = (n) => 'x'.repeat(n)
+  const file = [
+    { id: 'A-in', user_id: 'u1', booking_id: 'A', body: x(200), created_at: '2026-12-11T09:30:00Z' },
+    { id: 'B-in', user_id: 'u1', booking_id: 'B', body: x(150), created_at: '2026-12-11T09:00:00Z' },
+    { id: 'A-code', user_id: 'u1', booking_id: 'A', body: x(400), created_at: '2026-12-11T08:20:00Z' },
+    { id: 'A-instr', user_id: 'u1', booking_id: 'A', body: x(1500), created_at: '2026-12-11T08:10:00Z' },
+    { id: 'A-conf', user_id: 'u1', booking_id: 'A', body: x(800), created_at: '2026-12-11T08:00:00Z' }
+  ]
+  const lots = C.lotsDeLaFile(file).map(l => l.map(m => m.id))
+  // Un appel par passage en production : le premier lot est celui qui compte.
+  assert.deepEqual(lots[0], ['A-in'])
+  assert.deepEqual(lots, [['A-in'], ['B-in'], ['A-instr', 'A-code'], ['A-conf']])
+})

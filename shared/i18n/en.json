@@ -2369,6 +2369,7 @@
   "reglages.cx_seam_infos": "**Supported locks:** Igloo Home, Nuki, Yale, August, Schlage, Tedee and many more through Seam. **Seam pricing:** free up to 1,000 calls per month.",
   "reglages.abo_sous_titre": "Turn on the modules you need. 15-day free trial on every module.",
   "reglages.abo_beta": "Your account is in beta: no payment required. Every feature is available without a subscription.",
+  "reglages.abo_application": "Your subscription is managed on the HôteSmart website, from a browser.",
   "reglages.abo_err_chargement": "Loading error.",
   "reglages.abo_essai_demarre": "Your free trial has started. You can manage your subscriptions below.",
   "reglages.abo_essai_demarre_pour": "Your free trial has started for {module}. You can manage your subscriptions below.",

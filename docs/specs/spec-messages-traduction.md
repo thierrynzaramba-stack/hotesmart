@@ -124,6 +124,19 @@ message vide, de moins de trois caractères, ou fait d'émojis seulement.
   pour un coût estimé autour de 2 € par mois. Au plafond, la tâche s'arrête
   jusqu'au lendemain sans alerte : une traduction qui attend n'est pas une
   panne.
+- **Les messages des voyageurs d'abord** (décision de Thierry du 11 décembre
+  2026, migration `2026-12-12-messages-a-traduire-voyageurs`). La file rend
+  d'abord les messages **entrants**, puis les autres, les plus récents en tête
+  dans chaque groupe. Une direction absente ou inconnue passe avec les
+  messages de l'hôte. Pourquoi : en production, la tâche fait **un appel par
+  passage au plus**, car un appel dure 7 à 9 s et la garde exige 45 s de cycle
+  devant soi. Une file triée par date seule traduisait d'abord les messages
+  sortants de l'hôte, déjà dans sa langue (les 5 premiers traduits étaient
+  tous en français), avant les messages étrangers plus anciens.
+  **L'ordre tient jusqu'au lot qui part** : un fil est découpé dans l'ordre de
+  la conversation, mais ses lots sont rangés selon le message le mieux placé
+  dans la file. Le premier lot envoyé contient donc le message du voyageur, et
+  non les plus anciens messages de l'hôte (review, constat 1).
 - Le temps de chaque passage est borné comme pour les avis : la durée d'un
   appel est limitée, sans relance, et la tâche passe **après** les envois du
   cycle. Le bilan complet du passage remonte dans les résultats du cron
@@ -179,10 +192,12 @@ message vide, de moins de trois caractères, ou fait d'émojis seulement.
 (`messages_a_traduire`) a deux portes : les messages de moins de 48 h, et ceux
 des séjours en cours et à venir (départ aujourd'hui ou plus tard). Dès la mise
 en production, le passage automatique traduit donc aussi l'existant, **sous les
-mêmes plafonds**, en commençant par les messages les plus récents. Il y a
-environ 70 conversations à reprendre, à raison de quelques appels par passage
-(budget de 12 s) : la reprise se termine en quelques heures et coûte environ
-70 appels, une seule fois. C'est le même résultat que le script prévu au départ,
+mêmes plafonds**, en commençant par les messages des voyageurs, puis les plus
+récents (voir §4.2). Il y a
+environ 70 conversations à reprendre. **Mesuré en production le 11 décembre
+2026** : un appel par passage au plus, et seulement sur environ deux passages
+sur trois (190 sur 287 en 24 h). La reprise prend donc plusieurs heures, et
+coûte environ 70 appels, une seule fois. C'est le même résultat que le script prévu au départ,
 sans clé de production à manier et sans geste à déclencher.
 
 Un message en échec repasse après une heure, et sort de la file après cinq
@@ -206,13 +221,77 @@ coordination).
   marqueur du code effacé, renvoient au texte substitué. **Une garde de plus**,
   la même qu'au §4.1 : chaque chiffre, adresse e-mail et lien du texte français
   doit se retrouver à l'identique dans la traduction. Sinon c'est le
-  **texte français** qui part, et c'est journalisé.
-- **Si l'IA est indisponible** (crédit épuisé, panne), le message part en
-  français, comme aujourd'hui. Le message n'est jamais bloqué pour une
-  traduction.
+  **texte français** qui part, et c'est écrit dans le journal du cron (console
+  seulement : voir §5.1).
+- **Si l'IA est indisponible** (crédit épuisé, panne) **ou lente** (au-delà de
+  8 secondes, sans relance), le message part en français, comme aujourd'hui.
+  Le message n'est jamais bloqué pour une traduction.
 - Pas de changement pour les réponses de l'IA et ses propositions (déjà dans la
   langue du voyageur), ni pour le message de la facture (déjà dans la langue du
   voyageur depuis sa spec).
+
+### 5.1 Précisions du 14 décembre 2026 (lecture du code, décision de Thierry)
+
+- **Mode Test** (décision de Thierry, 14 décembre 2026) : la proposition est
+  écrite **dans la langue du voyageur**. L'hôte valide le texte qui partira,
+  comme pour les réponses proposées par l'IA.
+- **Où se lit la langue.** Le cron lit le `snapshot` des réservations Channex,
+  et les réservations Beds24 en direct. La langue est dans le payload brut
+  (`bookings_snapshot.raw`). Elle n'est donc lue **que pour un message sur le
+  point d'être préparé**, après les gardes qui peuvent le refuser : une lecture
+  d'une ligne, jamais pour toute la fenêtre de réservations à chaque passage, ni
+  pour un message bloqué faute d'information. Une réservation Beds24 vue en
+  direct porte déjà `lang`, qui sert d'abord.
+- **Le code de langue** : deux lettres, quelle que soit la langue (Q1). Une
+  langue illisible, absente ou française ne change rien. La règle n'est pas
+  celle de la facture, qui se replie sur l'anglais hors fr/en/es : ici, c'est
+  le français.
+- **Les trois chemins d'envoi** : les messages programmés par date
+  (`checkAndSendTemplate`), ceux sur événement, dont la confirmation de
+  réservation (`triggerTemplates`), et le message d'arrivée avec code
+  (`sendArrivalMessage`, `lib/cron-arrival-code.js`).
+- **La garde** (`sortieValable`, `lib/messages/langue-voyageur.js`), plus
+  stricte que celle de l'étape 1 (review 1, constat 2) :
+  - mêmes liens, mêmes adresses e-mail et **mêmes nombres, ni plus ni moins** :
+    « su código es 123456 o 654321 » est refusé ;
+  - chaque **valeur posée par la substitution** et qui doit partir mot pour mot
+    se retrouve à l'identique : le code d'accès, le nom et le mot de passe du
+    wifi, l'adresse, le téléphone, le nom du logement, et le **prénom du
+    voyageur** (`fixes`, `lib/balises.js`). Elles sont aussi nommées dans la
+    consigne. Le prénom est entré à la recette du 14 décembre 2026 :
+    « Maria » ressortait « María » de la traduction espagnole ;
+  - une réponse vide, ou coupée par la limite de jetons, est refusée.
+  Elle s'applique aussi au message français « légèrement amélioré », qui n'était
+  protégé par rien jusqu'ici. En cas d'écart, c'est le texte substitué (français,
+  vérifié) qui part. Prix assumé : une amélioration légitime (« 16:00 » écrit
+  « 16h ») est refusée aussi, et le message part non amélioré.
+  Le nom du logement et l'adresse se comparent sans tenir compte de la
+  typographie (apostrophe courbe, espace insécable, tiret long). Un mot de passe,
+  un code ou un téléphone se comparent au caractère près (review 2, constat 2).
+- **Limites assumées de la garde** (review 2) :
+  - une valeur tapée en clair dans le modèle, et non posée par une balise
+    (« Wifi : soleil-couchant65 »), n'est protégée que par ses chiffres. Les
+    balises restent la façon sûre de l'écrire ;
+  - une date traduite en japonais ou en chinois ajoute un nombre (le mois) et
+    renvoie le message au français. Aucun voyageur de ces langues dans les
+    mesures du §3 ; un test fige la limite.
+- **Une limite de durée** : chaque appel s'arrête à 8 secondes, **sans relance**,
+  et c'est un choix (review 2, constat 3). Une IA lente ne mange plus le cycle
+  du cron : le message d'arrivée passe en dernier pour chaque bien. Au-delà,
+  ou sur une surcharge passagère, le message part en français, même la
+  confirmation de réservation, qui n'a pas de seconde chance. Il part toujours.
+- **Le message d'arrivée avec code** : un appel de traduction, seulement pour
+  un voyageur dont la langue n'est pas le français, et jamais pour un message
+  qui porte déjà une balise inconnue (il part en français, dette 137). Le code
+  et les autres valeurs fixes doivent ressortir à l'identique. Sinon, ou si l'IA
+  est en panne ou lente, le message part en français.
+- **Les refus de la garde ne sont écrits que dans la console** du cron : on ne
+  peut pas les compter une fois les journaux Vercel expirés (review 1,
+  constat 6). Leur taux se mesure à la recette ; un compteur durable est une
+  dette.
+- **Ce que voit l'hôte** : le message part dans la langue du voyageur, et il
+  est enregistré tel quel dans le fil. L'étape 1 le traduit ensuite dans la
+  langue de lecture de l'hôte, avec « Voir l'original ».
 
 ## 6. Hors lot (signalé, à décider plus tard)
 
@@ -221,6 +300,13 @@ coordination).
   c'est utile.
 - **Écrire en français et envoyer traduit** : la réponse tapée à la main par
   l'hôte part telle qu'il l'écrit. Ce n'est pas demandé.
+- **Les propositions du mode Test**, désormais dans la langue du voyageur
+  (étape 2), ne sont pas traduites pour l'hôte : elles vivent dans
+  `agent_tasks`, hors de la file de l'étape 1.
+- **Ce qui reste en français autour d'un message traduit** (review 1,
+  constat 8) : le **sujet de l'e-mail** d'une réservation directe
+  (`lib/email-guestflow.js`, « Votre code d'accès — … »), et la signature
+  « propulsé par GuestFlow » du plan gratuit Beds24. À décider par Thierry.
 
 ## 7. Inventaire (« la forme ne supprime jamais le fond »)
 
@@ -297,6 +383,48 @@ Rien n'est retiré ni déplacé. L'original reste toujours accessible, à un cli
   production (§4.5). Je surveille le bilan des premiers passages.
 - L'étape 2 part en production avec Thierry présent, puis il surveille le
   premier message programmé envoyé à un voyageur étranger.
+- **Avant le merge de l'étape 2, une mesure en lecture** (review 1, constat 5) :
+  la valeur de `lang` sur les réservations Beds24. Si Beds24 la remplit par
+  défaut (`en` pour une plateforme, par exemple), des voyageurs français
+  recevraient une traduction. Requête : répartition de `raw->>'lang'` et de
+  `raw->>'country'` sur les réservations Beds24 de `bookings_snapshot`.
+- **Et une seconde** (review 2, constat 4) : la durée des appels
+  `message_auto` en production (`ia_appels.duree_ms`, médiane et 95e
+  centile). Si elle approche 8 secondes, la limite renverrait trop de messages
+  au français.
+
+### 11.1 Les deux mesures, faites le 14 décembre 2026 (production, lues par Thierry)
+
+- **La langue des réservations Beds24** (`raw->>'lang'`, toutes dates) :
+
+  | langue | réservations |
+  |---|---|
+  | fr | 1 062 |
+  | en | 174 |
+  | (vide) | 121 |
+  | es | 53 |
+  | it | 4 |
+  | de, ru | 2 chacune |
+  | ko, nl, pl, uk | 1 chacune |
+
+  Beds24 n'inscrit donc pas une langue par défaut à tout le monde.
+
+  **Le piège trouvé, sans effet aujourd'hui.** 112 réservations **directes**
+  sont marquées « en », presque toutes sans pays : ce sont des saisies à la main,
+  que Beds24 marque en anglais par défaut. Seules 2 ont une adresse e-mail. Une
+  réservation directe ne reçoit ses messages que par e-mail : sans adresse, rien
+  ne part. La plus récente arrive le 16 août 2026, avant le passage des biens de
+  Thierry sur Channex.
+
+  **À surveiller** : un hôte Beds24 qui saisirait des réservations directes
+  AVEC l'adresse du voyageur verrait ses voyageurs français recevoir leurs
+  messages en anglais. Les réservations « en » des plateformes (Airbnb 49,
+  Booking 13) sont, elles, celles de vrais voyageurs.
+
+- **La durée des appels `message_auto`** (30 jours, 183 appels, amélioration
+  en français) : **médiane 1,8 s, 95e centile 4,4 s, maximum 10,1 s**. Une
+  traduction écrit un peu plus ; la limite de 8 s ne renverra au français
+  qu'un appel exceptionnel.
 
 ## 12. Reviews
 

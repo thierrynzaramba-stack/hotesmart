@@ -170,6 +170,26 @@
 })();
 
 /* ============================================================
+   L'APPLICATION ANDROID SE RECONNAÎT AU DÉMARRAGE (PWA lot 5, « consultation
+   seule ») — règle et raisons : shared/app-android.js.
+
+   ⚠ POURQUOI ICI, ET EN SCRIPT CLASSIQUE. Le Play Store ouvre l'accueil
+   (`/dashboard`), et c'est le SEUL document dont le référent dit
+   `android-app://com.hotesmart.app`. Sans session, son module renvoie vers la
+   connexion avant d'avoir rien noté, et le référent est perdu pour toute la
+   session de l'application. nav.js s'exécute AVANT les modules de la page : il
+   note le fait à temps. La règle est la même que `vientDeLApplication`, et
+   tests/app-android.test.js le vérifie en exécutant les deux.
+   ============================================================ */
+(() => {
+  try {
+    const r = String(document.referrer || '');
+    const app = 'android-app://com.hotesmart.app';
+    if (r === app || r.startsWith(app + '/')) sessionStorage.setItem('hs_app_android', '1');
+  } catch (e) { /* stockage refusé : la page relira le référent elle-même */ }
+})();
+
+/* ============================================================
    HÔTESMART INSTALLABLE SUR TÉLÉPHONE (PWA lot 1) — KB : docs/kb/pwa.md
 
    ⚠ POURQUOI ICI. Il n'existe pas d'en-tête HTML commun : chaque page porte
