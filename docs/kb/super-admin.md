@@ -46,8 +46,13 @@ l'hôte s'affiche avec ses droits en LECTURE, sous un bandeau « Lecture seule �
 Quitter ». Le serveur garde chaque requête (profils-et-droits §14). Revenir sur
 la page admin termine la lecture admin et vide les écrans en cache.
 
+Le serveur refuse en lecture admin toute méthode autre que GET/HEAD
+(« Lecture seule »), et le cache d'écran n'écrit rien de l'hôte
+(`shared/cache-ecran.js`).
+
 Limites V1 : les écrans qui lisent Supabase directement (RLS) restent vides ;
-les pages non délégables affichent leur refus, comme pour un membre.
+les lectures faites en POST sont refusées ; les pages non délégables affichent
+leur refus, comme pour un membre.
 
 ## Coût
 

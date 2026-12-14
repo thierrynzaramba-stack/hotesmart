@@ -150,9 +150,25 @@ function sansLesCritiques (donnees) {
   return out
 }
 
+// ⚠ LA LECTURE ADMIN NE LAISSE RIEN SUR LE POSTE (super admin V1, constat 8
+// de la review, docs/specs/spec-super-admin.md §3). Ce cache vit 12 h en
+// `localStorage` et survit a l'onglet ; la lecture admin, elle, meurt avec
+// l'onglet — les ecrans d'un hote regardes par le fondateur ne s'y ecrivent
+// donc pas, et ne s'y lisent pas. Meme cle que shared/compte-courant.js :
+// tests/lecture-admin-front.test.js garde l'egalite des deux.
+const CLE_LECTURE_ADMIN = 'hs.lecture_admin'
+function enLectureAdmin (moi, compte) {
+  try {
+    const o = JSON.parse(sessionStorage.getItem(CLE_LECTURE_ADMIN) || 'null')
+    return !!o && String(o.moi) === String(moi) &&
+      String(o.compte || '').toLowerCase() === String(compte || '').toLowerCase()
+  } catch { return false }
+}
+
 export function ecrire (ecran, moi, compte, donnees) {
   const k = cle(ecran, moi, compte)
   if (!k) return false
+  if (enLectureAdmin(moi, compte)) return false
   try {
     localStorage.setItem(k, JSON.stringify({ ts: Date.now(), donnees: sansLesCritiques(donnees) }))
     return true
@@ -162,6 +178,7 @@ export function ecrire (ecran, moi, compte, donnees) {
 export function lire (ecran, moi, compte) {
   const k = cle(ecran, moi, compte)
   if (!k) return null
+  if (enLectureAdmin(moi, compte)) return null
   try {
     const brut = localStorage.getItem(k)
     if (!brut) return null

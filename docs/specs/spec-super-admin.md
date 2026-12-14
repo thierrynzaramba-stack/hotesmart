@@ -20,7 +20,7 @@ fondateur — maquette », artboards « Version simple — liste des comptes » 
 | # | Choix | Pourquoi |
 |---|---|---|
 | A1 | Adresse : `/pages/admin-rur5dlryc0`, endpoint `/api/admin-rur5dlryc0`. | D3 : un suffixe aléatoire de 10 caractères. |
-| A2 | Tout refus de l'endpoint (pas de jeton, jeton invalide, autre compte, compte basculé, `FOUNDER_EMAIL` absent) répond **404 `Introuvable`**, jamais 401 ni 403. | D3 : un 401/403 révélerait que l'adresse existe. |
+| A2 | Tout refus de l'endpoint (pas de jeton, jeton invalide, autre compte, compte basculé, `FOUNDER_EMAIL` absent) répond **404 `Introuvable`**, jamais 401 ni 403. | D3 : un même refus pour tous, qui ne dit pas « réservé ». ⚠ Ce 404 JSON reste distinguable du 404 de la plateforme, et la page HTML est servie à qui connaît l'adresse : **la discrétion repose sur le suffixe aléatoire** (constat 7 de la review), la protection sur la garde serveur. |
 | A3 | La page porte `<meta name="robots" content="noindex, nofollow">`. | D3. |
 | A4 | « Fondateur » = prénom + nom du **profil titulaire** du compte (`profiles.is_owner`). | La maquette ; Thierry n'a pas contredit. |
 | A5 | « Contact » = téléphone du profil titulaire, sinon celui de l'utilisateur Auth. | Idem. |
@@ -44,14 +44,26 @@ fondateur — maquette », artboards « Version simple — liste des comptes » 
   (`lib/require-permission.js`, `profilLectureAdmin`). Trois conditions,
   toutes nécessaires : l'en-tête `X-Compte` vise CE compte ; l'appelant n'a
   pas de profil réel dessus ; son e-mail Auth est `FOUNDER_EMAIL`.
-- **Une écriture est refusée par le serveur** : `peutEcrire` rend faux sur un
-  niveau `read`, et le domaine `titulaire` refuse tout appelant qui n'est pas
-  le titulaire. C'est le modèle déjà audité des membres en lecture (preset
-  « propriétaire », chantier profils et droits).
+- **Une écriture est refusée par le serveur, deux fois** : `peutEcrire` rend
+  faux sur un niveau `read`, le domaine `titulaire` refuse tout appelant qui
+  n'est pas le titulaire — c'est le modèle des membres en lecture (preset
+  « propriétaire ») —, et **toute méthode autre que GET ou HEAD est refusée en
+  403 « Lecture seule »**, quelle que soit la garde de l'endpoint. Cette
+  seconde règle vient de la review : des endpoints écrivent derrière une garde
+  `read` (POST `relever_canaux`, PUT des préférences de l'écran Événements).
+- L'exception fondateur de `compteDemande` n'est ouverte qu'aux deux gardes
+  (`requirePermission`, `contexteDEcran`) ; un profil réel désactivé ou en
+  attente reste un refus, même pour le fondateur.
+- Les écrans de l'hôte ne s'écrivent pas dans le cache d'écran persistant
+  (`shared/cache-ecran.js`) : rien ne reste sur le poste après l'onglet.
 - Quitter : le bandeau efface l'entrée et ramène à la page admin. La page
   admin l'efface aussi à son ouverture.
 
 ### Limites connues de la V1
+
+- Les lectures qu'un écran fait en **POST** (action de lecture dans un corps)
+  sont refusées en lecture admin, comme toute méthode d'écriture : ces blocs
+  restent vides.
 
 - Les écrans qui lisent Supabase **directement** depuis le navigateur (RLS)
   ne voient rien du compte de l'hôte : la RLS ne connaît pas la lecture
@@ -104,5 +116,9 @@ détail des logements) n'est pas livrée en V1 (D5).
   lecture** ; 404 sur compte basculé ; aucune écriture.
 - Lecture admin : le fondateur sans `X-Compte` n'obtient rien de plus
   qu'avant ; avec `X-Compte` = compte A, lecture sur A seul (un bien de B
-  reste refusé) ; toute écriture refusée en 403 ; un non-fondateur avec le
-  même en-tête reste refusé ; panne Auth = 503, jamais un accès.
+  reste refusé) ; toute garde `write` et toute méthode POST/PUT/PATCH/DELETE
+  refusées en 403 ; un non-fondateur avec le même en-tête reste refusé ; un
+  profil réel inactif reste un refus ; panne Auth = 503, jamais un accès ;
+  aucun appel Auth de plus quand l'e-mail de session est connu.
+- Navigateur : la lecture admin vit en `sessionStorage` seul ; le cache
+  d'écran n'écrit rien de l'hôte.

@@ -89,7 +89,7 @@ function charger ({ user = FONDATEUR, profils = [], permissions = [], panneAuth 
   return { mod: require('../lib/require-permission'), appels }
 }
 
-const req = (h = {}) => ({ headers: { authorization: 'Bearer tok', ...h }, query: {} })
+const req = (h = {}, method = 'GET') => ({ method, headers: { authorization: 'Bearer tok', ...h }, query: {} })
 function reponse () {
   const r = { code: null, body: null, entetes: {}, headersSent: false }
   r.setHeader = (k, v) => { r.entetes[String(k).toLowerCase()] = v }
@@ -219,12 +219,23 @@ test('un X-Compte mal formé reste refusé, même pour le fondateur', async () =
 
 // ─── 5. Une panne Auth est un 503 ───────────────────────────────────────────
 
-test('panne Auth pendant la vérification du fondateur : 503, jamais un accès', async () => {
+test('panne Auth pendant la vérification du fondateur (e-mail inconnu) : 503, jamais un accès', async () => {
+  // `userId` fourni par l'endpoint (session déjà vérifiée ailleurs) : l'e-mail
+  // n'est pas connu, il faut le demander à Auth — et Auth est en panne.
   const { mod } = charger({ panneAuth: true })
+  const res = reponse()
+  const g = await mod.requirePermission(req({ 'x-compte': HOTE_A }), res, { domaine: 'reservations', niveau: 'read', compteDelegue: true, userId: FONDATEUR })
+  assert.equal(g.ok, false)
+  assert.equal(res.code, 503)
+})
+
+test('constat 5 : e-mail de session connu -> aucun appel Auth admin, même pour refuser un intrus', async () => {
+  const { mod, appels } = charger({ user: INTRUS, panneAuth: true })
   const res = reponse()
   const g = await mod.requirePermission(req({ 'x-compte': HOTE_A }), res, { domaine: 'reservations', niveau: 'read', compteDelegue: true })
   assert.equal(g.ok, false)
-  assert.equal(res.code, 503)
+  assert.equal(res.code, 403, "une panne d'Auth admin ne transforme pas le refus en 503")
+  assert.equal(appels.getUserById, 0)
 })
 
 // ─── 6. Un profil réel l'emporte ────────────────────────────────────────────
@@ -250,7 +261,8 @@ test('contexteDEcran : fondateur + X-Compte = A -> contexte en lecture sur A', a
   const P = require('../lib/permissions')
   assert.equal(P.peutLire(c.contexte, 'messages'), true)
   assert.equal(P.peutEcrire(c.contexte, 'messages'), false)
-  assert.equal(appels.getUserById, 1, "l'e-mail lu par compteDemande est réutilisé")
+  assert.equal(appels.getUserById, 0, "l'e-mail de la session suffit : aucun appel Auth admin")
+  assert.equal(c.lectureAdmin, true)
 })
 
 test('contexteDEcran : un intrus + X-Compte = A -> 403', async () => {
@@ -261,10 +273,88 @@ test('contexteDEcran : un intrus + X-Compte = A -> 403', async () => {
   assert.equal(res.code, 403)
 })
 
-test('contexteDEcran : panne Auth -> 503', async () => {
-  const { mod } = charger({ panneAuth: true })
+test('contexteDEcran : un intrus sans profil n’entraîne aucun appel Auth admin (Auth en panne : 403, pas 503)', async () => {
+  const { mod, appels } = charger({ user: INTRUS, panneAuth: true })
   const res = reponse()
   const c = await mod.contexteDEcran(req({ 'x-compte': HOTE_A }), res)
   assert.equal(c.ok, false)
-  assert.equal(res.code, 503)
+  assert.equal(res.code, 403)
+  assert.equal(appels.getUserById, 0)
+})
+
+// ─── 8. Constat 1 de la review : la MÉTHODE, en plus du niveau ──────────────
+
+for (const methode of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+  test(`constat 1 : lecture admin + ${methode} sur une garde \`read\` -> 403 « Lecture seule »`, async () => {
+    const { mod } = charger()
+    const res = reponse()
+    const g = await mod.requirePermission(req({ 'x-compte': HOTE_A }, methode), res, { domaine: 'reservations', niveau: 'read', compteDelegue: true })
+    assert.equal(g.ok, false)
+    assert.equal(res.code, 403)
+    assert.deepEqual(res.body, { error: 'Lecture seule' })
+  })
+  test(`constat 1 : lecture admin + ${methode} sur un bien de A en \`read\` -> 403`, async () => {
+    const { mod } = charger()
+    const res = reponse()
+    const g = await mod.requirePermission(req({ 'x-compte': HOTE_A }, methode), res, { domaine: 'reservations', niveau: 'read', bien: BIEN_A.id, bienRequis: true })
+    assert.equal(g.ok, false)
+    assert.equal(res.code, 403)
+  })
+  test(`constat 2 : contexteDEcran en lecture admin + ${methode} -> 403 « Lecture seule »`, async () => {
+    const { mod } = charger()
+    const res = reponse()
+    const c = await mod.contexteDEcran(req({ 'x-compte': HOTE_A }, methode), res)
+    assert.equal(c.ok, false)
+    assert.equal(res.code, 403)
+    assert.deepEqual(res.body, { error: 'Lecture seule' })
+  })
+}
+
+test('constat 1 : HEAD passe comme GET, et la garde le DIT (`lectureAdmin`)', async () => {
+  const { mod } = charger()
+  const res = reponse()
+  const g = await mod.requirePermission(req({ 'x-compte': HOTE_A }, 'HEAD'), res, { domaine: 'reservations', niveau: 'read', compteDelegue: true })
+  assert.equal(g.ok, true)
+  assert.equal(g.lectureAdmin, true)
+})
+
+test('constat 1 : un intrus en POST garde son refus ordinaire (il n’apprend pas « lecture seule »)', async () => {
+  const { mod } = charger({ user: INTRUS })
+  const res = reponse()
+  await mod.requirePermission(req({ 'x-compte': HOTE_A }, 'POST'), res, { domaine: 'reservations', niveau: 'read', compteDelegue: true })
+  assert.equal(res.code, 403)
+  assert.deepEqual(res.body, { error: 'Droits insuffisants sur ce compte' })
+})
+
+test('un titulaire sur son propre compte n’a pas `lectureAdmin`', async () => {
+  const { mod } = charger({ user: HOTE_A })
+  const res = reponse()
+  const g = await mod.requirePermission(req({}, 'POST'), res, { domaine: 'reservations', niveau: 'write' })
+  assert.equal(g.ok, true)
+  assert.equal(g.lectureAdmin, false)
+})
+
+// ─── 9. Constat 4 : un profil RÉEL inactif reste un refus ───────────────────
+
+for (const [cas, profil] of [
+  ['désactivé', { id: 'p9', account_user_id: HOTE_A, member_user_id: FONDATEUR, active: false, accepted_at: '2026-09-01' }],
+  ['invitation en attente', { id: 'p9', account_user_id: HOTE_A, member_user_id: FONDATEUR, active: true, accepted_at: null }]
+]) {
+  test(`constat 4 : fondateur avec un profil réel ${cas} sur A -> 403 partout`, async () => {
+    const { mod } = charger({ profils: [profil], permissions: [{ profile_id: 'p9', property_scope: 'all', reservations: 'write' }] })
+    const r1 = reponse()
+    assert.equal((await mod.requirePermission(req({ 'x-compte': HOTE_A }), r1, { domaine: 'reservations', niveau: 'read', compteDelegue: true })).ok, false)
+    assert.equal(r1.code, 403)
+    const r2 = reponse()
+    assert.equal((await mod.contexteDEcran(req({ 'x-compte': HOTE_A }), r2)).ok, false)
+    assert.equal(r2.code, 403)
+  })
+}
+
+// ─── 10. Constat 3 : `compteDemande` hors des gardes (api/grok.js) ──────────
+
+test('constat 3 : compteDemande sans option refuse le fondateur (l’appel IA reste imputé à lui)', async () => {
+  const { mod } = charger()
+  const d = await mod.compteDemande(req({ 'x-compte': HOTE_A }), FONDATEUR)
+  assert.deepEqual(d, { refus: true })
 })

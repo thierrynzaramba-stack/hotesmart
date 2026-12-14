@@ -23,17 +23,21 @@ const HOTE = '76dd9e9e-ec14-429f-a806-0deacb5f01e4'
 
 function harnais () {
   const dom = new JSDOM('<!doctype html><html><body><main>page</main></body></html>')
-  const magasin = new Map()
-  const stockage = {
-    getItem: (k) => (magasin.has(k) ? magasin.get(k) : null),
-    setItem: (k, v) => { magasin.set(k, String(v)) },
-    removeItem: (k) => { magasin.delete(k) }
-  }
+  // ⚠ DEUX STOCKAGES DISTINCTS (constat 6 de la review) : avec un seul magasin
+  // pour les deux, passer la lecture admin en `localStorage` — qui survit à
+  // l'onglet — laissait ce fichier au vert.
+  const fabriquer = (m) => ({
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => { m.set(k, String(v)) },
+    removeItem: (k) => { m.delete(k) }
+  })
+  const magasin = new Map()        // sessionStorage
+  const magasinLocal = new Map()   // localStorage
   const lectures = { profiles: 0 }
   const navigation = { href: null, recharge: 0 }
   const sandbox = {
-    sessionStorage: stockage,
-    localStorage: stockage,
+    sessionStorage: fabriquer(magasin),
+    localStorage: fabriquer(magasinLocal),
     document: dom.window.document,
     window: { location: {
       reload: () => { navigation.recharge++ },
@@ -54,7 +58,7 @@ function harnais () {
   const script = `${corps}\n;globalThis.__mod = { chargerContexte, reinitialiser, basculerVers, compteCourant, moi, estTitulaire, peutLire, peutEcrire, biensAutorises, enteteCompte, entrerLectureAdmin, quitterLectureAdmin, lectureAdmin }`
   vm.createContext(sandbox)
   new vm.Script(script).runInContext(sandbox)
-  return { mod: sandbox.__mod, magasin, document: dom.window.document, navigation, lectures }
+  return { mod: sandbox.__mod, magasin, magasinLocal, document: dom.window.document, navigation, lectures }
 }
 
 test('lecture admin : le compte courant devient celui de l’hôte, en LECTURE seule', async () => {
@@ -72,6 +76,8 @@ test('lecture admin : le compte courant devient celui de l’hôte, en LECTURE s
   assert.equal(h.mod.enteteCompte()['X-Compte'], HOTE, 'les requêtes DEMANDENT ce compte')
   assert.deepEqual({ ...h.mod.lectureAdmin() }, { nom: 'Jean Exemple', email: 'a@exemple.test' })
   assert.equal(h.lectures.profiles, 0, 'aucune lecture de profil : le serveur décide')
+  assert.ok(h.magasin.has('hs.lecture_admin'), 'en sessionStorage : elle meurt avec l’onglet')
+  assert.ok(![...h.magasinLocal.keys()].some(k => k.includes('lecture_admin')), 'jamais en localStorage')
 })
 
 test('lecture admin : le bandeau est posé en tête, sans HTML injecté', async () => {
@@ -151,4 +157,48 @@ test('la page admin : noindex, garde-fou de compte propre, lecture admin termin�
   const iQuitter = html.indexOf('quitterLectureAdmin()')
   const iGarde = html.search(/await\s+exigerCompteProprePage\s*\(/)
   assert.ok(iQuitter > 0 && iGarde > iQuitter, 'la lecture admin se termine AVANT le garde-fou')
+})
+
+// ─── Constat 8 de la review : le cache d'écran ne garde rien de l'hôte ──────
+
+const SOURCE_CACHE = fs.readFileSync(path.join(racine, 'shared/cache-ecran.js'), 'utf8')
+function cacheEcran () {
+  const session = new Map()
+  const local = new Map()
+  const fab = (m) => ({
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => { m.set(k, String(v)) },
+    removeItem: (k) => { m.delete(k) },
+    key: (i) => [...m.keys()][i] || null,
+    get length () { return m.size }
+  })
+  const sandbox = { sessionStorage: fab(session), localStorage: fab(local), JSON, Date, console }
+  const corps = SOURCE_CACHE.replace(/^export (async function|function|const|let)/gm, '$1')
+  vm.createContext(sandbox)
+  new vm.Script(`${corps}\n;globalThis.__c = { ecrire, lire }`).runInContext(sandbox)
+  return { c: sandbox.__c, session, local }
+}
+
+test('constat 8 : en lecture admin, les écrans de l’hôte ne s’écrivent PAS dans le cache persistant', () => {
+  const { c, session, local } = cacheEcran()
+  session.set('hs.lecture_admin', JSON.stringify({ moi: MOI, compte: HOTE }))
+  assert.equal(c.ecrire('aujourdhui', MOI, HOTE.toUpperCase(), { a: 1 }), false)
+  assert.equal(local.size, 0, 'rien en localStorage')
+  assert.equal(c.lire('aujourdhui', MOI, HOTE), null)
+  // Son propre compte, dans le même onglet : le cache fonctionne comme avant.
+  assert.equal(c.ecrire('aujourdhui', MOI, MOI, { a: 1 }), true)
+  assert.ok(c.lire('aujourdhui', MOI, MOI))
+})
+
+test('constat 8 : hors lecture admin, le cache d’un compte délégué fonctionne comme avant', () => {
+  const { c } = cacheEcran()
+  assert.equal(c.ecrire('aujourdhui', MOI, HOTE, { a: 1 }), true)
+  assert.ok(c.lire('aujourdhui', MOI, HOTE))
+})
+
+test('la clé de la lecture admin est la MÊME dans les deux modules', () => {
+  const k1 = (SOURCE.match(/const CLE_LECTURE_ADMIN = '([^']+)'/) || [])[1]
+  const k2 = (SOURCE_CACHE.match(/const CLE_LECTURE_ADMIN = '([^']+)'/) || [])[1]
+  assert.ok(k1)
+  assert.equal(k1, k2)
 })

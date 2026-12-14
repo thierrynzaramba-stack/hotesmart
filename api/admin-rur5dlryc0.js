@@ -20,7 +20,7 @@
 // POST { action: 'voir', compte }  -> { ok, compte, nom, email } | { ok, propre: true }
 
 const { createClient } = require('@supabase/supabase-js')
-const { posterEnTetesPrives, UUID_RE } = require('../lib/require-permission')
+const { posterEnTetesPrives, requirePermission, UUID_RE } = require('../lib/require-permission')
 const A = require('../lib/admin-comptes')
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
@@ -32,10 +32,23 @@ const jourDeParis = () =>
 
 const introuvable = (res) => res.status(404).json({ error: 'Introuvable' })
 
+// Une reponse qui n'envoie RIEN : la garde partagee y ecrit son 401, et
+// l'endpoint le remplace par son 404 (D3).
+function reponseMuette () {
+  const m = { headersSent: false, setHeader () {}, status () { return m }, json () { m.headersSent = true; return m } }
+  return m
+}
+
 /**
- * La porte. Rend l'utilisateur Auth du fondateur, ou null — et alors RIEN n'a
- * ete lu en base. `FOUNDER_EMAIL` est relu a chaque appel (une garde figee au
+ * La porte. Rend `{ id, email }` du fondateur, ou null — et alors RIEN n'a ete
+ * lu en base. `FOUNDER_EMAIL` est relu a chaque appel (une garde figee au
  * demarrage a froid se trompe toute la vie de l'instance).
+ *
+ * ⚠ LA SESSION EST VERIFIEE PAR LA GARDE PARTAGEE (`requirePermission`,
+ * domaine `titulaire`), pas a la main : un point unique, eprouve avec le reste
+ * du module, et que le recensement des endpoints reconnait
+ * (tests/cache-prive-endpoints.test.js). Sa reponse est MUETTE : son 401 devient
+ * notre 404. Sans `bien` ni `compteDelegue`, cette garde ne lit rien en base.
  */
 async function gardeFondateur (req) {
   const attendu = String(process.env.FOUNDER_EMAIL || '').trim().toLowerCase()
@@ -43,23 +56,15 @@ async function gardeFondateur (req) {
     console.error('[admin] FOUNDER_EMAIL absent de la configuration')
     return null
   }
-  const jeton = String((req.headers || {}).authorization || '').replace(/^Bearer\s+/i, '').trim()
-  if (!jeton) return null
-  let user = null
-  try {
-    const { data, error } = await supabase.auth.getUser(jeton)
-    if (error || !data || !data.user) return null
-    user = data.user
-  } catch {
-    return null
-  }
-  if (String(user.email || '').trim().toLowerCase() !== attendu) return null
+  const garde = await requirePermission(req, reponseMuette(), { domaine: 'titulaire' })
+  if (!garde || !garde.ok) return null
+  if (String(garde.email || '').trim().toLowerCase() !== attendu) return null
   // ⚠ UN COMPTE BASCULE N'OUVRE RIEN : la page lit TOUS les comptes sous
   // l'identite du fondateur, un en-tete qui demanderait un autre compte n'a
   // rien a faire ici.
   const xc = (req.headers || {})['x-compte']
-  if (xc && String(xc).trim().toLowerCase() !== String(user.id).toLowerCase()) return null
-  return user
+  if (xc && String(xc).trim().toLowerCase() !== String(garde.userId).toLowerCase()) return null
+  return { id: garde.userId, email: garde.email }
 }
 
 module.exports = async function handler (req, res) {

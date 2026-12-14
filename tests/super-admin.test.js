@@ -97,8 +97,19 @@ function charger ({ lignes = {}, utilisateurs = UTILISATEURS, getUser = null, li
   const absSdk = require.resolve('@supabase/supabase-js')
   require('@supabase/supabase-js')
   require.cache[absSdk].exports.createClient = () => client
+  // La garde partagée, doublée : session par `client.auth.getUser`, domaine
+  // `titulaire` sans ressource (donc aucune lecture en base), 401 sinon.
+  const gardes = []
   doubler('../lib/require-permission', {
     posterEnTetesPrives: (res) => { res.setHeader('Cache-Control', 'private, no-store') },
+    requirePermission: async (req, res, opts) => {
+      gardes.push(opts)
+      const jeton = String((req.headers || {}).authorization || '').replace(/^Bearer\s+/i, '')
+      if (!jeton) { res.status(401).json({ error: 'Non autorisé' }); return { ok: false } }
+      const { data, error } = await client.auth.getUser(jeton)
+      if (error || !data || !data.user) { res.status(401).json({ error: 'Session invalide' }); return { ok: false } }
+      return { ok: true, userId: data.user.id, email: data.user.email, accountUserId: data.user.id }
+    },
     UUID_RE: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
   })
   delete require.cache[require.resolve('../lib/admin-comptes')]
@@ -116,7 +127,7 @@ function charger ({ lignes = {}, utilisateurs = UTILISATEURS, getUser = null, li
     return res
   }
   const restaurer = () => { process.env = avant }
-  return { appeler, requetes, rpcs, appelsAuth, restaurer }
+  return { appeler, requetes, rpcs, appelsAuth, gardes, restaurer }
 }
 
 const BASE = {
@@ -163,6 +174,9 @@ test('porte : le fondateur passe, e-mail comparé sans la casse', async () => {
     const res = await h.appeler()
     assert.equal(res.code, 200)
     assert.ok(Array.isArray(res.body.comptes))
+    // La garde PARTAGÉE, en domaine `titulaire`, sans ressource ni délégation :
+    // c'est ce qui garantit qu'elle ne lit rien en base avant de refuser.
+    assert.deepEqual(h.gardes, [{ domaine: 'titulaire' }])
   } finally { h.restaurer() }
 })
 
