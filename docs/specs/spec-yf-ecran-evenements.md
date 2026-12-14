@@ -2242,3 +2242,41 @@ survol devient l'appui long, comme pour les séjours (4b).
 2. **Le serveur** : lecture dans l'écran, champ par nuit, liste sans calcul.
 3. **La page** : ligne, survol, verdict, couche, légende, alerte, téléphone.
    Recette avec Thierry, mesure APRÈS.
+
+### 20.10 Review de l'étape 1 (14 décembre 2026)
+
+Review de `c3b5b998` (la table, le writer, le branchement, le rattrapage) —
+arbre `/home/claude/hotesmart-4c`, branche `yf-evenements-4c`, plage
+`7fdd8d4f38688f42494a4745f5dc4576244e2a2d..c3b5b9980279befbadc6c9a03f20441d0ccc814f`
+(10 fichiers). **Aucun constat de sécurité.** Mesures de la review : la
+migration jouée deux fois sur un Postgres 16 jetable (rejouable), 377 lignes
+calculées sur 8 calendriers aux captures décalées insérées dans la vraie
+table sans violer une contrainte ; 73 tests verts sur les 4 fichiers du diff ;
+horloge décalée J+5, 30, 60, 200, 400 sans rouge. Huit constats, corrigés en
+`aacd874275f09c4b2f9ae44b4a8f3878dcac11f5` sans nouvelle review (aucun n'est
+de sécurité) :
+
+| # | constat | correctif |
+|---|---|---|
+| 1 | le contrôle de la migration attendait 11 colonnes, la table en a 12 (`comparables_total`) : rouge sur une migration juste, mesuré sur PG16 | les 12 colonnes nommées une à une ; un test compare cette liste à ce que le writer écrit |
+| 2 | un passage incomplet (6 calendriers sur 8 en 503, mesuré) écrivait un lot de 2 comparables sans aucune médiane et purgeait le lot complet — pour un mois, le logement comptant comme « fait » | un échec PASSAGER de calendrier (tout sauf 404) garde le lot en place et le dit au journal ; un 404 (annonce retirée) ne bloque rien |
+| 3 | le rattrapage prenait la fraîcheur du cache (90 j) et non celle du relevé (28 j) : une capture de deux mois faisait reculer « relevé le » ; le test ne voyait pas l'écart (contre-épreuve à 28 : verte) | `calendriersDuCache` exige sa fraîcheur ; le script passe `FRAICHEUR_RELEVE_JOURS` ; le test exige l'écart d'une capture de 40 jours |
+| 4 | la garde de troncature du script (`.limit(2001)`) ne pouvait pas mordre : PostgREST plafonne à 1000 | lecture des retenus paginée par curseur (`id`), testée au-delà de 1000. Même défaut dans `releverSiDu` : **dette 199** |
+| 5 | un lot non nul mais sans nuit faisait tomber le script (`TypeError` sur `nuits[0]`) | `resumerLesNuits` rend `null` quand aucune nuit n'est mesurée — plus de lot vide, plus de purge pour rien |
+| 6 | le point 5 du contrôle ne vérifiait que la lecture (`select`) : un `grant insert` passait | les quatre droits, pour `anon` et pour `authenticated` |
+| 7 | `2027-02-30` passait `estJour`, et un prix au-delà de l'`integer` levait : une ligne refusée fait refuser le lot entier | un jour se vérifie par aller-retour de date ; un prix au-delà de la borne du type n'est pas un prix |
+| 8 | le test « aucun client AirROI » ne lisait que le texte du script | le script TOURNE dans un processus enfant (`tests/outils/banc-resumer-nuits.js`) : `fetch` et `creerClient` fermés, Supabase en double ; à blanc rien, `--go` un lot, dates posées sur l'horloge de l'enfant |
+
+**Hors de la plage, préexistant, que 4c amplifiait** (constat 9) : un logement
+relevé en cours de mois rejoue au mois suivant des doublons servis par le
+cache, écrit 0 ligne, n'est jamais « fait », et retient les autres jusqu'à ce
+que la capture dépasse 28 jours — **dette 198**. 4c n'en est pas la cause, mais
+réécrivait ~365 lignes et une purge à chacun de ces passages : le writer lit
+désormais le lot en place et ne réécrit pas le même lot (même capture, même
+nombre de calendriers), ni ne remplace jamais un lot plus récent. `--forcer`
+(script) passe outre le premier garde seulement. Constat 10 (`dejaFaits`
+plafonné à 1000, calcul seulement, non mesuré en base) : **dette 199**.
+
+Après correctifs : suite complète 10968/10968 ; horloge décalée J+5 à J+400
+sans rouge sur les fichiers touchés ; chaque correctif contre-éprouvé par
+mutation (le test rougit quand on retire le correctif).
