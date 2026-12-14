@@ -2112,16 +2112,27 @@ ce qui existe réellement ».
 - **Table** `comparables_nuits` : `property_id` (uuid, référence `properties`),
   `nuit` (date), `releve_le` (date de la capture), `mediane_cents`,
   `min_cents`, `max_cents`, `comparables_mesures` (annonces qui portent cette
-  nuit), `comparables_avec_prix`, `indisponibles`, `motif` (texte, **avec le
+  nuit), `comparables_avec_prix`, `indisponibles`, `comparables_total`
+  (calendriers du lot : « mes 8 comparables »), `motif` (texte, **avec le
   `null`, jamais à côté**), `created_at`. Clé `(property_id, nuit,
   releve_le)`. **RLS active, aucune policy, `revoke all`** : tout passe par
   l'endpoint, clé de service. Migration `2026-12-14-comparables-nuits`,
   staging puis prod, prouvée par script ; Thierry colle le SQL (lignes courtes).
 - **Writer unique** `lib/marche/comparables-nuits.js`, fonctions **pures** pour
-  le calcul (`resumerLesNuits({ calendriers, releveLe })`), une fonction
-  d'écriture. Appelé **par le relevé mensuel**, sur les calendriers qu'il vient
-  de lire — **aucun appel AirROI de plus**. Une écriture par logement et par
-  relevé ; les relevés de plus de 90 jours sont purgés par le writer.
+  le calcul (`resumerLesNuits({ calendriers })`), une fonction d'écriture
+  (`ecrireLesNuits`). Appelé **par le relevé mensuel**, sur les calendriers
+  qu'il vient de lire — **aucun appel AirROI de plus**. ⚠ **Un logement ne
+  garde que son DERNIER relevé** (correction du 14 décembre, avant tout code :
+  la version écrite d'abord disait « purgés à 90 jours », mais la page ne lit
+  que le dernier, et garder les autres ne servait personne). Le writer
+  **écrit d'abord, purge ensuite** les autres `releve_le` du logement : dans
+  l'autre ordre, une écriture en échec laisserait le logement sans aucune
+  ligne. Une purge en échec laisse deux relevés côte à côte et se dit ; le
+  lecteur prend, nuit par nuit, le `releve_le` le plus récent.
+  **`releve_le` = la capture la plus ANCIENNE du lot** : la page dit « relevé
+  le … » sans rajeunir un lot fait de captures d'âges différents.
+  **Isolé dans le relevé** : un échec du résumé se dit dans le journal du
+  cron, il ne retient ni les relevés mensuels ni le marqueur.
 - **Le calcul d'une nuit** :
   - **mesurée** si au moins une annonce la porte ;
   - **médiane** des `rate` > 0 des annonces qui la portent, **disponibles ou
@@ -2130,10 +2141,15 @@ ce qui existe réellement ».
     (`HOTES_MIN_DATE`) ;
   - **indisponibles** = `available === false` (pas `!available` : un champ
     absent n'est pas une nuit indisponible, comme dans `lignesFutures`) ;
-  - le passé du calendrier (avant la date de capture) est écarté.
+  - le passé de **chaque** calendrier (avant **sa** date de capture, jour de
+    Paris) est écarté ;
+  - une annonce qui répète un jour ne compte qu'une fois pour cette nuit.
 - **Rattrapage** : `scripts/resumer-comparables-nuits.js`, à blanc puis
   `--go`, lit les calendriers **déjà en cache** (`airroi_cache`, aucun appel
-  payé) pour remplir la table sans attendre le relevé suivant.
+  payé) pour remplir la table sans attendre le relevé suivant. Même clé que le
+  client (`cleCanonique`, un test le garde) et même fraîcheur (90 jours). Il
+  tourne sur staging **et** sur la production, puisqu'il ne dépense rien ; une
+  base non nommée est refusée.
 
 ### 20.4 Ce que montre chaque nuit (la ligne « C » du §16.2, point 3)
 

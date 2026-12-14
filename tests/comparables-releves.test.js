@@ -169,6 +169,9 @@ function faireBase ({ retenus = [], dejaFaits = [], erreurUpsert = null, depense
         eq (c, v) { vu.filtres.push(['eq', c, v]); return q },
         in (c, v) { vu.filtres.push(['in', c, v]); return q },
         gte (c, v) { vu.filtres.push(['gte', c, v]); return q },
+        neq (c, v) { vu.filtres.push(['neq', c, v]); return q },
+        // La purge du resume par nuit (4c) : retenue, et sans erreur.
+        delete () { vu.purges = (vu.purges || []).concat(table); return q },
         limit () { return Promise.resolve(rep()) },
         upsert (lignes, opts) {
           vu.upserts.push({ table, lignes, opts })
@@ -331,10 +334,14 @@ test("LE TEST QUI COMPTE : le compte rendu dit ce que la BASE a accepte", async 
         gte () { return q },
         limit () { return Promise.resolve(rep()) },
         upsert (lignes) {
-          vu.upserts.push(lignes)
+          // Seuls les releves comptent ici ; le resume par nuit (4c) ecrit
+          // dans sa propre table, apres eux.
+          if (table === 'comparables_releves') vu.upserts.push(lignes)
           // La base n accepte RIEN : tout etait deja en place.
           return { select: () => Promise.resolve({ data: [], error: null }) }
         },
+        neq () { return q },
+        delete () { return q },
         then (r) { return Promise.resolve(rep()).then(r) }
       }
       return q
@@ -379,7 +386,15 @@ function baseAvecDepense (annoncesDejaRelevees, { retenus = [RETENU] } = {}) {
         in (c, v) { if (estReleves) vu.filtresReleves.push(['in', c, v]); return q },
         gte (c, v) { if (estReleves) vu.filtresReleves.push(['gte', c, v]); return q },
         limit () { return Promise.resolve(rep()) },
-        upsert (lignes) { vu.upserts.push(lignes); return { select: () => Promise.resolve({ data: lignes.map((_, i) => ({ id: i })), error: null }) } },
+        upsert (lignes) {
+          // Seuls les releves comptent ici ; le resume par nuit (4c) ecrit
+          // dans sa propre table, apres eux.
+          if (estReleves) vu.upserts.push(lignes)
+          else vu.nuits = (vu.nuits || []).concat([lignes])
+          return { select: () => Promise.resolve({ data: lignes.map((_, i) => ({ id: i })), error: null }) }
+        },
+        neq () { return q },
+        delete () { return q },
         then (r) { return Promise.resolve(rep()).then(r) }
       }
       const rep = () => {
