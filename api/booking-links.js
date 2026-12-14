@@ -21,7 +21,8 @@
 
 const crypto = require('crypto')
 const { createClient } = require('@supabase/supabase-js')
-const { requirePermission } = require('../lib/require-permission')
+const { requirePermission, posterEnTetesPrives } = require('../lib/require-permission')
+const { compterRequetes, requetesJusquIci } = require('../lib/compte-requetes')
 const { raisonNonVendable } = require('../lib/moteur-reservation')
 const { POLITIQUES } = require('../lib/email-voyageur')
 const { adressePublique } = require('../lib/adresse-publique')
@@ -69,7 +70,46 @@ function coefficientValide (v) {
   return Number.isFinite(n) && n > 0 && n <= 1000
 }
 
+// ⚠ LECTURES BORNÉES, ET UNE BORNE ATTEINTE REFUSE (case performance, point 6 ;
+// spec-pages-v5.md §3.3). PostgREST rend 1000 lignes SANS erreur : une liste
+// tronquée en silence montrerait à l'hôte un logement sans ses liens — et il en
+// créerait un second pour une adresse qui vend déjà. On lit une ligne de plus
+// que la borne : si elle vient, on refuse plutôt que d'afficher faux.
+// ⚠ LA BORNE + 1 NE DÉPASSE JAMAIS 1000, le plafond de PostgREST (constat 1 de
+// la relecture du lot) : une première version lisait `limit(5001)`, que
+// PostgREST ramène à 1000 SANS ERREUR — la garde ne mordait donc jamais, et la
+// liste se tronquait en silence au-delà de 1000 liens.
+const BIENS_MAX = 500
+const LIENS_MAX = 999
+
+function borne (lignes, max, quoi) {
+  const l = lignes || []
+  if (l.length > max) throw new Error(`borne_atteinte:${quoi}:${max}`)
+  return l
+}
+
+// L'en-tête ne casse jamais une réponse (même règle que posterEnTetesPrives).
+function poserServerTiming (res, t0) {
+  try {
+    if (res && typeof res.setHeader === 'function' && !res.headersSent) {
+      res.setHeader('Server-Timing', `total;dur=${Date.now() - t0};desc="${requetesJusquIci()} requêtes"`)
+    }
+  } catch { /* un en-tête ne casse pas une réponse */ }
+}
+
+// ⚠ LA REQUÊTE ENTIÈRE EST COMPTÉE (même règle que api/serrures.js) : session,
+// garde et lectures. Un `Server-Timing` qui ne compterait que la lecture
+// annoncerait moins de requêtes qu'il n'y en a.
 module.exports = async function handler (req, res) {
+  const t0 = Date.now()
+  await compterRequetes(() => gerer(req, res, t0))
+}
+
+async function gerer (req, res, t0) {
+  // ⚠ PRIVÉ AVANT LE PREMIER REFUS, LE 405 COMPRIS (case performance, point 4 ;
+  // dette 90). Le 405 partait sans en-tête : une réponse de compte doit dire
+  // `private, no-store` quel que soit le chemin qui la produit.
+  posterEnTetesPrives(res)
   if (req.method === 'OPTIONS') return res.status(204).end()
   if (!['GET', 'POST', 'PATCH'].includes(req.method)) {
     return res.status(405).json({ error: 'methode_non_autorisee' })
@@ -83,23 +123,25 @@ module.exports = async function handler (req, res) {
     const garde = await requirePermission(req, res, { domaine: 'reglages', niveau: 'read' })
     if (!garde.ok) return
     try {
-      const { data: biens, error: eB } = await supabase
+      const { data: lus, error: eB } = await supabase
         .from('properties')
         .select('id, name, base_price, currency, capacity, cancellation_policy, provider, provider_property_id, provider_room_type_id, provider_rate_plan_id, inventory_units, archive_le')
-        .eq('user_id', garde.accountUserId).order('name')
+        .eq('user_id', garde.accountUserId).order('name').limit(BIENS_MAX + 1)
       if (eB) throw new Error(eB.message)
+      const biens = borne(lus, BIENS_MAX, 'properties')
 
-      const ids = (biens || []).map(b => b.id)
+      const ids = biens.map(b => b.id)
       let liens = []
       if (ids.length) {
         const { data, error } = await supabase.from('booking_links')
-          .select('*').in('property_id', ids).order('created_at')
+          .select('*').in('property_id', ids).order('created_at').limit(LIENS_MAX + 1)
         if (error) throw new Error(error.message)
-        liens = data || []
+        liens = borne(data, LIENS_MAX, 'booking_links')
       }
 
+      poserServerTiming(res, t0)
       return res.status(200).json({
-        biens: (biens || []).map(b => ({
+        biens: biens.map(b => ({
           id: b.id, nom: b.name, devise: b.currency || 'EUR',
           prix_de_base: b.base_price, capacite: b.capacity,
           politique: b.cancellation_policy || 'non_remboursable',
@@ -243,9 +285,9 @@ module.exports = async function handler (req, res) {
 
     // ─── Les liens d'un bien ────────────────────────────────────────────────
     const { data, error } = await supabase.from('booking_links')
-      .select('*').eq('property_id', bien.id).order('created_at')
+      .select('*').eq('property_id', bien.id).order('created_at').limit(LIENS_MAX + 1)
     if (error) throw new Error(error.message)
-    return res.status(200).json({ liens: (data || []).map(lienPublic) })
+    return res.status(200).json({ liens: borne(data, LIENS_MAX, 'booking_links').map(lienPublic) })
   } catch (e) {
     console.error('[booking-links]', e.message)
     return res.status(500).json({ error: 'indisponible' })

@@ -228,6 +228,20 @@ const ATTENDU = {
   'pages/charges.html': {
     '/api/ecran/charges': 1, // l'ecran en un appel (et « Afficher plus », et les relectures apres un geste)
     '/api/charges': 1        // les GESTES seulement : envoi, confirmer, valider, trancher, supprimer, consulter
+  },
+  // ⚠ LA PAGE RÉSERVATION DIRECTE ENTRE DANS CE TEST LE 13 DÉCEMBRE 2026, avec
+  // son passage en V5 (spec-pages-v5.md §3.3). Mesure AVANT en production le
+  // même jour : 9 appels au chargement (`membres`, `booking-links`, et
+  // 7 lectures Supabase de l'ancien menu). APRÈS : UN site d'appel, une
+  // constante `API` qui sert la liste au chargement ET les gestes (créer,
+  // renommer, coefficient, révoquer, conditions) — eux ne partent qu'au clic.
+  // ⚠ RÈGLE 19 : CETTE LIGNE EST VERTE CONTRE L'ANCIENNE PAGE (mesuré sur
+  // `44d6a75a`), parce que son script n'avait déjà qu'un site d'appel : ses
+  // huit autres appels venaient de `components/sidebar.js`, que ce test ne lit
+  // pas. C'est une garde de NON-RÉGRESSION ; le gain se mesure en recette
+  // (Resource Timing, spec §3.3 point 8), pas ici.
+  'apps/reservation-directe/index.html': {
+    '/api/booking-links': 1
   }
 }
 

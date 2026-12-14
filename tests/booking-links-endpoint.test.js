@@ -28,6 +28,12 @@ function table (nom) {
     eq (c, v) { q.filtres[c] = v; return chaine },
     in (c, v) { q.filtres[c + '@'] = v; return chaine },
     order () { return chaine },
+    // La borne est ENREGISTRÉE et APPLIQUÉE comme PostgREST : au-delà, des
+    // lignes manquent sans erreur — c'est ce que la garde de borne doit voir.
+    // ⚠ ET PLAFONNÉE À 1000 COMME LE VRAI (REVIEW.md règle 22 ; constat 1 de
+    // la relecture du lot V5) : un double qui rendait `limit(5001)` lignes
+    // validait une garde qui ne mordait jamais en production.
+    limit (n) { q.limite = Math.min(n, 1000); return chaine },
     update (m) { q.maj = m; etat.ecritures.push({ table: nom, maj: m, filtres: q.filtres }); return chaine },
     insert (r) { q.insert = r; etat.ecritures.push({ table: nom, insert: r }); return chaine },
     async maybeSingle () {
@@ -43,11 +49,12 @@ function table (nom) {
       return { data: null, error: null }
     },
     then (res) {
-      if (nom === 'properties') return res({ data: etat.biens, error: null })
+      const coupe = (l) => q.limite ? l.slice(0, q.limite) : l
+      if (nom === 'properties') return res({ data: coupe(etat.biens), error: null })
       if (nom === 'booking_links') {
         const sel = etat.liens.filter(x => Object.entries(q.filtres)
           .every(([c, v]) => c.endsWith('@') ? v.includes(x[c.slice(0, -1)]) : String(x[c]) === String(v)))
-        return res({ data: sel, error: null })
+        return res({ data: coupe(sel), error: null })
       }
       return res({ data: [], error: null })
     }
@@ -59,6 +66,7 @@ const origine = Module._load
 Module._load = function (d) {
   if (d === '@supabase/supabase-js') return { createClient: () => ({ from: table }) }
   if (d === '../lib/require-permission') return {
+    posterEnTetesPrives: (rs) => { if (rs && rs.setHeader) rs.setHeader('cache-control', 'private, no-store') },
     requirePermission: async (req, res, opts) => {
       etat.gardeDemandee = opts
       if (!etat.garde) { res.status(403).json({ error: 'refuse' }); return { ok: false } }
@@ -82,8 +90,11 @@ Module._load = origine
 
 function appeler (methode, query, body) {
   const req = { method: methode, query: query || {}, body: body || {} }
-  const rep = { code: 0, corps: null }
-  const res = { status (c) { rep.code = c; return res }, json (o) { rep.corps = o; return res }, end () { return res } }
+  const rep = { code: 0, corps: null, entetes: {} }
+  const res = {
+    status (c) { rep.code = c; return res }, json (o) { rep.corps = o; return res }, end () { return res },
+    setHeader (k, v) { rep.entetes[k.toLowerCase()] = v }
+  }
   return handler(req, res).then(() => rep)
 }
 
@@ -320,4 +331,56 @@ test('un identifiant de lien mal forme rend 404, pas 500', async () => {
     assert.equal(r.code, 404, `id « ${mauvais} »`)
     assert.equal(r.corps.error, 'lien_inconnu')
   }
+})
+
+// ─── Passage en V5 (spec-pages-v5.md §3.3) ──────────────────────────────────
+test('PRIVE AVANT LE PREMIER REFUS : le 405 porte `private, no-store`', async () => {
+  // ⚠ Dette 90 : le 405 de méthode partait SANS en-tête. Une réponse de compte
+  // dit `private, no-store` quel que soit le chemin qui la produit.
+  reinit()
+  const r = await appeler('DELETE', {})
+  assert.equal(r.code, 405)
+  assert.equal(r.entetes['cache-control'], 'private, no-store')
+})
+
+test('la liste annonce son nombre de requetes dans Server-Timing', async () => {
+  reinit()
+  etat.liens = [{ id: 'l1', property_id: 'uuid-bien', token: 't', label: 'Site', price_coefficient: 100, active: true }]
+  const r = await appeler('GET', {})
+  assert.equal(r.code, 200)
+  assert.match(r.entetes['server-timing'], /^total;dur=\d+;desc="\d+ requêtes"$/)
+})
+
+test('LE TEST QUI COMPTE : une borne atteinte REFUSE au lieu de tronquer', async () => {
+  // PostgREST rend 1000 lignes sans erreur. Une liste coupée montrerait un
+  // logement sans ses liens, et l'hôte en recréerait un pour une adresse qui
+  // vend déjà. On lit une ligne de plus que la borne : si elle vient, 500.
+  reinit()
+  etat.liens = Array.from({ length: 1500 }, (_, i) =>
+    ({ id: 'l' + i, property_id: 'uuid-bien', token: 't' + i, label: '', price_coefficient: 100, active: true }))
+  const r = await appeler('GET', {})
+  assert.equal(r.code, 500)
+  assert.equal(r.corps.error, 'indisponible')
+  const lect = etat.requetes.filter(q => q.table === 'booking_links')
+  assert.ok(lect.length && lect.every(q => q.limite === 1000), 'chaque lecture des liens est bornee a la borne + 1, sous le plafond PostgREST')
+  const props = etat.requetes.filter(q => q.table === 'properties')
+  assert.ok(props.every(q => q.limite === 501), 'la lecture des logements aussi')
+})
+
+test('sous la borne, rien ne change : 999 liens passent', async () => {
+  reinit()
+  etat.liens = Array.from({ length: 999 }, (_, i) =>
+    ({ id: 'l' + i, property_id: 'uuid-bien', token: 't' + i, label: '', price_coefficient: 100, active: true }))
+  const r = await appeler('GET', {})
+  assert.equal(r.code, 200)
+  assert.equal(r.corps.biens[0].liens.length, 999)
+})
+
+test('la lecture des liens d UN bien est bornee aussi', async () => {
+  reinit()
+  etat.liens = Array.from({ length: 1000 }, (_, i) =>
+    ({ id: 'l' + i, property_id: 'uuid-bien', token: 't' + i, label: '', price_coefficient: 100, active: true }))
+  const r = await appeler('GET', { bien: 'uuid-bien' })
+  assert.equal(r.code, 500)
+  assert.equal(r.corps.error, 'indisponible')
 })
