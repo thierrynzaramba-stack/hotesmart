@@ -162,3 +162,21 @@ Le lot touche l'**envoi au voyageur** : trois reviews au plus, la deuxième et l
 | 7 | mineur | La langue était relue à chaque tick pour un message bloqué ; une traduction était payée pour un message d'arrivée portant déjà une balise inconnue. | **Corrigé** : la langue n'est lue qu'après les gardes, et pas d'appel quand une balise inconnue est présente. Le rejeu après un refus « trop de requêtes » paie de nouveau la traduction, dans la limite du budget de refus. |
 | 8 | mineur | Le sujet de l'e-mail et la signature Beds24 restent en français. | **Hors lot**, à décider par Thierry (spec §6). |
 | 9 | mineur | La spec contenait des affirmations inexactes : la lecture Beds24, la lenteur de l'IA, le journal. | **Corrigé.** |
+
+### Review 2 (14 décembre 2026), limitée au diff des correctifs
+
+- **Arbre** : `/home/claude/hotesmart-envoi`, branche `messages-traduction-envoi`.
+- **Plage** : `7ac9b6b0af7df39827623cd749dcb6db9fed0917..6bd666d5ee483a857ef4697d36b2cf67c9389d8b`.
+- **Contrôle de l'arbre** : la review rend HEAD `6bd666d5…`. Les fichiers qu'elle cite sont dans la plage, sauf `lib/ia/journal.js` et le SDK, qu'elle a lus pour vérifier que les options de l'appel sont bien transmises.
+- **Ce qu'elle confirme** : sécurité, aucun constat ; les constats 3 et 7 de la review 1 sont bien fermés ; aucun message ne part en double ni faux. Contre-épreuve : 12 tests neufs rougissent contre `7ac9b6b`.
+- **Suite** : deux reviews sans constat de sécurité, donc tout est corrigé sans nouvelle review.
+
+| # | gravité | constat | suite |
+|---|---|---|---|
+| 1 | mineur | Une date traduite en japonais ou en chinois ajoute un nombre, le mois, et renvoie le message au français. | **Limite assumée**, écrite dans la spec §5.1 et figée par un test. Aucun voyageur de ces langues dans les mesures. |
+| 2 | mineur | Une apostrophe courbe ou une espace insécable dans l'adresse renvoyait au français tous les messages du bien. | **Corrigé** : le nom du logement et l'adresse sont comparés sans tenir compte de la typographie. Le wifi, le code et le téléphone restent comparés au caractère près, et un test couvre les deux cas. |
+| 3 | mineur | `maxRetries: 0` coupe aussi la relance sur une surcharge passagère. | **Choix gardé et écrit** dans la spec et le code : le message part toujours, au pire en français. |
+| 4 | mineur | La limite de 8 s n'a pas été mesurée. | **Mesure prévue avant le merge** : médiane et 95e centile de `ia_appels.duree_ms` (spec §11). |
+| 5 | mineur | Une valeur tapée en clair dans le modèle n'est protégée que par ses chiffres. | **Limite écrite** dans la spec §5.1. |
+| 6 | mineur | Aucun test ne prouvait que l'enveloppe du journal transmet les options de l'appel. | **Corrigé** : test ajouté dans `tests/ia-journal.test.js`. |
+| — | détail | La JSDoc de `remplacerBalises` était incomplète. | **Corrigé.** |

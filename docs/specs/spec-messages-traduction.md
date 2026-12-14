@@ -263,9 +263,21 @@ coordination).
   protégé par rien jusqu'ici. En cas d'écart, c'est le texte substitué (français,
   vérifié) qui part. Prix assumé : une amélioration légitime (« 16:00 » écrit
   « 16h ») est refusée aussi, et le message part non amélioré.
-- **Une limite de durée** : chaque appel s'arrête à 8 secondes, sans relance.
-  Une IA lente ne mange plus le cycle du cron (le message d'arrivée passe en
-  dernier pour chaque bien) ; au-delà, le message part en français.
+  Le nom du logement et l'adresse se comparent sans tenir compte de la
+  typographie (apostrophe courbe, espace insécable, tiret long). Un mot de passe,
+  un code ou un téléphone se comparent au caractère près (review 2, constat 2).
+- **Limites assumées de la garde** (review 2) :
+  - une valeur tapée en clair dans le modèle, et non posée par une balise
+    (« Wifi : soleil-couchant65 »), n'est protégée que par ses chiffres. Les
+    balises restent la façon sûre de l'écrire ;
+  - une date traduite en japonais ou en chinois ajoute un nombre (le mois) et
+    renvoie le message au français. Aucun voyageur de ces langues dans les
+    mesures du §3 ; un test fige la limite.
+- **Une limite de durée** : chaque appel s'arrête à 8 secondes, **sans relance**,
+  et c'est un choix (review 2, constat 3). Une IA lente ne mange plus le cycle
+  du cron : le message d'arrivée passe en dernier pour chaque bien. Au-delà,
+  ou sur une surcharge passagère, le message part en français, même la
+  confirmation de réservation, qui n'a pas de seconde chance. Il part toujours.
 - **Le message d'arrivée avec code** : un appel de traduction, seulement pour
   un voyageur dont la langue n'est pas le français, et jamais pour un message
   qui porte déjà une balise inconnue (il part en français, dette 137). Le code
@@ -374,6 +386,10 @@ Rien n'est retiré ni déplacé. L'original reste toujours accessible, à un cli
   défaut (`en` pour une plateforme, par exemple), des voyageurs français
   recevraient une traduction. Requête : répartition de `raw->>'lang'` et de
   `raw->>'country'` sur les réservations Beds24 de `bookings_snapshot`.
+- **Et une seconde** (review 2, constat 4) : la durée des appels
+  `message_auto` en production (`ia_appels.duree_ms`, médiane et 95e
+  centile). Si elle approche 8 secondes, la limite renverrait trop de messages
+  au français.
 
 ## 12. Reviews
 
