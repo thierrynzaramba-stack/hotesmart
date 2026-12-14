@@ -303,3 +303,45 @@ chaque suggestion bien écrite serait arrivée décochée. Les balises et la mar
 sont ôtées avant la détection, dans ce module seulement (le détecteur partagé
 n'est pas touché).
 
+## 12. Recette (14 décembre 2026, avec Thierry)
+
+Staging à `a314ca99` (merge de `6084789b`). Gestes autorisés par Thierry :
+« Suggérer » sur deux logements au plus, puis ajouter une suggestion et la
+supprimer.
+
+**Mesure AVANT — l'ancienne page en production** (`/apps/agent-ai/analyze`,
+compte de Thierry, chargement seul) : **11 appels**, le dernier fini à
+**3 176 ms**. La liste des logements ne propose que « Choisir un bien… » : elle
+vient de Beds24 en direct, et les logements de Thierry sont chez Channex —
+**l'analyse n'y est pas lançable**, ce que le §2 annonçait. Octets : non
+mesurables (réponses de Supabase sans `Timing-Allow-Origin`, `transferSize` à 0).
+
+**Mesure APRÈS — staging** :
+
+| Geste | Résultat | Durée | Requêtes (`Server-Timing`) | Octets |
+|---|---|---|---|---|
+| « Suggérer », logement sans message (« Recette — Création V5 ») | « aucun message », **aucun appel à l'IA** | 672 ms | 4 | 389 |
+| « Suggérer », « Recette — Loft Pilotable » | 7 messages lus dans 3 conversations ; 3 sujets ; 3 suggestions | 3 629 ms | 5 | 1 142 |
+| « Ajouter » (« Parking » seule cochée) | « Ajoutée », « 1 réponse ajoutée » ; la carte paraît, vérifiée le jour même, sans « Hors IA » | 467 ms + relecture 358 ms | — | — |
+| Suppression de « Parking » (fenêtre de la page, « Supprimer ») | la Base revient à son état d'avant (la carte « porte » seule) | — | — | — |
+
+Ce que la recette a montré :
+- les suggestions emploient les balises (`{code_acces}`, `{arrivee}`,
+  `{checkin}`…) et **aucune n'est signalée à tort** : le correctif du
+  détecteur (§11) tient sur une vraie réponse du modèle ;
+- une modification (« porte ») montre la réponse actuelle et la proposition ;
+- **une analyse au lieu de deux** : la première qui a lu des messages a rendu
+  des suggestions.
+
+**Écart relevé, décision de Thierry : laisser tel quel, en dette.** Le bloc des
+suggestions montre les balises avec leurs accolades (« utilisez le code
+d'accès {code_acces} », « Actuellement : {wifi_mdp}{prenom}… »), là où le reste
+de la Base les montre en étiquettes (direction du 3 novembre 2026 : jamais
+d'accolades sous les yeux de l'hôte). Numéro de dette à donner par le chef de
+file.
+
+Déjà connu, hors de ce lot : la description de `Server-Timing` arrive encodée
+(`requ%C3%AAtes`), comme sur les autres endpoints.
+
+Le téléphone n'a pas été vu à cette recette.
+
