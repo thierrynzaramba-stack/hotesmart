@@ -3,8 +3,10 @@
 // Spec : docs/specs/spec-messages-traduction.md §11 (review 1, constat 10).
 //
 // PROUVE, SUR LA BASE, QUE LA MIGRATION 2026-12-10-messages-traductions EST
-// POSEE ET FERMEE AU NAVIGATEUR. Une regex sur le fichier SQL dit ce qu'on a
-// ECRIT ; ce script dit ce que la base FAIT.
+// POSEE ET FERMEE AU NAVIGATEUR, et que 2026-12-12-messages-a-traduire-
+// voyageurs l'est aussi (la file rend les messages des voyageurs d'abord).
+// Une regex sur le fichier SQL dit ce qu'on a ECRIT ; ce script dit ce que la
+// base FAIT.
 //
 // Usage :
 //   node --env-file=.env.staging scripts/verifier-migration-messages-traductions.js
@@ -21,6 +23,7 @@
 const crypto = require('node:crypto')
 const { createClient } = require('@supabase/supabase-js')
 const { nomDeLaBase } = require('../lib/empreinte-base')
+const { ordreDeLaFile } = require('../lib/messages/traduction')
 
 const URL = process.env.SUPABASE_URL
 const KEY = process.env.SUPABASE_SERVICE_KEY
@@ -64,6 +67,28 @@ async function refuse (client, etiquette) {
   }
 }
 
+// ⚠ L'ORDRE DE LA FILE, MESURE SUR LA BASE (migration 2026-12-12) : les
+// messages des voyageurs d'abord. La file ne rend pas la direction : elle se
+// relit dans `messages` pour les identifiants rendus, en lecture seule.
+// « ok » exige la PREUVE : un voyageur place devant un message de l'hote plus
+// recent que lui, ce que l'ancien tri par date ne fait jamais (review,
+// constat 2). Sans ce cas, la file ne departage pas les deux fonctions : le
+// script le dit (« -- ») et le bilan final aussi, au lieu de compter un « ok ».
+let ordreProuve = false
+async function ordreMesure (service, lignes) {
+  const file = lignes || []
+  if (!file.length) { console.log('  --    ordre voyageurs d\'abord NON prouve : file vide'); return }
+  const d = await service.from('messages').select('id, direction').in('id', file.map(l => l.id))
+  if (d.error) { ko('directions de la file illisibles : ' + d.error.message); return }
+  const par = new Map((d.data || []).map(r => [r.id, r.direction]))
+  // Un message supprime entre les deux lectures est compte a part, hors mesure.
+  const o = ordreDeLaFile(file.map(l => (par.has(l.id) ? { direction: par.get(l.id), created_at: l.created_at } : null)))
+  if (o.absents) console.log(`  --    ${o.absents} message(s) introuvable(s) a la relecture, hors mesure`)
+  if (o.rupture >= 0) ko(`file : un message de voyageur en position ${o.rupture + 1}, apres un message de l'hote — la migration 2026-12-12 (voyageurs d'abord) n'est pas posee`)
+  else if (o.prouve) { ordreProuve = true; ok(`file : les ${o.entrants} message(s) de voyageur passent avant les ${o.autres} autre(s), y compris devant des messages de l'hote plus recents (ordre prouve)`) }
+  else console.log(`  --    ordre voyageurs d'abord NON prouve : ${o.entrants} message(s) de voyageur, ${o.autres} autre(s), aucun voyageur devant un message de l'hote plus recent`)
+}
+
 async function main () {
   console.log(`Base : ${base} (${projet})`)
   const service = createClient(URL, KEY, { auth: { persistSession: false } })
@@ -81,7 +106,10 @@ async function main () {
   else ok(`messages_a_traduire executable par le service (${Array.isArray(f.data) ? f.data.length : '?'} ligne pour une limite de 0)`)
   const plein = await service.rpc('messages_a_traduire', { ...ARGS_FILE, p_limite: 100, p_depuis: new Date(Date.now() - 48 * 3600e3).toISOString() })
   if (plein.error) ko('file : ' + plein.error.message)
-  else ok(`file du jour : ${plein.data.length} message(s) a traduire`)
+  else {
+    ok(`file du jour : ${plein.data.length} message(s) a traduire`)
+    await ordreMesure(service, plein.data)
+  }
 
   // 2. Fermee : ni le visiteur, ni une session connectee.
   await refuse(createClient(URL, ANON, { auth: { persistSession: false } }), 'visiteur (cle publique)')
@@ -94,7 +122,11 @@ async function main () {
     console.log('  --    session connectee non verifiee (TEST_EMAIL / TEST_PASSWORD absents)')
   }
 
-  console.log(echecs ? `\nECHEC : ${echecs} defaut(s).` : '\nOK : migration posee, fermee au navigateur.')
+  if (echecs) console.log(`\nECHEC : ${echecs} defaut(s).`)
+  else {
+    console.log('\nOK : migration posee, fermee au navigateur.')
+    if (!ordreProuve) console.log('Ordre « voyageurs d\'abord » NON prouve sur cette file (rien qui departage les deux tris) : pas une preuve que la migration 2026-12-12 est posee.')
+  }
 }
 
 main().catch((err) => { console.error('ECHEC inattendu :', err.message); process.exitCode = 1 })
