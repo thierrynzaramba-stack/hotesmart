@@ -26,7 +26,103 @@ let contexte = {
   compte: null,
   comptes: [],
   permissions: null,
+  lectureAdmin: null,
   charge: false
+}
+
+// ─── La LECTURE ADMIN (super admin V1, docs/specs/spec-super-admin.md §3) ────
+//
+// Le fondateur regarde le compte d'un hote, depuis sa page admin. Le compte
+// courant devient celui de l'hote, les droits sont LECTURE sur tout, et un
+// bandeau le dit en tete de page.
+//
+// ⚠ CE MODULE NE DONNE AUCUN ACCES. Il choisit le compte que les requetes
+// DEMANDENT (`X-Compte`) ; c'est `lib/require-permission.js` qui accorde la
+// lecture, au fondateur seul, et refuse toute ecriture. Une entree posee a la
+// main par quelqu'un d'autre ne lui ouvre rien : chaque requete rend 403, et
+// l'ecran reste vide.
+//
+// ⚠ `sessionStorage` et pas `localStorage` : la lecture admin meurt avec
+// l'onglet. Elle ne doit jamais se rouvrir seule le lendemain sur un autre
+// ecran, ni survivre a une deconnexion (`reinitialiser` l'efface aussi).
+//
+// ⚠ L'ADRESSE DE LA PAGE ADMIN N'EST PAS ECRITE ICI. Ce fichier est servi a
+// tous les hotes ; la page qui pose l'entree y range elle-meme son adresse de
+// retour (`retour`), et le bandeau n'accepte qu'un chemin `/pages/...`.
+const CLE_LECTURE_ADMIN = 'hs.lecture_admin'
+const UUID_ADMIN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const DROITS_LECTURE_ADMIN = Object.freeze({
+  property_scope: 'all', property_ids: [], property_refs: [],
+  reservations: 'read', menages: 'read', prestataires: 'read', messages: 'read',
+  avis: 'read', reglages: 'read', facturation: 'read', equipe: 'read',
+  self_availability: 'none', self_view_reviews: false
+})
+
+function lireLectureAdmin (userId) {
+  try {
+    const o = JSON.parse(sessionStorage.getItem(CLE_LECTURE_ADMIN) || 'null')
+    if (!o || typeof o !== 'object') return null
+    if (String(o.moi) !== String(userId)) return null
+    if (!UUID_ADMIN.test(String(o.compte || ''))) return null
+    if (String(o.compte).toLowerCase() === String(userId).toLowerCase()) return null
+    return o
+  } catch { return null }
+}
+
+/** Pose la lecture admin (appelee par la page admin, apres le OUI du serveur). */
+export function entrerLectureAdmin ({ moi, compte, nom = null, email = null, retour = null }) {
+  if (!UUID_ADMIN.test(String(compte || '')) || !moi) return false
+  try {
+    sessionStorage.setItem(CLE_LECTURE_ADMIN, JSON.stringify({
+      moi: String(moi), compte: String(compte).toLowerCase(), nom, email,
+      retour: (typeof retour === 'string' && retour.startsWith('/pages/')) ? retour : null
+    }))
+    return true
+  } catch { return false }
+}
+
+/** Efface la lecture admin. Rend l'adresse de retour qu'elle portait, ou null. */
+export function quitterLectureAdmin () {
+  let retour = null
+  try {
+    const o = JSON.parse(sessionStorage.getItem(CLE_LECTURE_ADMIN) || 'null')
+    if (o && typeof o.retour === 'string' && o.retour.startsWith('/pages/')) retour = o.retour
+    sessionStorage.removeItem(CLE_LECTURE_ADMIN)
+  } catch { /* stockage indisponible : rien a effacer */ }
+  return retour
+}
+
+/** `{ nom, email }` du compte regarde en lecture admin, ou null. */
+export function lectureAdmin () { return contexte.lectureAdmin }
+
+// Le bandeau. Texte en francais seul : outil interne, comme le diagnostic.
+// `textContent` partout : le nom et l'e-mail viennent d'un hote.
+function poserBandeauLectureAdmin (o) {
+  if (typeof document === 'undefined' || !document.body) return
+  if (document.querySelector('[data-lecture-admin]')) return
+  const b = document.createElement('div')
+  b.setAttribute('data-lecture-admin', '')
+  b.setAttribute('role', 'status')
+  b.style.cssText = 'position:sticky;top:0;z-index:1000;display:flex;flex-wrap:wrap;' +
+    'align-items:center;gap:12px;padding:10px 16px;background:var(--brand-night,#0E1726);' +
+    'color:var(--on-ink,#FFFFFF);font-family:var(--font,system-ui,sans-serif);font-size:14px;line-height:1.4'
+  const titre = document.createElement('strong')
+  titre.textContent = 'Lecture seule'
+  const texte = document.createElement('span')
+  const qui = [o.nom, o.email ? `(${o.email})` : null].filter(Boolean).join(' ') || 'un hôte'
+  texte.textContent = `Compte de ${qui}. Rien ne peut être modifié.`
+  const quitter = document.createElement('button')
+  quitter.type = 'button'
+  quitter.textContent = 'Quitter'
+  quitter.style.cssText = 'margin-inline-start:auto;min-height:36px;padding:0 14px;border:0;' +
+    'border-radius:99px;background:var(--on-ink,#FFFFFF);color:var(--brand-night,#0E1726);' +
+    'font:inherit;font-weight:700;cursor:pointer'
+  quitter.addEventListener('click', () => {
+    const retour = quitterLectureAdmin()
+    window.location.href = retour || '/'
+  })
+  b.append(titre, texte, quitter)
+  document.body.prepend(b)
 }
 
 // ─── Chargement ──────────────────────────────────────────────────────────────
@@ -121,7 +217,7 @@ export async function chargerContexte (userId) {
     return contexte
   }
 
-  contexte = { moi: userId, compte: userId, comptes: [], permissions: null, charge: true }
+  contexte = { moi: userId, compte: userId, comptes: [], permissions: null, lectureAdmin: null, charge: true }
 
   // ⚠ DISTINGUER « liste indisponible » de « acces revoque ».
   // Sur panne, on ne connait PAS les comptes accessibles : effacer le choix
@@ -173,6 +269,18 @@ export async function chargerContexte (userId) {
     oublierMemoire()
   }
   contexte.compte = accessible ? memorise : userId
+
+  // ⚠ LA LECTURE ADMIN PRIME sur le compte memorise, pour cet onglet seul. Ses
+  // droits sont fixes ici, sans lecture : le fondateur n'a pas de profil sur ce
+  // compte, et c'est le serveur qui les accorde (ou refuse) requete par requete.
+  const admin = lireLectureAdmin(userId)
+  if (admin) {
+    contexte.compte = String(admin.compte)
+    contexte.lectureAdmin = { nom: admin.nom || null, email: admin.email || null }
+    contexte.permissions = { ...DROITS_LECTURE_ADMIN }
+    poserBandeauLectureAdmin(admin)
+    return contexte
+  }
 
   await chargerPermissions()
   return contexte
@@ -302,6 +410,9 @@ export function enteteCompte () {
  * compte ne reste a l'ecran.
  */
 export async function basculerVers (userId) {
+  // Toute bascule explicite termine la lecture admin : sinon elle reprendrait
+  // la main au rechargement, sur un autre compte que celui choisi.
+  quitterLectureAdmin()
   const cible = String(userId)
   if (!contexte.comptes.some(c => String(c.user_id) === cible)) {
     logger.error('compte', 'bascule refusee : compte non accessible')
@@ -415,9 +526,10 @@ function oublierMemoire () {
 /** Appele a la deconnexion : le compte choisi ne doit pas survivre a l'utilisateur. */
 export function reinitialiser () {
   oublierMemoire()
+  quitterLectureAdmin()
   // ⚠ ET LE CACHE DE LA LISTE AUSSI. `sessionStorage` meurt avec l'onglet, mais
   // une deconnexion sans fermer l'onglet y laisserait la liste des comptes de
   // la personne precedente — visible dans le selecteur de la suivante.
   oublierCacheComptes()
-  contexte = { moi: null, compte: null, comptes: [], permissions: null, charge: false }
+  contexte = { moi: null, compte: null, comptes: [], permissions: null, lectureAdmin: null, charge: false }
 }
