@@ -139,3 +139,26 @@ Arbre recetté : `staging` à `c66f3d6f`, qui contient la branche à `0d168ed3`.
 **Production.** Migration collée par Thierry le 13 décembre à 22:15, sur sa décision, avant le merge comme le chef de file le demandait.
 - Le script affiche tout « ok », refus 42501 compris. L'ordre est en revanche **« NON prouvé »** : la file ne contient qu'un seul message, de l'hôte, puisque la reprise est terminée et que rien ne départage les deux tris.
 - **Lecture directe de la définition posée** : `position('inbound' in pg_get_functiondef('public.messages_a_traduire'::regproc)) > 0` rend `true`. La fonction en production est bien la nouvelle.
+
+## Étape 2 — les messages programmés dans la langue du voyageur (branche `messages-traduction-envoi`, partie de `main` `1f58824e`)
+
+Le lot touche l'**envoi au voyageur** : trois reviews au plus, la deuxième et la troisième limitées au diff des correctifs.
+
+### Review 1 (14 décembre 2026)
+
+- **Arbre** : `/home/claude/hotesmart-envoi`, branche `messages-traduction-envoi`.
+- **Plage** : `1f58824ee1315ec16d0bfd2bb4a6b7b00d4a9c2f..7ac9b6b0af7df39827623cd749dcb6db9fed0917`.
+- **Contrôle de l'arbre** : la review rend HEAD `7ac9b6b0…`, et ses constats portent sur les fichiers de la plage. `lib/email-guestflow.js` et `lib/heures-logement.js` ne sont cités que comme contexte.
+- **Sécurité** : aucun constat.
+
+| # | gravité | constat | suite |
+|---|---|---|---|
+| 1 | à corriger | `tests/ia-journal-garde.test.js` rouge sur `7ac9b6b`. L'étiquette de l'appel était écrite `{ fonction, … }`, une forme abrégée que ce test ne reconnaît pas. | **Corrigé** : l'étiquette est écrite en entier. |
+| 2 | à corriger | La traduction pouvait changer un mot de passe wifi, une adresse ou un nom de logement, ou ajouter un chiffre, sans que la garde le voie : elle admettait un chiffre en plus. | **Corrigé** : `remplacerBalises` rend les valeurs à garder mot pour mot (`fixes` : le code, le wifi, l'adresse, le téléphone, le logement). La garde exige ces valeurs à l'identique, et les mêmes nombres, ni plus ni moins. Les valeurs sont aussi nommées dans la consigne. |
+| 3 | à corriger | Aucune limite de durée sur l'appel. Le client relance deux fois et attend jusqu'à 10 minutes, ce qui pouvait tuer le cycle du cron pendant le message du code. | **Corrigé** : `{ timeout: 8000, maxRetries: 0 }` sur les deux appels. Au-delà, le message part en français. |
+| 4 | à corriger | Les deux moteurs de messages programmés n'étaient vérifiés que par des expressions régulières sur le source. | **Corrigé** : `tests/messages-langue-voyageur-moteurs.test.js` traverse pour de vrai `triggerTemplates` (confirmation de réservation, mode Auto, jusqu'au partenaire) et `checkAndSendTemplate` (mode Test). |
+| 5 | mineur | La valeur de `lang` chez Beds24 n'est pas mesurée. | **Mesure prévue avant le merge** (spec §11). |
+| 6 | mineur | La garde refuse aussi des améliorations légitimes du français (« 16:00 » écrit « 16h »), et ses refus ne vont que dans la console. | **Assumé et écrit dans la spec §5.1.** Le taux se mesure à la recette ; un compteur durable reste une dette. |
+| 7 | mineur | La langue était relue à chaque tick pour un message bloqué ; une traduction était payée pour un message d'arrivée portant déjà une balise inconnue. | **Corrigé** : la langue n'est lue qu'après les gardes, et pas d'appel quand une balise inconnue est présente. Le rejeu après un refus « trop de requêtes » paie de nouveau la traduction, dans la limite du budget de refus. |
+| 8 | mineur | Le sujet de l'e-mail et la signature Beds24 restent en français. | **Hors lot**, à décider par Thierry (spec §6). |
+| 9 | mineur | La spec contenait des affirmations inexactes : la lecture Beds24, la lenteur de l'IA, le journal. | **Corrigé.** |

@@ -196,23 +196,68 @@ test('une traduction qui efface le marqueur du code renvoie au francais (garde e
 })
 
 // ─── Les trois chemins d'envoi passent la langue ───────────────────────────
+// (Les deux moteurs sont traverses pour de vrai dans
+// tests/messages-langue-voyageur-moteurs.test.js ; ici, l'ORDRE dans le source.)
 
 const src = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')
 
-test('les deux moteurs de messages programmes lisent la langue AVANT de generer, et la passent', () => {
+test('les deux moteurs passent une LECTURE de la langue, que la generation n\'appelle qu\'apres ses gardes', () => {
   const m = src('lib/cron-messages.js')
-  // checkAndSendTemplate
-  assert.match(m, /const langue {4}= await langueDuMessage\(\{ userId, booking \}\)\n {2}const message {3}= await generateAutoMessage\(template, booking, property, guestName, k, userId, langue\)/)
-  // triggerTemplates : une lecture pour l'evenement, au premier message prepare.
-  assert.match(m, /if \(langueT === undefined\) langueT = await langueDuMessage\(\{ userId, booking \}\)\n {4}const message = await generateAutoMessage\(template, booking, property, guestName, k, userId, langueT\)/)
+  assert.match(m, /const langue {4}= \(\) => langueDuMessage\(\{ userId, booking \}\)\n {2}const message {3}= await generateAutoMessage\(template, booking, property, guestName, k, userId, langue\)/)
+  assert.match(m, /const langueT = \(\) => \(langueLue = langueLue \|\| langueDuMessage\(\{ userId, booking \}\)\)/)
+  assert.match(m, /const message = await generateAutoMessage\(template, booking, property, guestName, k, userId, langueT\)/)
+  // Dans la generation : la lecture vient APRES les deux gardes qui rendent null.
+  const gen = m.slice(m.indexOf('async function generateAutoMessage'))
+  const manque = gen.indexOf('if (manquants.length) {')
+  const inconnues = gen.indexOf('if (inconnues.length) {')
+  const lecture = gen.indexOf("lg = typeof langue === 'function' ? await langue() : langue")
+  assert.ok(manque > 0 && inconnues > manque && lecture > inconnues, `${manque} < ${inconnues} < ${lecture}`)
 })
 
 test('le message d\'arrivee est traduit APRES la garde du code non resolu et AVANT la fourche Auto / Test', () => {
   const a = src('lib/cron-arrival-code.js')
   const garde = a.indexOf('if (hasUnresolvedCode(message)) {')
-  const langue = a.indexOf('const langueCode = await langueDuMessage({ userId, booking: todayArrival })')
+  const langue = a.indexOf('const langueCode = VARIABLE.test(message) ? null : await langueDuMessage({ userId, booking: todayArrival })')
   const mode = a.indexOf('const propMode = await getPropertyMode(userId, String(property.id))', garde)
   assert.ok(garde > 0 && langue > garde && mode > langue, `${garde} < ${langue} < ${mode}`)
+  assert.match(a, /fonction: 'code_arrivee_traduction', fixes: bati\.fixes \|\| \[\] \}\)/)
   // Une balise reintroduite ou un marqueur de code : le francais reste.
   assert.match(a, /if \(!VARIABLE\.test\(traduit\) && !hasUnresolvedCode\(traduit\)\) message = traduit/)
+})
+
+// ─── Review 1 : les valeurs qui partent mot pour mot ───────────────────────
+
+const { remplacerBalises } = require('../lib/balises')
+
+test('LE TEST QUI COMPTE (review 1, constat 2) : la substitution rend les valeurs a garder MOT POUR MOT', () => {
+  const r = remplacerBalises('Bienvenue à {logement}, {adresse}. Wifi {wifi_nom} / {wifi_mdp}. Tel {telephone_hote}. Code {code_acces}. Arrivée {arrivee} à {checkin}.', {
+    reservation: { prenom: 'Ana', logement: 'Cœur de vie 23', arrivee: '2026-12-20' },
+    connaissance: { wifi_nom: 'Box-23', wifi_mdp: 'soleil-couchant65', telephone_hote: '06 12 34 56 78' },
+    replis: { adresse: '23 rue de l\'Horloge, 65200 Bagnères', checkin: '16:00' },
+    codeAcces: '123456'
+  })
+  assert.deepEqual(r.fixes.sort(), ['06 12 34 56 78', '123456', '23 rue de l\'Horloge, 65200 Bagnères', 'Box-23', 'Cœur de vie 23', 'soleil-couchant65'].sort())
+  // Ce que le modele n'utilise pas n'est pas exige ; les dates et heures se traduisent.
+  assert.deepEqual(remplacerBalises('Bonjour {prenom}, arrivée {arrivee} à {checkin}.', {
+    reservation: { prenom: 'Ana', logement: 'La bulle', arrivee: '2026-12-20' }, connaissance: { wifi_mdp: 'x' }, replis: { checkin: '16:00' }
+  }).fixes, [])
+  // Un marqueur (valeur absente) n'est pas une valeur : le message ne partira pas, de toute facon.
+  assert.deepEqual(remplacerBalises('Wifi {wifi_mdp}', { connaissance: {} }).fixes, [])
+})
+
+test('sortieValable : un chiffre EN PLUS est refuse (« 123456 o 654321 »), et une valeur fixe traduite aussi', () => {
+  const fr = 'Votre code est 123456. Wifi : soleil-couchant65.'
+  assert.equal(L.sortieValable(fr, rep('Su código es 123456 o 654321. Wifi: soleil-couchant65.')).motif, 'elements_proteges')
+  assert.equal(L.sortieValable(fr, rep('Su código es 123456. Wifi: sol-poniente65.'), { fixes: ['soleil-couchant65'] }).motif, 'valeur_fixe')
+  assert.deepEqual(L.sortieValable(fr, rep('Su código es 123456. Wifi: soleil-couchant65.'), { fixes: ['123456', 'soleil-couchant65'] }),
+    { ok: true, texte: 'Su código es 123456. Wifi: soleil-couchant65.' })
+})
+
+test('traduireAvantEnvoi : limite de duree sans relance, et les valeurs fixes nommees dans la consigne', async () => {
+  let opts = null
+  const deps = { avecContexteIA: (c, fn) => fn(),
+    anthropic: { messages: { create: async (a, o) => { opts = o; deps.consigne = a.messages[0].content; return rep('Wifi: soleil-couchant65.') } } } }
+  assert.equal(await L.traduireAvantEnvoi('Wifi : soleil-couchant65.', 'es', { fixes: ['soleil-couchant65'] }, deps), 'Wifi: soleil-couchant65.')
+  assert.deepEqual(opts, { timeout: 8000, maxRetries: 0 })
+  assert.match(deps.consigne, /caractère pour caractère : « soleil-couchant65 »/)
 })

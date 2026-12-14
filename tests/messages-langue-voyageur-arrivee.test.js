@@ -32,7 +32,7 @@ function doubler (relatif, exports) {
   require.cache[abs] = m
 }
 
-function charger ({ mode = 'auto', raw = null, ia = null } = {}) {
+function charger ({ mode = 'auto', raw = null, ia = null, modele = MODELE, connaissance = [] } = {}) {
   const vus = { envois: [], taches: [], ia: [], lectures: [] }
   const table = (nom) => {
     const q = {
@@ -53,7 +53,7 @@ function charger ({ mode = 'auto', raw = null, ia = null } = {}) {
         return Promise.resolve({ data: [], error: null })
       },
       then (res, rej) {
-        const data = nom === 'message_templates' ? [MODELE] : []
+        const data = nom === 'message_templates' ? [modele] : nom === 'knowledge' ? connaissance : []
         return Promise.resolve({ data, error: null }).then(res, rej)
       }
     }
@@ -138,4 +138,39 @@ test('mode Test : la proposition est dans la langue du voyageur (decision de Thi
   assert.strictEqual(vus.envois.length, 0, 'en mode Test, rien ne part tout seul')
   assert.strictEqual(vus.taches.length, 1)
   assert.strictEqual(vus.taches[0].suggested_reply, 'Hola Ana, su código es 123456. Llegada desde las 16h.')
+})
+
+// ─── Review 1 : les valeurs qui partent mot pour mot, et le cout ───────────
+
+const AVEC_WIFI = { ...MODELE, template_text: 'Bonjour {prenom}, code {code_acces}, wifi {wifi_nom} / {wifi_mdp}.' }
+const WIFI = [{ key: 'wifi_nom', value: 'Box-23' }, { key: 'wifi_mdp', value: 'soleil-couchant65' }]
+const FR_WIFI = 'Bonjour Ana, code 123456, wifi Box-23 / soleil-couchant65.'
+
+test('LE TEST QUI COMPTE (review 1, constat 2) : un mot de passe wifi traduit ne part pas — le FRANCAIS part', async () => {
+  const { mod, vus } = charger({ raw: ES, modele: AVEC_WIFI, connaissance: WIFI,
+    ia: rep('Hola Ana, código 123456, wifi Box-23 / sol-poniente65.') })
+  await mod.processArrivalCodes('u1', null, BIEN, [arrivante()], {})
+  assert.deepStrictEqual(vus.envois, [FR_WIFI])
+  assert.match(vus.ia[0].messages[0].content, /« 123456 »/)
+  assert.match(vus.ia[0].messages[0].content, /« soleil-couchant65 »/)
+})
+
+test('le wifi intact : la traduction part', async () => {
+  const { mod, vus } = charger({ raw: ES, modele: AVEC_WIFI, connaissance: WIFI,
+    ia: rep('Hola Ana, código 123456, wifi Box-23 / soleil-couchant65.') })
+  await mod.processArrivalCodes('u1', null, BIEN, [arrivante()], {})
+  assert.deepStrictEqual(vus.envois, ['Hola Ana, código 123456, wifi Box-23 / soleil-couchant65.'])
+})
+
+test('un second code ajoute par la traduction (« 123456 o 654321 ») : le FRANCAIS part', async () => {
+  const { mod, vus } = charger({ raw: ES, ia: rep('Hola Ana, su código es 123456 o 654321. Llegada desde las 16h.') })
+  await mod.processArrivalCodes('u1', null, BIEN, [arrivante()], {})
+  assert.deepStrictEqual(vus.envois, [FR])
+})
+
+test('un message francais qui porte deja une balise inconnue part sans traduction payee (review 1, constat 7)', async () => {
+  const { mod, vus } = charger({ raw: ES, modele: { ...MODELE, template_text: 'Bonjour {prenom}, code {code_acces}. {parking}' }, ia: rep('jamais') })
+  await mod.processArrivalCodes('u1', null, BIEN, [arrivante()], {})
+  assert.strictEqual(vus.ia.length, 0)
+  assert.deepStrictEqual(vus.envois, ['Bonjour Ana, code 123456. {parking}'])
 })

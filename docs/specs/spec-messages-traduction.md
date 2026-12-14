@@ -221,10 +221,11 @@ coordination).
   marqueur du code effacé, renvoient au texte substitué. **Une garde de plus**,
   la même qu'au §4.1 : chaque chiffre, adresse e-mail et lien du texte français
   doit se retrouver à l'identique dans la traduction. Sinon c'est le
-  **texte français** qui part, et c'est journalisé.
-- **Si l'IA est indisponible** (crédit épuisé, panne), le message part en
-  français, comme aujourd'hui. Le message n'est jamais bloqué pour une
-  traduction.
+  **texte français** qui part, et c'est écrit dans le journal du cron (console
+  seulement : voir §5.1).
+- **Si l'IA est indisponible** (crédit épuisé, panne) **ou lente** (au-delà de
+  8 secondes, sans relance), le message part en français, comme aujourd'hui.
+  Le message n'est jamais bloqué pour une traduction.
 - Pas de changement pour les réponses de l'IA et ses propositions (déjà dans la
   langue du voyageur), ni pour le message de la facture (déjà dans la langue du
   voyageur depuis sa spec).
@@ -234,11 +235,13 @@ coordination).
 - **Mode Test** (décision de Thierry, 14 décembre 2026) : la proposition est
   écrite **dans la langue du voyageur**. L'hôte valide le texte qui partira,
   comme pour les réponses proposées par l'IA.
-- **Où se lit la langue.** Le cron ne lit que le `snapshot` des réservations.
-  La langue est dans le payload brut (`bookings_snapshot.raw`). Elle n'est donc
-  lue **que pour un message sur le point d'être préparé** : une lecture d'une
-  ligne, jamais pour toute la fenêtre de réservations à chaque passage. Une
-  réservation Beds24 vue en direct porte déjà `lang`, qui sert d'abord.
+- **Où se lit la langue.** Le cron lit le `snapshot` des réservations Channex,
+  et les réservations Beds24 en direct. La langue est dans le payload brut
+  (`bookings_snapshot.raw`). Elle n'est donc lue **que pour un message sur le
+  point d'être préparé**, après les gardes qui peuvent le refuser : une lecture
+  d'une ligne, jamais pour toute la fenêtre de réservations à chaque passage, ni
+  pour un message bloqué faute d'information. Une réservation Beds24 vue en
+  direct porte déjà `lang`, qui sert d'abord.
 - **Le code de langue** : deux lettres, quelle que soit la langue (Q1). Une
   langue illisible, absente ou française ne change rien. La règle n'est pas
   celle de la facture, qui se replie sur l'anglais hors fr/en/es : ici, c'est
@@ -247,15 +250,31 @@ coordination).
   (`checkAndSendTemplate`), ceux sur événement, dont la confirmation de
   réservation (`triggerTemplates`), et le message d'arrivée avec code
   (`sendArrivalMessage`, `lib/cron-arrival-code.js`).
-- **La garde des éléments protégés** est celle de l'étape 1
-  (`protegesIntacts`, `lib/messages/traduction.js`). Elle s'applique aussi au
-  message français « légèrement amélioré » : un chiffre ou un lien que l'IA
-  modifierait n'était protégé par rien jusqu'ici. En cas d'écart, c'est le
-  texte substitué (français, vérifié) qui part.
+- **La garde** (`sortieValable`, `lib/messages/langue-voyageur.js`), plus
+  stricte que celle de l'étape 1 (review 1, constat 2) :
+  - mêmes liens, mêmes adresses e-mail et **mêmes nombres, ni plus ni moins** :
+    « su código es 123456 o 654321 » est refusé ;
+  - chaque **valeur posée par la substitution** et qui doit partir mot pour mot
+    se retrouve à l'identique : le code d'accès, le nom et le mot de passe du
+    wifi, l'adresse, le téléphone, le nom du logement (`fixes`,
+    `lib/balises.js`). Elles sont aussi nommées dans la consigne ;
+  - une réponse vide, ou coupée par la limite de jetons, est refusée.
+  Elle s'applique aussi au message français « légèrement amélioré », qui n'était
+  protégé par rien jusqu'ici. En cas d'écart, c'est le texte substitué (français,
+  vérifié) qui part. Prix assumé : une amélioration légitime (« 16:00 » écrit
+  « 16h ») est refusée aussi, et le message part non amélioré.
+- **Une limite de durée** : chaque appel s'arrête à 8 secondes, sans relance.
+  Une IA lente ne mange plus le cycle du cron (le message d'arrivée passe en
+  dernier pour chaque bien) ; au-delà, le message part en français.
 - **Le message d'arrivée avec code** : un appel de traduction, seulement pour
-  un voyageur dont la langue n'est pas le français. Le code doit ressortir à
-  l'identique (c'est un chiffre, donc protégé). Sinon, ou si l'IA est en panne,
-  le message part en français.
+  un voyageur dont la langue n'est pas le français, et jamais pour un message
+  qui porte déjà une balise inconnue (il part en français, dette 137). Le code
+  et les autres valeurs fixes doivent ressortir à l'identique. Sinon, ou si l'IA
+  est en panne ou lente, le message part en français.
+- **Les refus de la garde ne sont écrits que dans la console** du cron : on ne
+  peut pas les compter une fois les journaux Vercel expirés (review 1,
+  constat 6). Leur taux se mesure à la recette ; un compteur durable est une
+  dette.
 - **Ce que voit l'hôte** : le message part dans la langue du voyageur, et il
   est enregistré tel quel dans le fil. L'étape 1 le traduit ensuite dans la
   langue de lecture de l'hôte, avec « Voir l'original ».
@@ -267,6 +286,13 @@ coordination).
   c'est utile.
 - **Écrire en français et envoyer traduit** : la réponse tapée à la main par
   l'hôte part telle qu'il l'écrit. Ce n'est pas demandé.
+- **Les propositions du mode Test**, désormais dans la langue du voyageur
+  (étape 2), ne sont pas traduites pour l'hôte : elles vivent dans
+  `agent_tasks`, hors de la file de l'étape 1.
+- **Ce qui reste en français autour d'un message traduit** (review 1,
+  constat 8) : le **sujet de l'e-mail** d'une réservation directe
+  (`lib/email-guestflow.js`, « Votre code d'accès — … »), et la signature
+  « propulsé par GuestFlow » du plan gratuit Beds24. À décider par Thierry.
 
 ## 7. Inventaire (« la forme ne supprime jamais le fond »)
 
@@ -343,6 +369,11 @@ Rien n'est retiré ni déplacé. L'original reste toujours accessible, à un cli
   production (§4.5). Je surveille le bilan des premiers passages.
 - L'étape 2 part en production avec Thierry présent, puis il surveille le
   premier message programmé envoyé à un voyageur étranger.
+- **Avant le merge de l'étape 2, une mesure en lecture** (review 1, constat 5) :
+  la valeur de `lang` sur les réservations Beds24. Si Beds24 la remplit par
+  défaut (`en` pour une plateforme, par exemple), des voyageurs français
+  recevraient une traduction. Requête : répartition de `raw->>'lang'` et de
+  `raw->>'country'` sur les réservations Beds24 de `bookings_snapshot`.
 
 ## 12. Reviews
 
