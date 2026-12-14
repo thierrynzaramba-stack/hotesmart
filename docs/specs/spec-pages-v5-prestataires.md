@@ -68,8 +68,17 @@ Tout est **conservé**, à l'identique :
 6. **Lectures bornées** : endpoints inchangés.
 7. **Budget** : le test de budget compte les sites d'appel de la page ; l'ancien
    menu latéral en ajoutait au chargement, que la page ne voit pas.
-8. **Mesure AVANT / APRÈS** : à prendre en production avant le go, et sur
-   staging en recette (appels, octets, fin du dernier appel).
+8. **Mesure AVANT / APRÈS** (14 décembre 2026, compte de Thierry ; détail §8) :
+
+   | | Appels | Fin du dernier appel | Taille de la page |
+   |---|---|---|---|
+   | AVANT, production, premier chargement | 13 | 5 688 ms | 144 786 o |
+   | AVANT, production, rechargement | 12 | 2 095 ms | |
+   | APRÈS, staging, premier chargement | 6 | 5 127 ms | 151 091 o |
+   | APRÈS, staging, rechargement | 4 | 1 879 ms | |
+
+   L'ancien menu latéral faisait à lui seul la moitié des appels ; la page
+   grossit de 6 305 o (en-tête, menu et barre V5 dans le document).
 
 ## 5. Mobile
 
@@ -165,3 +174,26 @@ Pendant la review, j'ai créé par erreur un fichier de travail dans l'arbre : `
 5. `<html lang="fr">` est gardé jusqu'au lot 2b, et un changement de langue ne recharge plus la page.
 6. Au téléphone (≤ 600 px), l'en-tête de carte et ses boutons passent à la ligne.
 7. Spec : 32 hexas mesurés (20 + 12), ⭐ ajouté à la liste des pictogrammes.
+
+## 8. Recette (14 décembre 2026, avec Thierry)
+
+Staging à `03f3c7af` (merge de `6b5f2353`). Geste d'écriture autorisé par
+Thierry : modifier une prestataire de recette, puis remettre l'état d'avant.
+
+- **Habillage** : en-tête V5, menu ≡ avec les initiales, barre du bas ;
+  l'ancien menu latéral a disparu ; `<html lang="fr">` ; lien de retour
+  « Ménages » ; les 5 prestataires de recette s'affichent.
+- **Lecture** : « Modifier » ouvre le formulaire, ses listes gardent leur
+  largeur (constat 1 de la relecture : 240 px et 92 px, pas toute la largeur) ;
+  « Annuler » le referme ; les disponibilités de la prestataire se chargent.
+  Aucune écriture pendant ces gestes.
+- **Écriture** (« Carla Recette ») : téléphone vide → « 06 00 00 00 01 »,
+  « Sauvegarder les modifications » → « ✓ Prestataire modifié ! », relu au
+  formulaire suivant ; puis remis à vide, même message, relu vide. Les cases
+  SMS et e-mail n'ont pas bougé (figées en modification, comme avant le lot).
+  Aucune alerte d'erreur. Staging revient à son état d'avant.
+- **Mesures** : §4 point 8.
+- Le téléphone n'a pas été vu à cette recette.
+
+**Conforme.**
+
