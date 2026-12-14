@@ -55,12 +55,20 @@ function doubler (chemin, exports) {
   require.cache[abs] = m
 }
 
+// ⚠ CHAQUE STATUT EST ENREGISTRÉ, ET UNE SECONDE RÉPONSE LÈVE, comme Node
+// (constat 1 de la review 2). Le premier double gardait le DERNIER statut :
+// une porte qui laisserait la garde partagée écrire son 401 sur la vraie
+// réponse — puis le 404 par-dessus — restait verte, alors qu'en production
+// le 401 partirait seul et dirait que l'adresse existe.
 function reponse () {
-  const r = { code: null, body: null, entetes: {} }
+  const r = { code: null, body: null, entetes: {}, codes: [] }
   r.headersSent = false
   r.setHeader = (k, v) => { r.entetes[String(k).toLowerCase()] = v }
-  r.status = (c) => { r.code = c; return r }
-  r.json = (b) => { r.body = b; r.headersSent = true; return r }
+  r.status = (c) => { r.code = c; r.codes.push(c); return r }
+  r.json = (b) => {
+    if (r.headersSent) throw new Error('ERR_HTTP_HEADERS_SENT : seconde réponse')
+    r.body = b; r.headersSent = true; return r
+  }
   return r
 }
 
@@ -149,7 +157,7 @@ for (const [cas, opts] of [
     const h = charger({ lignes: BASE })
     try {
       const res = await h.appeler(opts)
-      assert.equal(res.code, 404)
+      assert.deepEqual(res.codes, [404], 'UN seul statut, le 404 — jamais le 401 de la garde')
       assert.deepEqual(res.body, { error: 'Introuvable' })
       assert.equal(res.entetes['cache-control'], 'private, no-store', 'en-tête privé AVANT le refus')
       assert.equal(h.requetes.length, 0, 'aucune lecture en base')

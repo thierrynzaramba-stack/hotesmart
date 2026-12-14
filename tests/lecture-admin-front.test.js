@@ -162,8 +162,10 @@ test('la page admin : noindex, garde-fou de compte propre, lecture admin termin�
 // ─── Constat 8 de la review : le cache d'écran ne garde rien de l'hôte ──────
 
 const SOURCE_CACHE = fs.readFileSync(path.join(racine, 'shared/cache-ecran.js'), 'utf8')
-function cacheEcran () {
-  const session = new Map()
+// `session` : le MÊME magasin que celui du module de compte (constat 3 de la
+// review 2) — l'entrée est posée par le vrai `entrerLectureAdmin`, jamais
+// fabriquée à la main : renommer un champ d'un côté doit rougir ici.
+function cacheEcran (session = new Map()) {
   const local = new Map()
   const fab = (m) => ({
     getItem: (k) => (m.has(k) ? m.get(k) : null),
@@ -180,8 +182,15 @@ function cacheEcran () {
 }
 
 test('constat 8 : en lecture admin, les écrans de l’hôte ne s’écrivent PAS dans le cache persistant', () => {
-  const { c, session, local } = cacheEcran()
-  session.set('hs.lecture_admin', JSON.stringify({ moi: MOI, compte: HOTE }))
+  const h = harnais()
+  const { c, local } = cacheEcran(h.magasin)
+  // Un écran gardé AVANT (délégation ordinaire) : la lecture admin ne doit pas
+  // le repeindre non plus (constat 2 de la review 2 : sans cette entrée, la
+  // garde de `lire` n'était éprouvée par rien).
+  assert.equal(c.ecrire('aujourdhui', MOI, HOTE, { avant: 1 }), true)
+  assert.ok(h.mod.entrerLectureAdmin({ moi: MOI, compte: HOTE, nom: 'X' }))
+  assert.equal(c.lire('aujourdhui', MOI, HOTE), null, 'rien ne se relit en lecture admin')
+  local.clear()
   assert.equal(c.ecrire('aujourdhui', MOI, HOTE.toUpperCase(), { a: 1 }), false)
   assert.equal(local.size, 0, 'rien en localStorage')
   assert.equal(c.lire('aujourdhui', MOI, HOTE), null)

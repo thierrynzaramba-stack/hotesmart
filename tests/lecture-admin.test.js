@@ -326,6 +326,49 @@ test('constat 1 : un intrus en POST garde son refus ordinaire (il n’apprend pa
   assert.deepEqual(res.body, { error: 'Droits insuffisants sur ce compte' })
 })
 
+test('constat 4 (review 2) : un intrus en POST sur un BIEN de A garde « Droits insuffisants »', async () => {
+  // Le chemin `bien` : `compteDemande` n'est pas appelé, c'est l'étape 5 qui
+  // tranche — l'identité doit y être jugée AVANT la méthode.
+  const { mod } = charger({ user: INTRUS })
+  const res = reponse()
+  await mod.requirePermission(req({ 'x-compte': HOTE_A }, 'POST'), res, { domaine: 'reservations', niveau: 'read', bien: BIEN_A.id, bienRequis: true })
+  assert.equal(res.code, 403)
+  assert.deepEqual(res.body, { error: 'Droits insuffisants' })
+})
+
+test('constat 6 (review 2) : une méthode ABSENTE n’est pas un GET', async () => {
+  const { mod } = charger()
+  for (const methode of [undefined, null, '']) {
+    // Construite à la main : le `req()` du fichier remplacerait `undefined` par GET.
+    const brut = () => ({ method: methode, headers: { authorization: 'Bearer tok', 'x-compte': HOTE_A }, query: {} })
+    const res = reponse()
+    const g = await mod.requirePermission(brut(), res, { domaine: 'reservations', niveau: 'read', compteDelegue: true })
+    assert.equal(g.ok, false, `méthode ${JSON.stringify(methode)}`)
+    assert.equal(res.code, 403)
+    const res2 = reponse()
+    assert.equal((await mod.contexteDEcran(brut(), res2)).ok, false)
+  }
+})
+
+test('constat 5 (review 2) : verifierSession puis requirePermission({ userId }) — l’e-mail est réutilisé', async () => {
+  // Comme api/menages.js : la session d'abord, la garde ensuite avec `userId`.
+  const { mod, appels } = charger({ user: INTRUS, panneAuth: true })
+  const r = req({ 'x-compte': HOTE_A })
+  const id = await mod.verifierSession(r, reponse())
+  const res = reponse()
+  const g = await mod.requirePermission(r, res, { domaine: 'menages', niveau: 'read', compteDelegue: true, userId: id })
+  assert.equal(g.ok, false)
+  assert.equal(res.code, 403, 'Auth admin en panne : toujours 403, pas 503')
+  assert.equal(appels.getUserById, 0)
+  // Et le fondateur, par le même chemin, est reconnu sans appel Auth admin.
+  const f = charger()
+  const rf = req({ 'x-compte': HOTE_A })
+  const idf = await f.mod.verifierSession(rf, reponse())
+  const gf = await f.mod.requirePermission(rf, reponse(), { domaine: 'menages', niveau: 'read', compteDelegue: true, userId: idf })
+  assert.equal(gf.ok, true)
+  assert.equal(f.appels.getUserById, 0)
+})
+
 test('un titulaire sur son propre compte n’a pas `lectureAdmin`', async () => {
   const { mod } = charger({ user: HOTE_A })
   const res = reponse()
