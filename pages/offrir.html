@@ -214,24 +214,23 @@ var langue = (function () {
 // Provenance de la vente (décision de Thierry du 14 décembre 2026) : le lien
 // marqué (?utm_source=…) d'abord, sinon le site qui a envoyé l'acheteur. Elle
 // voyage avec l'achat (gift_cards.source) et s'affiche dans l'e-mail à l'hôte.
-// Gardée pour l'onglet : revenir de Stripe (« paiement annulé ») ou recharger
-// ne la perd pas. Jamais HôteSmart lui-même ni Stripe, qui ne disent rien.
+// RIEN n'est stocké chez l'acheteur (ni cookie, ni stockage local : review du
+// 15 décembre, constat 1) : un paiement annulé revient avec la provenance dans
+// l'adresse (le serveur l'y remet) ; au retour de Stripe, le référent ne dit
+// rien et n'est pas lu. Jamais HôteSmart lui-même ni Stripe.
 var provenance = (function () {
-  var CLE = 'bon-provenance:' + jeton;
   var nu = function (h) { return String(h || '').toLowerCase().replace(/^www\./, ''); };
   var neutre = function (h) {
     return !h || h === nu(location.hostname) || /(^|\.)stripe\.com$/.test(h)
       || /(^|\.)hotesmart\.(com|fr)$/.test(h) || /^hotesmart[a-z0-9-]*\.vercel\.app$/.test(h);
   };
-  var marquee = (params.get('utm_source') || '').trim();
-  var gardee = '';
-  try { gardee = sessionStorage.getItem(CLE) || ''; } catch (e) { /* stockage refusé */ }
+  var marquee = (params.get('utm_source') || '').trim().toLowerCase();
   var referent = '';
-  try { referent = document.referrer ? nu(new URL(document.referrer).hostname) : ''; } catch (e) { /* adresse illisible */ }
-  if (neutre(referent)) referent = '';
-  var p = (marquee || gardee || referent).slice(0, 100);
-  if (p && p !== gardee) { try { sessionStorage.setItem(CLE, p); } catch (e) { /* stockage refusé */ } }
-  return p;
+  if (!params.get('paiement')) {
+    try { referent = document.referrer ? nu(new URL(document.referrer).hostname) : ''; } catch (e) { /* adresse illisible */ }
+    if (neutre(referent)) referent = '';
+  }
+  return (marquee || referent).slice(0, 100);
 })();
 var offre = null;
 var choisi = null;

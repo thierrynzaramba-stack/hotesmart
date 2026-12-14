@@ -1805,23 +1805,26 @@ pas : leurs ventes arrivaient sans source, et l'e-mail ne la montrait pas.
 
 **Ce que le lot code** :
 
-- `pages/offrir.html` : la provenance est, dans l'ordre, le **lien marqué**
-  (`?utm_source=…`), puis la valeur **gardée pour l'onglet**, puis le **site
-  qui a envoyé l'acheteur** (nom d'hôte du référent, sans `www.`). HôteSmart
-  lui-même (`hotesmart.com`, `hotesmart.fr`, `hotesmart*.vercel.app`, la page
-  elle-même) et Stripe ne sont jamais une provenance. La valeur est gardée en
-  `sessionStorage` par offre : revenir de Stripe (« paiement annulé ») ou
-  recharger ne la perd pas. Coupée à 100 caractères. Stockage refusé : l'achat
-  part quand même.
+- `pages/offrir.html` : la provenance est le **lien marqué**
+  (`?utm_source=…`, mis en minuscules), sinon le **site qui a envoyé
+  l'acheteur** (nom d'hôte du référent, sans `www.`). HôteSmart lui-même
+  (`hotesmart.com`, `hotesmart.fr`, `hotesmart*.vercel.app`, la page elle-même)
+  et Stripe ne sont jamais une provenance, et au retour de Stripe
+  (`?paiement=…`) le référent n'est pas lu. Coupée à 100 caractères.
+  **Rien n'est stocké chez l'acheteur** — ni cookie, ni stockage local.
+- `api/bon-public.js` : l'adresse de retour d'un **paiement annulé** porte la
+  provenance (`&utm_source=…`, encodée) : la page la relit dans l'adresse.
 - `lib/bons-cadeaux/webhook.js` : la relecture de la carte avant les e-mails
   lit aussi `source`.
 - `lib/bons-cadeaux/contenu.js` : l'e-mail à l'hôte porte une ligne
   « Provenance » (la valeur, échappée, ou « non renseignée »).
 - Sites vitrines (dépôt `sites-vitrines`, livré à part) : le lien « Offrir » de
-  coeurdevie65.com porte `utm_source=coeurdevie65`, celui d'ofurofutari.fr
-  `utm_source=ofurofutari`.
+  coeurdevie65.com porte `utm_source=coeurdevie65.com`, celui d'ofurofutari.fr
+  `utm_source=ofurofutari.fr` — le même nom que le référent, pour qu'un site ne
+  compte pas sous deux noms.
 
-Aucune migration, aucun changement d'API. Le compte par source se lit dans
+Aucune migration ; l'API ne change que par l'adresse de retour d'un paiement
+annulé. Le compte par source se lit dans
 `gift_cards.source` ; un écran viendra avec la page des cartes de l'hôte
 (lot A3).
 
@@ -1829,8 +1832,7 @@ Aucune migration, aucun changement d'API. Le compte par source se lit dans
 
 1. Un écran = un endpoint : inchangé (un appel, `GET /api/bon-public?page=offrir`).
 2. Donnée non urgente : aucune.
-3. Cache navigateur : aucun affichage depuis un cache ; seule la provenance
-   est gardée en `sessionStorage`, par onglet — ni code, ni paiement.
+3. Cache navigateur : aucun ; rien n'est stocké chez l'acheteur.
 4. `private, no-store` : inchangé.
 5. Statiques : aucun fichier neuf.
 6. Lectures : aucune de plus (une colonne de plus sur une ligne déjà relue
@@ -1842,4 +1844,20 @@ Aucune migration, aucun changement d'API. Le compte par source se lit dans
 |---|---|---|
 | appels API de la page | 1 | 1 |
 | requêtes Supabase de la page | inchangées | inchangées |
-| page `offrir.html` | 28 368 octets | 29 654 octets |
+| page `offrir.html` | 28 368 octets | 29 576 octets |
+
+### 19.2 Review (une, indépendante, 15 décembre 2026)
+
+Arbres `hotesmart-provenance` (`a94f7ba5..c27ef14d`) et `sites-vitrines-provenance`
+(`2b584d94..ee874e75`). Aucun constat de sécurité, aucun bloquant. Corrigés
+sans nouvelle review :
+1. Le `sessionStorage` est un traceur au sens de la CNIL : retiré. La
+   provenance d'un paiement annulé revient par l'adresse de retour.
+2. Ordre « dernier lien marqué gagne » : tenu (plus de valeur gardée).
+3. Domaine de paiement personnalisé au retour de Stripe : le référent n'est
+   plus lu quand l'adresse porte `paiement`.
+4. Un même site sous deux noms : les sites vitrines marquent du nom de
+   domaine, et le marquage passe en minuscules.
+Vérifié par la review : redirection `hotesmart.vercel.app` → `www.hotesmart.com`
+en 308 qui garde le paramètre ; e-mail échappé ; seul le nom d'hôte du
+référent est lu.

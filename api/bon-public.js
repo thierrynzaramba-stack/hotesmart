@@ -434,7 +434,9 @@ async function acheter (body, res) {
         }
       }],
       success_url: `${retour}?paiement=ok`,
-      cancel_url: `${retour}?paiement=annule`,
+      // La provenance revient avec un paiement annulé (spec §19) : la page la
+      // relit dans l'adresse, sans rien stocker chez l'acheteur.
+      cancel_url: `${retour}?paiement=annule${utm ? `&utm_source=${encodeURIComponent(utm)}` : ''}`,
       customer_email: email,
       locale: lang,
       metadata,

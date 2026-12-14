@@ -5,8 +5,9 @@
 // 2026 : « provenance seule », sans cookie ni outil tiers). Ce qu'on prouve :
 //   1. la page d'achat (pages/offrir.html, dans jsdom, script tel quel) envoie
 //      le lien marqué (utm_source) d'abord, sinon le site d'où vient l'acheteur,
-//      jamais HôteSmart ni Stripe, et la garde pour l'onglet (retour de Stripe) ;
-//   2. l'e-mail « Carte cadeau vendue » la montre à l'hôte, échappée.
+//      jamais HôteSmart ni Stripe, et ne STOCKE rien chez l'acheteur ;
+//   2. un paiement annulé revient avec la provenance dans l'adresse (serveur) ;
+//   3. l'e-mail « Carte cadeau vendue » la montre à l'hôte, échappée.
 // La relecture de la colonne par le webhook est prouvée dans
 // tests/bons-cadeaux-webhook.test.js (le double n'y rend que les colonnes lues).
 
@@ -21,15 +22,13 @@ const K = require('../lib/bons-cadeaux/contenu')
 const JETON = 'o'.repeat(43)
 const attendre = () => new Promise(r => setTimeout(r, 30))
 
-function chargerPage ({ url = `https://www.hotesmart.com/offrir/${JETON}`, referrer, gardee, stockageCasse = false } = {}) {
+function chargerPage ({ url = `https://www.hotesmart.com/offrir/${JETON}`, referrer } = {}) {
   let envoye = null
   const vc = new VirtualConsole()
   vc.on('jsdomError', e => { if (!/navigation/i.test(e.message)) console.error(e) })
   const dom = new JSDOM(fs.readFileSync(path.join(__dirname, '..', 'pages', 'offrir.html'), 'utf8'), {
     url, referrer, runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse (w) {
-      if (gardee) w.sessionStorage.setItem(`bon-provenance:${JETON}`, gardee)
-      if (stockageCasse) Object.defineProperty(w, 'sessionStorage', { get () { throw new Error('stockage refusé') } })
       w.fetch = async (u, o) => {
         if (String(u).startsWith('/api/bon-public?')) {
           return { ok: true, status: 200, json: async () => ({
@@ -49,7 +48,7 @@ function chargerPage ({ url = `https://www.hotesmart.com/offrir/${JETON}`, refer
   const d = w.document
   return {
     w, d,
-    gardee: () => { try { return w.sessionStorage.getItem(`bon-provenance:${JETON}`) } catch (e) { return 'ILLISIBLE' } },
+    rienStocke: () => w.sessionStorage.length === 0 && w.localStorage.length === 0 && d.cookie === '',
     acheter: async () => {
       await attendre()
       d.getElementById('beneficiaires').value = 'Léa et Tom'
@@ -63,10 +62,9 @@ function chargerPage ({ url = `https://www.hotesmart.com/offrir/${JETON}`, refer
   }
 }
 
-test('LE TEST QUI COMPTE : le lien marqué part avec l\'achat', async () => {
-  const p = chargerPage({ url: `https://www.hotesmart.com/offrir/${JETON}?utm_source=instagram`, referrer: 'https://l.instagram.com/' })
+test('LE TEST QUI COMPTE : le lien marqué part avec l\'achat, en minuscules', async () => {
+  const p = chargerPage({ url: `https://www.hotesmart.com/offrir/${JETON}?utm_source=Instagram`, referrer: 'https://l.instagram.com/' })
   assert.equal(await p.acheter(), 'instagram', 'le marquage passe avant le site d origine')
-  assert.equal(p.gardee(), 'instagram')
 })
 
 test('LE TEST QUI COMPTE : sans marquage, le site qui a envoyé l\'acheteur, sans « www. »', async () => {
@@ -74,15 +72,20 @@ test('LE TEST QUI COMPTE : sans marquage, le site qui a envoyé l\'acheteur, san
   assert.equal(await p.acheter(), 'coeurdevie65.com')
 })
 
-test('retour de Stripe (« paiement annulé ») : la provenance gardée pour l\'onglet survit', async () => {
-  const p = chargerPage({ url: `https://www.hotesmart.com/offrir/${JETON}?paiement=annule`, referrer: 'https://checkout.stripe.com/c/pay/cs_x', gardee: 'ofurofutari' })
-  assert.equal(await p.acheter(), 'ofurofutari')
+test('LE TEST QUI COMPTE : rien n\'est stocké chez l\'acheteur (ni stockage local, ni cookie)', async () => {
+  const p = chargerPage({ url: `https://www.hotesmart.com/offrir/${JETON}?utm_source=instagram`, referrer: 'https://www.coeurdevie65.com/' })
+  await p.acheter()
+  assert.ok(p.rienStocke())
 })
 
-test('un lien marqué remplace ce qui était gardé, et devient la valeur gardée', async () => {
-  const p = chargerPage({ url: `https://www.hotesmart.com/offrir/${JETON}?utm_source=newsletter`, gardee: 'ofurofutari' })
-  assert.equal(await p.acheter(), 'newsletter')
-  assert.equal(p.gardee(), 'newsletter')
+test('retour d\'un paiement annulé : la provenance revient par l\'adresse, le référent (Stripe) n\'est pas lu', async () => {
+  const p = chargerPage({ url: `https://www.hotesmart.com/offrir/${JETON}?paiement=annule&utm_source=ofurofutari.fr`, referrer: 'https://checkout.stripe.com/c/pay/cs_x' })
+  assert.equal(await p.acheter(), 'ofurofutari.fr')
+})
+
+test('retour d\'un paiement annulé SANS provenance : un domaine de paiement personnalisé ne devient pas une source', async () => {
+  const p = chargerPage({ url: `https://www.hotesmart.com/offrir/${JETON}?paiement=annule`, referrer: 'https://paiement.coeurdevie65.com/c/pay/cs_x' })
+  assert.equal(await p.acheter(), '')
 })
 
 test('HôteSmart, Stripe et la page elle-même ne sont jamais une provenance', async () => {
@@ -92,19 +95,12 @@ test('HôteSmart, Stripe et la page elle-même ne sont jamais une provenance', a
   ]) {
     const p = chargerPage({ referrer })
     assert.equal(await p.acheter(), '', referrer)
-    assert.equal(p.gardee(), null, `rien de gardé pour ${referrer}`)
   }
 })
 
-test('sans marquage ni site d\'origine : provenance vide, rien de gardé', async () => {
+test('sans marquage ni site d\'origine : provenance vide', async () => {
   const p = chargerPage({})
   assert.equal(await p.acheter(), '')
-  assert.equal(p.gardee(), null)
-})
-
-test('stockage refusé (navigation privée stricte) : l\'achat part quand même, avec sa provenance', async () => {
-  const p = chargerPage({ url: `https://www.hotesmart.com/offrir/${JETON}?utm_source=instagram`, stockageCasse: true })
-  assert.equal(await p.acheter(), 'instagram')
 })
 
 test('une provenance démesurée est coupée à 100 caractères avant de partir', async () => {

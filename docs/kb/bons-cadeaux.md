@@ -394,13 +394,17 @@ améliorera »), neuf articles, en français, anglais et espagnol :
 « Provenance seule » (décision de Thierry) : `gift_cards.source`, posée par la
 page d'achat, montrée dans l'e-mail « Carte cadeau vendue » (spec §19).
 
-- **Ordre** : lien marqué (`utm_source`), puis valeur gardée pour l'onglet
-  (`sessionStorage`, par offre), puis site référent sans `www.`.
+- **Ordre** : lien marqué (`utm_source`, en minuscules), sinon site référent
+  sans `www.`.
+- **Rien n'est stocké chez l'acheteur** (review du 15 décembre, constat 1 : un
+  stockage local est un traceur pour la CNIL, comme un cookie). Un paiement
+  annulé revient avec la provenance DANS L'ADRESSE (`cancel_url`, encodée).
 - **Jamais une provenance** : HôteSmart (`hotesmart.com`, `.fr`,
-  `hotesmart*.vercel.app`), la page elle-même, Stripe — sinon un retour de
-  paiement annulé écraserait la vraie source.
-- **Les sites vitrines marquent leur lien** (`utm_source=coeurdevie65`,
-  `ofurofutari`) : le référent peut manquer (navigateur, appli), le marquage non.
+  `hotesmart*.vercel.app`), la page elle-même, Stripe ; et au retour de Stripe
+  (`?paiement=…`), le référent n'est pas lu (domaine de paiement personnalisé).
+- **Les sites vitrines marquent leur lien du nom de leur domaine**
+  (`coeurdevie65.com`, `ofurofutari.fr`) : le référent peut manquer, le
+  marquage non, et les deux donnent le même nom.
 - La valeur vient d'une adresse que n'importe qui tape : bornée à 100
   caractères, et **échappée** dans l'e-mail.
 
