@@ -455,6 +455,27 @@ jusqu'au 15 septembre 2026) :
 **Effet immédiat** : dès qu'un bien a des jours réglés, la restriction du §12.9c se lève d'elle-même
 — les propositions repartent, sans autre geste.
 
+### La page Prestataires en V5 — habillage seul (lot 2a, 14 décembre 2026)
+
+`apps/menages/prestataires.html` porte le socle V5 : barre et menu ≡ de
+`shared/nav.js`, barre du bas au téléphone, `shared/theme.css` et
+`shared/ui.css` à la place de `/public/style.css`, et un lien « Ménages » vers
+`/menages` en tête (la page n'est pas un onglet). **Décision de Thierry : la
+page est portée telle quelle, et l'habillage passe d'abord** — textes français
+et logique inchangés ; la traduction fr/en/es est le lot 2b. Spec :
+docs/specs/spec-pages-v5-prestataires.md.
+
+- Les styles et gabarits parlent encore l'ancien vocabulaire (`--bg`,
+  `--text2`, `--green`…) : une **correspondance à portée de page** (sur
+  `.prs`, le `<main>`, et le bandeau de confirmation) traduit chaque ancienne
+  variable en jeton V5. Elle disparaît au lot 2b.
+  `tests/prestataires-v5.test.js` refuse toute variable employée qui ne serait
+  ni un jeton V5 ni traduite.
+- Plus aucun hexa ni pictogramme affiché ; le bouton qui copiait le lien
+  (icône seule) dit maintenant « Copier ».
+- Le menu V5 se pose **dans `init()`** : les tests DOM de la page évaluent le
+  module sans appeler `init()`.
+
 ### Créer un prestataire (lot 2.5)
 
 ⚠️ **Tout se passe dans `apps/menages/prestataires.html`.** `/settings` ne gère plus les
