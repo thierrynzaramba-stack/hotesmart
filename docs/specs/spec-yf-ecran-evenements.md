@@ -2063,3 +2063,151 @@ recette) :
 
 Conforme. Le cas « calcul en panne » ne se provoque pas à la main sans casser
 le serveur : tenu par les tests (§19.13.6).
+
+## 20. Sous-lot 4c — les comparables dans chaque nuit (conception, 14 décembre 2026, branche `yf-evenements-4c`)
+
+Partie de `main` `74f266c85e7a5b542b2efe0d8bb90f9e216f4ca1`. Domaine yield.
+Dernier sous-lot du lot 4 (§2) : la ligne « C » de la maquette, sous les
+séjours de chaque nuit.
+
+### 20.1 Décisions de Thierry — 14 décembre 2026
+
+| # | question | réponse |
+|---|---|---|
+| C1 | Fraîcheur des calendriers des comparables | **Le relevé mensuel existant** (`comparables_releves`, cron, capture neuve à 28 jours) : **0 $ de plus**. La ligne dit la date de son relevé. Un relevé plus fréquent pourra venir plus tard (hebdomadaire chiffré à ~2,60 $ de plus par logement et par mois, au-delà du plafond de 2 $ du relevé). |
+| C2 | Nom du second chiffre | **« % indisponibles »** : AirROI ne distingue pas une nuit vendue, une nuit fermée par l'hôte et une nuit bloquée par un séjour minimum (`docs/kb/pickup-yield.md`). |
+| C3 | Verdict au survol | **Oui, comme la maquette** : « vous êtes moins cher / plus cher / dans le marché », écart de plus de 8 % avec la médiane. |
+| C4 | Nuits que le relevé ne couvre pas | **« pas encore relevé »**, ligne vide et dite. Le relevé du mois suivant les couvre (le calendrier porte ~360 jours, la fenêtre de la page 12 mois et demi). |
+
+⚠ **Deux corrections faites pendant la conception, et dites à Thierry avant
+qu'il tranche.** (1) La première question annonçait un relevé « jusqu'à 90
+jours » et un hebdomadaire à « ~6 $ pour 3 logements, dans le plafond » : le
+relevé mensuel existe déjà (28 jours), un relevé de calendriers coûte ~0,80 $
+par logement (8 comparables à 0,10 $), et l'hebdomadaire dépassait le plafond
+du relevé (2 $ par logement et par mois, décision du 28 octobre). (2) La
+recommandation « le chiffre du mois, écrit mensuel » pour les nuits non
+couvertes n'avait **aucune source** : le relevé mensuel vient du même
+calendrier, et s'arrête au même jour. Décision 7 du registre : « branchés sur
+ce qui existe réellement ».
+
+### 20.2 Ce qui existe, et ce qui manque
+
+- **Les calendriers** : `GET /listings/live/calendar` d'AirROI, par annonce
+  retenue (`comparables_retenus`), **~360 nuits** de `date`, `available`,
+  `rate`, `min_nights`. Payés par le relevé mensuel (`releverSiDu`,
+  `lib/marche/comparables-releves.js`, tâche cron `comparables_releves`), gardés
+  bruts dans `airroi_cache` (texte, une ligne par annonce, écrasée à chaque
+  capture).
+- **Ce qui en est tiré aujourd'hui** : `comparables_releves`, **par mois** et
+  par annonce (nuits indisponibles, prix affichés des nuits indisponibles). Rien
+  par nuit.
+- **Ce qui manque** : un **résumé par nuit et par logement** — la médiane des
+  prix affichés, la fourchette, la part indisponible, le nombre de comparables
+  mesurés, la date du relevé. Lire les calendriers bruts à l'ouverture de la
+  page (8 × ~30 Ko de JSON, parsés à chaque visite) est exactement ce que la
+  règle « donnée non urgente = résumé » interdit.
+
+### 20.3 Le résumé : `comparables_nuits`
+
+- **Table** `comparables_nuits` : `property_id` (uuid, référence `properties`),
+  `nuit` (date), `releve_le` (date de la capture), `mediane_cents`,
+  `min_cents`, `max_cents`, `comparables_mesures` (annonces qui portent cette
+  nuit), `comparables_avec_prix`, `indisponibles`, `motif` (texte, **avec le
+  `null`, jamais à côté**), `created_at`. Clé `(property_id, nuit,
+  releve_le)`. **RLS active, aucune policy, `revoke all`** : tout passe par
+  l'endpoint, clé de service. Migration `2026-12-14-comparables-nuits`,
+  staging puis prod, prouvée par script ; Thierry colle le SQL (lignes courtes).
+- **Writer unique** `lib/marche/comparables-nuits.js`, fonctions **pures** pour
+  le calcul (`resumerLesNuits({ calendriers, releveLe })`), une fonction
+  d'écriture. Appelé **par le relevé mensuel**, sur les calendriers qu'il vient
+  de lire — **aucun appel AirROI de plus**. Une écriture par logement et par
+  relevé ; les relevés de plus de 90 jours sont purgés par le writer.
+- **Le calcul d'une nuit** :
+  - **mesurée** si au moins une annonce la porte ;
+  - **médiane** des `rate` > 0 des annonces qui la portent, **disponibles ou
+    non** (le prix affiché, pas le prix vendu) ; **moins de 3 prix : pas de
+    médiane**, motif `moins_de_3_comparables` — le seuil de `prix-depart.js`
+    (`HOTES_MIN_DATE`) ;
+  - **indisponibles** = `available === false` (pas `!available` : un champ
+    absent n'est pas une nuit indisponible, comme dans `lignesFutures`) ;
+  - le passé du calendrier (avant la date de capture) est écarté.
+- **Rattrapage** : `scripts/resumer-comparables-nuits.js`, à blanc puis
+  `--go`, lit les calendriers **déjà en cache** (`airroi_cache`, aucun appel
+  payé) pour remplir la table sans attendre le relevé suivant.
+
+### 20.4 Ce que montre chaque nuit (la ligne « C » du §16.2, point 3)
+
+- **Dans la case** : « C » + « **128 € · 63 %** » — médiane, part
+  indisponible. **Gris, jamais une couleur de niveau** (registre, maquette).
+  Toujours à la même place dans la pile, sous les années passées.
+- **Au survol** : « Mes 8 comparables · prix médian affiché 128 € (95–160 €) ·
+  63 % indisponibles (réservées, fermées ou bloquées par un séjour minimum) ·
+  vous êtes plus cher · relevé le 5 décembre ».
+  - **Le verdict (C3)** compare le prix de la nuit affiché par la page à la
+    médiane : moins de −8 % « moins cher », plus de +8 % « plus cher », sinon
+    « dans le marché ». **Prix de la nuit inconnu : pas de verdict**, jamais
+    deviné.
+- **Médiane absente** (moins de 3 prix) : « 63 % » seul, et le survol dit
+  pourquoi. **Nuit non couverte (C4)** : ligne vide, survol « pas encore relevé ».
+- **La couche** : pastille « **Mes comparables (8) · relevé le 5 déc.** » à
+  côté des années passées, clé `comparables` déjà prévue au 4b (`COUCHES`),
+  **allumée par défaut**, gardée par personne.
+- **Aucun comparable choisi** pour ce logement : pas de couche, et la légende
+  mène à « Choisir vos comparables ».
+- **Relevé de plus de 45 jours** (relevés refusés par le plafond) : une alerte
+  dit sa date.
+
+### 20.5 Le serveur
+
+- `GET /api/ecran/evenements` lit `comparables_nuits` du bien, **dernier relevé
+  seulement**, sur la fenêtre, **paginé par curseur** (règle 6, même si ~400
+  lignes), en parallèle des autres lectures, et ajoute à chaque nuit
+  `comparables: { mediane, min, max, mesures, avec_prix, indisponibles, motif }`
+  ou `null`, plus `comparables_releve: { releve_le, comparables }` à la racine.
+- Lecture **après** les gardes (bien validé, périmètre membre) ; même droit que
+  les pages Marché : qui peut lire les réservations du bien.
+- **La liste sans calcul (dette 138)** garde aussi les comparables : ce ne sont
+  pas des chiffres du moteur.
+- Table absente ou lecture en panne : la page reste, **sans la couche**, et le
+  dit (motif d'écran).
+
+### 20.6 Inventaire
+
+Rien n'est retiré : la ligne est **ajoutée** à la place réservée au 4b. La
+colonne « Prix de départ » de la Prédiction de prix, la bande des comparables
+de l'accueil et `comparables_releves` restent tels quels.
+
+### 20.7 Téléphone
+
+Même grille, 7 colonnes de 150 px : « 128 € · 63 % » tient sur une ligne ; le
+survol devient l'appui long, comme pour les séjours (4b).
+
+### 20.8 PERFORMANCE (case obligatoire)
+
+1. **Un écran = un endpoint** : inchangé, aucun appel ajouté au chargement.
+2. **Non urgent = résumé** : oui — `comparables_nuits`, écrit par le relevé
+   (mensuel) ; **l'heure du calcul affichée** : « relevé le … ».
+3. **Cache navigateur** : les comparables **peuvent** y être gardés (ni code,
+   ni paiement, ni réservation de l'hôte).
+4. **`private, no-store`** : inchangé, avant le premier refus.
+5. **Statiques versionnés** : inchangé.
+6. **Lecture tronquée** : la lecture est paginée par curseur.
+7. **Budget** : **+1 requête** (une page) ; `Server-Timing` la compte. Le test
+   qui compte les appels de la page reste à 1.
+8. **Mesure AVANT** (production, 14 décembre 2026, La bulle, `GET
+   /api/ecran/evenements`) : **1 appel d'écran** (plus `/api/membres`,
+   commun), **17 requêtes**, **204 515 octets** décodés (**15,4 Ko**
+   transférés), **2,7 à 3,5 s**. **APRÈS** : mesuré à la recette, même
+   logement. Attendu : +1 requête, ~+16 Ko décodés (~40 octets × ~400 nuits).
+   ⚠ Le temps dépasse déjà le budget de 2 s : c'est la **dette 143** (niveau de
+   chaque nuit calculé à l'ouverture), que ce lot n'aggrave pas d'une requête
+   de plus en parallèle.
+
+### 20.9 Étapes
+
+1. **La table et le writer** : migration, `lib/marche/comparables-nuits.js`
+   (calcul pur + écriture), appel depuis le relevé mensuel, script de
+   rattrapage. Review, staging, migration prod sur go.
+2. **Le serveur** : lecture dans l'écran, champ par nuit, liste sans calcul.
+3. **La page** : ligne, survol, verdict, couche, légende, alerte, téléphone.
+   Recette avec Thierry, mesure APRÈS.
