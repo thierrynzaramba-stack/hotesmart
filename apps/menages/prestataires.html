@@ -1,12 +1,50 @@
 <!DOCTYPE html>
-<!-- ⚠️ DOC : comportement documenté dans docs/kb/menage.md — si tu modifies/ajoutes/supprimes une fonctionnalité ici, mets à jour ce(s) kb (MÊME COMMIT). -->
+<!-- ⚠ DOC : comportement documenté dans docs/kb/menage.md — si tu modifies/ajoutes/supprimes une fonctionnalité ici, mets à jour ce(s) kb (MÊME COMMIT). -->
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>HôteSmart — Prestataires ménages</title>
-  <link rel="stylesheet" href="/public/style.css">
+  <link rel="icon" href="/shared/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/shared/theme.css">
+  <link rel="stylesheet" href="/shared/ui.css">
+  <!-- PASSÉE EN V5 LE 14 DÉCEMBRE 2026, HABILLAGE SEUL (lot 2a du chantier des
+       pages V5, docs/specs/spec-pages-v5-prestataires.md). Menu, en-tête et
+       couleurs V5 ; textes français et logique INCHANGÉS — la traduction est le
+       lot 2b, décision de Thierry. -->
   <style>
+    /* ⚠ LA CORRESPONDANCE DES ANCIENNES VARIABLES, À PORTÉE DE PAGE (lot 2a).
+       Le style et les gabarits de cette page parlent le vocabulaire de
+       l'ancienne feuille (`--bg`, `--text2`, `--green`…). Plutôt que de
+       réécrire deux cents lignes de gabarits, chaque ancienne variable est
+       traduite ici en JETON V5 — aucun hexa — sur le `<main>` et le bandeau de
+       confirmation seulement : la barre V5 et le menu gardent leurs jetons à
+       eux. À retirer au lot 2b, quand la page parlera V5. */
+    .prs, .copy-toast {
+      --bg: var(--surface); --bg2: var(--surface-2); --bg3: var(--line);
+      --text: var(--ink); --text2: var(--muted); --text3: var(--muted-2);
+      --border2: var(--border);
+      --green: var(--ok); --green-bg: var(--ok-soft);
+      --amber: var(--warn); --amber-bg: var(--warn-soft);
+      --primary: var(--info);
+      --radius: var(--radius-tile); --radius-lg: var(--radius-card);
+      --dispo-red: var(--danger); --dispo-red-bg: var(--danger-soft);
+    }
+    /* Les quatre classes que la page empruntait à l'ancienne feuille. */
+    .prs .btn { background: var(--surface); color: var(--ink); border-color: var(--border); cursor: pointer; }
+    .prs .btn-primary { border-color: var(--ink); }
+    .prs .section-title { font-size: var(--fs-small); font-weight: var(--fw-semibold); margin-bottom: 12px; color: var(--ink); }
+    .prs .form-input { width: 100%; padding: 8px 12px; min-height: 40px; border: 1px solid var(--border);
+                       border-radius: 10px; font-size: var(--fs-caption); color: var(--ink);
+                       background: var(--surface); font-family: inherit; }
+    .prs .form-input:focus { outline: none; border-color: var(--ok); }
+    .prs-retour { display: inline-flex; align-items: center; gap: 6px; color: var(--muted);
+                  font-size: var(--fs-small); font-weight: var(--fw-semibold); text-decoration: none; }
+    .prs-retour .icon { transform: rotate(180deg); width: 16px; height: 16px; }
+    .prs-tete .h1 { margin: 0; }
+    .prs-tete p { margin: 4px 0 0; }
     .section-card { background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 20px; margin-bottom: 20px; }
     .presta-list { display: flex; flex-direction: column; gap: 12px; }
     .presta-card { border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 16px; background: var(--bg); }
@@ -15,10 +53,14 @@
     .presta-actions { display: flex; gap: 8px; }
     .presta-link { background: var(--bg2); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 8px 12px; font-size: 11px; color: var(--text2); font-family: monospace; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
     .presta-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .btn-copy { background: none; border: none; cursor: pointer; font-size: 14px; padding: 2px; flex-shrink: 0; }
+    /* « Copier » en toutes lettres : l'ancien pictogramme seul n'avait que son
+       survol pour dire ce qu'il faisait, et un survol n'existe pas au doigt. */
+    .btn-copy { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-pill);
+                cursor: pointer; font: inherit; font-size: 12px; font-weight: var(--fw-semibold);
+                color: var(--ink); padding: 4px 12px; min-height: 32px; flex-shrink: 0; }
     .presta-props { display: flex; flex-wrap: wrap; gap: 6px; }
     .prop-tag { background: var(--bg2); border: 0.5px solid var(--border); border-radius: 20px; padding: 3px 10px; font-size: 11px; color: var(--text2); }
-    .prop-tag.active { background: #EEEDFE; color: #3C3489; border-color: #C4B5FD; }
+    .prop-tag.active { background: var(--presta-3); color: var(--ink); border-color: var(--border); }
 
     .form-section { background: var(--bg2); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 20px; }
     .form-row { display: flex; gap: 12px; margin-bottom: 12px; }
@@ -39,7 +81,7 @@
     .jour-case input { cursor: pointer; accent-color: var(--primary); margin: 0; }
     .jour-tous { background: none; border: 0.5px solid var(--border); border-radius: 12px;
                  font-size: 10px; color: var(--text2); padding: 1px 8px; cursor: pointer; }
-    .jours-aide { font-size: 11px; color: #92400E; padding: 2px 0 0 26px; }
+    .jours-aide { font-size: 11px; color: var(--warn); padding: 2px 0 0 26px; }
     .dispo-bloc { border: 0.5px solid var(--border); border-radius: var(--radius); padding: 12px; margin-bottom: 16px; }
     .dispo-ligne { display: flex; align-items: center; justify-content: space-between; gap: 8px;
                    font-size: 12px; padding: 4px 0; border-bottom: 0.5px solid var(--border); }
@@ -49,7 +91,7 @@
     /* ── LE CALENDRIER DES JOURS DE TRAVAIL (lot 2b, 15 septembre 2026) ──
        ⚠ PAIRE ROUGE AJOUTEE AU SYSTEME. `public/style.css` porte --green et
        --amber ; il n'avait aucune couleur pour « absente », seulement un
-       #c0392b improvise dans un badge. Meme saturation que le vert, pour que
+       rouge improvise dans un badge. Meme saturation que le vert, pour que
        les trois etats se lisent comme une famille. */
     .dispo-recur { display: flex; flex-direction: column; gap: 8px; }
     .dispo-ligne-jours { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -66,12 +108,12 @@
     .dispo-j input { position: absolute; opacity: 0; pointer-events: none; }
     .dispo-j:has(input:checked) { background: var(--green-bg); border-color: var(--green); color: var(--green); }
     .dispo-j.b:has(input:checked) { background: var(--amber-bg); border-color: var(--amber); color: var(--amber); }
-    .dispo-j:focus-within { outline: 2px solid var(--primary, #007aff); outline-offset: 1px; }
+    .dispo-j:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; }
     .dispo-ancre { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
                    font-size: 11.5px; color: var(--text2); background: var(--bg2);
                    border-radius: var(--radius); padding: 7px 10px; }
     .dispo-ancre b { color: var(--text); }
-    .dispo-lien { border: none; background: none; color: var(--primary, #007aff);
+    .dispo-lien { border: none; background: none; color: var(--primary);
                   font-size: 11.5px; cursor: pointer; text-decoration: underline; padding: 0; font-family: inherit; }
     .dispo-hint { font-size: 11px; color: var(--text2); margin: 0; }
     .dispo-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0 8px; }
@@ -93,7 +135,7 @@
                   font-size: 11.5px; font-variant-numeric: tabular-nums; cursor: pointer;
                   background: var(--green-bg); color: var(--green); font-weight: 600;
                   position: relative; user-select: none; -webkit-user-select: none; }
-    .dispo-case.off { background: var(--dispo-red-bg, #FBE9E6); color: var(--dispo-red, #C0392B); }
+    .dispo-case.off { background: var(--dispo-red-bg); color: var(--dispo-red); }
     .dispo-case.vide { background: transparent; cursor: default; }
     .dispo-case.passe { opacity: .3; cursor: not-allowed; }
     .dispo-case.conge { background: var(--bg3); color: var(--text3); cursor: not-allowed;
@@ -101,11 +143,11 @@
     .dispo-case.conge::after { content: "✕"; position: absolute; font-size: 13px;
                                color: var(--text2); opacity: .7; }
     .dispo-case.conge span { opacity: .25; }
-    .dispo-case.auj { box-shadow: inset 0 0 0 2px var(--primary, #007aff); }
+    .dispo-case.auj { box-shadow: inset 0 0 0 2px var(--primary); }
     .dispo-case.manuel::before { content: ""; position: absolute; bottom: 3px;
                                  width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
-    .dispo-case.sel { outline: 2px solid var(--primary, #007aff); outline-offset: -2px; }
-    .dispo-case:focus-visible { outline: 2px solid var(--primary, #007aff); outline-offset: 1px; }
+    .dispo-case.sel { outline: 2px solid var(--primary); outline-offset: -2px; }
+    .dispo-case:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
     .dispo-legende { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px;
                      color: var(--text2); margin-top: 8px; }
     .dispo-legende i { display: inline-block; width: 10px; height: 10px; border-radius: 3px;
@@ -135,7 +177,7 @@
     }
     .btn-mini { background: none; border: 0.5px solid var(--border); border-radius: 12px;
                 font-size: 11px; color: var(--text2); padding: 2px 10px; cursor: pointer; }
-    .avert-rang { background: #FEF3C7; border: 0.5px solid #D97706; color: #92400E;
+    .avert-rang { background: var(--warn-soft); border: 1px solid var(--warn); color: var(--warn);
                   border-radius: var(--radius); padding: 8px 10px; font-size: 12px;
                   line-height: 1.45; margin: 8px 0 4px; }
     .presta-rang { font-size: 11px; color: var(--text2); }
@@ -151,28 +193,42 @@
 
     .presta-meta { display: flex; gap: 12px; margin-bottom: 10px; }
     .presta-meta-item { font-size: 11px; color: var(--text2); background: var(--bg2); border: 0.5px solid var(--border); border-radius: 20px; padding: 2px 10px; }
-    .presta-meta-item.highlight { background: #EEEDFE; color: #3C3489; border-color: #C4B5FD; }
+    .presta-meta-item.highlight { background: var(--presta-3); color: var(--ink); border-color: var(--border); }
 
-    .copy-toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: white; padding: 8px 16px; border-radius: 20px; font-size: 12px; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 100; }
+    .copy-toast { position: fixed; bottom: calc(20px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--on-ink); padding: 8px 16px; border-radius: 20px; font-size: 12px; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 100; }
     .copy-toast.show { opacity: 1; }
 
     .empty-state { text-align: center; padding: 30px; color: var(--text2); font-size: 13px; }
-    .btn-danger { background: none; border: 0.5px solid #E24B4A; color: #E24B4A; }
-    .btn-danger:hover { background: #FEE2E2; }
+    .prs .btn-danger { background: var(--surface); border-color: var(--danger); color: var(--danger); }
+    .prs .btn-danger:hover { background: var(--danger-soft); }
   </style>
 </head>
 <body>
 
-<div class="layout">
-  <div class="sidebar" id="sidebar"></div>
+<header class="topbar">
+  <a class="topbar__brand" href="/pages/aujourdhui">
+    <img src="/shared/logo.svg" width="34" height="34" alt="">
+    <span>HôteSmart</span>
+  </a>
+  <nav class="topbar__nav" data-i18n-attr="aria-label:nav.menu"><!-- rempli par nav.js --></nav>
+  <div class="topbar__actions">
+    <button type="button" class="btn btn--secondary" style="padding-inline: 14px 8px" data-menu-toggle aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
+      <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-menu"/></svg>
+      <span class="avatar" data-bind="initials"></span>
+    </button>
+    <div class="menu" data-menu hidden><!-- rempli par nav.js --></div>
+  </div>
+</header>
 
-  <div class="main">
-    <div class="topbar">
-      <div>
-        <div class="page-title">Prestataires ménages</div>
-        <div class="page-sub">Gérez les accès de vos intervenants</div>
-      </div>
-    </div>
+<main class="page prs">
+  <!-- Le retour vers Ménages : la page n'est pas un onglet, on y arrive depuis
+       le volet Équipe de /menages. Libellé par la clé existante `nav.cleaning`
+       — aucun texte neuf dans ce lot. -->
+  <a class="prs-retour" href="/menages"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-chevron"/></svg><span data-i18n="nav.cleaning"></span></a>
+  <div class="prs-tete">
+    <h1 class="h1">Prestataires ménages</h1>
+    <p class="muted">Gérez les accès de vos intervenants</p>
+  </div>
 
     <div class="content">
 
@@ -438,21 +494,23 @@
       </div>
 
     </div>
-  </div>
-</div>
+</main>
+
+<nav class="bottombar" data-i18n-attr="aria-label:nav.menu"><!-- rempli par nav.js --></nav>
 
 <div class="copy-toast" id="copy-toast">✓ Lien copié !</div>
 
+<script src="/shared/i18n/i18n.js"></script>
+<script src="/shared/nav.js"></script>
 <script type="module">
   // ⚠ PAGE NON DELEGABLE : elle montre les donnees de la personne connectee,
   // pas celles du compte sur lequel on travaille. Sans ce garde-fou, elle
   // s'ouvrait par URL directe en mode basculé et affichait un contresens.
-  import { exigerCompteProprePage } from '/shared/compte-courant.js'
+  import { exigerCompteProprePage, compteCourant, peutLire, estTitulaire, comptes, basculerVers } from '/shared/compte-courant.js'
   await exigerCompteProprePage({ nomPage: 'Les prestataires' })
 
   import { requireAuth } from '/components/auth-guard.js'
-  import { renderSidebar } from '/components/sidebar.js'
-  import { supabase } from '/shared/supabase.js'
+  import { signOut, supabase } from '/shared/supabase.js'
   // Le cœur parle aux apps par le bus, et par lui seul (docs/kb/protocole-coeur.md).
   import { hsBus } from '/shared/hs-bus.js'
   import { initErrorHandler } from '/shared/error-handler.js'
@@ -467,7 +525,19 @@
     currentSession = await requireAuth()
     if (!currentSession) return
 
-    await renderSidebar('menages-prestataires')
+    // Le menu V5 remplace l'ancien menu latéral (lot 2a). Les traductions ne
+    // servent qu'au socle (barre, menu ≡, lien « Ménages ») : les textes de la
+    // page restent en français jusqu'au lot 2b.
+    await I18n.init()
+    HSNav.renderMenu({
+      comptes: comptes(), compteActif: compteCourant(),
+      onCompte: id => basculerVers(id), onDeconnexion: () => signOut(),
+      reglages: estTitulaire(), avis: peutLire('avis')
+    })
+    HSNav.render({ peutLire })
+    I18n.apply(document)
+    document.addEventListener('i18n:changed', () => location.reload())
+
     await loadProperties()
     await loadPrestataires()
     renderPropCheckboxes()
@@ -549,7 +619,7 @@
 
   function biensEnErreur(message) {
     const liste = document.getElementById('presta-list')
-    if (liste) liste.innerHTML = `<div class="empty-state" style="color:var(--danger,#c0392b)">⚠️ ${message}</div>`
+    if (liste) liste.innerHTML = `<div class="empty-state" style="color:var(--danger)">⚠ ${message}</div>`
   }
 
   let liaisons = []          // property_cleaning_providers actives du compte
@@ -614,30 +684,30 @@
       // et l'afficher comme un defaut enverrait reparer ce qui va bien.
       const profilCarte = profilLie(p)
       const marqueNom = profilCarte && !profilCarte.nom
-        ? '<span class="prop-tag" style="color:#b45309;border-color:#b45309" ' +
+        ? '<span class="prop-tag" style="color:var(--warn);border-color:var(--warn)" ' +
           'title="Un prénom seul ne distingue pas deux personnes. Son nom est demandé ' +
-          'au prochain enregistrement de sa fiche.">⚠️ Nom manquant</span>'
+          'au prochain enregistrement de sa fiche.">⚠ Nom manquant</span>'
         : ''
 
       return `
         <div class="presta-card">
           <div class="presta-card-header">
-            <div class="presta-name">🧹 ${echapper(p.label || 'Sans nom')}</div>
+            <div class="presta-name">${echapper(p.label || 'Sans nom')}</div>
             <div class="presta-actions">
-              <a class="btn" href="${url}" target="_blank">👁 Voir</a>
-              <button class="btn btn-edit" data-id="${p.id}">✏️ Modifier</button>
+              <a class="btn" href="${url}" target="_blank">Voir</a>
+              <button class="btn btn-edit" data-id="${p.id}">Modifier</button>
               <button class="btn btn-danger btn-delete" data-id="${p.id}">Supprimer</button>
             </div>
           </div>
           <div class="presta-meta">
-            <span class="presta-meta-item highlight">📅 ${visibilityDays} jours visibles</span>
-            <span class="presta-meta-item">⭐ Ratio ${LIB_PERIODE_RATIO[p.ratio_periode] || 'non réglé (depuis le début)'}</span>
+            <span class="presta-meta-item highlight">${visibilityDays} jours visibles</span>
+            <span class="presta-meta-item">Ratio ${LIB_PERIODE_RATIO[p.ratio_periode] || 'non réglé (depuis le début)'}</span>
             ${marqueNom}
             ${resumeRang(p)}
           </div>
           <div class="presta-link">
             <span>${url}</span>
-            <button class="btn-copy" data-url="${url}" title="Copier le lien">📋</button>
+            <button class="btn-copy" data-url="${url}" title="Copier le lien">Copier</button>
           </div>
           <div style="font-size:11px;color:var(--text2);margin-bottom:6px;font-weight:500">${
             (p.property_ids || []).length ? 'BIENS ASSIGNÉS' : 'TOUS LES BIENS'}</div>
@@ -663,7 +733,7 @@
   function resumeRang(p) {
     const profilId = profilDuToken(p)
     if (!profilId) {
-      return '<span class="presta-meta-item" style="background:#FEE2E2;color:#991B1B">⚠ lien seul — aucun ménage assignable</span>'
+      return '<span class="presta-meta-item" style="background:var(--danger-soft);color:var(--danger-ink)">⚠ lien seul — aucun ménage assignable</span>'
     }
     const miennes = liaisons.filter(l => l.provider_id === profilId && l.active !== false)
     if (!miennes.length) return '<span class="presta-meta-item">Aucun bien attribué</span>'
@@ -675,7 +745,7 @@
     const bouts = []
     if (ref) bouts.push(`d'office sur ${ref} bien${ref > 1 ? 's' : ''}`)
     if (sup) bouts.push(`à confirmer sur ${sup}`)
-    return `<span class="presta-meta-item">👤 ${bouts.join(', ')}</span>`
+    return `<span class="presta-meta-item">${bouts.join(', ')}</span>`
   }
 
   function renderPropCheckboxes() {
@@ -791,8 +861,8 @@
         // passer le geste le plus destructeur en silence.
         aide.textContent = (cb.checked && !jours.length)
           ? (confirme
-              ? '⚠️ Aucun jour confié : elle ne recevra aucune proposition sur ce bien.'
-              : '⚠️ Aucun jour confié : elle ne recevra AUCUN ménage sur ce bien.')
+              ? '⚠ Aucun jour confié : elle ne recevra aucune proposition sur ce bien.'
+              : '⚠ Aucun jour confié : elle ne recevra AUCUN ménage sur ce bien.')
           : ''
         aide.style.display = aide.textContent ? '' : 'none'
       }
@@ -830,7 +900,7 @@
       // d'office, les ménages sont PROPOSÉS à qui est de garde ce jour-là, et ne
       // restent sans personne que si nul ne répond. Le dire autrement, c'est
       // faire craindre à l'hôte une panne qui n'existe pas.
-      ? `⚠️ ${manquants.map(p => echapper(p.name)).join(', ')} n'aura${manquants.length > 1 ? 'ont' : ''} plus personne d'office : les ménages y seront seulement proposés, et resteront sans personne si nul ne répond.`
+      ? `⚠ ${manquants.map(p => echapper(p.name)).join(', ')} n'aura${manquants.length > 1 ? 'ont' : ''} plus personne d'office : les ménages y seront seulement proposés, et resteront sans personne si nul ne répond.`
       : ''
     zone.style.display = manquants.length ? '' : 'none'
   }
@@ -1083,7 +1153,7 @@
       const noms = data.sans_referent
         .map(ref => (properties.find(p => p.id === ref) || {}).name || ref)
         .join(', ')
-      showToast(`⚠️ Personne d'office : ${noms}`)
+      showToast(`⚠ Personne d'office : ${noms}`)
     }
     return true
   }
@@ -1162,7 +1232,7 @@
     etat.textContent = message || (participe.checked
       ? ''
       : 'Elle ne voit aucune question tant que vous ne l’y autorisez pas.')
-    etat.style.color = ton === 'erreur' ? '#b3261e' : ''
+    etat.style.color = ton === 'erreur' ? 'var(--danger)' : ''
   }
 
   async function chargerReglagesAvis (profil) {
@@ -1280,7 +1350,7 @@
       const aideDispo = document.getElementById('aide-self-dispo')
       if (aideDispo) {
         aideDispo.textContent = droitConnu ? ''
-          : '⚠️ Ce réglage n\'a pas pu être lu : il ne sera pas modifié en enregistrant.'
+          : '⚠ Ce réglage n\'a pas pu être lu : il ne sera pas modifié en enregistrant.'
         aideDispo.style.display = droitConnu ? 'none' : ''
       }
       chargerDisponibilites(profil.id)
@@ -1476,7 +1546,7 @@
 
     // ⚠ LE VERDICT SE LIT AVANT `resetForm`, QUI REMET `editionEnCours` A NULL.
     // Le tester apres rendait `!editionEnCours` TOUJOURS vrai : chaque
-    // enregistrement reussi s'annoncait « ⚠️ Lien sans personne », et le toast de
+    // enregistrement reussi s'annoncait « ⚠ Lien sans personne », et le toast de
     // succes etait devenu inatteignable — exactement l'inverse de ce qu'on
     // corrigeait.
     const avaitProfil = !!editionEnCours
@@ -1513,7 +1583,7 @@
     // sans personne » etait remplace par « ✓ Prestataire modifie ! » avant meme
     // d'etre lu, si bien qu'un enregistrement qui n'avait rien pu rattacher
     // s'annoncait comme un succes.
-    if (!avaitProfil) showToast('⚠️ Lien sans personne : aucun ménage ne peut lui être assigné')
+    if (!avaitProfil) showToast('⚠ Lien sans personne : aucun ménage ne peut lui être assigné')
     else if (ok) showToast('✓ Prestataire modifié !')
   }
 
@@ -1610,14 +1680,14 @@
     const ouverts = (etat.notify_sms && etat.phone) || (etat.notify_email && etat.email)
 
     if (vides.length) {
-      zone.style.color = '#b45309'
-      zone.textContent = '⚠️ ' + vides.join(', et ') +
+      zone.style.color = 'var(--warn)'
+      zone.textContent = '⚠ ' + vides.join(', et ') +
         ' : rien ne partira par ce canal tant que la coordonnée manque.'
       return
     }
     if (!ouverts) {
-      zone.style.color = '#b45309'
-      zone.textContent = '⚠️ Aucun canal actif : elle ne verra un ménage qu\'en ouvrant ' +
+      zone.style.color = 'var(--warn)'
+      zone.textContent = '⚠ Aucun canal actif : elle ne verra un ménage qu\'en ouvrant ' +
         'son lien. Une assignation en urgence sera muette.'
       return
     }
@@ -1671,8 +1741,8 @@
     const zone = document.getElementById('aide-nom')
     if (!zone) return
     if (coupeProposee) {
-      zone.style.color = '#b45309'
-      zone.textContent = '⚠️ Ce nom était enregistré en un seul bloc. Nous l\'avons coupé ' +
+      zone.style.color = 'var(--warn)'
+      zone.textContent = '⚠ Ce nom était enregistré en un seul bloc. Nous l\'avons coupé ' +
         'en prénom et nom — vérifiez la coupe avant d\'enregistrer, surtout si le prénom ' +
         'est composé.'
       return
@@ -1691,8 +1761,8 @@
       return
     }
     if (profil && !profil.nom) {
-      zone.style.color = '#b45309'
-      zone.textContent = '⚠️ Nom manquant sur cette fiche. Elle continue de fonctionner, ' +
+      zone.style.color = 'var(--warn)'
+      zone.textContent = '⚠ Nom manquant sur cette fiche. Elle continue de fonctionner, ' +
         'mais son nom de famille est demandé pour l\'enregistrer.'
       return
     }
@@ -1981,7 +2051,7 @@
     // assignable partout.
     if (!ok || !data) {
       document.getElementById('dispo-recur').innerHTML =
-        '<div class="dispo-vide">⚠️ Ses jours n\'ont pas pu être lus. Rouvrez la fiche.</div>'
+        '<div class="dispo-vide">⚠ Ses jours n\'ont pas pu être lus. Rouvrez la fiche.</div>'
       document.getElementById('dispo-months').innerHTML = ''
       document.getElementById('dispo-conges').innerHTML = ''
       return false
@@ -2140,7 +2210,7 @@
     // l'écran affirmerait « aucune règle » sur quelqu'un qui en a une.
     const opaques = reglesOpaques()
     const avertOpaque = opaques.length
-      ? `<br><b style="color:var(--amber)">⚠️ ${opaques.length} règle(s) d'un format que cet écran ` +
+      ? `<br><b style="color:var(--amber)">⚠ ${opaques.length} règle(s) d'un format que cet écran ` +
         'ne sait pas afficher comptent aussi. Elles seront remplacées au prochain enregistrement.</b>'
       : ''
     if (!act.length && !opaques.length) {
@@ -2216,7 +2286,7 @@
 
     document.getElementById('dispo-legende').innerHTML =
       '<span><i style="background:var(--green-bg);border:1px solid var(--green)"></i>Elle travaille</span>' +
-      '<span><i style="background:#FBE9E6;border:1px solid #C0392B"></i>Elle est absente</span>' +
+      '<span><i style="background:var(--danger-soft);border:1px solid var(--danger)"></i>Elle est absente</span>' +
       '<span><i style="background:var(--bg3);border:1px dashed var(--border2)"></i>Congé — verrouillé</span>' +
       '<span><i style="background:var(--green-bg);border:1px solid var(--green)"></i>le point = réglé à la main</span>' +
       (alt ? '<span><b style="color:var(--green)">A</b>/<b style="color:var(--amber)">B</b> à gauche de chaque semaine</span>' : '')
