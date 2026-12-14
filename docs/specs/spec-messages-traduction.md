@@ -391,6 +391,39 @@ Rien n'est retiré ni déplacé. L'original reste toujours accessible, à un cli
   centile). Si elle approche 8 secondes, la limite renverrait trop de messages
   au français.
 
+### 11.1 Les deux mesures, faites le 14 décembre 2026 (production, lues par Thierry)
+
+- **La langue des réservations Beds24** (`raw->>'lang'`, toutes dates) :
+
+  | langue | réservations |
+  |---|---|
+  | fr | 1 062 |
+  | en | 174 |
+  | (vide) | 121 |
+  | es | 53 |
+  | it | 4 |
+  | de, ru | 2 chacune |
+  | ko, nl, pl, uk | 1 chacune |
+
+  Beds24 n'inscrit donc pas une langue par défaut à tout le monde.
+
+  **Le piège trouvé, sans effet aujourd'hui.** 112 réservations **directes**
+  sont marquées « en », presque toutes sans pays : ce sont des saisies à la main,
+  que Beds24 marque en anglais par défaut. Seules 2 ont une adresse e-mail. Une
+  réservation directe ne reçoit ses messages que par e-mail : sans adresse, rien
+  ne part. La plus récente arrive le 16 août 2026, avant le passage des biens de
+  Thierry sur Channex.
+
+  **À surveiller** : un hôte Beds24 qui saisirait des réservations directes
+  AVEC l'adresse du voyageur verrait ses voyageurs français recevoir leurs
+  messages en anglais. Les réservations « en » des plateformes (Airbnb 49,
+  Booking 13) sont, elles, celles de vrais voyageurs.
+
+- **La durée des appels `message_auto`** (30 jours, 183 appels, amélioration
+  en français) : **médiane 1,8 s, 95e centile 4,4 s, maximum 10,1 s**. Une
+  traduction écrit un peu plus ; la limite de 8 s ne renverra au français
+  qu'un appel exceptionnel.
+
 ## 12. Reviews
 
 Étape 1 : une review, puis une seconde et dernière, limitée aux correctifs
