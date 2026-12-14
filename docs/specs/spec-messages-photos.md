@@ -1,6 +1,6 @@
 # Spec — Messages : voir et envoyer des photos
 
-**Statut : PROJET, à valider par Thierry.** Fil messagerie, 14 décembre 2026.
+**Statut : VALIDÉE par Thierry le 14 décembre 2026 (« go »). Étape 1 codée.** Fil messagerie, 14 décembre 2026.
 Branche `messages-photos`, partie de `main` `a94f7ba5`.
 
 ## 1. Origine et décisions de Thierry
@@ -51,8 +51,9 @@ dépendrait de la durée de vie de ce lien. Donc :
   navigateur** (`revoke` anon et authenticated), comme `messages_traductions` :
   seule l'API la lit, avec la clé de service.
 - **Un espace de stockage privé, `messages-photos`** : aucune règle d'accès,
-  seule la clé de service y écrit et y lit. Images JPEG, PNG, WEBP et HEIC,
-  10 Mo au plus. Chemin : `<user_id>/<message_id>/<n>.<ext>`.
+  seule la clé de service y écrit et y lit. Images JPEG, PNG, WEBP, HEIC et
+  HEIF, 10 Mo au plus. Chemin : `<user_id>/<message_id>/<piece_id>.<ext>`
+  (l'identifiant de la pièce plutôt qu'un rang : unique sans calcul).
 - **Un seul writer : `lib/messages/pieces.js`.**
 
 ## 4. Recevoir et afficher (étape 1)
@@ -88,8 +89,13 @@ dépendrait de la durée de vie de ce lien. Donc :
 
 - **`/api/messages` rend, pour chaque message, ses pièces** : pour une pièce
   copiée, une **adresse signée de courte durée** (1 heure) vers l'espace privé ;
-  sinon son état. Les adresses sont signées **en un seul appel par fil**, pour
-  les seuls messages de la page.
+  sinon son état. Les pièces sont **embarquées dans la lecture des messages**
+  (clé étrangère, aucune requête de plus), et signées **en un seul appel par
+  réponse**, pour les seules conversations de la page.
+- **La copie arrive après le message, et l'adresse expire** : la relecture en
+  direct du fil ouvert demande `pieces=1` tant qu'une photo est « en cours », ou
+  quand ses adresses ont plus de 45 minutes, au plus une fois par minute. Une
+  image qui ne se charge plus (adresse expirée) déclenche la même demande.
 - **Dans le fil**, la photo s'affiche en vignette dans la bulle, et s'ouvre en
   grand au clic. Un message sans texte n'affiche que sa photo.
 - **États lisibles** : « Photo en cours de récupération » (au plus 10 minutes),
@@ -177,3 +183,51 @@ dépendrait de la durée de vie de ce lien. Donc :
   - la copie bornée et ses échecs ;
   - les adresses signées par fil ;
   - les gardes de l'envoi, la réduction côté page, le refus hors Channex.
+
+## 10. Étape 1 : ce qui a été codé (14 décembre 2026)
+
+- **Migration** `migrations/2026-12-15-messages-pieces.sql` (table, index de
+  la file, RLS sans policy, espace privé). Preuve sur la base :
+  `scripts/verifier-migration-messages-pieces.js` (table, jointure, espace
+  privé, limite, types, refus 42501 au navigateur).
+- **Writer** `lib/messages/pieces.js` :
+  - **mise en service** fixée au `2026-12-15T00:00:00Z` (`MISE_EN_SERVICE`),
+    comparée à l'instant du message chez Channex ;
+  - **adresses acceptées** : `https://app.channex.io/api/v1/attachments/…`
+    seulement (ni autre hôte, ni port, ni identifiants) ; au plus 10 par
+    message ;
+  - **noter est idempotent** (`on conflict do nothing`) : une relecture ne
+    remet jamais une pièce copiée « à copier » ;
+  - **la copie** lit le type **dans les octets** (JPEG, PNG, WEBP, HEIC), pas
+    dans l'en-tête du partenaire ; compte la taille **à la lecture** ; suit une
+    redirection mais jamais vers du clair. Ce qui n'est pas une image, ou pèse
+    plus de 10 Mo, est abandonné aussitôt ; le reste se réessaie, cinq fois.
+- **`recordMessage`** note les pièces sur la ligne que désigne chaque issue :
+  insertion (identifiant posé avant l'INSERT), ligne déjà là, écho réconcilié,
+  course 23505 (ligne relue dans le compte). **Jamais** sur la ligne d'un autre
+  compte, **jamais** sur un doublon logique (cas 2) : deux photos sans texte du
+  même voyageur, à quelques minutes, s'y confondent — l'import apporte la
+  seconde avec son propre identifiant.
+- **Entrées** : `versLeCoeur` (import et relecture d'un fil) passe
+  `attachments` ; le webhook `message` passe `payload.attachments` (champ de la
+  documentation Channex, forme non encore mesurée sur un envoi réel) et
+  journalise le nombre et l'hôte, **jamais l'adresse**.
+- **Copie** dans `/api/cron-messages`, après l'import, jusqu'à 50 s du début
+  du passage. **Staging n'a pas de cron** : `scripts/copier-photos.js` (à
+  blanc, puis `--go`) ; il refuse la production.
+- **Page** : `shared/messages-pieces.js` (rendu, relecture, pose) et
+  `pages/messages.html` (vignette, calque plein écran, `pieces=1`). Une seule
+  page pour l'ordinateur et le téléphone : le mobile suit.
+
+### 10.1 Limites connues, à regarder à la recette
+
+- **Webhook et import doivent rendre la même adresse** pour la même photo.
+  Sinon la même photo apparaît deux fois dans la bulle. Le journal du webhook
+  dira l'hôte des pièces au premier envoi réel.
+- **Copie webhook et copie import à des instants différents** : le doublon de
+  message déjà connu (dette 129) existe aussi pour une photo — deux bulles,
+  chacune avec sa photo, au lieu de deux bulles vides aujourd'hui.
+- **Étape 2 (envoi)** : la déduplication logique des sortants (même texte,
+  même réservation, dix minutes) confondrait deux photos sans texte envoyées
+  coup sur coup. L'envoi devra passer l'identifiant du message rendu par
+  Channex, ou une autre clé.

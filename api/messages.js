@@ -23,6 +23,7 @@ const { clesArchivees, cleDuBien } = require('../lib/biens-vivants')
 const { questionsDe } = require('../lib/guestflow/rediger')
 const { filsVides, motifSansFilVide, lireCandidats } = require('../lib/messages/fil-vide')
 const traductionMessages = require('../lib/messages/traduction')
+const piecesMessages = require('../lib/messages/pieces')
 
 // ─── La traduction des messages (spec-messages-traduction.md §4.3) ──────────
 // Servie DANS la lecture des messages, par la cle etrangere : aucune requete
@@ -63,6 +64,59 @@ async function lireAvecTraduction (lire, colonnes) {
 function traductionServie (ligne, langue) {
   const t = traductionMessages.traductionPour(ligne, ligne && ligne.traduction, langue)
   return t ? { traduction: t } : {}
+}
+
+// ─── Les photos des messages (spec-messages-photos.md §4.3) ─────────────────
+// Embarquees dans la lecture des messages par la cle etrangere, comme la
+// traduction : savoir qu'un message a une photo ne coute aucune requete. Les
+// fichiers copies sont SIGNES en un seul appel par reponse, pour les seuls
+// messages rendus, et la page ne recoit jamais ni l'adresse du partenaire ni
+// le chemin dans l'espace (lib/messages/pieces.js, `pieceAffichee`).
+// La table pas encore posee : la page est servie sans photo, et on s'en
+// souvient dix minutes (meme regle que la traduction).
+let sansPiecesJusqua = 0
+let repliPiecesDit = false
+const piecesAbsentes = () => Date.now() < sansPiecesJusqua
+function direRepliPieces (e) {
+  sansPiecesJusqua = Date.now() + OUBLI_ABSENCE_MS
+  if (repliPiecesDit) return
+  repliPiecesDit = true
+  console.warn('[messages] photos illisibles, page servie sans elles :', e && (e.code || e.message))
+}
+/** Lit avec les pieces, puis sans elles si la migration manque. */
+async function lireAvecPieces (lire, colonnes) {
+  if (piecesAbsentes()) return lire(colonnes)
+  const r = await lire(colonnes + piecesMessages.COLONNES_PIECES)
+  if (r.error && piecesMessages.migrationAbsente(r.error)) {
+    direRepliPieces(r.error)
+    return lire(colonnes)
+  }
+  return r
+}
+/** Les deux embarques : la traduction ET les pieces, chacun avec son repli. */
+const lireEmbarque = (lire, colonnes) => lireAvecTraduction((c) => lireAvecPieces(lire, c), colonnes)
+/** Retire `_pieces` partout (conversations hors de la page) : rien d'interne ne sort. */
+function sansPiecesBrutes (conversations) {
+  for (const c of conversations || []) for (const m of (c && c.messages) || []) if (m && m._pieces) delete m._pieces
+}
+/** `{ _pieces }` interne a un message lu, ou rien. Retire avant la reponse. */
+const piecesBrutes = (ligne) => (ligne && Array.isArray(ligne.pieces) && ligne.pieces.length ? { _pieces: ligne.pieces } : {})
+/**
+ * Remplace, dans les messages donnes, `_pieces` (brutes) par `pieces` (ce que
+ * la page recoit), apres UNE signature groupee. Ne leve jamais : une signature
+ * ratee rend les photos « indisponibles », pas la messagerie.
+ */
+async function habillerPieces (messages) {
+  const avec = (messages || []).filter(m => m && Array.isArray(m._pieces))
+  if (!avec.length) return
+  let urls = new Map()
+  try { urls = await piecesMessages.signerPieces(supabase, avec.flatMap(m => m._pieces)) }
+  catch (e) { console.error('[messages] signature des photos', e && e.message) }
+  for (const m of avec) {
+    const p = piecesMessages.piecesAffichees(m._pieces, urls)
+    delete m._pieces
+    if (p.length) m.pieces = p
+  }
 }
 
 // Jour de Paris (celui des biens), YYYY-MM-DD, a un decalage de jours pres.
@@ -825,9 +879,9 @@ async function lireEnDirect (req, res) {
       }
       lectures.push((async () => {
         // `origine` (dette 66) avec repli, comme la collection.
-        let r = await lireAvecTraduction(lire, 'booking_id, property_id, sender, direction, body, sent_at, kind, created_at, origine')
+        let r = await lireEmbarque(lire, 'booking_id, property_id, sender, direction, body, sent_at, kind, created_at, origine')
         if (r.error && /origine/.test(r.error.message || '')) {
-          r = await lireAvecTraduction(lire, 'booking_id, property_id, sender, direction, body, sent_at, kind, created_at')
+          r = await lireEmbarque(lire, 'booking_id, property_id, sender, direction, body, sent_at, kind, created_at')
         }
         return r
       })())
@@ -870,9 +924,30 @@ async function lireEnDirect (req, res) {
           }
           return r.data || []
         })())
+      } else lectures.push(Promise.resolve(null))
+      // ⚠ LA PHOTO EST COPIEE APRES L'ARRIVEE DU MESSAGE (spec-messages-photos.md
+      // §4.3), et son adresse signee vit une heure : la page demande `pieces=1`
+      // tant qu'une photo du fil est en cours de recuperation, ou quand ses
+      // adresses vont expirer — au plus une fois par minute. Une lecture de
+      // plus, bornee aux 100 messages du fil qui ont une piece. Elle ne fait
+      // jamais tomber le direct.
+      if (req.query.pieces === '1' && !piecesAbsentes()) {
+        lectures.push((async () => {
+          let q = supabase.from('messages')
+            .select('property_id, direction, body, sent_at, pieces:messages_pieces!inner(ordre, statut, chemin)')
+            .eq('user_id', userId).eq('booking_id', fil)
+          if (filtreOr) q = q.or(filtreOr)
+          const r = await q.order('sent_at', { ascending: false }).limit(100)
+          if (r.error) {
+            if (piecesMessages.migrationAbsente(r.error)) direRepliPieces(r.error)
+            else console.warn('[messages] photos du fil illisibles :', r.error.message)
+            return []
+          }
+          return r.data || []
+        })())
       }
     }
-    const [d, m, tch, arch, trads] = await Promise.all(lectures)
+    const [d, m, tch, arch, trads, piecesFil] = await Promise.all(lectures)
     if (d.error || (m && m.error) || (tch && tch.error)) {
       console.error('[messages] lecture en direct', (d.error || (m && m.error) || tch.error).message)
       return repondre(503, { error: 'Lecture impossible' })
@@ -897,8 +972,16 @@ async function lireEnDirect (req, res) {
     const langueLecture = traductionMessages.langueDeLecture(req.query.langue)
     const messages = lignes.map(l => ({
       sender: l.sender, direction: l.direction, body: l.body, sent_at: l.sent_at,
-      kind: l.kind, origine: l.origine || null, ...traductionServie(l, langueLecture)
+      kind: l.kind, origine: l.origine || null, ...traductionServie(l, langueLecture), ...piecesBrutes(l)
     }))
+    // Les photos du fil, pour des messages que la page a deja : reconnus comme
+    // les traductions (sens, instant, texte). Un bien archive ne sort pas.
+    const photos = Array.isArray(piecesFil)
+      ? piecesFil.filter(l => !archive(l.property_id))
+        .map(l => ({ direction: l.direction, sent_at: l.sent_at, body: l.body, _pieces: l.pieces }))
+      : null
+    // UNE signature pour toute la reponse : les messages neufs et les photos du fil.
+    await habillerPieces([...messages, ...(photos || [])])
     const lues = (tch.data || []).slice().reverse()
     // `taches` : EXACTEMENT ce que la page recevait avant — les propositions,
     // mêmes colonnes, rien de plus.
@@ -931,7 +1014,11 @@ async function lireEnDirect (req, res) {
         return null
       }).filter(Boolean)
       : []
-    return repondre(200, { messages, taches, infos, dernier, complet, curseur, ...(traductions.length ? { traductions } : {}) })
+    return repondre(200, { messages, taches, infos, dernier, complet, curseur,
+      ...(traductions.length ? { traductions } : {}),
+      // `pieces` seulement quand la page l'a demande, VIDE compris : une page
+      // qui demande et recoit `[]` sait que la lecture a eu lieu.
+      ...(photos ? { pieces: photos.filter(p => Array.isArray(p.pieces)) } : {}) })
   })
   return resultat
 }
@@ -1135,9 +1222,9 @@ module.exports = async function handler(req, res) {
             .limit(2000)
         }
         // `origine` (dette 66) avec repli : migration pas encore posee.
-        let r = await lireAvecTraduction(lire, 'booking_id, property_id, provider, ota, sender, direction, body, sent_at, kind, origine')
+        let r = await lireEmbarque(lire, 'booking_id, property_id, provider, ota, sender, direction, body, sent_at, kind, origine')
         if (r.error && /origine/.test(r.error.message || '')) {
-          r = await lireAvecTraduction(lire, 'booking_id, property_id, provider, ota, sender, direction, body, sent_at, kind')
+          r = await lireEmbarque(lire, 'booking_id, property_id, provider, ota, sender, direction, body, sent_at, kind')
         }
         return r
       })(),
@@ -1200,7 +1287,8 @@ module.exports = async function handler(req, res) {
         sent_at:   m.sent_at,
         kind:      m.kind,
         origine:   m.origine || null,
-        ...traductionServie(m, langueLecture)
+        ...traductionServie(m, langueLecture),
+        ...piecesBrutes(m)
       })
     }
 
@@ -1382,6 +1470,9 @@ module.exports = async function handler(req, res) {
       }
       const hasMore = fenetre.length > limite
       const bord = hasMore ? fenetre[limite - 1] : null
+      // Les photos des SEULES conversations de la page, signees en un appel.
+      await habillerPieces(page.flatMap(c => c.messages || []))
+      sansPiecesBrutes(conversations)
       return res.status(200).json({
         conversations: page, archivage, has_more: hasMore, lu_le: luLe,
         next_before: bord ? (bord.lastTime || '') : null,
@@ -1389,6 +1480,7 @@ module.exports = async function handler(req, res) {
       })
     }
 
+    await habillerPieces(conversations.flatMap(c => c.messages || []))
     return res.status(200).json({ conversations, archivage, lu_le: luLe })
 
   } catch (e) {
