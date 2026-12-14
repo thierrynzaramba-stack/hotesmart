@@ -1,0 +1,179 @@
+# Spec — Messages : voir et envoyer des photos
+
+**Statut : PROJET, à valider par Thierry.** Fil messagerie, 14 décembre 2026.
+Branche `messages-photos`, partie de `main` `a94f7ba5`.
+
+## 1. Origine et décisions de Thierry
+
+- **10 décembre 2026** : « gérer les photos dans Messages », c'est-à-dire **les
+  voir et en envoyer**, après l'étape 1 de la traduction.
+- **14 décembre 2026** :
+  - jusqu'à **5 photos** par envoi ;
+  - **les photos déjà échangées ne sont PAS récupérées** : seules les photos
+    arrivées ou parties après la mise en service ;
+  - les photos sont gardées **aussi longtemps que les messages**.
+
+## 2. Ce qui a été mesuré (14 décembre 2026, production)
+
+- **Seul Airbnb porte des photos.** Messages sans texte, toutes dates :
+  - Airbnb : **120 envoyés par l'hôte**, le dernier le 14 décembre, et **18
+    reçus de voyageurs**, le dernier le 11 décembre ;
+  - Booking.com, Beds24, réservations directes : **zéro**.
+- **La forme Channex** (lecture d'un fil réel par l'API) : chaque message porte
+  `attachments`, une liste d'**adresses absolues** de fichiers, par exemple
+  `https://app.channex.io/api/v1/attachments/<fil>/<…>/<…>.jpeg`. Les deux
+  messages lus portaient une image JPEG chacun, et un texte vide. Les champs
+  `pending_attachments` et `reactions` existent aussi.
+- **Ces adresses s'ouvrent SANS la clé Channex** : 200, `image/jpeg`,
+  157 050 octets, avec ou sans clé. Elles sont donc publiques, protégées
+  seulement par leur longueur.
+- **Envoyer** (documentation Channex) : on dépose le fichier
+  (`POST /attachments`, en base64, avec `file_name` et `file_type`), puis on
+  l'envoie à la réservation (`POST /bookings/:id/messages` avec
+  `{ message: { attachment_id } }`). **Un texte présent dans le même envoi fait
+  ignorer la pièce jointe** : texte et photo partent en deux messages.
+- **Aujourd'hui HôteSmart jette ces adresses** : `versLeCoeur`
+  (`lib/channels/channex.js`) et le webhook (`api/channel-webhook.js`) ne
+  gardent que le texte. Une photo arrive comme un message vide.
+
+## 3. Le principe : la photo est copiée dans le cœur
+
+Règle du dépôt : **toute donnée venue d'un provider entre d'abord dans le cœur
+de données**, et aucune app ne lit le provider directement. Afficher l'adresse
+Channex dans la page ferait lire le provider par le navigateur, et la photo
+dépendrait de la durée de vie de ce lien. Donc :
+
+- **Une table du cœur, `messages_pieces`** : une ligne par pièce jointe —
+  `message_id` (le message du cœur, suppression en cascade), `user_id`,
+  `source_url` (l'adresse Channex), `chemin` (dans le stockage), `type_mime`,
+  `octets`, `statut` (`a_copier`, `copiee`, `echec`), `echecs`, `cree_le`,
+  `copiee_le`. Unicité sur `(message_id, source_url)`. RLS active, **fermée au
+  navigateur** (`revoke` anon et authenticated), comme `messages_traductions` :
+  seule l'API la lit, avec la clé de service.
+- **Un espace de stockage privé, `messages-photos`** : aucune règle d'accès,
+  seule la clé de service y écrit et y lit. Images JPEG, PNG, WEBP et HEIC,
+  10 Mo au plus. Chemin : `<user_id>/<message_id>/<n>.<ext>`.
+- **Un seul writer : `lib/messages/pieces.js`.**
+
+## 4. Recevoir et afficher (étape 1)
+
+### 4.1 L'entrée dans le cœur
+
+- **`recordMessage` reçoit les adresses** (`pieces`) depuis les deux chemins
+  d'entrée : l'import et la synchronisation (`versLeCoeur`), et le webhook
+  `message`. Il note chaque adresse en `a_copier`, de façon idempotente.
+- **« Pas les anciennes » (décision du 14 décembre)** : une pièce n'est notée
+  que si le message date d'**après la mise en service** (une date fixée dans
+  `lib/messages/pieces.js`). La synchronisation relit régulièrement de vieux
+  fils : sans cette borne, elle rapatrierait peu à peu les 138 anciennes photos.
+- **Un message déjà dans le cœur** (arrivé par le webhook sans ses pièces, puis
+  relu par la synchronisation) reçoit ses pièces à la relecture : la
+  déduplication ne doit pas les perdre.
+- **Seules les adresses `https://app.channex.io/`** sont acceptées : pas de
+  téléchargement d'une adresse arbitraire (protection contre la falsification
+  de requêtes côté serveur).
+
+### 4.2 La copie
+
+- **Une tâche du cron messages** (`/api/cron-messages`, toutes les 10 minutes)
+  copie les pièces `a_copier` : téléchargement de l'adresse Channex, contrôle
+  du type (une image) et de la taille (10 Mo au plus), dépôt dans l'espace
+  privé, ligne passée en `copiee`.
+- **Bornée** : au plus 20 pièces par passage, une limite de durée par fichier,
+  et la tâche s'arrête quand le passage manque de temps.
+- **Un échec se réessaie** au passage suivant ; après 5 échecs, la pièce reste en
+  `echec`, et la page le dit.
+
+### 4.3 L'affichage
+
+- **`/api/messages` rend, pour chaque message, ses pièces** : pour une pièce
+  copiée, une **adresse signée de courte durée** (1 heure) vers l'espace privé ;
+  sinon son état. Les adresses sont signées **en un seul appel par fil**, pour
+  les seuls messages de la page.
+- **Dans le fil**, la photo s'affiche en vignette dans la bulle, et s'ouvre en
+  grand au clic. Un message sans texte n'affiche que sa photo.
+- **États lisibles** : « Photo en cours de récupération » (au plus 10 minutes),
+  et « Photo indisponible » après 5 échecs.
+- **La traduction n'est pas concernée** : un message sans texte n'a rien à
+  traduire, c'est déjà le cas.
+
+## 5. Envoyer (étape 2)
+
+- **Un bouton « Photo »** près de la zone de saisie : choix de 1 à 5 images
+  (JPEG, PNG, WEBP, HEIC, sur ordinateur comme sur téléphone).
+- **Réduites sur l'appareil avant l'envoi** : 1 600 pixels au plus sur le grand
+  côté, en JPEG. Un envoi reste ainsi sous la limite de taille d'une requête
+  Vercel (4,5 Mo), et le voyageur ne reçoit pas une photo de 8 Mo.
+- **Une requête par photo, l'une après l'autre**. Chacune :
+  1. passe la même garde que l'envoi d'un texte (droit « messages » en
+     écriture, compte délégué compris) ;
+  2. est déposée chez Channex, puis envoyée à la réservation ;
+  3. entre dans le cœur comme message sortant, avec sa pièce **déjà copiée**
+     (les octets envoyés sont ceux que l'on garde) ;
+  4. apparaît dans le fil.
+- **Texte et photos ensemble** : le texte part d'abord, comme aujourd'hui, puis
+  les photos, chacune dans son message (contrainte Channex).
+- **Un échec** : la photo reste dans la page avec « Non envoyée · Réessayer »,
+  comme un texte. Rien n'est perdu.
+- **Seulement pour une réservation Channex avec messagerie** (Airbnb,
+  Booking.com, Expedia). Ailleurs, le bouton n'apparaît pas, et le serveur
+  refuse aussi (règle « un masquage ne suffit jamais »).
+- **C'est un envoi au voyageur** : trois reviews au plus, et Thierry présent
+  après le merge (règles 1 et 5).
+
+## 6. Hors lot
+
+- **Les photos déjà échangées** (décision du 14 décembre).
+- **Beds24 et les réservations directes** (e-mail) : aucune photo mesurée, et
+  pas le même chemin d'envoi.
+- **L'IA ne voit pas les photos** : un voyageur qui n'envoie qu'une photo
+  reste, pour GuestFlow, un message vide. C'est déjà le cas aujourd'hui.
+- **Les réactions** (`reactions`) et les pièces qui ne sont pas des images.
+- **Les messages programmés avec photo.**
+
+## 7. Sécurité
+
+- **Espace de stockage privé**, adresses signées d'une heure, rendues seulement
+  à qui peut lire le fil (mêmes gardes que les messages).
+- **Table fermée au navigateur.**
+- **Téléchargement limité à `app.channex.io`**, avec contrôle du type et de la
+  taille.
+- **L'envoi passe par les gardes de l'envoi d'un texte.** Le type et la taille
+  sont contrôlés aussi par le serveur, pas seulement par la page.
+
+## 8. Performance (case obligatoire)
+
+1. **Endpoint d'écran** : sans objet. La page Messages garde ses lectures ; les
+   pièces voyagent dans la réponse de `/api/messages`, sans appel de plus.
+2. **Donnée non urgente** : sans objet. Une photo est du temps réel.
+3. **Cache navigateur** : les adresses signées ne sont pas mises en cache au-delà
+   de leur heure de validité.
+4. **`private, no-store`** : inchangé sur `/api/messages`.
+5. **Fichiers statiques** : les images ne sont pas des fichiers statiques du
+   site. Elles se chargent en différé (`loading="lazy"`), en vignette.
+6. **Lecture tronquée à 1 000 lignes** : les pièces sont lues pour les messages
+   de la page seulement (au plus 50), par liste d'identifiants.
+7. **Budget** : une requête de plus côté serveur par lecture de fil (les pièces),
+   et un appel de signature groupé. Aucune image ne bloque le premier affichage.
+8. **Mesure avant / après** : à l'ouverture de Messages (appels, octets), et sur
+   un fil avec photo. Elle sera faite à la recette.
+
+## 9. Étapes, tests et recette
+
+- **Étape 1 — recevoir et afficher.** Migration (table et espace), writer,
+  `recordMessage` et ses deux entrées, tâche de copie, lecture dans
+  `/api/messages`, affichage dans la page.
+  - **Recette sur staging** : un message de test portant une adresse
+    `app.channex.io` réelle (une photo envoyée par Thierry), copie par la tâche
+    lancée depuis son PC, affichage dans sa page.
+  - **En production** : la prochaine photo réelle.
+- **Étape 2 — envoyer.**
+  - **Recette en production, Thierry présent** : une photo envoyée sur une
+    réservation de test, ou à un voyageur prévenu.
+- **Tests** (dont les chemins réels, pas seulement des doubles) :
+  - la borne de mise en service ;
+  - la déduplication qui garde les pièces ;
+  - le refus d'une adresse hors `app.channex.io` ;
+  - la copie bornée et ses échecs ;
+  - les adresses signées par fil ;
+  - les gardes de l'envoi, la réduction côté page, le refus hors Channex.
