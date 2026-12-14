@@ -170,6 +170,7 @@ function faireBase ({ retenus = [], dejaFaits = [], erreurUpsert = null, depense
         in (c, v) { vu.filtres.push(['in', c, v]); return q },
         gte (c, v) { vu.filtres.push(['gte', c, v]); return q },
         neq (c, v) { vu.filtres.push(['neq', c, v]); return q },
+        order () { return q },
         // La purge du resume par nuit (4c) : retenue, et sans erreur.
         delete () { vu.purges = (vu.purges || []).concat(table); return q },
         limit () { return Promise.resolve(rep()) },
@@ -341,6 +342,7 @@ test("LE TEST QUI COMPTE : le compte rendu dit ce que la BASE a accepte", async 
           return { select: () => Promise.resolve({ data: [], error: null }) }
         },
         neq () { return q },
+        order () { return q },
         delete () { return q },
         then (r) { return Promise.resolve(rep()).then(r) }
       }
@@ -394,6 +396,7 @@ function baseAvecDepense (annoncesDejaRelevees, { retenus = [RETENU] } = {}) {
           return { select: () => Promise.resolve({ data: lignes.map((_, i) => ({ id: i })), error: null }) }
         },
         neq () { return q },
+        order () { return q },
         delete () { return q },
         then (r) { return Promise.resolve(rep()).then(r) }
       }

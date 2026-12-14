@@ -13,12 +13,22 @@ from information_schema.tables
 where table_schema = 'public'
   and table_name = 'comparables_nuits'
 union all
-select '2 onze colonnes',
-  count(*) = 11,
-  count(*)::text || ' colonne(s)'
+-- ⚠ PAR LEUR NOM, pas par leur nombre : un
+-- compte ecrit a la main a deja dit faux ici
+-- (11 annonces, 12 reelles — review du 14 dec.).
+select '2 les douze colonnes',
+  count(*) = 12,
+  count(*)::text || ' sur 12 attendues'
 from information_schema.columns
 where table_schema = 'public'
   and table_name = 'comparables_nuits'
+  and column_name in ('property_id',
+    'nuit', 'releve_le', 'mediane_cents',
+    'min_cents', 'max_cents',
+    'comparables_mesures',
+    'comparables_avec_prix',
+    'indisponibles', 'comparables_total',
+    'motif', 'created_at')
 union all
 select '3 RLS active',
   coalesce(bool_and(c.relrowsecurity), false),
@@ -40,12 +50,15 @@ from pg_policies
 where schemaname = 'public'
   and tablename = 'comparables_nuits'
 union all
+-- ⚠ LES QUATRE DROITS, pas la seule lecture.
 select '5 ni anon ni authenticated',
   count(*) = 1
     and not bool_or(has_table_privilege(
-      'anon', c.oid, 'select'))
+      'anon', c.oid,
+      'select,insert,update,delete'))
     and not bool_or(has_table_privilege(
-      'authenticated', c.oid, 'select')),
+      'authenticated', c.oid,
+      'select,insert,update,delete')),
   case when count(*) = 0 then 'absente'
     else 'droits lus' end
 from pg_class c

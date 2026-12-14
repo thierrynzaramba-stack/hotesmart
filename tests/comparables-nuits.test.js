@@ -141,6 +141,27 @@ test('les invariants de la table tiennent sur un lot quelconque', () => {
   }
 })
 
+test('LE TEST QUI COMPTE : un jour qui n existe pas, ou un prix hors du type, ne fait pas refuser le lot', () => {
+  // Postgres refuse `2027-02-30` et un integer > 2^31-1 : UNE ligne refusee
+  // fait refuser l'upsert entier (review du 14 decembre, constat 7).
+  const r = resumerLesNuits({
+    calendriers: ['1', '2', '3'].map(id => cal(id, [
+      jour('2027-02-29', true, 100), jour('2027-02-30', true, 100),
+      jour('2027-03-01', true, id === '1' ? 1e12 : 100)
+    ]))
+  })
+  assert.deepStrictEqual(r.nuits.map(n => n.nuit), ['2027-03-01'])
+  assert.strictEqual(r.nuits[0].comparables_avec_prix, 2)
+  for (const n of r.nuits) for (const k of ['mediane_cents', 'min_cents', 'max_cents']) {
+    assert.ok(n[k] === null || n[k] <= 2147483647, `${k} hors du type integer : ${n[k]}`)
+  }
+})
+
+test('LE TEST QUI COMPTE : des calendriers lisibles mais sans AUCUNE nuit a venir rendent `null`', () => {
+  // Un lot vide ecrirait zero ligne et purgerait quand meme le releve en place.
+  assert.strictEqual(resumerLesNuits({ calendriers: [cal('1', [jour('2026-12-01', false, 90)], '2026-12-05')] }), null)
+})
+
 test('aucun calendrier lisible : `null`, pas un resume vide qui ferait croire a un releve', () => {
   assert.strictEqual(resumerLesNuits({ calendriers: [] }), null)
   assert.strictEqual(resumerLesNuits({ calendriers: [cal('1', [])] }), null)
@@ -150,11 +171,14 @@ test('aucun calendrier lisible : `null`, pas un resume vide qui ferait croire a 
 
 // ─── L'ecriture ────────────────────────────────────────────────────────────
 
-function baseNuits ({ erreurUpsert = null, erreurPurge = null } = {}) {
+function baseNuits ({ erreurUpsert = null, erreurPurge = null, enPlace = [], erreurLecture = null } = {}) {
   const vu = { gestes: [] }
   const client = {
     from (table) {
       const q = {
+        select () { vu.gestes.push({ geste: 'lecture', table, filtres: [] }); return q },
+        order () { return q },
+        limit () { return Promise.resolve({ data: erreurLecture ? null : enPlace, error: erreurLecture }) },
         upsert (lignes, opts) {
           vu.gestes.push({ geste: 'upsert', table, lignes, opts })
           return { select: () => Promise.resolve(erreurUpsert ? { data: null, error: erreurUpsert } : { data: lignes.map(l => ({ nuit: l.nuit })), error: null }) }
@@ -177,9 +201,9 @@ const RESUME = resumerLesNuits({
 test('LE TEST QUI COMPTE : on ECRIT d abord, on PURGE ensuite — et la purge garde le releve ecrit', async () => {
   const { client, vu } = baseNuits()
   const r = await ecrireLesNuits(client, { propertyId: 'bien-A', resume: RESUME })
-  assert.deepStrictEqual(vu.gestes.map(g => g.geste), ['upsert', 'delete'],
+  assert.deepStrictEqual(vu.gestes.map(g => g.geste), ['lecture', 'upsert', 'delete'],
     'dans l autre ordre, une ecriture en echec laisserait le logement sans aucune ligne')
-  const [up, del] = vu.gestes
+  const [, up, del] = vu.gestes
   assert.strictEqual(up.table, 'comparables_nuits')
   assert.strictEqual(up.opts.onConflict, 'property_id,nuit,releve_le')
   for (const l of up.lignes) {
@@ -195,7 +219,45 @@ test('LE TEST QUI COMPTE : on ECRIT d abord, on PURGE ensuite — et la purge ga
 test('LE TEST QUI COMPTE : une ecriture refusee leve, et NE PURGE PAS', async () => {
   const { client, vu } = baseNuits({ erreurUpsert: { message: 'violates check constraint' } })
   await assert.rejects(ecrireLesNuits(client, { propertyId: 'bien-A', resume: RESUME }), /violates check/)
-  assert.deepStrictEqual(vu.gestes.map(g => g.geste), ['upsert'], 'l ancien releve a ete efface sans que le nouveau soit en place')
+  assert.deepStrictEqual(vu.gestes.map(g => g.geste), ['lecture', 'upsert'], 'l ancien releve a ete efface sans que le nouveau soit en place')
+})
+
+test('LE TEST QUI COMPTE : un lot PLUS RECENT en place n est jamais remplace, meme force', async () => {
+  // Le rattrapage relit un cache qui peut etre plus vieux que le dernier
+  // releve du cron : il ne doit pas faire reculer « releve le ».
+  for (const forcer of [false, true]) {
+    const { client, vu } = baseNuits({ enPlace: [{ releve_le: '2026-12-09', comparables_total: 8 }] })
+    const r = await ecrireLesNuits(client, { propertyId: 'bien-A', resume: RESUME, forcer })
+    assert.deepStrictEqual(r, { ecrites: 0, purge: 'sans_objet', garde: 'plus_recent_en_place' })
+    assert.deepStrictEqual(vu.gestes.map(g => g.geste), ['lecture'])
+    assert.deepStrictEqual(vu.gestes[0].filtres, [['eq', 'property_id', 'bien-A']], 'la lecture du lot en place doit viser CE logement')
+  }
+})
+
+test('LE TEST QUI COMPTE : le MEME lot n est pas reecrit a chaque passage — sauf `forcer`', async () => {
+  // Review du 14 decembre, constat 9 : le releve peut repasser plusieurs fois
+  // sur un logement servi par le cache ; sans ce garde, ~365 lignes et une
+  // purge a chaque passage.
+  const meme = [{ releve_le: '2026-12-05', comparables_total: 3 }]
+  const a = baseNuits({ enPlace: meme })
+  assert.deepStrictEqual(await ecrireLesNuits(a.client, { propertyId: 'bien-A', resume: RESUME }),
+    { ecrites: 0, purge: 'sans_objet', garde: 'deja_a_jour' })
+  assert.deepStrictEqual(a.vu.gestes.map(g => g.geste), ['lecture'])
+  const b = baseNuits({ enPlace: meme })
+  assert.deepStrictEqual(await ecrireLesNuits(b.client, { propertyId: 'bien-A', resume: RESUME, forcer: true }),
+    { ecrites: 2, purge: 'faite' })
+  // Meme capture mais un autre nombre de calendriers : c'est un autre lot.
+  const c = baseNuits({ enPlace: [{ releve_le: '2026-12-05', comparables_total: 8 }] })
+  assert.strictEqual((await ecrireLesNuits(c.client, { propertyId: 'bien-A', resume: RESUME })).ecrites, 2)
+  // Un lot plus ANCIEN en place est remplace.
+  const d = baseNuits({ enPlace: [{ releve_le: '2026-11-05', comparables_total: 3 }] })
+  assert.strictEqual((await ecrireLesNuits(d.client, { propertyId: 'bien-A', resume: RESUME })).ecrites, 2)
+})
+
+test('une lecture du lot en place en echec leve, et n ecrit rien', async () => {
+  const { client, vu } = baseNuits({ erreurLecture: { message: 'timeout' } })
+  await assert.rejects(ecrireLesNuits(client, { propertyId: 'bien-A', resume: RESUME }), /lot en place : timeout/)
+  assert.deepStrictEqual(vu.gestes.map(g => g.geste), ['lecture'])
 })
 
 test('une purge en echec se DIT, sans faire tomber l ecriture', async () => {
@@ -234,26 +296,33 @@ test('LE TEST QUI COMPTE : la cle du cache est CELLE du client, pas une recopie'
     'les parametres de calendrierAnnonce ont change : la cle du rattrapage doit suivre')
   const vu = {}
   const lignes = [{ cle: CLE('111'), reponse: JSON.stringify({ results: [jour('2026-12-20', true, 100)] }), recupere_le: '2026-12-05T10:00:00Z' }]
-  const out = await calendriersDuCache(baseCache(lignes, vu), ['111'], new Date('2026-12-14T08:00:00Z'))
+  const out = await calendriersDuCache(baseCache(lignes, vu), ['111'], { maintenant: new Date('2026-12-14T08:00:00Z'), fraicheurJours: 28 })
   assert.strictEqual(vu.table, 'airroi_cache')
   assert.deepStrictEqual(vu.filtre, ['cle', 'in', `("${CLE('111').replace(/"/g, '\\"')}")`])
   assert.deepStrictEqual(out.map(c => [c.listingId, c.releveLe, c.jours.length]), [['111', '2026-12-05', 1]])
 })
 
-test('LE TEST QUI COMPTE : au-dela de la fraicheur du client (90 j), le cache ne compte plus', async () => {
+test('LE TEST QUI COMPTE : la fraicheur est celle qu on donne — 28 jours ecartent une capture de 40', async () => {
+  // Review du 14 decembre, constat 3 : a 90 jours (le cache), une capture de
+  // 40 jours passait, et faisait reculer « releve le » d'autant.
   const lignes = [
-    { cle: CLE('1'), reponse: '{"results":[]}', recupere_le: '2026-09-01T10:00:00Z' },
+    { cle: CLE('1'), reponse: '{"results":[]}', recupere_le: '2026-11-04T10:00:00Z' },
     { cle: CLE('2'), reponse: '{"results":[{"date":"2026-12-20","available":true,"rate":100}]}', recupere_le: '2026-12-01T10:00:00Z' }
   ]
-  const out = await calendriersDuCache(baseCache(lignes), ['1', '2'], new Date('2026-12-14T08:00:00Z'))
+  const out = await calendriersDuCache(baseCache(lignes), ['1', '2'], { maintenant: new Date('2026-12-14T08:00:00Z'), fraicheurJours: 28 })
   assert.deepStrictEqual(out.map(c => c.listingId), ['2'])
+})
+
+test('la fraicheur est OBLIGATOIRE : une valeur par defaut serait une recopie de plus', async () => {
+  await assert.rejects(calendriersDuCache(baseCache([]), ['1'], {}), /fraicheurJours requis/)
+  await assert.rejects(calendriersDuCache(baseCache([]), ['1']), /fraicheurJours requis/)
 })
 
 test('LE TEST QUI COMPTE : la capture se date A PARIS, comme dans le releve', async () => {
   // 23 h 30 UTC le 13 = 0 h 30 a Paris le 14 : dater en UTC vieillirait le
   // lot d'un jour, et une nuit du 14 passerait pour anterieure a la capture.
   const lignes = [{ cle: CLE('1'), reponse: '{"results":[]}', recupere_le: '2026-12-13T23:30:00Z' }]
-  const out = await calendriersDuCache(baseCache(lignes), ['1'], new Date('2026-12-14T08:00:00Z'))
+  const out = await calendriersDuCache(baseCache(lignes), ['1'], { maintenant: new Date('2026-12-14T08:00:00Z'), fraicheurJours: 28 })
   assert.strictEqual(out[0].releveLe, '2026-12-14')
 })
 
@@ -262,13 +331,14 @@ test('une reponse illisible est ignoree, pas une exception qui arrete le rattrap
     { cle: CLE('1'), reponse: '{pas du json', recupere_le: '2026-12-05T10:00:00Z' },
     { cle: CLE('2'), reponse: '{"pas":"de results"}', recupere_le: '2026-12-05T10:00:00Z' }
   ]
-  assert.deepStrictEqual(await calendriersDuCache(baseCache(lignes), ['1', '2'], new Date('2026-12-14T08:00:00Z')), [])
-  assert.deepStrictEqual(await calendriersDuCache(baseCache([]), [], new Date()), [])
+  assert.deepStrictEqual(await calendriersDuCache(baseCache(lignes), ['1', '2'], { maintenant: new Date('2026-12-14T08:00:00Z'), fraicheurJours: 28 }), [])
+  assert.deepStrictEqual(await calendriersDuCache(baseCache([]), [], { fraicheurJours: 28 }), [])
 })
 
 // ─── Le branchement sur le releve mensuel ──────────────────────────────────
 
 function baseReleve ({ nuitsLeve = false } = {}) {
+  // ⚠ Le double rend `[]` a la lecture du lot en place : aucun lot, on ecrit.
   const vu = { ordre: [], nuits: [] }
   const client = {
     from (table) {
@@ -283,6 +353,7 @@ function baseReleve ({ nuitsLeve = false } = {}) {
         neq () { return q },
         in () { return q },
         gte () { return q },
+        order () { return q },
         delete () { vu.ordre.push(`delete:${table}`); return q },
         limit () { return Promise.resolve(rep()) },
         upsert (lignes) {
@@ -350,6 +421,47 @@ test('LE TEST QUI COMPTE : un resume en echec se DIT, et ne retient ni les relev
   assert.deepStrictEqual(r.nuits, { ecrites: 0, erreur: true })
 })
 
+test('LE TEST QUI COMPTE : un calendrier en echec PASSAGER garde le lot en place, et le dit', async () => {
+  // Review du 14 decembre, constat 2 (mesure : 6 calendriers sur 8 en 503
+  // ecrivaient un lot de 2 et purgeaient le lot complet, pour un mois).
+  const c = clientAirroi()
+  const cal0 = c.calendrierAnnonce
+  c.calendrierAnnonce = async (id) => {
+    if (id === '222') throw Object.assign(new Error('[airroi] GET /listings/live/calendar : HTTP 503'), { http: 503 })
+    return cal0(id)
+  }
+  const { client, vu } = baseReleve()
+  const resultats = { errors: [] }
+  const r = await releverSiDu(resultats, {
+    supabase: client, client: c, forcer: true,
+    now: () => new Date('2026-12-14T03:00:00Z').getTime(),
+    marqueur: { ecrire: async () => {} }
+  })
+  assert.ok(!vu.ordre.some(o => o.endsWith(':comparables_nuits')), `le lot en place a ete touche : ${vu.ordre.join(', ')}`)
+  assert.deepStrictEqual(r.nuits, { ecrites: 0, garde: 'calendriers_en_echec', echecs: 1 })
+  assert.ok(resultats.errors.some(e => /resume par nuit reporte : 1 calendrier/.test(e.error)), JSON.stringify(resultats.errors))
+  assert.ok(vu.ordre.includes('upsert:comparables_releves'), 'le releve mensuel lui-meme ne doit pas etre retenu')
+})
+
+test('LE TEST QUI COMPTE : une annonce RETIREE (404) ne bloque pas le resume', async () => {
+  // Sinon une annonce disparue bloquerait le logement pour toujours.
+  const c = clientAirroi()
+  const cal0 = c.calendrierAnnonce
+  c.calendrierAnnonce = async (id) => {
+    if (id === '222') throw Object.assign(new Error('[airroi] HTTP 404'), { http: 404 })
+    return cal0(id)
+  }
+  const { client, vu } = baseReleve()
+  const r = await releverSiDu({ errors: [] }, {
+    supabase: client, client: c, forcer: true,
+    now: () => new Date('2026-12-14T03:00:00Z').getTime(),
+    marqueur: { ecrire: async () => {} }
+  })
+  assert.ok(vu.ordre.includes('upsert:comparables_nuits'), `ordre : ${vu.ordre.join(', ')}`)
+  assert.strictEqual(vu.nuits[0].comparables_total, 2)
+  assert.strictEqual(r.nuits.ecrites, 2)
+})
+
 // ─── La migration ──────────────────────────────────────────────────────────
 
 const SQL = lire('migrations/2026-12-14-comparables-nuits.sql')
@@ -377,6 +489,20 @@ test('les colonnes de la migration sont exactement celles que le writer ecrit', 
   assert.deepStrictEqual(colonnes, ecrites)
 })
 
+test('LE TEST QUI COMPTE : le controle nomme EXACTEMENT les colonnes que le writer ecrit', () => {
+  // Review du 14 decembre, constat 1 : le controle comptait 11 colonnes pour
+  // 12 reelles, donc rouge sur une migration juste.
+  const ctl = lire('migrations/2026-12-14-controle-comparables-nuits.sql').replace(/--.*$/gm, '')
+  const bloc = ctl.match(/column_name in \(([^)]*)\)/)
+  assert.ok(bloc, 'le controle ne nomme plus les colonnes')
+  const nommees = [...bloc[1].matchAll(/'([a-z_]+)'/g)].map(m => m[1]).sort()
+  const ecrites = Object.keys({ property_id: 1, releve_le: 1, comparables_total: 1, ...RESUME.nuits[0] }).concat('created_at').sort()
+  assert.deepStrictEqual(nommees, ecrites)
+  assert.match(ctl, new RegExp(`count\\(\\*\\) = ${ecrites.length},`))
+  // Les quatre droits, pas la seule lecture (constat 6).
+  assert.strictEqual((ctl.match(/'select,insert,update,delete'/g) || []).length, 2)
+})
+
 test('les lignes de la migration et du controle tiennent sous 60 caracteres (collage manuel)', () => {
   for (const f of ['migrations/2026-12-14-comparables-nuits.sql', 'migrations/2026-12-14-controle-comparables-nuits.sql']) {
     const longues = lire(f).split('\n').filter(l => l.length >= 60)
@@ -386,11 +512,69 @@ test('les lignes de la migration et du controle tiennent sous 60 caracteres (col
 
 // ─── Le script de rattrapage ───────────────────────────────────────────────
 
-test('LE TEST QUI COMPTE : le rattrapage ne construit AUCUN client AirROI', () => {
-  const code = lire('scripts/resumer-comparables-nuits.js').split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')
-  assert.doesNotMatch(code, /creerClient|airroi\/client|airroi', 'client'/, 'le rattrapage pourrait payer')
-  assert.match(code, /calendriersDuCache/)
-  // ⚠ A BLANC PAR DEFAUT : l'ecriture est derriere `--go`.
-  assert.match(code, /if \(!aGo\) continue\s*\n\s*try \{\s*\n\s*const r = await ecrireLesNuits/)
-  assert.match(code, /nom !== 'PRODUCTION' && nom !== 'STAGING'/, 'une base non nommee doit etre refusee')
+// ⚠ LE COMPORTEMENT, PAS LE TEXTE (review du 14 decembre, constat 8) : le
+// script tourne pour de vrai dans un processus enfant, avec le reseau, le
+// client AirROI et Supabase remplaces par le banc tests/outils/banc-resumer-nuits.js.
+// ⚠ LE TEST NE CALCULE AUCUNE DATE : il donne des ECARTS en jours, et le banc
+// les pose sur l'horloge de l'ENFANT — celle que le script lit. Le decalage des
+// contre-epreuves ne traverse pas `spawnSync`.
+const os = require('os')
+const { spawnSync } = require('child_process')
+
+function lancerScript (args, donnees) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'resumer-nuits-'))
+  const env = path.join(dir, '.env')
+  fs.writeFileSync(env, 'SUPABASE_URL=https://ortyofzzdsthlhqmzsnq.supabase.co\nSUPABASE_SERVICE_KEY=banc\n')
+  fs.writeFileSync(path.join(dir, 'donnees.json'), JSON.stringify(donnees))
+  const r = spawnSync(process.execPath, [
+    '--require', path.join(RACINE, 'tests', 'outils', 'banc-resumer-nuits.js'),
+    path.join(RACINE, 'scripts', 'resumer-comparables-nuits.js'), ...args
+  ], {
+    cwd: RACINE,
+    env: { PATH: process.env.PATH, ENV_FILE: env, BANC_DONNEES: path.join(dir, 'donnees.json'), BANC_SORTIE: path.join(dir, 'sortie.json') },
+    encoding: 'utf8',
+    timeout: 30000
+  })
+  const gestes = fs.existsSync(path.join(dir, 'sortie.json')) ? JSON.parse(fs.readFileSync(path.join(dir, 'sortie.json'), 'utf8')) : []
+  fs.rmSync(dir, { recursive: true, force: true })
+  return { code: r.status, sortie: (r.stdout || '') + (r.stderr || ''), gestes }
+}
+
+const DONNEES = {
+  // 1200 retenus : au-dela de 1000, la pagination est obligatoire (constat 4).
+  retenus: Array.from({ length: 1200 }, (_, i) => ({ id: i + 1, property_id: i < 1197 ? 'bien-X' : 'bien-A', listing_id: String(1000 + i) })),
+  cache: ['2197', '2198', '2199'].map((id, k) => ({ listingId: id, prix: 100 + k * 10, captureIlYA: 5 }))
+    // Une capture de 40 jours : plus vieille que le releve (28), ecartee.
+    .concat([{ listingId: '2196', prix: 500, captureIlYA: 40 }])
+}
+
+test('LE TEST QUI COMPTE : le rattrapage ne paie rien et n ecrit rien A BLANC', () => {
+  const r = lancerScript([], DONNEES)
+  assert.strictEqual(r.code, 0, r.sortie)
+  assert.ok(r.gestes.length >= 1 && r.gestes[0].geste === 'debut', 'le banc n a pas ete charge : le test ne demontre rien')
+  assert.deepStrictEqual(r.gestes.filter(g => g.geste !== 'debut'), [], `gestes a blanc : ${JSON.stringify(r.gestes)}`)
+  assert.match(r.sortie, /À BLANC/)
+})
+
+test('LE TEST QUI COMPTE : avec --go, il ecrit le lot de bien-A sans aucun appel reseau ni client AirROI', () => {
+  const r = lancerScript(['--go'], DONNEES)
+  assert.strictEqual(r.code, 0, r.sortie)
+  assert.ok(!r.gestes.some(g => g.geste === 'fetch' || g.geste === 'creerClient'), `chemin payant : ${JSON.stringify(r.gestes)}`)
+  const ups = r.gestes.filter(g => g.geste === 'upsert')
+  assert.strictEqual(ups.length, 1, `bien-A n a pas ete trouve au-dela des 1000 premiers retenus : ${r.sortie}`)
+  assert.strictEqual(ups[0].table, 'comparables_nuits')
+  // Trois calendriers de 5 jours ; celui de 40 jours est ecarte.
+  assert.strictEqual(ups[0].total, 3, 'la capture de 40 jours a ete prise : fraicheur du cache au lieu de celle du releve')
+  assert.strictEqual(ups[0].releve_le, r.gestes[0].capturesIlYA['2197'])
+})
+
+test('avec --go, un lot plus recent en place n est pas remplace', () => {
+  const r = lancerScript(['--go'], { ...DONNEES, enPlace: [{ releveDans: 1, total: 8 }] })
+  assert.strictEqual(r.code, 0, r.sortie)
+  assert.ok(!r.gestes.some(g => g.geste === 'upsert' || g.geste === 'delete'), JSON.stringify(r.gestes))
+  assert.match(r.sortie, /plus récent est en place/)
+})
+
+test('le rattrapage refuse une base qu il ne sait pas nommer', () => {
+  assert.match(lire('scripts/resumer-comparables-nuits.js'), /nom !== 'PRODUCTION' && nom !== 'STAGING'/)
 })

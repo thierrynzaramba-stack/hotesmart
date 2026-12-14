@@ -2133,6 +2133,17 @@ ce qui existe réellement ».
   le … » sans rajeunir un lot fait de captures d'âges différents.
   **Isolé dans le relevé** : un échec du résumé se dit dans le journal du
   cron, il ne retient ni les relevés mensuels ni le marqueur.
+  **Trois gardes, ajoutés après la review du 14 décembre** (mesures dans le
+  commit) :
+  - **un passage incomplet ne remplace pas un lot complet** : si un calendrier
+    échoue pour une raison PASSAGÈRE (tout sauf un 404), le lot en place est
+    gardé et le journal le dit — sinon 6 calendriers sur 8 en 503 écrivaient un
+    lot sans aucune médiane, pour un mois. Un 404 (annonce retirée) ne bloque
+    rien, sinon une annonce disparue figerait le logement pour toujours ;
+  - **un lot plus récent en place n'est jamais remplacé** par un plus ancien ;
+  - **le même lot** (même capture, même nombre de calendriers) **n'est pas
+    réécrit** : le relevé peut repasser plusieurs fois sur un logement servi
+    par le cache. `--forcer` (script) passe outre ce dernier seulement.
 - **Le calcul d'une nuit** :
   - **mesurée** si au moins une annonce la porte ;
   - **médiane** des `rate` > 0 des annonces qui la portent, **disponibles ou
@@ -2147,7 +2158,11 @@ ce qui existe réellement ».
 - **Rattrapage** : `scripts/resumer-comparables-nuits.js`, à blanc puis
   `--go`, lit les calendriers **déjà en cache** (`airroi_cache`, aucun appel
   payé) pour remplir la table sans attendre le relevé suivant. Même clé que le
-  client (`cleCanonique`, un test le garde) et même fraîcheur (90 jours). Il
+  client (`cleCanonique`, un test le garde) et la fraîcheur **du relevé**
+  (`FRAICHEUR_RELEVE_JOURS`, 28 jours — pas les 90 du cache : une capture de
+  deux mois ferait reculer « relevé le »). Lecture des retenus paginée par
+  curseur. Un test le fait tourner pour de vrai, réseau et client AirROI
+  fermés. Il
   tourne sur staging **et** sur la production, puisqu'il ne dépense rien ; une
   base non nommée est refusée.
 
