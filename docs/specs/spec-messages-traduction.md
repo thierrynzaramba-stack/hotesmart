@@ -229,6 +229,37 @@ coordination).
   langue du voyageur), ni pour le message de la facture (déjà dans la langue du
   voyageur depuis sa spec).
 
+### 5.1 Précisions du 14 décembre 2026 (lecture du code, décision de Thierry)
+
+- **Mode Test** (décision de Thierry, 14 décembre 2026) : la proposition est
+  écrite **dans la langue du voyageur**. L'hôte valide le texte qui partira,
+  comme pour les réponses proposées par l'IA.
+- **Où se lit la langue.** Le cron ne lit que le `snapshot` des réservations.
+  La langue est dans le payload brut (`bookings_snapshot.raw`). Elle n'est donc
+  lue **que pour un message sur le point d'être préparé** : une lecture d'une
+  ligne, jamais pour toute la fenêtre de réservations à chaque passage. Une
+  réservation Beds24 vue en direct porte déjà `lang`, qui sert d'abord.
+- **Le code de langue** : deux lettres, quelle que soit la langue (Q1). Une
+  langue illisible, absente ou française ne change rien. La règle n'est pas
+  celle de la facture, qui se replie sur l'anglais hors fr/en/es : ici, c'est
+  le français.
+- **Les trois chemins d'envoi** : les messages programmés par date
+  (`checkAndSendTemplate`), ceux sur événement, dont la confirmation de
+  réservation (`triggerTemplates`), et le message d'arrivée avec code
+  (`sendArrivalMessage`, `lib/cron-arrival-code.js`).
+- **La garde des éléments protégés** est celle de l'étape 1
+  (`protegesIntacts`, `lib/messages/traduction.js`). Elle s'applique aussi au
+  message français « légèrement amélioré » : un chiffre ou un lien que l'IA
+  modifierait n'était protégé par rien jusqu'ici. En cas d'écart, c'est le
+  texte substitué (français, vérifié) qui part.
+- **Le message d'arrivée avec code** : un appel de traduction, seulement pour
+  un voyageur dont la langue n'est pas le français. Le code doit ressortir à
+  l'identique (c'est un chiffre, donc protégé). Sinon, ou si l'IA est en panne,
+  le message part en français.
+- **Ce que voit l'hôte** : le message part dans la langue du voyageur, et il
+  est enregistré tel quel dans le fil. L'étape 1 le traduit ensuite dans la
+  langue de lecture de l'hôte, avec « Voir l'original ».
+
 ## 6. Hors lot (signalé, à décider plus tard)
 
 - **Les propositions de l'IA**, écrites dans la langue du voyageur : faut-il les
