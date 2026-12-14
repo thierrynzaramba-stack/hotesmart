@@ -1788,3 +1788,58 @@ Aucun constat de sécurité. Le constat 1 (article 6 faux) a été tranché par
 Thierry ; les autres sont corrigés sans nouvelle review, sauf le 2 (texte non
 archivé), réduit par `conditions_offre` et laissé en dette, et le 8 (passage
 de version), traité par l'ordre de mise en place (recette §1).
+
+## 19. La provenance des ventes (14 décembre 2026)
+
+**Décision de Thierry du 14 décembre 2026** : pour compter les ventes de
+cartes selon leur provenance, « provenance seule » — HôteSmart garde la source
+de chaque vente, sans cookie, sans bandeau, sans outil tiers, et la montre dans
+l'e-mail « Carte cadeau vendue ». Google Analytics sur la page d'achat est
+écarté pour l'instant (il demanderait un identifiant par hôte, un bandeau et des
+mentions sur une page en marque blanche).
+
+**Ce qui existait** : la page envoyait `utm_source` (paramètre de l'adresse)
+et le webhook l'écrivait dans `gift_cards.source` (100 caractères au plus).
+Mais les boutons « Offrir une carte cadeau » des sites vitrines n'en portaient
+pas : leurs ventes arrivaient sans source, et l'e-mail ne la montrait pas.
+
+**Ce que le lot code** :
+
+- `pages/offrir.html` : la provenance est, dans l'ordre, le **lien marqué**
+  (`?utm_source=…`), puis la valeur **gardée pour l'onglet**, puis le **site
+  qui a envoyé l'acheteur** (nom d'hôte du référent, sans `www.`). HôteSmart
+  lui-même (`hotesmart.com`, `hotesmart.fr`, `hotesmart*.vercel.app`, la page
+  elle-même) et Stripe ne sont jamais une provenance. La valeur est gardée en
+  `sessionStorage` par offre : revenir de Stripe (« paiement annulé ») ou
+  recharger ne la perd pas. Coupée à 100 caractères. Stockage refusé : l'achat
+  part quand même.
+- `lib/bons-cadeaux/webhook.js` : la relecture de la carte avant les e-mails
+  lit aussi `source`.
+- `lib/bons-cadeaux/contenu.js` : l'e-mail à l'hôte porte une ligne
+  « Provenance » (la valeur, échappée, ou « non renseignée »).
+- Sites vitrines (dépôt `sites-vitrines`, livré à part) : le lien « Offrir » de
+  coeurdevie65.com porte `utm_source=coeurdevie65`, celui d'ofurofutari.fr
+  `utm_source=ofurofutari`.
+
+Aucune migration, aucun changement d'API. Le compte par source se lit dans
+`gift_cards.source` ; un écran viendra avec la page des cartes de l'hôte
+(lot A3).
+
+### 19.1 Case performance (le lot touche `pages/offrir.html`)
+
+1. Un écran = un endpoint : inchangé (un appel, `GET /api/bon-public?page=offrir`).
+2. Donnée non urgente : aucune.
+3. Cache navigateur : aucun affichage depuis un cache ; seule la provenance
+   est gardée en `sessionStorage`, par onglet — ni code, ni paiement.
+4. `private, no-store` : inchangé.
+5. Statiques : aucun fichier neuf.
+6. Lectures : aucune de plus (une colonne de plus sur une ligne déjà relue
+   par le webhook).
+7. Budget : aucun appel ni aucune requête de plus.
+8. Avant / après (fichier servi, mesuré sur l'arbre) :
+
+| mesure | AVANT (`main` a94f7ba5) | APRÈS |
+|---|---|---|
+| appels API de la page | 1 | 1 |
+| requêtes Supabase de la page | inchangées | inchangées |
+| page `offrir.html` | 28 368 octets | 29 654 octets |

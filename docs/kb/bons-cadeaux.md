@@ -389,6 +389,21 @@ améliorera »), neuf articles, en français, anglais et espagnol :
 - **À confirmer par l'avocat** : la rétractation et le médiateur de la
   consommation.
 
+### 3.19 La provenance d'une vente (14 décembre 2026)
+
+« Provenance seule » (décision de Thierry) : `gift_cards.source`, posée par la
+page d'achat, montrée dans l'e-mail « Carte cadeau vendue » (spec §19).
+
+- **Ordre** : lien marqué (`utm_source`), puis valeur gardée pour l'onglet
+  (`sessionStorage`, par offre), puis site référent sans `www.`.
+- **Jamais une provenance** : HôteSmart (`hotesmart.com`, `.fr`,
+  `hotesmart*.vercel.app`), la page elle-même, Stripe — sinon un retour de
+  paiement annulé écraserait la vraie source.
+- **Les sites vitrines marquent leur lien** (`utm_source=coeurdevie65`,
+  `ofurofutari`) : le référent peut manquer (navigateur, appli), le marquage non.
+- La valeur vient d'une adresse que n'importe qui tape : bornée à 100
+  caractères, et **échappée** dans l'e-mail.
+
 ## 4. Les pages
 
 - **Autonomes**, comme `pages/book.html` : aucun CSS ni JS externe, règle
