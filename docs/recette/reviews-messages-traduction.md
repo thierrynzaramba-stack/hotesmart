@@ -197,3 +197,7 @@ Le lot touche l'**envoi au voyageur** : trois reviews au plus, la deuxième et l
 - Les heures et le téléphone sont intacts.
 
 **Un écart, corrigé sur la branche (règle 8) :** le prénom « Maria » est ressorti « María ». Le prénom du voyageur entre dans les valeurs à garder mot pour mot (`VERBATIM`, `lib/balises.js`). Un test le fige, et le fixture de `tests/cron-messages-prenom.test.js` devient une amélioration réaliste, qui garde le prénom.
+
+**Seconde préparation, après le correctif (`ad46e02e`, 14 décembre 2026 à 20:24).** Même commande, même réservation. La proposition est en espagnol, avec « **Hola Maria** » sans accent : nommer le prénom dans la consigne a suffi à l'IA pour le respecter. Les dates sont traduites, les heures et le téléphone intacts. **Recette conforme.**
+
+**Nettoyage.** Les deux propositions de test sont supprimées de `agent_tasks`. La trace `message_sent_log` de la confirmation sur ce fil existait avant la recette, et elle existe de nouveau : l'état est le même qu'avant.
