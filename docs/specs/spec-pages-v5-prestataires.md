@@ -10,7 +10,7 @@ KB : `docs/kb/menage.md` (en-tête de la page : même commit).
   habillage et menu V5.
 - **Découpage : l'habillage d'abord.** Lot 2a : menu, en-tête et couleurs V5,
   textes français inchangés, logique intacte. La traduction des ~200 textes en
-  fr/en/es est un **lot 2b à part**, notée en dette d'ici là. Motif : la page
+  fr/en/es est un **lot 2b à part**, inscrite en **dette 202** d'ici là. Motif : la page
   porte 70 fonctions délicates (frontière des writers `/api/membres` et
   `/api/menages`, rang, disponibilités A/B) ; mêler l'habillage et l'extraction
   des textes doublerait ce qu'une relecture doit couvrir.
