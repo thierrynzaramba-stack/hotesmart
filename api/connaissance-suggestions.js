@@ -97,7 +97,7 @@ module.exports = async (req, res) => {
     // ─── Le plafond : 3 analyses de ce logement sur 24 h ──────────────────
     // Lecture impossible : on n'appelle pas — on ne sait pas si le plafond est
     // atteint, et un appel de trop se paie.
-    // ⚠ LIMITE CONNUE, INSCRITE EN DETTE (décision de Thierry du 14 décembre
+    // ⚠ LIMITE CONNUE, DETTE 201 (décision de Thierry du 14 décembre
     // 2026) : la ligne du journal s'écrit APRÈS la réponse du modèle, donc des
     // analyses lancées en même temps (deux onglets) passent toutes la garde.
     // Le coût d'un dépassement est de quelques centimes ; un plafond strict
