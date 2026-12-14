@@ -1257,6 +1257,7 @@
   "messages.photo.alt": "Photo envoyée dans la conversation",
   "messages.photo.agrandir": "Voir la photo en grand",
   "messages.photo.en_cours": "Photo en cours de récupération",
+  "messages.photo.heic": "Photo au format HEIC · l’ouvrir",
   "messages.photo.indisponible": "Photo indisponible",
   "messages.photo.fermer": "Fermer la photo",
   "messages.part_bientot": "Part d’un instant à l’autre",

@@ -183,12 +183,66 @@ test('un fil tenu en main n\'est pas repeint : la photo attend que l\'hote le la
   } finally { v.fermer() }
 })
 
-test('une image qui ne se charge plus fait redemander les photos au cycle suivant', async () => {
-  const v = await monter({ messages: [entrant('', il(5 * MIN), { pieces: [{ etat: 'prete', url: URL_SIGNEE }] })] })
+test('une image qui ne se charge plus fait redemander les photos — seulement si ses adresses ont pu expirer (review 1, constat 2)', async () => {
+  // Adresses de dix minutes : l'echec peut venir d'une expiration.
+  const v = await monter({ messages: [entrant('', il(5 * MIN), { pieces: [{ etat: 'prete', url: URL_SIGNEE }] })], piecesLuesLe: Date.now() - 10 * MIN })
   try {
     const c = v.msg.etat.conversations[0]
-    assert.ok(c._piecesLuesLe > 0)
     v.doc.querySelector('[data-list="fil"] img').dispatchEvent(new v.banc.window.Event('error'))
     assert.equal(c._piecesLuesLe, 0)
+  } finally { v.fermer() }
+  // Adresses toutes fraiches : l'image echouerait encore, on ne boucle pas.
+  const w = await monter({ messages: [entrant('', il(5 * MIN), { pieces: [{ etat: 'prete', url: URL_SIGNEE }] })] })
+  try {
+    const c = w.msg.etat.conversations[0]
+    const avant = c._piecesLuesLe
+    w.doc.querySelector('[data-list="fil"] img').dispatchEvent(new w.banc.window.Event('error'))
+    assert.equal(c._piecesLuesLe, avant)
+  } finally { w.fermer() }
+})
+
+test('LE TEST QUI COMPTE : un message SANS texte et sans photo, recent, fait demander les photos du fil (review 1, constat 1)', async () => {
+  // Arrive par le webhook sans ses pieces ; l'import les pose ensuite sur la
+  // MEME ligne : seule la lecture des photos du fil peut les rapporter.
+  const T = il(3 * MIN)
+  const v = await monter({
+    messages: [entrant('', T)],
+    repondre: (chemin) => chemin.startsWith('/api/messages?direct=1')
+      ? { messages: [], taches: [], dernier: null, complet: true, curseur: 'C1',
+          pieces: [{ direction: 'inbound', sent_at: T, body: '', pieces: [{ etat: 'en_cours' }] }] }
+      : {}
+  })
+  try {
+    await v.msg.relireDirect()
+    assert.equal(v.directs()[0].get('pieces'), '1')
+    assert.match(bulles(v.doc)[0].textContent, /Photo en cours de récupération/)
+  } finally { v.fermer() }
+  // Un message vide ANCIEN ne fait rien demander.
+  const maintenant = Date.now()
+  assert.equal(R.piecesARelire({ messages: [entrant('', il(40 * MIN))] }, { maintenant }), false)
+  assert.equal(R.piecesARelire({ messages: [entrant('', il(10 * MIN), { _local: true })] }, { maintenant }), false, 'une bulle locale n\'est pas un message recu')
+})
+
+test('une photo HEIC s\'affiche en lien a ouvrir, pas en image cassee', async () => {
+  const URL_HEIC = 'https://projet.supabase.co/storage/v1/object/sign/messages-photos/u/m/p.heic?token=T'
+  const v = await monter({ messages: [entrant('', il(10 * MIN), { pieces: [{ etat: 'prete', url: URL_HEIC, format: 'heic' }] })] })
+  try {
+    const b = bulles(v.doc)[0]
+    assert.equal(b.querySelector('img'), null)
+    const a = b.querySelector('a.bulle__photo')
+    assert.equal(a.getAttribute('href'), URL_HEIC)
+    assert.equal(a.getAttribute('rel'), 'noopener noreferrer')
+    assert.match(a.textContent, /HEIC/)
+  } finally { v.fermer() }
+})
+
+test('changer de fil remet a zero l\'attente des photos (review 1, constat 8)', async () => {
+  const v = await monter({ messages: [entrant('Bonjour', il(10 * MIN))] })
+  try {
+    v.msg.direct.piecesDemandeesLe = Date.now()
+    v.msg.direct.piecesDifferees = true
+    v.msg.changerDeFilDirect()
+    assert.equal(v.msg.direct.piecesDemandeesLe, 0)
+    assert.equal(v.msg.direct.piecesDifferees, false)
   } finally { v.fermer() }
 })

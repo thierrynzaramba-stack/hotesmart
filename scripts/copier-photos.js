@@ -30,11 +30,15 @@ const go = process.argv.includes('--go')
 
 async function main () {
   const db = createClient(URL, KEY, { auth: { persistSession: false } })
+  // Un COMPTE par statut, jamais une lecture de lignes : PostgREST tronque a
+  // 1000 lignes sans erreur (review 1, constat 10).
   const lire = async () => {
-    const r = await db.from(TABLE).select('statut').limit(1000)
-    if (r.error) throw new Error(r.error.message)
     const n = {}
-    for (const l of r.data || []) n[l.statut] = (n[l.statut] || 0) + 1
+    for (const statut of ['a_copier', 'copiee', 'echec']) {
+      const r = await db.from(TABLE).select('id', { count: 'exact', head: true }).eq('statut', statut)
+      if (r.error) throw new Error(r.error.message)
+      n[statut] = r.count
+    }
     return n
   }
   console.log(`Base : ${base}`)

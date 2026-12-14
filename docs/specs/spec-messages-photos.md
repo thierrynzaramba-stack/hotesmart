@@ -157,10 +157,13 @@ dépendrait de la durée de vie de ce lien. Donc :
 4. **`private, no-store`** : inchangé sur `/api/messages`.
 5. **Fichiers statiques** : les images ne sont pas des fichiers statiques du
    site. Elles se chargent en différé (`loading="lazy"`), en vignette.
-6. **Lecture tronquée à 1 000 lignes** : les pièces sont lues pour les messages
-   de la page seulement (au plus 50), par liste d'identifiants.
-7. **Budget** : une requête de plus côté serveur par lecture de fil (les pièces),
-   et un appel de signature groupé. Aucune image ne bloque le premier affichage.
+6. **Lecture tronquée à 1 000 lignes** : les pièces sont **embarquées** dans la
+   lecture des messages (clé étrangère) : elles suivent sa borne, sans lecture
+   à part. La lecture `pieces=1` d'un fil est bornée à 100 messages.
+7. **Budget** : aucune requête de plus pour la liste (l'embarqué), un appel de
+   signature groupé par réponse quand il y a des photos, et une lecture de plus
+   en direct, seulement sur demande (`pieces=1`, au plus une par minute).
+   Aucune image ne bloque le premier affichage.
 8. **Mesure avant / après** : à l'ouverture de Messages (appels, octets), et sur
    un fil avec photo. Elle sera faite à la recette.
 
@@ -199,9 +202,15 @@ dépendrait de la durée de vie de ce lien. Donc :
   - **noter est idempotent** (`on conflict do nothing`) : une relecture ne
     remet jamais une pièce copiée « à copier » ;
   - **la copie** lit le type **dans les octets** (JPEG, PNG, WEBP, HEIC), pas
-    dans l'en-tête du partenaire ; compte la taille **à la lecture** ; suit une
-    redirection mais jamais vers du clair. Ce qui n'est pas une image, ou pèse
-    plus de 10 Mo, est abandonné aussitôt ; le reste se réessaie, cinq fois.
+    dans l'en-tête du partenaire ; compte la taille **à la lecture** ; **ne
+    suit aucune redirection** (Channex sert en 200, mesuré). Ce qui n'est pas
+    une image, ou pèse plus de 10 Mo, est abandonné aussitôt ; le reste se
+    réessaie, cinq fois — une coupure par le budget du passage n'use pas un
+    essai.
+  - **le HEIC** est copié tel quel, et rendu à la page comme un **lien à
+    ouvrir** : Chrome et Firefox ne l'affichent pas. Aucune photo HEIC mesurée
+    chez Channex (les adresses lues finissent en `.jpeg`) ; la convertir
+    (`lib/charges/heic.js`) se fera si le cas se présente.
 - **`recordMessage`** note les pièces sur la ligne que désigne chaque issue :
   insertion (identifiant posé avant l'INSERT), ligne déjà là, écho réconcilié,
   course 23505 (ligne relue dans le compte). **Jamais** sur la ligne d'un autre
@@ -227,6 +236,10 @@ dépendrait de la durée de vie de ce lien. Donc :
 - **Copie webhook et copie import à des instants différents** : le doublon de
   message déjà connu (dette 129) existe aussi pour une photo — deux bulles,
   chacune avec sa photo, au lieu de deux bulles vides aujourd'hui.
+- **Un message supprimé laisse son fichier** dans l'espace (la ligne de
+  pièce part en cascade, le fichier non). Aucun message n'est supprimé
+  aujourd'hui (« gardées aussi longtemps que les messages ») : dette à
+  numéroter par le chef de file.
 - **Étape 2 (envoi)** : la déduplication logique des sortants (même texte,
   même réservation, dix minutes) confondrait deux photos sans texte envoyées
   coup sur coup. L'envoi devra passer l'identifiant du message rendu par

@@ -103,6 +103,18 @@ test('LE TEST QUI COMPTE : la deduplication ne perd pas les photos — le messag
   assert.deepEqual(notees(sb)[0].rows.map(x => x.message_id), ['du-webhook', 'du-webhook'])
 })
 
+test('relu une seconde fois, un message dont les photos sont deja notees n\'ecrit RIEN (review 1, constat 6)', async () => {
+  const sb = faux([ligne({ id: 'deja', provider_msg_id: 'msg-1', pieces: [{ source_url: URL1 }, { source_url: URL2 }] })])
+  const r = await recordMessage({ supabase: sb, ...entrant() })
+  assert.equal(r.reason, 'duplicate_inbound')
+  assert.equal(notees(sb).length, 0, 'aucune ecriture')
+  // Une piece de plus chez le partenaire : seule elle est notee.
+  const URL3 = 'https://app.channex.io/api/v1/attachments/fil/a/3.jpeg'
+  const sb2 = faux([ligne({ id: 'deja', provider_msg_id: 'msg-1', pieces: [{ source_url: URL1 }] })])
+  await recordMessage({ supabase: sb2, ...entrant({ pieces: [URL1, URL3] }) })
+  assert.deepEqual(notees(sb2)[0].rows.map(x => x.source_url), [URL3])
+})
+
 test('LE TEST QUI COMPTE : l\'echo reconcilie (copie webhook sans identifiant, meme instant) recoit les photos', async () => {
   const sb = faux([ligne({ id: 'copie-webhook' })])
   const r = await recordMessage({ supabase: sb, ...entrant() })
@@ -151,8 +163,10 @@ test('webhook SANS identifiant (cas 2) : la ligne inseree recoit ses photos ; un
 })
 
 test('course (23505) : la ligne gagnante est relue DANS CE COMPTE pour y poser les photos', async () => {
-  const lignes = [ligne({ id: 'gagnante', provider_msg_id: 'msg-9', body: 'x', sent_at: '2026-12-20T18:00:00Z' }),
-    ligne({ id: 'autre-compte', user_id: AUTRE, provider_msg_id: 'msg-9', body: 'x', sent_at: '2026-12-20T18:00:00Z' })]
+  // ⚠ LA LIGNE DE L'AUTRE COMPTE D'ABORD (review 1, constat 9) : sans le
+  // filtre de compte, c'est elle que la relecture rendrait en premier.
+  const lignes = [ligne({ id: 'autre-compte', user_id: AUTRE, provider_msg_id: 'msg-9', body: 'x', sent_at: '2026-12-20T18:00:00Z' }),
+    ligne({ id: 'gagnante', provider_msg_id: 'msg-9', body: 'x', sent_at: '2026-12-20T18:00:00Z' })]
   // Le SELECT de deduplication ne la voit pas (elle arrive pendant), l'INSERT bute sur l'index.
   const sb = faux(lignes, { insertErreur: { code: '23505', message: 'duplicate key' } })
   const vraiFrom = sb.from

@@ -1,0 +1,48 @@
+# Reviews — Photos des messages (spec `docs/specs/spec-messages-photos.md`)
+
+## Étape 1 — review 1 (14-15 décembre 2026)
+
+**Arbre lu** : `/home/claude/hotesmart-photos`, branche `messages-photos`.
+**Plage** : `cb2c7038413f727a8187ea305b4f1b0aef91ba7e..867d025230395fcb724675449cfc415190b2dd53`
+(un commit, 23 fichiers). Tous les fichiers cités par la review sont dans
+`git diff --name-only` de la plage.
+
+**Sécurité : aucun constat.** Vérifié par la review : aucune pièce sur la ligne
+d'un autre compte, périmètre du membre délégué tenu (lecture `pieces=1`
+comprise), bien archivé filtré, `_pieces` jamais servi, aucune adresse Channex
+dans un journal, bulle échappée, migration fermée, liste blanche sur le chemin
+normalisé.
+
+Une seule review suffit donc (règle « une review par commit ») : les constats
+ci-dessous sont corrigés sans nouvelle review.
+
+| # | Gravité | Constat | Suite donnée |
+|---|---|---|---|
+| 1 | défaut | Une photo posée APRÈS sur un message déjà affiché (webhook sans pièces, puis import) n'apparaît jamais sans F5 | Corrigé : un message sans texte et sans photo de moins de 30 min fait demander `pieces=1` (`shared/messages-pieces.js`) ; test DOM |
+| 2 | défaut | Le HEIC ne s'affiche pas dans Chrome, et l'erreur d'image relançait lecture + signature + repeint chaque minute | Corrigé : HEIC rendu en lien à ouvrir (`format: 'heic'`) ; l'erreur d'image ne relance que si les adresses ont plus de 5 min ; tests |
+| 3 | mineur (sécurité) | Redirection suivie avant contrôle de l'hôte | Corrigé : `redirect: 'manual'` (un 3xx est un échec `http_3xx`) ; second filet sur `res.url` ; test |
+| 4 | mineur | Une coupure par notre budget comptait comme un essai | Corrigé : n'use pas d'essai si le délai accordé est inférieur au délai plein (téléchargement et dépôt) ; délai injectable ; tests |
+| 5 | mineur | Copiée mais non signée → « indisponible » définitif sur la page | Corrigé : rendue « en cours », donc relue ; test |
+| 6 | mineur (coût) | Une écriture par message à photo à chaque relecture de fil | Corrigé : les pièces déjà notées s'embarquent dans la recherche du doublon ; seules les manquantes s'écrivent ; test |
+| 7 | mineur (coût) | La relecture de la liste re-signe les photos des conversations connues | **Gardé, motivé** : remplacer les adresses des messages affichés ferait retélécharger chaque image (une adresse neuve est une autre ressource). La signature sert aux conversations neuves. Commentaire dans `relireListe` |
+| 8 | mineur | L'attente d'une minute n'était pas remise à zéro au changement de fil | Corrigé dans `changerDeFilDirect` ; test |
+| 9 | mineur (test) | Le test de la course 23505 ne gardait pas le cloisonnement | Corrigé : la ligne de l'autre compte en premier |
+| 10 | mineur | `scripts/copier-photos.js` comptait sur une lecture bornée à 1000 | Corrigé : un compte par statut (`head`) |
+| 11 | mineur | Le fichier reste dans l'espace si le message est supprimé | Noté (spec §10.1), numéro de dette demandé au chef de file |
+| 12 | mineur (preuve) | Le vérificateur ne prouvait pas que l'espace est fermé au visiteur | Corrigé : liste du service contre liste de la clé publique (« non prouvé » si l'espace est vide) |
+| 13 | mineur | « Jamais le chemin » inexact (il est dans l'adresse signée) ; spec §8 | Commentaires et spec alignés |
+
+**Note de recette** (review) : la borne `MISE_EN_SERVICE` est le
+15 décembre 2026 à 00:00Z. La photo de recette doit être envoyée après
+01:00 (heure de Paris) le 15 décembre.
+
+### Contre-épreuve (avant review, refaite après correctifs)
+
+- Chaque composant remis à `main` (`a94f7ba5`) fait rougir ses tests :
+  `lib/record-message.js` (5), `api/messages.js` (4), `api/cron-messages.js`
+  (3), `lib/channels/channex.js` (1), `api/channel-webhook.js` (1).
+- Chaque garde retirée par mutation fait rougir le sien : périmètre et
+  archivage de `pieces=1`, pièce d'un autre compte, doublon logique, borne de
+  mise en service, liste blanche, type lu dans les octets, `ignoreDuplicates`,
+  et dans la page : rendu, demande `pieces=1`, pose, fil tenu en main, erreur
+  d'image.

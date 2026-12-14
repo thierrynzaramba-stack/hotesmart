@@ -80,8 +80,18 @@ async function main () {
     else ok(`types admis : ${types.join(', ')}`)
   }
 
-  // 3. Fermee au navigateur.
-  await refuse(createClient(URL, ANON, { auth: { persistSession: false } }), 'visiteur (cle publique)')
+  // 3. Fermee au navigateur : la table, ET l'espace. `public: false` ne suffit
+  // pas : une regle d'acces trop large posee depuis le tableau de bord
+  // ouvrirait la liste des fichiers (review 1, constat 12). On compare ce que
+  // le service voit a ce que voit la cle publique.
+  const visiteur = createClient(URL, ANON, { auth: { persistSession: false } })
+  await refuse(visiteur, 'visiteur (cle publique)')
+  const vu = await service.storage.from(BUCKET).list('', { limit: 1 })
+  const cache = await visiteur.storage.from(BUCKET).list('', { limit: 1 })
+  if (vu.error) ko(`espace illisible par le service : ${vu.error.message}`)
+  else if (!(vu.data || []).length) console.log('  --    espace vide : le refus de lister au visiteur n\'est PAS prouve (aucun fichier a cacher)')
+  else if (cache.error || !(cache.data || []).length) ok('visiteur : l\'espace ne lui montre aucun fichier')
+  else ko(`visiteur : l'espace lui montre ${cache.data.length} entree(s) — une regle d'acces l'ouvre`)
   if (process.env.TEST_EMAIL && process.env.TEST_PASSWORD) {
     const connecte = createClient(URL, ANON, { auth: { persistSession: false } })
     const s = await connecte.auth.signInWithPassword({ email: process.env.TEST_EMAIL, password: process.env.TEST_PASSWORD })

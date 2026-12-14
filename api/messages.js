@@ -70,8 +70,9 @@ function traductionServie (ligne, langue) {
 // Embarquees dans la lecture des messages par la cle etrangere, comme la
 // traduction : savoir qu'un message a une photo ne coute aucune requete. Les
 // fichiers copies sont SIGNES en un seul appel par reponse, pour les seuls
-// messages rendus, et la page ne recoit jamais ni l'adresse du partenaire ni
-// le chemin dans l'espace (lib/messages/pieces.js, `pieceAffichee`).
+// messages rendus. La page ne recoit jamais l'adresse du partenaire ; le
+// chemin dans l'espace n'y figure que DANS l'adresse signee, qui ne vaut
+// qu'une heure et que pour lui (lib/messages/pieces.js, `pieceAffichee`).
 // La table pas encore posee : la page est servie sans photo, et on s'en
 // souvient dix minutes (meme regle que la traduction).
 let sansPiecesJusqua = 0

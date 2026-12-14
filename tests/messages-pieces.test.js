@@ -257,13 +257,24 @@ test('trop lourde : refusee sur l\'annonce, ET sur ce qui est lu quand l\'annonc
   }
 })
 
-test('une redirection vers du clair est refusee', async () => {
+test('LE TEST QUI COMPTE : une redirection n\'est JAMAIS suivie (review 1, constat 3)', async () => {
   const lignes = [piece(1)]
   const db = base(lignes)
-  const r = await P.copierPieces(db, { echeance: Date.now() + 30000, fetchImpl: async () => reponseImage(JPEG, { url: 'http://exemple.com/x.jpeg' }) })
+  const options = []
+  const r = await P.copierPieces(db, { echeance: Date.now() + 30000, fetchImpl: async (u, o) => {
+    options.push(o)
+    return reponseImage(Buffer.alloc(0), { status: 302, entetes: { location: 'http://169.254.169.254/latest/meta-data' } })
+  } })
+  assert.equal(options[0].redirect, 'manual', 'la requete ne part jamais vers la cible')
   assert.equal(r.echecs, 1)
-  assert.equal(lignes[0].motif, 'redirection')
+  assert.equal(lignes[0].motif, 'http_302')
   assert.equal(db.journal.depots.length, 0)
+  // Second filet : une reponse venue d'ailleurs que l'adresse demandee.
+  const l2 = [piece(2)]
+  const db2 = base(l2)
+  await P.copierPieces(db2, { echeance: Date.now() + 30000, fetchImpl: async () => reponseImage(JPEG, { url: 'https://exemple.com/x.jpeg' }) })
+  assert.equal(l2[0].motif, 'redirection')
+  assert.equal(db2.journal.depots.length, 0)
 })
 
 test('LE TEST QUI COMPTE : une ligne dont l\'adresse n\'est pas Channex n\'est JAMAIS telechargee', async () => {
@@ -283,25 +294,46 @@ test('bornee par le temps : rien ne commence sans reliquat, et un depot qui pend
   let r = await P.copierPieces(db, { echeance: Date.now() + 1000, fetchImpl: async () => reponseImage(JPEG) })
   assert.equal(r.motif, 'sans_temps')
   assert.equal(db.journal.lectures.length, 0, 'pas meme la lecture de la file')
-  // Un depot qui ne repond jamais : la piece est notee en echec a reessayer,
-  // et la copie rend la main avant l'echeance.
+  // Un depot qui ne repond jamais, avec son delai PLEIN : la piece est notee
+  // en echec a reessayer, et la copie rend la main avant l'echeance.
   db = base([piece(3)], { depotSansFin: true })
   const t0 = Date.now()
-  r = await P.copierPieces(db, { echeance: t0 + 3200, fetchImpl: async () => reponseImage(JPEG) })
-  assert.ok(Date.now() - t0 < 4500, `rendu en ${Date.now() - t0} ms`)
+  r = await P.copierPieces(db, { echeance: t0 + 30000, delaiPieceMs: 900, fetchImpl: async () => reponseImage(JPEG) })
+  assert.ok(Date.now() - t0 < 2500, `rendu en ${Date.now() - t0} ms`)
   assert.equal(r.echecs, 1)
   assert.equal(db.lignes[0].motif, 'depot_delai')
+  assert.equal(db.lignes[0].echecs, 1)
 })
 
-test('un telechargement qui pend est coupe par son propre delai', async () => {
-  const lignes = [piece(1)]
+test('LE TEST QUI COMPTE : une coupure par NOTRE budget n\'use pas un essai de la piece (review 1, constat 4)', async () => {
+  // Commencee en fin de passage : moins que son delai plein.
+  const lignes = [piece(1, { echecs: 4 })]
   const db = base(lignes)
   const t0 = Date.now()
   const r = await P.copierPieces(db, { echeance: t0 + 3300,
     fetchImpl: (u, o) => new Promise((resolve, reject) => o.signal.addEventListener('abort', () => reject(o.signal.reason))) })
   assert.ok(Date.now() - t0 < 4500)
+  assert.equal(r.echecs, 1, 'comptee dans le bilan')
+  assert.equal(lignes[0].echecs, 4, 'mais pas sur la piece : elle n\'est pas abandonnee')
+  assert.equal(lignes[0].statut, 'a_copier')
+  // Le depot coupe par le budget, pareil.
+  const l2 = [piece(2, { echecs: 4 })]
+  const db2 = base(l2, { depotSansFin: true })
+  await P.copierPieces(db2, { echeance: Date.now() + 3200, fetchImpl: async () => reponseImage(JPEG) })
+  assert.equal(l2[0].echecs, 4)
+  assert.equal(l2[0].statut, 'a_copier')
+})
+
+test('un telechargement qui pend est coupe par son propre delai, et l\'essai compte', async () => {
+  const lignes = [piece(1)]
+  const db = base(lignes)
+  const t0 = Date.now()
+  const r = await P.copierPieces(db, { echeance: t0 + 30000, delaiPieceMs: 900,
+    fetchImpl: (u, o) => new Promise((resolve, reject) => o.signal.addEventListener('abort', () => reject(o.signal.reason))) })
+  assert.ok(Date.now() - t0 < 2500)
   assert.equal(r.echecs, 1)
   assert.equal(lignes[0].motif, 'delai')
+  assert.equal(lignes[0].echecs, 1)
 })
 
 test('la file illisible ou absente ne leve pas', async () => {
@@ -333,6 +365,7 @@ test('LE TEST QUI COMPTE : la page ne recoit ni l\'adresse Channex ni le chemin 
   assert.deepEqual(appels[0].chemins.sort(), [`${COMPTE}/${MSG}/a.jpg`, `${COMPTE}/${MSG}/b.png`], 'seules les copiees')
   const vues = P.piecesAffichees(brutes, urls)
   assert.deepEqual(vues.map(v => v.etat), ['prete', 'prete', 'en_cours', 'indisponible'], 'dans leur ordre')
+  assert.equal('format' in vues[0], false)
   assert.match(vues[0].url, /a\.jpg\?token=T$/, 'la photo 0 recoit SON adresse')
   assert.match(vues[1].url, /b\.png\?token=T$/)
   const texte = JSON.stringify(vues)
@@ -340,11 +373,17 @@ test('LE TEST QUI COMPTE : la page ne recoit ni l\'adresse Channex ni le chemin 
   assert.doesNotMatch(texte, /"chemin"|"source_url"/)
 })
 
-test('une signature ratee rend les photos indisponibles, pas une panne', async () => {
+test('une signature ratee rend la photo « en cours » — relue ensuite — pas indisponible pour toujours (review 1, constat 5)', async () => {
   const db = { storage: { from: () => ({ createSignedUrls: async () => ({ data: null, error: { message: 'panne' } }) }) } }
   const brutes = [{ ordre: 0, statut: 'copiee', chemin: 'x/y/z.jpg' }]
   const urls = await P.signerPieces(db, brutes)
-  assert.deepEqual(P.piecesAffichees(brutes, urls), [{ etat: 'indisponible' }])
+  assert.deepEqual(P.piecesAffichees(brutes, urls), [{ etat: 'en_cours' }])
   const rien = { storage: { from: () => ({ createSignedUrls: async () => { throw new Error('ne doit pas etre appele') } }) } }
   assert.equal((await P.signerPieces(rien, [{ statut: 'a_copier' }])).size, 0, 'rien a signer : aucun appel')
+})
+
+test('une photo HEIC est rendue avec son format : la page en fait un lien, pas une image cassee (review 1, constat 2)', () => {
+  const urls = new Map([['u/m/p.heic', 'https://projet.supabase.co/x/p.heic?token=T'], ['u/m/q.HEIF', 'https://projet.supabase.co/x/q.HEIF?token=T']])
+  assert.deepEqual(P.pieceAffichee({ statut: 'copiee', chemin: 'u/m/p.heic' }, urls), { etat: 'prete', url: 'https://projet.supabase.co/x/p.heic?token=T', format: 'heic' })
+  assert.equal(P.pieceAffichee({ statut: 'copiee', chemin: 'u/m/q.HEIF' }, urls).format, 'heic')
 })

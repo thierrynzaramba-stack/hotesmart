@@ -198,7 +198,7 @@ import { confirmerDansLaPage, OCCUPEE } from '/shared/confirmer.js'
 import { paire as paireTraduite, mention as mentionTraduite, installer as installerTraductions, basculer as basculerTraduction } from '/shared/avis-traduction.js'
 // Les photos d'un message (spec-messages-photos.md §4.3) : rendu et regles de
 // relecture partages, testes sans navigateur.
-import { htmlDesPieces, piecesARelire, poserPieces } from '/shared/messages-pieces.js'
+import { htmlDesPieces, piecesARelire, poserPieces, ERREUR_EXPIRATION_APRES_MS } from '/shared/messages-pieces.js'
 
 initErrorHandler()
 const t = (k, v) => I18n.t(k, v)
@@ -4488,6 +4488,11 @@ async function relireListe (dernier) {
     if (!ancienne) { n._piecesLuesLe = Date.now(); neuves.push(n); continue }
     // Les messages se FONDENT : une bulle locale ou un message deja lu en
     // direct ne disparait pas parce que la liste est relue.
+    // ⚠ LES PHOTOS DES MESSAGES GARDES GARDENT LEURS ADRESSES (review 1,
+    // constat 7, choix motive) : les remplacer par celles de la liste relue
+    // ferait RETELECHARGER chaque image affichee (une adresse neuve est une
+    // autre ressource pour le navigateur), a chaque message arrive ailleurs.
+    // La signature de la relecture sert aux conversations NEUVES.
     const messages = fusionnerMessages(ancienne.messages, n.messages).messages
     Object.assign(ancienne, n, { messages, readAt: ancienne.readAt && n.readAt
       ? (new Date(ancienne.readAt) > new Date(n.readAt) ? ancienne.readAt : n.readAt)
@@ -4528,6 +4533,9 @@ function changerDeFilDirect () {
   // rien a repeindre de l'ancien (review 2, constat 6).
   direct.traductionsDemandeesLe = 0
   direct.traductionsDifferees = false
+  // Et ses propres photos (review 1, constat 8).
+  direct.piecesDemandeesLe = 0
+  direct.piecesDifferees = false
   montrerPastille(false)
   planifierDirect()
 }
@@ -4599,8 +4607,11 @@ async function init () {
   })
   $('[data-list="fil"]').addEventListener('error', (ev) => {
     if (!ev.target || !ev.target.matches || !ev.target.matches('img[data-photo-img]')) return
+    // ⚠ SEULEMENT SI LES ADRESSES PEUVENT AVOIR EXPIRE (review 1, constat 2) :
+    // une image qui echoue avec des adresses toutes fraiches echouerait
+    // encore, et chaque relecture la re-signerait et la repeindrait.
     const c = conversationOuverte()
-    if (c) c._piecesLuesLe = 0
+    if (c && Date.now() - (Number(c._piecesLuesLe) || 0) >= ERREUR_EXPIRATION_APRES_MS) c._piecesLuesLe = 0
   }, true)
   $('[data-bind="photo-plein"]').addEventListener('click', fermerPhoto)
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') fermerPhoto() })

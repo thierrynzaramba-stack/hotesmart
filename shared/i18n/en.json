@@ -1257,6 +1257,7 @@
   "messages.photo.alt": "Photo sent in the conversation",
   "messages.photo.agrandir": "View the photo full size",
   "messages.photo.en_cours": "Photo being retrieved",
+  "messages.photo.heic": "HEIC photo · open it",
   "messages.photo.indisponible": "Photo unavailable",
   "messages.photo.fermer": "Close the photo",
   "messages.part_bientot": "Going out any moment now",
