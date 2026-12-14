@@ -294,3 +294,25 @@ test('conversationsPourLeModele : chronologique dans chaque conversation, anonym
   assert.ok(r.texte.length <= S.MAX_CARACTERES + 200 * 40, `texte de ${r.texte.length} caractères`)
   assert.ok(r.lus.messages < 200)
 })
+
+// ─── Le câblage ─────────────────────────────────────────────────────────────
+test('l ancienne page redirige vers la Base, et ne contient plus aucun code', () => {
+  const vercel = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8'))
+  const r = (vercel.redirects || []).find(x => x.source === '/apps/agent-ai/analyze')
+  assert.ok(r, 'redirection /apps/agent-ai/analyze')
+  assert.equal(r.destination, '/connaissance')
+  assert.ok((vercel.functions || {})['api/connaissance-suggestions.js'], 'la fonction n a pas sa durée')
+  const ancienne = fs.readFileSync(path.join(__dirname, '..', 'apps/agent-ai/analyze.html'), 'utf8')
+  assert.match(ancienne, /location\.replace\('\/connaissance'\)/)
+  const code = ancienne.replace(/<!--[\s\S]*?-->/g, '')
+  assert.ok(!/from\('knowledge'\)|\/api\/beds24|\/api\/grok|supabase/.test(code), 'l ancienne page garde du code')
+})
+
+test('la page /connaissance fournit `suggerer`, le tiroir de Messages non', () => {
+  const page = fs.readFileSync(path.join(__dirname, '..', 'pages/connaissance.html'), 'utf8')
+  assert.match(page, /suggerer: \(corps\) => api\.connaissance\.suggerer\(corps\)/)
+  const messages = fs.readFileSync(path.join(__dirname, '..', 'pages/messages.html'), 'utf8')
+  assert.ok(!/suggerer/.test(messages), 'le tiroir de Messages monte le bouton')
+  const client = fs.readFileSync(path.join(__dirname, '..', 'shared/api-client.js'), 'utf8')
+  assert.match(client, /suggerer: \(corps\) => apiCall\('connaissance-suggestions', 'POST', corps/)
+})

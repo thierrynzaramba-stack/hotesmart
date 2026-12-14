@@ -81,7 +81,7 @@ export function kbVersTexte (noeud) {
  * @param {Document} [o.doc]      le document (le banc en injecte un)
  */
 export function monterConnaissance ({ racine, appel, t, esc, bien = null, resa = null,
-  selecteur = false, onBien = null, utiliser = null, doc = null }) {
+  selecteur = false, onBien = null, utiliser = null, suggerer = null, doc = null }) {
   const d = doc || racine.ownerDocument
   const icone = (id, cls = 'icon') => `<svg class="${cls}" aria-hidden="true"><use href="/shared/icons.svg#${id}"/></svg>`
   // Le dernier logement ANNONCÉ à `onBien` : distinct de `etat.ref`, que le
@@ -101,6 +101,10 @@ export function monterConnaissance ({ racine, appel, t, esc, bien = null, resa =
     note: null,             // { texte, ok }
     apercu: null,           // { texte, prenom } de l'éditeur
     refus: null,            // { id, lignes: [texte], remplir: cle|null } — « Utiliser » refusé
+    // « Suggérer depuis mes conversations » (lot 3 des pages V5) :
+    // { ref, chargement, erreur, lus, sujets, items: [{ …suggestion, coche,
+    //   sujetCourant, texteCourant, sort: null|'ajoutee'|'refusee', motif }] }
+    sug: null,
     detruite: false
   }
   let minuteur = null
@@ -119,6 +123,10 @@ export function monterConnaissance ({ racine, appel, t, esc, bien = null, resa =
   // ─── Lecture ──────────────────────────────────────────────────────────
   async function recharger (ref) {
     if (ref !== undefined) etat.ref = ref ? String(ref) : null
+    // ⚠ LES SUGGESTIONS SONT CELLES D'UN LOGEMENT : on ne les laisse jamais
+    // sous un autre — « Ajouter » écrirait les réponses d'une maison dans la
+    // base d'une autre.
+    if (etat.sug && etat.sug.ref !== etat.ref) etat.sug = null
     const g = ++generation
     etat.chargement = true
     etat.erreur = null
@@ -133,6 +141,7 @@ export function monterConnaissance ({ racine, appel, t, esc, bien = null, resa =
       etat.refus = null
       const vu = r && r.bien ? String(r.bien.ref) : null
       etat.ref = vu
+      if (etat.sug && etat.sug.ref !== vu) etat.sug = null
       if (vu !== refAnnoncee) {
         refAnnoncee = vu
         if (typeof onBien === 'function') onBien(vu)
@@ -288,12 +297,172 @@ export function monterConnaissance ({ racine, appel, t, esc, bien = null, resa =
     const migration = r.migration === false
       ? `<p class="caption muted kb-info">${esc(t('kb.migration_missing'))}</p>` : ''
     return `${enTete()}${noteHtml()}${migration}
+      ${suggestionsHtml()}
       <div class="kb-section">
         <h3 class="kb-section__titre">${esc(t('kb.ready_replies'))}</h3>
         <button type="button" class="kb-lien" data-kb-ajouter>${icone('i-plus')}${esc(t('kb.add'))}</button>
       </div>
       <div class="kb-cartes">${cartes}</div>
       ${infosDansLaFicheHtml()}`
+  }
+
+  // ─── « Suggérer depuis mes conversations » (lot 3 des pages V5) ─────────
+  // Spec : docs/specs/spec-pages-v5-analyse.md. Le bouton n'existe que si la
+  // page fournit `suggerer` (la page /connaissance) : le tiroir de Messages ne
+  // le fournit pas. Les suggestions viennent du serveur, qui n'écrit rien ;
+  // l'ajout passe par le writer de la base, une suggestion à la fois.
+  const ALERTES = { code: 'kb.suggest.alert_code', info_logement: 'kb.suggest.alert_info', prenom: 'kb.suggest.alert_name' }
+
+  function suggestionsHtml () {
+    if (typeof suggerer !== 'function') return ''
+    const sg = etat.sug
+    const travaille = !!(sg && sg.chargement)
+    const bouton = `<button type="button" class="btn btn--secondary kb-suggerer__bouton" data-kb-suggerer${travaille ? ' disabled' : ''}>
+      ${icone('i-ai')}${esc(t(travaille ? 'kb.suggest.working' : 'kb.suggest.button'))}</button>`
+    if (!sg || sg.chargement) return `<div class="kb-suggerer">${bouton}</div>`
+    if (sg.erreur) {
+      return `<div class="kb-suggerer">${bouton}<p class="kb-note" role="status" data-kb-sug-erreur>${esc(sg.erreur)}</p></div>`
+    }
+    const lus = `<p class="caption muted kb-sug__lus" data-kb-sug-lus>${esc(t('kb.suggest.read', sg.lus))}</p>`
+    if (!sg.lus.messages) {
+      return `<div class="kb-suggerer kb-suggerer--ouvert">${bouton}<p class="caption muted" data-kb-sug-vide>${esc(t('kb.suggest.none_read'))}</p>
+        <button type="button" class="kb-lien" data-kb-sug-fermer>${esc(t('kb.suggest.close'))}</button></div>`
+    }
+    const sujets = sg.sujets.length
+      ? `<h4 class="kb-sug__titre">${esc(t('kb.suggest.topics'))}</h4>
+        <ul class="kb-sug__sujets" data-kb-sug-sujets>${sg.sujets.map(x =>
+          `<li><span>${esc(x.libelle)}</span>${x.nombre ? `<span class="caption muted">${esc(t('kb.suggest.times', { n: x.nombre }))}</span>` : ''}</li>`).join('')}</ul>`
+      : ''
+    const items = sg.items.length
+      ? sg.items.map(itemHtml).join('')
+      : `<p class="caption muted" data-kb-sug-rien>${esc(t('kb.suggest.none_suggested'))}</p>`
+    const restants = sg.items.some(x => x.sort !== 'ajoutee')
+    return `<div class="kb-suggerer kb-suggerer--ouvert" data-kb-sug>
+      ${bouton}${lus}${sujets}
+      <h4 class="kb-sug__titre">${esc(t('kb.suggest.suggestions'))}</h4>
+      ${sg.items.length ? `<p class="caption muted">${esc(t('kb.suggest.hint'))}</p>` : ''}
+      <div class="kb-sug__liste">${items}</div>
+      ${sg.note ? `<p class="kb-note${sg.note.ok ? ' kb-note--ok' : ''}" role="status" data-kb-sug-note>${esc(sg.note.texte)}</p>` : ''}
+      <div class="kb-actions">
+        ${sg.items.length && restants ? `<button type="button" class="btn btn--primary" data-kb-sug-ajouter>${esc(t('kb.suggest.add'))}</button>` : ''}
+        <button type="button" class="kb-lien" data-kb-sug-fermer>${esc(t('kb.suggest.close'))}</button>
+      </div>
+    </div>`
+  }
+
+  function itemHtml (x, i) {
+    const fait = x.sort === 'ajoutee'
+    const tete = x.action === 'modifier'
+      ? `<span class="kb-badge kb-badge--revoir">${esc(t('kb.suggest.update', { subject: x.sujet }))}</span>`
+      : `<span class="kb-badge kb-badge--horsia">${esc(t('kb.suggest.new'))}</span>`
+    const frequence = x.frequence ? `<span class="caption muted">${esc(t('kb.suggest.times', { n: x.frequence }))}</span>` : ''
+    const alertes = (x.alertes || []).filter(a => ALERTES[a]).map(a =>
+      `<p class="kb-sug__alerte" data-kb-sug-alerte="${esc(a)}">${icone('i-alert')}${esc(t(ALERTES[a]))}</p>`).join('')
+    // Une modification garde le sujet de la base : l'hôte l'a nommée.
+    const sujet = x.action === 'modifier'
+      ? ''
+      : `<label class="kb-champ"><span class="caption muted">${esc(t('kb.subject'))}</span>
+          <input data-kb-sug-sujet="${i}" maxlength="${KB_MAX_SUJET}" value="${esc(x.sujetCourant)}"${fait ? ' disabled' : ''}></label>`
+    const avant = x.action === 'modifier'
+      ? `<p class="caption muted kb-sug__avant"><span>${esc(t('kb.suggest.current'))}</span> ${esc(x.avant)}</p>` : ''
+    const sort = fait
+      ? `<p class="kb-note kb-note--ok" data-kb-sug-sort>${esc(t('kb.suggest.added'))}</p>`
+      : x.sort === 'refusee' ? `<p class="kb-note" data-kb-sug-sort>${esc(t('kb.suggest.refused', { motif: x.motif }))}</p>` : ''
+    return `<div class="kb-sug${fait ? ' kb-sug--faite' : ''}" data-kb-sug-item="${i}">
+      <label class="kb-sug__tete"><input type="checkbox" data-kb-sug-coche="${i}"${x.coche && !fait ? ' checked' : ''}${fait ? ' disabled' : ''}>
+        ${tete}<span class="kb-sug__sujet">${esc(x.action === 'modifier' ? '' : x.sujetCourant)}</span>${frequence}</label>
+      ${alertes}${sujet}${avant}
+      <label class="kb-champ"><span class="caption muted">${esc(t('kb.message'))}</span>
+        <textarea data-kb-sug-texte="${i}" rows="4" maxlength="${KB_MAX_TEXTE}"${fait ? ' disabled' : ''}>${esc(x.texteCourant)}</textarea></label>
+      ${sort}
+    </div>`
+  }
+
+  // Le refus de l'analyse, en clair : chaque statut a sa phrase.
+  function texteErreurSuggestion (e) {
+    if (e && e.status === 429) return t('kb.suggest.cap')
+    if (e && e.status === 409) return t('kb.suggest.too_big')
+    if (e && e.status === 403) return t('kb.no_access')
+    return t('kb.suggest.error')
+  }
+
+  async function lancerSuggestions () {
+    if (typeof suggerer !== 'function' || !etat.ref || (etat.sug && etat.sug.chargement) || enCours) return
+    const ref = etat.ref
+    const g = generation
+    etat.sug = { ref, chargement: true }
+    peindre()
+    let r
+    try {
+      r = await suggerer({ bien: ref })
+    } catch (e) {
+      if (etat.detruite || etat.ref !== ref || g !== generation) return
+      etat.sug = { ref, erreur: texteErreurSuggestion(e) }
+      peindre()
+      return
+    }
+    // ⚠ UNE RÉPONSE EN RETARD NE PEINT PAS UN AUTRE LOGEMENT.
+    if (etat.detruite || etat.ref !== ref || g !== generation) return
+    const items = ((r && r.suggestions) || []).map(x => ({
+      ...x,
+      // ⚠ UNE SUGGESTION SIGNALÉE ARRIVE DÉCOCHÉE (décision de Thierry du
+      // 14 décembre 2026) : l'hôte la corrige, ou la coche quand même.
+      coche: !(Array.isArray(x.alertes) && x.alertes.length),
+      sujetCourant: String(x.sujet || ''), texteCourant: String(x.texte || ''),
+      sort: null, motif: ''
+    }))
+    etat.sug = {
+      ref, lus: (r && r.lus) || { messages: 0, conversations: 0, mois: 12 },
+      sujets: (r && r.sujets) || [], items, note: null
+    }
+    peindre()
+  }
+
+  async function ajouterSuggestions () {
+    const sg = etat.sug
+    if (!sg || !sg.items || enCours) return
+    const choisies = sg.items.filter(x => x.coche && x.sort !== 'ajoutee')
+    if (!choisies.length) { sg.note = { texte: t('kb.suggest.none_checked') }; peindre(); return }
+    const ref = sg.ref
+    enCours = true
+    geler(true)
+    let ajoutees = 0
+    try {
+      // Une à la fois, par le writer de la base : ses bornes, son sujet unique
+      // (409) et sa date de vérification restent les siens.
+      for (const x of choisies) {
+        const sujet = String(x.sujetCourant || '').trim()
+        const texte = String(x.texteCourant || '').trim()
+        if (!sujet || !texte) { x.sort = 'refusee'; x.motif = t(!sujet ? 'kb.subject_required' : 'kb.message_required'); continue }
+        if (texte.length > KB_MAX_TEXTE || sujet.length > KB_MAX_SUJET) { x.sort = 'refusee'; x.motif = t('kb.too_long'); continue }
+        try {
+          await appel('/api/ecran/connaissance', {
+            action: 'enregistrer', bien: ref, type: 'faq',
+            ...(x.action === 'modifier' ? { id: x.id } : {}),
+            // ⚠ LISIBLE PAR L'IA TOUT DE SUITE (décision de Thierry du
+            // 14 décembre 2026), comme le faisait l'ancienne page.
+            key: sujet, value: texte, lisible_par_ia: true
+          })
+          x.sort = 'ajoutee'; x.motif = ''; x.coche = false
+          ajoutees++
+        } catch (e) {
+          x.sort = 'refusee'; x.motif = texteErreur(e)
+        }
+        if (etat.detruite || etat.ref !== ref) return
+      }
+    } finally {
+      enCours = false
+      geler(false)
+    }
+    sg.note = ajoutees ? { texte: t('kb.suggest.done', { n: ajoutees }), ok: true } : null
+    // La liste des réponses prêtes se relit : celles ajoutées y apparaissent.
+    // Le bloc des suggestions reste ouvert, chacune avec son sort.
+    await recharger()
+  }
+
+  function fermerSuggestions () {
+    etat.sug = null
+    peindre()
   }
 
   function editeurHtml () {
@@ -658,6 +827,9 @@ export function monterConnaissance ({ racine, appel, t, esc, bien = null, resa =
     if (!cible || !racine.contains(cible) || cible.disabled) return
     if (cible.dataset.kbOuvrir != null) { ouvrirEditeur(cible.dataset.kbOuvrir); return }
     if (cible.hasAttribute('data-kb-ajouter')) { ouvrirEditeur(null); return }
+    if (cible.hasAttribute('data-kb-suggerer')) { lancerSuggestions(); return }
+    if (cible.hasAttribute('data-kb-sug-ajouter')) { ajouterSuggestions(); return }
+    if (cible.hasAttribute('data-kb-sug-fermer')) { fermerSuggestions(); return }
     if (cible.hasAttribute('data-kb-annuler')) { revenirALaListe(); return }
     if (cible.hasAttribute('data-kb-enregistrer')) { enregistrer(); return }
     if (cible.hasAttribute('data-kb-supprimer')) { supprimer(); return }
@@ -691,6 +863,15 @@ export function monterConnaissance ({ racine, appel, t, esc, bien = null, resa =
   }
   function surSaisie (ev) {
     if (ev.target.closest && ev.target.closest('[data-kb-message]')) { memoriserCurseur(); planifierApercu() }
+    // La correction d'une suggestion vit dans l'état : une repeinture (la
+    // relecture après un ajout) ne la perd pas.
+    const sg = etat.sug
+    if (sg && sg.items && ev.target.dataset) {
+      const iT = ev.target.dataset.kbSugTexte
+      const iS = ev.target.dataset.kbSugSujet
+      if (iT != null && sg.items[Number(iT)]) sg.items[Number(iT)].texteCourant = ev.target.value
+      if (iS != null && sg.items[Number(iS)]) sg.items[Number(iS)].sujetCourant = ev.target.value
+    }
   }
   function surTouche (ev) {
     if (ev.key === 'Enter' && ev.target.matches && ev.target.matches('[data-acc-saisie]')) {
@@ -727,6 +908,11 @@ export function monterConnaissance ({ racine, appel, t, esc, bien = null, resa =
     planifierApercu()
   }
   function surChangement (ev) {
+    const coche = ev.target.dataset && ev.target.dataset.kbSugCoche
+    if (coche != null && etat.sug && etat.sug.items && etat.sug.items[Number(coche)]) {
+      etat.sug.items[Number(coche)].coche = ev.target.checked === true
+      return
+    }
     const sel = ev.target.closest && ev.target.closest('[data-kb-bien]')
     if (!sel) return
     // Second verrou, côté geste : on ne change JAMAIS de logement sous un
@@ -769,6 +955,6 @@ export function monterConnaissance ({ racine, appel, t, esc, bien = null, resa =
     // fil ouvert pour savoir s'il faut la remonter (le fil a changé sous elle).
     get resa () { return resa ? String(resa) : null },
     get etat () { return etat },
-    recharger, enEdition, detruire, inserer, rafraichirApercu, lireEditeur
+    recharger, enEdition, detruire, inserer, rafraichirApercu, lireEditeur, lancerSuggestions
   }
 }

@@ -433,3 +433,28 @@ session staging, et un chiffre de fixture ne serait pas une mesure.
   messagerie.
 - `kb_question_templates` : rôle non tranché.
 - La réécriture du contenu des réponses : c'est Thierry qui écrit ses textes.
+
+---
+
+## 8. « Suggérer depuis mes conversations » (14 décembre 2026)
+
+L'ancienne **Analyse historique** (`apps/agent-ai/analyze.html`) est entrée
+dans la Base, sur décision de Thierry : lot 3 du passage des pages en V5,
+spec `docs/specs/spec-pages-v5-analyse.md` (décisions, inventaire, case
+performance).
+
+- **La page `/connaissance` seule** porte le bouton : elle fournit à la vue
+  l'option `suggerer` ; le tiroir de Messages ne la fournit pas.
+- **Le serveur** (`api/connaissance-suggestions.js`) lit les messages du cœur
+  des 12 derniers mois, retire les noms des voyageurs avant l'envoi au modèle,
+  ne lui montre ni les infos du logement ni les réponses « Hors IA », et **n'écrit
+  rien**. Plafond : 3 analyses par logement sur 24 h (`ia_appels`,
+  `kb_suggestions`).
+- **L'ajout** passe par le writer de cette Base (`action: 'enregistrer'`,
+  `lisible_par_ia: true`, l'`id` pour une modification), une suggestion à la
+  fois : ses bornes, son sujet unique et sa date de vérification s'appliquent.
+- Une suggestion qui porte un code, une info du logement ou un nom arrive
+  **décochée et signalée**.
+- **Limite connue** : un séjour absent de `bookings_snapshot` n'a pas de nom à
+  retirer ; ses messages partent tels quels au modèle, et le contrôle des noms
+  ne le couvre pas.
