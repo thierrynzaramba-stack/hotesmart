@@ -197,6 +197,8 @@ test('LE TEST QUI COMPTE : une piece a copier est telechargee, deposee dans l\'e
   assert.equal(appels.length, 1)
   assert.equal(appels[0].u, URL_OK)
   assert.ok(appels[0].o.signal, 'le telechargement a son propre delai')
+  // Recette staging du 15 decembre 2026 : Channex rend 406 a `Accept: image/*`.
+  assert.equal(appels[0].o.headers.accept, '*/*', 'Channex refuse image/* (406)')
   const d = db.journal.depots[0]
   assert.equal(d.bucket, 'messages-photos', 'l\'espace PRIVE')
   assert.equal(d.chemin, `${COMPTE}/${MSG}/${ID(1)}.jpg`, 'compte / message / piece')
@@ -257,24 +259,99 @@ test('trop lourde : refusee sur l\'annonce, ET sur ce qui est lu quand l\'annonc
   }
 })
 
-test('LE TEST QUI COMPTE : une redirection n\'est JAMAIS suivie (review 1, constat 3)', async () => {
+// La forme mesuree a la recette staging du 15 decembre 2026 : Channex rend
+// 302 vers son espace de stockage, adresse presignee.
+const STOCKAGE = 'https://production-log-storage.fra1.digitaloceanspaces.com/channex-channel-attachments/fil/a/1.jpeg?X-Amz-Signature=abc'
+const redirige = (location, status = 302) => {
+  const r = new Response(null, { status, headers: location ? { location } : {} })
+  Object.defineProperty(r, 'url', { value: URL_OK })
+  return r
+}
+
+test('LE TEST QUI COMPTE : la redirection de Channex vers SON stockage est suivie, une fois, apres controle', async () => {
   const lignes = [piece(1)]
   const db = base(lignes)
-  const options = []
+  const appels = []
   const r = await P.copierPieces(db, { echeance: Date.now() + 30000, fetchImpl: async (u, o) => {
-    options.push(o)
-    return reponseImage(Buffer.alloc(0), { status: 302, entetes: { location: 'http://169.254.169.254/latest/meta-data' } })
+    appels.push({ u, o })
+    return appels.length === 1 ? redirige(STOCKAGE) : reponseImage(JPEG, { url: STOCKAGE })
   } })
-  assert.equal(options[0].redirect, 'manual', 'la requete ne part jamais vers la cible')
-  assert.equal(r.echecs, 1)
-  assert.equal(lignes[0].motif, 'http_302')
+  assert.equal(r.copiees, 1)
+  assert.equal(lignes[0].statut, 'copiee')
+  assert.deepEqual(appels.map(a => a.u), [URL_OK, STOCKAGE], 'Channex, puis son stockage')
+  assert.ok(appels.every(a => a.o.redirect === 'manual'), 'jamais suivie par fetch : la cible est controlee AVANT la requete')
+  assert.ok(appels[0].o.signal)
+  assert.equal(appels[1].o.signal, appels[0].o.signal, 'le MEME delai couvre les deux requetes')
+  // L'adresse presignee ne va nulle part : ni en base, ni dans le bilan.
+  assert.doesNotMatch(JSON.stringify(db.journal.updates) + JSON.stringify(r), /Signature|digitaloceanspaces/)
+})
+
+test('LE TEST QUI COMPTE : toute autre redirection est refusee SANS etre demandee', async () => {
+  for (const location of [
+    'http://169.254.169.254/latest/meta-data',                                                  // interne, en clair
+    'https://169.254.169.254/channex-channel-attachments/x',                                    // une IP
+    'https://evil.com/channex-channel-attachments/x.jpeg',                                      // un autre hote
+    'https://autre-espace.fra1.digitaloceanspaces.com/channex-channel-attachments/x.jpeg',      // un autre espace
+    'https://production-log-storage.fra1.digitaloceanspaces.com.evil.com/channex-channel-attachments/x',
+    'https://production-log-storage.fra1.digitaloceanspaces.com/autre-dossier/x.jpeg',          // un autre dossier
+    'https://production-log-storage.fra1.digitaloceanspaces.com:8443/channex-channel-attachments/x',
+    'http://production-log-storage.fra1.digitaloceanspaces.com/channex-channel-attachments/x',  // en clair
+    'https://x-production-log-storage.fra1.digitaloceanspaces.com/channex-channel-attachments/x', // un espace au nom prolonge
+    'https://production-log-storage.nyc3.digitaloceanspaces.com/channex-channel-attachments/x', // une autre region
+    'https://u:p@production-log-storage.fra1.digitaloceanspaces.com/channex-channel-attachments/x', // des identifiants
+    'https://production-log-storage.fra1.digitaloceanspaces.com/channex-channel-attachments/' + 'x'.repeat(4100), // geante
+    '/channex-channel-attachments/x',                                                           // relative : retombe sur Channex
+    null                                                                                        // sans destination
+  ]) {
+    const lignes = [piece(1)]
+    const db = base(lignes)
+    const appels = []
+    await P.copierPieces(db, { echeance: Date.now() + 30000, fetchImpl: async (u) => { appels.push(u); return redirige(location) } })
+    assert.equal(appels.length, 1, `jamais demandee : ${String(location).slice(0, 90)}`)
+    assert.equal(lignes[0].motif, 'redirection_refusee_302', String(location).slice(0, 90))
+    assert.equal(db.journal.depots.length, 0)
+  }
+})
+
+test('le motif d\'une redirection refusee porte son code, jamais l\'adresse', async () => {
+  const lignes = [piece(1)]
+  const db = base(lignes)
+  await P.copierPieces(db, { echeance: Date.now() + 30000, fetchImpl: async () => redirige('https://evil.com/x', 307) })
+  assert.equal(lignes[0].motif, 'redirection_refusee_307')
+})
+
+test('une seconde redirection est refusee, meme vers le stockage', async () => {
+  const lignes = [piece(1)]
+  const db = base(lignes)
+  const appels = []
+  await P.copierPieces(db, { echeance: Date.now() + 30000, fetchImpl: async (u) => { appels.push(u); return redirige(STOCKAGE) } })
+  assert.equal(appels.length, 2)
+  assert.equal(lignes[0].motif, 'redirection_refusee_302')
   assert.equal(db.journal.depots.length, 0)
-  // Second filet : une reponse venue d'ailleurs que l'adresse demandee.
-  const l2 = [piece(2)]
-  const db2 = base(l2)
-  await P.copierPieces(db2, { echeance: Date.now() + 30000, fetchImpl: async () => reponseImage(JPEG, { url: 'https://exemple.com/x.jpeg' }) })
-  assert.equal(l2[0].motif, 'redirection')
-  assert.equal(db2.journal.depots.length, 0)
+})
+
+test('une adresse que fetch normalise (espace, fragment) n\'est pas prise pour une redirection (constat 1)', async () => {
+  const brute = 'https://app.channex.io/api/v1/attachments/fil/a b/1.jpeg#x'
+  const lignes = [piece(1, { source_url: brute })]
+  const db = base(lignes)
+  const demandees = []
+  const r = await P.copierPieces(db, { echeance: Date.now() + 30000, fetchImpl: async (u) => {
+    demandees.push(u)
+    // Comme undici : `res.url` porte la forme normalisee, sans fragment.
+    return reponseImage(JPEG, { url: 'https://app.channex.io/api/v1/attachments/fil/a%20b/1.jpeg' })
+  } })
+  assert.equal(r.copiees, 1, JSON.stringify(lignes[0]))
+  assert.deepEqual(demandees, ['https://app.channex.io/api/v1/attachments/fil/a%20b/1.jpeg'])
+  // Et la redirection rend une cible sans fragment.
+  assert.equal(P.redirectionAcceptee(STOCKAGE + '#f', URL_OK), STOCKAGE)
+})
+
+test('second filet : une reponse venue d\'ailleurs que l\'adresse demandee est refusee', async () => {
+  const lignes = [piece(2)]
+  const db = base(lignes)
+  await P.copierPieces(db, { echeance: Date.now() + 30000, fetchImpl: async () => reponseImage(JPEG, { url: 'https://exemple.com/x.jpeg' }) })
+  assert.equal(lignes[0].motif, 'redirection')
+  assert.equal(db.journal.depots.length, 0)
 })
 
 test('LE TEST QUI COMPTE : une ligne dont l\'adresse n\'est pas Channex n\'est JAMAIS telechargee', async () => {

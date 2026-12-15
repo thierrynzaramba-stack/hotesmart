@@ -46,3 +46,67 @@ ci-dessous sont corrigés sans nouvelle review.
   mise en service, liste blanche, type lu dans les octets, `ignoreDuplicates`,
   et dans la page : rendu, demande `pieces=1`, pose, fil tenu en main, erreur
   d'image.
+
+## Étape 1 — recette sur staging (15 décembre 2026)
+
+Arbre recetté : `staging` à `18b47b4c`, qui contient la branche à `7d81b6fa`.
+
+- **Migration** collée par Thierry à 21:00 ; contrôle en lecture seule dans
+  l'éditeur SQL (le script de preuve n'a pas pu tourner : pas de
+  `.env.staging` sur le Mac) : 10 valeurs conformes.
+- **Décor** (22:42, dans l'éditeur SQL de staging) : un message de l'hôte sans
+  texte dans le fil `STG-RECETTE-BALISES-1`, avec une pièce dont l'adresse est
+  une vraie photo Channex, envoyée par Thierry depuis l'application le jour
+  même. Rien n'est parti vers un voyageur.
+- **La page** l'affiche aussitôt : « Photo en cours de récupération ». La
+  jointure `messages → messages_pieces` fonctionne sur staging.
+- **Première copie** (`scripts/copier-photos.js --go` depuis le Mac de
+  Thierry) : **échec `http_406`**. Le code envoyait `Accept: image/*`, que
+  Channex refuse ; la mesure du 14 décembre (200) avait été faite avec
+  `Accept: */*`. **Corrigé sur la branche** (règle 8) : `Accept: */*`, et le
+  test du chemin réel l'exige (il rougit contre `image/*`). Correctif sans
+  nouvelle review : une ligne, aucun enjeu de sécurité.
+- **Deuxième copie** (code à `81768800`) : **échec `http_302`**. Mesuré
+  depuis le Mac de Thierry, sans afficher d'adresse : Channex rend **302**
+  vers `https://production-log-storage.fra1.digitaloceanspaces.com/channex-channel-attachments/…`
+  (adresse présignée), où la photo est servie en **200 `image/jpeg`**. La
+  mesure du 14 décembre (« 200 sans détour ») suivait la redirection sans le
+  dire : elle était fausse, et la correction de la review 1 (constat 3,
+  « aucune redirection ») a bloqué le chemin réel.
+  **Corrigé sur la branche** : une seule redirection est suivie, et seulement
+  vers l'espace `production-log-storage` de Channex, dossier
+  `/channex-channel-attachments/`, en https sans port ni identifiants. La cible
+  est contrôlée **avant** d'être demandée (`redirect: 'manual'`) ; toute autre
+  redirection, ou une seconde, rend `redirection_refusee_<code>` sans
+  requête. Le correctif touche la garde contre les requêtes détournées :
+  review limitée à son diff.
+
+### Review du correctif de redirection (15 décembre 2026)
+
+**Arbre lu** : `/home/claude/hotesmart-photos`, branche `messages-photos`,
+plage `8176880061b4d20a5345f61917e05885a30a520d..e99e19dd3c05e2f5a39c8341d47e964459d28ade`
+(4 fichiers, tous dans le diff). **Sécurité : aucun constat bloquant** —
+adresses piégées essayées une à une (encodages, `@`, antislash, point final,
+`..`, ports, relatif) : refusées ou ramenées sur le vrai hôte ; l'adresse
+présignée ne sort pas de la fonction ; un seul délai couvre les deux requêtes.
+
+| # | Gravité | Constat | Suite donnée |
+|---|---|---|---|
+| 1 | défaut | Le second filet comparait l'adresse brute à `res.url`, que `fetch` normalise (espace, fragment) : faux refus | Corrigé : l'adresse est normalisée avant d'être demandée, fragment retiré ; test |
+| 2 | mineur (garde) | Trois gardes retirables sans rouge (`^` de l'hôte, identifiants, 4096) ; « 5 sur 5 » exagéré | Corrigé : 5 cas ajoutés ; chaque garde retirée fait rougir un test (mutation, 6 sur 6) |
+| 3 | mineur | Région non fixée : un espace homonyme ailleurs peut appartenir à un tiers | Corrigé : hôte exact `production-log-storage.fra1.digitaloceanspaces.com` |
+| 4 | mineur (test) | « Le même délai » n'était pas vérifié | Corrigé : le même signal est exigé sur les deux requêtes |
+| 5 | mineur | Le code 3xx disparaissait du motif | Corrigé : `redirection_refusee_<code>` ; test en 307 |
+
+### Fin de la recette staging (16 décembre 2026, 00:06)
+
+- **Troisième copie** (code à `1ce62a8b`, depuis le Mac de Thierry) :
+  `{"lues":1,"copiees":1,"echecs":0,"abandonnees":0}`, puis la pièce est
+  `copiee`.
+- **Page Messages de staging, dans le Chrome de Thierry** : la bulle montre
+  la photo (servie par l'espace `messages-photos`, adresse signée, 200
+  `image/jpeg`, 168 408 octets, 1200 × 837). Un clic l'ouvre en grand, Échap
+  la ferme. Une image portrait très haute tient dans l'écran (essai avec une
+  image de 1000 × 4000).
+- Le lot n'ajoute aucun appel à l'ouverture de Messages ; la photo se charge
+  en différé.

@@ -202,8 +202,13 @@ dépendrait de la durée de vie de ce lien. Donc :
   - **noter est idempotent** (`on conflict do nothing`) : une relecture ne
     remet jamais une pièce copiée « à copier » ;
   - **la copie** lit le type **dans les octets** (JPEG, PNG, WEBP, HEIC), pas
-    dans l'en-tête du partenaire ; compte la taille **à la lecture** ; **ne
-    suit aucune redirection** (Channex sert en 200, mesuré). Ce qui n'est pas
+    dans l'en-tête du partenaire ; compte la taille **à la lecture** ; suit
+    **une seule redirection, et seulement vers le stockage de Channex**
+    (hôte exact `production-log-storage.fra1.digitaloceanspaces.com`, dossier
+    `/channex-channel-attachments/`, mesuré à la recette du 15 décembre :
+    Channex rend 302 vers une adresse présignée), contrôlée **avant** d'être
+    demandée ; demande avec `Accept: */*` (Channex rend 406 à `image/*`). Ce
+    qui n'est pas
     une image, ou pèse plus de 10 Mo, est abandonné aussitôt ; le reste se
     réessaie, cinq fois — une coupure par le budget du passage n'use pas un
     essai.
