@@ -204,7 +204,7 @@ dépendrait de la durée de vie de ce lien. Donc :
   - **la copie** lit le type **dans les octets** (JPEG, PNG, WEBP, HEIC), pas
     dans l'en-tête du partenaire ; compte la taille **à la lecture** ; suit
     **une seule redirection, et seulement vers le stockage de Channex**
-    (`production-log-storage.<région>.digitaloceanspaces.com`, dossier
+    (hôte exact `production-log-storage.fra1.digitaloceanspaces.com`, dossier
     `/channex-channel-attachments/`, mesuré à la recette du 15 décembre :
     Channex rend 302 vers une adresse présignée), contrôlée **avant** d'être
     demandée ; demande avec `Accept: */*` (Channex rend 406 à `image/*`). Ce

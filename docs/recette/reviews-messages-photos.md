@@ -77,7 +77,23 @@ Arbre recetté : `staging` à `18b47b4c`, qui contient la branche à `7d81b6fa`.
   vers l'espace `production-log-storage` de Channex, dossier
   `/channex-channel-attachments/`, en https sans port ni identifiants. La cible
   est contrôlée **avant** d'être demandée (`redirect: 'manual'`) ; toute autre
-  redirection, ou une seconde, rend `redirection_refusee` sans requête. Tests
-  du chemin réel et contre-épreuve par mutation de chaque garde (5 sur 5).
-  Le correctif touche la garde contre les requêtes détournées : review limitée
-  à son diff.
+  redirection, ou une seconde, rend `redirection_refusee_<code>` sans
+  requête. Le correctif touche la garde contre les requêtes détournées :
+  review limitée à son diff.
+
+### Review du correctif de redirection (15 décembre 2026)
+
+**Arbre lu** : `/home/claude/hotesmart-photos`, branche `messages-photos`,
+plage `8176880061b4d20a5345f61917e05885a30a520d..e99e19dd3c05e2f5a39c8341d47e964459d28ade`
+(4 fichiers, tous dans le diff). **Sécurité : aucun constat bloquant** —
+adresses piégées essayées une à une (encodages, `@`, antislash, point final,
+`..`, ports, relatif) : refusées ou ramenées sur le vrai hôte ; l'adresse
+présignée ne sort pas de la fonction ; un seul délai couvre les deux requêtes.
+
+| # | Gravité | Constat | Suite donnée |
+|---|---|---|---|
+| 1 | défaut | Le second filet comparait l'adresse brute à `res.url`, que `fetch` normalise (espace, fragment) : faux refus | Corrigé : l'adresse est normalisée avant d'être demandée, fragment retiré ; test |
+| 2 | mineur (garde) | Trois gardes retirables sans rouge (`^` de l'hôte, identifiants, 4096) ; « 5 sur 5 » exagéré | Corrigé : 5 cas ajoutés ; chaque garde retirée fait rougir un test (mutation, 6 sur 6) |
+| 3 | mineur | Région non fixée : un espace homonyme ailleurs peut appartenir à un tiers | Corrigé : hôte exact `production-log-storage.fra1.digitaloceanspaces.com` |
+| 4 | mineur (test) | « Le même délai » n'était pas vérifié | Corrigé : le même signal est exigé sur les deux requêtes |
+| 5 | mineur | Le code 3xx disparaissait du motif | Corrigé : `redirection_refusee_<code>` ; test en 307 |
