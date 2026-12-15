@@ -1,12 +1,14 @@
 // shared/page-outil.js — le socle commun des PAGES OUTILS (intégration V5).
 // Spec : docs/specs/spec-integration-v5-lot-1.md.
 //
-// Les écrans du menu ≡ « Outils » (serrures, SMS, connexions, abonnement, puis
-// YieldFlow, réservation directe, réglages…) ont quatre besoins que leurs
-// anciennes versions recopiaient chacune : monter la navigation V5, dire l'état
-// d'un service, afficher le retour d'un geste, et écrire une explication qui
-// porte des liens. Ils vivent ICI, une fois (CLAUDE.md : « une règle partagée
-// vit dans un module commun, jamais recopiée dans chaque page »).
+// Les écrans passés de l'ancien socle au socle V5 — aujourd'hui les écrans
+// YieldFlow (docs/specs/spec-integration-v5-lot-2.md) — ont deux besoins que
+// leurs anciennes versions recopiaient chacune : monter la navigation V5, et
+// écrire une explication qui porte des liens. Ils vivent ICI, une fois
+// (CLAUDE.md : « une règle partagée vit dans un module commun, jamais
+// recopiée dans chaque page »). L'état d'un service et le retour d'un geste
+// servaient aux quatre pages du lot 1, devenues des redirections (Réglages
+// V5) : partis au tri du 15 décembre 2026.
 //
 // ⚠ AUCUN IMPORT : chaque fonction reçoit ce qu'elle utilise. Le module se
 // teste tel quel, et le banc des pages (tests/outils/banc-page.js) l'exécute

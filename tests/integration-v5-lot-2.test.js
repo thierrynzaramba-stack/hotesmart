@@ -624,6 +624,74 @@ test('LE TEST QUI COMPTE (2c) : changer de logement relit la synthèse en Pilota
   e.fermer()
 })
 
+// ⚠ ET PENDANT UNE LECTURE EN VOL (relecture 2, constat 1, scénarios repris
+// de la relecture). `charger()` désactive « Afficher » dès son départ : une
+// garde sur ce bouton faisait ignorer le changement, et les chiffres du
+// logement d'avant revenaient sous le nom du nouveau.
+test('LE TEST QUI COMPTE (2c) : un changement de logement fait PENDANT une lecture est lu, et c est lui qui s affiche', async () => {
+  const retenue = () => {
+    const enAttente = []
+    const api = (u) => {
+      if (u.startsWith('/api/yield-exceptions')) return { body: { ok: true } }
+      const id = new URL(u, 'https://exemple.test').searchParams.get('property_id')
+      return new Promise(r => enAttente.push({ id, lacher: () => r({ body: reponseYield({ bien: { ...reponseYield().bien, id, name: `Logement ${id}` } }) }) }))
+    }
+    return { api, enAttente }
+  }
+  const lus = (p) => p.journal.fetch.filter(f => f.url.startsWith('/api/yield?')).map(f => new URL(f.url, 'https://exemple.test').searchParams.get('property_id'))
+  const changer = async (p, valeur) => {
+    const sel = p.$('#yf-bien'); sel.value = valeur
+    sel.dispatchEvent(new p.w.Event('change', { bubbles: true }))
+    await p.attendre()
+  }
+  const BIENS3 = { data: [{ id: 'B1', name: 'La bulle' }, { id: 'B2', name: 'Cœur de vie 23' }, { id: 'B3', name: 'Ofuro' }], error: null }
+  // 1. Pilotage : pendant la PREMIÈRE lecture.
+  {
+    const { api, enAttente } = retenue()
+    const p = await monter(SYNTHESE, { api, tables: { properties: BIENS3 } })
+    const premier = p.$('#yf-bien').value
+    const autre = premier === 'B2' ? 'B3' : 'B2'
+    assert.deepEqual(lus(p), [premier])
+    await changer(p, autre)
+    assert.deepEqual(lus(p), [premier, autre], 'Pilotage : le changement fait pendant la lecture est ignoré')
+    enAttente.reverse().forEach(x => x.lacher()); await p.attendre()   // l'ancienne réponse arrive EN DERNIER
+    assert.match(p.$('#yf-contenu').textContent, new RegExp(`Logement ${autre}`), 'la réponse périmée a pris l écran')
+    p.$('#yf-exc-debut').value = '2025-03-01'; p.$('#yf-exc-fin').value = '2025-03-10'; p.$('#yf-exc-motif').value = 'travaux'
+    p.$('#yf-exc-form').dispatchEvent(new p.w.Event('submit', { cancelable: true })); await p.attendre()
+    const post = p.journal.fetch.find(f => f.url === '/api/yield-exceptions')
+    assert.ok(post && post.corps.property_id === autre, 'la déclaration ne vise pas le logement affiché')
+    p.fermer()
+  }
+  // 2. Deux changements rapides (flèches du clavier).
+  {
+    const { api, enAttente } = retenue()
+    const p = await monter(SYNTHESE, { api, tables: { properties: BIENS3 } })
+    enAttente.shift().lacher(); await p.attendre()
+    const [a, b] = ['B1', 'B2', 'B3'].filter(x => x !== p.$('#yf-bien').value)
+    await changer(p, a)
+    await changer(p, b)
+    enAttente.forEach(x => x.lacher()); await p.attendre()
+    assert.equal(lus(p).at(-1), b, 'le dernier logement choisi n est jamais lu')
+    assert.match(p.$('#yf-contenu').textContent, new RegExp(`Logement ${b}`))
+    p.fermer()
+  }
+  // 3. Bilan : un changement d'année, puis de logement, pendant la lecture.
+  {
+    const { api, enAttente } = retenue()
+    const p = await monter(SYNTHESE, { api, tables: { properties: BIENS3 } })
+    enAttente.shift().lacher(); await p.attendre()
+    await p.cliquer(p.$('#yf-vue-bilan'))
+    enAttente.shift().lacher(); await p.attendre()
+    const annee = p.$('#yf-annee'); annee.value = annee.options[1].value
+    annee.dispatchEvent(new p.w.Event('change', { bubbles: true })); await p.attendre()
+    const autre = ['B1', 'B2', 'B3'].find(x => x !== p.$('#yf-bien').value)
+    await changer(p, autre)
+    enAttente.forEach(x => x.lacher()); await p.attendre()
+    assert.equal(lus(p).at(-1), autre, 'Bilan : le logement choisi pendant la lecture de l année n est jamais lu')
+    p.fermer()
+  }
+})
+
 test('2c (non-régression) : déclarer une période part au même endpoint, avec le même corps, puis relit tout', async () => {
   const p = await monter(SYNTHESE, { api: (u, e) => (u.startsWith('/api/yield-exceptions') ? { body: { ok: true } } : { body: reponseYield() }) })
   p.$('#yf-exc-debut').value = '2025-03-01'

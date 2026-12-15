@@ -83,12 +83,21 @@ const TABLES = {
 // le `.catch` de la page, et l'outil affichait « 0 appel /api » — un chiffre
 // faux, avec l'aplomb d'un vrai. Chaque module évalué ici est donc confronté à
 // ses propres `import` : un nom non fourni arrête la mesure, et le dit.
+// Toutes les formes d'import (relecture 2, constat 3) : par défaut, espace de
+// noms (`* as NS`), accolades, leurs combinaisons, indentées ou non, avec des
+// commentaires entre les accolades.
 function importsDe (rel) {
   const src = require('fs').readFileSync(require('path').join(RACINE, rel), 'utf8')
   const noms = []
-  for (const m of src.matchAll(/^import\s+(?:([\w$]+)\s*,?\s*)?(?:\{([^}]*)\})?\s*from\s+['"][^'"]+['"]/gm)) {
-    if (m[1]) noms.push(m[1])
-    for (const x of (m[2] || '').split(',')) { const n = x.trim().split(/\s+as\s+/).pop(); if (n) noms.push(n) }
+  for (const m of src.matchAll(/^[ \t]*import\s+([^'";]*?)\s+from\s+['"][^'"]+['"]/gm)) {
+    const clause = m[1].replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
+    const accolades = /\{([^}]*)\}/.exec(clause)
+    for (const x of (accolades ? accolades[1] : '').split(',')) { const n = x.trim().split(/\s+as\s+/).pop(); if (n) noms.push(n) }
+    const reste = clause.replace(/\{[^}]*\}/, '')
+    const ns = /\*\s+as\s+([\w$]+)/.exec(reste)
+    if (ns) noms.push(ns[1])
+    const defaut = /^\s*([\w$]+)/.exec(reste)
+    if (defaut) noms.push(defaut[1])
   }
   return noms
 }
@@ -99,6 +108,13 @@ function evaluerExige (w, rel, deps) {
 }
 
 function injecter (w, journal, supabase) {
+  // La charte, comme la page la charge par son <link> (que jsdom ne suit pas) :
+  // « Choisir vos comparables » lit ses couleurs de carte dans les jetons et
+  // refuse de peindre si l'un manque (relecture 2, constat 2 ; même geste que
+  // le banc de tests/integration-v5-lot-2.test.js).
+  const charte = w.document.createElement('style')
+  charte.textContent = require('fs').readFileSync(require('path').join(RACINE, 'shared/theme.css'), 'utf8')
+  w.document.head.append(charte)
   const contexte = { charge: false }
   const chargerContexte = async () => {
     if (contexte.charge) return { comptes: [] }
@@ -124,13 +140,13 @@ function injecter (w, journal, supabase) {
   const { renderOnboardingBanner } = evaluerExige(w, 'components/onboarding-banner.js', { supabase, getUser, estAppAndroid })
   const { sansArchives } = evaluerExige(w, 'shared/biens-vivants.js', {})
   const CONFIG = evaluerExige(w, 'shared/config.js', {}).default
-  const pageOutil = evaluerModule(w, 'shared/page-outil.js', {})
+  const pageOutil = evaluerExige(w, 'shared/page-outil.js', {})
   // Les modules YieldFlow (lot 2), sans import : exécutés tels quels.
   const yieldFlow = {}
   for (const m of ['shared/temperature-calendrier.js', 'shared/yield-motifs.js', 'shared/prix-depart-jours.js',
     'shared/yield-libelles-feries.js', 'shared/yield-niveau-periode.js', 'shared/yieldflow-onglets.js']) {
     const fichier = require('path').join(RACINE, m)
-    if (require('fs').existsSync(fichier)) Object.assign(yieldFlow, evaluerModule(w, m, {}))
+    if (require('fs').existsSync(fichier)) Object.assign(yieldFlow, evaluerExige(w, m, {}))
   }
   delete yieldFlow.default
   const { renderSidebar } = evaluerExige(w, 'components/sidebar.js', {

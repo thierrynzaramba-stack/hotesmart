@@ -223,6 +223,9 @@ sien).
    dans les pages ; la règle V5 les veut dans `shared/theme.css`. Copiés tels
    quels, sous des noms `--yf-*` : aucune couleur ne change. À valider comme
    ajout à la charte. → **Validé par Thierry le 15 décembre 2026** (§14.6).
+   ⚠ **Sauf N et N-1 du marché global** (relecture 2, constat 4) : depuis la
+   reprise, elles prennent l'encre V5 (`#222222` et `#717171` au lieu de
+   `#1A1A1A` et `#6B6B6B`). Soumis à Thierry, gardé : §14.9.
 2. **Ce qui reste en français dans une autre langue : ce que l'API écrit.**
    Les noms des jours de la semaine du bloc « Week-end ou semaine »
    (`lundi`…), les noms d'événements et de suggestions (« Noël », « Saison
@@ -1099,11 +1102,11 @@ sont du code neuf, relu avec les correctifs par la relecture 2, la dernière
 
 | Constat | Correctif |
 |---|---|
-| 1. Garde de `main` rouge, et à moitié vide | La page écrit N et N-1 comme `main` : `--mg-n: var(--text)`, `--mg-n1: var(--text2)` — l'encre, par le pont vers `--ink` et `--muted` du socle V5. Les jetons `--yf-annee-n` et `--yf-annee-n1` sortent de la charte. Le test de `main` remonte désormais chaque `var(--…)` jusqu'à sa valeur (charte, pont, ancien socle) avant de contrôler la teinte : il rougit sur trois mutations (jeton N-2 en bleu, N-1 vers `--info`, alias du pont vers un niveau). |
+| 1. Garde de `main` rouge, et à moitié vide | La page écrit N et N-1 comme `main` (mêmes noms de variables ; les valeurs, elles, deviennent l'encre V5 — relecture 2, constat 4, §14.9) : `--mg-n: var(--text)`, `--mg-n1: var(--text2)` — l'encre, par le pont vers `--ink` et `--muted` du socle V5. Les jetons `--yf-annee-n` et `--yf-annee-n1` sortent de la charte. Le test de `main` remonte désormais chaque `var(--…)` jusqu'à sa valeur (charte, pont, ancien socle) avant de contrôler la teinte : il rougit sur trois mutations (jeton N-2 en bleu, N-1 vers `--info`, alias du pont vers un niveau). |
 | 2. Garde du bandeau perdue | Sans objet : le bandeau est retiré (§14.6), et avec lui la règle `--bandeau-h`. Remplacée par une garde : aucun écran V5 YieldFlow ne charge le bandeau, et le bloc `out-` ne décale plus le menu. |
 | 3. Outil de mesure faux | L'outil fournit `lireSession` et `estAppAndroid`, et confronte chaque module qu'il évalue à ses propres `import` : un nom non fourni arrête la mesure (« mesure refusée », code de sortie 1, aucun chiffre). Une page qui lève aussi. |
 | 4. Bandeau d'incitation | Décision de Thierry : retiré (§14.6). |
-| 5. Code et style sans emploi | **Trié.** Le bloc `out-` passe de 17 574 à 6 363 octets : 60 classes sans emploi et les alias de l'assistant de connexion (`--bg2`, `--green`, `--radius`, `--radius-lg`) sortent. `poserEtat` et `afficherRetour` sortent de `shared/page-outil.js`. Nouvelle garde : chaque classe du bloc doit être employée par un fichier du front. |
+| 5. Code et style sans emploi | **Trié.** Le bloc `out-` passe de 18 112 à 6 418 octets (bornes du test ; chiffre corrigé à la relecture 2, constat 9) : 60 classes sans emploi et les alias de l'assistant de connexion (`--bg2`, `--green`, `--radius`, `--radius-lg`) sortent. `poserEtat` et `afficherRetour` sortent de `shared/page-outil.js`. Nouvelle garde : chaque classe du bloc doit être employée par un fichier du front. |
 | 6. Documentation | §2 et §3.4 disent le retrait de la section « Outils » et du bandeau ; `shared/README-ui-v5.md` décrit le bloc trié et le pont réel. |
 
 **Décision 1, mesurée** : un test monte l'écran, change de logement en
@@ -1118,3 +1121,141 @@ chacun — 2 appels `/api`, 2 lectures Supabase, 2 dictionnaires —, contre 10
 pour « Le marché » avec le bandeau (mesure de la relecture). Les mesures en
 conditions réelles se prennent à la recette (§14.4).
 
+### 14.8 Relecture 2 de la reprise (15 décembre 2026, rapport reproduit tel quel)
+
+(rapport de l'agent de review, reproduit tel quel — 15 décembre 2026)
+
+**Arbre lu :** `/home/claude/hotesmart-yf-v5`, branche `pages-v5-yieldflow`, HEAD = `4f33a8d1a8a476530dd29c83f0669633cb1a1546`. Plage relue : `3161c64d..4f33a8d1`, soit 15 fichiers. Toutes les mutations ont été faites dans `/tmp/rv2/arbre`, une copie tirée par `git archive`.
+
+**CONSTAT DE SÉCURITÉ : non**
+
+La suite complète rend **11 156 tests, 0 rouge**. Dans la copie, 3 tests sont rouges parce qu'il n'y a pas de `.git` ; relancés dans l'arbre (ils ne font que lire git), ils passent à 16/16.
+
+## Constats
+
+**1. Moyen. Un changement de logement fait pendant une lecture est ignoré, et le défaut que la décision devait fermer revient.**
+- **Lieu :** `apps/yield/index.html:366`, la ligne `if (el('yf-charger').disabled) return` dans `changerBien`.
+- **Cause :** `charger()` désactive le bouton dès son départ (ligne 443).
+  - Dans `changerVue`, cette garde passe parce que `appliquerVue()` remet d'abord `disabled = false` en Pilotage et en Bilan.
+  - `changerBien` n'appelle pas `appliquerVue()`. Pendant une lecture en cours, la garde voit donc le bouton désactivé et sort sans recharger.
+- **Scénario :** en Pilotage, l'hôte change de logement pendant la première lecture. Ou bien il passe B1 → B2 → B3 avec les flèches du clavier : chaque appui déclenche un `change`.
+- **Mesure :** un banc dans `/tmp` qui retient la réponse de `/api/yield`.
+  - Lectures faites : `['B1']`, alors que le sélecteur est sur B2. Les chiffres de B1 s'affichent sous le nom de B2.
+  - Une déclaration de période répond « Le logement sélectionné a changé : affichez-le d'abord. », sans bouton pour le faire.
+  - B1 → B2 → B3 : lectures `['B1','B2']`, B3 n'est jamais lu.
+  - En Bilan, un changement d'année suivi d'un changement de logement : B2 n'est jamais lu.
+- **Le test ajouté ne voit pas ce cas.** Il rougit bien sur quatre mutations : écouteur retiré, garde d'Exploration retirée, écran de `3161c64d`, écouteur branché sur `charger`. Mais aucune de ses requêtes n'est en vol au moment du changement.
+- **Correction :** supprimer la ligne 366. En Pilotage et en Bilan, elle ne protège rien : l'étendue ne concerne que l'Exploration, qui sort déjà ligne 364, et le jeton `enCours` règle les courses.
+  - Mesuré : avec cette ligne retirée, les 3 scénarios passent, et `integration-v5-lot-2` + `budget-ecran` restent à 44/44.
+  - Ajouter le test « réponse retenue » de `/tmp/rv2/scripts/course.test.js`.
+
+**2. Faible-moyen. L'outil de mesure ne peut pas mesurer « Choisir vos comparables », et ce refus masque les autres écrans.**
+- **Lieu :** `tests/outils/mesurer-pages-outils.js:101` (`injecter`) et `:185`.
+- **Mesure :** lancé sur les cinq écrans, l'outil s'arrête sur « MESURE REFUSÉE — comparables : jetons de couleur absents de la charte » (sortie 1), et aucun chiffre ne sort pour les quatre autres.
+- **Cause :** jsdom ne suit pas `<link>`, donc `lireCouleurs` lit des jetons vides et l'écrit avec `console.error`. Le banc de `tests/integration-v5-lot-2.test.js` injecte la charte en `<style>` ; l'outil ne le fait pas.
+- **Correction mesurée :** injecter `shared/theme.css` de la même façon dans `injecter`. Comparables est alors mesuré à 6 requêtes, sortie 0.
+
+**3. Faible. `importsDe` ne lit pas toutes les formes d'import.**
+- **Lieu :** `tests/outils/mesurer-pages-outils.js:86-93`.
+- **Formes qui échappent au contrôle :** `import * as NS from`, `import D, * as NS from` (même `D` est perdu) et les imports indentés rendent `[]`. `sansImports` du banc les retire pourtant tous.
+- **Faux refus :** un commentaire entre les accolades produit un nom `"// note\n b"`. Ce refus est bruyant, donc sans danger.
+- **Module non contrôlé :** `shared/page-outil.js` et les modules YieldFlow passent par `evaluerModule`, sans contrôle.
+- **Portée :** aucune forme manquée n'existe aujourd'hui dans les modules évalués, la faille est latente.
+- **Le refus marche :** mutation `lireSession` retiré → « mesure refusée : components/auth-guard.js importe lireSession ».
+- **Correction :** reconnaître `* as` et l'indentation (`^[ \t]*import`), et passer aussi les autres modules par `evaluerExige`.
+
+**4. Faible. Les années N et N-1 du marché global changent de couleur, et la spec ne le dit pas.**
+- **Lieu :** `apps/yield/marche-global.html:29` et `shared/theme.css:175-182`.
+- **Ce qui change :** sur `main`, `--text` et `--text2` valaient `#1A1A1A` et `#6B6B6B` (`public/style.css`). Par le pont, ils valent maintenant `--ink #222222` et `--muted #717171`.
+- **Mesure :** le contraste entre N-1 et N-2 passe de 2,32 à 2,13:1. N-1 sur blanc passe de 5,33 à 4,88:1.
+- **Contradiction avec la spec :** le §14.7 dit « comme main », et le §8 point 1 « aucune couleur ne change », marqué validé.
+- **Correction :** l'écrire au §14.7 pour Thierry, ou garder les deux valeurs d'avant en jetons.
+
+**5. Faible. Le test renforcé de la palette laisse passer quatre cas.**
+- **Lieu :** `tests/palette-bleue-prediction.test.js:119-128`.
+- **Mutations qui le rougissent :** N-2 en bleu à 6 chiffres, N-1 → `--info`, alias du pont vers un niveau, `--muted` rendu bleu, repli bleu dans `var()`, jeton N-2 → `--niveau-3`.
+- **Mutations qui passent :**
+  - un bleu écrit sur 3 chiffres (`#39F`) ;
+  - un bleu sur 8 chiffres ;
+  - un bleu en `rgb()` ;
+  - un alias qui ne se résout pas. Ce dernier cas est rattrapé par `integration-v5-lot-2`.
+- **Correction :** refuser toute valeur terminale qui n'est pas un hexa à 6 chiffres, et tout alias sans définition.
+
+**6. Faible. La garde « chaque classe est employée » donne des faux verts et des faux rouges.**
+- **Lieu :** `tests/page-outil.test.js:142-158`.
+- **Ce qui marche :** une classe morte ajoutée au bloc la rougit.
+- **Faux vert :** la même classe, simplement citée dans un commentaire `.js`, passe. `.out` ne peut jamais être déclarée orpheline, puisque le mot « out » suffit.
+- **Faux rouge :** une classe construite par concaténation (`'out-etat--' + type`, exactement le motif de `poserEtat`) est déclarée orpheline à tort.
+- **La garde du bandeau, elle, mord :** l'import remis rougit, et la règle `--bandeau-h` remise rougit.
+
+**7. Faible. Des règles sans emploi restent dans le bloc trié.** Le commentaire du bloc et le README disent pourtant « ne restent que les règles qu'un écran emploie ».
+- **Lieu :** `shared/ui.css:2517`, `:2519-2521`, `:2549-2550`.
+- **Règles concernées :** `.out-pont .btn:not([class*="btn--"])`, `.out-pont .btn.btn-primary`, `.out-note strong`, `.out-note ol/ul`, `.out-note p`, `.out-note p + p`.
+- **Pourquoi elles sont mortes :**
+  - aucun `.btn` sans modificateur ni `btn-primary` dans les cinq écrans et leurs modules ;
+  - `rendreRiche` ne produit que `<b>`, `<code>` et `<a>`.
+- La garde ne contrôle que les classes, pas les règles : elle ne peut pas les voir.
+
+**8. Faible. Une période en cours de saisie s'efface sans prévenir quand on change de logement.**
+- **Lieu :** `apps/yield/index.html:363`.
+- `charger()` remplace le formulaire. C'était déjà le cas pour un changement de vue ou d'année.
+- Le changement de langue, lui, demande confirmation (`yfs.langue_perte`). À trancher ; défendable, puisque la saisie portait sur l'ancien logement.
+
+**9. Documentation.**
+- `shared/page-outil.js:4-9` annonce encore « dire l'état d'un service, afficher le retour d'un geste ».
+- Le §14.7 donne 17 574 → 6 363 octets. Avec les bornes du test, je mesure 17 982 → 6 328 caractères (18 112 → 6 418 octets). Le chiffre de 35 sélecteurs est exact.
+
+## Ce qui a été vérifié et tient
+
+- **Les classes retirées :**
+  - Les 63 classes retirées n'apparaissent nulle part dans `apps`, `pages`, `shared`, `components`, `public`, `api` ou `lib`, y compris dans les JSON.
+  - Seule `out-page` reste, comme repère dans les cinq écrans, exigé par les tests.
+  - Aucune construction dynamique `out-…`.
+  - `poserEtat` et `afficherRetour` n'existent plus qu'en homonymes locaux, sans rapport (`pages/biens.html`, `pages/book.html`).
+- **Les alias retirés du pont :** pour chaque écran, j'ai parcouru tous les modules qu'il charge. Aucun `var()` sans définition, et aucun ne lit `--bg2`, `--green`, `--radius` ou `--radius-lg`. Seul `apps/yield/prix.html` les lit, et il charge `public/style.css`.
+- **Le bandeau et sa règle :**
+  - `out-page` n'est porté que par les cinq écrans, et aucun autre écran V5 n'appelle le bandeau.
+  - Sans `--bandeau-h`, le menu du socle s'ouvre à `top: 64px`, comme avant.
+  - Le marquage « application Android », effet de bord du bandeau, est aussi fait par `shared/nav.js`, que les cinq écrans chargent.
+- **Les cinq niveaux copiés :** le test d'égalité reste mordant malgré le reformatage des sélecteurs. Il compare le corps des règles, et le sélecteur tolère les espaces.
+- **La mesure du banc :** marché 6, marché global 7, température 6, synthèse 6 requêtes. Cela concorde avec le §14.7.
+- **Contre-épreuve à horloge décalée** à J+0, J+60 et J+200 sur les 4 fichiers de test touchés : 0 rouge.
+- **Règles du dépôt :**
+  - `node scripts/i18n-check.js` passe : 3 109 clés dans chaque langue.
+  - Aucun hexa ni emoji ajouté dans les écrans, `page-outil.js` ou `ui.css`.
+- **Sécurité :**
+  - Aucun fichier `api/` touché, aucun nouveau `innerHTML`.
+  - Le sélecteur reste filtré sur le compte et sans les archivés.
+  - Les écritures passent par `bienAffiche`.
+
+## Fichiers lus
+
+- **Dans la plage :** les 15 fichiers.
+- **Lus à part, sans en faire le lieu d'un constat :**
+  - Modules : `components/onboarding-banner.js`, `components/auth-guard.js`, `components/sidebar.js`, `shared/app-android.js`, `shared/biens-vivants.js`, `shared/temperature-calendrier.js`.
+  - Banc et dictionnaire : `tests/outils/banc-page.js`, `shared/i18n/fr.json`.
+  - Tests lancés dans l'arbre : `tests/reponse-partenaire-execution.test.js`, `tests/v2-marche-aucune-ecriture-calendrier.test.js`.
+  - Écrans : `apps/yield/prix.html`, `apps/yield/evenements.html`, pour leurs feuilles.
+
+```
+$ git -C /home/claude/hotesmart-yf-v5 status --short
+?? node_modules
+```
+
+### 14.9 Correctifs de la relecture 2, sans nouvelle relecture
+
+**Aucun constat de sécurité, et c'est la dernière relecture** : deux
+relectures sans constat de sécurité, la branche se pousse (règle « une review
+par commit »). Les correctifs ne sont pas relus.
+
+| Constat | Correctif |
+|---|---|
+| 1. Changement de logement pendant une lecture ignoré | La ligne `if (el('yf-charger').disabled) return` sort de `changerBien` : en Pilotage et en Bilan elle ne protégeait rien, et le jeton `enCours` de `charger()` fait gagner la dernière demande. Test ajouté, réponses de `/api/yield` RETENUES : changement pendant la première lecture (la réponse périmée arrive après et ne s'affiche pas ; la déclaration part sur le logement affiché), deux changements rapides, changement d'année puis de logement en Bilan. Il rougit quand la ligne est remise. |
+| 2. L'outil ne mesure pas « Choisir vos comparables » | `injecter` pose `shared/theme.css` en `<style>`, comme le banc de `tests/integration-v5-lot-2.test.js`. Les cinq écrans se mesurent, sortie 0 : marché 6 requêtes, marché global 7, température 6, comparables 6, tarification dynamique 6. |
+| 3. `importsDe` incomplet | Toutes les formes : défaut, `* as`, accolades, leurs combinaisons, indentées, commentaires entre accolades. `shared/page-outil.js` et les modules YieldFlow passent par `evaluerExige`. |
+| 4. Encre de N et N-1 | **Soumis à Thierry, qui garde l'encre V5** (15 décembre 2026). Mesuré : N `#1A1A1A` → `#222222` (sur blanc 17,40 → 15,91:1), N-1 `#6B6B6B` → `#717171` (sur blanc 5,33 → 4,88:1), écart N-1/N-2 2,32 → 2,13:1. §8 point 1 annoté. |
+| 5. Test de palette perméable | Une valeur qu'on ne sait pas juger est fautive : hexa à 3, 4 ou 8 chiffres, `rgb()`/`hsl()` et apparentés, alias sans définition. Les quatre mutations qui passaient (`#39F`, `#3366CCFF`, `rgb(51,102,204)`, alias inexistant) le rougissent. |
+| 6. Garde « classe employée » | Récrite par MOTS, commentaires ôtés : un nom composé est employé s'il paraît comme mot dans le code ou si un mot finissant par `-` en est le préfixe (nom construit) ; `out` seulement dans un attribut de classe ou un `classList`. Six contre-épreuves : classe fantôme rouge, classe citée en commentaire seulement rouge, `.out` retiré des cinq écrans rouge ; concaténation, gabarit et chaîne verts. (Un lecteur de chaînes fait main a été essayé et abandonné : une expression régulière portant un accent grave le désaligne en silence.) |
+| 7. Règles mortes | Sortent : `.out-pont .btn:not([class*="btn--"])`, `.out-pont .btn.btn-primary`, `.out-note strong`, `.out-note ol/ul`, `.out-note p`, `.out-note p + p`. Le bloc fait 6 217 octets, en-tête compris (18 112 avant le premier tri) ; 28 sélecteurs. |
+| 8. Saisie effacée au changement de logement | **Soumis à Thierry, qui la laisse s'effacer** (15 décembre 2026) : la saisie portait sur l'ancien logement, même règle que le changement de vue ou d'année. |
+| 9. Documentation | En-tête de `shared/page-outil.js` à jour (deux besoins, non plus quatre) ; chiffres du §14.7 corrigés aux bornes du test ; en-tête du bloc dans `shared/ui.css` aussi. |

@@ -127,8 +127,16 @@ test('LE TEST QUI COMPTE : « Le marché global » — les trois années ne pren
     }
     return { hexas, noms }
   }
+  // ⚠ ET UNE VALEUR QU'ON NE SAIT PAS JUGER EST FAUTIVE (relecture 2 de la
+  // reprise, constat 5) : un hexa à 3, 4 ou 8 chiffres, un `rgb()`/`hsl()`,
+  // ou un alias sans définition passaient le contrôle de teinte sans être lus.
+  const illisible = (valeur) => /#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{8})\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/.test(valeur)
   const fautives = decl.filter(d => {
-    const { hexas, noms } = resoudre(d.replace(/^--mg-[a-z0-9-]+:\s*/, ''))
+    const valeur = d.replace(/^--mg-[a-z0-9-]+:\s*/, '')
+    const { hexas, noms } = resoudre(valeur)
+    const definitions = noms.map(definition)
+    if (definitions.some(x => x === null)) return true
+    if ([valeur, ...definitions].some(illisible)) return true
     return hexas.some(bleute) || noms.some(n => /^--(?:niveau-[1-5]|blue|info)$/.test(n))
   })
   assert.deepEqual(fautives, [], 'une année se lirait comme un niveau :\n' + fautives.join('\n'))

@@ -357,13 +357,20 @@
   // sous-lot 2c). L'ancien écran ne rechargeait rien : les chiffres du
   // logement d'avant restaient affichés sous le nom du nouveau, sans bouton
   // « Afficher » hors Exploration, et une déclaration de période répondait
-  // « affichez-le d'abord » sans moyen de le faire. Mêmes gardes que
-  // `changerVue`. En Exploration, rien ne change : l'hôte demande l'affichage
-  // par « Afficher », comme pour les dates et le détail.
+  // « affichez-le d'abord » sans moyen de le faire. En Exploration, rien ne
+  // change : l'hôte demande l'affichage par « Afficher », comme pour les dates
+  // et le détail.
+  // ⚠ PAS LA GARDE DU BOUTON DE `changerVue` (relecture 2, constat 1).
+  // `charger()` désactive « Afficher » dès son départ : la garde faisait donc
+  // ignorer un changement de logement fait PENDANT une lecture (premier
+  // chargement, flèches du clavier qui passent B1 → B2 → B3), et les chiffres
+  // du logement d'avant revenaient sous le nom du nouveau — le défaut même
+  // que ce correctif ferme. En Pilotage et en Bilan, l'étendue n'a pas à être
+  // gardée, et le jeton `enCours` de `charger()` fait gagner la dernière
+  // demande.
   function changerBien () {
     if (vue === 'exploration') return
     if (!el('yf-bien').value) return
-    if (el('yf-charger').disabled) return
     charger()
   }
 

@@ -2499,9 +2499,10 @@ select.avp-prop { padding-inline-end: 10px; cursor: pointer; }
    Écrit le 15 novembre 2026 pour serrures, SMS, connexions et abonnement
    aussi ; ces quatre pages sont devenues des redirections (Réglages V5) avant
    d'avoir été mises en ligne. ⚠ TRIÉ À LA REPRISE DU 15 DÉCEMBRE 2026
-   (relecture 1, constat 5) : ne restent que les règles qu'un écran emploie —
-   la feuille est chargée par TOUS les écrans V5, et 60 classes sans emploi
-   y pesaient 11 Ko. Préfixe `out-`, et seulement des AJOUTS : aucune règle
+   (relectures 1 et 2) : ne restent que les règles qu'un écran emploie — la
+   feuille est chargée par TOUS les écrans V5, et le bloc passe de 18 112 à
+   6 217 octets, en-tête compris (tests/page-outil.test.js refuse une classe
+   qu'aucun écran n'emploie). Préfixe `out-`, et seulement des AJOUTS : aucune règle
    de ce fichier n'est modifiée par ce bloc.
    ⚠ PLACÉ AVANT LA PAGE CHARGES : tests/charges-page.test.js lit le DERNIER
    bloc téléphone de la feuille et doit y trouver celui de la page Charges.
@@ -2514,11 +2515,8 @@ select.avp-prop { padding-inline-end: 10px; cursor: pointer; }
 .out-sous { margin: 0; font-size: var(--fs-small); color: var(--muted); }
 /* Une explication : fond doux, liens soulignés. */
 .out-note { padding: 14px 16px; border-radius: var(--radius-tile); background: var(--surface-2); color: var(--muted); font-size: var(--fs-small); line-height: 1.6; }
-.out-note strong, .out-note b { color: var(--ink); font-weight: var(--fw-semibold); }
+.out-note b { color: var(--ink); font-weight: var(--fw-semibold); }
 .out-note a, .out-lien { color: var(--ink); text-decoration: underline; font-weight: var(--fw-semibold); }
-.out-note ol, .out-note ul { margin: 6px 0 0; padding-inline-start: 20px; }
-.out-note p { margin: 0; }
-.out-note p + p { margin-top: 8px; }
 .out-note code { font-size: .95em; padding: 1px 6px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); }
 .out-saisie {
   font: inherit; font-size: var(--fs-small); font-weight: var(--fw-regular); color: var(--ink); background: var(--surface);
@@ -2537,8 +2535,8 @@ select.avp-prop { padding-inline-end: 10px; cursor: pointer; }
    plus cette feuille. Des alias vers les jetons de la charte, aucune couleur
    en dur — et seulement sur une page qui porte `out-pont`. (Les alias de
    l'assistant de connexion des plateformes, `--bg2`, `--green`, `--radius`,
-   `--radius-lg`, sont partis au tri du 15 décembre 2026 : aucun écran ne les
-   lit plus.) */
+   `--radius-lg`, et l'habillage des `.btn` de l'ancien socle sont partis au
+   tri du 15 décembre 2026 : aucun écran ne les lit plus.) */
 .out-pont {
   --bg: var(--surface); --text: var(--ink); --text2: var(--muted);
   /* Lot 2 (constat 4 de la review) : le calendrier commun du marché
@@ -2546,8 +2544,6 @@ select.avp-prop { padding-inline-end: 10px; cursor: pointer; }
      détail en --border2, que seule l'ancienne feuille définissait. */
   --border2: var(--border);
 }
-.out-pont .btn:not([class*="btn--"]) { background: var(--surface); color: var(--ink); border-color: var(--border); }
-.out-pont .btn.btn-primary { border-color: var(--ink); }
 /* ── Les écrans YieldFlow (lot 2, docs/specs/spec-integration-v5-lot-2.md) ── */
 /* Le sous-menu de YieldFlow que portait l'ancienne barre latérale, en rangée
    d'onglets (shared/yieldflow-onglets.js). Des LIENS, pas des boutons. */

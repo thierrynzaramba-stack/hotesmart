@@ -51,9 +51,10 @@ test('LE TEST QUI COMPTE : le bloc PAGES OUTILS n habille que des classes `out-`
   for (const m of css.matchAll(/([^{}@]+)\{[^{}]*\}/g)) {
     for (const s of m[1].split(',')) { const x = s.trim(); if (x && !/^(from|to|\d+%)$/.test(x)) selecteurs.push(x) }
   }
-  // Le seuil prouve seulement que la lecture a marché : 35 sélecteurs depuis
-  // le tri du 15 décembre 2026 (il en restait plus de 60 avant).
-  assert.ok(selecteurs.length >= 30, `trop peu de sélecteurs lus : ${selecteurs.length}`)
+  // Le seuil prouve seulement que la lecture a marché : 28 sélecteurs depuis
+  // le second tri (relecture 2, constat 7 ; 35 après le premier, plus de 60
+  // avant).
+  assert.ok(selecteurs.length >= 24, `trop peu de sélecteurs lus : ${selecteurs.length}`)
   const etrangers = selecteurs.filter(s => !/\.out(-[\w-]+)?\b/.test(s))
   assert.deepEqual(etrangers, [], 'sélecteurs hors `out-` dans le bloc')
   assert.ok(!/#[0-9A-Fa-f]{3,6}\b/.test(css), 'couleur en dur dans le bloc')
@@ -138,21 +139,50 @@ test('LE TEST QUI COMPTE : aucun écran V5 YieldFlow ne charge le bandeau d inci
 // ⚠ AUCUNE CLASSE SANS EMPLOI (tri du 15 décembre 2026, relecture 1 de la
 // reprise, constat 5). shared/ui.css est chargée par TOUS les écrans V5 : une
 // règle qu'aucun écran n'emploie est payée partout. Chaque classe `out-`
-// déclarée dans le bloc doit paraître dans au moins un fichier du front.
-test('LE TEST QUI COMPTE : chaque classe du bloc PAGES OUTILS est employée par un écran', () => {
-  const css = blocOutils().replace(/\/\*[\s\S]*?\*\//g, '')
-  const classes = [...new Set([...css.matchAll(/\.(out(?:-[\w-]+)?)(?![\w-])/g)].map(m => m[1]))]
-  assert.ok(classes.length >= 10, `classes lues : ${classes.join(', ')}`)
-  const textes = []
+// déclarée dans le bloc doit être EMPLOYÉE par un fichier du front.
+// ⚠ EMPLOYÉE, PAS CITÉE (relecture 2, constat 6). La première version
+// cherchait le mot n'importe où : une classe citée dans un commentaire
+// passait, `.out` ne pouvait jamais manquer (le mot « out » suffisait), et
+// un nom construit (`'out-ton--' + type`) rougissait à tort. Désormais :
+// commentaires ôtés ; un nom composé (`out-x`) est employé s'il paraît comme
+// MOT dans le code, ou si un mot du code finit par `-` et en est le préfixe
+// (nom construit, par concaténation ou dans un gabarit) ; un nom simple
+// (`out`) seulement s'il paraît DANS un attribut de classe ou un `classList`.
+// On ne découpe pas les chaînes une à une : une expression régulière qui
+// contient un accent grave (`/`([^`]+)`/`) désaligne tout lecteur de chaînes
+// fait main, et le fait en silence.
+function emploisDeClasses () {
+  const mots = new Set()
+  const deClasse = new Set()
   const parcourir = (rel) => {
     for (const e of fs.readdirSync(path.join(RACINE, rel), { withFileTypes: true })) {
       const r = `${rel}/${e.name}`
       if (e.isDirectory()) { parcourir(r); continue }
-      if (/\.(html|js|css)$/.test(e.name) && r !== 'shared/ui.css') textes.push(lire(r))
+      if (!/\.(html|js)$/.test(e.name)) continue
+      const src = lire(r)
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
+      for (const m of src.split(/[^\w-]+/)) if (m) mots.add(m)
+      for (const m of src.matchAll(/\bclass(?:Name)?\s*[=:]\s*(["'`])([^"'`]*)\1|classList\.\w+\(([^)]*)\)/g)) {
+        for (const c of (m[2] ?? m[3]).split(/[^\w-]+/)) if (c) deClasse.add(c)
+      }
     }
   }
   for (const d of ['apps', 'pages', 'shared', 'components']) parcourir(d)
-  const tout = textes.join('\n')
-  const orphelines = classes.filter(c => !new RegExp(`(?<![\\w-])${c}(?![\\w-])`).test(tout))
+  const prefixes = [...mots].filter(m => /^out-[\w-]*-$/.test(m))
+  return { mots, deClasse, prefixes }
+}
+
+test('LE TEST QUI COMPTE : chaque classe du bloc PAGES OUTILS est employée par un écran', () => {
+  const css = blocOutils().replace(/\/\*[\s\S]*?\*\//g, '')
+  const classes = [...new Set([...css.matchAll(/\.(out(?:-[\w-]+)?)(?![\w-])/g)].map(m => m[1]))]
+  assert.ok(classes.length >= 10, `classes lues : ${classes.join(', ')}`)
+  const { mots, deClasse, prefixes } = emploisDeClasses()
+  assert.ok(mots.size > 1000, `trop peu de mots lus dans le front : ${mots.size}`)
+  const employee = (c) => c.includes('-')
+    ? mots.has(c) || prefixes.some(p => c.startsWith(p))
+    : deClasse.has(c)
+  const orphelines = classes.filter(c => !employee(c))
   assert.deepEqual(orphelines, [], 'classes du bloc qu aucun écran n emploie')
 })
