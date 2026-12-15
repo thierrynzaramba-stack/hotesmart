@@ -28,7 +28,7 @@ ci-dessous sont corrigés sans nouvelle review.
 | 8 | mineur | L'attente d'une minute n'était pas remise à zéro au changement de fil | Corrigé dans `changerDeFilDirect` ; test |
 | 9 | mineur (test) | Le test de la course 23505 ne gardait pas le cloisonnement | Corrigé : la ligne de l'autre compte en premier |
 | 10 | mineur | `scripts/copier-photos.js` comptait sur une lecture bornée à 1000 | Corrigé : un compte par statut (`head`) |
-| 11 | mineur | Le fichier reste dans l'espace si le message est supprimé | Noté (spec §10.1), numéro de dette demandé au chef de file |
+| 11 | mineur | Le fichier reste dans l'espace si le message est supprimé | Dette 204 (numéro donné par le chef de file le 15 décembre) |
 | 12 | mineur (preuve) | Le vérificateur ne prouvait pas que l'espace est fermé au visiteur | Corrigé : liste du service contre liste de la clé publique (« non prouvé » si l'espace est vide) |
 | 13 | mineur | « Jamais le chemin » inexact (il est dans l'adresse signée) ; spec §8 | Commentaires et spec alignés |
 

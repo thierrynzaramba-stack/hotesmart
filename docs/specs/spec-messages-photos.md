@@ -238,8 +238,7 @@ dépendrait de la durée de vie de ce lien. Donc :
   chacune avec sa photo, au lieu de deux bulles vides aujourd'hui.
 - **Un message supprimé laisse son fichier** dans l'espace (la ligne de
   pièce part en cascade, le fichier non). Aucun message n'est supprimé
-  aujourd'hui (« gardées aussi longtemps que les messages ») : dette à
-  numéroter par le chef de file.
+  aujourd'hui (« gardées aussi longtemps que les messages ») : dette 204.
 - **Étape 2 (envoi)** : la déduplication logique des sortants (même texte,
   même réservation, dix minutes) confondrait deux photos sans texte envoyées
   coup sur coup. L'envoi devra passer l'identifiant du message rendu par
