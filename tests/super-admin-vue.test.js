@@ -81,9 +81,20 @@ test('null n’est jamais 0 : CA illisible, connexion inconnue, canaux illisible
     assert.doesNotMatch(t, /Jamais/, 'une connexion inconnue ne se lit pas « jamais »')
     assert.doesNotMatch(t, /Aucun/, 'des canaux illisibles ne se lisent pas « aucun »')
   }
-  const jamais = texte(v.carte({ ...COMPTE, derniere_connexion: null, canaux: [] }, 2026)).txt
-  assert.match(jamais, /Jamais/)
-  assert.match(jamais, /Aucun/)
+  // Le FAIT, dans les DEUX vues (constat 2 de la review).
+  const fait = { ...COMPTE, derniere_connexion: null, canaux: [] }
+  for (const [html, cont] of [[v.carte(fait, 2026), 'div'], [v.ligneTableau(fait), 'tr']]) {
+    const t = texte(html, cont).txt
+    assert.match(t, /Jamais/)
+    assert.match(t, /Aucun/)
+  }
+  // Une date illisible donne « — », jamais une case vide (constat 3).
+  for (const [html, cont] of [[v.carte({ ...COMPTE, cree_le: 'pas-une-date', derniere_connexion: 'pas-une-date' }, 2026), 'div'],
+    [v.ligneTableau({ ...COMPTE, cree_le: 'pas-une-date', derniere_connexion: 'pas-une-date' }), 'tr']]) {
+    const { el } = texte(html, cont)
+    const cases = cont === 'tr' ? [...el.querySelectorAll('td')].slice(3, 5) : [...el.querySelectorAll('dd')].slice(2, 4)
+    for (const c of cases) assert.equal(c.textContent.trim(), '—')
+  }
 })
 
 test('les totaux : un CA illisible donne « au moins », jamais une somme présentée comme complète', () => {
@@ -123,6 +134,23 @@ test('la page : les deux rendus, le tableau masqué sous 1 200 px au profit des 
   // Plus de rendu recopié dans la page.
   assert.doesNotMatch(PAGE, /function ligne \(/)
   assert.doesNotMatch(PAGE, /const echapper =/)
+})
+
+test('la page, dans un vrai DOM : les DEUX rendus sont dans le conteneur que « Voir » écoute et que le chargement révèle', () => {
+  // Constat 1 de la review : les expressions régulières ne voyaient pas des
+  // cartes sorties du conteneur `vue` (« Voir » muet, cartes jamais révélées).
+  const dom = new JSDOM(PAGE)
+  const d = dom.window.document
+  const vue = d.querySelector('[data-bind="vue"]')
+  assert.ok(vue && vue.hasAttribute('hidden'), 'le conteneur commence masqué')
+  for (const b of ['lignes', 'pied', 'cartes', 'resume']) {
+    assert.ok(vue.contains(d.querySelector(`[data-bind="${b}"]`)), `${b} est dans le conteneur`)
+  }
+  // Le script peint les deux rendus et révèle le conteneur.
+  const script = [...d.querySelectorAll('script[type="module"]')].map(s => s.textContent).join('\n')
+  for (const motif of [/\$\('lignes'\)\.innerHTML = /, /\$\('cartes'\)\.innerHTML = /, /\$\('resume'\)\.innerHTML = /, /\$\('vue'\)\.hidden = false/]) {
+    assert.match(script, motif)
+  }
 })
 
 test('D3 : le module servi ne cite pas l’adresse de la page admin', () => {

@@ -48,7 +48,7 @@ function morceaux (c) {
   // `null` + connexion inconnue = Auth illisible (« — ») ; `null` + connue =
   // jamais connecté, un FAIT (« Jamais »).
   const connexion = !c.connexion_connue ? TIRET
-    : (c.derniere_connexion ? echapper(dateHeure(c.derniere_connexion)) : '<span class="gris">Jamais</span>')
+    : (c.derniere_connexion ? (echapper(dateHeure(c.derniere_connexion)) || TIRET) : '<span class="gris">Jamais</span>')
   // Un CA illisible n'est JAMAIS 0.
   const ca = c.ca_cents === null || c.ca_cents === undefined
     ? '<span class="gris" title="Lecture du CA en échec">indisponible</span>'
@@ -60,7 +60,8 @@ function morceaux (c) {
     canaux, connexion, ca, archives, contact,
     email: c.email ? echapper(c.email) : TIRET,
     fondateur: c.fondateur ? echapper(c.fondateur) : TIRET,
-    creeLe: c.cree_le ? echapper(date(c.cree_le)) : TIRET,
+    // Une date illisible n'est pas une case vide (constat 3 de la review).
+    creeLe: (c.cree_le && echapper(date(c.cree_le))) || TIRET,
     biens: String(Number(c.biens) || 0),
     id: echapper(c.id),
     idCourt: echapper(idCourt(c.id))
