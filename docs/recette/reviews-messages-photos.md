@@ -97,3 +97,16 @@ présignée ne sort pas de la fonction ; un seul délai couvre les deux requête
 | 3 | mineur | Région non fixée : un espace homonyme ailleurs peut appartenir à un tiers | Corrigé : hôte exact `production-log-storage.fra1.digitaloceanspaces.com` |
 | 4 | mineur (test) | « Le même délai » n'était pas vérifié | Corrigé : le même signal est exigé sur les deux requêtes |
 | 5 | mineur | Le code 3xx disparaissait du motif | Corrigé : `redirection_refusee_<code>` ; test en 307 |
+
+### Fin de la recette staging (16 décembre 2026, 00:06)
+
+- **Troisième copie** (code à `1ce62a8b`, depuis le Mac de Thierry) :
+  `{"lues":1,"copiees":1,"echecs":0,"abandonnees":0}`, puis la pièce est
+  `copiee`.
+- **Page Messages de staging, dans le Chrome de Thierry** : la bulle montre
+  la photo (servie par l'espace `messages-photos`, adresse signée, 200
+  `image/jpeg`, 168 408 octets, 1200 × 837). Un clic l'ouvre en grand, Échap
+  la ferme. Une image portrait très haute tient dans l'écran (essai avec une
+  image de 1000 × 4000).
+- Le lot n'ajoute aucun appel à l'ouverture de Messages ; la photo se charge
+  en différé.
