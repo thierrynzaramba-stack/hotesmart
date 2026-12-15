@@ -2063,3 +2063,259 @@ recette) :
 
 Conforme. Le cas « calcul en panne » ne se provoque pas à la main sans casser
 le serveur : tenu par les tests (§19.13.6).
+
+## 20. Sous-lot 4c — les comparables dans chaque nuit (conception, 14 décembre 2026, branche `yf-evenements-4c`)
+
+Partie de `main` `74f266c85e7a5b542b2efe0d8bb90f9e216f4ca1`. Domaine yield.
+Dernier sous-lot du lot 4 (§2) : la ligne « C » de la maquette, sous les
+séjours de chaque nuit.
+
+### 20.1 Décisions de Thierry — 14 décembre 2026
+
+| # | question | réponse |
+|---|---|---|
+| C1 | Fraîcheur des calendriers des comparables | **Le relevé mensuel existant** (`comparables_releves`, cron, capture neuve à 28 jours) : **0 $ de plus**. La ligne dit la date de son relevé. Un relevé plus fréquent pourra venir plus tard (hebdomadaire chiffré à ~2,60 $ de plus par logement et par mois, au-delà du plafond de 2 $ du relevé). |
+| C2 | Nom du second chiffre | **« % indisponibles »** : AirROI ne distingue pas une nuit vendue, une nuit fermée par l'hôte et une nuit bloquée par un séjour minimum (`docs/kb/pickup-yield.md`). |
+| C3 | Verdict au survol | **Oui, comme la maquette** : « vous êtes moins cher / plus cher / dans le marché », écart de plus de 8 % avec la médiane. |
+| C4 | Nuits que le relevé ne couvre pas | **« pas encore relevé »**, ligne vide et dite. Le relevé du mois suivant les couvre (le calendrier porte ~360 jours, la fenêtre de la page 12 mois et demi). |
+
+⚠ **Deux corrections faites pendant la conception, et dites à Thierry avant
+qu'il tranche.** (1) La première question annonçait un relevé « jusqu'à 90
+jours » et un hebdomadaire à « ~6 $ pour 3 logements, dans le plafond » : le
+relevé mensuel existe déjà (28 jours), un relevé de calendriers coûte ~0,80 $
+par logement (8 comparables à 0,10 $), et l'hebdomadaire dépassait le plafond
+du relevé (2 $ par logement et par mois, décision du 28 octobre). (2) La
+recommandation « le chiffre du mois, écrit mensuel » pour les nuits non
+couvertes n'avait **aucune source** : le relevé mensuel vient du même
+calendrier, et s'arrête au même jour. Décision 7 du registre : « branchés sur
+ce qui existe réellement ».
+
+### 20.2 Ce qui existe, et ce qui manque
+
+- **Les calendriers** : `GET /listings/live/calendar` d'AirROI, par annonce
+  retenue (`comparables_retenus`), **~360 nuits** de `date`, `available`,
+  `rate`, `min_nights`. Payés par le relevé mensuel (`releverSiDu`,
+  `lib/marche/comparables-releves.js`, tâche cron `comparables_releves`), gardés
+  bruts dans `airroi_cache` (texte, une ligne par annonce, écrasée à chaque
+  capture).
+- **Ce qui en est tiré aujourd'hui** : `comparables_releves`, **par mois** et
+  par annonce (nuits indisponibles, prix affichés des nuits indisponibles). Rien
+  par nuit.
+- **Ce qui manque** : un **résumé par nuit et par logement** — la médiane des
+  prix affichés, la fourchette, la part indisponible, le nombre de comparables
+  mesurés, la date du relevé. Lire les calendriers bruts à l'ouverture de la
+  page (8 × ~30 Ko de JSON, parsés à chaque visite) est exactement ce que la
+  règle « donnée non urgente = résumé » interdit.
+
+### 20.3 Le résumé : `comparables_nuits`
+
+- **Table** `comparables_nuits` : `property_id` (uuid, référence `properties`),
+  `nuit` (date), `releve_le` (date de la capture), `mediane_cents`,
+  `min_cents`, `max_cents`, `comparables_mesures` (annonces qui portent cette
+  nuit), `comparables_avec_prix`, `indisponibles`, `comparables_total`
+  (calendriers du lot : « mes 8 comparables »), `motif` (texte, **avec le
+  `null`, jamais à côté**), `created_at`. Clé `(property_id, nuit,
+  releve_le)`. **RLS active, aucune policy, `revoke all`** : tout passe par
+  l'endpoint, clé de service. Migration `2026-12-14-comparables-nuits`,
+  staging puis prod, prouvée par script ; Thierry colle le SQL (lignes courtes).
+- **Writer unique** `lib/marche/comparables-nuits.js`, fonctions **pures** pour
+  le calcul (`resumerLesNuits({ calendriers })`), une fonction d'écriture
+  (`ecrireLesNuits`). Appelé **par le relevé mensuel**, sur les calendriers
+  qu'il vient de lire — **aucun appel AirROI de plus**. ⚠ **Un logement ne
+  garde que son DERNIER relevé** (correction du 14 décembre, avant tout code :
+  la version écrite d'abord disait « purgés à 90 jours », mais la page ne lit
+  que le dernier, et garder les autres ne servait personne). Le writer
+  **écrit d'abord, purge ensuite** les autres `releve_le` du logement : dans
+  l'autre ordre, une écriture en échec laisserait le logement sans aucune
+  ligne. Une purge en échec laisse deux relevés côte à côte et se dit ; le
+  lecteur prend, nuit par nuit, le `releve_le` le plus récent.
+  **`releve_le` = la capture la plus ANCIENNE du lot** : la page dit « relevé
+  le … » sans rajeunir un lot fait de captures d'âges différents.
+  **Isolé dans le relevé** : un échec du résumé se dit dans le journal du
+  cron, il ne retient ni les relevés mensuels ni le marqueur.
+  **Trois gardes, ajoutés après la review du 14 décembre** (mesures dans le
+  commit) :
+  - **un passage incomplet ne remplace pas un lot complet** : si un calendrier
+    échoue pour une raison PASSAGÈRE (tout sauf un 404), le lot en place est
+    gardé et le journal le dit — sinon 6 calendriers sur 8 en 503 écrivaient un
+    lot sans aucune médiane, pour un mois. Un 404 (annonce retirée) ne bloque
+    rien, sinon une annonce disparue figerait le logement pour toujours ;
+  - **un lot plus récent en place n'est jamais remplacé** par un plus ancien ;
+  - **le même lot** (même capture, même nombre de calendriers) **n'est pas
+    réécrit** : le relevé peut repasser plusieurs fois sur un logement servi
+    par le cache. `--forcer` (script) passe outre ce dernier seulement.
+- **Le calcul d'une nuit** :
+  - **mesurée** si au moins une annonce la porte ;
+  - **médiane** des `rate` > 0 des annonces qui la portent, **disponibles ou
+    non** (le prix affiché, pas le prix vendu) ; **moins de 3 prix : pas de
+    médiane**, motif `moins_de_3_comparables` — le seuil de `prix-depart.js`
+    (`HOTES_MIN_DATE`) ;
+  - **indisponibles** = `available === false` (pas `!available` : un champ
+    absent n'est pas une nuit indisponible, comme dans `lignesFutures`) ;
+  - le passé de **chaque** calendrier (avant **sa** date de capture, jour de
+    Paris) est écarté ;
+  - une annonce qui répète un jour ne compte qu'une fois pour cette nuit.
+- **Rattrapage** : `scripts/resumer-comparables-nuits.js`, à blanc puis
+  `--go`, lit les calendriers **déjà en cache** (`airroi_cache`, aucun appel
+  payé) pour remplir la table sans attendre le relevé suivant. Même clé que le
+  client (`cleCanonique`, un test le garde) et la fraîcheur **du relevé**
+  (`FRAICHEUR_RELEVE_JOURS`, 28 jours — pas les 90 du cache : une capture de
+  deux mois ferait reculer « relevé le »). Lecture des retenus paginée par
+  curseur. Un test le fait tourner pour de vrai, réseau et client AirROI
+  fermés. Il
+  tourne sur staging **et** sur la production, puisqu'il ne dépense rien ; une
+  base non nommée est refusée.
+
+### 20.4 Ce que montre chaque nuit (la ligne « C » du §16.2, point 3)
+
+- **Dans la case** : « C » + « **128 € · 63 %** » — médiane, part
+  indisponible. **Gris, jamais une couleur de niveau** (registre, maquette).
+  Toujours à la même place dans la pile, sous les années passées.
+- **Au survol** : « Mes 8 comparables · prix médian affiché 128 € (95–160 €) ·
+  63 % indisponibles (réservées, fermées ou bloquées par un séjour minimum) ·
+  vous êtes plus cher · relevé le 5 décembre ».
+  - **Le verdict (C3)** compare le prix de la nuit affiché par la page à la
+    médiane : moins de −8 % « moins cher », plus de +8 % « plus cher », sinon
+    « dans le marché ». **Prix de la nuit inconnu : pas de verdict**, jamais
+    deviné.
+- **Médiane absente** (moins de 3 prix) : « 63 % » seul, et le survol dit
+  pourquoi. **Nuit non couverte (C4)** : ligne vide, survol « pas encore relevé ».
+- **La couche** : pastille « **Mes comparables (8) · relevé le 5 déc.** » à
+  côté des années passées, clé `comparables` déjà prévue au 4b (`COUCHES`),
+  **allumée par défaut**, gardée par personne.
+- **Aucun comparable choisi** pour ce logement : pas de couche, et la légende
+  mène à « Choisir vos comparables ».
+- **Relevé de plus de 45 jours** (relevés refusés par le plafond) : une alerte
+  dit sa date.
+
+### 20.5 Le serveur
+
+- `GET /api/ecran/evenements` lit `comparables_nuits` du bien, **dernier relevé
+  seulement**, sur la fenêtre, **paginé par curseur** (règle 6, même si ~400
+  lignes), en parallèle des autres lectures, et ajoute à chaque nuit
+  `comparables: { mediane, min, max, mesures, avec_prix, indisponibles, motif }`
+  ou `null`, plus `comparables_releve: { releve_le, comparables }` à la racine.
+- Lecture **après** les gardes (bien validé, périmètre membre) ; même droit que
+  les pages Marché : qui peut lire les réservations du bien.
+- **La liste sans calcul (dette 138)** garde aussi les comparables : ce ne sont
+  pas des chiffres du moteur.
+- Table absente ou lecture en panne : la page reste, **sans la couche**, et le
+  dit (motif d'écran).
+
+### 20.6 Inventaire
+
+Rien n'est retiré : la ligne est **ajoutée** à la place réservée au 4b. La
+colonne « Prix de départ » de la Prédiction de prix, la bande des comparables
+de l'accueil et `comparables_releves` restent tels quels.
+
+### 20.7 Téléphone
+
+Même grille, 7 colonnes de 150 px : « 128 € · 63 % » tient sur une ligne ; le
+survol devient l'appui long, comme pour les séjours (4b).
+
+### 20.8 PERFORMANCE (case obligatoire)
+
+1. **Un écran = un endpoint** : inchangé, aucun appel ajouté au chargement.
+2. **Non urgent = résumé** : oui — `comparables_nuits`, écrit par le relevé
+   (mensuel) ; **l'heure du calcul affichée** : « relevé le … ».
+3. **Cache navigateur** : les comparables **peuvent** y être gardés (ni code,
+   ni paiement, ni réservation de l'hôte).
+4. **`private, no-store`** : inchangé, avant le premier refus.
+5. **Statiques versionnés** : inchangé.
+6. **Lecture tronquée** : la lecture est paginée par curseur.
+7. **Budget** : **+1 requête** (une page) ; `Server-Timing` la compte. Le test
+   qui compte les appels de la page reste à 1.
+8. **Mesure AVANT** (production, 14 décembre 2026, La bulle, `GET
+   /api/ecran/evenements`) : **1 appel d'écran** (plus `/api/membres`,
+   commun), **17 requêtes**, **204 515 octets** décodés (**15,4 Ko**
+   transférés), **2,7 à 3,5 s**. **APRÈS** : mesuré à la recette, même
+   logement. Attendu : +1 requête, ~+16 Ko décodés (~40 octets × ~400 nuits).
+   ⚠ Le temps dépasse déjà le budget de 2 s : c'est la **dette 143** (niveau de
+   chaque nuit calculé à l'ouverture), que ce lot n'aggrave pas d'une requête
+   de plus en parallèle.
+
+### 20.9 Étapes
+
+1. **La table et le writer** : migration, `lib/marche/comparables-nuits.js`
+   (calcul pur + écriture), appel depuis le relevé mensuel, script de
+   rattrapage. Review, staging, migration prod sur go.
+2. **Le serveur** : lecture dans l'écran, champ par nuit, liste sans calcul.
+3. **La page** : ligne, survol, verdict, couche, légende, alerte, téléphone.
+   Recette avec Thierry, mesure APRÈS.
+
+### 20.10 Review de l'étape 1 (14 décembre 2026)
+
+Review de `c3b5b998` (la table, le writer, le branchement, le rattrapage) —
+arbre `/home/claude/hotesmart-4c`, branche `yf-evenements-4c`, plage
+`7fdd8d4f38688f42494a4745f5dc4576244e2a2d..c3b5b9980279befbadc6c9a03f20441d0ccc814f`
+(10 fichiers). **Aucun constat de sécurité.** Mesures de la review : la
+migration jouée deux fois sur un Postgres 16 jetable (rejouable), 377 lignes
+calculées sur 8 calendriers aux captures décalées insérées dans la vraie
+table sans violer une contrainte ; 73 tests verts sur les 4 fichiers du diff ;
+horloge décalée J+5, 30, 60, 200, 400 sans rouge. Huit constats, corrigés en
+`aacd874275f09c4b2f9ae44b4a8f3878dcac11f5` sans nouvelle review (aucun n'est
+de sécurité) :
+
+| # | constat | correctif |
+|---|---|---|
+| 1 | le contrôle de la migration attendait 11 colonnes, la table en a 12 (`comparables_total`) : rouge sur une migration juste, mesuré sur PG16 | les 12 colonnes nommées une à une ; un test compare cette liste à ce que le writer écrit |
+| 2 | un passage incomplet (6 calendriers sur 8 en 503, mesuré) écrivait un lot de 2 comparables sans aucune médiane et purgeait le lot complet — pour un mois, le logement comptant comme « fait » | un échec PASSAGER de calendrier (tout sauf 404) garde le lot en place et le dit au journal ; un 404 (annonce retirée) ne bloque rien |
+| 3 | le rattrapage prenait la fraîcheur du cache (90 j) et non celle du relevé (28 j) : une capture de deux mois faisait reculer « relevé le » ; le test ne voyait pas l'écart (contre-épreuve à 28 : verte) | `calendriersDuCache` exige sa fraîcheur ; le script passe `FRAICHEUR_RELEVE_JOURS` ; le test exige l'écart d'une capture de 40 jours |
+| 4 | la garde de troncature du script (`.limit(2001)`) ne pouvait pas mordre : PostgREST plafonne à 1000 | lecture des retenus paginée par curseur (`id`), testée au-delà de 1000. Même défaut dans `releverSiDu` : **dette 199** |
+| 5 | un lot non nul mais sans nuit faisait tomber le script (`TypeError` sur `nuits[0]`) | `resumerLesNuits` rend `null` quand aucune nuit n'est mesurée — plus de lot vide, plus de purge pour rien |
+| 6 | le point 5 du contrôle ne vérifiait que la lecture (`select`) : un `grant insert` passait | les quatre droits, pour `anon` et pour `authenticated` |
+| 7 | `2027-02-30` passait `estJour`, et un prix au-delà de l'`integer` levait : une ligne refusée fait refuser le lot entier | un jour se vérifie par aller-retour de date ; un prix au-delà de la borne du type n'est pas un prix |
+| 8 | le test « aucun client AirROI » ne lisait que le texte du script | le script TOURNE dans un processus enfant (`tests/outils/banc-resumer-nuits.js`) : `fetch` et `creerClient` fermés, Supabase en double ; à blanc rien, `--go` un lot, dates posées sur l'horloge de l'enfant |
+
+**Hors de la plage, préexistant, que 4c amplifiait** (constat 9) : un logement
+relevé en cours de mois rejoue au mois suivant des doublons servis par le
+cache, écrit 0 ligne, n'est jamais « fait », et retient les autres jusqu'à ce
+que la capture dépasse 28 jours — **dette 198**. 4c n'en est pas la cause, mais
+réécrivait ~365 lignes et une purge à chacun de ces passages : le writer lit
+désormais le lot en place et ne réécrit pas le même lot (même capture, même
+nombre de calendriers), ni ne remplace jamais un lot plus récent. `--forcer`
+(script) passe outre le premier garde seulement. Constat 10 (`dejaFaits`
+plafonné à 1000, calcul seulement, non mesuré en base) : **dette 199**.
+
+Après correctifs : suite complète 10968/10968 ; horloge décalée J+5 à J+400
+sans rouge sur les fichiers touchés ; chaque correctif contre-éprouvé par
+mutation (le test rougit quand on retire le correctif).
+
+### 20.11 Migrations et recette de l'étape 1 (14-15 décembre 2026)
+
+**Staging** (`ortyofzzdsthlhqmzsnq`) :
+- migration `2026-12-14-comparables-nuits` posée par Thierry le 14 décembre à
+  16 h 22 (« Success. No rows returned ») ; contrôle à 16 h 23 : lignes 1 à 5
+  à `true` (table, 12 colonnes nommées, RLS active, 0 policy, ni `anon` ni
+  `authenticated`), ligne 6 : 0 nuit, 0 logement ;
+- branche mergée dans `staging` par le chef de file le 14 décembre à 17 h 15
+  (`691cdf4192a020a7a7697c76b8b7db5b2b74dc10`, tête de branche
+  `61807c4c62a390733b9ef7d93f08eecb65c1ce7f`) ;
+- rattrapage lancé par Thierry depuis une copie détachée de `origin/staging`
+  (`dbc2cdd4`, supprimée depuis) : **à blanc** (compte rendu du chef de file
+  à 23 h 09) — 1 logement
+  (`992d1ebe-c0b4-4c87-bda6-a4d66e5f030c`), 5 calendriers en cache sur 5,
+  relevé du 2026-11-25, 341 nuits (2026-11-25 → 2027-10-31), 341 avec
+  médiane, rien écrit — puis **`--go`** (compte rendu avant 23 h 54) : 341
+  écrites, code 0, aucune garde déclenchée, aucun appel AirROI. Le
+  `node_modules` du clone principal de Thierry était vide : le script a tourné
+  avec celui de `hotesmart-v23` (même version de `@supabase/supabase-js`) ;
+- contrôle SQL après écriture (23 h 54) : 341 nuits, 1 logement, du
+  2026-11-25 au 2027-10-31, `releve_le` unique 2026-11-25, 341 avec médiane,
+  `comparables_total` = 5, au plus 3 indisponibles sur une nuit.
+
+**Production** (`cjmrizpdyhrcurmgyrhs`) :
+- migration `2026-12-14-comparables-nuits` posée par Thierry le 15 décembre à
+  0 h 06 (« Success. No rows returned »), AVANT le merge dans `main` ;
+- contrôle à 0 h 07 : lignes 1 à 5 à `true` (table, 12 colonnes sur 12, RLS
+  active, 0 policy, ni `anon` ni `authenticated`), ligne 6 : 0 nuit,
+  0 logement.
+
+**Ordre prévu pour la production** : (1) merge dans `main` par le chef de
+file, sur go de Thierry, et déploiement vérifié pour le SHA complet ;
+(2) rattrapage **à blanc** par Thierry sur la production (copie détachée
+d'`origin/main`, `ENV_FILE` de production), lu avant tout geste ;
+(3) **`--go`** par Thierry ; (4) contrôle SQL du nombre de nuits et de
+logements. Sans rattrapage, la table se remplit d'elle-même au prochain relevé
+mensuel de chaque logement (un par passage du cron) — le rattrapage ne fait
+qu'avancer ce moment, sans rien payer.
