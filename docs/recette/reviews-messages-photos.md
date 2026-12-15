@@ -66,3 +66,18 @@ Arbre recetté : `staging` à `18b47b4c`, qui contient la branche à `7d81b6fa`.
   `Accept: */*`. **Corrigé sur la branche** (règle 8) : `Accept: */*`, et le
   test du chemin réel l'exige (il rougit contre `image/*`). Correctif sans
   nouvelle review : une ligne, aucun enjeu de sécurité.
+- **Deuxième copie** (code à `81768800`) : **échec `http_302`**. Mesuré
+  depuis le Mac de Thierry, sans afficher d'adresse : Channex rend **302**
+  vers `https://production-log-storage.fra1.digitaloceanspaces.com/channex-channel-attachments/…`
+  (adresse présignée), où la photo est servie en **200 `image/jpeg`**. La
+  mesure du 14 décembre (« 200 sans détour ») suivait la redirection sans le
+  dire : elle était fausse, et la correction de la review 1 (constat 3,
+  « aucune redirection ») a bloqué le chemin réel.
+  **Corrigé sur la branche** : une seule redirection est suivie, et seulement
+  vers l'espace `production-log-storage` de Channex, dossier
+  `/channex-channel-attachments/`, en https sans port ni identifiants. La cible
+  est contrôlée **avant** d'être demandée (`redirect: 'manual'`) ; toute autre
+  redirection, ou une seconde, rend `redirection_refusee` sans requête. Tests
+  du chemin réel et contre-épreuve par mutation de chaque garde (5 sur 5).
+  Le correctif touche la garde contre les requêtes détournées : review limitée
+  à son diff.
