@@ -1848,11 +1848,43 @@ annulé. Le compte par source se lit dans
 
 ### 19.2 Review (une, indépendante, 15 décembre 2026)
 
-Arbres `hotesmart-provenance` (`a94f7ba5..c27ef14d`) et `sites-vitrines-provenance`
-(`2b584d94..ee874e75`). Aucun constat de sécurité, aucun bloquant. Corrigés
-sans nouvelle review :
+**Ce qui a été relu** (le brief nommait les deux arbres, et interdisait d'en
+sortir ; la review a rendu les SHA qu'elle a lus, identiques aux têtes) :
+
+| dépôt | arbre (chemin absolu) | branche | plage relue |
+|---|---|---|---|
+| HôteSmart | `/home/claude/hotesmart-provenance` | `bons-cadeaux-provenance` | `a94f7ba5e7b968b1f7e0ef4793b84cd6b4eb9962..c27ef14d15d5775ad4b6d0e8f4ef115404686c51` |
+| sites-vitrines | `/home/claude/sites-vitrines-provenance` | `offrir-utm` | `2b584d94a997d5d9d35d7047d90f53564bc05c1a..ee874e754826c1d239f3a5de3a90369469305fc5` |
+
+**Contrôle des fichiers cités** — chacun dans le diff de sa plage, ou déclaré
+comme contexte (lu pour juger, hors du diff relu) :
+
+| fichier cité | dépôt | statut |
+|---|---|---|
+| `pages/offrir.html` | HôteSmart | dans le diff |
+| `lib/bons-cadeaux/contenu.js` | HôteSmart | dans le diff |
+| `lib/bons-cadeaux/webhook.js` | HôteSmart | dans le diff |
+| `api/bon-public.js` | HôteSmart | contexte (borne et nettoyage de `utm_source`) ; entré dans le lot ensuite, par le correctif du constat 1 |
+| `lib/bons-cadeaux/conditions-vente.js` | HôteSmart | contexte (article « Données personnelles ») |
+| `lib/adresse-publique.js` | HôteSmart | contexte (adresses de retour Stripe) |
+| `migrations/2026-11-30-bons-cadeaux.sql` | HôteSmart | contexte (colonne `gift_cards.source`) |
+| `tools/site.config.js`, `tools-ofuro/config.js`, HTML régénérés | sites-vitrines | dans le diff |
+| `shared/suivi.js` | sites-vitrines | contexte (classement du clic, lu à la demande du brief) |
+
+Diff HôteSmart relu (7 fichiers) : `docs/kb/bons-cadeaux.md`,
+`docs/specs/spec-bons-cadeaux.md`, `lib/bons-cadeaux/contenu.js`,
+`lib/bons-cadeaux/webhook.js`, `pages/offrir.html`,
+`tests/bons-cadeaux-provenance.test.js`, `tests/bons-cadeaux-webhook.test.js`.
+Diff sites-vitrines relu (19 fichiers) : les deux configurations, 15 pages et
+2 plans de site régénérés.
+
+**Résultat** : aucun constat de sécurité, aucun bloquant. Quatre mineurs,
+corrigés sans nouvelle review — HôteSmart
+`eaad0b3cbe98a8d0a38d10062b851a1d700810a7`, sites-vitrines
+`76c44c0cad31d0d10b1e59b03eed7d93be12bf77` :
 1. Le `sessionStorage` est un traceur au sens de la CNIL : retiré. La
-   provenance d'un paiement annulé revient par l'adresse de retour.
+   provenance d'un paiement annulé revient par l'adresse de retour
+   (`api/bon-public.js`, qui entre dans le lot).
 2. Ordre « dernier lien marqué gagne » : tenu (plus de valeur gardée).
 3. Domaine de paiement personnalisé au retour de Stripe : le référent n'est
    plus lu quand l'adresse porte `paiement`.
@@ -1860,4 +1892,5 @@ sans nouvelle review :
    domaine, et le marquage passe en minuscules.
 Vérifié par la review : redirection `hotesmart.vercel.app` → `www.hotesmart.com`
 en 308 qui garde le paramètre ; e-mail échappé ; seul le nom d'hôte du
-référent est lu.
+référent est lu ; contre-épreuve hors de l'arbre sur `a94f7ba5` (8 essais
+neufs rouges sur 11, les 3 autres prouvés par mutants).
