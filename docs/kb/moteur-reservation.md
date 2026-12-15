@@ -238,6 +238,28 @@ Aucune policy RLS n'est ajoutée : la page n'interroge jamais Supabase depuis le
 navigateur. Exposer `booking_links` à `anon` permettrait d'énumérer les jetons de
 tous les biens.
 
+### L'écran de l'hôte en V5 (13 décembre 2026)
+
+`apps/reservation-directe/index.html` est passée en V5 (lot 1 du chantier des
+pages V5, docs/specs/spec-pages-v5.md §3) : même adresse, même endpoint, mêmes
+fonctions — seuls l'habillage et le menu changent. L'entrée vit dans le menu ≡,
+titulaire seul. Le rendu et les gestes sont dans
+`shared/reservation-directe-vue.js`, les textes dans les clés `directe.*` des
+trois langues ; les cinq motifs de `raisonNonVendable` y ont chacun leur phrase,
+garde-fou dans tests/moteur-reservation.test.js.
+
+`api/booking-links.js` y a gagné trois choses, sans changer de contrat :
+- **`private, no-store` avant le premier refus**, le 405 compris (dette 90) ;
+- **`Server-Timing`** sur la liste, avec le nombre de requêtes de la requête
+  entière (`lib/compte-requetes.js`) ;
+- **des lectures bornées** — 500 logements, 999 liens — lues à la borne + 1 :
+  une borne atteinte **refuse** (500 `indisponible`) au lieu de tronquer. Une
+  liste coupée montrerait un logement sans ses liens, et l'hôte en recréerait un
+  pour une adresse qui vend déjà. ⚠ La borne + 1 reste **sous 1000**, le
+  plafond de PostgREST : une première version bornait à 5 000, que PostgREST
+  ramenait à 1000 sans erreur — la garde ne mordait jamais (relecture 1 du lot,
+  constat 1).
+
 ## 7 bis. Ce qui interdit de vendre (mis à jour le 8 septembre 2026)
 
 `raisonNonVendable` refuse trois choses, et une quatrième a disparu.
@@ -493,9 +515,11 @@ produit. Aligner `api_keys` est un chantier à part.
 ## 11. Le paiement (étape 2, §5.2)
 
 **Stripe Checkout hébergé.** Le voyageur est redirigé vers la page de paiement de
-l'hôte, puis revient. **Aucun champ de carte sur notre page** : le 3DS, les
-moyens de paiement locaux et la conformité restent chez Stripe — et la réserve
-« 3DS en iframe » de l'étape 0 disparaît d'elle-même.
+l'hôte, puis revient. **Aucun champ de carte sur notre page** : le 3DS et la
+conformité restent chez Stripe — et la réserve « 3DS en iframe » de l'étape 0
+disparaît d'elle-même. Depuis la dette 187 (8 décembre 2026), la Session ne
+propose que la carte (Apple Pay et Google Pay compris) : aucun moyen de
+paiement local (iDEAL, Bancontact…), aucun moyen différé (§14).
 
 ### 11.1 L'ordre qui protège l'argent
 
@@ -594,6 +618,31 @@ n'écrive.
 
 **Cloisonnement** : le jeton d'URL dit de quel hôte vient l'événement, la
 tentative dit à quel hôte elle appartient — les deux **doivent** coïncider.
+
+### 11.5 bis Le même webhook porte les bons cadeaux (30 novembre 2026)
+
+Les bons cadeaux (`docs/kb/bons-cadeaux.md`) passent par **ce** webhook :
+aucun second webhook, aucun réglage Stripe à changer chez l'hôte. Mais ils ne
+doivent jamais pouvoir faire tomber un événement du moteur :
+
+- **Aiguillage en tête de `traiter`**, sur une marque que seul notre serveur
+  pose : une Session `metadata.source = 'hotesmart-bon'` va au module des bons ;
+  un `charge.refunded` aussi, quand la **Charge** porte cette marque — Stripe y
+  copie les metadata du PaymentIntent à la confirmation, et l'achat d'un bon
+  les pose (`payment_intent_data.metadata`). Ce test passe **avant** le filtre
+  des remboursements partiels, qui ne vaut que pour une tentative. **Tout autre
+  remboursement suit exactement son chemin d'avant** (review A1, constat 5 : une
+  première version envoyait au module des bons tout remboursement sans
+  tentative).
+- **Le module des bons est chargé paresseusement** (`_chargerModuleBon`), dans
+  sa seule branche : un `require` cassé n'atteint que les événements de bons
+  (500, Stripe rejoue, alerte `bon_module_indisponible`).
+  `tests/bons-cadeaux-aiguillage.test.js` prouve qu'un événement du moteur
+  passe avec ce module cassé.
+- **Un lien de paiement Stripe de l'hôte** (`payment_link` renseigné) n'est
+  **pas** un « paiement orphelin » : l'alarme, dont l'anti-spam porte sur (type,
+  bien vide) pendant une heure tous comptes confondus, aurait éteint celle d'un
+  vrai orphelin du moteur.
 
 ### 11.6 Ce que l'étape 2 ne fait pas
 
@@ -728,3 +777,170 @@ d'office une vente faite.
 
 Tests : `tests/moteur-creation.test.js` (fin du fichier) et
 `tests/founder-notify-sans-sms.test.js` (le type réveille et a un libellé).
+
+## 14. La carte cadeau dans le moteur (lot B1 des cartes cadeaux, 2 décembre 2026)
+
+Le moteur accepte une carte cadeau à l'étape du paiement. Règles et contrat :
+`docs/kb/bons-cadeaux.md` §3.12 à §3.15, spec `spec-bons-cadeaux.md` §16. Ce
+que le moteur doit savoir :
+
+- **La part bancaire seule va à Stripe** : `amount_cents` de la tentative reste
+  le total du séjour ; `gift_card_cents` est la part carte, figée sur la
+  tentative. `parts(t)` (`lib/moteur-creation.js`) est la seule règle de
+  découpe.
+- **Un séjour payé entièrement par carte n'a pas de Session** : `api/book-pay.js`
+  passe la tentative en `paid` par `bon_debiter_tentative` et appelle
+  `creerDepuisTentative` lui-même ; un échec de création sonne au fondateur.
+- **La tenue de la carte est convertie avant le POST au CRS**, comme les nuits
+  sont tenues avant lui ; `echecCertain` rend la carte (`bon_recrediter`) et ne
+  rembourse à Stripe que la part bancaire, si elle existe.
+- **Une Session expirée** lève la tenue de la carte (`api/book-webhook.js`).
+- **Une Session payée qui ne correspond plus à sa tentative** (part carte ou
+  montant) ne passe pas en `paid` : `paiement_incoherent` sonne, rien n'est
+  créé. Et `book-pay` **détache** toute Session qu'il ne rend pas, dans la même
+  écriture que la tentative ; une Session qu'il ne sait pas lire ne fait rien
+  bouger (le voyageur réessaie).
+- **Jamais un reste sous 0,50** à la carte bancaire : Stripe le refuserait.
+- **Les e-mails au voyageur** (`lib/email-voyageur.js`) disent le total, la
+  part carte cadeau et — si elle a payé — la part carte bancaire. Le
+  remboursement ne dit la carte « recréditée » que si elle l'a été
+  (`carte_rendue: false` venu d'`echecCertain` sinon) ; la page de retour lit
+  le journal de la carte (une utilisation sans re-crédit = non rendue). Sans
+  carte, ils sont ceux d'avant, à l'identique.
+- **Une Session est rattachée à sa tentative sous condition** (en attente,
+  sans autre Session, même part carte, même total) ; sinon elle est expirée
+  et le voyageur réessaie — sauf si la tentative est en cours de réécriture
+  par une soumission jumelle (même clé Stripe, donc même Session). La part
+  carte ne se pose que sur une tentative **sans** Session rattachée.
+- **Un `completed` sur une tentative déjà réservée ou remboursée** dont le
+  PaymentIntent n'est pas celui de la tentative est un **second encaissement** :
+  il sonne (`paiement_incoherent`, une alarme par Session). Un rejeu (même
+  PaymentIntent) reste ignoré.
+- ⚠ **Dette constatée hors du lot (review 3 du lot B1), préexistante** : le
+  webhook prend `checkout.session.completed` pour payé **sans lire
+  `payment_status`**, et ne traite pas `async_payment_failed`. Sans effet tant
+  que la Session n'offre que des moyens immédiats ; un moyen différé (SEPA)
+  activé chez l'hôte ferait créer la réservation avant l'encaissement.
+  Inscrite au registre le 8 décembre 2026 : **dette 187**, **soldée le même
+  jour** sur décision de Thierry (option 1) : `api/book-pay.js` fixe
+  `payment_method_types: ['card']` (Apple Pay et Google Pay compris), comme
+  les bons cadeaux. Une Session terminée est donc une Session payée.
+  ⚠ Ce n'est pas seulement « pas de moyen différé » : iDEAL, Bancontact,
+  PayPal, Link, Klarna… ne sont plus proposés non plus, même s'ils sont
+  immédiats. C'est le choix « comme les bons ».
+  ⚠ **Au déploiement, deux effets bornés** (review du lot) :
+  - la clé d'idempotence ne change pas ; une tentative sans Session rattachée,
+    au même montant et à la même carte, dont la tenue a moins de ~5 minutes,
+    rejoue la clé d'avant avec un paramètre de plus : Stripe refuse (400), le
+    voyageur lit « paiement indisponible » jusqu'au renouvellement de la tenue
+    (qui change la clé), soit au plus ~5 minutes ;
+  - une Session créée par le code d'avant et encore ouverte reste payable par
+    ses moyens d'origine jusqu'à son expiration, au plus ~35 minutes. Si l'hôte
+    avait un moyen différé actif, c'est la dette 187 pendant cette fenêtre.
+    D'où la **vérification au go prod** : aucune tentative `pending` avec une
+    `checkout_session_id` et une tenue vivante (lecture seule), sinon attendre
+    l'expiration avant de merger.
+  Garde-fou : `tests/book-pay-carte.test.js` (« dette 187 »).
+
+## 15. Annuler et rembourser une vente du moteur (4 décembre 2026)
+
+Spec : `docs/specs/spec-annuler-rembourser.md`. Writer unique :
+`lib/moteur-annulation.js`. Migration `2026-12-04-annulation-moteur` (colonnes
+`cancelled_at`, `cancelled_by`, `refund_cents`, `refund_status`, `refund_error`
+sur `booking_attempts`).
+
+- **Le geste vit dans la fiche du calendrier** : « Annuler et rembourser », pour
+  une vente du moteur, jusqu'au **lendemain de l'arrivée** (décision de Thierry :
+  le voyageur qui ne s'est pas présenté). L'aperçu (`GET
+  /api/reservation-directe`) se lit **au clic**, jamais à l'ouverture de la fiche.
+- **Le montant** : la part **bancaire** seule (`amount_cents − gift_card_cents`).
+  La politique figée sur la vente est un **minimum** (tout dans le délai, 0
+  hors délai) ; l'hôte peut rendre plus, jamais moins. Le délai se juge par
+  `annulationDansLeDelai` des cartes cadeaux — **une seule règle** pour la carte
+  et la banque. Le serveur refuse tout montant qui n'est pas un entier de
+  centimes dans les bornes.
+- **L'ordre** : réserver le geste (`update … where cancelled_at is null`), puis
+  **le canal**, puis **Stripe**, puis l'e-mail. Canal refusé → geste rendu, rien
+  remboursé. Stripe refusé → `refund_status = 'echec'`, `alerterReveil`, fiche
+  ouverte avec « Réessayer ». Le rejeu rembourse **le montant du geste**, jamais
+  celui de la page.
+- **On ne rend jamais deux fois : Stripe est RELU avant chaque essai** (review 1,
+  constat 1, sécurité). Au geste, ce que Stripe a déjà rendu sur le paiement
+  (un geste commercial fait à la main) réduit le maximum et devient
+  `refund_base_cents`. À chaque essai, ce qui a été rendu **depuis** le geste —
+  par nous, ou à la main après une alarme — est déduit, et seul le reste part.
+  Une clé d'idempotence seule n'y suffisait pas : elle ne vit que 24 h chez
+  Stripe et ne voit pas un remboursement fait à la main. Clé
+  `bkan_<tentative>_<rendu vu>`, distincte de `bkrf_` (échec de création) et
+  **dérivée de l'état relu** : deux essais qui ont vu le même état fusionnent
+  chez Stripe (review 2, constat A). Et un essai meurt avant qu'un autre puisse
+  commencer : appel Stripe borné (20 s, un rejeu) et `api/reservation-directe.js`
+  à `maxDuration: 60` dans `vercel.json`, sous le délai de 3 min. Contrepartie :
+  Stripe garde 24 h le résultat d'une clé (un refus, ou une erreur 5xx de
+  Stripe), donc « Réessayer » sur le même état rejoue ce résultat — l'alarme
+  fait déjà vérifier chez Stripe et rembourser à la main ce qui manque.
+- **Une écriture d'état en panne n'est pas « un autre essai a la main »** : après
+  le canal, elle déclenche l'alarme (« à rembourser à la main ») et la réponse
+  « annulée, remboursement en échec » — jamais « patientez » (review 2, constat B).
+- **L'e-mail « remboursé » part toujours quand l'argent est rendu**, même par un
+  rejeu qui n'a rien rendu lui-même : un essai mort a pu ne rien envoyer, et un
+  e-mail en double vaut mieux qu'un voyageur jamais prévenu (review 3,
+  constat 1). L'alarme dit si l'e-mail au voyageur est parti, peut-être parti,
+  ou non, et fait vérifier chez Stripe avant tout remboursement à la main.
+- **Chaque transition est conditionnelle** (état + `refund_updated_at` lus) : deux
+  « Réessayer » simultanés ne passent pas tous deux, et un `echec` ne recouvre
+  jamais un `fait`. Le délai d'un « en cours » (3 min) court depuis le dernier
+  changement d'état.
+- **Un canal sans réponse claire n'est pas un refus** : 4xx du canal (hors 408,
+  425, 429) = refus certain, geste rendu ; coupure ou 5xx = issue incertaine, le
+  geste reste, l'alarme sonne, et le rejeu relit la réservation (active : on
+  ré-annule ; annulée : on rembourse). Au rejeu, jamais « certain ».
+- **Après le canal, rien ne lève** : une exception (clé Stripe illisible…)
+  devient un échec du remboursement, alarme comprise — l'hôte ne lit jamais
+  « rien n'a été annulé » quand le canal a annulé.
+- **Un geste commencé se reprend** : l'aperçu rend son état et son montant, la
+  fiche propose « Réessayer » ou « Reprendre l'annulation » au montant enregistré.
+- **Écart connu, mineur** : le délai de la carte se juge au jour du geste ici, et
+  au `created_at` de l'événement de synchro chez le consommateur 5 (jusqu'à
+  5 min plus tard). Un geste à 23:58 le dernier jour du délai peut annoncer une
+  carte qui ne sera pas recréditée (review 1, constat 8).
+- **La carte cadeau n'est pas touchée ici.** Le consommateur 5
+  (`lib/booking-changes-dispatch.js`) la recrédite quand Channex renvoie
+  l'annulation, dans le délai. L'e-mail la dit donc **au futur**. Un test garde
+  qu'aucun `bon_*` ni `gift_card_movements` n'est appelé depuis ce chemin.
+- **Le webhook ne change pas** : un remboursement complet de la part bancaire
+  fait passer la tentative `booked → refunded` (transition permise), un partiel
+  est ignoré, comme avant.
+- **La garde qui manquait** : `DELETE /api/reservation-directe` sur une vente du
+  moteur **sans** `remboursementCents` rend 409 `reservation_moteur`. Elle se
+  fonde sur `raw.meta.source` **ou** sur une tentative rattachée : elle tient
+  quand la colonne `raw` manque.
+- **Le payload d'annulation** (`payloadAnnulation`) reprend, pour une vente du
+  moteur, le **client complet** et `meta` depuis `raw` : sans eux, l'annulation
+  effaçait chez Channex le mail du voyageur et la marque `hotesmart-engine`. La
+  saisie manuelle garde son payload d'avant (nom et prénom seuls).
+- **Droits** : `reservations: write` (décision de Thierry : l'équipe aussi), avec
+  `compteDelegue` et le bien exigé. `cancelled_by` garde **l'identité** de qui a
+  cliqué.
+- **Dettes ouvertes par ce lot** : 172 (carte non recréditée quand l'hôte annule
+  de son fait hors délai), 173 (remboursement en suspens non relancé), 174
+  (modifier une vente du moteur).
+
+## 16. Le calendrier à deux mois (6 décembre 2026)
+
+La page de réservation n'affiche plus que **deux mois** (le mois en cours et le
+suivant), avec « ‹ » et « › » pour se déplacer d'un mois. Décision de Thierry ;
+spec `spec-moteur-reservation.md` §9.
+
+- L'état est `premierMois`, le **mois** affiché en tête ('AAAA-MM'), et
+  `MOIS_VISIBLES = 2`. Une ancre sur le mois plutôt qu'un rang : la liste des
+  mois change de longueur (le mois de `depart_max` existe tant que l'arrivée
+  choisie permet de partir ce jour-là), et un rang fit glisser l'affichage après
+  un clic — constat de la review du 6 décembre 2026. Au bout de la fenêtre,
+  l'ancre peut n'afficher qu'un mois : c'est voulu.
+- Changer de mois ne touche pas `arrivee` / `depart` : un séjour se choisit à
+  cheval sur deux pages.
+- Changer de mois ne relance aucun devis ; changer de langue garde les mois
+  affichés ; les mois affichés sont annoncés au lecteur d'écran.
+- Mesure : 557 éléments rendus dans le calendrier pour une fenêtre de 365 nuits
+  avant, 90 après ; aucun appel serveur de plus.

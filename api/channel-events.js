@@ -20,6 +20,7 @@
 //
 // Securite : meme secret partage que channel-webhook.js (header x-channel-webhook-secret).
 
+const { ADRESSE_PUBLIQUE_PAR_DEFAUT } = require('../lib/adresse-publique')
 const { createClient } = require('@supabase/supabase-js')
 const { getProvider } = require('../lib/channels')
 const { proprieteChezLeProvider, estEnMigration } = require('../lib/rate-sync')
@@ -54,6 +55,17 @@ const VERCEL_BYPASS = process.env.VERCEL_BYPASS_TOKEN
 // Valider le seul CHEMIN ne suffit pas : "https://evil.example.com/api/
 // channel-events" a un chemin parfaitement valide.
 const DOMAINES_APP = ['hotesmart.vercel.app']
+
+// ⚠ D'OÙ L'ACTION PEUT ÊTRE LANCÉE, À NE PAS CONFONDRE AVEC SA CIBLE.
+// Depuis le 7 décembre 2026 (spec-domaines-hotesmart-com.md, D1), les pages de
+// hotesmart.vercel.app renvoient vers www.hotesmart.com : la page de diagnostic
+// et la rotation du secret (docs/specs/rotation-deroule.md, étapes 4 et 5)
+// appellent donc cette action depuis www.hotesmart.com — le même déploiement
+// de production, avec les mêmes secrets. On l'accepte comme APPELANT.
+// La CIBLE, elle, reste DOMAINES_APP[0] : `urlWebhookDeCeFichier` ne rend
+// qu'un domaine de DOMAINES_APP, et DOMAINES_APP n'est pas élargi. Staging et
+// les previews restent refusés comme avant.
+const HOTES_APPELANTS = [...DOMAINES_APP, new URL(ADRESSE_PUBLIQUE_PAR_DEFAUT).hostname]
 
 // Le gestionnaire renvoie le webhook complet, HEADERS COMPRIS — donc
 // X-Channel-Webhook-Secret et le bypass Vercel. Les relayer au client les
@@ -363,15 +375,15 @@ module.exports = async function handler(req, res) {
     // en boucle, et l'etape 8 de la rotation semblait reussie. Le webhook de
     // staging s'enregistre a la main, dans l'interface du compte de staging.
     const hoteAppelant = String(req.headers?.host || '').toLowerCase().split(':')[0]
-    if (!DOMAINES_APP.includes(hoteAppelant)) {
-      console.error(`[channel-events] register refuse depuis « ${hoteAppelant} » : hors DOMAINES_APP`)
+    if (!HOTES_APPELANTS.includes(hoteAppelant)) {
+      console.error(`[channel-events] register refuse depuis « ${hoteAppelant} » : hors HOTES_APPELANTS`)
       return res.status(409).json({
         ok: false, registered: false, updated: false,
         error: 'Cette action ne s execute que depuis un domaine applicatif',
         reason: `Appele depuis « ${hoteAppelant} ». La cible du webhook est toujours ${DOMAINES_APP[0]} :`
           + ` lance d ailleurs, cet appel enregistrerait un webhook pointant sur la production`
           + ` avec le secret de l environnement appelant. Relancez depuis la production.`,
-        attendu: DOMAINES_APP,
+        attendu: HOTES_APPELANTS,
       })
     }
 

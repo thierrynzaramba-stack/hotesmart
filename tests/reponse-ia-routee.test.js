@@ -68,7 +68,11 @@ test('LE TEST QUI COMPTE : le retour est LU, et un echec n\'ecrit rien', () => {
 
 test('un echec de reponse IA REMONTE : erreurs de cycle et incident', () => {
   // Avant, l'echec etait avale : le voyageur attendait, et personne ne le savait.
-  const bloc = src.split('const envoi = await sendGuestMessage')[1].split('return true')[0]
+  // ⚠ LE BLOC S'ARRETE AU COMMENTAIRE QUI FERME LA BRANCHE D'ECHEC, PAS AU
+  // PREMIER `return true` : depuis le 1er decembre 2026, un refus « trop de
+  // requetes » rend la main plus tot (brouillon differe), et couper au premier
+  // `return true` laissait la branche d'echec hors du bloc lu.
+  const bloc = src.split('const envoi = await sendGuestMessage')[1].split('// Ni fil, ni `messages`')[0]
   assert.ok(/context: 'reponse_ia'/.test(bloc), 'dans les erreurs du cycle')
   assert.ok(/reportIncident\('send_failure'/.test(bloc), 'et en incident')
   assert.ok(/Le voyageur attend toujours/.test(bloc), 'avec ce que ca implique')

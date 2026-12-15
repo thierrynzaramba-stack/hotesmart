@@ -537,6 +537,19 @@ et l'hôte ne saurait jamais qu'on lui a écrit. Il atterrit dans `agent_tasks`
 (`task_type: 'email_non_rattache'`, `pending_validation`), là où l'hôte regarde déjà — avec
 la raison et le message conservé.
 
+### Les adresses de FACTURES ont leur propre chemin (compte de charges, lot 5, 23 novembre 2026)
+
+Un destinataire relu de la forme `<nom>.<code8>@reply.hotesmart.fr` (un point :
+jamais dans une adresse de réponse `<réservation>-<signature>`) part à
+`lib/charges/email.js`, **après** la relecture et le refus d'une divergence,
+**avant** le filtre des en-têtes automatiques et le refus d'un corps vide —
+ces deux gardes n'existent que parce que l'agent IA répond, et ce chemin ne
+répond jamais. Le score de spam s'applique (`motifSpam`, sorti de
+`motifAutomatique`, qui l'appelle toujours : rien ne change pour les
+voyageurs). La fonction a désormais `maxDuration` 60 s dans `vercel.json`
+(téléchargement des pièces jointes, lecture IA à l'arrivée). Détail :
+`docs/kb/compte-de-charges.md`, spec du compte de charges §14.24.
+
 ### Dettes connues de l'inbound (seconde review, 18 septembre 2026)
 
 Deux reviews, aucune fuite entre comptes ni contournement d'authentification — donc on
@@ -587,6 +600,40 @@ dans le fichier.
 `getPropertyMessages`), et c'est sain. Le test `tests/reponse-ia-routee.test.js` en tient la
 liste exhaustive et échoue si elle change — y compris pour un appel qui ne serait pas un
 envoi : on veut le voir passer et le qualifier, pas le découvrir en production.
+
+### Un refus « trop de requêtes » repart 5 minutes plus tard (1er décembre 2026)
+
+Un 429 du canal (`http_too_many_requests`) est un refus **certain et passager** : rien n'est
+parti, et la limite se lève. Décision de Thierry du 1er décembre 2026 : « renvoyer 5 min plus
+tard ». Vécu les 26 novembre et 1er décembre : la réponse différée de l'IA était rendue à
+l'hôte « NON DÉLIVRÉE », SMS compris, pour un refus qui se levait dans les minutes suivantes.
+
+- **Réponse différée** (`lib/guestflow/brouillons-dus.js`) : sur un 429, le brouillon redevient
+  dû au passage suivant (`send_after` posé à 5 minutes moins une minute de marge, pour qu'un passage
+  en avance d'une seconde le trouve dû), sans alerte ni notification. Au passage suivant il
+  repasse par le claim et `encoreLegitime` : pause, retour en validation manuelle, annulation et
+  fin de séjour sont relus, et l'hôte peut toujours cliquer « Ne pas envoyer ». Au bout de
+  **6 refus** (clé `OTAKEY:<réservation>:reponse-ia:<tâche>;`), une heure après le premier refus,
+  ou si le refus n'a pas pu être compté, on retombe sur le chemin d'avant : « NON DÉLIVRÉE » et
+  l'alerte. Le compte et la durée portent sur l'**épisode** en cours — les refus séparés de moins
+  de 15 minutes — : une réponse refusée la veille au soir puis reportée par les heures calmes
+  repart avec un budget neuf le matin.
+- **Réponse immédiate** (`lib/cron-classify.js`, délai 0) : sur un 429, elle devient un brouillon
+  différé, dû au passage suivant, que la passe ci-dessus renvoie et compte. Son identifiant est posé
+  à l'insert : le premier refus est compté sous sa clé, et si l'insert rend une erreur, le brouillon
+  est relu avant de poser une « NON DÉLIVRÉE » (sinon deux réponses pouvaient partir). Si la
+  relecture tombe aussi en panne, la « NON DÉLIVRÉE » porte le même identifiant : en base, les deux
+  lignes s'excluent, et un conflit de clé veut dire « le brouillon partira seul ». Si le brouillon
+  n'est vraiment pas posé, chemin d'avant.
+- **Seul le statut 429 compte** : un code texte « trop de requêtes » sur un 2xx (peut-être traité)
+  ou nos propres codes d'échec (`call_error`, `missing_params`, `network_error`) ne se rejouent pas.
+- **Les autres refus** ne bougent pas : une réservation sans messagerie ne se rejoue pas.
+- **Un envoi incertain** (coupure pendant l'envoi) n'est jamais rejoué, même porteur d'un 429.
+- **La mesure** : chaque 429 consigne le `Retry-After` du canal (`lib/channels/channex.js`
+  le fait remonter, `lib/limite-debit.js` l'écrit dans la raison). Les 429 de novembre (52) sont
+  tous tombés dans la première minute d'une heure pleine ; leur cause n'est pas encore établie.
+
+Le code d'accès suit la même règle : `docs/kb/codes-acces.md`.
 
 ## Kill switch (pause par bien) — détail dans `alertes.md`
 Bouton **Couper l'IA / Réactiver** sur `/biens` (miroir dans la config GuestFlow). Coupé = plus de
@@ -706,9 +753,13 @@ envoi en échec en Mode Auto.
 - Une **trace** (tâche `ignored` du type classé) après chacun de ces chemins :
   un fil n'est jamais reclassé sans nouveau message du voyageur. Sur un bien en
   pause, une intervention ou une question inconnue crée toujours sa tâche.
-- `lib/guestflow-garde.js` : **au plus 3 appels IA par fil sur 24 h** (incident
+- `lib/guestflow-garde.js` : **au plus 6 appels IA par fil sur 24 h** (3 jusqu'au
+  17 novembre 2026, dette 146, décision de Thierry : « double ») (incident
   `guestflow_plafond`, un par fil et par jour) et **délai croissant après un
-  échec** (5, 10, 20, 40 min… plafonné à 6 h). Journal `guestflow_appels_ia`
+  échec** (5, 10, 20, 40 min… plafonné à 6 h). La tâche d'arrêt n'est PAS
+  fermée quand une réponse part ensuite sur le fil : laissé tel quel, décision
+  de Thierry du 17 novembre 2026, « je vais voir à l'usage » (registre,
+  dette 146). Journal `guestflow_appels_ia`
   (migration `2026-10-08-guestflow-appels-ia.sql`) : une ligne par appel, avec
   le modèle réellement utilisé — ce que le cron ne journalisait pas. Sans la
   migration, l'agent tourne sans plafond et le dit (`guestflow_journal_absent`).
@@ -863,9 +914,10 @@ ce chemin ne peut plus **supprimer** une entrée, et c'est ce qui le rend sûr.
 
 ### Le plafond d'appels IA précède tout ce que ce chantier pose
 
-`lib/guestflow-garde.js` : `PLAFOND_JOUR = 3` appels IA **réussis** par fil sur
-24 h glissantes, plus le délai croissant après échec (5, 10, 20, 40 min…
-plafonné à 6 h). **Une revalidation de brouillon consomme un de ces 3 appels.**
+`lib/guestflow-garde.js` : `PLAFOND_JOUR = 6` appels IA **réussis** par fil sur
+24 h glissantes (3 jusqu'au 17 novembre 2026 — dette 146), plus le délai
+croissant après échec (5, 10, 20, 40 min… plafonné à 6 h). **Une revalidation de
+brouillon consomme un de ces appels.**
 D'où la règle gravée du lot 2 : à l'échéance, **plafond atteint → aucun appel,
 le brouillon part tel quel**. Le texte est déjà écrit, l'envoyer ne coûte rien ;
 la revalidation est un bonus qui s'efface devant la garde, jamais une condition
@@ -1365,3 +1417,130 @@ attend en file quand la réponse est partie, et prévient l'hôte quand elle lui
 est rendue (non délivrée, annulée, vide) ; injectable par `opts.notifications`,
 ne lève jamais. Jamais le texte du message, seulement le bien et le prénom. Les
 listes d'`agent_alert_config` restent servies jusqu'au lot 2c-3.
+
+## La réponse de l'hôte ferme tout (dette 166, 2 décembre 2026)
+
+Spec : `docs/specs/spec-info-manquante-reponse-hote.md` §2 A, validée par Thierry
+le 23 novembre 2026. **Elle remplace la règle du 10 novembre** (« le cron ne clôt
+jamais une tâche `pending` quand l'hôte répond à la main »).
+
+- **Vaut réponse** : un message sortant `sender = 'host'`, quel que soit son
+  chemin (HôteSmart, appli Airbnb, Booking). **Ne valent pas réponse** : `ai`
+  (un « 👍 » de l'agent ne répond pas à une question) ni `auto` (un modèle). Une
+  seule définition, `lib/guestflow/reponse-hote.js` ; côté écran,
+  `estReponseHote` (`shared/info-manquante.js`), plus le message affiché
+  localement après un envoi depuis la page.
+- **À chaque passage du cron** (`fermerApresReponseHote`, à côté de
+  `fermerTachesPause`, avant les gardes, sur les deux chemins) : les questions
+  `info_unknown` passent en `done` si l'hôte a répondu après leur création OU
+  après le dernier message du voyageur qu'elles portent (les deux : le retard
+  d'import de l'appli produit l'un et l'autre cas) ;
+  les réponses de l'IA en attente (`sympathy` / `info_known` en
+  `pending_validation`) dont le voyageur n'a rien écrit depuis passent en
+  `expired`, résumé « Retirée : vous avez répondu au voyageur. ». Intactes : les
+  interventions, les tâches système (pause, arrêt de l'agent), les modèles à
+  valider (`auto_message`).
+- **Seulement si la réponse de l'hôte a moins de deux heures**
+  (`FENETRE_REPONSE_HOTE_MS`) : une lecture du fil par passage, et seulement
+  pour ces fils. Au-delà, c'est l'écran qui ne montre plus la carte.
+- **À l'échéance d'un brouillon différé** (`encoreLegitime`), la même règle est
+  relue sur `messages` (une lecture pour le lot) : motif `hote_a_repondu`, le
+  brouillon EXPIRE et personne n'est sonné. Lecture en panne ou au plafond de
+  1000 lignes : `reponses_hote_illisibles`, rien ne part, le brouillon revient à
+  l'hôte.
+- **La carte** « Information manquante » se compare à `created_at` de la
+  question, plus à `maj` : une tâche complétée après la réponse de l'hôte ne la
+  fait plus revenir. Elle se cache aussi quand l'hôte a le dernier mot sur le
+  voyageur. Un « Envoyer » sur une proposition retirée dit « Retirée : vous
+  avez déjà répondu au voyageur. », pas « Cette réponse vient de partir. ».
+- **Pas d'émoji sous l'hôte** : un lot classé `sympathy` dont le message qui le
+  précède IMMÉDIATEMENT est une réponse `host` ne reçoit aucune réponse
+  automatique, ni proposée ni envoyée ; le lot est marqué traité. Hors pause :
+  en pause, la tâche « reçu pendant la pause » reste la règle. Après un message
+  de l'IA ou un modèle, rien ne change.
+- **Beds24** : `host` n'y est fiable que si l'index de nos envois l'est
+  (`nosEnvoisBeds24`, `lisible` ; lecture bornée aux réservations du fil lu).
+  Index en panne ou au plafond — tracé dans le rapport du cycle,
+  `index_envois_beds24` — : **dans le doute, on désarme, on n'envoie pas**.
+  Aucune question fermée ; les brouillons différés dépassés par ce `host`
+  incertain sont rendus à l'hôte, échéance vidée (« Envoi différé suspendu… ») ;
+  un remerciement qui le suit devient une proposition à valider, jamais un
+  envoi. Limite connue : un message automatique configuré DANS Beds24 (pas chez
+  nous) reste lu comme `host`, même avec un index complet.
+- **Un remerciement** cherche, en remontant depuis le lot, le premier message
+  `host`, `ai` ou `auto`, en sautant les messages `system` (« Booking
+  modified » de Beds24) : c'est lui qui décide.
+- **Un message d'attente ferme aussi la question** (« je reviens vers vous ») :
+  l'hôte qui écrit a pris le fil en main.
+- Limite connue : l'écho d'un de nos envois importé avant notre propre trace est
+  écrit `host` (dette 163) et compterait comme une réponse de l'hôte.
+
+### Le pseudo-fil sans réservation n'est pas un fil (dette 176, 6 décembre 2026)
+
+Le cron range sous une seule clé, `'unknown'`, tous les messages SANS
+réservation d'un bien — donc les demandes avant réservation de voyageurs
+différents. Au premier passage de la dette 166 en production, une réponse de
+l'hôte à UNE demande a fermé ou retiré 9 tâches de trois conversations du même
+bien : une seule à raison, huit à tort. Depuis la dette 176, aucune des règles
+ci-dessus (A1 et A2 au passage du cron, A4) ne s'applique à ce pseudo-fil : il
+garde le comportement d'avant. À l'échéance (A2), la même garde est posée, mais
+elle est défensive : une réponse de l'hôte à une demande est stockée avec
+`booking_id` nul, que la lecture des réponses ne trouve pas. La règle vit à un seul endroit, `filSansReservation`
+(`lib/guestflow/reponse-hote.js`). Le remède durable — regrouper ces messages
+par `provider_thread_id` — est au registre, rattaché à la dette 129.
+
+## Le fil est relu chez Channex avant d'être classé (dette 169, 3 décembre 2026)
+
+Spec : `docs/specs/spec-info-manquante-reponse-hote.md` §2 B. La réponse que
+l'hôte écrit depuis l'appli Airbnb n'arrive au cœur qu'à l'import suivant
+(jusqu'à 10 minutes) : sans relecture, le modèle lisait encore la question
+comme « en attente ».
+
+- **Où** : dans `classifyAndHandle`, APRÈS l'anti-rejeu et APRÈS le garde-fou
+  des appels, AVANT d'écarter les propositions périmées. Seul le chemin Channex
+  passe une relecture (`relecteurPour`, `lib/cron-classify.js`). Gardent le
+  comportement d'avant : Beds24, les fils sans réservation (`'unknown'`), et une
+  résa DIRECTE (`Offline`, règle `estDirecte`) dont aucun message ne porte
+  d'identifiant de fil — l'e-mail n'est pas un fil Channex (compteur
+  `results.relecturesSansFil`, compté au lot qui attend vraiment). Une résa OTA
+  sans identifiant, elle, attend (`fil_inconnu`, 10 minutes au plus) : la
+  classer tout de suite rouvrirait le défaut.
+- **Quoi** : `relireFil` (`lib/channels/channex.js`) lit
+  `/message_threads/:id/messages` page par page jusqu'à la page VIDE, et écrit
+  par `recordMessage` les messages postérieurs au premier message en attente
+  (moins 2 minutes), avec la traduction de l'import (`versLeCoeur`, une seule
+  copie). Le fil du cœur est ensuite relu pour CETTE réservation
+  (`getPropertyMessages` avec `bookingId`).
+- **Trois issues** : l'hôte a répondu au dernier message — aucun appel, et
+  `fermerApresReponseHote` tout de suite ; le lot a changé — reclassé sur le fil
+  relu, une fois, sans seconde relecture ; le lot est le même — classement
+  normal.
+- **Relecture impossible** (refus du partenaire, pagination ignorée, échéance de
+  5 secondes, écriture refusée au cœur) : aucun classement ni trace pendant ce
+  passage, le lot sera repris ; au-delà de **10 minutes** après le dernier
+  message du voyageur (`ATTENTE_RELECTURE_MS`), on classe quand même. Les deux
+  cas sont journalisés `relecture_fil` dans le rapport du cycle (`suite` :
+  `reporte` ou `classe_quand_meme`).
+- **Sans rejeu, et un disjoncteur** : la relecture appelle `channelCall` avec
+  `sansRejeu` et `delaiMaxMs` — un 429 ou un 5xx est un échec immédiat, jamais
+  une attente de `Retry-After`. Le premier refus du partenaire dans un cycle
+  (429, 5xx, réseau, échéance) coupe les relectures suivantes de ce cycle
+  (`results.relecturePartenaireEnPanne`, motif `partenaire_en_panne_ce_cycle`) :
+  un cycle ne paie qu'une attente, et les codes d'accès, qui passent après la
+  classification, ne sont jamais privés de leur temps. Une écriture refusée au
+  cœur ne coupe rien : ce n'est pas le partenaire.
+- **Et un budget pour tout le cycle** : 8 secondes de relectures au plus,
+  comptées depuis la première (`BUDGET_CYCLE_RELECTURES_MS`) — un partenaire
+  lent mais qui répond ne déclenche pas le disjoncteur, et faisait payer près
+  de 5 s à chaque lot. Budget épuisé : motif `budget_relecture_epuise`, règle
+  des 10 minutes.
+- **`channelCall` avec `delaiMaxMs` ne rejoue jamais**, pas même une coupure
+  réseau isolée : la relecture échoue et le lot attend le passage suivant — un
+  retard, jamais un envoi à tort. Sans options, `channelCall` est inchangé.
+- **Coût** : une relecture par lot à classer — deux appels, la page puis la
+  page vide qui prouve la fin —, et aucune quand rien n'attend,
+  quand le lot est déjà traité, ou quand le fil est retenu par le garde-fou
+  (délai après un échec, plafond) — la limite de débit Channex est ce qui a
+  coûté un code d'accès le 1er décembre (dette 162). Compteur :
+  `results.relecturesFil`.
+

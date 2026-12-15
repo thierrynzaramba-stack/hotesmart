@@ -97,3 +97,12 @@ test('une ecriture LENTE ne fait pas pendre l appel : au-dela du delai, la repon
   await noterAppelIA(lente, { fonction: 'x', ok: true }, { delaiMs: 30 })
   assert.ok(Date.now() - debut < 1000, 'rendu apres le delai, pas pendu')
 })
+
+test('l\'enveloppe transmet les OPTIONS de l\'appel (limite de duree, relances) — chantier traduction, review 2 constat 6', async () => {
+  // Une reecriture en `valeur.call(m, args[0])` supprimerait en silence la
+  // limite de 8 s des messages traduits (lib/messages/langue-voyageur.js).
+  let vu = null
+  const client = envelopper(clientFactice(async (params, opts) => { vu = opts; return REPONSE }), { sb: baseFactice() })
+  await client.messages.create({ model: 'm' }, { timeout: 8000, maxRetries: 0 })
+  assert.deepEqual(vu, { timeout: 8000, maxRetries: 0 })
+})

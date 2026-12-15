@@ -49,7 +49,7 @@ const BIENS = [
   bien(BIEN_X, ETRANGER, REF_X, 'Chez un autre')
 ]
 
-const MODULES = ['../api/logement', '../lib/logement/lecture', '../lib/require-permission']
+const MODULES = ['../api/logement', '../lib/logement/lecture', '../lib/require-permission', '../lib/serrures/du-logement']
 
 // Un `or` PostgREST, evalue comme la base l'evaluerait : `col.eq.v` et
 // `col.in.(a,b)` separes par des virgules de premier niveau.
@@ -76,6 +76,9 @@ function passeOr (ligne, expr) {
 function preparer ({ appelant = TITULAIRE, profils = [], permissions = [], avis = [],
   // Les tables que la purge de suppression efface, pour le COMPTAGE (étape 3).
   sejours = [], messages = [], menages = [], codes = [],
+  // Les serrures du cœur (Réglages V5, étape 3) : `property_locks` avec sa
+  // serrure jointe, et `lock_id` pour la lecture des rattachements (Q12).
+  serrures = [],
   enPanne = {}, enPanneApres = {} } = {}) {
   const vus = []
   const passages = {}
@@ -92,7 +95,7 @@ function preparer ({ appelant = TITULAIRE, profils = [], permissions = [], avis 
         }
         const source = { properties: BIENS, profiles: profils, profile_permissions: permissions,
           ota_reviews: avis, bookings_snapshot: sejours, messages: messages,
-          menage_events: menages, access_codes: codes }[table] || []
+          menage_events: menages, access_codes: codes, property_locks: serrures }[table] || []
         const c = source.filter(l =>
           Object.entries(a.f).every(([k, v]) => String(l[k]) === String(v)) &&
           a.ins.every(f => f.v.includes(String(l[f.c]))) &&
@@ -583,4 +586,61 @@ test('LE TEST QUI COMPTE (S\u00c9CURIT\u00c9) : la fiche DESCEND les deux droits
   const titulaire = await appeler({ id: BIEN_A })
   assert.deepEqual(JSON.parse(JSON.stringify(titulaire.body.droits)),
     { modifier: true, publier: true })
+})
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Réglages V5, étape 3 — `codes_acces` : le bouton suit `reservations` en
+// écriture SEUL (Q13), et la règle de périmètre de la fenêtre (Q12).
+// ═══════════════════════════════════════════════════════════════════════════
+
+const SERRURE = (ref, lockId, user = TITULAIRE) => ({ id: 'pl-' + lockId + '-' + ref, user_id: TITULAIRE, property_id: ref, role: 'main', lock_id: lockId,
+  locks: { id: lockId, label: 'Porte', brand: 'igloohome', seam_device_id: 'dev-' + lockId, user_id: user } })
+
+test('codes_acces : le titulaire, avec une serrure rattachée → true ; sans serrure → false', async () => {
+  preparer({ serrures: [SERRURE(REF_A, 'lk-a')] })
+  assert.equal((await appeler({ id: BIEN_A })).body.codes_acces, true)
+  preparer({ serrures: [] })
+  assert.equal((await appeler({ id: BIEN_A })).body.codes_acces, false)
+})
+
+test('Q13 : un membre « réservations en écriture, réglages refusés » reçoit codes_acces = true, et le bloc serrures reste REFUSÉ', async () => {
+  const p = profilDe(TITULAIRE, MEMBRE)
+  preparer({ appelant: MEMBRE, profils: [p], permissions: [droitsDe(p.id, { reservations: 'write', reglages: 'none' })], serrures: [SERRURE(REF_A, 'lk-a')] })
+  const r = await appeler({ id: BIEN_A })
+  assert.equal(r.code, 200)
+  assert.equal(r.body.codes_acces, true)
+  assert.ok(r.body.refuses.includes('serrures'))
+  assert.equal(r.body.serrures, null)
+})
+
+test('codes_acces : un membre en LECTURE sur les réservations reçoit false — et la serrure n\'est même pas lue pour lui', async () => {
+  const p = profilDe(TITULAIRE, MEMBRE)
+  const { vus } = preparer({ appelant: MEMBRE, profils: [p], permissions: [droitsDe(p.id, { reservations: 'read', reglages: 'none' })], serrures: [SERRURE(REF_A, 'lk-a')] })
+  const r = await appeler({ id: BIEN_A })
+  assert.equal(r.body.codes_acces, false)
+  assert.ok(!vus.some(a => a.table === 'property_locks'), 'aucune lecture des serrures pour un profil sans le droit')
+})
+
+test('Q12 : un membre limité à La bulle → false si la seule serrure est AUSSI rattachée à un autre logement ; le titulaire → true', async () => {
+  const p = profilDe(TITULAIRE, MEMBRE)
+  const serrures = [SERRURE(REF_A, 'lk-commune'), SERRURE(REF_B, 'lk-commune')]
+  preparer({ appelant: MEMBRE, profils: [p], serrures,
+    permissions: [droitsDe(p.id, { reservations: 'write', property_scope: 'selected', property_ids: [BIEN_A], property_refs: [REF_A] })] })
+  assert.equal((await appeler({ id: BIEN_A })).body.codes_acces, false)
+  preparer({ serrures })
+  assert.equal((await appeler({ id: BIEN_A })).body.codes_acces, true)
+})
+
+test('codes_acces : la serrure d\'un AUTRE compte rattachée au logement ne compte pas (constat 1)', async () => {
+  preparer({ serrures: [SERRURE(REF_A, 'lk-volee', ETRANGER)] })
+  assert.equal((await appeler({ id: BIEN_A })).body.codes_acces, false)
+})
+
+test('codes_acces : une panne de lecture des serrures ne fait pas tomber la fiche — le bouton ne s\'affiche pas', async () => {
+  preparer({ serrures: [SERRURE(REF_A, 'lk-a')], enPanne: { property_locks: 'timeout' } })
+  const r = await appeler({ id: BIEN_A })
+  assert.equal(r.code, 200)
+  // `null` : « on n'a pas pu vérifier », distinct de « rien à gérer » (false).
+  assert.equal(r.body.codes_acces, null)
 })

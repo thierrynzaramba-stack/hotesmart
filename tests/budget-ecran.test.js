@@ -123,7 +123,19 @@ const ATTENDU = {
     // n'en lancent pas deux. Revenir sur une pastille deja vue ne coute rien.
     // ⚠ NI L'UN NI L'AUTRE N'EST DANS LE BUDGET DU PREMIER AFFICHAGE : il
     // reste a DEUX appels, et c'est ce que le test du chargement garde.
-    '/api/ecran/revenus-annee': 2,
+    // ⚠ UN TROISIEME SITE LE 25 NOVEMBRE 2026, et voici les deux reponses que
+    // ce test exige avant de l'inscrire (spec-revenus-comparables §7) :
+    //   A QUOI IL SERT : `chargerDetailComparables` — le DETAIL de chaque
+    //   comparable d'UN logement (decisions D1-D3 de Thierry : un tableau,
+    //   une ligne par comparable, les 12 derniers mois et les 3 prochains),
+    //   au clic sur « Afficher » dans la legende.
+    //   POURQUOI IL N'ENTRE PAS DANS LA BANDE : la bande part au clic sur la
+    //   pastille, et la plupart des regards s'arretent a elle. Y joindre le
+    //   detail ferait payer a chaque pastille quinze mois par comparable que
+    //   personne n'a demandes. Et il ne depend pas de l'annee affichee (il
+    //   glisse avec le jour) : une fois par logement et par session.
+    // ⚠ IL N'EST PAS NON PLUS DANS LE PREMIER AFFICHAGE : deux appels.
+    '/api/ecran/revenus-annee': 3,
     // ⚠ UN DE PLUS, LE 29 OCTOBRE 2026, ET VOICI LES DEUX REPONSES QUE CE TEST
     // EXIGE AVANT DE L'INSCRIRE.
     //   A QUOI IL SERT : la SUITE du bloc « Derniers avis », trois par trois,
@@ -155,7 +167,13 @@ const ATTENDU = {
   'pages/calendrier.html': {
     '/api/calendar': 3,              // GET l'ecran, POST save, POST fermetures
     '/api/messages': 1,              // la fiche d'une resa : le fil du sejour
-    '/api/reservation-directe': 3,   // creer, modifier, annuler — des ACTIONS
+    // creer, modifier, annuler — des ACTIONS ; puis, depuis le 4 decembre 2026
+    // (spec annuler-rembourser §10), l'APERCU et l'annulation remboursee d'une
+    // vente du moteur. Les deux partent AU CLIC, jamais a l'ouverture de la
+    // fiche : des montants payes se relisent au geste, ils n'entrent pas dans
+    // l'appel d'ecran (interdit de cache, point 3). Un test d'execution le
+    // garde : tests/annulation-moteur-fiche.test.js (« aucun appel de plus »).
+    '/api/reservation-directe': 5,
     '/api/yield-pilote': 1,          // la fenetre du pilote, par bien pilote
     // ⚠ ET CELUI-CI NE PART QUE SUR UN GESTE. C'est toute la condition de
     // l'exception datee du 28 octobre 2026 (spec-yf-bouton-calendrier §6 bis) :
@@ -163,7 +181,18 @@ const ATTENDU = {
     // partirait avec la page, ce serait le defaut mesure le 22 octobre sur
     // l'accueil — un appel par bien, 72 requetes, 586 Ko. Un test d'execution
     // le garde en plus de celui-ci : tests/yf-bouton-calendrier.test.js.
-    '/api/yield-menu': 1
+    '/api/yield-menu': 1,
+    // ⚠ LA FACTURE DU VOYAGEUR, ET ELLE NE PART QU'AU CLIC (11 novembre 2026,
+    // etape 2b du lot facture). Les deux reponses que ce test exige :
+    //   A QUOI IL SERT : les GESTES de l'hote sur la facture, depuis la fiche
+    //   d'une reservation — envoyer le lien, copier un lien, remplir a la place
+    //   du voyageur. UN site d'appel (`posterFacture`) pour les trois.
+    //   POURQUOI IL N'ENTRE PAS DANS L'APPEL D'ECRAN : ce sont des ECRITURES,
+    //   declenchees par un geste. L'ETAT de la facture, lui, arrive dans la
+    //   reponse que la fiche lit deja (`/api/calendar?booking=`) : aucun appel
+    //   de plus a l'ouverture de la fiche (mesure AVANT/APRES dans
+    //   docs/specs/spec-facture-voyageur.md §9).
+    '/api/factures-voyageur': 1
   },
   // ⚠ LA PAGE AVIS ENTRE DANS CE TEST LE 8 NOVEMBRE 2026, avec sa refonte V5
   // (docs/specs/avis-v5). Mesure AVANT en production le meme jour : 3 appels
@@ -200,28 +229,19 @@ const ATTENDU = {
     '/api/ecran/charges': 1, // l'ecran en un appel (et « Afficher plus », et les relectures apres un geste)
     '/api/charges': 1        // les GESTES seulement : envoi, confirmer, valider, trancher, supprimer, consulter
   },
-  // ⚠ LES PAGES OUTILS INTÉGRÉES AU SOCLE V5 (15 novembre 2026,
-  // docs/specs/spec-integration-v5-lot-1.md). Leurs sites d'appel sont
-  // IDENTIQUES à ceux d'avant l'intégration (mesuré sur 082d376e) : le lot
-  // change la forme, pas les appels. Elles n'ont pas d'endpoint d'écran — il
-  // demanderait un fichier api/, hors du lot (spec §6, point 1). Ce que le lot
-  // retire du chargement, ce sont les lectures de l'ancienne barre latérale,
-  // qui ne passaient pas par /api et que ce test ne voit donc pas : elles sont
-  // MESURÉES en exécutant la page (tests/outils/mesurer-pages-outils.js).
-  'apps/serrures/index.html': {
-    '/api/serrures': 7       // config au chargement ; serrures et codes au clic sur l'onglet ; enregistrer, basculer, générer, supprimer : des gestes
-  },
-  'apps/sms/index.html': {
-    '/api/sms': 5            // config au chargement ; historique au clic sur l'onglet ; enregistrer, basculer, envoyer : des gestes
-  },
-  'pages/connexions.html': {
-    '/api/beds24-setup': 3,  // état au chargement ; connecter et renouveler : des gestes
-    '/api/channel-property': 1, // les biens éligibles, au chargement
-    '/api/channel-connect': 1,  // la fenêtre EN SOMMEIL (option B), ouverte par aucun bouton
-    '/api/sms': 5            // config et expéditeurs au chargement ; clé, expéditeur, bascule : des gestes
-  },
-  'pages/abonnement.html': {
-    '/api/stripe': 3         // essai, annulation, portail : des gestes, jamais au chargement
+  // ⚠ LA PAGE RÉSERVATION DIRECTE ENTRE DANS CE TEST LE 13 DÉCEMBRE 2026, avec
+  // son passage en V5 (spec-pages-v5.md §3.3). Mesure AVANT en production le
+  // même jour : 9 appels au chargement (`membres`, `booking-links`, et
+  // 7 lectures Supabase de l'ancien menu). APRÈS : UN site d'appel, une
+  // constante `API` qui sert la liste au chargement ET les gestes (créer,
+  // renommer, coefficient, révoquer, conditions) — eux ne partent qu'au clic.
+  // ⚠ RÈGLE 19 : CETTE LIGNE EST VERTE CONTRE L'ANCIENNE PAGE (mesuré sur
+  // `44d6a75a`), parce que son script n'avait déjà qu'un site d'appel : ses
+  // huit autres appels venaient de `components/sidebar.js`, que ce test ne lit
+  // pas. C'est une garde de NON-RÉGRESSION ; le gain se mesure en recette
+  // (Resource Timing, spec §3.3 point 8), pas ici.
+  'apps/reservation-directe/index.html': {
+    '/api/booking-links': 1
   },
   // ⚠ LES ÉCRANS DU MARCHÉ (YieldFlow) INTÉGRÉS AU SOCLE V5 (15 novembre 2026,
   // docs/specs/spec-integration-v5-lot-2.md, sous-lot 2a). Lecture seule, des

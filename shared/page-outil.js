@@ -135,8 +135,9 @@ export function tHtml (t, cle, vars = {}) {
 
 // ─── La coquille V5 : barre du haut, menu ≡, barre du bas ───────────────────
 // Les MÊMES droits que les écrans V5 (appel de pages/aujourdhui.html) :
-// Réglages au titulaire, Avis selon le droit, la section Outils de
-// `HSNav.outils` (une seule liste, shared/nav.js). Le sélecteur de compte n'a
+// Réglages au titulaire, Avis selon le droit. ⚠ Plus de section « Outils » :
+// le menu ≡ l'a perdue (Réglages V5, étape 3 ; YieldFlow est un lien de la
+// page Calendrier), et `HSNav.outils` avec elle. Le sélecteur de compte n'a
 // rien de propre aux pages outils : il est celui du menu.
 export function monterCoquille (o) {
   const { HSNav, I18n, session, compte, deconnexion, titre } = o
@@ -148,8 +149,7 @@ export function monterCoquille (o) {
   HSNav.renderMenu({
     comptes: compte.comptes(), compteActif: compte.compteCourant(),
     onCompte: id => compte.basculerVers(id), onDeconnexion: deconnexion,
-    reglages: compte.estTitulaire(), avis: compte.peutLire('avis'),
-    outils: HSNav.outils({ peutLire: compte.peutLire, titulaire: compte.estTitulaire() })
+    reglages: compte.estTitulaire(), avis: compte.peutLire('avis')
   })
   HSNav.render({ peutLire: compte.peutLire })
   I18n.apply(document)

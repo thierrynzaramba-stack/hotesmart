@@ -17,6 +17,22 @@ const { classerUnAvis } = require('../lib/cron-reviews-classify')
 const { sansArchives, COLONNE: COLONNE_ARCHIVE } = require('../lib/biens-vivants')
 const { ratioProprete, notesDuPerimetre, periodeNormalisee, borneDepuis, PERIODES } = require('../lib/stats-avis')
 const { assemblerCartes } = require('../lib/avis/cartes')
+const traductionAvis = require('../lib/avis/traduction')
+// Les langues de lecture des traductions d'avis (spec spec-traduction-avis).
+const LANGUES_LECTURE = traductionAvis.LANGUES
+// La relation `avis_traductions` absente du schema (migration du 11 novembre
+// 2026 pas encore appliquee) : PostgREST rend PGRST200 pour une ressource
+// embarquee inconnue ; la table ou la fonction absentes ont leurs propres codes.
+const traductionAbsente = (e) => !!e && (String(e.code) === 'PGRST200' || traductionAvis.migrationAbsente(e))
+// Le repli se DIT, une fois par instance (revue du lot, constat 6) : une
+// relation que PostgREST ne verrait jamais ferait disparaitre les traductions
+// et couterait une requete par page, sans un mot.
+let repliTraductionDit = false
+const direRepliTraduction = (e) => {
+  if (repliTraductionDit) return
+  repliTraductionDit = true
+  console.warn('[avis] traductions illisibles, page servie sans elles :', e && (e.code || e.message))
+}
 const { origineALaPublication, ecrireAvecOrigine } = require('../lib/avis/origine')
 const { chargerGrille, criteresPour, deciderStatut, enregistrerReponses, abandonner, journaliser, hoteARepondu, marquerEvalueeAilleurs } = require('../lib/avis/evaluations')
 const { GRILLE_DEFAUT, CATEGORIES, REMPLI_PAR, validerGrille, estNegatif } = require('../lib/avis/notes-evaluation')
@@ -542,11 +558,12 @@ async function evaluationsLister (req, res, garde) {
 }
 
 // Les sejours d'une liste de reservations : voyageur, dates, et qui a fait le
-// menage. Lectures GROUPEES par paquets (une liste `in` de plusieurs centaines
+// menage qui les a PREPARES. Lectures GROUPEES par paquets (une liste `in` de plusieurs centaines
 // d'identifiants depasserait la longueur d'URL), toutes cloisonnees au compte.
 // ⚠ UNE PANNE ICI N'EMPECHE PAS LA LISTE : les champs manquent, l'hote voit ses
 // cartes — la raison va au journal.
 const PAQUET_UIDS = 100
+const LOT_PREPARES = 500
 async function sejoursDe (userId, uidsBruts) {
   const parSejour = new Map()
   const uids = [...new Set((uidsBruts || []).filter(Boolean).map(String))]
@@ -558,16 +575,9 @@ async function sejoursDe (userId, uidsBruts) {
     const ko = rs.find(r => r.error)
     return ko ? { data: null, error: ko.error } : { data: rs.flatMap(r => r.data || []), error: null }
   }
-  const [snaps, menages] = await Promise.all([
-    lire(p => supabase.from('bookings_snapshot').select('booking_id, snapshot').eq('user_id', userId).in('booking_id', p)),
-    // Le menage le plus RECENT d'un depart donne le nom (un ordre, pour que ce
-    // soit le meme a chaque lecture).
-    lire(p => supabase.from('menages').select('booking_id, provider_id, status, created_at').eq('user_id', userId).in('booking_id', p).neq('status', 'cancelled')
-      .order('created_at', { ascending: true })),
-  ])
-  for (const [nom, r] of [['reservations', snaps], ['menages', menages]]) {
-    if (r.error) console.error(`[avis] liste : ${nom} illisibles`, r.error.message)
-  }
+  // ⚠ `property_id` : le bien du sejour, pour trouver le menage qui l'a PREPARE.
+  const snaps = await lire(p => supabase.from('bookings_snapshot').select('booking_id, property_id, snapshot').eq('user_id', userId).in('booking_id', p))
+  if (snaps.error) console.error('[avis] liste : reservations illisibles', snaps.error.message)
   for (const s of snaps.data || []) {
     const sp = s.snapshot || {}
     const prenom = String(sp.firstName || '').trim()
@@ -578,18 +588,46 @@ async function sejoursDe (userId, uidsBruts) {
       depart: sp.departure ? String(sp.departure).slice(0, 10) : null,
     })
   }
-  // Qui a fait le menage : la prestataire du menage de ce depart.
-  const menagesTries = (menages.data || []).slice().sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')))
-  const prov = [...new Set(menagesTries.map(m => m.provider_id).filter(Boolean))]
-  const { data: personnes, error: eP } = prov.length
-    ? await supabase.from('profiles').select('id, first_name, last_name').eq('account_user_id', userId).in('id', prov)
-    : { data: [], error: null }
-  if (eP) console.error('[avis] liste : prestataires illisibles', eP.message)
-  const nomDePersonne = new Map((personnes || []).map(p => [p.id, [p.first_name, p.last_name].filter(Boolean).join(' ')]))
-  for (const m of menagesTries) {
-    const c = parSejour.get(String(m.booking_id)) || {}
-    if (m.provider_id && nomDePersonne.get(m.provider_id)) c.menagePar = nomDePersonne.get(m.provider_id)
-    parSejour.set(String(m.booking_id), c)
+  // ⚠ QUI A FAIT LE MENAGE = CELLE QUI A PREPARE LE SEJOUR (decision de Thierry
+  // du 6 decembre 2026 : « l'avis proprete compte pour la personne qui a fait le
+  // menage avant l'arrivee du locataire, point »). Ce n'est plus la personne du
+  // menage du DEPART de ce voyageur : celle-la nettoyait apres lui, et la carte
+  // aurait nomme Regina pendant que le compteur attribuait l'avis a Ana.
+  // ⚠ LA REGLE N'EST PAS RECOPIEE ICI : `preparateurs_des_sejours` passe par
+  // `menage_prepare`, la fonction meme qui pose `ota_reviews.menage_id`
+  // (migrations/2026-12-06-avis-menage-prepare.sql). Une lecture pour la page.
+  // ⚠ UNE PANNE, OU LA MIGRATION ABSENTE, N'EMPECHE PAS LA LISTE : la carte perd
+  // seulement le nom — elle ne retombe pas sur la personne du depart, qui serait
+  // fausse.
+  // ⚠ UNE DATE INVALIDE FAIT LEVER LA LECTURE ENTIERE (`jsonb_to_recordset`
+  // vers `date`, constat 5 de la seconde revue) : une seule arrivee corrompue
+  // effacait tous les noms de la page. On n'envoie que des jours qui font
+  // l'aller-retour — « 2026-02-30 » devient « 2026-03-02 » en JS, il est ecarte.
+  const jourValide = (x) => /^\d{4}-\d{2}-\d{2}$/.test(x) &&
+    !Number.isNaN(Date.parse(x + 'T00:00:00Z')) && new Date(x + 'T00:00:00Z').toISOString().slice(0, 10) === x
+  const aPreparer = (snaps.data || [])
+    .map(s => ({ booking_id: String(s.booking_id), bien: s.property_id == null ? null : String(s.property_id),
+                 arrivee: (s.snapshot && s.snapshot.arrival) ? String(s.snapshot.arrival).slice(0, 10) : null }))
+    .filter(x => x.bien && x.arrivee && jourValide(x.arrivee))
+  // ⚠ PAR LOTS DE 500 SEJOURS : une fonction qui rend des lignes est bornee par
+  // `db-max-rows` (1000) comme une table, SANS erreur. Un lot rend au plus une
+  // ligne par sejour, donc il ne peut pas atteindre la borne.
+  const lotsPrep = []
+  for (let i = 0; i < aPreparer.length; i += LOT_PREPARES) lotsPrep.push(aPreparer.slice(i, i + LOT_PREPARES))
+  const rsPrep = await Promise.all(lotsPrep.map(l => supabase.rpc('preparateurs_des_sejours', { p_user: userId, p_sejours: l })))
+  // ⚠ UN LOT EN PANNE N'EFFACE PAS LES AUTRES : ses cartes perdent seulement
+  // le nom, et la raison va au journal.
+  for (const r of rsPrep) {
+    if (r.error) console.error('[avis] liste : menages prepares illisibles', r.error.message)
+  }
+  // Le nom vient de la fonction elle-meme (jointure sur le profil du compte) :
+  // un aller-retour de moins, et la meme mise en forme qu'avant.
+  for (const r of rsPrep.filter(x => !x.error).flatMap(x => x.data || [])) {
+    const nom = [r.prenom, r.nom].filter(Boolean).join(' ')
+    if (!r.reservation || !nom) continue
+    const c = parSejour.get(String(r.reservation)) || {}
+    c.menagePar = nom
+    parSejour.set(String(r.reservation), c)
   }
   return parSejour
 }
@@ -665,6 +703,9 @@ async function cartesLister (req, res, garde) {
   }
   const voitSejours = !garde.contexte || peutLire(garde.contexte, 'reservations', null)
   const avecAnciens = String(req.query?.anciens || '') === '1'
+  // La langue de lecture (spec avis-v5 spec-traduction-avis.md §3.3) : seule la
+  // traduction de CETTE langue est servie. Une valeur inconnue vaut le francais.
+  const langue = LANGUES_LECTURE.includes(String(req.query?.langue || '')) ? String(req.query.langue) : 'fr'
 
   // Les evaluations du perimetre. ⚠ `origine_texte` arrive avec la migration du
   // 8 octobre : avant elle, on relit sans, et l'origine se deduit du statut.
@@ -680,20 +721,33 @@ async function cartesLister (req, res, garde) {
   if (ev.error) return res.status(503).json({ error: 'Évaluations illisibles', detail: ev.error.message })
 
   // Les avis du perimetre, PAGINES (jamais tronques en silence a 1000 lignes).
+  // ⚠ LA TRADUCTION EST EMBARQUEE DANS LA MEME LECTURE (`avis_traductions` par
+  // sa cle etrangere) : aucune requete de plus (spec spec-traduction-avis §5).
+  // Avant la migration du 11 novembre 2026, la relation n'existe pas : on relit
+  // SANS, une fois, et la page reste juste — sans traduction.
   const avis = []
+  let avecTraduction = true
   for (let debut = 0; debut < MAX_AVIS_CARTES; debut += PAGE_AVIS) {
-    let q = supabase.from('ota_reviews')
-      // ⚠ Sans le droit `reservations`, le nom et les dates ne sont meme pas
-      // LUS (regle de CHAMPS_AVEC_SEJOUR) ; la reservation reste lue, elle range
-      // l'avis dans la carte de son sejour.
-      // ⚠ `content_private` est lu ICI SEULEMENT (voir CHAMPS) : chaque avis
-      // passe ensuite par `avisPourCarte`, qui ne montre rien d'un avis masque.
-      .select(`${CHAMPS}, content_private, booking_uid, ${voitSejours ? 'stay_start, stay_end, guest_name, ' : ''}cache:raw->attributes->is_hidden`)
-      .eq('user_id', userId).neq('statut', 'ignore')
-    if (bienDemande) q = q.eq('property_id_ref', bienDemande)
-    else if (filtre) q = q.or(filtre)
-    const { data, error } = await q.order('received_at', { ascending: false, nullsFirst: false }).order('id', { ascending: true })
-      .range(debut, debut + PAGE_AVIS - 1)
+    const lirePage = (traduite) => {
+      let q = supabase.from('ota_reviews')
+        // ⚠ Sans le droit `reservations`, le nom et les dates ne sont meme pas
+        // LUS (regle de CHAMPS_AVEC_SEJOUR) ; la reservation reste lue, elle range
+        // l'avis dans la carte de son sejour.
+        // ⚠ `content_private` est lu ICI SEULEMENT (voir CHAMPS) : chaque avis
+        // passe ensuite par `avisPourCarte`, qui ne montre rien d'un avis masque.
+        .select(`${CHAMPS}, content_private, booking_uid, ${voitSejours ? 'stay_start, stay_end, guest_name, ' : ''}cache:raw->attributes->is_hidden${traduite ? ', traduction:avis_traductions(empreinte, textes)' : ''}`)
+        .eq('user_id', userId).neq('statut', 'ignore')
+      if (bienDemande) q = q.eq('property_id_ref', bienDemande)
+      else if (filtre) q = q.or(filtre)
+      return q.order('received_at', { ascending: false, nullsFirst: false }).order('id', { ascending: true })
+        .range(debut, debut + PAGE_AVIS - 1)
+    }
+    let { data, error } = await lirePage(avecTraduction)
+    if (error && avecTraduction && traductionAbsente(error)) {
+      direRepliTraduction(error)
+      avecTraduction = false
+      ;({ data, error } = await lirePage(false))
+    }
     if (error) {
       console.error('[avis] cartes : lecture echec:', error.message)
       return res.status(500).json({ error: 'Lecture impossible' })
@@ -723,7 +777,7 @@ async function cartesLister (req, res, garde) {
   // Les sejours, pour les seules cartes servies : on assemble une premiere fois
   // sans eux pour savoir lesquelles partent, puis on lit leurs sejours.
   const maintenant = Date.now()
-  const sansSejours = assemblerCartes({ evaluations: ev.data || [], avis, nomBien, voitSejours, maintenant })
+  const sansSejours = assemblerCartes({ evaluations: ev.data || [], avis, nomBien, voitSejours, maintenant, langue })
   // ⚠ LES DETECTIONS DES ANCIENS SONT SERVIES MEME SECTION FERMEE (revue du lot
   // Avis V5, constat 5) : la page les range dans « À traiter », et une bulle
   // qui dirait « Rien ne vous attend » pendant qu'un message de voyageur ecrit
@@ -733,7 +787,7 @@ async function cartesLister (req, res, garde) {
   const servies = [...sansSejours.attente, ...sansSejours.recents, ...(avecAnciens ? sansSejours.anciens : aTraiterAnciens(sansSejours.anciens))]
   const uids = servies.map(c => (c.cle.startsWith('sejour:') ? c.cle.slice(7) : null)).filter(Boolean)
   const sejours = await sejoursDe(userId, uids)
-  const cartes = assemblerCartes({ evaluations: ev.data || [], avis, sejours, nomBien, voitSejours, maintenant })
+  const cartes = assemblerCartes({ evaluations: ev.data || [], avis, sejours, nomBien, voitSejours, maintenant, langue })
 
   // ⚠ LES TROIS CHIFFRES SONT LUS, PLUS CALCULES (lot Avis V5, etape 2 ; spec
   // avis-v5 §10.5). Ils viennent de `resume_bien_avis`, calcule a 06:00 et

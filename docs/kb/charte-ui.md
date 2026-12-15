@@ -112,7 +112,38 @@ pas — et le dire est la seule façon de ne pas refaire la même erreur.
 socle.** Les rouges y sont des hexas en dur dans les pages
 (`#B02A37`, `#842029`, `#FDECEA` dans `apps/yield/prix.html`, non jetonnés).
 
-## 3. L'échelle d'encre des cinq niveaux
+## 3. L'échelle des cinq niveaux — bleu acier depuis le 30 novembre 2026
+
+⚠ **DÉCISION DE THIERRY, 30 NOVEMBRE 2026**, à la recette de la frise : « la
+couleur des niveaux de prix ne va pas finalement, l'affichage est terne ».
+Trois palettes montrées côte à côte, il choisit **les bleus seuls** ; puis, sur
+une proposition dessinée qui règle les deux conflits (le bleu réservé au
+cliquable, et les bleus déjà présents sur la Prédiction de prix) : « ok ».
+Décision, mesures et inventaire : `docs/specs/spec-palette-niveaux-bleue.md`.
+
+| jeton | valeur | niveau | encre YieldFlow | contraste | encre V5 | contraste |
+|---|---|---|---|---|---|---|
+| `--niveau-1` | `#DCE5EE` | 1 · Base | `--text` | 13,66:1 | `--niveau-5` | 9,15:1 |
+| `--niveau-2` | `#AFC9DF` | 2 · Moyen | `--text` | 10,15:1 | `--niveau-5` | 6,79:1 |
+| `--niveau-3` | `#7DA9CE` | 3 · Haut | `--text` | 6,99:1 | `--niveau-5` | 4,68:1 |
+| `--niveau-4` | `#335E85` | 4 · Très haut | `--bg` | 6,82:1 | `--niveau-1` | 5,35:1 |
+| `--niveau-5` | `#1C3A5A` | 5 · Exceptionnel | `--bg` | 11,65:1 | `--niveau-1` | 9,15:1 |
+
+- **Règle 3 réécrite** : ambre, vert, rouge inchangés ; les niveaux sont **une
+  teinte, bleu acier** (200-220°, saturation ≤ 60 %), jamais le bleu vif des
+  actions (`--blue`, 83 %). La réserve du 28 octobre se **précise** : le bleu
+  vif reste aux actions et aux liens.
+- Règles 1, 2, 4 et 5 **inchangées**.
+- **Le niveau 4 change d'encre** (clair) et de **liseré** (`--niveau-1`).
+- **La Prédiction de prix quitte ses bleus** : séjour à l'encre, « pas encore
+  ouverte » en gris pointillé, légende « à vendre » en gris neutre.
+- **Le test « ces valeurs n'apparaissent que dans les fichiers nommés »
+  revient** : un gris n'était pas distinctif, un bleu l'est.
+
+Ce qui suit est **l'historique** de l'échelle d'encre (3 au 30 novembre 2026),
+gardé parce que ses mesures expliquent les règles.
+
+### Historique — l'échelle d'encre des cinq niveaux (3 au 30 novembre 2026)
 
 ⚠ **CHOIX DÉFINITIF DE THIERRY, 3 novembre 2026, de sa main** : « Échelle
 d'encre : choix définitif. Elle remplace le prune ET l'orange ; aucune autre
@@ -269,10 +300,15 @@ n'avaient besoin ni d'en prendre, ni d'en garder une.
 La durée de vie de cette réservation est elle-même la leçon : **une couleur
 réservée se paie en place**, et les niveaux n'avaient pas besoin d'en prendre.
 
-## 3 bis. L'échelle « température du marché » (4 niveaux, distincte)
+## 3 bis. L'échelle « température du marché » (4 paliers)
 
-`shared/temperature-calendrier.js`, injectée par le module. **Seule
-échelle du dépôt qui déclare aussi sa couleur de texte.**
+⚠ **DEPUIS LE 3 NOVEMBRE 2026, ELLE N'A PLUS DE COULEURS PROPRES** : ses quatre
+paliers sont des **renvois** aux niveaux (Creux = 1, modéré = 3, favorable = 4,
+Pic = 5), avec replis égaux à la source. Depuis le **30 novembre 2026** elle est
+donc en **bleu acier** avec eux ; le palier « favorable » prend l'encre et le
+liseré clairs. Le tableau ci-dessous est **l'historique** d'avant le 3 novembre.
+
+`shared/temperature-calendrier.js`, injectée par le module.
 
 | niveau | fond | texte |
 |---|---|---|

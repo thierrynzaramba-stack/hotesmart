@@ -109,11 +109,13 @@
   // options.onCompte(id)   : bascule (la page se recharge)
   // options.onDeconnexion()
   // options.reglages / options.avis : afficher ces entrées (droits)
-  // options.outils : [{ href, key, icon }] — section « Outils » PROVISOIRE
-  //   (décision de Thierry, 10 octobre 2026) : les écrans qui n'ont pas encore
-  //   rejoint un onglet V5. Chaque lot retire la ligne de l'outil qu'il fusionne
-  //   (YieldFlow → Calendrier, Réservation directe et Connexions → Logements…).
-  //   Une page la prend dans `HSNav.outils(…)`, ci-dessous, et ne la recopie pas.
+  // options.directe : l'entrée « Réservation directe » (titulaire seul, comme
+  //   l'app) ; par défaut `options.reglages`, comme `options.charges`.
+  // ⚠ PLUS DE SECTION « OUTILS » (Réglages V5, étape 3 ; spec-reglages-v5.md
+  //   §15.1). Elle était PROVISOIRE depuis le 10 octobre 2026 : YieldFlow est
+  //   un lien de la page Calendrier (D2), Serrures, SMS, Connexions et
+  //   Abonnement sont des rubriques de Réglages (D3), et Réservation directe
+  //   garde une entrée à elle (Q4).
   function renderMenu(options = {}) {
     const bouton = document.querySelector('[data-menu-toggle]');
     const panneau = document.querySelector('[data-menu]');
@@ -131,12 +133,6 @@
         }).join('')}</select>
         ${actif && !actif.titulaire ? '<span class="caption muted" data-i18n="nav.account_shared"></span>' : ''}`);
     }
-    const outils = options.outils || [];
-    if (outils.length) {
-      parts.push(`<span class="menu__label caption muted" data-i18n="nav.tools"></span>`);
-      for (const o of outils) parts.push(`<a class="menu__item" href="${esc(o.href)}">${icon(o.icon)}<span data-i18n="${esc(o.key)}"></span></a>`);
-      parts.push(`<span class="menu__label caption muted" data-i18n="nav.account_menu"></span>`);
-    }
     if (options.reglages) parts.push(`<a class="menu__item" href="/settings">${icon('i-settings')}<span data-i18n="nav.settings"></span></a>`);
     if (options.avis) parts.push(`<a class="menu__item" href="/avis">${icon('i-review')}<span data-i18n="nav.reviews"></span></a>`);
     // Le compte de charges : titulaire seul (Q9). `options.charges` vaut par
@@ -145,6 +141,10 @@
     // elles-mêmes. ⚠ Le masquage ne protège rien : /api/ecran/charges et
     // /api/charges refusent un membre en 403 (spec du compte de charges §13.4).
     if (options.charges ?? options.reglages) parts.push(`<a class="menu__item" href="/charges">${icon('i-euro')}<span data-i18n="nav.charges"></span></a>`);
+    // ⚠ Le masquage ne protège rien ici non plus : l'app Réservation directe
+    // et ses endpoints refusent un membre (domaine `facturation`, non
+    // délégable).
+    if (options.directe ?? options.reglages) parts.push(`<a class="menu__item" href="/apps/reservation-directe">${icon('i-calendar')}<span data-i18n="nav.direct"></span></a>`);
     parts.push(`<a class="menu__item" href="/guide">${icon('i-help')}<span data-i18n="nav.help"></span></a>`);
     parts.push(`<div class="menu__item">${icon('i-globe')}<span data-menu-langue></span></div>`);
     parts.push(`<button type="button" class="menu__item" data-menu-sortie>${icon('i-logout')}<span data-i18n="nav.logout"></span></button>`);
@@ -166,40 +166,27 @@
     document.addEventListener('keydown', e => { if (e.key === 'Escape') fermer(); });
   }
 
-  // ⚠ LA SECTION « OUTILS » A UN SEUL ENDROIT : ICI (intégration V5, lot 1,
-  // 15 novembre 2026). Elle était RECOPIÉE dans chaque écran V5 qui monte le
-  // menu — sept copies mesurées sur main 082d376e (aujourdhui, calendrier,
-  // menages, messages, logements, logement, logement-nouveau). Les pages outils
-  // intégrées la prennent ici ; les sept copies restent en place cette nuit et
-  // seront remplacées par cet appel dans un lot à part. D'ici là,
-  // tests/integration-v5-lot-1.test.js exige qu'elles disent EXACTEMENT ce
-  // que dit cette liste — adresse, clé, icône, droit, ordre — et
-  // tests/nav-i18n-cles.test.js que leurs clés existent dans les trois
-  // langues : une copie qui divergerait rougit.
-  // Les droits sont ceux des copies : YieldFlow suit `reservations` en lecture
-  // (l'app est délégable), les autres restent au titulaire, comme dans
-  // l'ancienne barre latérale. ⚠ Masquer une entrée ne ferme pas la page :
-  // chacune refuse elle-même un compte partagé, et son endpoint garde.
-  const OUTILS = [
-    { href: '/apps/yield', key: 'nav.tool_yield', icon: 'i-price', domaine: 'reservations' },
-    { href: '/apps/serrures', key: 'nav.tool_locks', icon: 'i-key', titulaire: true },
-    { href: '/apps/sms', key: 'nav.tool_sms', icon: 'i-send', titulaire: true },
-    { href: '/apps/reservation-directe', key: 'nav.tool_direct', icon: 'i-calendar', titulaire: true },
-    { href: '/connexions', key: 'nav.tool_connections', icon: 'i-link', titulaire: true },
-    { href: '/abonnement', key: 'nav.tool_billing', icon: 'i-euro', titulaire: true }
-  ];
-  // droits.peutLire(domaine), droits.titulaire : ceux de shared/compte-courant.js.
-  // Sans droits fournis, AUCUN outil : une entrée de trop est un lien vers un
-  // refus, une entrée de moins se remarque.
-  function outils(droits = {}) {
-    const peutLire = typeof droits.peutLire === 'function' ? droits.peutLire : () => false;
-    const titulaire = droits.titulaire === true;
-    return OUTILS
-      .filter(o => (o.titulaire ? titulaire : peutLire(o.domaine)))
-      .map(({ href, key, icon }) => ({ href, key, icon }));
-  }
+  window.HSNav = { render, renderLangSelector, renderMenu };
+})();
 
-  window.HSNav = { render, renderLangSelector, renderMenu, outils };
+/* ============================================================
+   L'APPLICATION ANDROID SE RECONNAÎT AU DÉMARRAGE (PWA lot 5, « consultation
+   seule ») — règle et raisons : shared/app-android.js.
+
+   ⚠ POURQUOI ICI, ET EN SCRIPT CLASSIQUE. Le Play Store ouvre l'accueil
+   (`/dashboard`), et c'est le SEUL document dont le référent dit
+   `android-app://com.hotesmart.app`. Sans session, son module renvoie vers la
+   connexion avant d'avoir rien noté, et le référent est perdu pour toute la
+   session de l'application. nav.js s'exécute AVANT les modules de la page : il
+   note le fait à temps. La règle est la même que `vientDeLApplication`, et
+   tests/app-android.test.js le vérifie en exécutant les deux.
+   ============================================================ */
+(() => {
+  try {
+    const r = String(document.referrer || '');
+    const app = 'android-app://com.hotesmart.app';
+    if (r === app || r.startsWith(app + '/')) sessionStorage.setItem('hs_app_android', '1');
+  } catch (e) { /* stockage refusé : la page relira le référent elle-même */ }
 })();
 
 /* ============================================================

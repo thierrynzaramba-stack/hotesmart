@@ -1,5 +1,16 @@
 // tests/palette-niveaux.test.js
-// L'ECHELLE D'ENCRE DES CINQ NIVEAUX EST UN ELEMENT DE STRUCTURE.
+// L'ECHELLE DES CINQ NIVEAUX EST UN ELEMENT DE STRUCTURE.
+//
+// ⚠⚠ DEPUIS LE 30 NOVEMBRE 2026, ELLE EST EN BLEU ACIER — decision de Thierry
+// a la recette de la frise : « la couleur des niveaux de prix ne va pas
+// finalement, l'affichage est terne ». Trois palettes montrees cote a cote, il
+// choisit les bleus seuls ; puis, sur une proposition dessinee (la barre de
+// sejour a l'encre, « pas encore ouverte » en gris pointille, la legende « a
+// vendre » en gris) : « ok ». Il leve lui-meme le « choix definitif » du
+// 3 novembre ci-dessous, garde dans ce fichier comme historique.
+// Decision et mesures : docs/specs/spec-palette-niveaux-bleue.md.
+//
+// HISTORIQUE (ce qui suit decrit l'echelle d'encre, 3 au 30 novembre 2026) :
 //
 // ⚠⚠ CHOIX DEFINITIF DE THIERRY, 3 NOVEMBRE 2026, mot pour mot : « Echelle
 // d'encre : choix definitif, de ma main. Elle remplace le prune ET l'orange ;
@@ -44,21 +55,26 @@ const COPIE_V5 = 'shared/theme.css'
 const SOURCES = [SOURCE, COPIE_V5]
 
 // ⚠ CINQ VALEURS, PAS DIX. Les palettes d'avant avaient un fond ET un accent
-// par niveau. L'echelle d'encre n'a que des densites : l'encre du texte est
-// --text ou --bg, le lisere est --niveau-4 ou --niveau-5. Aucun hexa neuf
-// n'entre nulle part, et c'est verifiable — voir le test des teintes.
+// par niveau. Ici, une valeur par niveau : l'encre du texte est --text ou
+// --bg, le lisere une autre valeur de la MEME echelle. Aucun hexa neuf
+// n'entre nulle part, et c'est verifiable — voir le test des valeurs.
+// ⚠ LE 30 NOVEMBRE 2026 : bleu acier, et le niveau 4 passe a l'encre CLAIRE
+// (le noir sur #335E85 tomberait a 2,55:1). Les niveaux 3 et 4 de l'apercu
+// montre a Thierry (#6F9FC6, #3F6F99) ont ete retouches pour que le chiffre
+// tienne 4,5:1 avec l'encre de l'echelle en V5 — dit avant de coder.
 const ECHELLE = [
-  { niveau: 'Base', jeton: 'niveau-1', valeur: '#F7F7F7', texte: 'var(--text)' },
-  { niveau: 'Moyen', jeton: 'niveau-2', valeur: '#EBEBEB', texte: 'var(--text)' },
-  { niveau: 'Haut', jeton: 'niveau-3', valeur: '#D6D6D6', texte: 'var(--text)' },
-  { niveau: 'Tres haut', jeton: 'niveau-4', valeur: '#8C8C8C', texte: 'var(--text)' },
-  { niveau: 'Exceptionnel', jeton: 'niveau-5', valeur: '#222222', texte: 'var(--bg)' }
+  { niveau: 'Base', jeton: 'niveau-1', valeur: '#DCE5EE', texte: 'var(--text)' },
+  { niveau: 'Moyen', jeton: 'niveau-2', valeur: '#AFC9DF', texte: 'var(--text)' },
+  { niveau: 'Haut', jeton: 'niveau-3', valeur: '#7DA9CE', texte: 'var(--text)' },
+  { niveau: 'Tres haut', jeton: 'niveau-4', valeur: '#335E85', texte: 'var(--bg)' },
+  { niveau: 'Exceptionnel', jeton: 'niveau-5', valeur: '#1C3A5A', texte: 'var(--bg)' }
 ]
 const TEXTE = { 'var(--text)': '#1a1a1a', 'var(--bg)': '#ffffff' }
 const CLASSES = ['n-base', 'n-moyen', 'n-haut', 'n-tres-haut', 'n-exceptionnel']
 
-const REGLE = 'Cette echelle est un ELEMENT DE STRUCTURE (choix de Thierry du '
-  + '3 novembre 2026, « de ma main ») : elle ne se modifie et ne se substitue '
+const REGLE = 'Cette echelle est un ELEMENT DE STRUCTURE (bleu acier, decision de '
+  + 'Thierry du 30 novembre 2026, apres l echelle d encre du 3 novembre) : elle '
+  + 'ne se modifie et ne se substitue '
   + 'qu avec sa validation. Si ce test rouge, la reponse n est pas de le '
   + 'changer — c est de lui demander. docs/kb/charte-ui.md §3.'
 
@@ -81,6 +97,28 @@ const saturation = (h) => {
   const L = (mx + mn) / 2
   return d ? d / (1 - Math.abs(2 * L - 1)) : 0
 }
+// CIELAB (D65), pour mesurer un ECART de couleur et une chroma, pas seulement
+// une saturation TSL : review du 30 novembre 2026 — #4470C4 (219°, 52 %)
+// passait la regle par la saturation, a 1,07:1 du bleu des actions.
+const lab = (h) => {
+  const c = [0, 1, 2].map(i => lin(canal(h, i)))
+  const X = (0.4124 * c[0] + 0.3576 * c[1] + 0.1805 * c[2]) / 0.95047
+  const Y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+  const Z = (0.0193 * c[0] + 0.1192 * c[1] + 0.9505 * c[2]) / 1.08883
+  const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116)
+  return [116 * f(Y) - 16, 500 * (f(X) - f(Y)), 200 * (f(Y) - f(Z))]
+}
+const ecartLab = (a, b) => Math.hypot(...lab(a).map((v, i) => v - lab(b)[i]))
+const chroma = (h) => Math.hypot(lab(h)[1], lab(h)[2])
+// La teinte en degres (TSL), pour la regle 3 du 30 novembre 2026.
+const teinte = (h) => {
+  const [r, g, b] = [0, 1, 2].map(i => canal(h, i))
+  const mx = Math.max(r, g, b); const mn = Math.min(r, g, b); const d = mx - mn
+  if (!d) return null
+  let t = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4
+  t *= 60
+  return t < 0 ? t + 360 : t
+}
 
 test('LE TEST QUI COMPTE : les cinq valeurs sont dans la source et dans sa copie V5, a l identique', () => {
   for (const f of SOURCES) {
@@ -92,21 +130,46 @@ test('LE TEST QUI COMPTE : les cinq valeurs sont dans la source et dans sa copie
   }
 })
 
-test('LE TEST QUI COMPTE (regle 3) : l echelle n a AUCUNE teinte', () => {
-  // ⚠ C'EST LA PROPRIETE QUI A FAIT CHOISIR CETTE ECHELLE, et elle se mesure.
-  // Le prune etait a ΔE 19,2 de l'ambre reserve, l'orange a 5,9 : tous deux
-  // occupaient de la place dans la charte. Une echelle sans teinte n'en prend
-  // aucune — mais seulement tant que la saturation vaut ZERO, pas « peu ».
-  const colores = ECHELLE
-    .filter(n => saturation(n.valeur) > 0)
-    .map(n => `--${n.jeton} = ${n.valeur} : saturation ${(saturation(n.valeur) * 100).toFixed(1)} %`)
-  assert.deepEqual(colores, [],
-    'l echelle d encre doit etre sans teinte, et ces valeurs en ont une :\n'
-    + colores.join('\n')
-    + '\n\nUne teinte, meme faible, entre en concurrence avec les trois couleurs'
-    + ' reservees (noir = navigation, ambre = ce qu HoteSmart a fait pour vous,'
-    + ' bleu = cliquable). C est precisement ce que le prune et l orange'
-    + ` coutaient, et ce que l echelle d encre evite.\n${REGLE}`)
+test('LE TEST QUI COMPTE (regle 3) : une seule teinte, bleu acier, jamais le bleu vif des actions', () => {
+  // ⚠ LA REGLE 3 DU 30 NOVEMBRE 2026. Ambre = fermee / fait pour vous, vert =
+  // hausse, rouge = baisse : inchanges. Les niveaux prennent UNE teinte, bleu
+  // acier — et la reserve du 28 octobre (« le bleu est reserve a ce qui est
+  // cliquable ») se PRECISE au lieu de tomber : le bleu VIF des actions reste
+  // aux actions. Ce qui les separe se mesure, c'est la SATURATION : 35-53 %
+  // pour les niveaux, 83 % pour --blue.
+  const hors = []
+  for (const n of ECHELLE) {
+    const t = teinte(n.valeur); const sat = saturation(n.valeur)
+    if (t === null || t < 200 || t > 220) hors.push(`--${n.jeton} = ${n.valeur} : teinte ${t === null ? 'aucune' : t.toFixed(0) + '°'}, hors de 200-220°`)
+    if (sat > 0.6) hors.push(`--${n.jeton} = ${n.valeur} : saturation ${(sat * 100).toFixed(0)} %, au-dela de 60 %`)
+  }
+  // Le bleu des actions — --blue (YieldFlow) et --info (V5) —, lu dans les
+  // feuilles et non recopie ici. ⚠ ON MESURE UN ECART, PAS DEUX SEUILS
+  // SEPARES (review du 30 novembre 2026) : chroma CIELAB des niveaux <= 35
+  // (26 au plus aujourd'hui, 80 pour le bleu des actions), et au moins 40
+  // d'ecart CIELAB entre chaque niveau et chacun des deux bleus (58,6 au plus
+  // proche aujourd'hui).
+  const bleus = [
+    ['--blue', (/--blue:\s*(#[0-9A-Fa-f]{6})/.exec(lire(SOURCE)) || [])[1]],
+    ['--info', (/--info:\s*(#[0-9A-Fa-f]{6})/.exec(lire(COPIE_V5)) || [])[1]]
+  ]
+  for (const [nom, v] of bleus) {
+    assert.ok(v, `${nom} doit etre declare (bleu des actions et des liens)`)
+    if (saturation(v) < 0.75) hors.push(`${nom} = ${v} : saturation ${(saturation(v) * 100).toFixed(0)} %, il ne se distingue plus des niveaux`)
+    for (const n of ECHELLE) {
+      const e = ecartLab(n.valeur, v)
+      if (e < 40) hors.push(`--${n.jeton} = ${n.valeur} a ${e.toFixed(1)} d ecart de ${nom} (${v}) : moins de 40`)
+    }
+  }
+  for (const n of ECHELLE) {
+    if (chroma(n.valeur) > 35) hors.push(`--${n.jeton} = ${n.valeur} : chroma ${chroma(n.valeur).toFixed(1)}, au-dela de 35`)
+  }
+  assert.deepEqual(hors, [],
+    'l echelle des niveaux sort de sa teinte, ou se confond avec le bleu des actions :\n'
+    + hors.join('\n')
+    + '\n\nRegle 3 (30 novembre 2026) : une teinte, bleu acier (200-220°,'
+    + ' saturation <= 60 %) ; le bleu vif reste aux actions (>= 75 %).'
+    + `\n${REGLE}`)
 })
 
 test('LE TEST QUI COMPTE (regle 5) : contraste texte/fond >= 4,5:1 sur les cinq', () => {
@@ -135,6 +198,49 @@ test('LE TEST QUI COMPTE (regle 5) : contraste texte/fond >= 4,5:1 sur les cinq'
   }).map((n) => `${CLASSES[ECHELLE.indexOf(n)]} : fond --${n.jeton} et encre ${n.texte} attendus`)
   assert.deepEqual(manquants, [],
     'apps/yield/prix.html ne pose pas l encre mesuree :\n' + manquants.join('\n'))
+
+  // ⚠ CHAQUE LISERE A AU MOINS 3:1 DE SON PROPRE FOND, et ce n'est plus
+  // acquis : en bleu, le --niveau-5 sur le --niveau-4 tombe a 1,71:1. Le 4
+  // prend donc le lisere CLAIR (30 novembre 2026).
+  const valeurDe = Object.fromEntries(ECHELLE.map(n => [n.jeton, n.valeur]))
+  const faibles = ECHELLE.map((n, i) => {
+    const regle = (prix.match(new RegExp('\\.' + CLASSES[i] + '\\s*\\{[^}]*\\}')) || [])[0] || ''
+    const m = /--niveau-lisere:\s*var\(--(niveau-[1-5])\)/.exec(regle)
+    if (!m) return `${CLASSES[i]} : lisere absent`
+    const c = contraste(valeurDe[m[1]], n.valeur)
+    return c < 3 ? `${CLASSES[i]} : lisere --${m[1]} a ${c.toFixed(2)}:1 de son fond --${n.jeton}` : null
+  }).filter(Boolean)
+  assert.deepEqual(faibles, [], 'un lisere ne se detache pas de son fond :\n' + faibles.join('\n'))
+
+  // ⚠ ET LA PASTILLE SE VOIT SUR LES VRAIS FONDS DE LIGNE — c'est le role ecrit
+  // du lisere (review du 30 novembre 2026 : on ne le mesurait que contre son
+  // propre fond). Le meilleur des deux, fond ou lisere, tient 3:1 contre la
+  // ligne ordinaire, la nuit passee, le week-end et la ligne de periode.
+  const FONDS = ['#FFFFFF', '#FAFAFA', '#F5F5F3', '#EFEFED']
+  const invisibles = []
+  ECHELLE.forEach((n, i) => {
+    const regle = (prix.match(new RegExp('\\.' + CLASSES[i] + '\\s*\\{[^}]*\\}')) || [])[0] || ''
+    const m = /--niveau-lisere:\s*var\(--(niveau-[1-5])\)/.exec(regle)
+    for (const f of FONDS) {
+      const mieux = Math.max(contraste(n.valeur, f), m ? contraste(valeurDe[m[1]], f) : 0)
+      if (mieux < 3) invisibles.push(`${CLASSES[i]} sur ${f} : ${mieux.toFixed(2)}:1`)
+    }
+  })
+  assert.deepEqual(invisibles, [], 'une pastille ne se detache pas du fond de sa ligne :\n' + invisibles.join('\n'))
+
+  // ⚠ ET L'ENCRE DE LA COPIE V5 TIENT AUSSI LE SEUIL. En V5, l'encre du
+  // chiffre se prend DANS l'echelle (jamais --ink, qui s'inverse) : le 4 bleu
+  // portait le --niveau-5 a 1,71:1 avant ce lot. Mesure sur la feuille meme.
+  const v5 = lire('shared/yield-evenements.css')
+  const sousV5 = ECHELLE.map((n, i) => {
+    const r = (v5.match(new RegExp(`\\.yfe-niv--${i + 1}\\s*\\{[^}]*\\}`)) || [])[0] || ''
+    const fond = /background:\s*var\(--(niveau-[1-5])\)/.exec(r)
+    const encre = /(?:^|[\s;{])color:\s*var\(--(niveau-[1-5])\)/.exec(r)
+    if (!fond || !encre) return `.yfe-niv--${i + 1} : fond ou encre hors de l echelle`
+    const c = contraste(valeurDe[encre[1]], valeurDe[fond[1]])
+    return c < 4.5 ? `.yfe-niv--${i + 1} : --${encre[1]} sur --${fond[1]} = ${c.toFixed(2)}:1` : null
+  }).filter(Boolean)
+  assert.deepEqual(sousV5, [], 'la copie V5 ne tient pas 4,5:1 :\n' + sousV5.join('\n'))
 
   // ⚠⚠ LE FOND PASSE PAR UNE PROPRIETE PERSONNALISEE, ET CE TEST GARDE LA
   // RAISON. Mesure du 3 novembre 2026 dans un vrai navigateur : avec
@@ -304,31 +410,36 @@ test('LE TEST QUI COMPTE : toute declaration --niveau-* porte une valeur NOMMEE'
     + `\nUne declaration ABSENTE est une source amputee.\n${REGLE}`)
 })
 
-// ⚠⚠ IL N'Y A PAS DE TEST « CES HEXAS N APPARAISSENT QUE DANS LES FICHIERS
-// NOMMES », ET SON ABSENCE EST UN RESULTAT, PAS UN OUBLI.
+// ⚠⚠ LE TEST « CES HEXAS N'APPARAISSENT QUE DANS LES FICHIERS NOMMES » REVIENT
+// LE 30 NOVEMBRE 2026, ET SON ABSENCE D'AVANT ETAIT UN RESULTAT.
 //
-// Les palettes d'octobre et du 2 novembre en avaient un, et il servait : une
-// teinte est DISTINCTIVE, donc retrouver #EDE4F5 ailleurs voulait dire « une
-// copie s'est installee ». Ecrit tel quel pour l'echelle d'encre, ce test
-// rougit immediatement sur dix occurrences legitimes — mesure du 3 novembre
-// 2026 — et la raison est instructive :
-//
-//   --niveau-5  #222222  EST DEJA --ink      de shared/theme.css (le texte,
-//                                            les boutons, les icones)
-//   --niveau-2  #EBEBEB  EST DEJA --line     (les separateurs)
-//   --niveau-1  #F7F7F7  EST DEJA --surface-2 (le fond des pastilles d'icone)
-//
-// Autrement dit : trois des cinq densites SONT les neutres du socle V5. C'est
-// exactement ce que Thierry a demande — « cinq densites de l'encre de la
-// charte » — et c'est ce qui fait que l'echelle ne prend aucune place : elle
-// ne reutilise pas une teinte reservee, elle reutilise l'encre.
-//
-// ⚠ CE QUI GARDE REELLEMENT LA SOURCE UNIQUE, c'est le test des DECLARATIONS
-// ci-dessus : --niveau-1..5 ne se declarent que dans public/style.css et dans
-// sa copie V5 nommee (shared/theme.css, decision du 9 novembre 2026), et
-// toute declaration en trop, en moins ou differente rougit. Un gris n'est pas distinctif ;
-// un NOM l'est. Chercher la valeur etait la bonne garde pour une teinte, c'est
-// la mauvaise pour une encre.
+// L'echelle d'encre n'en avait pas : trois de ses cinq gris ETAIENT les neutres
+// du socle V5 (--ink, --line, --surface-2), donc les chercher ailleurs rougissait
+// sur dix occurrences legitimes (mesure du 3 novembre). Un gris n'est pas
+// distinctif. Le bleu acier, lui, l'est : retrouver #335E85 hors des fichiers
+// nommes veut dire qu'une copie s'est installee, ou qu'un etat emprunte la
+// couleur d'un niveau — exactement ce que ce lot retire de la Prediction de
+// prix. Les COMMENTAIRES sont permis : on y explique les valeurs.
+
+test('LE TEST QUI COMPTE : les cinq bleus ne vivent que dans la source, sa copie V5 et les replis du calendrier', () => {
+  const PERMIS = new Set([SOURCE, COPIE_V5, 'shared/temperature-calendrier.js'])
+  const sansCommentaires = (code) => code
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/(^|[^:'"\\])\/\/.*$/gm, '$1')
+  const motif = new RegExp(ECHELLE.map(n => n.valeur.slice(1)).join('|'), 'i')
+  const ailleurs = []
+  for (const f of fichiersCouleur()) {
+    if (f.startsWith('tests/') || PERMIS.has(f)) continue
+    const m = motif.exec(sansCommentaires(lire(f)))
+    if (m) ailleurs.push(`${f} : #${m[0]}`)
+  }
+  assert.deepEqual(ailleurs, [],
+    'une valeur de l echelle apparait hors des fichiers nommes :\n' + ailleurs.join('\n')
+    + '\nUne copie diverge un jour ; un etat qui emprunte la couleur d un niveau'
+    + ' se lit comme ce niveau. Passer par var(--niveau-N), ou prendre un neutre.'
+    + `\n${REGLE}`)
+})
 
 test('LE TEST QUI COMPTE : les trois retouches de la recette du 3 novembre 2026', () => {
   const prix = lire('apps/yield/prix.html')
@@ -392,8 +503,10 @@ test('LE TEST QUI COMPTE : les trois retouches de la recette du 3 novembre 2026'
     'l echelle AirROI ne suit pas la correspondance mesuree :\n' + ecarts.join('\n'))
 
   // ⚠ PLUS AUCUNE COULEUR EN DUR SUR LES PALIERS — c'est ce qui garantit que
-  // le bleu est parti. Les quatre valeurs etaient a 216-217°, en pleine bande
-  // du bleu reserve au CLIQUABLE, sur des cases qui sont des boutons.
+  // le calendrier porte la couleur DES NIVEAUX, et aucune autre. Le 3 novembre
+  // ses quatre valeurs propres (216-217°, le bleu des actions) sont parties ;
+  // le 30 novembre, les niveaux passent en bleu ACIER et le calendrier les
+  // suit par ses renvois — a regarder en recette (spec-palette-niveaux-bleue §4).
   // ⚠ Les REPLIS sont permis et meme exiges (voir plus bas) : on refuse une
   // couleur en PREMIERE position, pas en repli.
   const enDur = []
@@ -402,14 +515,14 @@ test('LE TEST QUI COMPTE : les trois retouches de la recette du 3 novembre 2026'
   }
   assert.deepEqual(enDur, [],
     'ces paliers portent une couleur en dur au lieu d un renvoi :\n' + enDur.join('\n')
-    + '\nLe bleu est reserve a ce qui est CLIQUABLE ; une case de calendrier EST'
-    + ' cliquable, donc la couleur de donnee ne peut pas etre bleue.')
+    + '\nUn palier porte la couleur de son NIVEAU, par renvoi : une couleur propre'
+    + ' le detacherait de l echelle (et le bleu vif est reserve aux actions).')
 
   // ⚠ LE LISERE DOIT CONTRASTER AVEC SON PROPRE FOND — pas seulement exister.
   // Constat de review, prouve par mutation : l'assertion d'avant acceptait
   // `--tc-creux-bord: var(--niveau-1)`, c'est-a-dire un lisere de la couleur
   // du fond, donc pas de lisere du tout.
-  const ECHELLE_V = { 1: '#F7F7F7', 2: '#EBEBEB', 3: '#D6D6D6', 4: '#8C8C8C', 5: '#222222' }
+  const ECHELLE_V = Object.fromEntries(ECHELLE.map((n, i) => [i + 1, n.valeur]))
   const faibles = []
   for (const [palier, n] of Object.entries(ATTENDU)) {
     const m = new RegExp(`--tc-${palier}-bord:\\s*var\\(--niveau-([1-5])`).exec(tc)
@@ -444,6 +557,15 @@ test('LE TEST QUI COMPTE : les trois retouches de la recette du 3 novembre 2026'
     'ces renvois n ont pas de repli :\n' + sansRepli.join('\n')
     + '\nCe module vit dans shared/ : il doit rendre quelque chose meme si la'
     + ' feuille qui porte l echelle n est pas chargee.')
+
+  // ⚠ ET CHAQUE REPLI EST LA VALEUR DE LA SOURCE (30 novembre 2026). Un repli
+  // reste a l'ancienne palette peint du gris la ou la page attend du bleu —
+  // en silence, et seulement le jour ou la feuille manque.
+  const replisFaux = []
+  for (const m of tc.matchAll(/var\(--niveau-([1-5]),\s*(#[0-9A-Fa-f]{6})\)/g)) {
+    if (m[2].toUpperCase() !== ECHELLE_V[m[1]].toUpperCase()) replisFaux.push(`var(--niveau-${m[1]}, ${m[2]}) : la source dit ${ECHELLE_V[m[1]]}`)
+  }
+  assert.deepEqual(replisFaux, [], 'ces replis ne suivent pas la source :\n' + replisFaux.join('\n'))
 })
 
 test('LE TEST QUI COMPTE : les six ecrans YieldFlow chargent la police V5', () => {

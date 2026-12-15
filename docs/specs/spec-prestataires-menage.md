@@ -546,6 +546,11 @@ par l'automate — verrou du §3, conservé.
 
 ### 11.7 Attribution des avis
 
+⚠ **Réalisé le 6 décembre 2026** — sous la forme d'une colonne `ota_reviews.menage_id` vers
+`menages`, et non d'une réécriture de la voie 1 : voir
+`docs/specs/spec-attribution-avis-menage.md`. Les voies d'origine restent pour les séjours
+d'avant la bascule du 3 septembre 2026.
+
 `lib/attribution-prestataire.js` voie 1 passe du `pwa_token` au
 `menages.provider_id`. `lib/cron-rattacher-menages.js` cesse de renoncer sur deux
 tokens : l'avis pointe le ménage, le ménage porte la prestataire.
@@ -639,6 +644,10 @@ Le jour où une suppléante est rodée : **un booléen à basculer, pas une
 migration**.
 
 ### 12.4 L'invariant de la porteuse, appliqué au jour
+
+⚠ **Révisé le 29 novembre 2026** (docs/specs/spec-menages-mode-et-rang.md) : le rang compte pour
+toutes. Une personne à confirmer n'est sollicitée à côté de la porteuse que si elle est classée
+avant elle ; à rang égal, d'office gagne. Le cas de Bagnères s'écrit seconde rang 1, Régina rang 2.
 
 Celui du §11 tient tel quel, appliqué à la responsable du jour :
 

@@ -226,7 +226,13 @@ test('RECENSEMENT : tout endpoint a donnee de compte passe par une des deux gard
   // nature, sans session : le jeton de 64 caracteres porte par chaque e-mail du
   // contact est la seule cle, et il ne vaut que pour la personne de ce contact.
   // Elle pose `private, no-store` avant tout refus, comme une garde.
-  assert.ok(SANS_GARDE_ATTENDU.length <= 14,
+  // Leve a 15 le 30 novembre 2026, et NOMME : `api/bon-public.js` (bons cadeaux,
+  // lot A1) — les pages publiques d'ACHAT d'un bon, de « Utiliser mon bon » et
+  // du bon imprimable. Publique par nature, comme `book-public` : l'offre se
+  // lit par son jeton de 43 caracteres, le bon par un jeton de 256 bits stocke
+  // HACHE et porte dans le corps. Elle pose `private, no-store` avant tout
+  // refus — garde par tests/bons-cadeaux-public.test.js.
+  assert.ok(SANS_GARDE_ATTENDU.length <= 15,
     `${SANS_GARDE_ATTENDU.length} endpoints sans garde :\n  ` + SANS_GARDE_ATTENDU.join('\n  ') +
     '\nUn de plus qu attendu : soit il est public par nature (webhook, cron, manifest,\n' +
     'page publique), soit il lui manque sa garde. Nommez-le avant de lever le plafond.')
@@ -276,12 +282,12 @@ test('LE TEST QUI COMPTE : la garde de CANAL pose l en-tete avant ses quatre ref
 // d'avoir verifie quoi que ce soit. Une de moins : `api/sms.js` a ete nettoye
 // ou range sous une garde, et il faut la retirer d'ici pour qu'il soit protege
 // comme les autres.
-const AVANT_GARDE_ATTENDU = [
-  // GET ?action=config — la configuration Brevo du proprietaire, derriere le 401 de la l.197.
-  'api/sms.js : configured: !!data?.brevo_api_key,\n        enabled:    data?.brevo_ena',
-  // GET — l'historique sms_logs, derriere le 401 de la l.254.
-  'api/sms.js : logs: data'
-]
+// ⚠ VIDE DEPUIS LE 9 DECEMBRE 2026 (Reglages V5, etape 3) : `api/sms.js` est
+// « range sous une garde », comme ce commentaire le demandait. Il passe par
+// `verifierSession` en tete, et ses deux reponses a donnee de compte (la
+// configuration Brevo, l'historique `sms_logs`) viennent apres. Elles etaient
+// les deux seules de tout `api/`.
+const AVANT_GARDE_ATTENDU = []
 
 test('LE TEST QUI COMPTE : ce qui repond AVANT la garde ne porte aucune donnee de compte', () => {
   // ⚠ L'INVARIANT EXACT, ET POURQUOI CE N'EST PAS « tous les endpoints posent
@@ -442,12 +448,24 @@ test('RECENSEMENT : les endpoints qui ouvrent CORS a tous les sites sont COMPTES
   assert.deepEqual(ouverts.sort(), [
     'api/agent-config.js',      // authentifie — candidat
     'api/beds24-setup.js',      // authentifie — candidat
+    // D27 (decision de Thierry, 2 decembre 2026) : les sites vitrines verifient
+    // un code de carte cadeau. Origines DECLAREES par les offres seulement,
+    // jamais `*`, et pour `action: 'verifier'` seulement — test ci-dessous.
+    'api/bon-public.js',
     'api/extract-kb.js',        // authentifie — candidat
     'api/menages-public.js',    // public PAR JETON : `*` laisse lire un planning a qui connait le jeton
     'api/stripe.js'             // a verifier : un webhook n applique pas CORS, une page de retour si
   ].sort(),
     'un de plus : justifiez pourquoi ce endpoint accorde une permission croisee.\n' +
     'un de moins : il a ete ferme, retirez-le pour qu il soit protege.')
+})
+
+test('D27 : api/bon-public.js n ouvre CORS qu a une origine nommee, jamais a tous les sites', () => {
+  const src = code(lire('api/bon-public.js'))
+  assert.ok(!/Access-Control-Allow-Origin['"]\s*,\s*['"]\*/.test(src),
+    'une carte cadeau se verifie depuis les sites DECLARES par les offres, pas depuis n importe quel site')
+  assert.match(src, /setHeader\(\s*['"]Access-Control-Allow-Origin['"]\s*,\s*origine\s*\)/,
+    'l origine renvoyee est celle de la requete, apres verification contre la liste des offres')
 })
 
 // ═══════════════════════════════════════════════════════════════════════════

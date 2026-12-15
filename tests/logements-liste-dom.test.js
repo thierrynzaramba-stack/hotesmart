@@ -427,8 +427,8 @@ test('une panne propose de RÉESSAYER ; un refus de droit ne propose rien', () =
 })
 
 test('LE TEST QUI COMPTE : l état vide ne propose RIEN à qui n a pas le droit', () => {
-  // Les deux actions mènent à `/pages/connexions` et `/logements/nouveau`, deux
-  // pages classées NON DÉLÉGABLES, et le POST de création refuse en 403. « On
+  // Les deux actions mènent à `/logements/nouveau`, page classée NON
+  // DÉLÉGABLE, et le POST de création refuse en 403. « On
   // ne montre jamais ce qui mène à un refus » (Thierry, 20 octobre).
   const membre = doc(M.etatHtml('vide'))
   assert.equal(membre.querySelectorAll('a').length, 0, 'défaut sans droit : aucune action')
@@ -437,7 +437,9 @@ test('LE TEST QUI COMPTE : l état vide ne propose RIEN à qui n a pas le droit'
 
   const titulaire = doc(M.etatHtml('vide', { peutAjouter: true }))
   const liens = [...titulaire.querySelectorAll('a')].map(a => a.getAttribute('href'))
-  assert.deepEqual(liens, ['/pages/connexions', '/logements/nouveau'])
+  // « Relier Airbnb ou Booking.com » mène aussi à la création (décision de
+  // Thierry, 8 décembre 2026) : une plateforme se relie depuis la fiche.
+  assert.deepEqual(liens, ['/logements/nouveau', '/logements/nouveau'])
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -568,6 +570,16 @@ test('LE TEST QUI COMPTE : l ancienne liste REDIRIGE vers la V5, et la création
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'pages', 'logement-nouveau.html')))
   const versAncien = [...rewrites, ...redirects].filter(r => String(r.destination).includes('biens-nouveau'))
   assert.deepEqual(versAncien, [], 'plus aucune route ne doit servir l ancien formulaire')
+
+  // ⚠ ET SON URL DIRECTE NON PLUS (décision 8 de Thierry, 2 décembre 2026) :
+  // `/pages/biens-nouveau` créait un logement sans ses deux heures, devenues
+  // obligatoires. C'est une REDIRECTION — pas une réécriture —, et Vercel
+  // applique les redirections avant de servir un fichier : celui-ci peut rester
+  // dans le dépôt, il n'est plus atteint.
+  const versNouveau = redirects.filter(r => r.source === '/pages/biens-nouveau')
+  assert.equal(versNouveau.length, 1, 'l ancienne page de création doit être redirigée')
+  assert.equal(versNouveau[0].destination, '/logements/nouveau')
+  assert.ok(!rewrites.some(r => r.source === '/pages/biens-nouveau'), 'une réécriture la servirait encore')
 })
 
 // ═══════════════════════════════════════════════════════════════════════════

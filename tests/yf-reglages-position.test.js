@@ -777,6 +777,21 @@ test('2c, API : PATCH transmet la largeur de la zone d influence seulement quand
   assert.equal(hors.code, 400)
 })
 
+test('4d, API : seule une date commerciale se coupe — `actif` sur une autre origine est refusé en 400, sans écriture', async () => {
+  const e = chargerApi()
+  for (const segment of ['ferie:noel', 'vacances_zone_du_bien:noël', 'evenement:salon', 'week_end_prolonge', '', undefined]) {
+    const r = await e.appeler('PATCH', { segment, actif: false })
+    assert.deepEqual([r.code, r.corps.error], [400, 'actif_reserve_aux_dates_commerciales'], String(segment))
+  }
+  assert.equal(e.gestes.some(x => x[0] === 'reglage'), false, 'rien n est écrit')
+  const ok = await e.appeler('PATCH', { segment: 'commercial:saint_valentin', actif: false })
+  assert.equal(ok.code, 200)
+  assert.equal(e.gestes.find(x => x[0] === 'reglage')[1].actif, false)
+  // Les autres réglages d'une période officielle restent permis : la largeur.
+  const larg = await e.appeler('PATCH', { segment: 'ferie:noel', weekends_avant: 1 })
+  assert.equal(larg.code, 200)
+})
+
 test('LE TEST QUI COMPTE (2c, review) : une ligne au-delà de la fenêtre de pilotage prend ses nuits dans la vue et le journal, mais aucun prix ne bouge aujourd hui', async () => {
   const salon = { segment: 'evenement:salon_juin', date_debut: '2027-06-10', date_fin: '2027-06-12', origine: 'hote' }
   const simuler = chargerSimulateur([], { evenementsEnPlus: [salon] })

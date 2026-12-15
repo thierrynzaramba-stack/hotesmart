@@ -35,8 +35,21 @@ booking_change_events (processed_at null)
 lib/booking-changes-dispatch.js   ← appelé par api/cron.js APRÈS tous les snapshots
         ├─ 1. lib/cleaning/sync-menages.js  → menage_events
         ├─ 2. lib/cron-access.js            → cancelAccessCode / refreshAccessCode
-        └─ 3. lib/cron-messages.js          → triggerTemplates('booking_confirmed')
+        ├─ 3. lib/cron-messages.js          → triggerTemplates('booking_confirmed')
+        ├─ 3 bis / 3 ter                    → relevé de l'hôte, notifications
+        ├─ 4. lib/price-log.js              → journal des prix affichés
+        └─ 5. carte cadeau                  → bon_recrediter à l'annulation dans le délai
 ```
+
+**Consommateur 5 — la carte cadeau d'une réservation annulée** (lot B1 des
+cartes cadeaux, décision D25 du 2 décembre 2026). Sur un `cancelled` que le
+cœur dit vraiment annulé (`estAnnulationVoyageur`), il retrouve la tentative du
+moteur **sur le compte** par `booking_attempts.provider_booking_id` (aucun
+appel provider) ; si elle porte une part carte et que le jour de l'évènement
+(`created_at`, à Paris) tombe dans le délai de sa politique figée, il appelle
+`bon_recrediter('annulation_politique')`, unique par tentative. Un échec sonne
+au fondateur (seuil 1) **et** remonte dans `processing_errors` : l'évènement
+n'est jamais rejoué. Détail : `docs/kb/bons-cadeaux.md` §3.15.
 
 **Le snapshot reste l'unique mémoire d'état.** Pas de table miroir, pas de colonne
 jsonb supplémentaire : la détection a lieu au moment exact où les deux états sont

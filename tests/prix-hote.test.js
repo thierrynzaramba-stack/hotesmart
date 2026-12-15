@@ -120,82 +120,44 @@ test('LE TEST QUI COMPTE : sur un bien pilote, le prix se modifie sur la ligne, 
   assert.match(PAGE, /retirerPrixHote: \(propertyId, dates\)/.test(lire('shared/api-client.js')) ? /apiClient\.calendar\.retirerPrixHote/ : /jamais/, 'le retrait passe par le client API')
 })
 
-test('LE TEST QUI COMPTE : l ecran « Quand vos prix bougent » — ce qui RESTE de la pop-up Evenements', () => {
-  // ⚠ CE TEST A CHANGE LE 28 OCTOBRE 2026, ET IL DIT CE QU'IL A PERDU.
-  // Il gardait le calendrier du MOIS de la pop-up : un tableau, la teinte du
-  // niveau sur chaque case, un contour unifie par evenement. Ce calendrier a
-  // ete RETIRE, sur demande de Thierry (« la page evenement est inbuvable
-  // […] incomprehensible »).
-  //
-  // ⚠ ET CE N'EST PAS UNE PERTE DE FOND, c'est la fin d'un doublon : la page
-  // qui ouvre cette fenetre porte DEJA le tableau du mois, nuit par nuit,
-  // avec les prix, les niveaux, le « ~ » des projections et le « ✎ » des prix
-  // de l'hote. La grille de 54 px en etait une seconde verite, plus pauvre —
-  // cinq informations par case et DEUX codes couleur superposes.
-  // Inventaire complet : docs/specs/spec-yf-ecran-periodes.md §2.
-  //
-  // Ce qui suit est ce qui SURVIT, et qui doit survivre.
-  assert.match(PAGE, /id="yp-ouvrir-ev"/); assert.match(PAGE, /id="yp-ov-ev" role="dialog"/)
-  const pop = PAGE.slice(PAGE.indexOf('async function rendrePopup'), PAGE.indexOf('function ligneHtml'))
-
-  // FOND CONSERVE 1 : les periodes viennent du calendrier de PILOTAGE
-  // (segments), jamais des couches « jour de semaine ». La semaine et le
-  // week-end sont des couches, pas des periodes — s'ils entraient dans cette
-  // liste, l'hote croirait pouvoir les regler ici.
-  assert.ok(pop.includes('(ev.calendrier || [])'), 'les periodes viennent du calendrier de pilotage')
-  assert.ok(!/weekend/i.test(pop.slice(0, pop.indexOf('const entrees'))),
-    'aucune couche jour-de-semaine avant les entrees : ce n est pas une periode')
-
-  // FOND CONSERVE 2 : on peut toujours ajouter une periode.
-  assert.ok(pop.includes("id=\"ev-ajouter\"") && PAGE.includes('+ Ajouter une période'),
-    'le geste d ajout existe toujours — derriere un bouton desormais')
-
-  // FOND CONSERVE 3 : la porte d'entree du menu. ⚠ L'ADRESSE
-  // /apps/yield/evenements N'EN EST PLUS UNE depuis le lot 4 (4a, 9 novembre
-  // 2026) : decision Q1 de Thierry, l'ecran devient une page entiere a cette
-  // adresse. La pop-up reste en service jusqu'a 4d, et le menu la vise
-  // DIRECTEMENT — c'est cette porte-la qui doit tenir jusqu'a la redirection.
-  assert.match(lire('components/sidebar.js'), /href="\/apps\/yield\/prix\?evenements=1"/)
+test('LE TEST QUI COMPTE : « Quand vos prix bougent » MENE a la page des evenements — la pop-up est retiree (4d, etape 4)', () => {
+  // ⚠ CE TEST A CHANGE LE 9 DECEMBRE 2026 (sous-lot 4d, etape 4, spec
+  // spec-yf-ecran-evenements.md §19.13). Il gardait ce qui SURVIVAIT de la
+  // pop-up apres la refonte du 28 octobre ; la pop-up est maintenant RETIREE,
+  // parce que la page des evenements porte tout son inventaire (§7 et §19.4) :
+  // periodes du calendrier de pilotage, ajout, « ne plus en tenir compte »,
+  // suppression, horizon scolaire, lecture seule. Ce qui reste a garder, c'est
+  // la PORTE : le bouton de la Prediction de prix mene a la page, avec le
+  // logement choisi, et une adresse gardee en favori aussi.
+  assert.match(PAGE, /<a class="yp-btn-ev" id="yp-ouvrir-ev" href="\/apps\/yield\/evenements"/,
+    'le bouton est un LIEN vers la page des evenements')
+  const src = PAGE.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/^[ \t]*\/\/.*$/gm, ' ')
+  assert.match(src, /l\.setAttribute\('href', adresseEvenements\(el\('yp-bien'\) && el\('yp-bien'\)\.value\)\)/,
+    'le lien suit le logement choisi')
+  assert.match(src, /addEventListener\('change', \(\) => \{ lienEvenements\(\);/, 'et le suit quand il change')
+  assert.match(src, /if \(q\.get\('evenements'\) === '1'\) \{\s*location\.replace\(adresseEvenements\(q\.get\('bien'\)\)\)/,
+    '`?evenements=1` redirige vers la page')
+  // La pop-up ne doit pas revenir par morceaux.
+  for (const reste of ['yp-ov-ev', 'yp-pop-ev', 'rendrePopup', 'ouvrirPopup', 'ligneHtml', 'qpb-', 'yp-cal', 'EV_COULEUR']) {
+    assert.ok(!PAGE.includes(reste), `la pop-up est retiree : « ${reste} » ne doit pas revenir`)
+  }
+  // Les portes de la page, elles, restent.
+  assert.match(lire('components/sidebar.js'), /href="\/apps\/yield\/evenements"/)
+  assert.match(lire('apps/yield/evenements.html'), /<button type="button" class="btn btn--primary yfe-ajouter" data-bind="ajouter" data-ajouter/,
+    'la page ajoute chez elle')
   assert.match(lire('apps/yield/evenements.html'), /const ECRAN = '\/api\/ecran\/evenements'/,
     'l adresse /apps/yield/evenements porte le nouvel ecran (lot 4)')
-
-  // FOND RETIRE, ET IL NE DOIT PAS REVENIR PAR INADVERTANCE : deux codes
-  // couleur dans la meme case etaient le defaut principal de l'ancien ecran.
-  assert.ok(!PAGE.includes('yp-cal'), 'le calendrier du mois de la pop-up ne doit pas revenir')
-  assert.ok(!PAGE.includes('EV_COULEUR'), 'ni le second code couleur, par origine')
 })
 
-test('correctifs de review : prix REEL affiche et ecart marque, clavier sans propagation, et les DOUZE mois', () => {
+test('correctifs de review : prix REEL affiche et ecart marque, clavier sans propagation', () => {
   const ligne = PAGE.slice(PAGE.indexOf('function ligne (n, barA, barN1)'), PAGE.indexOf('function pourquoi (n)'))
   assert.ok(ligne.includes('const ecart = n.prix_actuel != null && Math.round(n.prix_actuel * 100) !== Math.round(n.prix_hote * 100)'), 'l ecart memoire / calendrier se voit')
   assert.ok(ligne.includes('euros(n.prix_actuel != null ? n.prix_actuel : n.prix_hote)'), 'le prix affiche est celui du calendrier')
   const editer = PAGE.slice(PAGE.indexOf('function editerPrix (date, bouton)'), PAGE.indexOf('async function retirerPrix'))
   assert.ok(editer.includes("input.addEventListener('keydown', e => { e.stopPropagation();"), 'Entree ne deplie pas la ligne')
-  const pop = PAGE.slice(PAGE.indexOf('async function lireEvenements'), PAGE.indexOf('function ligneHtml'))
-
-  // ⚠ CETTE LIGNE A ETE INVERSEE LE 28 OCTOBRE 2026, SUR DECISION DE THIERRY,
-  // et c'est une decision de PRODUIT, pas une regression.
-  // Elle exigeait « la fenetre du mois affiche, PAS les 12 mois a venir ».
-  // La demande est maintenant l'inverse : « l'ecran montre d'abord QUAND les
-  // prix montent ou baissent sur 12 mois ». La fenetre par defaut du serveur
-  // etait DEJA prospective sur douze mois ; c'est l'ecran qui la bridait, et
-  // qui rechargeait donc a chaque fleche — douze mois coutaient vingt-quatre
-  // appels (un par mois pour les evenements, un par mois pour les prix).
-  assert.ok(pop.includes("apiEv('GET')"), 'les DOUZE mois, en un seul appel')
-  assert.ok(!/debut: `\$\{mois\}-01`/.test(pop), 'plus aucune borne au mois affiche')
-
-  // ⚠ « PLUSIEURS EVENEMENTS PAR JOUR » ETAIT UN CORRECTIF DE REVIEW, ET SON
-  // DEFAUT N'EXISTE PLUS. Il repondait a : « un Salon dans les vacances de
-  // Toussaint ECRASAIT la Toussaint » — parce qu'une case de calendrier ne
-  // peut montrer qu'un contour. Dans une liste, deux periodes qui se
-  // chevauchent sont DEUX LIGNES : le probleme disparait avec la forme qui le
-  // causait. On garde donc l'INVARIANT, pas son ancien moyen — aucune periode
-  // ne doit etre perdue a l'affichage.
-  assert.ok(pop.includes('const entrees = (ev.calendrier || []).slice()'),
-    'toutes les periodes de la fenetre sont rendues, sans filtre ni dedoublonnage')
-  assert.ok(!pop.includes('parJour'), 'le regroupement par jour n a plus lieu d etre')
-
-  assert.ok(pop.includes('sv.incertain_apres'), 'l horizon du calendrier scolaire se dit toujours')
+  // (Les assertions sur la pop-up « Quand vos prix bougent » — douze mois en
+  // un appel, aucune periode perdue, horizon scolaire — sont parties avec elle
+  // le 9 decembre 2026 : la page des evenements les tient, spec §19.13.)
   assert.match(lire('scripts/piloter-yieldflow.js'), /prixHote = await prixHoteDuBien\(sb, bien\.id, auj, fin\)/, 'le dry-run voit la main')
 })
 
@@ -248,8 +210,10 @@ test('chaque tuile du radar porte le CA vendu a ce jour et le N-1 au meme delai 
   const tuile = src.slice(src.indexOf('const radar = moisRadar.map'), src.indexOf('alertes: {'))
   assert.ok(tuile.includes("ca: prM && prM.ca_a_date != null"), 'la tuile porte `ca`, null sans chiffre — jamais 0')
   assert.ok(tuile.includes('non_calculable: prM.ca_non_calculable'), 'et la disqualification du N-1 voyage avec')
-  assert.ok(PAGE.indexOf('function legende (d)') > PAGE.indexOf('function radar (d)'), 'la borne de la tranche existe')
-  const rad = PAGE.slice(PAGE.indexOf('function radar (d)'), PAGE.indexOf('function legende (d)'))
+  // (Borne : la fonction qui suit le radar. C'etait `legende`, supprimee le
+  // 2 decembre 2026 — decision de Thierry, docs/specs/spec-dettes-159-160.md §8.)
+  assert.ok(PAGE.indexOf('function tendanceDuMois (d)') > PAGE.indexOf('function radar (d)'), 'la borne de la tranche existe')
+  const rad = PAGE.slice(PAGE.indexOf('function radar (d)'), PAGE.indexOf('function tendanceDuMois (d)'))
   assert.ok(rad.includes('const caN1 = ca && ca.n1 != null && !ca.non_calculable ? ca.n1 : null'), 'un N-1 disqualifie ne s affiche pas')
   assert.ok(rad.includes('<span class="ca"><b>${euros(ca.a_date)}</b>'), 'le montant sur la tuile')
   assert.ok(rad.includes('CA du mois') && rad.includes('CA vendu à ce jour'), 'mois passe / mois a venir se disent differemment')

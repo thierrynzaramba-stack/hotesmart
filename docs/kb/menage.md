@@ -310,8 +310,10 @@ séjour-là** — le seul retour qui aide à lire un planning.
 - **Seulement sur un ménage PASSÉ**, jugé en heure de Paris. Un avis ne peut pas concerner un
   séjour qui n'a pas eu lieu : ce serait au mieux l'avis d'un autre séjour du même bien, au pire
   un rattachement faux présenté comme un fait ;
-- **rattaché par le couple (bien, réservation)**, jamais sur le seul booking — ni `booking_uid`
-  ni `property_id_ref` n'ont d'unicité globale (REVIEW.md règle 1) ;
+- ⚠️ **rattaché au ménage qui a PRÉPARÉ le séjour** (`ota_reviews.menage_id`, depuis le
+  6 décembre 2026 — voir la section dédiée en fin de fichier). L'ancien rapprochement par le
+  couple (bien, réservation) posait le pouce sur le ménage du DÉPART du voyageur, donc sur le
+  mauvais ménage ;
 - **`statut = 'confirme'` seulement** : c'est la validation humaine. Une détection en attente
   n'est pas un fait, et l'afficher sur un planning en ferait un ;
 - **rien quand il n'y a rien.** Un ménage sans avis rattaché, ou dont le verdict est
@@ -452,6 +454,27 @@ jusqu'au 15 septembre 2026) :
 
 **Effet immédiat** : dès qu'un bien a des jours réglés, la restriction du §12.9c se lève d'elle-même
 — les propositions repartent, sans autre geste.
+
+### La page Prestataires en V5 — habillage seul (lot 2a, 14 décembre 2026)
+
+`apps/menages/prestataires.html` porte le socle V5 : barre et menu ≡ de
+`shared/nav.js`, barre du bas au téléphone, `shared/theme.css` et
+`shared/ui.css` à la place de `/public/style.css`, et un lien « Ménages » vers
+`/menages` en tête (la page n'est pas un onglet). **Décision de Thierry : la
+page est portée telle quelle, et l'habillage passe d'abord** — textes français
+et logique inchangés ; la traduction fr/en/es est le lot 2b. Spec :
+docs/specs/spec-pages-v5-prestataires.md.
+
+- Les styles et gabarits parlent encore l'ancien vocabulaire (`--bg`,
+  `--text2`, `--green`…) : une **correspondance à portée de page** (sur
+  `.prs`, le `<main>`, et le bandeau de confirmation) traduit chaque ancienne
+  variable en jeton V5. Elle disparaît au lot 2b.
+  `tests/prestataires-v5.test.js` refuse toute variable employée qui ne serait
+  ni un jeton V5 ni traduite.
+- Plus aucun hexa ni pictogramme affiché ; le bouton qui copiait le lien
+  (icône seule) dit maintenant « Copier ».
+- Le menu V5 se pose **dans `init()`** : les tests DOM de la page évaluent le
+  module sans appeler `init()`.
 
 ### Créer un prestataire (lot 2.5)
 
@@ -646,6 +669,12 @@ n'a rien à confirmer, et proposé à celle qui est de garde ce jour-là.* Le ca
 Bagnères : Régina (tous les jours, d'office) **porte**, la seconde (week-end une semaine sur
 deux, doit confirmer) est **sollicitée** — le samedi « on » seulement. Le samedi « off » et le
 mardi, Régina porte seule et **rien n'est proposé**.
+
+⚠️ **RENVERSÉ LE 29 NOVEMBRE 2026 (décision de Thierry, docs/specs/spec-menages-mode-et-rang.md) :
+le rang compte pour toutes.** Quand une porteuse d'office existe, seules les candidates à
+confirmer classées **avant** elle (rang strictement plus petit) sont sollicitées à côté ; à rang
+égal, d'office gagne. Le cas de Bagnères ci-dessus s'écrit désormais seconde rang 1, Régina
+rang 2. Le paragraphe suivant est gardé pour l'histoire de la décision.
 
 ⚠️ **La file de proposition, ce sont les candidates qui doivent confirmer** — pas seulement
 celles placées avant la porteuse. Lire « proposé à la première du classement si différente » au
@@ -1163,6 +1192,113 @@ d'abord une **contre-épreuve** — le lecteur retrouve-t-il encore les trois PO
 la fiche ? — qui ne dépend d'aucune limite interne. Contre-épreuve de la contre-épreuve faite :
 400 caractères ajoutés dans l'appel le plus serré (`update`, à 1047/1400) font bien rougir.
 *Un vérificateur qui n'a rien lu doit échouer, pas se taire.*
+
+### La notification d'abord, le SMS en secours (PWA lot 3, 18 nov. 2026)
+
+Depuis le lot 3 PWA (décisions Q40 à Q42 de Thierry ; spec
+`docs/specs/spec-pwa-lot3-prestataires.md` §5-§6 ; KB `docs/kb/pwa.md` §13), les trois envois
+de `notifier-prestataire.js` — **attribué**, **à confirmer**, **« Vu » attendu** — partent
+d'abord en **notification** sur les téléphones qu'elle a abonnés depuis sa page
+(`push_abonnements_prestataires`, par profil), **à toute heure**.
+
+- **Le SMS ne part que si AUCUN appareil ne l'a reçue** : aucun abonné, tous morts (404/410, la
+  ligne est retirée), tous en échec, notifications non configurées, ou lecture des appareils en
+  panne. Et toujours sous ses deux conditions d'avant (`canalOuvert` : un numéro **et**
+  `notify_sms` non décoché). Décocher « SMS » reste donc un geste qui tient.
+- ⚠️ **SAUF L'URGENT (décision Q46 de Thierry, 18 nov. 2026)** : un ménage d'**aujourd'hui ou de
+  demain** (heure de Paris, `estUrgent`) garde son SMS, notification reçue ou non. « Reçue » veut
+  dire **acceptée par le service d'Apple ou de Google**, pas vue : un téléphone éteint ou sans
+  données compte comme ayant reçu, et un téléphone qui n'est pas le sien (son lien abonné par
+  quelqu'un d'autre, l'hôte en recette par exemple) aussi. Pour le geste d'urgence — un ménage
+  attribué deux heures avant le départ —, le SMS reste la ceinture. **Conséquence : les rappels
+  « Vu » (la veille, le jour même) gardent toujours leur SMS.** Une date illisible est traitée
+  comme urgente. Un SMS décoché par l'hôte ne part pas, même urgent.
+- ⚠️ **Un service d'envoi muet ne bloque ni le cron ni le clic de l'hôte** (review de l'étape 3,
+  constat 2) : les appareils d'une prestataire sont appelés **en parallèle** (une notification
+  coûte au plus un délai de 5 s, quel que soit leur nombre), et un service qui dépasse son délai
+  ou tombe en erreur réseau est **mis en pause cinq minutes** dans l'instance (disjoncteur par
+  nom d'hôte : Apple, Google…) — la notification compte alors comme non reçue et le SMS part
+  aussitôt. Le lot 2 (personnes avec un compte) garde son déroulé, un appareil après l'autre.
+- **L'e-mail ne change pas** : il part comme avant, notification reçue ou non.
+- **L'hôte le voit sur sa fiche** (étape 5, 19 nov. 2026) : `/menages`, fenêtre de
+  configuration, section « Notifications » — « Reçoit les notifications sur N téléphone(s) »,
+  « N'a pas activé les notifications », ou « état illisible » si la lecture a échoué (`null`,
+  jamais 0). « Aucun canal actif » ne s'affiche plus quand un téléphone les reçoit. Détail :
+  `docs/kb/pwa.md` §13.13.
+- **Le bilan** gagne `push: n` (le nombre d'appareils dont le service a accepté la notification) à côté de `sms` et
+  `email`. ⚠️ **Les compteurs des appelants lisent `aEtePrevenue(bilan)`**
+  (`lib/cleaning/bilan-notification.js`) : relire `sms || email` à la main ferait compter
+  « muette » une personne prévenue sur son téléphone — `relance-validation.js` et les deux
+  compteurs de `sync-menages-entite.js` le lisent.
+- **Le message** : titre « HôteSmart », texte court (jour et logement, jamais un voyageur), et
+  le toucher ouvre **sa page sans jeton** (`/apps/menages/public.html`, constante
+  `PAGE_PRESTATAIRE`). ⚠️ **L'expéditeur est la garantie** : sur iPhone 18.4+, le système ouvre
+  le message sans passer par son service worker. Un ménage = une notification à l'écran
+  (`tag = menage-<bien>-<départ>`) ; la suivante remplace la précédente **et sonne**.
+- ⚠️ **`lib/push/envoyer.js` est chargé à la demande**, pas en tête : ce module est requis par
+  l'API de la page de la prestataire, dont le démarrage à froid ne paie pas `web-push`.
+- **Éprouvé** : `tests/cleaning-notifier.test.js` avec le **vrai** chemin d'envoi (clés VAPID
+  réelles, message chiffré ; seul le service de push est simulé).
+- **Deux avis de plus (étape 4, Q40, Q44, Q45)**, même règle et mêmes canaux :
+  - **annulé ou déplacé** (`notifierAnnulation`) — le moteur (`synchroniserMenages`) prévient,
+    APRÈS l'annulation et le journal, la porteuse et chaque prestataire à qui le ménage était
+    proposé ; « Ménage du {jour} - {bien} annulé : la réservation est annulée ou son départ a
+    changé. » Un départ déplacé fait naître un autre ménage : **annoncé s'il naît dans la
+    fenêtre de proposition** (Q52, ci-dessous) ; plus loin, une porteuse d'office le voit dans
+    sa page et la relance « Vu » de la veille le rappelle (le moteur en crée des centaines au
+    branchement d'un PMS : c'est la garde d'envoi de masse).
+  - **retiré par l'hôte** (`notifierRetrait`) — `api/menages.js` (`reassigner`) prévient celles
+    qui PERDENT le ménage : « Personne », « Retirer la proposition », une attribution qui change
+    la porteuse, une nouvelle proposition qui remplace l'ancienne ; « Le ménage du {jour} -
+    {bien} ne vous est plus confié. » Jamais celle qui le reçoit ou le garde.
+  - **revenu** (`notifierRetour`, **Q47** de Thierry, 19 nov. 2026) — un ménage annulé dont la
+    réservation revient (prolongation demandée puis annulée) : à la résurrection, le **« Vu »
+    est effacé** (`vu_le`, `vu_par` à `null` — sa validation d'avant ne vaut plus : l'hôte
+    relit « Pas vu », les relances repartent), et sa porteuse est prévenue, ménage à venir
+    seulement : « Le ménage du {jour} - {bien} est de nouveau prévu. » si elle en était,
+    l'avis « Nouveau ménage » si la garde le donne à une autre. Un ménage **verrouillé**
+    (`assigned_by = 'manual'`) revient **tel qu'il était** : chez sa porteuse si elle est
+    encore active — elle reçoit « de nouveau prévu » —, sans personne s'il n'en avait pas
+    (refus, « Personne ») ou si sa porteuse a été désactivée depuis. ⚠️ Corrigé en recette le
+    29 novembre 2026 : la branche vidait `provider_id`, donc un ménage **confié à la main**
+    (« Assigner » pose aussi le verrou) revenait sans personne et sans avis
+    (docs/kb/pwa.md §13.19).
+  - **né ou repris près du départ** (**Q52** de Thierry, 29 nov. 2026, recette du lot 3) —
+    `colonnesAssignation` pose une proposition DANS la fenêtre (J-1 à J+7) sur trois chemins :
+    création, résurrection, rattrapage d'un ménage sans personne (le cas nominal : une liaison
+    posée après le branchement du PMS). La pose différée (`poserNouveauxTours`) saute ensuite
+    le ménage, déjà proposé : rien ne partait, et la proposition expirait comme un **refus**.
+    Désormais, sur les trois chemins : « Ménage à confirmer » (échéance de la ligne ÉCRITE) à
+    chaque sollicitée ; « Nouveau ménage » à une porteuse d'office **seulement s'il n'y a pas de
+    tour** (la sollicitée peut la remplacer, et la pose différée ne prévient pas la porteuse non
+    plus) et seulement à venir — à la résurrection, l'attribution garde son avis Q47.
+    ⚠️ **Pas de « Nouveau ménage » quand la relance « Vu » du même passage s'en charge** : départ
+    aujourd'hui ou demain, après 9 h (Paris) — elle tourne juste après et dit déjà « un ménage
+    vous a été attribué ». Avant 9 h l'avis part, comme pour un « Assigner » de l'hôte.
+    ⚠️ **Une proposition que personne n'a annoncée est retirée** (plafond ou durée atteints) :
+    écriture conditionnelle sur le tour exact, `status` repassé `accepted` ou `unassigned` ; la
+    pose différée la repose avec son avis et une échéance neuve. Un tour en partie annoncé reste.
+    Un départ **lointain** : sa proposition est annoncée à son entrée dans la fenêtre ; une
+    porteuse d'office lointaine, elle, n'a que sa page et la relance de la veille.
+  - **proposé par l'hôte** (**Q48** de Thierry, 19 nov. 2026) — `reassigner`, geste
+    « Proposer » : celle à qui l'hôte propose reçoit « Ménage à confirmer », avec l'échéance
+    écrite, ménage à venir seulement. Ce silence (« c'est la PWA qui l'annonce ») datait d'avant
+    les notifications, quand chaque avis coûtait un SMS.
+  - ⚠️ **Qui perd** : un seul calcul, `perdants(avant, après)` (`lib/cleaning/menage-perdants.js`,
+    sans dépendance) — participantes d'avant (porteuse, `proposee_a`, `offered_to`) qui ne le
+    sont plus après. Pour l'hôte, l'état d'après est l'état ÉCRIT, champ par champ : un champ
+    que le geste n'écrit pas garde sa valeur d'avant.
+  - ⚠️ **Seulement un ménage À VENIR** (départ aujourd'hui ou plus tard, à Paris) : une
+    correction de l'historique ne réveille personne.
+  - ⚠️ **Les avis du moteur (né ou repris, annulé, revenu) partent ensemble, sous un plafond
+    ET une limite de durée** (`MAX_NOTIFS_PAR_CYCLE`, `BUDGET_AVIS_MS` = 15 s ; les plus
+    proches d'abord, et à date égale : annulation, proposition, retour, attribution) : ce qui
+    les déclenche en nombre est la perte partielle des réservations d'un bien, ou une première
+    activation. Un avis d'annulation, de retour ou d'attribution non envoyé est **perdu** ; une
+    **proposition** non annoncée est **retirée**, donc reposée avec son avis. Le compte
+    `avis_non_envoyes`, détaillé par type, remonte dans **`results.errors`**.
+    Ce plafond n'est pas partagé avec celui des propositions (`propositions_dues`) : au pire,
+    30 + 30 avis par cycle.
 
 ### Le nom de famille est obligatoire (point 4, 15 sept. 2026)
 
@@ -1707,8 +1843,10 @@ Un second onglet apparaît à côté de « Planning » **quand l'hôte le permet
   rendu public**. À ne pas citer ailleurs.
 - **Jamais** : le nom du voyageur, le texte complet de l'avis, la note. Le serveur ne les envoie
   pas (`api/menages-public.js`, `action=avis`).
-- **Quels avis** : ceux des ménages qui lui sont attribués — soit par `menage_events`, soit par
-  une **période déclarée** (`prestataire_periodes`). Un avis non attribuable reste **non attribué**.
+- **Quels avis** : depuis la bascule du 3 septembre 2026, ceux des séjours qu'elle a
+  **préparés** (le ménage qu'elle porte, `ota_reviews.menage_id`) ; avant, ceux attribués par
+  `menage_events` ou par une **période déclarée** (`prestataire_periodes`). Un avis non
+  attribuable reste **non attribué** (section « Chaque avis va à la personne… », fin de fichier).
 - **Un avis sans extrait** (la règle de l'étage 1 n'en pose jamais ; la requalification par
   l'hôte l'efface) affiche **« sans détail rapporté »**, jamais une carte vide : un reproche
   muet ne peut être ni vérifié ni situé.
@@ -2061,7 +2199,7 @@ verrou :
 |---|---|---|
 | `api/menages.js` — l'hôte désassigne | `unassigned` | **décision de l'hôte** |
 | `api/menages-public.js` — un refus, et personne ne porte | `orphaned` | **un refus**, l'hôte n'y est pour rien |
-| `sync-menages-entite.js` — résurrection | `orphaned` | conserve le verrou d'avant, quel qu'il soit |
+| `sync-menages-entite.js` — résurrection | `accepted` chez sa porteuse active, sinon `orphaned` | conserve le verrou d'avant, quel qu'il soit (porteuse rendue depuis le 29 novembre 2026) |
 
 Filtrer sur `assigned_by <> 'manual'` écartait donc **tous les ménages refusés** —
 c'est-à-dire le cas principal, celui qui a le plus besoin d'un preneur. Et la
@@ -2230,7 +2368,7 @@ décisions qui n'ont rien à voir** :
 | `api/menages.js` | `unassigned` | l'**hôte** a désassigné à la main |
 | `api/menages-public.js` (refus) | `orphaned` | une **prestataire** a refusé, personne ne porte |
 | `api/menages-public.js` (prise, lot 2) | inchangé | une **prestataire** s'est saisie du ménage |
-| `lib/cleaning/sync-menages-entite.js` | `orphaned` | résurrection : conserve le verrou d'avant, **quel qu'il soit** |
+| `lib/cleaning/sync-menages-entite.js` | `accepted` chez sa porteuse active, sinon `orphaned` | résurrection : conserve le verrou d'avant, **quel qu'il soit**, et sa porteuse (29 novembre 2026) |
 
 Le lot 2 s'en sort en lisant le **statut** : `unassigned` + `manual` = l'hôte,
 `orphaned` = personne ne porte. Ça tient pour les trois premiers écrivains.
@@ -5168,3 +5306,221 @@ les réglages de chaque personne qui a le domaine `menages` sur le bien :
   remplacent sans sonner** (décision du 9 novembre 2026).
 Aucune de ces notifications ne lève : la passe du ménage continue.
 
+## « Ce que vous lui confiez » refusait tout dès qu'un bien n'avait pas de jours réglés (24 novembre 2026)
+
+**Le symptôme, en production** : confier La bulle (« Proposé en 1er ») à une
+prestataire déjà attribuée d'office sur Cœur de vie 23 affichait « Une erreur
+est survenue », et le menu revenait sur « Ne pas lui confier ». Console :
+`Jours attitrés invalides`. Rien n'était écrit (le refus précède toute écriture).
+
+**La cause** : la fiche V5 (`liaisonsAEnvoyer`, pages/menages.html, depuis le
+14 octobre 2026) renvoie TOUTES les liaisons actives en recopiant l'état relu —
+`weekdays: null` pour des jours jamais réglés, et pour un bien qu'on confie à
+l'instant. `ecrireLiaisons` (api/menages.js) n'acceptait qu'un tableau ou
+l'absence du champ : `null` rendait 400. Donc **tout** geste de la section — le
+menu d'un bien comme la case d'un jour — échouait dès qu'UN des biens de la
+personne avait des jours non réglés.
+
+**Le correctif, côté serveur** : `weekdays: null` vaut ABSENT — on garde ce qui
+est en base, `null` pour une liaison neuve. Lu comme absent plutôt qu'écrit tel
+quel : une fiche ouverte avant qu'un autre écran règle les jours ne les efface
+pas en enregistrant un autre bien. La page n'est pas touchée (refonte V5 en cours).
+
+**Pourquoi aucun test ne l'a vu** : ceux de l'endpoint écrivaient leurs charges
+à la main, et aucun ne branchait la page sur le serveur. Les deux tests « LE
+GESTE RÉEL » de `tests/menages-liaisons.test.js` prennent la charge à la source :
+ils extraient `liaisonsAEnvoyer` de la page et passent sa sortie au handler.
+⚠ Aucun appel ne peut plus remettre `null` sur une liaison existante : un geste
+« jours non réglés » à venir devra envoyer autre chose qu'un `null`.
+⚠ Hors de ce correctif : l'ancien formulaire (apps/menages/prestataires.html)
+coche les sept cases d'une liaison à `null` et renvoie `[0..6]` — une liaison
+« proposée » jamais sollicitée y passe à « sollicitée tous les jours ».
+Review et suites : docs/recette/reviews-liaisons-jours-non-regles.md.
+
+## Le mode et le rang, deux réglages ; le rang compte pour toutes (29 novembre 2026)
+
+Spec : docs/specs/spec-menages-mode-et-rang.md. Décisions de Thierry du 29 novembre 2026.
+
+**Le vécu.** Ana, réglée en « Proposé en 1er » sur La bulle par la fiche V5, recevait une
+proposition pour chaque ménage de Régina (d'office, rang 1) : le modèle parallèle du
+4 septembre sollicitait une personne à confirmer **à côté** de la porteuse, quel que soit son
+rang. Thierry la voulait en **renfort**. Propositions des 3 et 5 décembre retirées à la main,
+Ana réglée en « d'office, rang 2 » par l'ancien écran — la fiche V5 ne savait pas le faire.
+
+**La règle** (`deciderParGarde`, lib/cleaning/assign.js) : la porteuse est la première
+d'office du classement du jour (inchangé) ; la file de proposition ne garde que les personnes à
+confirmer de rang **strictement inférieur** au sien. À rang égal, d'office gagne (« l'autre n'a
+pas le temps de valider »). Sans porteuse ce jour-là, la file n'est pas bornée : le renfort est
+sollicité. `rangsRestants` est compté sur la file bornée.
+
+**La fiche** (pages/menages.html) : deux menus par bien — **mode** (Ne pas lui confier /
+D'office / Avec validation) et **rang** (1-3, masqué si non confié). Changer de mode garde le
+rang ; un bien confié à l'instant part en rang 1. Un rang hors 1-3 posé ailleurs s'affiche tel
+quel. L'option « Tel quel » du menu unique (14 octobre) disparaît. Sous un bien « avec
+validation » classé après (ou au rang d'une) personne d'office, l'avertissement
+`av_renfort_1/_n` dit « sollicitée que les jours où {noms} (d'office) est absente » — lu dans
+`confies` du volet Équipe (`/api/menages?equipe=1`, aucune requête de plus) ; volet illisible :
+rien n'est dit.
+
+**Suites de la review 1** (docs/recette/reviews-menages-mode-et-rang.md) :
+- ⚠ **Une personne d'office qui refuse est absente pour ce ménage** : `remplacanteApresRefus`
+  retire ses liaisons d'office avant `deciderParGarde`, sinon la borne se calculait contre
+  elle et le renfort n'était jamais sollicité (`orphaned` + verrou).
+- **Le planning** (`garde.js`) départage un rang égal par le mode — d'office d'abord — puis
+  l'identifiant : il disait « responsable : Ana » là où le moteur fait porter Régina.
+- **L'avertissement du renfort** se tait derrière un avertissement de jours, compte une
+  personne d'office désactivée (le moteur ne lit pas `profiles.active` : lot séparé à
+  ouvrir), et exige que la personne d'office couvre tous ses jours (`confies[].jours`).
+- **Décision de Thierry (Q3, 29 novembre)** : une proposition déjà partie n'est PAS retirée
+  par un changement de rang ou de mode — elle vit jusqu'à son échéance, et si elle est
+  acceptée, le ménage passe à celle qui accepte. Le guide le dit. (Q4 : pas d'avertissement
+  pour une personne d'office classée après une autre d'office.)
+- **Limites connues** : « sur les biens où elle reçoit des propositions »
+  (visibilité) compte aussi les biens en renfort ; le GET principal d'`api/menages.js`
+  (l. ~371) ne borne pas les liaisons au périmètre d'un délégué — piste pré-existante, à
+  mesurer dans un lot séparé.
+
+**Mesure de production avant le lot (29 novembre)** : aucune liaison touchée — la seule
+personne à confirmer classée après une porteuse (Lola, La bulle et Cœur de vie 23) n'a aucun
+jour réglé. À re-mesurer avant le merge.
+
+**Tests** : tests/cleaning-assign.test.js (le test « la file suit le CLASSEMENT DU JOUR, pas la
+place de la porteuse » est remplacé : il gravait la décision renversée ; les fixtures de
+Bagnères passent seconde rang 1, Régina rang 2), tests/proposition-par-rang.test.js,
+tests/cleaning-garde.test.js, tests/cleaning-sync-menages-entite.test.js,
+tests/menages-public-offre.test.js, tests/menages-equipe.test.js,
+tests/menages-mode-rang-dom.test.js (les deux menus et l'avertissement, dans un vrai DOM).
+
+## Un ménage passé n'est plus proposé ; un refus ne réveille plus un ménage annulé (2 décembre 2026)
+
+Spec : docs/specs/spec-menages-passes-et-annules.md. Constats (a) et (b) remontés par la
+recette du lot 3 PWA, transmis par le chef de file le 30 novembre 2026.
+
+**Décision de Thierry (30 novembre 2026)** : « un ménage dont le jour de départ est passé, faut-il
+encore le proposer ? » — « moi-même ». Plus aucune proposition sur un départ passé ; l'hôte
+l'attribue avec « Assigner ». Le ménage du jour même reste proposé. Acceptées dans la foulée : la
+fiche n'offre plus que « Assigner » sur un ménage passé, et une proposition s'arrête au plus tard
+à minuit le jour du départ.
+
+**(a) La garde vit dans `deciderParGarde`, une seule fois** (`departPasse`, comparaison au jour de
+PARIS — `jourDeParis` — jamais au jour UTC). Tous les chemins qui proposent passent par elle :
+création, réassignation, résurrection, pose différée, élargissement, suite d'une expiration,
+relève d'un refus, rattrapage. Un départ passé : porteuse d'office gardée (rien à valider) ;
+sinon `unassigned`, motif « Depart passe : a attribuer par l'hote. », `passe: true`, ni
+`differee` (motif faux), ni bridée (alerte des jours), ni `orphaned`. Aucune alerte nouvelle :
+« À traiter » le montre en « Non terminé ». Une expiration ou un refus sur un ménage que
+personne ne porte garde son comportement (`orphaned` + alerte), puisqu'il ne reste personne.
+`dansLaFenetreDeProposition` garde sa borne J−1 : elle sert aussi aux alertes de trou de garde.
+- `echeanceOffre` est bornée à la **fin du jour de départ** (minuit à Paris, le lendemain) et
+  rend `null` quand elle est passée : « pas de proposition ». ⚠ Deux appelants ne le
+  traitaient pas (review, constat 2) — la relève d'un refus et le rattrapage — et écrivaient
+  un tour sans échéance (`menages_offre_datee`) : corrigés, et `remplacanteApresRefus` ne lit
+  plus l'horloge qu'une fois. Un test fige l'invariant « tour non vide ⟹ échéance, au même
+  instant ». `minuitParis` a été **déplacé** d'api/menages-public.js vers
+  lib/cleaning/menage-perdants.js.
+- **Décision de Thierry du 2 décembre 2026 (review, constat 1)** : dans la dernière heure du
+  jour de départ, une proposition peut ne durer que quelques minutes (la borne de minuit
+  l'emporte sur l'heure minimale). « Proposer quand même », plutôt que « Assigner » seul dès
+  23 h. Le guide le dit.
+- La fiche juge « passé » au **jour de Paris, relu à chaque rendu** (review, constat 3) : le
+  jour du navigateur, figé au chargement, se trompait hors de France et après minuit.
+- « Proposer » de l'hôte (`reassigner`, seul chemin hors `deciderParGarde`) : 409 sur un départ
+  passé ; une personne d'office reste assignée directement (ce n'est pas une proposition) ;
+  « Assigner » et « Personne » restent possibles.
+
+**(b) `repondreALOffre`** refuse un ménage `cancelled` dès la lecture (409), avant tout calcul
+de relève, toute écriture et toute notification — « Ce ménage a été annulé. » seulement à une
+personne du tour, le refus générique aux autres (review, constat 4) ; et le **refus
+final** porte enfin `.neq('status','cancelled')`, comme l'acceptation et le refus « le tour
+continue ». Non retenu : effacer la proposition à l'annulation (la résurrection Q47 s'en sert
+pour dire « de nouveau prévu »).
+
+**Tests** : tests/cleaning-assign.test.js (le test « une échéance n'est JAMAIS dans le passé »
+est retourné pour un jour passé : il n'y a plus d'échéance du tout), tests/cleaning-sync-menages-entite.test.js (le test Q52 « constat 4b », qui gravait
+une proposition née pour un départ d'hier, est retourné et le dit),
+tests/menages-reassignation.test.js, tests/menages-public-offre.test.js,
+tests/menages-liaisons.test.js (rattrapage, échéance nulle), tests/pwa-prendre-menage.test.js
+(`minuitParis` lu à sa nouvelle place), tests/menages-mode-rang-dom.test.js (« Proposer »
+absent sur un ménage passé, « Retirer la proposition » conservé, dans un vrai DOM). Review :
+docs/recette/reviews-menages-passes-et-annules.md.
+
+## Ménage sans réservation : contrôle, supplémentaire, contrôle qualité (3 décembre 2026)
+
+Spec : docs/specs/spec-menage-sans-reservation.md. Décisions de Thierry des 30 novembre et
+1er décembre 2026 : l'hôte ajoute un ménage sans réservation depuis la page Ménages seule ; il
+choisit la personne, obligatoire ; étiquette (Contrôle · Supplémentaire · Contrôle qualité) et
+consigne libre visibles par la prestataire ; un jour, sans heure ; un contrôle qualité retient
+le code d'accès (KB codes-acces.md).
+
+- **Identité** : `booking_id` synthétique `hote-<uuid>`. Un seul module connaît le préfixe :
+  `lib/cleaning/menage-hote.js` (`estMenageDeLHote`, `sansMenagesDeLHote`, `TYPES`,
+  `libelleDuType`). **Pas de colonne `origine`** : elle aurait fait tomber le writer du cron en
+  42703 entre le push et la migration. Colonne `menages.type`, et la contrainte
+  `menages_type_hote` : `type` existe si et seulement si le `booking_id` est de l'hôte.
+- **La consigne est la note du ménage** (`menage_comments`) : même champ dans la fiche, même
+  lecture côté PWA, même alerte « Pas vu ».
+- **Le moteur n'y touche jamais** : une garde explicite, au plus près de la lecture, sur
+  `synchroniserMenages` (sans elle : annulé au premier passage), `expirerPropositions`,
+  `rattraperBascule`, `poserNouveauxTours`, `elargirToursEnCours`,
+  `rattraperMenagesSansPersonne`, `menagesAReprendre`. Un test par chemin, chacun avec son témoin.
+- **Gestes** (`api/menages.js`, garde `prestataires: write`, celle d'« Assigner ») :
+  `creer_hote` (naît `accepted` + `manual`, porté par la personne choisie, dont le lien doit
+  couvrir le bien ; pas de jour passé ; pas de bien archivé), `modifier_hote` (personne, type,
+  jour — un ménage fait ne change plus de jour ; le jour déplace la consigne et efface « Vu »),
+  `supprimer_hote` (`cancelled`, porteuse prévenue s'il est à venir). Les gestes d'assignation
+  (`reassigner`) sont refusés en 409 sur un ménage de l'hôte.
+- **PWA** : servi sous la forme d'une réservation **sans donnée de séjour** (`origine: 'hote'`,
+  `type`, `libelle` en français à la place du voyageur), seulement à sa porteuse et sur les
+  biens de son lien. Jamais « à prendre » : retiré par elle, il revient à l'hôte. Un ménage de
+  l'hôte fait plus tard ne rend pas « obsolète » un ménage de départ.
+- **« Fait »** : jamais `property_status` (ni « prêt », ni `last_menage_at`) — un
+  « supplémentaire » fait le jour d'un départ, avant le ménage de départ, aurait fait partir le
+  code. `defaireFait` ne recale `last_menage_at` que sur des ménages de réservation.
+- `api/menages.js` pose `private, no-store` avant le 405 (`posterEnTetesPrives`) ;
+  `verifierSession` le posait déjà pour le reste.
+- **Review 1 (3 décembre 2026)** — aucun constat de sécurité ; corrigés :
+  (1) la PWA ne rend jamais « obsolète » un ménage de l'hôte (un contrôle qualité fait le jour
+  de l'arrivée restait grisé, et le code retenu) ; (2) `prendreMenage` refuse un ménage de
+  l'hôte, et « fait » n'est permis qu'à sa porteuse ; (3) la panne de lecture des séjours
+  précédents de `etatMenage` n'est plus lue « premier séjour » (défaut antérieur) ; (4) un
+  changement de jour ou de personne remet les relances « Vu » à zéro ; (5) un INSERT sur colonne
+  absente rend `PGRST204`, reconnu ; (6) pas de personne présélectionnée par le navigateur ;
+  (7) un ménage de l'hôte à venir garde un bien archivé au planning de l'hôte ; (8) « fait »
+  rejoué sur l'ancien jour refusé ; (9) `estMenageDeLHote` ne se replie plus sur `id`, et le
+  double du moteur rend les seules colonnes demandées (mutation vérifiée : retirer `booking_id`
+  d'un `select` fait rougir) ; (10) clé d'idempotence à la création ; (11) la consigne exige
+  `menages: write` ; (12) écritures bornées par `user_id`.
+- **Question ouverte à Thierry** (constat 13) : un contrôle qualité prévu avant le TOUT PREMIER
+  voyageur d'un bien ne retient rien (pas de départ précédent, donc pas de fenêtre).
+- **Review 2 (dernière, limitée aux correctifs)** — aucun constat de sécurité ; corrigés : la clé
+  d'idempotence se relit tous biens et jours confondus (une clé = un ménage dans le compte, sinon
+  consignes et « faits » se mêlaient) et un geste rejoué rend la ligne en base ; `peutEcrire`
+  reçoit le bien en objet ; lectures du bien archivé en parallèle, panne et lot plein testés.
+  À guetter au premier cycle de cron après le merge : `[arrival-code] lecture des sejours
+  precedents echec` — un bien qui passerait alors de « code envoyé » à « code retenu ».
+
+## Chaque avis va à la personne du ménage qui a préparé le séjour (6 décembre 2026)
+
+Spec : `docs/specs/spec-attribution-avis-menage.md`. Question de Thierry : « pourquoi Lena Lou
+n'a pas de commentaire sur ses ménages faits ». Mesuré en production : 24 séjours préparés par
+elle sur Ofuro Futari avec un avis validé, 10 compliments, **0 attribué** — et Tiphaine les
+comptait tous par une période ouverte « sans fin ».
+
+- **Le lien** : `ota_reviews.menage_id`, le dernier ménage de départ du même bien (non annulé,
+  pas un ménage de l'hôte) au plus tard le jour d'arrivée du voyageur. Écrit par la seule
+  fonction SQL `rattacher_avis_au_menage()`, appelée chaque jour par
+  `lib/cron-rattacher-menages.js` ; la migration rattache l'historique au collage.
+- **La personne** : celle qui porte ce ménage (`menages.provider_id`), lue à chaque affichage.
+- **La bascule, le 3 septembre 2026** : un avis dont le séjour commence ce jour-là ou après (sans
+  séjour connu : reçu ce jour-là ou après) ne s'attribue QUE par son ménage. Avant : les deux
+  voies d'origine (`menage_events`, périodes déclarées), inchangées. Deux ères disjointes, aucun
+  avis compté deux fois.
+- **Non rattaché** reste non rattaché : sans date d'arrivée, sans ménage avant elle, ou deux
+  ménages de départ le même jour.
+- Le **pouce du planning** se pose sur le ménage qui a préparé le séjour, et la **carte de la
+  page Avis** nomme la même personne (décision de Thierry : « l'avis propreté compte pour la
+  personne qui a fait le ménage avant l'arrivée du locataire, point »).
+- **Une règle, une fonction** : `menage_prepare(compte, bien, jour)`. Le writer
+  (`rattacher_avis_au_menage()`) remet chaque jour CHAQUE lien d'accord avec elle — un ménage
+  n'est jamais supprimé, la sync l'annule : sans cette reprise, l'avis restait compté à la
+  personne d'un ménage annulé. La carte lit `preparateurs_des_sejours`.

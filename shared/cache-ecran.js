@@ -68,8 +68,10 @@
 // · Le gain est faible : un bloc d'avis n'est pas ce qu'on vient lire en
 //   ouvrant son accueil, et il arrive avec la reponse du serveur.
 // Ce qui n'est pas ecrit ne peut pas fuiter par un lecteur distrait.
+// `dates_a_preciser` (sous-lot 4d, etape 3) : une ALERTE, comme `alarmes` —
+// eteinte par l'hote, elle ne doit pas revenir a l'ecran depuis le cache.
 const JAMAIS_GARDES = ['etats_arrivee', 'alarmes', 'taches', 'arrivees', 'conversations',
-  'derniers_avis']
+  'derniers_avis', 'dates_a_preciser']
 
 // Au-delà, on n'affiche plus : une page ouverte depuis la veille montrerait
 // des arrivées d'hier comme celles du jour.

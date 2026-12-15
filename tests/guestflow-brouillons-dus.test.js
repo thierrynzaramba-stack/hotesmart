@@ -63,7 +63,7 @@ const snapshotOta = { status: 'confirmed', provider: 'channex', source: 'Airbnb'
 // deplacer le sol sous lui.
 function banc ({ taches = [], biens = [bienOuvert], config = null,
   snapshots = null, panneBiens = false, panneConfig = false, panneSnapshots = false,
-  avantUpdate = null } = {}) {
+  avantUpdate = null, messages = [], panneMessages = false } = {}) {
   const etat = { taches: taches.map(t => ({ ...t })), updates: [] }
   // Par defaut, chaque tache a sa reservation au cœur : c'est le cas normal.
   const resas = snapshots !== null ? snapshots
@@ -104,18 +104,29 @@ function banc ({ taches = [], biens = [bienOuvert], config = null,
         && (!comptes || comptes.map(String).includes(String(r.user_id))))
     }
     if (table === 'api_keys') return [{ api_key: 'cle-test' }]
+    // Les messages du cœur : les réponses de l'hôte relues à l'échéance (dette 166).
+    if (table === 'messages') {
+      if (panneMessages) throw new Error('panne messages')
+      return messages.filter(m => {
+        for (const [c, v] of Object.entries(f.in || {})) if (!v.map(String).includes(String(m[c]))) return false
+        for (const [c, v] of Object.entries(f.eq || {})) if (String(m[c]) !== String(v)) return false
+        for (const [c, v] of Object.entries(f.gte || {})) if (!(m[c] && Date.parse(m[c]) >= Date.parse(v))) return false
+        return true
+      })
+    }
     return []
   }
 
   const client = {
     from (table) {
-      const f = { eq: {}, lte: {}, lt: {}, in: {}, notNull: [], isNull: [] }
+      const f = { eq: {}, lte: {}, lt: {}, gte: {}, in: {}, notNull: [], isNull: [] }
       let maj = null
       const q = {
         select () { return q },
         eq (c, v) { f.eq[c] = v; return q },
         lte (c, v) { f.lte[c] = v; return q },
         lt (c, v) { f.lt[c] = v; return q },
+        gte (c, v) { f.gte[c] = v; return q },
         in (c, v) { f.in[c] = v; return q },
         not (c, _op, _v) { f.notNull.push(c); return q },
         is (c, _v) { f.isNull.push(c); return q },
@@ -1088,4 +1099,245 @@ test('(2c-2) une notification qui lève n\'arrête pas la passe qui envoie', asy
     notifications: { notifierBrouillon: async () => { throw new Error('boum') }, retirerAnnonce: async () => { throw new Error('boum') } }
   })
   assert.equal(bilan.envoyes, 2)
+})
+
+// ════════════════════════════════════════════════════════════════════════════
+// Le refus « trop de requetes » (1er decembre 2026)
+// ════════════════════════════════════════════════════════════════════════════
+// Vecu les 26 novembre et 1er decembre 2026 : Channex rend 429, la reponse
+// etait rendue a l'hote « NON DELIVREE », alerte comprise, alors que rien
+// n'etait parti et que la limite se levait. Decision de Thierry : renvoyer
+// 5 minutes plus tard.
+const REFUS_429 = { ok: false, canal: 'ota', status: 429, error: 'http_too_many_requests', retryAfter: '12' }
+const { REPRISE_LIMITE_MS } = require('../lib/guestflow/brouillons-dus')
+const { echeanceApresLimite } = require('../lib/limite-debit')
+
+test('LE TEST QUI COMPTE : 429 dans le budget — le brouillon redevient du dans 5 minutes, sans alerte', async () => {
+  const b = bancNominal({ taches: [tache()] })
+  const rejeux = []
+  const notifs = []
+  const bilan = await lancer(b, {
+    envoyer: async () => REFUS_429,
+    reessaierApresLimite: async (ctx) => { rejeux.push(ctx); return { reessayer: true, refus: 1 } },
+    notifier: async (...a) => { notifs.push(a) }
+  })
+  const t = b.etat.taches[0]
+  assert.equal(t.status, 'pending_validation', 'il redevient un brouillon')
+  assert.equal(t.send_after, echeanceApresLimite(T0), 'du au passage suivant')
+  assert.ok(Date.parse(t.send_after) < T0 + REPRISE_LIMITE_MS,
+    'avec une marge : le passage suivant, meme en avance, le trouve du (review 1, constat 4)')
+  assert.equal(REPRISE_LIMITE_MS, 5 * 60 * 1000)
+  assert.ok(!/NON DÉLIVRÉE/.test(t.summary || ''), `le resume ne parle pas d echec : ${t.summary}`)
+  assert.equal(bilan.erreurs, 0, 'ce n est pas une erreur de la passe')
+  assert.equal(bilan.reportes, 1)
+  assert.equal(b.journal.length, 0, 'rien n est journalise : rien n est parti')
+  assert.equal(rejeux.length, 1)
+  assert.equal(rejeux[0].templateId, 'reponse-ia:tache-1', 'compteur propre a CETTE reponse')
+  assert.equal(rejeux[0].bookingId, 'BK1')
+  assert.equal(rejeux[0].sendRes, REFUS_429)
+  assert.equal(rejeux[0].maintenant, T0, 'l instant de la passe sert a la borne de duree')
+})
+
+test('LE TEST QUI COMPTE : 429 au-dela du budget — chemin d avant, NON DELIVREE a l hote', async () => {
+  const b = bancNominal({ taches: [tache()] })
+  const results = { errors: [] }
+  const bilan = await envoyerBrouillonsDus(results, {
+    sb: b.client, maintenant: T0, envoyer: async () => REFUS_429,
+    reessaierApresLimite: async () => ({ reessayer: false, refus: 6, motif: 'plafond' })
+  })
+  const t = b.etat.taches[0]
+  assert.equal(t.status, 'pending_validation')
+  assert.equal(t.send_after, null, 'plus de nouvel essai automatique')
+  assert.match(t.summary, /NON DÉLIVRÉE/)
+  assert.equal(bilan.erreurs, 1)
+  assert.ok(results.errors.some(e => e.context === 'brouillon_envoi'))
+})
+
+test('un refus qui n est PAS une limite de debit ne consulte pas le compteur : NON DELIVREE tout de suite', async () => {
+  const b = bancNominal({ taches: [tache()] })
+  let consulte = 0
+  await lancer(b, {
+    envoyer: async () => ({ ok: false, canal: 'ota', status: 422, error: 'not_supported' }),
+    reessaierApresLimite: async () => { consulte++; return { reessayer: true, refus: 1 } }
+  })
+  assert.equal(consulte, 0)
+  assert.match(b.etat.taches[0].summary, /NON DÉLIVRÉE/)
+})
+
+test('un envoi INCERTAIN porteur d un 429 n est jamais rejoue', async () => {
+  const b = bancNominal({ taches: [tache()] })
+  let consulte = 0
+  await lancer(b, {
+    envoyer: async () => ({ ...REFUS_429, incertain: true }),
+    reessaierApresLimite: async () => { consulte++; return { reessayer: true, refus: 1 } }
+  })
+  assert.equal(consulte, 0)
+  assert.match(b.etat.taches[0].summary, /NON DÉLIVRÉE/)
+})
+
+test('le nouvel essai repasse par les gardes : en pause entre-temps, rien ne part', async () => {
+  // Premier passage : 429, le brouillon redevient du a T0 + 5 min.
+  const b = bancNominal({ taches: [tache()] })
+  await lancer(b, { envoyer: async () => REFUS_429,
+    reessaierApresLimite: async () => ({ reessayer: true, refus: 1 }) })
+  // L'hote met l'automatisation en pause avant le passage suivant.
+  b.etat.taches[0].suspendu_le = null
+  const pause = banc({ config: CONFIG_AUTO, taches: b.etat.taches,
+    biens: [{ ...bienOuvert, automation_paused: true }] })
+  let envois = 0
+  await lancerA(pause, T0 + REPRISE_LIMITE_MS + 1000, { envoyer: async () => { envois++; return { ok: true, canal: 'ota' } } })
+  assert.equal(envois, 0, 'la pause posee entre deux essais est respectee')
+})
+
+test('LE TEST QUI COMPTE (review 1, constat 8) : 429 puis, au passage suivant, Channex repond — la reponse part et la tache est close', async () => {
+  const b = bancNominal({ taches: [tache()] })
+  await lancer(b, { envoyer: async () => REFUS_429,
+    reessaierApresLimite: async () => ({ reessayer: true, refus: 1 }) })
+  assert.equal(b.etat.taches[0].status, 'pending_validation')
+  // Le passage suivant : 5 minutes plus tard, une seconde d'avance comprise.
+  const envois = []
+  const bilan = await lancerA(b, T0 + REPRISE_LIMITE_MS - 1000, {
+    envoyer: async (bien, t, texte) => { envois.push(texte); return { ok: true, canal: 'ota' } } })
+  assert.deepEqual(envois, ['Bonjour, oui bien sur.'], 'la meme reponse part, une fois')
+  assert.equal(bilan.envoyes, 1)
+  assert.equal(b.etat.taches[0].status, 'done')
+  assert.equal(b.journal.length, 1, 'et elle est journalisee au cœur')
+})
+
+test('review 1, constat 8 : sans injection, le compteur est celui de lib/envoi-ota.js', async () => {
+  // Le chargement par defaut n'etait traverse par aucun test — la lecon deja
+  // payee avec `envoyerParDefaut`. On double le MODULE, pas l'option.
+  const chemin = require.resolve('../lib/envoi-ota')
+  const avant = require.cache[chemin]
+  const appels = []
+  require.cache[chemin] = { id: chemin, filename: chemin, loaded: true,
+    exports: { reessaierApresLimite: async (ctx) => { appels.push(ctx); return { reessayer: true, refus: 1 } } } }
+  try {
+    const b = bancNominal({ taches: [tache()] })
+    await lancer(b, { envoyer: async () => REFUS_429 })
+    assert.equal(appels.length, 1, 'le compteur par defaut est appele')
+    assert.equal(appels[0].templateId, 'reponse-ia:tache-1')
+    assert.equal(b.etat.taches[0].send_after, echeanceApresLimite(T0))
+  } finally { if (avant) require.cache[chemin] = avant; else delete require.cache[chemin] }
+})
+
+test('review 1, constat 8 : un brouillon ne d un envoi IMMEDIAT passe les gardes (reponse_ia = 0, ou mode auto sans delais)', async () => {
+  for (const config of [{ [REF]: { mode: 'auto', delais: { reponse_ia: 0, alerte_info: 0 } } }, { [REF]: { mode: 'auto' } }]) {
+    const b = banc({ config, taches: [tache()] })
+    const envois = []
+    await lancer(b, { envoyer: async (bien, t, texte) => { envois.push(texte); return { ok: true, canal: 'ota' } } })
+    assert.equal(envois.length, 1, `reglage ${JSON.stringify(config[REF])} : le brouillon part`)
+  }
+})
+
+// ─── Dette 166, A2 : l'hôte a répondu depuis — le brouillon EXPIRE à l'échéance ─
+
+const msgHote = (minAvantT0, x = {}) => ({ user_id: COMPTE, booking_id: 'BK1', direction: 'outbound', sender: 'host',
+  sent_at: new Date(T0 - minAvantT0 * 60000).toISOString(), ...x })
+const filDu = (minAvantT0) => [{ source: 'guest', message: 'Bonjour ?', time: new Date(T0 - minAvantT0 * 60000).toISOString() }]
+
+test('LE TEST QUI COMPTE (dette 166, A2) : l hote a repondu apres le message du voyageur — RIEN ne part, le brouillon EXPIRE (pas rendu a valider)', async () => {
+  const notifs = []
+  const b = bancNominal({ taches: [tache({ source_thread: filDu(20) })], messages: [msgHote(5)] })
+  const envois = []
+  const bilan = await lancer(b, { envoyer: async (...a) => { envois.push(a); return { ok: true, canal: 'ota' } },
+    notifications: { notifierBrouillon: async (o) => { notifs.push(o) } } })
+  assert.strictEqual(envois.length, 0, 'aucun envoi au voyageur')
+  const t = b.etat.taches[0]
+  assert.strictEqual(t.status, 'expired')
+  assert.strictEqual(t.send_after, null)
+  assert.match(t.summary, /vous avez répondu/)
+  assert.strictEqual(notifs.length, 0, 'personne n est sonne pour un fil deja traite')
+  assert.strictEqual(bilan.expirees, 1)
+})
+
+test('dette 166, A2 : une reponse de l hote ANTERIEURE au message du voyageur ne retire rien — le brouillon part', async () => {
+  const b = bancNominal({ taches: [tache({ source_thread: filDu(20) })], messages: [msgHote(40)] })
+  const envois = []
+  await lancer(b, { envoyer: async (...a) => { envois.push(a); return { ok: true, canal: 'ota' } } })
+  assert.strictEqual(envois.length, 1)
+})
+
+test('LE TEST QUI COMPTE (dette 166) : une reponse de l IA ou un modele ne valent pas reponse de l hote — le brouillon part', async () => {
+  const b = bancNominal({ taches: [tache({ source_thread: filDu(20) })],
+    messages: [msgHote(5, { sender: 'ai' }), msgHote(4, { sender: 'auto' }), msgHote(3, { direction: 'inbound' })] })
+  const envois = []
+  await lancer(b, { envoyer: async (...a) => { envois.push(a); return { ok: true, canal: 'ota' } } })
+  assert.strictEqual(envois.length, 1)
+})
+
+test('dette 166, A2 : la reponse d une AUTRE reservation, ou d un AUTRE compte, ne retire rien', async () => {
+  const b = bancNominal({ taches: [tache({ source_thread: filDu(20) })],
+    messages: [msgHote(5, { booking_id: 'BK2' }), msgHote(5, { user_id: 'compte-2' })] })
+  const envois = []
+  await lancer(b, { envoyer: async (...a) => { envois.push(a); return { ok: true, canal: 'ota' } } })
+  assert.strictEqual(envois.length, 1)
+})
+
+test('dette 166, A2 : la lecture des reponses en PANNE empeche l envoi — le brouillon revient a l hote, comme les autres pannes', async () => {
+  const b = bancNominal({ taches: [tache({ source_thread: filDu(20) })], panneMessages: true })
+  const envois = []
+  await lancer(b, { envoyer: async (...a) => { envois.push(a); return { ok: true, canal: 'ota' } },
+    notifications: { notifierBrouillon: async () => {} } })
+  assert.strictEqual(envois.length, 0)
+  assert.strictEqual(b.etat.taches[0].status, 'pending_validation')
+  assert.match(b.etat.taches[0].summary, /reponses_hote_illisibles/)
+})
+
+test('dette 166, A2 : sans fil d origine lisible, la date de la tache fait foi', async () => {
+  const b = bancNominal({ taches: [tache({ source_thread: [], created_at: new Date(T0 - 20 * 60000).toISOString() })], messages: [msgHote(5)] })
+  const envois = []
+  await lancer(b, { envoyer: async (...a) => { envois.push(a); return { ok: true, canal: 'ota' } } })
+  assert.strictEqual(envois.length, 0)
+  assert.strictEqual(b.etat.taches[0].status, 'expired')
+})
+
+test('dette 166, A2 : au plafond de lecture (1000 lignes), on ne sait pas — on n envoie pas', async () => {
+  const { PLAFOND_REPONSES_HOTE } = require('../lib/guestflow/brouillons-dus')
+  const beaucoup = Array.from({ length: PLAFOND_REPONSES_HOTE }, (_, i) => msgHote(30 - (i % 9)))
+  const b = bancNominal({ taches: [tache({ source_thread: filDu(40) })], messages: beaucoup })
+  const envois = []
+  await lancer(b, { envoyer: async (...a) => { envois.push(a); return { ok: true, canal: 'ota' } },
+    notifications: { notifierBrouillon: async () => {} } })
+  assert.strictEqual(envois.length, 0)
+  // Refus de LECTURE (rendu a l hote), pas une expiration : au plafond, on ne
+  // sait pas ce qui manque.
+  assert.strictEqual(b.etat.taches[0].status, 'pending_validation')
+  assert.match(b.etat.taches[0].summary, /reponses_hote_illisibles/)
+})
+
+test('dette 166, review 1, constat 8 : sans les reponses de l hote, encoreLegitime REFUSE (absent n est pas une permission)', async () => {
+  const { encoreLegitime } = require('../lib/guestflow/brouillons-dus')
+  const r = await encoreLegitime(null, tache(), { maintenant: T0, biens: new Map(), reglages: new Map(),
+    reservations: { parTache: new Map(), echec: false }, echecLecture: { biens: false, reglages: false } })
+  assert.deepStrictEqual(r, { ok: false, motif: 'reponses_hote_illisibles' })
+})
+
+// ─── Dette 176 : le pseudo-fil sans réservation n'est pas un fil ───────────
+
+// ⚠ GARDE DÉFENSIVE (review 1 de la dette 176, constat A). En production, une
+// réponse de l'hôte à une demande est stockée avec `booking_id` NUL, que la
+// lecture `.in('booking_id', ['unknown'])` ne trouve jamais : la règle A2 à
+// l'échéance n'a pas mordu sur le pseudo-fil, même sous la 166. Ce test pose la
+// scène qui la ferait mordre (un message rangé sous 'unknown'), SANS instantané
+// de réservation, comme en production : rien ne part, et le brouillon revient
+// à l'hôte pour le vrai motif — pas « expiré » pour un autre voyageur.
+test('LE TEST QUI COMPTE (dette 176, A2 a l echeance) : sur le pseudo-fil sans reservation, une reponse de l hote ne fait PAS expirer le brouillon d un autre voyageur', async () => {
+  const b = bancNominal({ taches: [tache({ book_id: 'unknown', source_thread: filDu(20) })],
+    snapshots: [], messages: [msgHote(5, { booking_id: 'unknown' })] })
+  const envois = []
+  const bilan = await lancer(b, { envoyer: async (...a) => { envois.push(a); return { ok: true, canal: 'ota' } },
+    notifications: { notifierBrouillon: async () => {} } })
+  assert.strictEqual(envois.length, 0, 'rien ne part : pas de reservation, pas de canal')
+  assert.strictEqual(bilan.expirees, 0, 'rien n expire sur le pseudo-fil')
+  const t = b.etat.taches[0]
+  assert.strictEqual(t.status, 'pending_validation', 'le brouillon revient a l hote')
+  assert.match(String(t.summary), /reservation_introuvable/, 'pour son vrai motif')
+  assert.doesNotMatch(String(t.summary), /vous avez répondu/)
+})
+
+test('dette 176 : la meme scene SUR UNE RESERVATION expire toujours — la regle de la dette 166 est intacte', async () => {
+  const b = bancNominal({ taches: [tache({ source_thread: filDu(20) })], messages: [msgHote(5)] })
+  const bilan = await lancer(b, { envoyer: async () => ({ ok: true, canal: 'ota' }) })
+  assert.strictEqual(bilan.expirees, 1)
 })

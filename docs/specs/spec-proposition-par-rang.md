@@ -17,6 +17,10 @@ Exemple à Ofuro Futari : rang 1 = Tiphaine et Lena, rang 2 = Lola.
 
 ## 2. La règle
 
+⚠ **Règle 1 révisée le 29 novembre 2026** (docs/specs/spec-menages-mode-et-rang.md) : la
+proposition à côté d'une porteuse ne part plus qu'aux personnes classées **avant** elle ; à rang
+égal, d'office gagne. Le texte ci-dessous est celui du 2 octobre.
+
 1. **On ne change rien quand quelqu'un porte d'office** (`requires_ack = false`) :
    le ménage est à elle, et il le reste tant que personne n'a accepté.
    ⚠ *Précisé au codage (2 octobre 2026)* : « rien ne change » veut dire le

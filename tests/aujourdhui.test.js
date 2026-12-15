@@ -777,7 +777,11 @@ test('LE TEST QUI COMPTE : une session perdue referme la session, elle ne boucle
   const html = fs.readFileSync(path.join(__dirname, '..', 'pages', 'aujourdhui.html'), 'utf8')
   const code = html.split('\n').filter(l => !l.trim().startsWith('//')).join('\n')
 
-  assert.match(code, /if \(!session \|\| !session\.access_token\) return refermerLaSession\(\)/,
+  // ⚠ Depuis spec-session-iphone.md, la session nulle PAR PANNE DE RÉSEAU lève
+  // une erreur de lecture au lieu de refermer (la session est toujours bonne) ;
+  // la session nulle franche referme toujours. Le comportement est EXÉCUTÉ
+  // dans tests/session-iphone.test.js ; ici, la garde reste avant la branche 401.
+  assert.match(code, /if \(!session \|\| !session\.access_token\) \{\s*if \(estPanneReseau\(error\)\) \{[^}]*throw e\s*\}\s*return refermerLaSession\(\)\s*\}/,
     'une session nulle n est plus gardee : un TypeError passerait avant la branche 401')
   assert.match(code, /if \(r\.status === 401\) return refermerLaSession\(\)/,
     'un 401 ne referme plus la session')

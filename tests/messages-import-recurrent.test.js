@@ -247,9 +247,13 @@ test('LE TEST QUI COMPTE : une ecriture de masse s ANNONCE avant d ecrire', () =
   // declenche « croissance anormale » dix minutes apres qu on lui ait dit que
   // tout allait bien. Sa seule facon de distinguer notre geste d une boucle
   // d ecriture etait de nous le demander.
-  const provider = lire('lib/channels/channex.js')
+  // Le corps de l'import seul : la relecture d'un fil (dette 169) ecrit par le
+  // meme writer, plus bas dans le fichier, et n'a pas a s'annoncer — un fil,
+  // quelques messages.
+  const source = lire('lib/channels/channex.js')
+  const provider = source.slice(source.indexOf('async function importMessages'), source.indexOf('async function relireFil'))
   const posAnnonce = provider.indexOf('ctx.avantEcriture({')
-  const posEcriture = provider.indexOf('const res = await recordMessage({')
+  const posEcriture = provider.indexOf('await recordMessage(versLeCoeur(')
   assert.ok(posAnnonce > 0 && posAnnonce < posEcriture,
     'le crochet est appele AVANT la premiere ecriture')
   assert.ok(provider.includes('message_count'),

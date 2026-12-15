@@ -156,6 +156,7 @@
                    border: 1px solid var(--border); border-radius: var(--radius-tile);
                    background: var(--surface); color: var(--ink); }
     .dispo-aide { font-size: 12px; color: var(--text2); margin-top: 8px; line-height: 1.5; }
+    .notif-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .dispo-item { display: flex; align-items: center; justify-content: space-between; gap: 8px;
                   font-size: var(--fs-caption); padding: 10px 0; min-height: 52px;
                   border-bottom: 1px solid var(--line); }
@@ -832,6 +833,9 @@
                            border-radius: var(--radius-pill); min-height: var(--control);
                            padding: 0 12px; font-family: var(--font); font-size: 12px; color: var(--ink); }
     .avis-sans-detail { color: var(--muted); font-style: italic; }
+    .avis-trad { margin-top: 6px; font-size: 12px; color: var(--muted); }
+    .avis-trad-bascule { background: none; border: 0; padding: 0; color: inherit; font: inherit;
+                         font-weight: var(--fw-semibold); text-decoration: underline; cursor: pointer; }
     .badge-prive { background: var(--surface-2); border: 1px solid var(--line);
                    border-radius: var(--radius-pill); padding: 3px 10px; font-size: 11px;
                    font-weight: var(--fw-semibold); color: var(--muted); }
@@ -912,6 +916,10 @@
        disparaît, plutôt que d'échouer en « Connexion impossible » et de faire
        croire à l'hôte que son réseau est en panne. */
     .apercu [data-dispo], .apercu #btn-reglages { display: none !important; }
+    /* ⚠ LE BLOC NOTIFICATIONS N'EXISTE PAS EN APERÇU (PWA lot 3) : le navigateur
+       de l'hôte recevrait celles de sa prestataire. Le script ne le peint pas,
+       cette règle le double, et le serveur refuse l'abonnement (403). */
+    .apercu #carte-notifications { display: none !important; }
     .apercu .sync-banner { display: none !important; }
     .apercu .apercu-bandeau { display: flex; }
     .apercu-bandeau {
@@ -1290,6 +1298,21 @@
           </div>
 
         </div>
+
+        <!-- ⚠ NOTIFICATIONS SUR CE TÉLÉPHONE (PWA lot 3). Discrètes : une carte en
+             bas de la page, jamais un bandeau à l'ouverture. HORS de
+             `#dispo-contenu`, comme les nouveautés : elles ne dépendent pas de la
+             sonde des disponibilités. Cachée tant que l'état n'est pas connu, et
+             toujours en aperçu. -->
+        <div class="dispo-carte" id="carte-notifications" hidden>
+          <div class="dispo-titre">Notifications</div>
+          <div class="dispo-aide" id="notif-etat" style="margin-top:0"></div>
+          <div class="notif-actions">
+            <button type="button" class="btn btn-primary" id="notif-activer" hidden>Recevoir les notifications sur ce téléphone</button>
+            <button type="button" class="btn" id="notif-desactiver" hidden>Ne plus recevoir sur ce téléphone</button>
+          </div>
+          <div class="dispo-aide" id="notif-message" role="status" hidden></div>
+        </div>
       </section>
 
     </div>
@@ -1446,6 +1469,15 @@ if ("serviceWorker" in navigator && !APERCU) {
   let newsItems = []
   let currentToken = null
   let isFlushingQueue = false
+  // ─── Relecture automatique (décision de Thierry, 9 décembre 2026) ──────────
+  // Spec : docs/specs/spec-menages-relecture-auto.md. Déclarés ICI, avec les
+  // autres états, parce que `renderSyncBanner` les lit dès le démarrage.
+  const RELECTURE_AUTO_MS = 5 * 60 * 1000       // toutes les 5 minutes, app ouverte
+  const RELECTURE_RETOUR_MIN_MS = 60 * 1000     // au retour : pas deux fois par minute
+  let derniereRelectureOk = null                // ms ; null = aucune lecture réussie depuis l'ouverture
+  let derniereTentative = 0                     // ms ; garde du retour dans l'app
+  let relectureEchouee = false                  // la dernière relecture n'a pas abouti
+  let relectureEnVol = false
   // ⚠ IL NE ROUTE PLUS RIEN — IL REPEINT LE CALENDRIER, qui est desormais la
   // page. `routeRender` distribuait entre trois vues (Semaine, Mois, Jour) et un
   // mini-calendrier lateral ; toutes disparaissent avec la page planning
@@ -1464,6 +1496,146 @@ if ("serviceWorker" in navigator && !APERCU) {
   // ======= VUE JOUR =======
 
   // ======= FILTRES MOBILE (bottom sheet) =======
+
+  // ─── Notifications sur ce téléphone (PWA lot 3) ────────────────────────────
+  // Spec : docs/specs/spec-pwa-lot3-prestataires.md §3 · KB : docs/kb/pwa.md §13
+  // ⚠ LE MODULE SE CHARGE À LA DEMANDE, et seulement si le site a ses clés :
+  // hors ligne, son absence cache la carte et ne touche à rien d'autre — une
+  // importation statique aurait arrêté toute la page.
+  // ⚠ RIEN EN APERÇU : ni module, ni carte, ni geste.
+  let pushServeur = null
+  let modPush = null          // le module, une fois chargé
+  let gestePush = false       // un geste en cours : pas de double clic
+  let etatNotifPeint = null   // le dernier état peint sur la carte
+
+  const TEXTES_NOTIF = {
+    a_activer: 'Soyez prévenue sur ce téléphone dès qu’un ménage vous est confié, proposé ou annulé.',
+    abonne: 'Ce téléphone reçoit les notifications.',
+    iphone_hors_appli: 'Pour les recevoir sur iPhone, ajoutez cette page à votre écran d’accueil (Partager, puis « Sur l’écran d’accueil »), puis ouvrez-la depuis son icône.',
+    inconnu: 'L’état des notifications n’a pas pu être lu. Réessayez plus tard.'
+  }
+  const MOTIFS_NOTIF = {
+    ignoree: 'La demande d’autorisation a été fermée sans réponse. Réessayez.',
+    sans_service_worker: 'L’application n’est pas encore prête : rechargez la page, puis réessayez.',
+    abonnement_impossible: 'Ce téléphone n’a pas pu s’abonner. Réessayez.',
+    reseau: 'Hors ligne : réessayez quand vous aurez du réseau.',
+    hors_ligne: 'Hors ligne : réessayez quand vous aurez du réseau.',
+    // ⚠ PAS LE MESSAGE DU SERVEUR (« retirez-en un ») : sa page n'a pas de liste
+    // d'appareils. Le seul geste qui les remet à zéro est un nouveau lien, et
+    // c'est son hôte qui le donne (review de l'étape 2, constat 7).
+    plafond_atteint: 'Trop de téléphones reçoivent déjà les notifications de ce lien. Demandez un nouveau lien à votre hôte : il remet tout à zéro.'
+  }
+
+  // Comment rouvrir les notifications, selon l'appareil (lot 2 Q21 pour
+  // l'iPhone et l'ordinateur). L'adresse est celle du site ouvert.
+  //
+  // ⚠ Sur Android, « bloquées » a DEUX causes que la page ne sait pas
+  // distinguer : le réglage du site dans le navigateur, OU le réglage du
+  // TÉLÉPHONE qui coupe tout le navigateur — le navigateur rend alors
+  // « refusée » pour chaque site, même autorisé. Vécu en recette du lot 3
+  // (Samsung, 24-25 novembre 2026, KB pwa.md §13.16).
+  // ⚠ ET LE TEXTE EST GÉNÉRAL, SANS CONDITION NI CHEMIN DE MENUS (décision de
+  // Thierry, 2 décembre 2026) : la version à chemins détaillés disait « si
+  // elles y sont déjà autorisées, c'est le téléphone qui bloque », et elle a
+  // été lue en recette comme « elles sont autorisées » (KB pwa.md §13.28). Les
+  // menus changent d'un fabricant à l'autre ; les deux réglages, non.
+  function texteNotifBloquees (plateforme) {
+    const site = location.host
+    if (plateforme === 'android' || plateforme === 'android-autre') {
+      return 'Les notifications sont bloquées. Autorisez-les pour votre navigateur dans les réglages du téléphone, et pour cette page dans les réglages du navigateur, puis revenez ici.'
+    }
+    if (plateforme === 'iphone') {
+      return 'Les notifications sont bloquées. Pour les autoriser : ouvrez l’app Réglages → Notifications, choisissez cette application, puis Autoriser les notifications.'
+    }
+    return `Les notifications sont bloquées pour cette page. Pour les autoriser : cliquez sur l’icône à gauche de l’adresse (${site}), puis Notifications → Autoriser, et rechargez la page.`
+  }
+
+  async function peindreNotifications (message) {
+    const carte = document.getElementById('carte-notifications')
+    if (!carte || APERCU) return
+    if (!pushServeur || !pushServeur.pret) { carte.hidden = true; return }
+    if (!modPush) {
+      try { modPush = await import('/shared/push-prestataire.js') } catch (e) { carte.hidden = true; return }
+      // Une seule fois par ouverture : un abonnement renouvelé par le
+      // navigateur est renvoyé au serveur (rare, et sans geste d'elle).
+      const maj = await modPush.verifierRenouvellement({ push: pushServeur, jeton: currentToken }).catch(() => null)
+      if (maj) pushServeur = maj
+    }
+    let etat = 'indisponible'
+    try { ({ etat } = await modPush.etatNotifications(pushServeur)) } catch (e) { etat = 'indisponible' }
+    etatNotifPeint = etat
+    if (etat === 'indisponible') { carte.hidden = true; return }
+    document.getElementById('notif-etat').textContent =
+      etat === 'bloquee' ? texteNotifBloquees(modPush.plateforme()) : (TEXTES_NOTIF[etat] || '')
+    document.getElementById('notif-activer').hidden = etat !== 'a_activer'
+    document.getElementById('notif-desactiver').hidden = etat !== 'abonne'
+    const m = document.getElementById('notif-message')
+    m.textContent = message || ''
+    m.hidden = !message
+    carte.hidden = false
+  }
+
+  function messageDuRefus (r) {
+    return MOTIFS_NOTIF[r.motif] || r.message || 'Impossible pour le moment. Réessayez.'
+  }
+
+  // ⚠ LE GESTE N'ATTEND RIEN AVANT DE DEMANDER LA PERMISSION : le module est
+  // déjà là (la carte n'est visible qu'une fois chargé), et l'appel part
+  // directement du clic. Sur iPhone, une demande qui ne suit pas immédiatement
+  // le toucher est ignorée.
+  function brancherNotifications () {
+    const activer = document.getElementById('notif-activer')
+    const desactiver = document.getElementById('notif-desactiver')
+    if (!activer || !desactiver || APERCU) return
+    activer.addEventListener('click', async () => {
+      if (gestePush || !modPush) return
+      if (!navigator.onLine) { peindreNotifications(MOTIFS_NOTIF.hors_ligne); return }
+      gestePush = true
+      activer.disabled = true
+      let r
+      try {
+        r = await modPush.activerNotifications({ push: pushServeur, jeton: currentToken })
+      } catch (e) {
+        r = { ok: false, motif: 'abonnement_impossible' }
+      }
+      if (r.ok && r.push) pushServeur = r.push
+      gestePush = false
+      activer.disabled = false
+      // Refusée : l'état « bloquée » dit déjà quoi faire, sans message de plus.
+      await peindreNotifications(r.ok || r.motif === 'refusee' ? '' : messageDuRefus(r))
+    })
+    desactiver.addEventListener('click', async () => {
+      if (gestePush || !modPush) return
+      if (!navigator.onLine) { peindreNotifications(MOTIFS_NOTIF.hors_ligne); return }
+      gestePush = true
+      desactiver.disabled = true
+      let r
+      try {
+        r = await modPush.desactiverNotifications({ jeton: currentToken })
+      } catch (e) {
+        r = { ok: false, motif: 'serveur' }
+      }
+      if (r.ok && r.push) pushServeur = r.push
+      gestePush = false
+      desactiver.disabled = false
+      await peindreNotifications(r.ok ? '' : messageDuRefus(r))
+    })
+    // ⚠ AU RETOUR SUR LA PAGE, UNE CARTE « BLOQUÉES » SE RELIT. Son texte
+    // envoie la prestataire dans les réglages du navigateur ou du TÉLÉPHONE :
+    // elle revient sans recharger (une application installée n'a même pas de
+    // bouton pour ça), et la carte disait encore « bloquées », sans bouton
+    // (review du 1er décembre 2026, constat 2 ; décision de Thierry). Lecture
+    // locale seule — `etatNotifications` ne fait aucun appel réseau — et
+    // seulement depuis « bloquée » : un autre état garde son message.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible' || gestePush || etatNotifPeint !== 'bloquee') return
+      // En deux temps : le banc de test repère l'appel du DÉMARRAGE par sa
+      // forme exacte (appel puis `.catch` sur la même ligne), et en exige un seul.
+      const relecture = peindreNotifications()
+      relecture.catch(e => console.warn('[notifications]', e))
+    })
+  }
+  brancherNotifications()
 
   function getToken() {
     const fromUrl = new URLSearchParams(window.location.search).get('token');
@@ -1499,11 +1671,25 @@ if ("serviceWorker" in navigator && !APERCU) {
     }
 
     loadLocalState()
-    await loadData(currentToken)
+    const premiere = await loadData(currentToken)
+    // ⚠ UN REFUS DU SERVEUR AU DÉMARRAGE S'ARRÊTE ICI. `loadData` vient de
+    // remplacer tout l'écran par « Token invalide » : la suite repeignait des
+    // éléments qui n'existent plus (`filter-list` : TypeError, démarrage
+    // interrompu en erreur). Et la relecture ne s'arme pas — relire toutes les
+    // 5 minutes ne ferait que répéter le refus. Un échec RÉSEAU, lui, continue
+    // et arme la relecture : c'est le cas même pour lequel elle existe, l'app
+    // ouverte sur le cache, le réseau qui revient.
+    if (premiere && premiere.ok === false && premiere.statut) return
+    // La lecture du démarrage compte comme une tentative : un retour dans
+    // l'app dans la minute ne relit pas (review 1, constat 7).
+    derniereTentative = Date.now()
+    noterRelecture(premiere)
     rebuildDoneSet()
     renderFilters()
     renderNews()
     renderSyncBanner()
+    // Après le reste, sans l'attendre : la carte arrive quand son module est là.
+    peindreNotifications().catch(e => console.warn('[notifications]', e))
 
     // ⚠ UN SEUL ECOUTEUR SUR LE CORPS, pose une fois : la feuille est reconstruite
   // a chaque ouverture, un ecouteur par bouton aurait fui a chaque tape.
@@ -1583,6 +1769,7 @@ if ("serviceWorker" in navigator && !APERCU) {
     chargerDisponibilites().catch(err => console.warn('[Dispo] chargement impossible', err))
 
     brancherResonde()
+    brancherRelectureAuto()
   }
 
   // ─── Local storage : chargement / persistance ──────────────────────────────
@@ -1625,7 +1812,119 @@ if ("serviceWorker" in navigator && !APERCU) {
       el.style.display = 'flex'
       return
     }
+    // ⚠ APRÈS « hors ligne » ET « en attente » : ces deux messages disent déjà
+    // pourquoi l'écran peut dater, et en disent plus. Celui-ci couvre le reste —
+    // réseau présent, mais la relecture a échoué (serveur en panne, lien refusé).
+    if (relectureEchouee) {
+      el.className = 'sync-banner'
+      el.textContent = derniereRelectureOk
+        ? `Pas à jour · dernière mise à jour ${quandCourt(derniereRelectureOk)}`
+        : 'Pas à jour'
+      el.style.display = 'flex'
+      return
+    }
     el.style.display = 'none'
+  }
+
+  // « à 14:32 » aujourd'hui, « le 08/12 à 14:32 » un autre jour — une app
+  // reste ouverte des jours, et une heure sans date ment dès le lendemain
+  // (review 1, constat 6). Heure locale du téléphone.
+  function quandCourt (ms) {
+    const d = new Date(ms)
+    const deux = n => String(n).padStart(2, '0')
+    const heure = `à ${deux(d.getHours())}:${deux(d.getMinutes())}`
+    return d.toDateString() === new Date().toDateString()
+      ? heure
+      : `le ${deux(d.getDate())}/${deux(d.getMonth() + 1)} ${heure}`
+  }
+
+  // ─── Relecture automatique ─────────────────────────────────────────────────
+  // ⚠ L'ÉCRAN GARDE CE QU'IL A quand la relecture échoue — même règle que
+  // `rechargerApresPrise` : repeindre sur une réponse ratée viderait le
+  // planning d'une prestataire dont le réseau a bronché. On le DIT seulement,
+  // par le bandeau.
+  // ⚠ L'HEURE N'EST QUE CELLE D'UNE LECTURE DE CETTE OUVERTURE, donc de ce qui
+  // est À L'ÉCRAN. Une heure gardée sur le téléphone aurait daté un écran vide :
+  // au démarrage sans réseau, aucun ménage n'est en cache (review 1, constat 6).
+  function noterRelecture (r) {
+    if (r && r.ok !== false) {
+      relectureEchouee = false
+      derniereRelectureOk = Date.now()
+      return
+    }
+    relectureEchouee = true
+  }
+
+  // ⚠ PAS PENDANT UN GESTE. Une feuille ouverte, une prise, un retrait, un
+  // « Vu », un réglage de ses jours ou la file d'envoi en cours : la relecture
+  // repeindrait l'écran sous ses doigts, et `loadData` remet le filtre de biens
+  // à zéro. Elle est remise au prochain passage (5 min, ou son retour dans
+  // l'app) — rien n'est perdu, la donnée attend sur le serveur.
+  function relectureRemiseAPlusTard () {
+    // ⚠ PAS `priseEnCours` : la feuille « Prendre ce ménage » le pose et
+    // `closeModal` ne le remet pas à zéro — la relecture restait éteinte après
+    // une seule ouverture (review 1, constat 2). La feuille ouverte le couvre.
+    return document.getElementById('modal').style.display === 'flex'
+      || !!retraitEnCours || !!vuEnCours || isFlushingQueue
+      || envoiEnCours || ecrituresRegles > 0 || enVolParJour.size > 0 || gestePush
+  }
+
+  async function relireEnFond () {
+    if (APERCU || !currentToken || relectureEnVol) return
+    if (document.visibilityState !== 'visible') return
+    if (relectureRemiseAPlusTard()) return
+    derniereTentative = Date.now()
+    // Sans réseau, on ne tente rien : le bandeau « hors ligne » le dit déjà,
+    // et la relecture repart d'elle-même à l'événement `online`.
+    if (!navigator.onLine) { relectureEchouee = true; renderSyncBanner(); return }
+    relectureEnVol = true
+    // Le filtre de biens survit : c'est `loadData` qui le garde en mode
+    // silencieux.
+    try {
+      const r = await loadData(currentToken, { silencieux: true })
+      noterRelecture(r)
+      if (!r || r.ok === false) return
+      // ⚠ LA GARDE SE RELIT À L'ARRIVÉE (review 1, constat 3). Elle a été lue
+      // au départ ; pendant la lecture (0,6 à 0,9 s, mesuré), elle a pu ouvrir
+      // une feuille ou toucher un jour. Les données sont prises (`loadData` les
+      // a posées), mais on ne repeint pas sous ses doigts et on ne relit pas
+      // ses jours : le prochain passage le fera.
+      if (relectureRemiseAPlusTard()) return
+      rebuildDoneSet()
+      renderFilters()
+      renderNews()
+      routeRender()
+      // Ses jours (règles, absences, congés). Si la lecture du démarrage n'a
+      // pas encore abouti, c'est ELLE qu'on relance : `relireSilencieusement`
+      // jetterait sa réponse sans jamais montrer le calendrier (review 1,
+      // constat 4).
+      if (dispoCharge) await relireSilencieusement({ enFond: true })
+      else await chargerDisponibilites()
+    } catch (e) {
+      console.warn('[Relecture] impossible', e)
+      noterRelecture({ ok: false })
+    } finally {
+      relectureEnVol = false
+      renderSyncBanner()
+    }
+  }
+
+  // ⚠ UN BANC JSDOM QUI MONTE CETTE PAGE DOIT DÉSARMER `setInterval`
+  // (`w.setInterval = () => 0`) : la minuterie de jsdom garde le processus
+  // vivant, et le fichier de tests ne finit jamais — sans erreur, sans rouge.
+  // Les quatre bancs de la page le font ; `tests/pwa-presta-relecture-auto.test.js`
+  // capture la minuterie au lieu de l'armer.
+  function brancherRelectureAuto () {
+    if (APERCU) return
+    setInterval(() => { relireEnFond().catch(e => console.warn('[Relecture]', e)) }, RELECTURE_AUTO_MS)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return
+      if (Date.now() - derniereTentative < RELECTURE_RETOUR_MIN_MS) return
+      relireEnFond().catch(e => console.warn('[Relecture]', e))
+    })
+    window.addEventListener('online', () => {
+      relireEnFond().catch(e => console.warn('[Relecture]', e))
+    })
   }
 
   // ─── Flush de la file d actions ────────────────────────────────────────────
@@ -1675,6 +1974,11 @@ if ("serviceWorker" in navigator && !APERCU) {
 
     isFlushingQueue = false
     renderSyncBanner()
+    // ⚠ LE RETOUR DU RÉSEAU RELIT AUSSI QUAND DES ACTIONS ATTENDAIENT (review 1,
+    // constat 8) : l'écouteur `online` de la relecture passe pendant l'envoi,
+    // qu'il ne doit pas croiser, et se retire ; la relecture repart donc ici,
+    // une fois la file envoyée.
+    relireEnFond().catch(e => console.warn('[Relecture]', e))
     routeRender()
   }
 
@@ -1737,14 +2041,17 @@ if ("serviceWorker" in navigator && !APERCU) {
       // Pas de reseau au demarrage : mode degraded, on reste avec le cache
       console.warn('[Init] Hors ligne, mode degraded')
       if (!silencieux) document.getElementById('presta-label').textContent = '(Hors ligne — donnees en cache)'
-      return { ok: false }
+      return { ok: false, reseau: true }
     }
     if (!res.ok) {
-      if (silencieux) { console.warn('[Menages] rechargement impossible', res.status); return { ok: false } }
+      if (silencieux) { console.warn('[Menages] rechargement impossible', res.status); return { ok: false, statut: res.status } }
       document.querySelector('.content').innerHTML = '<div style="text-align:center;padding:40px;color:var(--text2)">❌ Token invalide</div>'
-      return { ok: false }
+      return { ok: false, statut: res.status }
     }
     const data = await res.json()
+    // L'état des notifications que le serveur connaît (PWA lot 3) — `null` si
+    // le GET ne le porte pas (déploiement d'avant le lot).
+    pushServeur = data.push && typeof data.push === 'object' ? data.push : null
 
     document.getElementById('presta-label').textContent = data.label || 'Planning ménages'
     visibilityDays = data.visibility_days || 30
@@ -1764,6 +2071,14 @@ if ("serviceWorker" in navigator && !APERCU) {
         propMap.set(m.property_id, { id: m.property_id, name: m.property_name || '' })
       }
     })
+    // ⚠ EN COURS DE SESSION, LE FILTRE DE BIENS SURVIT au rechargement
+    // (review 1 du lot relecture automatique, constat 9). Tout cocher défaisait
+    // son choix à chaque relecture — toutes les 5 minutes, et après chaque
+    // prise ou réponse à une offre. On garde ce qu'elle a décoché ; un bien
+    // NOUVEAU arrive coché, comme au démarrage. On lit l'ensemble au moment où
+    // la réponse arrive (pas avant l'appel) : une case touchée pendant la
+    // lecture compte.
+    const biensConnus = silencieux ? new Set(properties.map(p => p.id)) : null
     properties = [...propMap.values()]
     // ⚠ ON REMPLACE, ON NE FUSIONNE PAS : un bien retiré de son périmètre doit
     // disparaître de cette table comme il disparaît du reste de l'écran.
@@ -1771,7 +2086,9 @@ if ("serviceWorker" in navigator && !APERCU) {
     ;(Array.isArray(data.biens) ? data.biens : []).forEach(b => {
       if (b && b.id != null) biensParId[String(b.id)] = { nom: b.nom || '', photo: b.photo || null }
     })
-    activeProps = new Set(properties.map(p => p.id))
+    activeProps = biensConnus
+      ? new Set(properties.map(p => p.id).filter(id => activeProps.has(id) || !biensConnus.has(id)))
+      : new Set(properties.map(p => p.id))
     bookings = data.bookings || []
 
     ;(data.comments || []).forEach(c => { commentsMap[`${c.booking_id}-${c.departure_date}`] = c.comment })
@@ -1834,10 +2151,16 @@ if ("serviceWorker" in navigator && !APERCU) {
     const propIdx = properties.findIndex(p => p.id === b.propId)
     const id = `${b.id}-${b.departure}`
     const isPending = pendingQueue.some(a => a.booking_id === String(b.id) && a.departure_date === b.departure)
+    // ⚠ UN MENAGE DE L'HOTE N'A PAS DE VOYAGEUR (spec menage-sans-reservation) :
+    // le serveur le sert sous la forme d'une reservation, SANS donnee de sejour,
+    // et son libelle (« Controle qualite ») tient la place du nom.
+    const hote = b.origine === 'hote'
     return {
       id, date: dep, dateStr: b.departure, assign,
       propId: b.propId, propName: b.propName, propIdx,
-      guestName: b.firstName ? `${b.firstName} ${b.lastName || ''}`.trim() : 'Voyageur',
+      hote, libelle: hote ? (b.libelle || 'Ménage de votre hôte') : null,
+      guestName: hote ? (b.libelle || 'Ménage de votre hôte')
+        : (b.firstName ? `${b.firstName} ${b.lastName || ''}`.trim() : 'Voyageur'),
       arrival: b.arrival, departure: b.departure,
       numAdult: b.numAdult || 0, numChild: b.numChild || 0,
       bookId: b.id, done: doneSet.has(id), pending: isPending,
@@ -2115,10 +2438,20 @@ if ("serviceWorker" in navigator && !APERCU) {
 
   function isMenageObsolete(m, allMenages) {
     if (m.done) return false
+    // ⚠ UN MENAGE DE L'HOTE N'EST JAMAIS « OBSOLETE » (review 1 du lot
+    // menage-sans-reservation, constat 1). La regle a ete ecrite pour un menage
+    // de depart : un voyageur suivant est arrive, le menage n'a plus d'objet.
+    // Un controle qualite, lui, se fait LE JOUR de l'arrivee : le declarer
+    // obsolete grisait « Marquer fait », et le code d'acces du voyageur — qui
+    // attend ce controle — restait retenu. C'est l'hote qui l'a pose ; c'est
+    // l'hote qui le supprime.
+    if (m.hote) return false
     const today = new Date(); today.setHours(0,0,0,0)
     const menageDate = new Date(m.date); menageDate.setHours(0,0,0,0)
+    // ⚠ UN MENAGE DE L'HOTE FAIT PLUS TARD NE REND RIEN OBSOLETE : un controle
+    // ne dit pas que le menage de depart a ete fait.
     const laterDone = allMenages.some(other =>
-      other.propId === m.propId && other.id !== m.id && other.done &&
+      other.propId === m.propId && other.id !== m.id && other.done && !other.hote &&
       new Date(other.date) > menageDate
     )
     if (laterDone) return true
@@ -2263,7 +2596,9 @@ if ("serviceWorker" in navigator && !APERCU) {
   // (un `.jmarque` vert dans la feuille, une pastille dans la liste), et c'est
   // la seule chose qui les separe.
   function marquesDuMenage (m, obs, fait) {
-    return badgeOffre(m) +
+    // Un menage de l'hote dit ce qu'il est, sur la liste comme dans la feuille.
+    return (m.hote ? `<span class="jmarque">${echapper(m.libelle || '')}</span>` : '') +
+      badgeOffre(m) +
       (m.done ? fait : '') +
       (m.pending ? '<span class="jmarque" title="En attente d’envoi">⏳</span>' : '') +
       (m.comment ? '<span class="jmarque" title="Note de votre hôte">📝</span>' : '') +
@@ -2769,13 +3104,22 @@ if ("serviceWorker" in navigator && !APERCU) {
     // voyageur est ecrit par la sync depuis le payload provider, la consigne par
     // l'hote : aucun des deux n'est a nous. C'etait le seul gabarit du fichier
     // a interpoler ces champs nus dans `innerHTML` (lot Menages V5, D2).
-    document.getElementById('modal-body').innerHTML = `
+    // ⚠ UN MENAGE DE L'HOTE N'A NI VOYAGEUR, NI ARRIVEE, NI OCCUPATION : la
+    // fiche dit ce qu'il est et le jour, rien d'autre — « Voyageur » ou
+    // « Adultes : — » laisseraient chercher une reservation qui n'existe pas.
+    const statut = `<div class="modal-row"><span>Statut</span><span>${m.done ? '✅ Effectué' : (m.pending ? '⏳ En attente d envoi' : '⏳ À faire')}</span></div>`
+    document.getElementById('modal-body').innerHTML = m.hote ? `
+      <div class="modal-row"><span>Type</span><span>${echapper(m.libelle || '')}</span></div>
+      <div class="modal-row"><span>Jour</span><span>${echapper(m.departure || '—')}</span></div>
+      <div class="modal-row"><span>Origine</span><span>Ajouté par votre hôte, sans réservation</span></div>
+      ${statut}
+    ` : `
       <div class="modal-row"><span>Voyageur</span><span>${echapper(m.guestName)}</span></div>
       <div class="modal-row"><span>Adultes</span><span>${echapper(m.numAdult || '—')}</span></div>
       <div class="modal-row"><span>Enfants</span><span>${m.numChild > 0 ? echapper(m.numChild) + ' enfant(s) 👶' : 'Aucun'}</span></div>
       <div class="modal-row"><span>Arrivée</span><span>${echapper(m.arrival || '—')}</span></div>
       <div class="modal-row"><span>Départ</span><span>${echapper(m.departure || '—')}</span></div>
-      <div class="modal-row"><span>Statut</span><span>${m.done ? '✅ Effectué' : (m.pending ? '⏳ En attente d envoi' : '⏳ À faire')}</span></div>
+      ${statut}
     `
 
     // Les retours a la ligne de la consigne restent des retours a la ligne,
@@ -5004,7 +5348,12 @@ if ("serviceWorker" in navigator && !APERCU) {
     peindreMesJours()
   }
 
-  async function relireSilencieusement () {
+  // `enFond` (relecture automatique, spec-menages-relecture-auto.md) : la
+  // réponse est JETÉE si un geste a commencé pendant le vol — sinon une bascule
+  // de jour refusée restait affichée, la relecture ayant réappliqué la valeur
+  // en vol (review 1, constat 3b) ; et un droit déjà retiré ne referme pas une
+  // feuille qu'elle vient d'ouvrir (constat 3a).
+  async function relireSilencieusement ({ enFond = false } = {}) {
     // ⚠ LE MEME JETON QUE `chargerDisponibilites`, sinon il n'en garde que la
     // moitie. Les deux ecrivent `mesJours` en entier, et les deux peuvent etre
     // en vol ensemble : un chargement parti avant, mais qui atterrit apres ce
@@ -5016,6 +5365,8 @@ if ("serviceWorker" in navigator && !APERCU) {
       if (!res.ok) return false
       const data = await res.json()
       if (mien !== lectureDispoCourante) return false
+      if (enFond && relectureRemiseAPlusTard()) return false
+      if (enFond && data.autorise !== true && mesJours && mesJours.sansDroit) return false
       // ⚠ UN DROIT RETIRE N'EST PAS UN ECHEC DE LECTURE. Rendre `false` en
       // silence laissait les cases ACTIVES sous un « Non autorisé » seul :
       // chaque tape suivante repartait vers le meme 403. Quand l'hôte
@@ -5620,7 +5971,15 @@ if ("serviceWorker" in navigator && !APERCU) {
     // et la requalification par l'hote l'efface. On le DIT au lieu de laisser
     // un blanc. Le cas est invisible aujourd'hui (1 remarque sur 70, avec
     // extrait) : il apparaitra au premier tag negatif.
-    const texte = a.extrait
+    // ⚠ UN EXTRAIT ECRIT DANS UNE AUTRE LANGUE S'AFFICHE EN FRANCAIS, l'original
+    // a un clic (decision de Thierry du 11 novembre 2026, spec avis-v5
+    // spec-traduction-avis.md §3.5). La traduction arrive toute faite du
+    // serveur ; la page ne traduit rien. Rendu en ligne, sans module partage :
+    // cette page doit tenir hors ligne.
+    const traduit = a.extrait && a.extraitTraduit
+    const texte = traduit
+      ? `<span class="avt-t">${echapper(a.extraitTraduit)}</span><span class="avt-o" hidden>${echapper(a.extrait)}</span>`
+      : a.extrait
       ? echapper(a.extrait)
       : `<span class="avis-sans-detail">${neg
           ? 'Propreté signalée, sans détail rapporté par le voyageur.'
@@ -5633,8 +5992,28 @@ if ("serviceWorker" in navigator && !APERCU) {
         ${a.prive ? '<span class="badge-prive">retour privé</span>' : ''}
       </div>
       <div class="avis-texte">${texte}</div>
+      ${traduit ? `<div class="avis-trad">${echapper('Traduit (' + nomDeLangue(a.extraitLangue) + ')')} · <button type="button" class="avis-trad-bascule">Voir l’original</button></div>` : ''}
     </div>`
   }
+
+  // Le nom d'une langue en francais (« anglais »), par Intl : aucune liste
+  // recopiee. Sans Intl.DisplayNames, le code.
+  function nomDeLangue (code) {
+    try { return new Intl.DisplayNames(['fr'], { type: 'language' }).of(String(code || '')) || String(code || '') } catch { return String(code || '') }
+  }
+
+  // La bascule traduction / original, deleguee : la liste est repeinte.
+  document.addEventListener('click', (ev) => {
+    const b = ev.target && ev.target.closest ? ev.target.closest('.avis-trad-bascule') : null
+    if (!b) return
+    const carte = b.closest('.avis-card')
+    if (!carte) return
+    const versOriginal = b.dataset.original !== '1'
+    carte.querySelectorAll('.avt-t').forEach(e => { e.hidden = versOriginal })
+    carte.querySelectorAll('.avt-o').forEach(e => { e.hidden = !versOriginal })
+    b.dataset.original = versOriginal ? '1' : ''
+    b.textContent = versOriginal ? 'Voir la traduction' : 'Voir l’original'
+  })
 
   // ─── Helpers dates ─────────────────────────────────────────────────────────
   function formatDate(date) { return date.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' }) }

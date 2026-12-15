@@ -22,9 +22,10 @@ const { createClient } = require('@supabase/supabase-js')
 const { estJourISO } = require('../lib/yield/capacite')
 const {
   evenementsDuBien, toutesLesOccurrences, creerEvenement, supprimerEvenement,
-  reconductionsAProposer, RECURRENCES, PARENTS_AUTORISES, NOM_MAX, DUREE_MAX_JOURS
+  reconductionsAProposer, RECURRENCES, PARENTS_AUTORISES, NOM_MAX, DUREE_MAX_JOURS,
+  modifierDates, changerRecurrence, faireRevenirLaSerie, confirmerDates, changerRappel
 } = require('../lib/yield/evenements')
-const { datesCommerciales, DATES } = require('../lib/yield/dates-commerciales')
+const { datesCommerciales, DATES, PREFIXE: PREFIXE_COMMERCIAL } = require('../lib/yield/dates-commerciales')
 const { reglagesDuBien, poserReglage, NIVEAUX_VALIDES, CRANS_MAX } =
   require('../lib/yield/reglages-segment')
 const { calendrier, ORIGINES } = require('../lib/yield/calendrier-pilotage')
@@ -54,6 +55,24 @@ const ECRITURES_EN_PARALLELE = 6
 function jourLocal (d) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(d)
 }
+// ⚠ LES REFUS DE L'ETAPE 3, ANCRES SUR LES MESSAGES DU WRITER (meme raison
+// que les autres : une alternative nue capturerait une panne de cablage
+// serveur et la rendrait en 400, sans trace).
+const RAPPEL_REFUS = /dates probables reservees aux dates variables|dates probables sur une periode passee|dates probables a preciser|rappel sans dates probables|rappel requis|rappel invalide|rappel dans le passe|rappel apres la fin|dates deja connues/
+function codeRappel (message) {
+  const m = String(message || '')
+  if (/dates probables reservees aux dates variables/.test(m)) return 'dates_probables_reservees_aux_dates_variables'
+  if (/dates probables sur une periode passee/.test(m)) return 'dates_probables_periode_passee'
+  if (/dates probables a preciser/.test(m)) return 'dates_probables_a_preciser'
+  if (/rappel sans dates probables/.test(m)) return 'rappel_sans_dates_probables'
+  if (/rappel requis/.test(m)) return 'rappel_requis'
+  if (/rappel invalide/.test(m)) return 'rappel_invalide'
+  if (/rappel dans le passe/.test(m)) return 'rappel_dans_le_passe'
+  if (/rappel apres la fin/.test(m)) return 'rappel_apres_la_fin'
+  if (/dates deja connues/.test(m)) return 'dates_deja_connues'
+  return null
+}
+
 function veilleDe (iso) {
   const d = new Date(`${iso}T00:00:00Z`)
   d.setUTCDate(d.getUTCDate() - 1)
@@ -308,6 +327,13 @@ module.exports = async (req, res) => {
   // ─── POST : declarer, ou confirmer une reconduction ──────────────────────
   if (req.method === 'POST') {
     const { nom, debut, fin, recurrence, parent_segment: parent, reconduit_de: source } = body
+    // ⚠ LA PERIODE PROBABLE (etape 3, decision 4) : `dates_probables` ne vaut
+    // que `true` ; toute autre valeur presente est un appel mal forme, pas un
+    // « non » silencieux.
+    if (Object.prototype.hasOwnProperty.call(body, 'dates_probables') && typeof body.dates_probables !== 'boolean') {
+      return res.status(400).json({ error: 'dates_probables_invalide' })
+    }
+    const probables = body.dates_probables === true
     try {
       const cree = await creerEvenement(supabase, {
         // ⚠ NI LE BIEN NI LE COMPTE NE VIENNENT DU CORPS DE LA REQUETE.
@@ -318,21 +344,120 @@ module.exports = async (req, res) => {
         propertyId: bien.id,
         nom, debut, fin, recurrence,
         parent_segment: parent,
-        reconduitDe: source
+        reconduitDe: source,
+        ...(probables ? { datesProbables: true } : {}),
+        ...(Object.prototype.hasOwnProperty.call(body, 'rappel') ? { rappel: body.rappel } : {}),
+        aujourdHui: jourLocal(new Date())
       })
       console.log(`[yield-evenements] ${bien.name} : « ${cree.nom} » ${cree.date_debut} -> ${cree.date_fin}`)
-      return res.status(201).json({ evenement: cree })
+      // ⚠ UNE DATE FIXE REVIENT TOUT DE SUITE (decision 7, constat 4 de la
+      // review du 7 decembre 2026) : si son edition suivante tombe deja dans
+      // les 12 mois, elle est creee maintenant, pas au passage du cron du
+      // lendemain. Un echec ici ne defait pas la creation : le cron la rattrape.
+      let revenue = null
+      // ⚠ ET UNE DATE VARIABLE AUSSI (etape 3) : sa periode probable revient
+      // tout de suite si elle tombe dans les 12 mois — jamais depuis une
+      // edition encore probable (`prochaineEditionVariable`).
+      if (cree.recurrence === RECURRENCES.FIXE || cree.recurrence === RECURRENCES.AJUSTABLE) {
+        try {
+          const serie = (await toutesLesOccurrences(supabase, bien.id)).filter(e => e.segment === cree.segment)
+          const r = await faireRevenirLaSerie(supabase, { userId: compte, propertyId: bien.id, serie, aujourdHui: jourLocal(new Date()) })
+          if (r.creee) {
+            revenue = { id: r.creee.id, debut: r.creee.date_debut, fin: r.creee.date_fin,
+              ...(r.creee.dates_probables === true ? { dates_probables: true, rappel: r.creee.rappel_le } : {}) }
+          }
+        } catch (e) {
+          console.error('[yield-evenements] retour immediat non cree', bien.id, e.message)
+        }
+      }
+      return res.status(201).json({ evenement: cree, ...(revenue ? { revenue } : {}) })
     } catch (e) {
       // ⚠ UNE SAISIE INVALIDE EST UNE ERREUR D'APPELANT (400), PAS UNE PANNE.
       // La liste est ANCREE sur les messages reels du writer : une alternative
       // nue capturerait aussi « supabase requis », un defaut de cablage
       // SERVEUR qui sortirait en 400 sans `console.error`, donc invisible.
-      const validation = /nom requis|nom trop long|periode invalide|periode trop longue|recurrence inconnue|parent inconnu|doublon/
+      const validation = new RegExp(`nom requis|nom trop long|periode invalide|periode trop longue|recurrence inconnue|parent inconnu|doublon|${RAPPEL_REFUS.source}`)
         .test(e.message)
       if (!validation) console.error('[yield-evenements] POST', e.message)
       if (!validation) return res.status(503).json({ error: 'ecriture_impossible' })
       const code = /doublon/.test(e.message) ? 'evenement_en_double'
-        : /periode trop longue/.test(e.message) ? 'periode_trop_longue' : null
+        : /periode trop longue/.test(e.message) ? 'periode_trop_longue' : codeRappel(e.message)
+      return res.status(400).json({
+        error: code || e.message.replace('[yield-events] ', ''),
+        ...(code ? { detail: e.message.replace('[yield-events] ', '') } : {})
+      })
+    }
+  }
+
+  // ─── PATCH { id } : modifier UNE OCCURRENCE (sous-lot 4d, etape 2) ───────
+  // { id, debut, fin } : ses dates ; { id, recurrence, confirme? } :
+  // l'interrupteur « Revient chaque annee ». Spec §19.9.
+  // ⚠ DEUX RESSOURCES SOUS LE MEME VERBE, DONC LA CLE DU CORPS LES SEPARE, ET
+  // ELLES NE SE MELENT JAMAIS : `id` vise une occurrence, `segment` un contexte
+  // (bloc suivant). Les deux ensemble sont refuses, et un seul geste par appel :
+  // c'est ce qui garde vraie la raison pour laquelle POST et PATCH etaient
+  // separes. Pas un fichier de plus : le projet compte ses fonctions Vercel.
+  if (req.method === 'PATCH' && Object.prototype.hasOwnProperty.call(body, 'id')) {
+    const a = (k) => Object.prototype.hasOwnProperty.call(body, k)
+    if (a('segment')) return res.status(400).json({ error: 'id_ou_segment' })
+    const id = body.id
+    if (!UUID_RE.test(String(id || ''))) return res.status(400).json({ error: 'id_invalide' })
+    const surLesDates = a('debut') || a('fin')
+    // ⚠ QUATRE GESTES DEPUIS L'ETAPE 3, UN SEUL PAR APPEL : les dates,
+    // l'interrupteur, « les dates sont les bonnes », la date de rappel.
+    const gestes = [surLesDates, a('recurrence'), a('dates_confirmees'), a('rappel')].filter(Boolean).length
+    if (gestes > 1) return res.status(400).json({ error: 'un_geste_a_la_fois' })
+    if (!gestes) return res.status(400).json({ error: 'geste_requis' })
+    if (a('dates_confirmees') && body.dates_confirmees !== true) {
+      return res.status(400).json({ error: 'dates_confirmees_invalide' })
+    }
+    try {
+      if (a('dates_confirmees')) {
+        const r = await confirmerDates(supabase, { propertyId: bien.id, id })
+        console.log(`[yield-evenements] ${bien.name} : « ${r.evenement.nom} » dates confirmees ${r.evenement.date_debut}..${r.evenement.date_fin}`)
+        return res.status(200).json({ evenement: { id: r.evenement.id, nom: r.evenement.nom, debut: r.evenement.date_debut, fin: r.evenement.date_fin } })
+      }
+      if (a('rappel')) {
+        const r = await changerRappel(supabase, { propertyId: bien.id, id, rappel: body.rappel, aujourdHui: jourLocal(new Date()) })
+        console.log(`[yield-evenements] ${bien.name} : « ${r.evenement.nom} » rappel le ${r.evenement.rappel_le}`)
+        return res.status(200).json({ evenement: { id: r.evenement.id, nom: r.evenement.nom, rappel: r.evenement.rappel_le } })
+      }
+      if (surLesDates) {
+        // ⚠ NI LE BIEN NI LE COMPTE NE VIENNENT DU CORPS. La garde a tranche,
+        // et le writer filtre chaque ecriture sur ce bien.
+        const r = await modifierDates(supabase, { userId: compte, propertyId: bien.id, id, debut: body.debut, fin: body.fin,
+          aujourdHui: jourLocal(new Date()) })
+        console.log(`[yield-evenements] ${bien.name} : « ${r.evenement.nom} » -> ${r.evenement.date_debut}..${r.evenement.date_fin}` +
+          `, ${r.suivies.length} edition(s) suivent, ${r.non_suivies.length} non`)
+        return res.status(200).json(r)
+      }
+      const r = await changerRecurrence(supabase, {
+        userId: compte, propertyId: bien.id, id, recurrence: body.recurrence,
+        aujourdHui: jourLocal(new Date()), confirme: body.confirme
+      })
+      // ⚠ UN RETRAIT SE CONFIRME (decision 8) : la liste revient, rien n'est ecrit.
+      if (r.a_confirmer) return res.status(409).json({ error: 'a_confirmer', retirees: r.retirees })
+      console.log(`[yield-evenements] ${bien.name} : recurrence ${r.recurrence} sur ${r.editions} edition(s),` +
+        ` ${r.retirees.length} retiree(s)${r.creee ? `, ${r.creee.date_debut} creee` : ''}`)
+      return res.status(200).json({
+        recurrence: r.recurrence,
+        editions: r.editions,
+        retirees: r.retirees,
+        // L'edition creee, sans ce que la ligne porte du compte.
+        creee: r.creee ? { id: r.creee.id, nom: r.creee.nom, debut: r.creee.date_debut, fin: r.creee.date_fin,
+          ...(r.creee.dates_probables === true ? { dates_probables: true, rappel: r.creee.rappel_le } : {}) } : null,
+        ...(r.retour_differe ? { retour_differe: true } : {})
+      })
+    } catch (e) {
+      if (/evenement introuvable/.test(e.message)) return res.status(404).json({ error: 'evenement_introuvable' })
+      const validation = new RegExp(`periode invalide|periode trop longue|recurrence inconnue|doublon|chevauche une autre edition|${RAPPEL_REFUS.source}`)
+        .test(e.message)
+      if (!validation) console.error('[yield-evenements] PATCH id', e.message)
+      if (!validation) return res.status(503).json({ error: 'ecriture_impossible' })
+      const code = /doublon/.test(e.message) ? 'evenement_en_double'
+        : /periode trop longue/.test(e.message) ? 'periode_trop_longue'
+          : /chevauche une autre edition/.test(e.message) ? 'chevauche_une_autre_edition'
+            : /recurrence inconnue/.test(e.message) ? 'recurrence_inconnue' : codeRappel(e.message)
       return res.status(400).json({
         error: code || e.message.replace('[yield-events] ', ''),
         ...(code ? { detail: e.message.replace('[yield-events] ', '') } : {})
@@ -344,9 +469,19 @@ module.exports = async (req, res) => {
   // ⚠ UN VERBE A PART, ET CE N'EST PAS DU STYLE. POST cree une occurrence ;
   // PATCH regle un SEGMENT — deux ressources differentes. Les fondre aurait
   // fait un endpoint dont le corps decide de la nature de l'ecriture, donc un
-  // endroit de plus ou se tromper.
+  // endroit de plus ou se tromper. (Le bloc ci-dessus, `id`, est l'exception
+  // assumee de l'etape 2 du sous-lot 4d — voir son commentaire.)
   if (req.method === 'PATCH') {
     const { segment, crans, actif, weekends_avant: wAvant, weekends_apres: wApres } = body
+    // ⚠ SEULE UNE DATE COMMERCIALE SE COUPE (`DROITS`, lib/yield/calendrier-pilotage.js :
+    // l'origine « calendrier » est la seule `desactivable`). Les ecrans ne
+    // proposent le geste que la ; le serveur le refuse ailleurs, pour que la
+    // regle tienne aussi devant une requete faite a la main (review du sous-lot
+    // 4d, 2 decembre 2026 : `{ segment: 'ferie:noel', actif: false }` passait).
+    if (Object.prototype.hasOwnProperty.call(body, 'actif') &&
+        !String(segment || '').startsWith(`${PREFIXE_COMMERCIAL}:`)) {
+      return res.status(400).json({ error: 'actif_reserve_aux_dates_commerciales' })
+    }
     try {
       const r = await poserReglage(supabase, {
         // ⚠ NI LE BIEN NI LE COMPTE NE VIENNENT DU CORPS. La garde a tranche.
@@ -480,9 +615,11 @@ module.exports = async (req, res) => {
     // l'appelant recevait 503 et l'incident partait en panne d'infra.
     if (!UUID_RE.test(String(id))) return res.status(400).json({ error: 'id_invalide' })
     try {
-      const r = await supprimerEvenement(supabase, { propertyId: bien.id, id })
+      // Le jour a Paris : supprimer une edition a venir d'une date fixe arrete
+      // son retour (decision 10, spec §19.9).
+      const r = await supprimerEvenement(supabase, { propertyId: bien.id, id, aujourdHui: jourLocal(new Date()) })
       if (!r.supprimees) return res.status(404).json({ error: 'evenement_introuvable' })
-      return res.status(200).json({ supprimees: r.supprimees })
+      return res.status(200).json({ supprimees: r.supprimees, ...(r.retour_arrete ? { retour_arrete: true } : {}) })
     } catch (e) {
       console.error('[yield-evenements] DELETE', e.message)
       return res.status(503).json({ error: 'suppression_impossible' })

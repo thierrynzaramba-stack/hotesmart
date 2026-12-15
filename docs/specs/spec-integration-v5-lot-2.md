@@ -891,3 +891,67 @@ code corrigé, une à la fois :
 - remplacer la relecture par `const rendu = true` → il rougit ;
 - faire porter le total sur `source.length` au lieu de `ecoulees.length` → le
   test « aucune période écoulée » rougit.
+
+## 14. Reprise du 15 décembre 2026 — une branche, mise à jour sur `main`
+
+(Le §13, spec seule de « Prédiction de prix », vit sur `integration-v5-lot-2d`
+et n'est pas repris : Thierry a exclu cet écran du chantier le 14 décembre
+2026, « elle est traitée dans Calendrier ».)
+
+**Ce qui s'est passé.** Les sous-lots 2a, 2b et 2c ont été remis le
+15 novembre, relus et corrigés, puis ne sont jamais entrés dans `staging`. Le
+15 décembre, au chantier « passage des pages en V5 », Thierry a choisi les
+écrans YieldFlow, puis décidé que le fil logements reprend ces branches, lot 1
+compris. Le fil Calendrier tient `apps/yield/evenements.html` et
+`shared/yield-evenements.css`, et n'y prend pas part.
+
+**La forme de la remise.** Une seule branche, `pages-v5-yieldflow`, partie de
+`integration-v5-lot-2c` (`279ab858`, qui contient 1, 2a et 2b), dans laquelle
+`main` (`f54262c3`) est fusionné. Pas de réécriture : les commits relus en
+novembre restent ceux de l'historique, et la relecture de la reprise porte
+sur la fusion. Quatre branches remises une à une n'auraient plus de sens : le
+lot 1 n'a plus d'écran (ci-dessous), et 2a, 2b, 2c partagent les mêmes
+fichiers communs.
+
+### 14.1 Le lot 1 n'a plus d'écran
+
+Les quatre pages du lot 1 sont des **redirections dans `main`** : connexions
+et abonnement vers `/settings` (Réglages V5, étapes 2a et 2b), serrures vers
+`/logements` et SMS vers la rubrique Brevo de `/settings` (étape 3). Leur
+version de novembre est abandonnée, celle de `main` gardée telle quelle. Ce
+qui survit du lot 1, parce que les écrans YieldFlow l'emploient :
+`shared/page-outil.js` (`monterCoquille`, `tHtml`, `brut`, `esc`,
+`listeLocale`, `jourIso`, `moisIso`, `formaterDate`), le bloc `out-` de
+`shared/ui.css` et le banc `tests/outils/banc-page.js`.
+
+### 14.2 La fusion, fichier par fichier
+
+| Fichier | Conflit | Résolution |
+|---|---|---|
+| `apps/serrures/index.html`, `apps/sms/index.html`, `pages/connexions.html`, `pages/abonnement.html` | oui | **version de `main`** (redirections) |
+| `tests/expediteur-email.test.js`, `tests/inbound-email.test.js` | oui | **version de `main`** : le lot 1 les avait reciblés sur sa page Connexions, qui n'existe plus |
+| `tests/nav-i18n-cles.test.js` | oui | **version de `main`** : 15 clés, aucune section « Outils » |
+| `shared/nav.js` | oui | **version de `main`** : le menu ≡ a perdu la section « Outils » (Réglages V5, étape 3), et avec elle la liste `HSNav.outils` du lot 1 |
+| `shared/page-outil.js` | non | `monterCoquille` ne passe plus `outils:` au menu ≡ |
+| `shared/temperature-calendrier.js` | oui, 4 blocs | **les deux** : les traductions du lot, plus le repère des niveaux de `main` (`--tc-repere`, palette bleue du 30 novembre) aux mêmes 9 endroits |
+| `apps/yield/marche-global.html` | oui | **version du lot** ; le seul changement de `main` — les années et les barres passées en gris le 30 novembre — est porté par les jetons `--yf-annee-*` / `--yf-barre*` de `shared/theme.css`, aux valeurs de `main` au caractère (`#ABABAB`, `#6B6B6B`, `#1A1A1A`, `#D6D6D6`) |
+| `shared/ui.css` | oui | **les deux** : la feuille de `main`, plus les 237 lignes du bloc `out-`, placées AVANT la page Charges (`tests/charges-page.test.js` lit le dernier bloc téléphone et doit y trouver le sien) ; la copie des cinq niveaux `.out-pont .n-*` resynchronisée sur `public/style.css` (`n-tres-haut`, palette bleue) |
+| `tests/budget-ecran.test.js` | oui | **les deux** : l'entrée Réservation directe de `main` et les cinq écrans YieldFlow ; les quatre pages du lot 1 sortent |
+| `shared/i18n/{fr,en,es}.json` | non (doublons) | **recomposés** : la version de `main` (2 505 clés) + les 604 clés des écrans YieldFlow (`tc`, `yfs`, `cp`, `yfnav`, `yfm`, `mt`, `mc`, `mg`), aucune collision. Les 265 clés du lot 1 sortent : 14 `serrures.*` doublaient celles de `main` (fiche du logement), les autres n'ont plus de page |
+| `shared/yieldflow-onglets.js` | non | « Vos événements » mène à `/apps/yield/evenements`, comme l'ancienne barre latérale depuis le 25 novembre (`541f0360`) |
+| `tests/integration-v5-lot-1.test.js` | — | **supprimé** (58 tests sur 60 visaient les quatre pages ou la section « Outils ») ; les six qui portent sur du code vivant passent dans `tests/page-outil.test.js` |
+| `tests/integration-v5-lot-2.test.js` | — | menu ≡ sans section « Outils » (deux tests) ; adresse de « Vos événements » ; années du marché global en gris |
+
+### 14.3 Ce que la reprise ne change pas
+
+Le fond des cinq écrans : leurs appels, leurs gestes, leurs états, leur
+inventaire (§3, §11.1, §12.1). Les points laissés à Thierry restent les siens :
+§8 points 1 et 3, §11.4, §12.4 (dont le point 7, le changement de logement
+qui ne recharge rien en Pilotage et en Bilan).
+
+### 14.4 Mesures
+
+Les mesures AVANT et APRÈS de novembre (§6 bis, §6 ter, §11.5, §12.5) ont un
+mois : la production a changé sous les anciennes pages (menu, palette). Elles
+se reprennent à la recette sur `staging`, avec le même outil
+(`tests/outils/mesurer-pages-outils.js`) et en Resource Timing.

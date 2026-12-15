@@ -69,6 +69,10 @@ function materiauxDuBanc (o = {}) {
  * @param o.vendues  { date: [resa] }
  * @param o.prixHote Map date -> centimes (bien piloté)
  * @param o.evenementsEnPlus événements déclarés supplémentaires
+ * @param o.eclatements   réservations éclatées (`eclater`) : les séjours (4b)
+ * @param o.couches       { eteintes, lisibles } rendues par l'endpoint (4b)
+ * @param o.sansCalcul    la réponse de l'endpoint quand le calcul est tombé
+ *                        (dette 138) : la liste, sans niveaux ni prix
  */
 async function reponseEcran (o = {}) {
   const reglages = o.reglages || new Map()
@@ -86,14 +90,19 @@ async function reponseEcran (o = {}) {
       contexte: R.construireContexte({ zoneBien: 'C', vacances: VACANCES, evenements, debut: '2023-11-09', fin: opt.fin }),
       evenements, reglages, lignesPosition: lignes, materiauxPositions,
       positions: P.positionsDuContexte({ ...materiauxPositions, lignes }),
-      pressionParMois: new Map(), vendues: o.vendues || {}, parDate, ouverts, ouvertureConnue: true
+      pressionParMois: new Map(), vendues: o.vendues || {}, parDate, ouverts, ouvertureConnue: true,
+      eclatements: o.eclatements || []
     }
   }
   const avant = Module._load
   const chemin = require.resolve('../../lib/yield/ecran-evenements')
   let E
   Module._load = function (d, ...reste) {
-    if (d === './contexte-du-bien') { const vrai = avant.apply(this, [d, ...reste]); return { ...vrai, preparerContexte: preparer } }
+    if (d === './contexte-du-bien') {
+      const vrai = avant.apply(this, [d, ...reste])
+      const lire = async () => ({ vacances: VACANCES, declares: evenements.filter(e => e.origine !== 'commercial'), reglages, lignesPosition: lignes, evenements })
+      return { ...vrai, preparerContexte: preparer, lireLesEvenementsDuBien: lire }
+    }
     if (d === './vacances') { const vrai = avant.apply(this, [d, ...reste]); return { ...vrai, etendueSource: async () => [{ zone: 'C', date_debut: '2025-09-01', date_fin: '2027-07-03' }] } }
     if (d === '../prix-hote') return { prixHoteDuBien: async () => o.prixHote || new Map() }
     return avant.apply(this, [d, ...reste])
@@ -106,13 +115,18 @@ async function reponseEcran (o = {}) {
     delete require.cache[chemin]
   }
   const bien = { id: '22222222-2222-4222-8222-222222222222', zone_scolaire: 'C', prix_minimum: 1, inventory_units: 1, ...(o.prixHote ? { pilote_tarifaire: 'yieldflow' } : {}) }
-  const ecran = await E.assemblerEcranEvenements(null, bien, 'compte-1', { aujourdHui: AUJ })
+  const ecran = o.sansCalcul
+    ? await E.assemblerSansCalcul(null, bien, { aujourdHui: AUJ })
+    : await E.assemblerEcranEvenements(null, bien, 'compte-1', { aujourdHui: AUJ })
   return {
     aujourdhui: AUJ,
     biens: o.biens || [{ id: bien.id, nom: 'La bulle' }, { id: '33333333-3333-4333-8333-333333333333', nom: 'Cœur de vie 23' }],
     bien: bien.id,
     droits_ecriture: true,
-    calcule_a: '2026-11-09T09:30:00.000Z',
+    // Rien n'a ete calcule : l'endpoint ne donne pas d'heure (dette 138).
+    ...(o.sansCalcul ? {} : { calcule_a: '2026-11-09T09:30:00.000Z' }),
+    // L'endpoint les lit à côté de l'assemblée (api/ecran/evenements.js).
+    couches: o.couches || { eteintes: [], lisibles: true },
     ...ecran
   }
 }
@@ -153,9 +167,13 @@ function i18nFr () {
  * @param o.url     adresse de la page
  * @param o.cache   données à poser dans le cache de l'écran avant l'amorce
  * @param o.compteDelegue  si vrai, `enteteCompte()` rend un X-Compte
- * @param o.ecriture (methode, corps, w) → { status, corps } — `PUT` / `PATCH
- *                   /api/yield-evenements` (étape 3). Sans elle, l'écriture
- *                   répond 404 : un test qui ne l'attend pas le verra.
+ * @param o.ecriture (methode, corps, w, url) → { status, corps } — `PUT` /
+ *                   `PATCH` / `POST` / `DELETE /api/yield-evenements` (étape 3,
+ *                   puis 4d ; `url` porte la requête, `?bien=…&id=…` du
+ *                   DELETE). Sans elle, l'écriture répond 404 : un test qui ne
+ *                   l'attend pas le verra.
+ * @param o.couchesEcriture (corps, w) → { status, corps } — `PUT
+ *                   /api/ecran/evenements` (4b). Sans elle : 200, le choix rendu.
  */
 async function monter (o = {}) {
   const html = lire('apps/yield/evenements.html')
@@ -166,8 +184,14 @@ async function monter (o = {}) {
   w.fetch = async (url, opts = {}) => {
     const entree = { url: String(url), entetes: opts.headers || {}, methode: opts.method || 'GET', corps: opts.body ? JSON.parse(opts.body) : null }
     journal.fetch.push(entree)
-    if (entree.url === '/api/yield-evenements' && o.ecriture) {
-      const r = await o.ecriture(entree.methode, entree.corps, w)
+    if (entree.url.split('?')[0] === '/api/yield-evenements' && o.ecriture) {
+      const r = await o.ecriture(entree.methode, entree.corps, w, entree.url)
+      const status = r && r.status ? r.status : 200
+      return { ok: status >= 200 && status < 300, status, json: async () => (r && r.corps) || {} }
+    }
+    if (entree.url === '/api/ecran/evenements' && entree.methode === 'PUT') {
+      const r = o.couchesEcriture ? await o.couchesEcriture(entree.corps, w)
+        : { status: 200, corps: { couches: { eteintes: (entree.corps.couches || {}).eteintes || [], lisibles: true } } }
       const status = r && r.status ? r.status : 200
       return { ok: status >= 200 && status < 300, status, json: async () => (r && r.corps) || {} }
     }

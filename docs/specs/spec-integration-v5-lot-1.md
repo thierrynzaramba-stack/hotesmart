@@ -1,5 +1,17 @@
 # Intégration V5 — lot 1 : serrures, SMS, connexions, abonnement
 
+> ⚠ **PAGES REMPLACÉES AVANT D'AVOIR ÉTÉ MISES EN LIGNE (constat de la reprise
+> du 15 décembre 2026).** Ce lot n'a jamais été mergé. Entre-temps, les quatre
+> pages sont devenues des redirections dans `main` : connexions et abonnement
+> vers les rubriques de `/settings` (Réglages V5, étapes 2a et 2b), serrures
+> vers la fiche du logement et SMS vers la rubrique Brevo (étape 3). Leur
+> version de ce lot est abandonnée au profit de celle de `main`, avec leurs
+> tests et leurs traductions. Ce qui survit, parce que les écrans YieldFlow
+> l'emploient : `shared/page-outil.js`, le bloc `out-` de `shared/ui.css` et le
+> banc `tests/outils/banc-page.js`. Détail :
+> `docs/specs/spec-integration-v5-lot-2.md` §14. Le reste de ce document est
+> l'histoire du lot, gardée telle quelle.
+
 Fil « intégration V5 », nuit du 14 au 15 novembre 2026. Base : `main`
 `082d376e85c644687efb57d13101a13e311ebb67`. Branche `integration-v5-lot-1`.
 

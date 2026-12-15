@@ -9,12 +9,19 @@ const { avisDuPrestataire, filtresAttribution, MAX_IDS } = require('../lib/attri
 const { alertMenageRefuse, alertReglesModifiees, alertPlageModifiee } = require('../lib/alert-notify')
 const { extraitVerifie } = require('../lib/extrait-verifie')
 const { colonneAbsente } = require('../lib/colonne-absente')
+const menageHote = require('../lib/cleaning/menage-hote')
+const traductionAvis = require('../lib/avis/traduction')
 // Le moteur de garde (lot 3.3) : c'est LUI qui dit qui remplace, jamais un
 // « rang 2 » lu en dur — un rang 2 en conge ou non attitre ce jour-la n'est pas
 // la remplacante de ce jour.
 const { chargerLiaisons, chargerDisponibilites, chargerRefus,
         deciderParGarde, echeanceOffre, proposeesDe } = require('../lib/cleaning/assign')
 const { notifierProposition } = require('../lib/cleaning/notifier-prestataire')
+const { minuitParis } = require('../lib/cleaning/menage-perdants')
+const abosPresta = require('../lib/push/abonnements-prestataires')
+// Le module des clés, pas celui de l'envoi : celui-ci chargerait `web-push`
+// à chaque démarrage à froid, pour lire deux variables (review lot 3, constat 7).
+const { clesVapid } = require('../lib/push/cles')
 // ⚠ `cleJour` normalise une date de calendrier a midi UTC. A minuit, le moindre
 // decalage de fuseau la fait basculer d'un jour — piege deja corrige deux fois
 // dans ce depot. C'est la MEME fonction que celle du moteur : deux
@@ -33,6 +40,7 @@ const { validerRegle, remplacerRegles,
 // ⚠ LE PENDANT DE LA DECISION DU 15 SEPTEMBRE : elle regle ses jours, l'hote
 // l'apprend, et les menages PROPOSES des jours retires reviennent au moteur.
 const { apresChangementDeRegles, unBienDElle } = require('../lib/cleaning/apres-changement-regles')
+const { adressePublique } = require('../lib/adresse-publique')
 // ⚠ LE MEME PLAFOND QUE `api/disponibilites.js`, et pour la meme raison : l'ecran
 // regle jusqu'a un an devant. Une plage au-dela n'est pas un conge, c'est une
 // saisie qui a derape — et surtout une ligne que l'ecran ne montrera jamais,
@@ -223,7 +231,117 @@ function refuserPorteur (res, statut) {
     : res.status(401).json({ error: 'Token invalide' })
 }
 
+// ─── LES NOTIFICATIONS DE LA PRESTATAIRE (PWA lot 3, étape 1) ───────────────
+// Spec : docs/specs/spec-pwa-lot3-prestataires.md §3 et §7.3 · KB : docs/kb/pwa.md §13
+//
+// Le porteur du lien, résolu une fois : la ligne `public_tokens` (le compte)
+// PUIS la garde unique `profilActifDuJeton` (la personne). Rend
+// { statut } à refuser tel quel, ou { userId, profil }.
+async function porteurDuJeton (token) {
+  const { data: pt, error } = await supabase
+    .from('public_tokens').select('user_id').eq('token', token).maybeSingle()
+  if (error) {
+    console.error('[menages-public] lecture du token echec:', error.message)
+    return { statut: 503 }
+  }
+  if (!pt) return { statut: 401 }
+  const porteur = await profilActifDuJeton(pt.user_id, token)
+  if (porteur.statut) return { statut: porteur.statut }
+  return { userId: pt.user_id, profil: porteur.profil }
+}
+
+// L'état que la page lit pour se reconnaître : la clé publique (pas un secret),
+// et les EMPREINTES de ses appareils — jamais une adresse d'envoi ni une clé.
+// `appareils: null` = on n'a pas pu lire : la page le dit, elle ne conclut pas
+// « pas abonnée ».
+function etatPush (liste) {
+  const cles = clesVapid()
+  const lu = !!(liste && liste.ok)
+  return {
+    pret: !!cles,
+    cle_publique: cles ? cles.publique : null,
+    appareils: lu ? liste.appareils.map(a => a.empreinte) : null,
+    ...(lu ? {} : { erreur: 'lecture_impossible' })
+  }
+}
+
+const STATUT_PUSH = {
+  abonnement_absent: 400, adresse_refusee: 400, cle_p256dh_invalide: 400,
+  cle_auth_invalide: 400, cible_absente: 400, personne_absente: 400,
+  plafond_atteint: 409, lecture_impossible: 503, ecriture_impossible: 503
+}
+const MESSAGE_PUSH = {
+  plafond_atteint: 'Trop d’appareils abonnés : retirez-en un d’abord.',
+  lecture_impossible: 'Service temporairement indisponible',
+  ecriture_impossible: 'Service temporairement indisponible'
+}
+
+// L'aperçu de l'hôte, reconnu par TROIS signaux : la requête, le corps, et
+// l'adresse de la page qui appelle (`Referer`). Les deux premiers sont
+// déclaratifs : en aperçu, l'enveloppe de `fetch` de la page refuse tout POST
+// avant même d'ajouter `apercu=1`, donc le jour où elle serait contournée, la
+// requête partirait SANS marque (constat 4 de la review du lot 3, étape 1).
+// Le troisième ne dépend pas de la page : sans politique de référent, un appel
+// de même origine porte l'adresse complète du cadre, `apercu=1` compris.
+function enApercu (req) {
+  if (String((req.query || {}).apercu || '') === '1') return true
+  if (String((req.body || {}).apercu || '') === '1') return true
+  const ref = (req.headers || {}).referer || (req.headers || {}).referrer
+  if (!ref) return false
+  try { return new URL(String(ref)).searchParams.get('apercu') === '1' } catch { return false }
+}
+
+// `push_abonner` (abonnement + libellé de l'appareil) et `push_retirer`
+// (l'adresse de CET appareil). Rend l'état à jour, comme le GET.
+async function gestePush (req, res, token, action) {
+  // ⚠ L'APERÇU DE L'HÔTE NE S'ABONNE PAS. Depuis sa fiche, l'hôte ouvre la page
+  // de sa prestataire en lecture seule : son navigateur recevrait sinon les
+  // notifications de quelqu'un d'autre. La page n'affiche pas le bouton en
+  // aperçu ; ce refus est la garde serveur qui double ce masquage.
+  if (enApercu(req)) {
+    return res.status(403).json({ error: 'Aperçu : rien ne s’abonne ici.', motif: 'apercu' })
+  }
+  if (action === 'push_abonner' && !clesVapid()) {
+    return res.status(503).json({ error: 'Notifications non configurées', motif: 'non_configure' })
+  }
+  const p = await porteurDuJeton(token)
+  if (p.statut) return refuserPorteur(res, p.statut)
+  const b = req.body || {}
+  const r = action === 'push_abonner'
+    ? await abosPresta.enregistrer({ profilId: p.profil.id, compteId: p.userId,
+        abonnement: b.abonnement, appareil: b.appareil, db: supabase })
+    : await abosPresta.retirer({ profilId: p.profil.id, endpoint: b.endpoint, db: supabase })
+  if (!r.ok) {
+    return res.status(STATUT_PUSH[r.motif] || 400)
+      .json({ error: MESSAGE_PUSH[r.motif] || 'Abonnement refusé', motif: r.motif })
+  }
+  // ⚠ LE LIEN EST RELU APRÈS L'ÉCRITURE (constat 5 de la review). La purge est
+  // un déclencheur sur `profiles` : si l'hôte régénère le lien ou désactive la
+  // personne ENTRE la garde ci-dessus et l'écriture, la purge passe avant la
+  // ligne, et la ligne lui survit — l'ancien téléphone, peut-être perdu,
+  // continuerait de recevoir. Relue après : soit le changement est déjà là et
+  // on retire la ligne, soit il viendra après, et c'est la purge qui l'emporte.
+  if (action === 'push_abonner') {
+    const encore = await porteurDuJeton(token)
+    if (encore.statut || String(encore.profil.id) !== String(p.profil.id)) {
+      await abosPresta.retirer({ profilId: p.profil.id, endpoint: b.abonnement && b.abonnement.endpoint, db: supabase })
+        .catch(() => {})
+      return refuserPorteur(res, encore.statut || 401)
+    }
+  }
+  const liste = await abosPresta.lister({ profilId: p.profil.id, db: supabase })
+  return res.status(200).json({ ok: true, ...(r.empreinte ? { empreinte: r.empreinte } : {}), push: etatPush(liste) })
+}
+
 module.exports = async function handler(req, res) {
+  // ⚠ PRIVÉ ET JAMAIS GARDÉ, POUR TOUTE RÉPONSE, ET AVANT LE PREMIER REFUS
+  // (CLAUDE.md, case PERFORMANCE point 4). Chaque réponse de cet endpoint
+  // dépend d'un jeton — un planning, des noms de voyageurs, et depuis le lot 3
+  // l'état de ses notifications. Sans en-tête, Vercel posait le défaut
+  // `public, max-age=0, must-revalidate` : rien n'était gardé, mais rien ne
+  // l'interdisait à un cache intermédiaire. Posé ici, avant le 401 du jeton
+  // manquant, il vaut pour tous les chemins, ceux d'avant compris.
+  res.setHeader('Cache-Control', 'private, no-store')
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
@@ -244,6 +362,11 @@ module.exports = async function handler(req, res) {
 
   if (req.method === 'POST') {
     const { action, event_ids, booking_id, property_id, departure_date } = req.body || {}
+
+    // --- Les notifications de la prestataire (PWA lot 3) ---
+    if (action === 'push_abonner' || action === 'push_retirer') {
+      return await gestePush(req, res, token, action)
+    }
 
     // --- markRead ---
     // ⚠ GARDE DE PORTEUR, COMME LES AUTRES ECRITURES. Ce chemin n'en avait
@@ -563,6 +686,13 @@ module.exports = async function handler(req, res) {
     if (porteur.statut) return refuserPorteur(res, porteur.statut)
     const profilPresta = porteur.profil
 
+    // ⚠ L'ÉTAT DES NOTIFICATIONS SE LIT EN PARALLÈLE DU RESTE (spec §8.1) :
+    // lancé ici, attendu au moment de répondre. Aucun appel de plus pour la
+    // page, une lecture de plus côté serveur, et sa panne ne coupe rien —
+    // la page dira « on ne sait pas », pas « pas abonnée ».
+    const pushLu = abosPresta.lister({ profilId: profilPresta.id, db: supabase })
+      .catch(() => ({ ok: false, motif: 'lecture_impossible' }))
+
     // Biens du prestataire : lecture de la table `properties` (dual-provider,
     // ZERO appel Beds24). Cle universelle = provider_property_id, deja utilisee par
     // les tokens (property_ids), menage_done, property_status et bookings_snapshot.
@@ -721,7 +851,16 @@ module.exports = async function handler(req, res) {
     // aussi, et chacune ne voit que SA proposition.
     const lireMesMenages = (colonnes) => requeteMenages(colonnes)
       .or(`provider_id.eq.${profilPresta.id},proposee_a.cs.{${profilPresta.id}}`)
-    let { data: mn, error: errMen } = await lireMesMenages(`${COLONNES_MENAGE}, ${COLONNES_VALIDATION}`)
+    // ⚠ `type` (menage de l'hote, migration 2026-12-03) SE DEGRADE A PART, et
+    // AVANT `vu_le` : la plus recente des deux colonnes est la plus susceptible
+    // de manquer, et elle ne doit pas emporter le bouton « Vu » avec elle. Sans
+    // `type`, un menage de l'hote ne peut pas exister (sa creation l'ecrit) :
+    // la page reste juste.
+    let { data: mn, error: errMen } = await lireMesMenages(`${COLONNES_MENAGE}, type, ${COLONNES_VALIDATION}`)
+    if (errMen && colonneAbsente(errMen)) {
+      console.warn('[menages-public] menages.type absente : migration 2026-12-03-menages-sans-reservation non appliquee')
+      ;({ data: mn, error: errMen } = await lireMesMenages(`${COLONNES_MENAGE}, ${COLONNES_VALIDATION}`))
+    }
     if (errMen && colonneAbsente(errMen)) {
       console.warn('[menages-public] menages.vu_le absente : migration 2026-10-14-menage-vu-le non appliquee')
       ;({ data: mn, error: errMen } = await lireMesMenages(COLONNES_MENAGE))
@@ -748,6 +887,36 @@ module.exports = async function handler(req, res) {
     // suffisait a rouvrir la fuite ; il n'y en a plus.
     allBookings = allBookings.filter(b =>
       siens.has(`${b.propId}|${String(b.id)}|${b.departure}`))
+
+    // ─── LES MENAGES DE L'HOTE (spec menage-sans-reservation §3.8) ──────────
+    // ⚠ AUCUNE RESERVATION NE LES PORTE : sans ce bloc, la jointure ci-dessus
+    // les effacait, et la prestataire ne voyait pas un menage que l'hote venait
+    // de lui confier. On les sert SOUS LA FORME D'UNE RESERVATION, parce que
+    // l'ecran fabrique chaque menage a partir d'une reservation
+    // (`enrichirMenage`) — mais SANS AUCUNE DONNEE DE SEJOUR : ni voyageur, ni
+    // arrivee, ni occupation. `origine` et `type` disent a l'ecran ce qu'il
+    // affiche a la place.
+    // ⚠ CEUX QU'ELLE PORTE, SUR SES BIENS SEULEMENT. La lecture des menages ne
+    // filtre pas par bien (la jointure le faisait pour les autres) : un menage
+    // confie avant que l'hote ne retire ce logement de son lien ne doit pas
+    // sortir par ici.
+    const biensDuLien = new Set(propIds.map(String))
+    for (const m of menagesAssignes) {
+      if (!menageHote.estMenageDeLHote(m)) continue
+      if (m.provider_id !== profilPresta.id) continue
+      if (!biensDuLien.has(String(m.property_id))) continue
+      allBookings.push({
+        id: String(m.booking_id), propId: String(m.property_id),
+        propName: propNameById[String(m.property_id)] || '',
+        arrival: null, departure: m.departure_date,
+        firstName: '', lastName: '', numAdult: null, numChild: null,
+        status: STATUS.CONFIRMED,
+        origine: 'hote', type: m.type || null,
+        // Le libelle, en francais comme toute sa page : il y remplace le nom du
+        // voyageur. Sans `type` lisible, un libelle neutre plutot qu'un vide.
+        libelle: (menageHote.libelleDuType(m.type) || {}).titre || 'Ménage de votre hôte'
+      })
+    }
 
     const bookingIds = allBookings.map(b => String(b.id))
     let comments = []
@@ -807,8 +976,10 @@ module.exports = async function handler(req, res) {
     //   api/menages.js         -> `unassigned` + manual : l'hote DESASSIGNE ;
     //   ce fichier (refus)     -> `orphaned`   + manual : quelqu'un a REFUSE et
     //                             plus personne ne porte le menage ;
-    //   sync-menages-entite.js -> `orphaned`   + manual : resurrection, qui
-    //                             conserve le verrou d'avant, quel qu'il soit.
+    //   sync-menages-entite.js -> `orphaned`   + manual : resurrection SANS
+    //                             porteuse (refus, « Personne », porteuse
+    //                             desactivee) ; avec une porteuse active, elle
+    //                             revient `accepted` chez elle (29 novembre 2026).
     // Un refus n'est PAS une decision de l'hote. C'est donc le STATUT qui
     // tranche : `unassigned` + manual = on n'y touche pas ; `orphaned` = personne
     // ne porte, on propose.
@@ -844,6 +1015,12 @@ module.exports = async function handler(req, res) {
         // (`assigned_by <> 'manual'` en SQL vaut NULL, donc faux, quand la colonne
         // est nulle : il faut nommer le NULL explicitement.)
         .or('status.eq.orphaned,assigned_by.is.null,assigned_by.neq.manual')
+        // ⚠ JAMAIS UN MENAGE DE L'HOTE (spec menage-sans-reservation §3.8) :
+        // l'hote a choisi la personne. Celle qui s'en retire le lui rend, pas a
+        // ses collegues. Filtre EN BASE, avant la borne : sinon des menages de
+        // l'hote occuperaient le lot et pousseraient de vrais menages libres
+        // hors de la liste.
+        .not('booking_id', 'like', `${menageHote.PREFIXE}%`)
         .gte('departure_date', debutPrise > dateFrom ? debutPrise : dateFrom)
         .lte('departure_date', dateTo)
         .order('departure_date', { ascending: true })
@@ -971,6 +1148,10 @@ module.exports = async function handler(req, res) {
       ;(departsParBien[cle] = departsParBien[cle] || []).push(String(dep))
     }
     for (const b of sejoursDesBiens) if (b) noterDepart(b.propId, b.departure)
+    // ⚠ UN MENAGE DE L'HOTE A VENIR GARDE SON BIEN, comme un depart : sans lui,
+    // un logement archive sans plus aucune reservation emportait le controle
+    // qualite que l'hote avait confie — un menage a faire qui disparait.
+    for (const b of allBookings) if (b && b.origine === 'hote') noterDepart(b.propId, b.departure)
     for (const m of (aPrendre || [])) if (m) noterDepart(String(m.propId || m.property_id), m.departure_date)
     const biensEpuises = archivesEpuisees({
       biens: properties.map(p => ({ cle: p.id, archive_le: p.archive_le })),
@@ -984,7 +1165,9 @@ module.exports = async function handler(req, res) {
       aPrendre = (aPrendre || []).filter(m => !biensEpuises.has(String(m.propId || m.property_id)))
     }
 
+    const push = etatPush(await pushLu)
     return res.json({
+      push,
       bookings: allBookings, label: tokenData.label,
       // Les menages que personne ne porte, sur ses biens. Voir le bloc plus haut
       // pour les trois gardes qui rendent cette lecture sure.
@@ -1082,6 +1265,50 @@ function extraitEstPrive (a) {
   return true
 }
 
+// ⚠ L'EXTRAIT TRADUIT EN FRANCAIS (decision de Thierry du 11 novembre 2026,
+// spec avis-v5 spec-traduction-avis.md §3.5) : l'application de la
+// prestataire n'existe qu'en francais, elle lit donc la version francaise d'un
+// extrait ecrit dans une autre langue, l'original a un clic.
+//
+// ⚠ L'EXTRAIT SEUL, comme avant : la traduction du texte public et celle du
+// retour prive ne sortent JAMAIS d'ici — seul `textes.extrait` est lu.
+//
+// ⚠ UNE LECTURE A PART, AJOUTEE (le lot 2 PWA tient la lecture des avis de ce
+// fichier ; on n'en reecrit aucune ligne). Elle ne coupe rien : en echec, ou
+// avant la migration, la liste sort telle quelle, sans traduction. `content`
+// n'y sert qu'a l'empreinte, cote serveur : une traduction PERIMEE n'est jamais
+// servie (lib/avis/traduction.js, `traductionPour`).
+let repliTraductionDit = false
+async function ajouterExtraitsTraduits (userId, avis, lignes) {
+  const avecExtrait = new Map((lignes || []).filter(l => l && l.ai_clean_excerpt).map(l => [String(l.id), l]))
+  if (!avecExtrait.size || !Array.isArray(avis)) return
+  const { data, error } = await supabase.from('ota_reviews')
+    .select('id, content, traduction:avis_traductions(empreinte, textes)')
+    .eq('user_id', userId).in('id', [...avecExtrait.keys()])
+  if (error) {
+    if (String(error.code) !== 'PGRST200' && !traductionAvis.migrationAbsente(error)) {
+      console.error('[menages-public] extraits traduits echec:', error.message)
+    } else if (!repliTraductionDit) {
+      // Le repli se dit, une fois par instance (revue du lot, constat 6).
+      repliTraductionDit = true
+      console.warn('[menages-public] traductions illisibles, extraits servis sans elles :', error.code || error.message)
+    }
+    return
+  }
+  const parId = new Map((data || []).map(d => [String(d.id), d]))
+  for (const a of avis) {
+    const l = avecExtrait.get(String(a.id))
+    const d = parId.get(String(a.id))
+    if (!l || !d) continue
+    const ligne = { content_public: l.content_public, content: d.content, content_private: l.content_private, ai_clean_excerpt: l.ai_clean_excerpt }
+    const tr = traductionAvis.traductionPour(ligne, Array.isArray(d.traduction) ? d.traduction[0] : d.traduction, 'fr')
+    if (tr && tr.extrait) {
+      a.extraitTraduit = tr.extrait.texte
+      a.extraitLangue = tr.extrait.source
+    }
+  }
+}
+
 // ─── Vue « Avis » de la prestataire (spec-prestataires-menage §6) ───────────
 //
 // ⚠ CE QUE LA PRESTATAIRE VOIT, ET SEULEMENT CELA :
@@ -1127,6 +1354,20 @@ async function menageDeCePorteur (userId, token, { propertyId, bookingId, depart
     .eq('booking_id', String(bookingId)).eq('departure_date', departureDate)
     .maybeSingle()
   if (errMen) return { erreur: true }
+
+  // ⚠ UN MENAGE DE L'HOTE N'APPARTIENT QU'A SA PORTEUSE (review 1 du lot
+  // menage-sans-reservation, constats 2 et 8). Les deux replis ci-dessous —
+  // « aucune ligne : perimetre du lien » et « personne ne le porte : tout le
+  // monde » — ont ete ecrits pour des menages de RESERVATION. Ici, l'hote a
+  // choisi la personne : une collegue qui marquerait fait un CONTROLE QUALITE
+  // retire par sa porteuse liberait le code d'arrivee du voyageur sans que la
+  // personne choisie l'ait fait. Et sans ligne, ce menage a ete deplace ou
+  // supprime : un « fait » rejoue sur l'ancien jour creerait une ligne
+  // orpheline. Supprime (`cancelled`) : rien a marquer non plus.
+  if (menageHote.estMenageDeLHote(bookingId)) {
+    if (!menage || menage.status === 'cancelled') return { autorise: false }
+    return { autorise: menage.provider_id === profil.id }
+  }
 
   // ⚠ Aucun menage en base : on LAISSE PASSER, en repli sur le perimetre du
   // token. La table vient d'etre creee et le writer ne couvre que J-30/J+180 ;
@@ -1205,10 +1446,27 @@ async function repondreALOffre (req, res, token, { accepte, propertyId, bookingI
     return res.status(503).json({ error: 'Service temporairement indisponible' })
   }
   if (!menage) return res.status(404).json({ error: 'Ménage introuvable' })
+  // ⚠ UN MENAGE ANNULE NE SE REPOND PLUS, NI OUI NI NON (constat (b) de la
+  // recette du lot 3 PWA, 30 novembre 2026 ; spec-menages-passes-et-annules §4).
+  // L'annulation pose `cancelled` SANS effacer la proposition — la resurrection
+  // (Q47) en a besoin pour dire « de nouveau prevu ». Une page restee ouverte
+  // pouvait donc refuser un menage annule : le refus final reecrivait son statut
+  // (`offered`, `accepted`, `orphaned`) et la releve recevait une notification
+  // pour un sejour qui n'existe plus. On s'arrete ici, AVANT tout calcul de
+  // releve, toute ecriture et toute notification ; la condition posee sur
+  // chaque ecriture plus bas tient la course entre cette lecture et l'update.
   // Le tour en cours, tel qu'il etait a la lecture : c'est sur cette liste
   // EXACTE que portent les ecritures conditionnelles ci-dessous.
   const tourLu = proposeesDe(menage)
   const moi = String(profil.id)
+  // ⚠ LE MOT « ANNULE » N'EST DIT QU'A UNE PERSONNE DU TOUR (review du lot,
+  // constat 4) : ce chemin ne borne pas le perimetre du lien, et n'importe
+  // quelle prestataire du compte aurait appris, par lui, qu'un menage d'un
+  // autre bien etait annule. Les autres lisent le refus generique, comme avant.
+  if (menage.status === 'cancelled') {
+    return res.status(409).json({ error: tourLu.includes(moi) ? 'Ce ménage a été annulé.'
+                                                               : 'Cette offre n\'est plus disponible' })
+  }
 
   if (accepte) {
     // ⚠ C'EST ICI, ET SEULEMENT ICI, QUE LA RESPONSABILITE SE TRANSFERE.
@@ -1368,6 +1626,11 @@ async function repondreALOffre (req, res, token, { accepte, propertyId, bookingI
     })
     .eq('id', menage.id)
     .contains('proposee_a', tourLu).containedBy('proposee_a', tourLu)
+    // ⚠ LA MEME CONDITION QUE L'ACCEPTATION ET LE REFUS « LE TOUR CONTINUE »
+    // (constat (b), 30 novembre 2026). C'etait la seule ecriture de cette
+    // fonction sans elle : un menage annule entre la lecture et l'update
+    // reprenait vie avec un statut et une releve.
+    .neq('status', 'cancelled')
     .select('id')
   if (errMaj) {
     console.error('[menages-public] refus echec:', errMaj.message)
@@ -1408,7 +1671,7 @@ async function repondreALOffre (req, res, token, { accepte, propertyId, bookingI
           propertyName: nomBien,
           propertyId: String(propertyId),
           departureDate, expireLe: suivante.echeance,
-          lien: `${(process.env.PUBLIC_BASE_URL || 'https://hotesmart.vercel.app').replace(/\/+$/, '')}/apps/menages/public`
+          lien: `${adressePublique()}/apps/menages/public`
         })
       } catch (e) { console.error('[menages-public] notification escalade echec:', e.message) }
     }
@@ -1478,12 +1741,26 @@ async function remplacanteApresRefus ({ userId, propertyId, departureDate, menag
     const exclus = new Set(refus.get(String(menageId)) || [])
     exclus.add(String(refusee))
 
+    // ⚠ UNE PERSONNE D'OFFICE QUI VIENT DE REFUSER EST ABSENTE POUR CE MENAGE
+    // (review du lot mode-et-rang, constat D1). Depuis le 29 novembre 2026, la
+    // porteuse BORNE la file de proposition : la laisser dans les liaisons
+    // calculait la borne contre elle, puis l'ecartait plus bas — et le renfort
+    // classe apres elle n'etait jamais sollicite (`orphaned` + verrou, alerte).
+    // Vecu en test : Marie, proposee, passee « d'office r1 » en un clic, refuse ;
+    // la troisieme « avec validation r2 » doit prendre le relais.
+    const toutes = liaisonsParBien.get(`${userId}|${String(propertyId)}`) || []
     const bien = {
       userId, propertyId: String(propertyId),
-      liaisons: liaisonsParBien.get(`${userId}|${String(propertyId)}`) || [],
+      liaisons: toutes.filter(l => !(l.requires_ack === false &&
+        exclus.has(String(l.provider_id != null ? l.provider_id : l.providerId)))),
       regles: dispos.regles, exceptions: dispos.exceptions, conges: dispos.conges
     }
-    const choix = deciderParGarde(bien, departureDate, { exclus })
+    // ⚠ UN SEUL INSTANT pour la decision et l'echeance (review du lot
+    // menages-passes-et-annules, constat 2) : lire l'horloge deux fois laissait
+    // minuit passer entre les deux — un tour decide « du jour », une echeance
+    // « jour fini » (null), et un refus en 503 sur `menages_offre_datee`.
+    const maintenant = Date.now()
+    const choix = deciderParGarde(bien, departureDate, { exclus, maintenant })
 
     // ⚠ LA PORTEUSE D'OFFICE EST RENDUE MEME SANS PERSONNE A SOLLICITER.
     // Sortir des qu'il n'y a plus de proposition jetait ce repli — et depuis la
@@ -1513,13 +1790,18 @@ async function remplacanteApresRefus ({ userId, propertyId, departureDate, menag
     // personne qui porte deja. Son echeance partage le temps restant entre les
     // rangs qui restent (derniere minute).
     const dejaLa = porteurId || porteuse
-    const proposees = (choix.proposees || []).filter(id => !dejaLa || String(id) !== String(dejaLa))
+    const candidatesDuTour = (choix.proposees || []).filter(id => !dejaLa || String(id) !== String(dejaLa))
+    // ⚠ UNE ECHEANCE NULLE VEUT DIRE « PAS DE PROPOSITION » (jour de depart
+    // fini, `echeanceOffre`), comme dans `colonnesAssignation` : on ne rend
+    // jamais un tour sans echeance, que la base refuserait.
+    const echeance = candidatesDuTour.length ? echeanceOffre(departureDate, maintenant, choix.rangsRestants) : null
+    const proposees = echeance ? candidatesDuTour : []
 
     if (!proposees.length && !porteuse) return null
     return {
       proposees,
       rang: choix.rang,
-      echeance: proposees.length ? echeanceOffre(departureDate, Date.now(), choix.rangsRestants) : null,
+      echeance: proposees.length ? echeance : null,
       porteuse
     }
   } catch (e) {
@@ -1724,6 +2006,9 @@ async function avisDeLaPrestataire (req, res, token) {
         // « 287031 » ne dit rien a une femme de menage.
         bienNom: null
       }))
+      // L'extrait en francais quand il est ecrit dans une autre langue (spec
+      // avis-v5 spec-traduction-avis.md §3.5).
+      await ajouterExtraitsTraduits(userId, avis, data)
 
       // Le nom lisible du bien. Il ne peut PAS etre resolu par le front : sa
       // liste de biens est construite a partir des reservations de la fenetre
@@ -1845,6 +2130,13 @@ async function prendreUnMenage (req, res, token, { propertyId, bookingId, depart
   // REFUSE, auquel l'hote n'avait jamais touche — une phrase fausse, sur le cas
   // meme que cette fonctionnalite existe pour resoudre.
   if (menage.assigned_by === 'manual' && menage.status === 'unassigned') {
+    return res.status(403).json({ error: 'Votre hôte gère ce ménage lui-même.' })
+  }
+  // ⚠ UN MENAGE DE L'HOTE NE SE PREND PAS (spec menage-sans-reservation §3.8 ;
+  // review 1, constat 2). La liste « a prendre » l'ecarte deja ; cette garde
+  // est ce qui tient devant une requete faite a la main : l'hote a choisi la
+  // personne, celle qui s'en retire le lui rend.
+  if (menageHote.estMenageDeLHote(bookingId)) {
     return res.status(403).json({ error: 'Votre hôte gère ce ménage lui-même.' })
   }
   if (menage.provider_id) return res.status(409).json({ error: 'Quelqu\'un s\'occupe déjà de ce ménage.' })
@@ -2011,19 +2303,10 @@ async function validerMonMenage (req, res, token, { propertyId, bookingId, depar
 // l'ouest l'instant UTC est POSTERIEUR au debut local de la journee : le « 24 h
 // avant » de l'hote s'appliquait en realite avec ~28 h de marge. On calcule donc
 // le decalage de Paris a cet instant, et on le retire.
-function minuitParis (jour) {
-  const commeUTC = Date.parse(`${jour}T00:00:00Z`)
-  if (!Number.isFinite(commeUTC)) return NaN
-  const fmt = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Europe/Paris', hour12: false,
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit'
-  })
-  const p = {}
-  for (const part of fmt.formatToParts(new Date(commeUTC))) p[part.type] = part.value
-  const heureParis = Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour === '24' ? '00' : p.hour}:${p.minute}:${p.second}Z`)
-  return commeUTC - (heureParis - commeUTC)
-}
+// ⚠ `minuitParis` VIT DESORMAIS DANS lib/cleaning/menage-perdants.js (lot
+// menages-passes-et-annules, 2 decembre 2026) : le moteur s'en sert pour borner
+// une proposition a la fin du jour de depart. Une seule definition, importee
+// en tete de ce fichier.
 
 const RETRAIT_DELAI_DEFAUT = 24
 

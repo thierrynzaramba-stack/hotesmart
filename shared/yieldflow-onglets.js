@@ -8,15 +8,19 @@
 // entrée « YieldFlow » ; sans cette rangée, un hôte arrivé sur un écran ne
 // pouvait plus atteindre les autres que par leur adresse.
 //
-// ⚠ LES ADRESSES SONT CELLES DE LA BARRE LATÉRALE, AU CARACTÈRE — y compris
-// `?evenements=1`, qui ouvre la fenêtre des événements sur la Prédiction de
-// prix. « La température du marché » et « Le marché » n'y figuraient pas (on
-// les atteint par leur adresse ou depuis un autre écran) : elles n'y entrent
-// pas non plus. Une SEULE liste, ici, pour les écrans qui la montrent.
+// ⚠ LES ADRESSES SONT CELLES DE LA BARRE LATÉRALE, AU CARACTÈRE. « Vos
+// événements » y mène à `/apps/yield/evenements` (« Ce qui fait bouger vos
+// prix ») depuis le 25 novembre 2026 (541f0360) ; il ouvrait jusque-là la
+// fenêtre des événements de la Prédiction de prix (`/apps/yield/prix?
+// evenements=1`), et cette rangée, écrite le 15 novembre, l'avait recopié —
+// réaligné à la reprise du 15 décembre 2026. « La température du marché » et
+// « Le marché » n'y figuraient pas (on les atteint par leur adresse ou depuis
+// un autre écran) : elles n'y entrent pas non plus. Une SEULE liste, ici,
+// pour les écrans qui la montrent.
 export const ECRANS_YIELDFLOW = [
   { id: 'synthese', href: '/apps/yield', cle: 'yfnav.synthese' },
   { id: 'prix', href: '/apps/yield/prix', cle: 'yfnav.prediction' },
-  { id: 'evenements', href: '/apps/yield/prix?evenements=1', cle: 'yfnav.evenements' },
+  { id: 'evenements', href: '/apps/yield/evenements', cle: 'yfnav.evenements' },
   { id: 'marche-global', href: '/apps/yield/marche-global', cle: 'yfnav.marche_global' },
   { id: 'comparables', href: '/apps/yield/comparables', cle: 'yfnav.comparables' }
 ]

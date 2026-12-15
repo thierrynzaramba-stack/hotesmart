@@ -127,10 +127,76 @@ const CIBLE = {
   'charge.refunded':            ETAT.REMBOURSE
 }
 
+// ─── LES BONS CADEAUX (docs/specs/spec-bons-cadeaux.md §3.11) ───────────────
+// Ils passent par CE webhook — aucun second webhook, aucun reglage Stripe a
+// changer chez l'hote — mais ils ne doivent JAMAIS pouvoir faire tomber les
+// evenements du moteur. D'ou trois choses :
+//   - l'aiguillage se fait AVANT tout le reste, sur une marque que seul notre
+//     serveur pose (`metadata.source`, Session signee) ;
+//   - le module des bons est charge PARESSEUSEMENT, dans sa seule branche : un
+//     `require` casse n'atteint que les evenements de bons ;
+//   - un remboursement va au bon SEULEMENT si sa Charge porte la meme marque
+//     (Stripe y copie les metadata du PaymentIntent, que l'achat d'un bon
+//     pose) ; tout autre remboursement suit son chemin d'avant.
+const SOURCE_BON = 'hotesmart-bon'
+
+function chargerModuleBon () {
+  return require('../lib/bons-cadeaux/webhook')
+}
+
+async function traiterBon (evenement, hote) {
+  let m
+  try {
+    // Lu sur `module.exports` a l'appel : un test peut le remplacer par un
+    // chargement qui leve, et prouver que le moteur passe quand meme.
+    m = module.exports._chargerModuleBon()
+  } catch (e) {
+    console.error('[book-webhook] module des bons indisponible', sansSecrets(e.message))
+    await alerter('bon_module_indisponible', hote.user_id, null,
+      `Module des cartes cadeaux indisponible (${e.message}) : ${evenement.type} non traite, Stripe le rejouera.`)
+    // 500 : Stripe rejouera l'evenement une fois le module repare.
+    throw e
+  }
+  // ⚠ TOUT CE QUE LE MODULE N'A PAS DEJA SIGNALE SONNE ICI (review 3 du lot
+  // A1, constat 3) : une panne qui dure plus que les rejeux de Stripe (trois
+  // jours) laissait un acheteur paye sans bon, ou un bon rembourse encore
+  // actif, sans un mot. Ne sonnent pas : une erreur deja signalee (`sonne`),
+  // un rejeu voulu (`attendu`), un envoi tenu par une autre livraison
+  // (`enCours`). 500 dans tous les cas : Stripe rejoue.
+  try {
+    return await m.traiter(evenement, hote, { supabase })
+  } catch (e) {
+    if (!(e && (e.sonne || e.attendu || e.enCours))) {
+      const objet = (evenement.data && evenement.data.object) || {}
+      console.error('[book-webhook] evenement de bon en echec', evenement.type, sansSecrets(e && e.message))
+      await alerter('bon_evenement_en_echec', hote.user_id, null,
+        `${evenement.type} (${objet.id || '?'}) non traite : ${e && e.message}. Stripe le rejoue ; `
+        + 'si l alerte revient, verifier la carte dans Stripe et dans la base.', `bon:${objet.id || evenement.id || ''}`)
+    }
+    throw e
+  }
+}
+
 async function traiter (evenement, hote) {
   const objet = evenement.data && evenement.data.object
   let cible = CIBLE[evenement.type]
   if (!objet || !cible) return
+
+  if (evenement.type.startsWith('checkout.session.')
+      && objet.metadata && objet.metadata.source === SOURCE_BON) {
+    return traiterBon(evenement, hote)
+  }
+  // ⚠ AVANT le filtre des remboursements partiels : celui-ci vaut pour une
+  // TENTATIVE du moteur, pas pour un bon (un remboursement partiel d'un bon
+  // baisse son solde). Les metadata de la SESSION ne suivent pas sur la
+  // Charge, mais celles du PAYMENTINTENT, si : Stripe les y copie a la
+  // confirmation. L'achat d'un bon pose donc la marque sur le PaymentIntent
+  // (`payment_intent_data.metadata`), et c'est elle qu'on lit ici. Tout autre
+  // remboursement suit EXACTEMENT son chemin d'avant (review A1, constat 5).
+  if (evenement.type === 'charge.refunded'
+      && objet.metadata && objet.metadata.source === SOURCE_BON) {
+    return traiterBon(evenement, hote)
+  }
 
   // ⚠ UN REMBOURSEMENT PARTIEL N'EST PAS UN REMBOURSEMENT. Constat de review :
   // Stripe emet `charge.refunded` pour TOUT remboursement, y compris un geste
@@ -160,6 +226,14 @@ async function traiter (evenement, hote) {
   if (!tentative) {
     // Un paiement qui ne correspond a aucune tentative. Si de l'argent a ete
     // pris, c'est une anomalie qui se voit tout de suite — jamais un silence.
+    if (cible === ETAT.PAYE && objet.payment_link) {
+      // ⚠ UN LIEN DE PAIEMENT STRIPE de l'hote n'est pas un orphelin : il n'a
+      // jamais eu de tentative. L'alarme ici eteindrait pendant une heure
+      // celle d'un VRAI orphelin (anti-spam par type et bien vide, tous comptes
+      // confondus). Spec bons cadeaux §3.8.
+      console.log('[book-webhook] paiement par lien Stripe de l hote, hors moteur', objet.id)
+      return
+    }
     if (cible === ETAT.PAYE) {
       console.error('[book-webhook] paiement ORPHELIN', objet.id)
       await alerter('paiement_orphelin', hote.user_id, null,
@@ -182,10 +256,53 @@ async function traiter (evenement, hote) {
   // Sans ce garde-fou, un `completed` rejoue apres l'etape 3 ferait reculer une
   // tentative de `booked` a `paid` — et la reservation serait recreee.
   if (!transitionPermise(tentative.status, cible)) {
+    // ⚠ SAUF UN SECOND ENCAISSEMENT (lot B1, review 2, constat 1). Un
+    // `completed` rejoue porte le PaymentIntent deja enregistre : c'est un
+    // retard, on l'ignore. Un `completed` d'une AUTRE Session sur une tentative
+    // deja reservee ou remboursee (payee entre-temps par la carte cadeau, ou
+    // par une autre Session) est de l'argent encaisse une seconde fois : il
+    // SONNE, une fois par Session.
+    // ⚠ LE PAYMENTINTENT SEUL TRANCHE (review 3, constat 1) : la tentative a
+    // ete retrouvee PAR cette Session, donc comparer les identifiants de
+    // Session rendait l'alarme inerte.
+    const autrePaiement = cible === ETAT.PAYE && evenement.type.startsWith('checkout.session.')
+      && objet.payment_intent && objet.payment_intent !== tentative.payment_intent_id
+    if (autrePaiement) {
+      console.error('[book-webhook] SECOND paiement', tentative.id, objet.id)
+      await alerter('paiement_incoherent', hote.user_id, null,
+        `Session ${objet.id} payee pour la tentative ${tentative.id}, deja ${tentative.status}. `
+        + 'Argent encaisse une SECONDE fois, rien de cree. A REMBOURSER A LA MAIN.', `incoherent:${objet.id}`)
+      return
+    }
     console.log(`[book-webhook] transition ignoree ${tentative.status} -> ${cible}`)
     return
   }
   if (tentative.status === cible) return
+
+  // ⚠ CE QUE LA SESSION A ENCAISSE DOIT ETRE CE QUE LA TENTATIVE ATTEND (lot B1
+  // des cartes cadeaux, review 1, constat 1 — defense en profondeur). La part
+  // carte cadeau de la tentative peut avoir ete reecrite par une soumission
+  // plus recente ; une Session restee rattachee par accident encaisserait
+  // alors l'ancien montant, et la creation passerait avec une carte jamais
+  // debitee. On ne passe pas en `paid` : l'argent est encaisse, rien n'est
+  // cree, et ca SONNE pour etre traite a la main.
+  if (cible === ETAT.PAYE && evenement.type.startsWith('checkout.session.')) {
+    const carteTentative = Number(tentative.gift_card_cents) || 0
+    const carteSession = Number((objet.metadata && objet.metadata.gift_card_cents) || 0)
+    const attendu = (Number(tentative.amount_cents) || 0) - carteTentative
+    const encaisse = objet.amount_total
+    if (carteSession !== carteTentative || (encaisse !== undefined && encaisse !== null && Number(encaisse) !== attendu)) {
+      console.error('[book-webhook] paiement INCOHERENT', tentative.id, objet.id)
+      await alerter('paiement_incoherent', hote.user_id, null,
+        `Session ${objet.id} payee pour la tentative ${tentative.id}, mais elle ne correspond plus a la tentative `
+        + `(encaisse ${encaisse} centimes, attendu ${attendu} ; carte cadeau ${carteSession} sur la Session, `
+        + `${carteTentative} sur la tentative). Argent encaisse, AUCUNE reservation creee. A TRAITER A LA MAIN.`,
+        // Une alarme PAR SESSION (review 2, constat 3) : sans cle, l'anti-spam
+        // taisait la seconde incoherence de l'heure, tous comptes confondus.
+        `incoherent:${objet.id}`)
+      return
+    }
+  }
 
   const maj = { status: cible, updated_at: new Date().toISOString() }
   if (cible === ETAT.PAYE) {
@@ -228,6 +345,15 @@ async function traiter (evenement, hote) {
   // Le claim `resa-crs:<id>` dit exactement « une creation est en cours ». Tant
   // qu'il existe, on ne touche pas aux tenues : le chemin de creation les rendra
   // lui-meme, ou elles expireront.
+  // ─── La carte cadeau d'un paiement abandonne (spec bons cadeaux §7.1 pt 9) ─
+  // Sa part tenue est rendue en meme temps que les nuits. Sans effet sur une
+  // tenue deja convertie. Une erreur ne fait pas echouer le webhook : la tenue
+  // cesse de compter une heure apres son echeance, sans cron.
+  if (cible === ETAT.EXPIRE && tentative.gift_card_id) {
+    const { error: eL } = await supabase.rpc('bon_lever_tenue', { p_user: tentative.user_id, p_tentative: tentative.id })
+    if (eL) console.error('[book-webhook] tenue de carte non levee', tentative.id, eL.message)
+  }
+
   const creationEnVol = cible === ETAT.REMBOURSE && await claimActif(tentative.id)
   if ((cible === ETAT.EXPIRE || cible === ETAT.REMBOURSE) && !creationEnVol) {
     const bien = await bienDe(tentative.property_id)
@@ -328,9 +454,9 @@ async function bienDe (uuid) {
 
 // L'alarme ne doit jamais faire echouer le webhook : Stripe rejouerait
 // l'evenement, et l'alerte partirait en boucle.
-async function alerter (type, userId, propId, detail) {
+async function alerter (type, userId, propId, detail, cle) {
   try {
-    await reportIncident(type, { userId, propertyId: propId, threshold: 1, detail })
+    await reportIncident(type, { userId, propertyId: propId, threshold: 1, detail, cle })
   } catch (e) {
     console.error('[book-webhook] alerte non partie', sansSecrets(e.message))
   }
@@ -346,3 +472,6 @@ module.exports.config = { api: { bodyParser: false } }
 // Expose pour que le garde anti-surreservation soit eprouve pour de vrai, et
 // non par une lecture de source — c'est ce qui avait laisse passer le code mort.
 module.exports.claimActif = claimActif
+// Exposes pour les tests de l'aiguillage des bons (spec bons cadeaux §3.11).
+module.exports.traiter = traiter
+module.exports._chargerModuleBon = chargerModuleBon

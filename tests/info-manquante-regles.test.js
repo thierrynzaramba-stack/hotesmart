@@ -39,6 +39,20 @@ test('LE TEST QUI COMPTE : le motif d arret recopie est CELUI du cron, au caract
   assert.ok(R.MOTIFS_SANS_QUESTION.includes(require('../lib/gardes-des-fils').MOTIF_PAUSE))
 })
 
+test('LE TEST QUI COMPTE (dette 146) : l ancien texte d arret (« 3 appels ») est recopie a l identique et n ouvre JAMAIS de carte', () => {
+  // Les taches posees avant la dette 146 portent encore l'ancien texte : le
+  // cron les reconnait (pas de doublon), et la carte ne s'y ouvre pas.
+  const m = lire('lib/cron-classify.js').match(/const MOTIF_ARRET_AVANT_146 = '([^']+)'/)
+  assert.ok(m, 'l ancien motif est trouve dans lib/cron-classify.js')
+  assert.equal(R.MOTIF_ARRET_AVANT_146, m[1])
+  assert.ok(R.MOTIFS_SANS_QUESTION.includes(R.MOTIF_ARRET_AVANT_146))
+  const n = require('../lib/guestflow-garde').PLAFOND_JOUR
+  assert.ok(R.MOTIF_ARRET.includes(`(${n} appels en 24 h)`), 'le texte d arret suit le plafond')
+  // Le libelle de l'alerte fondateur aussi (review de la dette 146, constat 4).
+  assert.ok(lire('lib/founder-notify.js').includes('${require(\'./guestflow-garde\').PLAFOND_JOUR} appels par jour'), 'le libelle fondateur ne suit plus la constante')
+  assert.deepEqual(R.questionsDe(tache({ summary: R.MOTIF_ARRET_AVANT_146 })), [])
+})
+
 test('les copies du front sont celles du serveur (REPONSES, bornes)', () => {
   assert.deepEqual([...F.REPONSES], R.REPONSES)
   assert.equal(F.MAX_PRECISION, R.MAX_PRECISION)
@@ -218,21 +232,67 @@ test('infoAAfficher : la plus recente des taches servies', () => {
   assert.equal(F.infoAAfficher([info({ questions: [] })], []), null)
 })
 
-test('LE TEST QUI COMPTE : l hote a deja repondu depuis la tache -> pas de carte (le cron ne la clot jamais)', () => {
+test('LE TEST QUI COMPTE : l hote a deja repondu depuis la tache -> pas de carte', () => {
   const messages = [
-    { direction: 'inbound', kind: 'message', sent_at: il(25 * MIN) },
-    { direction: 'outbound', kind: 'message', sent_at: il(5 * MIN) }
+    { direction: 'inbound', sender: 'guest', kind: 'message', sent_at: il(25 * MIN) },
+    { direction: 'outbound', sender: 'host', kind: 'message', sent_at: il(5 * MIN) }
   ]
   assert.equal(F.infoAAfficher([info()], messages), null)
 })
 
 test('un message AUTOMATIQUE (modele) apres la tache ne vaut pas reponse ; un message d avant non plus', () => {
   const messages = [
-    { direction: 'outbound', kind: 'message', sent_at: il(40 * MIN) },
-    { direction: 'outbound', kind: 'auto', sent_at: il(5 * MIN) },
-    { direction: 'inbound', kind: 'message', sent_at: il(2 * MIN) }
+    { direction: 'outbound', sender: 'host', kind: 'message', sent_at: il(40 * MIN) },
+    { direction: 'outbound', sender: 'auto', kind: 'auto', sent_at: il(5 * MIN) },
+    { direction: 'inbound', sender: 'guest', kind: 'message', sent_at: il(2 * MIN) }
   ]
   assert.equal(F.infoAAfficher([info()], messages).id, 'ti1')
+})
+
+// ─── Dette 166, A3 : la carte se compare à la QUESTION, et seule la réponse de l'HÔTE compte ─
+
+test('LE TEST QUI COMPTE (dette 166, vecu du 23/11 sur La bulle) : l hote repond AVANT que le cron complete la tache -> pas de carte', () => {
+  // Question apparue a 16:50 (created_at), reponse de l'hote depuis l'appli
+  // Airbnb a 16:57, tache completee par le cron a 17:00 (maj). Avant : la
+  // reponse etait « avant » `maj`, et la carte se remontrait.
+  const t0 = Date.now() - 60 * MIN
+  const at = (min) => new Date(t0 + min * MIN).toISOString()
+  const i = info({ created_at: at(0), maj: at(10) })
+  const messages = [
+    { direction: 'inbound', sender: 'guest', kind: 'message', sent_at: at(-3) },
+    { direction: 'outbound', sender: 'host', kind: 'message', sent_at: at(7) },
+    { direction: 'inbound', sender: 'guest', kind: 'message', sent_at: at(8) }
+  ]
+  assert.equal(F.infoAAfficher([i], messages), null)
+})
+
+test('LE TEST QUI COMPTE (review 1 de la dette 166, constat 1) : l hote repond AVANT la creation de la tache, et a le dernier mot -> pas de carte', () => {
+  // Question 16:47, reponse dans l appli 16:49, tache creee 16:50.
+  const t0 = Date.now() - 60 * MIN
+  const at = (min) => new Date(t0 + min * MIN).toISOString()
+  const i = info({ created_at: at(50 - 47), maj: at(50 - 47) })
+  const messages = [
+    { direction: 'inbound', sender: 'guest', kind: 'message', sent_at: at(0) },
+    { direction: 'outbound', sender: 'host', kind: 'message', sent_at: at(2) }
+  ]
+  assert.equal(F.infoAAfficher([i], messages), null)
+  // Mais si le voyageur a ecrit APRES cette reponse, la question reste a l ecran.
+  const ensuite = [...messages, { direction: 'inbound', sender: 'guest', kind: 'message', sent_at: at(2.5) }]
+  assert.equal(F.infoAAfficher([i], ensuite).id, 'ti1')
+})
+
+test('LE TEST QUI COMPTE (dette 166) : une reponse de l IA (« 👍 ») apres la question ne cache PAS la carte', () => {
+  const messages = [{ direction: 'outbound', sender: 'ai', kind: 'message', sent_at: il(5 * MIN) }]
+  assert.equal(F.infoAAfficher([info()], messages).id, 'ti1')
+})
+
+test('dette 166 : estReponseHote — host oui, ai et auto non, entrant non, message local de la page oui', () => {
+  assert.equal(F.estReponseHote({ direction: 'outbound', sender: 'host' }), true)
+  assert.equal(F.estReponseHote({ direction: 'outbound', sender: 'ai' }), false)
+  assert.equal(F.estReponseHote({ direction: 'outbound', sender: 'auto', kind: 'auto' }), false)
+  assert.equal(F.estReponseHote({ direction: 'inbound', sender: 'host' }), false)
+  assert.equal(F.estReponseHote({ direction: 'outbound', kind: 'message', _local: true }), true)
+  assert.equal(F.estReponseHote(null), false)
 })
 
 test('la reponse affichee localement (envoi depuis la carte) retire la carte aussitot', () => {
@@ -320,4 +380,81 @@ test('chaque cle que le module rend existe dans les trois langues', () => {
 test('relireApres : la carte se relit quand la tache a bouge ailleurs, pas sur une panne', () => {
   for (const c of ['deja_traitee', 'sans_question', 'questions_changees', 'deja_close']) assert.equal(F.relireApres(c), true, c)
   for (const c of ['garde_ia', 'ia_indisponible', 'en_pause', undefined]) assert.equal(F.relireApres(c), false, String(c))
+})
+
+// ─── Étape 2 (spec §2 C) : retenir la réponse dans la base ───────────────────
+
+test('étape 2 : les bornes copiées sont celles du writer de la base et des propositions du serveur', () => {
+  const writer = fs.readFileSync(path.join(__dirname, '..', 'api', 'ecran', 'connaissance.js'), 'utf8')
+  const P = require('../lib/guestflow/reponse-prete')
+  assert.equal(Number(/const MAX_SUJET = (\d+)/.exec(writer)[1]), F.MAX_SUJET_BASE)
+  assert.equal(Number(/const MAX_TEXTE = (\d+)/.exec(writer)[1]), F.MAX_TEXTE_BASE)
+  assert.equal(P.MAX_SUJET, F.MAX_SUJET_BASE)
+  assert.equal(P.MAX_TEXTE, F.MAX_TEXTE_BASE)
+})
+
+test('étape 2 : corpsBase', () => {
+  assert.deepEqual(F.corpsBase(12, 'ti1', '  Oui.  '), { action: 'base', bookingId: '12', tacheId: 'ti1', envoye: 'Oui.' })
+})
+
+test('étape 2 : propositionsInitiales ne garde que la forme attendue ; une mise à jour sans identifiant ne sait pas quoi remplacer', () => {
+  const l = F.propositionsInitiales([
+    { action: 'creer', sujet: 'Moto', texte: 'Non.' },
+    { action: 'modifier', id: 7, sujet: 'Animaux', avant: 'Non.', texte: 'Chiens oui.' },
+    { action: 'modifier', sujet: 'Sans id', texte: 'X' },
+    { action: 'modifier', id: '', sujet: 'Id vide', texte: 'X' },
+    { action: 'creer', sujet: '  ', texte: 'X' },
+    { action: 'creer', sujet: 'Vide', texte: ' ' },
+    { action: 'supprimer', id: 1, sujet: 'S', texte: 'T' },
+    null
+  ])
+  assert.deepEqual(l, [
+    { action: 'creer', id: null, sujet: 'Moto', texte: 'Non.', avant: null, statut: 'proposee', erreur: null },
+    { action: 'modifier', id: 7, sujet: 'Animaux', texte: 'Chiens oui.', avant: 'Non.', statut: 'proposee', erreur: null }
+  ])
+  assert.deepEqual(F.propositionsInitiales(undefined), [])
+  assert.deepEqual(F.propositionsVisibles([{ statut: 'ecartee' }, { statut: 'enregistree' }]), [{ statut: 'enregistree' }])
+})
+
+test('LE TEST QUI COMPTE (étape 2) : corpsEnregistrer — une création est lisible par l IA, une mise à jour vise son id sans toucher au cadenas', () => {
+  assert.deepEqual(F.corpsEnregistrer({ action: 'creer', sujet: ' Moto ', texte: ' Non. ' }, '209413'),
+    { ok: true, corps: { action: 'enregistrer', bien: '209413', key: 'Moto', value: 'Non.', lisible_par_ia: true } })
+  const maj = F.corpsEnregistrer({ action: 'modifier', id: 7, sujet: 'Animaux', texte: 'Chiens oui.' }, '209413')
+  assert.deepEqual(maj, { ok: true, corps: { action: 'enregistrer', bien: '209413', key: 'Animaux', value: 'Chiens oui.', id: 7 } })
+  assert.ok(!('lisible_par_ia' in maj.corps), 'une mise à jour lève un cadenas « Hors IA » posé par l hôte')
+  assert.equal(F.corpsEnregistrer({ action: 'creer', sujet: 'S', texte: '  ' }, '209413').erreur, 'messages.info.base.erreur.vide')
+  assert.equal(F.corpsEnregistrer({ action: 'creer', sujet: '', texte: 'T' }, '209413').erreur, 'messages.info.base.erreur.vide')
+  assert.equal(F.corpsEnregistrer({ action: 'creer', sujet: 'x'.repeat(F.MAX_SUJET_BASE + 1), texte: 'T' }, '209413').erreur, 'messages.info.base.erreur.trop_long')
+  assert.equal(F.corpsEnregistrer({ action: 'creer', sujet: 'S', texte: 'x'.repeat(F.MAX_TEXTE_BASE + 1) }, '209413').erreur, 'messages.info.base.erreur.trop_long')
+  assert.equal(F.corpsEnregistrer({ action: 'creer', sujet: 'S', texte: 'T' }, '').ok, false, 'sans logement, le writer écrirait ailleurs')
+})
+
+test('étape 2 : chaque refus du writer a sa phrase, et une phrase existe pour chaque clé', () => {
+  assert.equal(F.cleErreurBase({ status: 409, code: 'sujet_existe' }), 'messages.info.base.erreur.sujet_existe')
+  assert.equal(F.cleErreurBase({ status: 404 }), 'messages.info.base.erreur.introuvable')
+  assert.equal(F.cleErreurBase({ status: 403 }), 'messages.info.base.erreur.refuse')
+  assert.equal(F.cleErreurBase({ status: 400, code: 'trop_long' }), 'messages.info.base.erreur.trop_long')
+  assert.equal(F.cleErreurBase({ status: 400, code: 'autre' }), 'messages.info.base.erreur.echec')
+  assert.equal(F.cleErreurBase({ status: 503 }), 'messages.info.base.erreur.echec')
+  assert.equal(F.cleErreurBase(undefined), 'messages.info.base.erreur.echec')
+  const fr = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'shared', 'i18n', 'fr.json'), 'utf8'))
+  for (const k of ['echec', 'introuvable', 'refuse', 'sujet_existe', 'trop_long', 'vide']) assert.ok(fr['messages.info.base.erreur.' + k], k)
+})
+
+test('LE TEST QUI COMPTE (review 1 de la dette 166, constat 6) : l ecran et le serveur disent la MEME chose de « qui a repondu »', () => {
+  // La regle vit deux fois — shared/info-manquante.js (module de page) et
+  // lib/guestflow/reponse-hote.js (serveur) — parce que l'une est un module ES
+  // et l'autre CommonJS. Ce test les tient ensemble : un ecart est un rouge.
+  // `_local` (message affiche par la page avant le retour du serveur) n'existe
+  // que cote ecran : il est hors de la comparaison.
+  const S = require('../lib/guestflow/reponse-hote')
+  const jeu = []
+  for (const direction of ['outbound', 'inbound', undefined]) {
+    for (const sender of ['host', 'ai', 'auto', 'guest', 'system', undefined]) {
+      for (const kind of ['message', 'auto', undefined]) jeu.push({ direction, sender, kind, sent_at: il(5 * MIN) })
+    }
+  }
+  for (const m of jeu) {
+    assert.equal(F.estReponseHote(m), S.derniereReponseHote([m]) != null, JSON.stringify(m))
+  }
 })

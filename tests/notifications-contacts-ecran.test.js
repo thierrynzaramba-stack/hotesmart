@@ -19,7 +19,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const Module = require('node:module')
-const { JSDOM } = require('jsdom')
+const { monter } = require('./outils/banc-reglages')
 
 const contacts = require('../lib/notifications/contacts')
 
@@ -653,15 +653,12 @@ test('un jeton inconnu ou mal formé : « lien plus valable », 404, rien écrit
 
 // ─── 4. L'écran ──────────────────────────────────────────────────────────────
 
-const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
+// ⚠ LE MODULE DE LA PAGE TOURNE DANS LE BANC DE LA PAGE RÉGLAGES V5
+// (tests/outils/banc-reglages.js) : mêmes doubles qu'avant, et le VRAI module
+// de traduction, puisque les textes vivent désormais dans les dictionnaires.
 async function ouvrirSettings ({ contactsServeur, reponse = null, confirmer = () => true } = {}) {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'pages/settings.html'), 'utf8')
-  const dom = new JSDOM(html, { url: 'https://hotesmart.vercel.app/settings?onglet=notifications', pretendToBeVisual: true })
-  const w = dom.window
-  w.confirm = confirmer
   const appels = []
   const lectures = { n: 0 }
-  const module = /<script type="module">([\s\S]*?)<\/script>/.exec(html)[1].replace(/^\s*import\s.*$/gm, '')
   const etat = { ok: true, pret: true, cle_publique: 'cle', appareils: [], contacts: contactsServeur }
   const P = {
     pris: () => true, iphoneHorsAppli: () => false, plateforme: () => 'android', bloquee: () => false,
@@ -669,14 +666,8 @@ async function ouvrirSettings ({ contactsServeur, reponse = null, confirmer = ()
     async abonnementActuel () { return null }, async empreinte () { return null },
     async contact (j, corps) { appels.push({ jeton: j, corps: JSON.parse(JSON.stringify(corps)) }); return reponse ? reponse(corps) : { ok: true, contacts: contactsServeur, bilan: { email: true, sms: false } } }
   }
-  const supabase = { auth: { async getSession () { return { data: { session: { access_token: 'jeton-a', user: { id: A } } } } } } }
-  const api = { membres: { async list () { return { profils: [], biens: [] } } } }
-  const executer = new AsyncFunction('exigerCompteProprePage', 'peutEcrire', 'renderSidebar', 'supabase', 'api', 'P',
-    'window', 'document', 'location', 'Notification', 'navigator', 'setTimeout', module)
-  await executer(async () => {}, () => true, async () => {}, supabase, api, P, w, w.document, w.location, { permission: 'default' }, w.navigator, () => 0)
-  const attendre = async () => { for (let i = 0; i < 30; i++) await new Promise(r => setImmediate(r)) }
-  await attendre()
-  return { w, $: (id) => w.document.getElementById(id), appels, attendre, lectures }
+  const b = await monter({ url: '/settings?onglet=notifications', P, confirmer })
+  return { w: b.w, $: b.$, appels, attendre: b.attendre, lectures }
 }
 
 const blocServeur = () => ({
@@ -706,7 +697,9 @@ test('l\'écran : un désinscrit le dit et porte « Réinscrire », sans essai ;
   assert.equal(parti.querySelector('[data-contact-essai]'), null)
   assert.equal(parti.querySelector('b'), null, 'le nom est du texte, pas du HTML')
   assert.equal(e.$('n-brevo').hidden, false)
-  assert.match(e.$('n-brevo').innerHTML, /href="\/connexions"/)
+  // Réglages V5, étape 2a : Brevo se connecte dans la rubrique Connexions,
+  // sur sa carte (recette du 9 décembre 2026).
+  assert.match(e.$('n-brevo').innerHTML, /href="\/settings\?onglet=connexions#brevo"/)
   const actif = e.w.document.querySelector(`[data-contact="${C1}"]`)
   assert.equal(actif.querySelector('[data-contact-essai]').disabled, false)
 })

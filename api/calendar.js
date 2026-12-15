@@ -40,6 +40,10 @@ const { readStatus, colonneRawAbsente } = require('../lib/bookings-snapshot')
 // net hote, la reconstruction passe par meta.amount_type).
 const { prixVoyageur, dateDeVente } = require('../lib/yield/eclatement')
 const { taxeSejourDe } = require('../lib/taxe-sejour/lecture')
+// La facture du voyageur sur la fiche (etape 2b) : lecture et etat, UNE regle
+// avec l'endpoint des gestes (api/factures-voyageur.js).
+const FV = require('../lib/factures-voyageur')
+const { lireTentativeCarte, carteDeLaFiche } = require('../lib/bons-cadeaux/fiche')
 
 // Le detail par nuit TEL QUE LE CANAL LE SERT (Channex : rooms[].days en
 // objet date -> montant, ou rooms[].meta.days_breakdown en tableau). Beds24
@@ -232,7 +236,10 @@ module.exports = async function handler(req, res) {
         return null
       }
     }
-    return { biens, compte: g.accountUserId, titulaire: g.userId === g.accountUserId }
+    // `contexte` : les droits de l'appelant, pour qu'un chemin évalue un AUTRE
+    // domaine sur un bien précis sans recharger le profil (la facture de la
+    // fiche, étape 2b : `reservations` et `messages` en écriture).
+    return { biens, compte: g.accountUserId, titulaire: g.userId === g.accountUserId, contexte: g.contexte }
   }
 
   // ===== GET : inventory + reservations =====
@@ -262,6 +269,25 @@ module.exports = async function handler(req, res) {
       owned.forEach(p => { if (p.provider_property_id != null) provDe[String(p.provider_property_id)] = p.provider })
       const provIdsB = Object.keys(provDe)
       if (!provIdsB.length) return res.status(404).json({ error: 'Reservation introuvable' })
+      const t0Detail = Date.now()
+      // ⚠ COMPTEUR PLANCHER : la session et les lectures de ce chemin ; la
+      // resolution des biens et la garde des droits ne sont pas comptees.
+      let requetesDetail = 1
+      // La FACTURE du voyageur (etape 2b) : sa demande active et ses derniers
+      // liens, lues EN PARALLELE de la reservation — aucun appel de plus ne
+      // part du navigateur (spec-facture-voyageur §9.1). Bornee au compte que
+      // la garde vient de designer et a la reservation ; la demande suit le
+      // LOGEMENT DU SEJOUR (P2 septies) : les droits sont ceux du bien de la
+      // reservation. Une panne ne fait pas tomber la fiche : elle rend
+      // « indisponible », jamais « aucune demande ».
+      requetesDetail++
+      const factureLue = FV.lireDemandeDeLaFiche(gardeGet.compte, String(req.query.booking), { db: supabase })
+        .catch(e => { console.error('[calendar] lecture facture', e.message); return { ok: false } })
+      // La CARTE CADEAU d'une vente du moteur (dette 179, spec bons cadeaux
+      // §17.6) : la tentative est lue EN PARALLELE, bornee au compte et aux
+      // biens de la garde, et seulement si elle porte une carte. Ne leve pas.
+      requetesDetail++
+      const carteLue = lireTentativeCarte(supabase, { compte: gardeGet.compte, bookingId: String(req.query.booking), biens: ownedIds })
       const lireDetail = (avecRaw) => supabase
         .from('bookings_snapshot')
         .select('booking_id, property_id, snapshot' + (avecRaw ? ', raw' : ''))
@@ -271,10 +297,11 @@ module.exports = async function handler(req, res) {
         .order('property_id', { ascending: true })
         .order('updated_at', { ascending: false })
         .limit(1)
+      requetesDetail++
       let { data: rows, error: errD } = await lireDetail(true)
       // Meme repli que le listing : la colonne raw peut manquer (migration,
       // cache de schema) — la fiche rend alors ce que le snapshot porte.
-      if (errD && colonneRawAbsente(errD)) ({ data: rows, error: errD } = await lireDetail(false))
+      if (errD && colonneRawAbsente(errD)) { requetesDetail++; ({ data: rows, error: errD } = await lireDetail(false)) }
       if (errD) {
         console.error('[calendar] lecture detail reservation', errD.message)
         return res.status(500).json({ error: 'Erreur lecture reservation' })
@@ -302,6 +329,29 @@ module.exports = async function handler(req, res) {
       const netCanal = raw && Number(raw.amount) > 0 ? Number(raw.amount) : null
       const fraisCanal = (!annulee && canalFiche === 'airbnb' && pv.valeur != null && netCanal != null && pv.valeur > netCanal)
         ? Math.round((pv.valeur - netCanal) * 100) / 100 : null
+      // Les droits sur le bien de CETTE reservation : un membre en lecture ne
+      // recoit que l'etat (P2) — c'est etatPourLaFiche qui omet, pas l'ecran.
+      const lue = await factureLue
+      const bienFiche = owned.find(p => String(p.provider_property_id) === String(ligne.property_id)) || null
+      const cibleFiche = bienFiche ? { id: bienFiche.id, ref: bienFiche.provider_property_id } : null
+      const facture = !lue || !lue.ok || !cibleFiche
+        ? { indisponible: true }
+        : FV.etatPourLaFiche(lue.demande, {
+          ecritureResa: peutEcrire(gardeGet.contexte, 'reservations', cibleFiche),
+          ecritureMessages: peutEcrire(gardeGet.contexte, 'messages', cibleFiche),
+          provider, snapshot: s, bookingId: ligne.booking_id
+        })
+      // La part carte, la part bancaire, la fin du code (titulaire seul) et
+      // l'etat du recredit. Toute fiche paie la lecture de la tentative (plus
+      // haut, en parallele) ; les lectures qui suivent ne partent que pour une
+      // vente payee par carte.
+      const carte = await carteDeLaFiche(supabase, {
+        compte: gardeGet.compte, bookingId: ligne.booking_id, bienId: bienFiche ? bienFiche.id : null,
+        propertyRef: ligne.property_id, annulee, titulaire: gardeGet.titulaire, lue: await carteLue, snapshot: s, raw
+      })
+      requetesDetail += carte.requetes
+      res.setHeader('Server-Timing',
+        `db;desc="${requetesDetail} req (plancher : biens et droits non comptes)";dur=${Date.now() - t0Detail}`)
       return res.status(200).json({
         booking_id: String(ligne.booking_id),
         guestEmail: gardeGet.titulaire ? (s.guestEmail || null) : null,
@@ -325,7 +375,9 @@ module.exports = async function handler(req, res) {
             .filter(f => f.libelle || f.montant)).slice(0, 50)
           return l.length ? l : null
         })(),
-        currency: s.currency || null
+        currency: s.currency || null,
+        facture,
+        carteCadeau: carte.carteCadeau
       })
     }
 

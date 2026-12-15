@@ -34,11 +34,13 @@
        · le BLEU est reserve a CE QUI EST CLIQUABLE.
      D'ou les deux jetons ci-dessous, et leur partage du travail.
 
-     ⚠ ET LES NIVEAUX DE PRIX N'EN PRENNENT AUCUNE : depuis le 3 novembre
-     2026 ils sont une ECHELLE D'ENCRE, cinq densites du noir, saturation
-     0 %. Ils ne consomment donc pas de place dans la charte — c'est tout
-     l'interet du choix, et c'est pour cela qu'il a remplace les deux
-     tentatives colorees.
+     ⚠ LES NIVEAUX DE PRIX PRENNENT UN BLEU, MAIS PAS CELUI-LA. Depuis le
+     30 novembre 2026 (decision de Thierry, docs/specs/spec-palette-niveaux-
+     bleue.md), ils sont en BLEU ACIER : une seule teinte, 207-211°, saturee
+     a 35-53 % — quand le bleu des actions (--blue) l'est a 83 %. La reserve
+     du 28 octobre se PRECISE, elle ne tombe pas : le bleu VIF reste aux
+     actions et aux liens. Avant, ils etaient une echelle d'encre sans teinte
+     (3 novembre) ; Thierry l'a trouvee terne a la recette de la frise.
 
      ⚠ IL Y A EU UNE QUATRIEME RESERVATION PENDANT VINGT-QUATRE HEURES, ET
      ELLE EST RETIREE. Le 2 novembre, le PRUNE a ete reserve aux niveaux de
@@ -79,60 +81,44 @@
   --sidebar-width: 210px;
   --sidebar-collapsed: 48px;
 
-  /* ⚠⚠ L'ECHELLE D'ENCRE DES CINQ NIVEAUX — ELEMENT DE STRUCTURE.
-     Choix definitif de Thierry, 3 novembre 2026, de sa main : « Echelle
-     d'encre : choix definitif. Elle remplace le prune ET l'orange ; aucune
-     autre palette ne doit etre appliquee. » Cinq DENSITES du noir de la
-     charte. Aucune teinte : saturation 0 % sur les cinq valeurs.
+  /* ⚠⚠ L'ECHELLE DES CINQ NIVEAUX — ELEMENT DE STRUCTURE, EN BLEU ACIER.
+     Decision de Thierry du 30 novembre 2026, a la recette de la frise :
+     « la couleur des niveaux de prix ne va pas finalement, l'affichage est
+     terne ». Elle REMPLACE l'echelle d'encre du 3 novembre (cinq gris,
+     « choix definitif » qu'il a lui-meme leve) ; l'historique des palettes
+     est dans docs/kb/charte-ui.md §3, la decision et les mesures dans
+     docs/specs/spec-palette-niveaux-bleue.md.
 
      ⚠ C'EST ICI LA SOURCE, ET NULLE PART AILLEURS. Les ecrans YieldFlow ne
-     chargent QUE cette feuille — mesure du 3 novembre 2026 sur les six :
-     aucun ne charge shared/theme.css. Les y mettre les aurait laisses
-     INDEFINIS, c'est-a-dire des niveaux sans couleur ; et faire charger
-     theme.css a ces pages aurait change --border ET --amber (#BA7517 ->
-     #F5A524), donc repeint la couleur RESERVEE et la nuit « fermee ».
+     chargent QUE cette feuille. La copie V5 (shared/theme.css, decision du
+     9 novembre) porte les MEMES valeurs, et tests/palette-niveaux.test.js
+     exige que les deux restent egales a sa table.
 
-     ⚠ CINQ VALEURS, PAS DIX, et c'est ce qui change par rapport aux palettes
-     d'avant. Il n'y a plus d'« accent » par niveau : l'encre du texte est
-     --text pour les niveaux 1 a 4 et --bg pour le 5, le lisere est
-     --niveau-4 ou --niveau-5. Tout s'exprime en jetons DEJA la : aucun hexa
-     neuf n'entre nulle part.
+     ⚠ CINQ VALEURS, PAS DIX : l'encre du texte est --text (niveaux 1 a 3)
+     ou --bg (4 et 5), le lisere une autre valeur de la meme echelle.
 
      Les cinq regles de Thierry, et ce qui les mesure :
        1. le niveau colore la PASTILLE ou la CASE de grille, jamais la ligne
           ni la page ;
        2. le CHIFFRE est toujours ecrit (« 1 · Base » … « 5 · Exceptionnel ») ;
           la couleur n'est qu'un repere ;
-       3. ambre = fermee / fait pour vous, vert = hausse, rouge = baisse.
-          Rien d'autre n'a de teinte — et le vert/rouge reste sur le PRIX,
-          jamais sur la pastille ;
+       3. ambre = fermee / fait pour vous, vert = hausse, rouge = baisse ; les
+          niveaux sont UNE teinte, bleu acier (200-220°, saturation <= 60 %),
+          jamais le bleu vif des actions (--blue, 83 %) ;
        4. pas de degrade ni de brillance ;
        5. contraste texte/fond >= 4,5:1 sur les cinq.
      tests/palette-niveaux.test.js les tient toutes les cinq.
 
-     ⚠ DEUX CORRECTIONS VALIDEES PAR THIERRY LE 3 NOVEMBRE, mesurees avant
-     d'etre proposees :
-       · le niveau 4 porte du texte NOIR (5,18:1) et non blanc (3,36:1, sous
-         son propre seuil de 4,5). Garder le blanc aurait demande de foncer
-         #8C8C8C jusqu'a #767676 ou moins ;
-       · les pastilles 1 a 3 portent un LISERE. Sans lui, leur fond ne dit
-         rien : 1,02 a 1,45:1 contre les quatre fonds de ligne reels, et le
-         filet d'origine de la pastille etait lui-meme a 1,19:1. Le lisere
-         est pris trois crans plus bas dans la MEME echelle : 3,14 a 13,35:1.
-
-     ⚠ CE QUE L'ECHELLE D'ENCRE GAGNE, ET CE QU'ELLE COUTE. Elle gagne la
-     PLACE : sans teinte, aucune collision possible avec l'ambre reserve, le
-     vert ou le rouge — ce que ni le prune (ΔE 19,2 de l'ambre) ni l'orange
-     (ΔE 5,9, et 4,3 pour la premiere version) ne pouvaient offrir. Elle coute
-     le BAS de l'echelle : --niveau-1 est a ΔE 1,0 du fond « nuit passee » et
-     --niveau-2 a ΔE 1,7 du fond des lignes de periode. Les regles 1 et 2 sont
-     exactement ce qui rend ce cout acceptable, et le lisere le referme.
-     Detail, mesures et historique des quatre rampes : docs/kb/charte-ui.md §3. */
-  --niveau-1: #F7F7F7;
-  --niveau-2: #EBEBEB;
-  --niveau-3: #D6D6D6;
-  --niveau-4: #8C8C8C;
-  --niveau-5: #222222;
+     ⚠ LE NIVEAU 4 CHANGE D'ENCRE : noir sur le gris #8C8C8C (5,18:1), il
+     tomberait a 2,55:1 sur #335E85. Il passe au CLAIR (6,82:1), comme le 5.
+     Les niveaux 3 et 4 de l'apercu montre a Thierry (#6F9FC6, #3F6F99) ont
+     ete retouches pour tenir 4,5:1 avec l'encre de l'echelle en V5 — dit
+     avant de coder. */
+  --niveau-1: #DCE5EE;
+  --niveau-2: #AFC9DF;
+  --niveau-3: #7DA9CE;
+  --niveau-4: #335E85;
+  --niveau-5: #1C3A5A;
 
   /* La police du socle V5, pour les écrans YieldFlow qui la chargent.
      ⚠ LE STACK EST ÉCRIT ICI UNE FOIS : six pages l'appliquent, et six
@@ -143,10 +129,10 @@
   --font-v5: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
-/* ⚠ L'ECHELLE D'ENCRE : cinq densites du noir, aucune teinte. Les cinq
-   valeurs viennent de public/style.css et de nulle part ailleurs. Ici,
-   AUCUN hexa : l'encre du texte est --text (niveaux 1 a 4) ou --bg (le 5),
-   le lisere est une autre densite de la meme echelle. Tout en jetons
+/* ⚠ L'ECHELLE DES NIVEAUX (bleu acier, 30 novembre 2026). Les cinq
+   valeurs viennent de :root ci-dessus et de nulle part ailleurs. Ici,
+   AUCUN hexa : l'encre du texte est --text (niveaux 1 a 3) ou --bg (4 et 5),
+   le lisere est une autre valeur de la meme echelle. Tout en jetons
    deja la.
 
    ⚠ TOUT PASSE PAR DES PROPRIETES PERSONNALISEES — --niveau-fond,
@@ -168,13 +154,16 @@
    grille sont deja separees par le `gap: 1px` sur fond `--border` de
    .yp-niveaux : leur ajouter une bordure faisait un double filet, et le
    niveau 5 n'en ayant pas, la bande montrait quatre contours et un sans.
-   La pastille, elle, en a besoin : son fond est a 1,02-1,45:1 des quatre
-   fonds de ligne reels. Chaque lisere est pris dans la MEME echelle, a au
-   moins 3:1 de son propre fond (3,14 / 13,35 / 10,95 / 4,73 / 10,95). */
+   La pastille, elle, en a besoin : son fond etait a 1,02-1,45:1 des quatre
+   fonds de ligne reels en gris (1,11-1,72:1 pour les niveaux 1 et 2 en bleu
+   acier). Chaque lisere est pris dans la MEME echelle, a au
+   moins 3:1 de son propre fond (5,35 / 6,79 / 4,68 / 5,35 / 4,68).
+   ⚠ LE 4 PREND UN LISERE CLAIR depuis le 30 novembre : le --niveau-5 sur
+   le --niveau-4 bleu n'est plus qu'a 1,71:1. */
 .n-base        { --niveau-fond: var(--niveau-1); background: var(--niveau-fond); --niv-encre: var(--text); color: var(--niv-encre); --niveau-lisere: var(--niveau-4); }
 .n-moyen       { --niveau-fond: var(--niveau-2); background: var(--niveau-fond); --niv-encre: var(--text); color: var(--niv-encre); --niveau-lisere: var(--niveau-5); }
 .n-haut        { --niveau-fond: var(--niveau-3); background: var(--niveau-fond); --niv-encre: var(--text); color: var(--niv-encre); --niveau-lisere: var(--niveau-5); }
-.n-tres-haut   { --niveau-fond: var(--niveau-4); background: var(--niveau-fond); --niv-encre: var(--text); color: var(--niv-encre); --niveau-lisere: var(--niveau-5); }
+.n-tres-haut   { --niveau-fond: var(--niveau-4); background: var(--niveau-fond); --niv-encre: var(--bg);   color: var(--niv-encre); --niveau-lisere: var(--niveau-1); }
 .n-exceptionnel{ --niveau-fond: var(--niveau-5); background: var(--niveau-fond); --niv-encre: var(--bg);   color: var(--niv-encre); --niveau-lisere: var(--niveau-3); }
 
 /* ⚠ LA POLICE V5 SE DEMANDE, ELLE NE S'IMPOSE PAS. Cette feuille est chargée

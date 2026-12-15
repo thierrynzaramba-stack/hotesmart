@@ -212,6 +212,19 @@ une branche dédiée du même GET, servie AVANT le listing :
   ne le sert pas → `null`, et la fiche LE DIT (pas de répartition inventée :
   l'uniforme est une règle du moteur, docs/kb/eclatement-yield.md) ;
 - `factures` = lignes `invoiceItems` de type charge (Beds24).
+- `facture` (ajouté le 11 novembre 2026, étape 2b du lot facture du voyageur,
+  docs/kb/facture-voyageur.md) = l'état de la demande de facture du voyageur
+  et les gestes permis, rendus par `etatPourLaFiche`
+  (lib/factures-voyageur.js). **Une lecture de plus, EN PARALLÈLE** de celle
+  de `bookings_snapshot`** — la demande active et ses 20 derniers jetons, par
+  embarquement PostgREST —, bornée au compte, à la réservation et aux biens
+  que la garde vient de résoudre ; **aucun appel de plus** depuis le
+  navigateur. Les droits s'évaluent sur le bien de la réservation, avec le
+  `contexte` que `gardeSurBiens` rend désormais : un niveau **lecture** ne
+  reçoit que `{ statut, gestes }` (décision P2 de Thierry — c'est le serveur
+  qui omet). Une panne de cette lecture rend `{ indisponible: true }` et la
+  fiche reste servie. Le chemin pose `Server-Timing` (compteur PLANCHER : la
+  résolution des biens et la garde ne sont pas comptées).
 
 ## 9. Existence d'une conversation : une réservation à la fois
 
@@ -234,3 +247,20 @@ index. Exact, borné, et payé seulement quand l'hôte ouvre une fiche.
 répondre à une question d'**existence**. Le plafond de lignes ne prévient pas, et
 un `.in()` assez long échoue sur la longueur d'URL — deux pannes qui ressemblent
 à une réponse valide.
+
+## 10. Messages Channex : trois chemins vers le cœur, un seul writer
+
+Ajouté le 3 décembre 2026 (dette 169). Un message Channex entre dans `messages`
+par trois chemins, tous par `recordMessage` (`lib/record-message.js`), donc sous
+les mêmes index d'unicité et la même réconciliation par fil :
+
+- le **webhook**, immédiatement, pour les messages du voyageur ;
+- l'**import** (`importMessages`, toutes les 10 minutes), dans les deux sens ;
+- la **relecture d'un fil** (`relireFil`), par le cron de classification, juste
+  avant d'appeler le modèle sur un lot en attente — c'est ce qui fait arriver à
+  temps la réponse que l'hôte a écrite depuis l'appli Airbnb.
+
+Les deux derniers partagent la traduction vers le cœur (`versLeCoeur`,
+`lib/channels/channex.js`) : un champ ajouté à l'un l'est à l'autre. Détail
+de la relecture : `docs/kb/guestflow.md`, « Le fil est relu chez Channex ».
+

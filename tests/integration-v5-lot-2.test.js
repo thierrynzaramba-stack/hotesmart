@@ -86,16 +86,23 @@ test('LE TEST QUI COMPTE : les trois écrans chargent le socle V5, plus l ancien
   }
 })
 
-test('LE TEST QUI COMPTE : au chargement, barre du haut, menu ≡ avec la section Outils, sous-menu YieldFlow', async () => {
+// ⚠ REPRISE DU 15 DÉCEMBRE 2026 : le menu ≡ n'a plus de section « Outils »
+// (Réglages V5, étape 3 — YieldFlow est un lien de la page Calendrier), et
+// tests/nav-i18n-cles.test.js exige qu'aucune page ne la lui passe. Ces écrans
+// montent donc le menu ≡ des écrans V5, SANS entrée YieldFlow : on y circule
+// par le sous-menu ci-dessous.
+test('LE TEST QUI COMPTE : au chargement, barre du haut, menu ≡ sans section Outils, sous-menu YieldFlow', async () => {
   for (const page of PAGES_2A) {
     const p = await monter(page, { api: () => ({ body: { etat: 'marche_inconnu' } }) })
     assert.deepEqual(p.journal.erreurs, [], `${page} : ${p.journal.erreurs.join('\n')}`)
     assert.ok(p.$$('.topbar__nav a').length >= 4, `${page} : les onglets V5`)
     const menu = p.$('[data-menu]')
-    assert.ok(menu && menu.querySelector('a[href="/apps/yield"]'), `${page} : YieldFlow dans les outils du menu ≡`)
-    // Le sous-menu de la barre latérale, déplacé : cinq liens.
+    assert.ok(menu && menu.querySelector('a[href="/guide"]'), `${page} : le menu ≡ est monté`)
+    assert.equal(menu.querySelector('a[href="/apps/yield"]'), null, `${page} : une section Outils est revenue dans le menu ≡`)
+    // Le sous-menu de la barre latérale, déplacé : cinq liens. « Vos
+    // événements » mène à la page V5 depuis le 25 novembre 2026 (541f0360).
     const liens = p.$$('[data-yf-onglets] a').map(a => a.getAttribute('href'))
-    assert.deepEqual(liens, ['/apps/yield', '/apps/yield/prix', '/apps/yield/prix?evenements=1', '/apps/yield/marche-global', '/apps/yield/comparables'], page)
+    assert.deepEqual(liens, ['/apps/yield', '/apps/yield/prix', '/apps/yield/evenements', '/apps/yield/marche-global', '/apps/yield/comparables'], page)
     assert.deepEqual(p.journal.coquille, ['bandeau'], `${page} : le bandeau d incitation, et aucune barre latérale`)
     assert.equal(p.d.title, `HôteSmart — ${DICOS.fr[{ 'apps/yield/marche-temperature.html': 'mt.titre', 'apps/yield/marche.html': 'mc.titre', 'apps/yield/marche-global.html': 'mg.titre' }[page]]}`)
     p.fermer()
@@ -227,12 +234,15 @@ test('LE TEST QUI COMPTE : aucun hexa ni emoji dans les trois écrans ; les pale
   }
   // ⚠ LES VALEURS SONT CELLES QUE LES PAGES PORTAIENT EN DUR AVANT LE LOT
   // (apps/yield/marche.html et marche-global.html sur fb93b24e) : aucune
-  // couleur ne change à l'intégration.
+  // couleur ne change à l'intégration. Les trois années et les barres du
+  // marché global sont celles de main depuis le 30 novembre 2026 (palette
+  // bleue, décision de Thierry : en gris), reprises à la reprise du
+  // 15 décembre 2026.
   const theme = lire('shared/theme.css')
   const AVANT = {
     'yf-pacing-1': '#D8E4F5', 'yf-pacing-2': '#9DB9E3', 'yf-pacing-3': '#5B87C9', 'yf-pacing-4': '#234E8C', 'yf-pacing-fond': '#E6EEF9',
     'yf-mensuel-1': '#F1E6D2', 'yf-mensuel-2': '#DEC49A', 'yf-mensuel-3': '#B98C47', 'yf-mensuel-4': '#7A5418', 'yf-mensuel-fond': '#F4ECDF',
-    'yf-annee-n2': '#9DB9E3', 'yf-annee-n1': '#5B87C9', 'yf-annee-n': '#1E3F73', 'yf-barre': '#9DB9E3', 'yf-barre-partielle': '#C9CED6'
+    'yf-annee-n2': '#ABABAB', 'yf-annee-n1': '#6B6B6B', 'yf-annee-n': '#1A1A1A', 'yf-barre': '#ABABAB', 'yf-barre-partielle': '#D6D6D6'
   }
   for (const [jeton, valeur] of Object.entries(AVANT)) assert.match(theme, new RegExp(`--${jeton}: ${valeur};`), jeton)
   // Et chaque page emploie ceux qui la concernent.
@@ -389,7 +399,8 @@ test('LE TEST QUI COMPTE (2b) : comparables charge le socle V5, la coquille, et 
   const p = await monter(COMPARABLES, { api: profilVide })
   assert.deepEqual(p.journal.erreurs, [], p.journal.erreurs.join('\n'))
   assert.equal(p.d.title, `HôteSmart — ${DICOS.fr['cp.titre']}`)
-  assert.ok(p.$('[data-menu] a[href="/apps/yield"]'))
+  assert.ok(p.$('[data-menu] a[href="/guide"]'), 'le menu ≡ est monté')
+  assert.equal(p.$('[data-menu] a[href="/apps/yield"]'), null, 'une section Outils est revenue dans le menu ≡')
   assert.deepEqual(p.$$('[data-yf-onglets] [aria-current="page"]').map(a => a.getAttribute('href')), ['/apps/yield/comparables'])
   assert.deepEqual(p.journal.coquille, ['bandeau'])
   p.fermer()

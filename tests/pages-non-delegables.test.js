@@ -38,32 +38,38 @@ function sansCommentaires (src) {
 // compte courant. Elles doivent refuser quand on est basculé.
 const NON_DELEGABLES = [
   'pages/settings.html',            // équipe et droits du compte de l'appelant
-  'pages/connexions.html',          // clés PMS — RLS `auth.uid()` stricte
-  'pages/abonnement.html',          // facturation — domaine non délégable
-  'pages/compte.html',              // identité pure
   'pages/onboarding.html',          // l'onboarding est celui de la personne
   'pages/logement-nouveau.html',    // création d'un logement (V5, étape 4) :
                                     // geste de TITULAIRE, refusé en 403 à un
                                     // membre par api/channel-property.js
-  'pages/biens-nouveau.html',       // la création de bien n'est pas déléguée
+  'pages/biens-nouveau.html',       // ancienne création, REDIRIGÉE vers
+                                    // /logements/nouveau depuis l'étape 2 des
+                                    // heures (2 décembre 2026) ; le fichier
+                                    // reste, sa garde aussi
   'pages/biens-detail.html',        // connexion des annonces — `reglages`
-  'apps/serrures/index.html',       // clé Seam
-  'apps/sms/index.html',            // clé Brevo
   'pages/connaissance.html',        // base de connaissance V5 (lot 3) : TITULAIRE seul,
                                     // comme la page qu'elle remplace — l'endpoint
                                     // /api/ecran/connaissance refuse un membre en 403
   'pages/charges.html',             // compte de charges (lot 3) : TITULAIRE seul,
                                     // lecture comprise (Q9) — /api/ecran/charges
                                     // et /api/charges refusent un membre en 403
-  'apps/agent-ai/analyze.html',     // conversations + clé Beds24
+  'pages/labo-ia.html',             // labo IA (20 novembre 2026) : FONDATEUR seul,
+                                    // sur son compte propre — /api/labo-ia refuse
+                                    // tout autre compte et un compte basculé en 403
   'apps/menages/prestataires.html', // public_tokens — réservé au titulaire
-    'apps/reservation-directe/index.html',     // liens de réservation et
+    'apps/reservation-directe/index.html'      // liens de réservation et
                                     // conditions d'annulation : réglage de la
                                     // VENTE, sur le compte propre.
-  'apps/reservation-directe/paiements.html'  // clé Stripe de l'hôte —
-                                    // `facturation`, non délégable : un
-                                    // collaborateur ne branche pas le
-                                    // compte qui reçoit l'argent.
+  // ⚠ `apps/agent-ai/analyze.html` était ici. Depuis le lot 3 du passage des
+  // pages en V5 (14 décembre 2026), c'est un RENVOI vers `/connaissance`, dont
+  // la page porte la garde et que cette liste couvre ; l'analyse passe par
+  // `api/connaissance-suggestions.js`, qui refuse un membre en 403.
+  // ⚠ `pages/connexions.html`, `apps/reservation-directe/paiements.html` et,
+  // depuis l'étape 3, `apps/sms/index.html` et `apps/serrures/index.html`
+  // étaient ici. Depuis les Réglages V5 (étape 2a), ce sont des RENVOIS vers
+  // `pages/settings.html`, qui porte la garde et que cette liste couvre : clés
+  // PMS, Brevo, Seam, et la clé Stripe qui branche le compte qui reçoit
+  // l'argent — rien de tout ça n'est devenu délégable.
 ]
 
 // Pages qui fonctionnent RÉELLEMENT sur le compte courant : elles ne doivent
@@ -199,18 +205,43 @@ test('RECENSEMENT : toute page authentifiée est classée', () => {
     'pages/airbnb-retour.html', 'pages/guide.html', 'pages/invitation.html',
     'pages/diagnostic.html', 'pages/channels-test.html',
     'pages/index.html',          // simple redirection vers /pages/aujourdhui (refonte UI V5, lot 1)
+    'pages/compte.html',         // simple redirection vers /settings?onglet=compte (Réglages V5,
+                                 // étape 1) : « Mon compte » est une rubrique de
+                                 // pages/settings.html, non délégable, qui porte la garde
+    'pages/connexions.html',     // simple renvoi vers /settings?onglet=connexions
+                                 // (Réglages V5, étape 2a) : la rubrique de
+                                 // pages/settings.html, non délégable, porte la garde
+    'pages/abonnement.html',     // simple renvoi vers /settings?onglet=abonnement
+                                 // (Réglages V5, étape 2b) : la rubrique, non
+                                 // délégable (`facturation`), porte la garde
+    'apps/reservation-directe/paiements.html', // simple renvoi vers la carte Stripe
+                                 // de la même rubrique (Q3) — même garde
+    'apps/serrures/index.html',  // simple renvoi vers /logements (Réglages V5,
+                                 // étape 3, Q8) : la clé Seam est dans Réglages ›
+                                 // Connexions, les codes sur la fiche du logement
+    'apps/sms/index.html',       // simple renvoi vers la carte Brevo de la même
+                                 // rubrique (Réglages V5, étape 3) : l'envoi à la
+                                 // main est retiré (Q2), l'historique y est (Q2 bis)
     'apps/menages/public.html',  // PWA prestataire : jeton, pas de session
     'apps/agent-ai/messagerie.html', // redirection vers /messages (lot 2 etape 4), aucune session
     'apps/agent-ai/config.html',     // redirection vers /messages (go de Thierry, 12 octobre, apres recette 2)
     'apps/agent-ai/messages.html',   // redirection vers /messages (idem)
     'apps/agent-ai/knowledge.html',  // redirection vers /messages?volet=connaissance (go de Thierry, 5 novembre, KB V5 lot 3)
+    'apps/agent-ai/analyze.html',    // redirection vers /connaissance (pages V5, lot 3, décision de Thierry
+                                     // du 14 décembre 2026) : la Base, non délégable, porte la garde
     'pages/book.html',           // moteur de reservation : page VOYAGEUR,
                                  // jeton dans l'URL, aucune session, aucune
                                  // donnee de compte. Marque blanche : elle ne
                                  // doit meme pas savoir que HoteSmart existe.
-    'pages/facture.html'         // facture du voyageur (etape 2) : page
+    'pages/facture.html',        // facture du voyageur (etape 2) : page
                                  // VOYAGEUR, jeton dans le fragment, aucune
                                  // session ; elle ne recoit que SA demande.
+    // Bons cadeaux, lot A1 (30 novembre 2026) : trois pages ACHETEUR ou
+    // BENEFICIAIRE, aucune session, marque blanche comme book.html.
+    'pages/offrir.html',         // achat : jeton de l'offre dans l'URL
+    'pages/bon.html',            // bon imprimable : jeton dans le fragment
+    'pages/utiliser.html'        // « Utiliser mon bon » : jeton de l'offre,
+                                 // code dans le fragment, aucun solde lu
   ]
 
   const classees = new Set([...NON_DELEGABLES, ...DELEGABLES, ...HORS_PERIMETRE])

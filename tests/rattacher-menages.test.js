@@ -16,8 +16,12 @@ const U = 'compte-1'
 const AVIS = { id: 'a1', user_id: U, booking_uid: '77', property_id_ref: '209413' }
 
 function fauxClient (d = {}, journal = []) {
-  const { avis = [AVIS], menages = [], curseur = 0 } = d
+  const { avis = [AVIS], menages = [], curseur = 0, rpc = { data: 0, error: null } } = d
   return {
+    // La fonction SQL qui pose `menage_id` (migrations/2026-12-06-avis-menage-
+    // prepare.sql). Son choix du menage se prouve sur un vrai Postgres, dans
+    // tests/avis-menage-prepare-sql.test.js ; ici, seul l'APPEL et son bilan.
+    rpc (nom, args) { journal.push({ table: 'rpc', nom, args }); return Promise.resolve(rpc) },
     from (table) {
       const a = { table, f: {}, op: 'select' }
       journal.push(a)
@@ -25,6 +29,7 @@ function fauxClient (d = {}, journal = []) {
         select () { return chain },
         eq (c, v) { a.f[c] = v; return chain },
         is () { return chain }, not () { return chain }, order () { return chain },
+        or (e) { a.or = e; return chain },
         range (d1, f1) { a.range = [d1, f1]; return Promise.resolve({ data: avis, error: null }) },
         limit () { return Promise.resolve({ data: menages.filter(m =>
           Object.entries(a.f).every(([c, v]) => String(m[c]) === String(v))), error: null }) },
@@ -138,4 +143,78 @@ test('le marqueur de cadence ne détruit pas le curseur', async () => {
   })
   const premier = journal.find(j => j.table === 'cron_logs' && j.op === 'upsert')
   assert.strictEqual(premier.row.total_messages, 400, 'le curseur est préservé')
+})
+
+// ─── Le ménage qui a PRÉPARÉ le séjour (spec-attribution-avis-menage) ────────
+test('chaque passage appelle la fonction qui rattache l\'avis au ménage PRÉPARÉ', async () => {
+  const journal = []
+  const results = { errors: [] }
+  const b = await rattacherMenages(results, { supabase: fauxClient({ rpc: { data: 7, error: null } }, journal), forcer: true })
+  const appel = journal.find(j => j.table === 'rpc')
+  assert.ok(appel, 'la fonction est appelée')
+  assert.strictEqual(appel.nom, 'rattacher_avis_au_menage')
+  assert.strictEqual(b.prepares, 7)
+  assert.strictEqual(results.totalAvisRattachesAuMenage, 7)
+  assert.deepStrictEqual(results.errors, [])
+})
+
+test('le ménage préparé passe AVANT l\'ancienne boucle, et ne dépend pas d\'elle', async () => {
+  // L'ancienne boucle rend tôt sur une panne de lecture : elle ne doit pas
+  // emporter le lien qui compte.
+  const journal = []
+  const client = fauxClient({ rpc: { data: 2, error: null } }, journal)
+  const from = client.from.bind(client)
+  client.from = (t) => {
+    const c = from(t)
+    if (t === 'ota_reviews') c.range = () => Promise.resolve({ data: null, error: { message: 'timeout' } })
+    return c
+  }
+  const b = await rattacherMenages({ errors: [] }, { supabase: client, forcer: true })
+  assert.strictEqual(b.interrompu, 'db')
+  assert.strictEqual(b.prepares, 2)
+  const iRpc = journal.findIndex(j => j.table === 'rpc')
+  const iAvis = journal.findIndex(j => j.table === 'ota_reviews')
+  assert.ok(iRpc >= 0 && iRpc < iAvis)
+})
+
+test('une PANNE de la fonction se dit dans le bilan du cron, sans couper l\'ancienne boucle', async () => {
+  const results = { errors: [] }
+  const b = await rattacherMenages(results, {
+    supabase: fauxClient({ rpc: { data: null, error: { message: 'function rattacher_avis_au_menage() does not exist' } },
+                           menages: [{ id: 'm1', user_id: U, property_id: '209413', booking_id: '77', token: 'regina-x' }] }),
+    forcer: true
+  })
+  assert.strictEqual(b.prepare_en_echec, true)
+  assert.strictEqual(b.prepares, 0)
+  assert.ok(results.errors.some(e => /menage prepare/.test(e.error)))
+  assert.strictEqual(b.rattaches, 1, 'l\'ancienne boucle a tourné')
+})
+
+test('le marqueur de cadence est posé AVANT la fonction : pas deux passages par jour', async () => {
+  const journal = []
+  await rattacherMenages(null, { supabase: fauxClient({}, journal), forcer: true })
+  const iMarq = journal.findIndex(j => j.table === 'cron_logs' && j.op === 'upsert')
+  const iRpc = journal.findIndex(j => j.table === 'rpc')
+  assert.ok(iMarq >= 0 && iMarq < iRpc)
+})
+
+test('l\'ancienne boucle ne lit que les avis d\'AVANT la bascule', async () => {
+  const { ERE_AVANT } = require('../lib/attribution-prestataire')
+  const journal = []
+  await rattacherMenages(null, { supabase: fauxClient({}, journal), forcer: true })
+  const lecture = journal.find(j => j.table === 'ota_reviews' && j.range)
+  assert.strictEqual(lecture.or, ERE_AVANT)
+})
+
+test('une page VIDE au-delà du début remet le curseur à zéro : la file fermée ne se bloque pas', async () => {
+  const journal = []
+  await rattacherMenages(null, { supabase: fauxClient({ avis: [], curseur: 400 }, journal), forcer: true })
+  const ecritures = journal.filter(j => j.table === 'cron_logs' && j.op === 'upsert')
+  assert.strictEqual(ecritures[ecritures.length - 1].row.total_messages, 0)
+})
+
+test('une page vide AU DÉBUT ne réécrit rien de plus', async () => {
+  const journal = []
+  await rattacherMenages(null, { supabase: fauxClient({ avis: [], curseur: 0 }, journal), forcer: true })
+  assert.strictEqual(journal.filter(j => j.table === 'cron_logs' && j.op === 'upsert').length, 1, 'le seul marqueur de cadence')
 })

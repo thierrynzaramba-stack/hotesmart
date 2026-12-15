@@ -9,6 +9,10 @@
 // PUT    { propertyId, bookingId, arrival?, departure?, prixParNuit?,
 //          occupancy? }            -> la modifie (champ absent = valeur du cœur)
 // DELETE { propertyId, bookingId }                       -> l'annule
+// DELETE { propertyId, bookingId, remboursementCents }   -> annule ET rembourse
+//         une vente du MOTEUR (lib/moteur-annulation.js) — sans montant : 409
+// GET    ?propertyId&bookingId                           -> apercu du geste
+//         (bornes du remboursement, carte cadeau) pour une vente du moteur
 //
 // ⚠ POST et PUT passent les MEMES gardes : verrou anti-surreservation et plafond
 // de voyageurs. Deplacer un sejour, c'est vendre d'autres nuits — un chemin de
@@ -32,6 +36,7 @@ const { creerReservationDirecte, modifierReservationDirecte, verifierDisponibili
 const { getProvider } = require('../lib/channels')
 const { isActiveStatus, readStatus } = require('../lib/bookings-snapshot-status')
 const { colonneRawAbsente } = require('../lib/bookings-snapshot')
+const annulationMoteur = require('../lib/moteur-annulation')
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 
@@ -167,7 +172,11 @@ module.exports = async (req, res) => {
   // ferme la vente sur tous les canaux. La verification est refaite ICI, cote
   // serveur : le calendrier teste deja `peutEcrire('reservations')`, mais une
   // garde d'interface n'est pas une garde.
-  const { propertyId, bookingId } = req.body || {}
+  // ⚠ AVANT LE PREMIER REFUS, 405 compris (regle performance 4, dette 90) :
+  // l'apercu porte des montants payes, la reponse ne se met jamais en cache.
+  res.setHeader('Cache-Control', 'private, no-store')
+  const params = req.method === 'GET' ? (req.query || {}) : (req.body || {})
+  const { propertyId, bookingId } = params
   if (!propertyId) return res.status(400).json({ error: 'propertyId manquant' })
 
   // ⚠ `bien` + `bienRequis` : SANS EUX, LE PERIMETRE N'EST PAS VERIFIE.
@@ -271,6 +280,23 @@ module.exports = async (req, res) => {
     })
   }
 
+  // ─── Apercu de l'annulation d'une vente du moteur ──────────────────────────
+  // Lu AU GESTE (clic sur « Annuler et rembourser »), jamais au chargement :
+  // des montants payes se relisent, ils ne se servent pas d'un cache.
+  if (req.method === 'GET') {
+    if (!bookingId) return res.status(400).json({ error: 'bookingId manquant' })
+    const lu = await reservationOfflineDuCoeur(garde.accountUserId, bien.provider_property_id, bookingId)
+    if (lu.erreur) return res.status(lu.erreur.status).json(lu.erreur.corps)
+    try {
+      const a = await annulationMoteur.apercu(supabase, { compte: garde.accountUserId, bookingId })
+      if (!a.ok) return res.status(a.status).json({ error: a.error, code: a.code })
+      return res.status(200).json(a)
+    } catch (e) {
+      console.error('[resa-directe] apercu echec', e.message)
+      return res.status(500).json({ error: 'Lecture impossible' })
+    }
+  }
+
   // ─── Annulation ────────────────────────────────────────────────────────────
   if (req.method === 'DELETE') {
     if (!bookingId) return res.status(400).json({ error: 'bookingId manquant' })
@@ -293,31 +319,61 @@ module.exports = async (req, res) => {
     const listeNuits = nuits(s.arrival, s.departure)
     if (!listeNuits.length) return res.status(400).json({ error: 'Réservation sans dates exploitables' })
 
-    // ⚠ LA SOMME DES `days` DOIT VALOIR EXACTEMENT `amount`.
-    // Un simple `amount / nuits` arrondi par nuit donne 33,33 x 3 = 99,99 pour
-    // 100,00 : Channex valide deja la coherence entre `departure_date` et les
-    // `days`, et rejetterait l'ecart en 422. Le reliquat va sur la derniere nuit.
-    const total = Math.round(Number(s.amount || 0) * 100)
-    const base = Math.floor(total / listeNuits.length)
-    const days = {}
-    listeNuits.forEach((n, i) => {
-      const cents = i === listeNuits.length - 1 ? total - base * (listeNuits.length - 1) : base
-      days[n] = (cents / 100).toFixed(2)
-    })
+    // ⚠ UNE VENTE DU MOTEUR NE S'ANNULE PAS SANS SON REMBOURSEMENT.
+    // Ce chemin n'avait AUCUNE garde : seul l'ecran cachait le bouton, et une
+    // requete faite a la main annulait une vente payee sans rien rendre (constat
+    // du fil bons cadeaux, 4 decembre 2026). Deux preuves, et l'une suffit :
+    // la marque `meta.source` du cœur, OU une tentative du moteur rattachee a
+    // cette reservation — la seconde tient quand `raw` manque (lecture degradee
+    // ci-dessus), et c'est la que la garde ne doit pas tomber.
+    let venteMoteur = annulationMoteur.estVenteMoteur(lu.raw)
+    if (!venteMoteur) {
+      try { venteMoteur = !!(await annulationMoteur.lireTentative(supabase, garde.accountUserId, bookingId)) }
+      catch (e) {
+        console.error('[resa-directe] lecture tentative echec', e.message)
+        return res.status(500).json({ error: 'Lecture impossible' })
+      }
+    }
+    const { remboursementCents } = req.body || {}
+    if (venteMoteur) {
+      if (remboursementCents === undefined || remboursementCents === null) {
+        return res.status(409).json({
+          error: 'Cette réservation a été payée en ligne : elle s\'annule avec son remboursement, '
+               + 'par « Annuler et rembourser ».',
+          code: 'reservation_moteur'
+        })
+      }
+      let r
+      try {
+        r = await annulationMoteur.annuler(supabase, {
+          compte: garde.accountUserId, identite: garde.userId, bien,
+          snapshot: s, raw: lu.raw, bookingId, montantCents: remboursementCents
+        })
+      } catch (e) {
+        console.error('[resa-directe] annulation moteur exception', e.message)
+        return res.status(500).json({ error: 'Lecture impossible : rien n\'a été annulé ni remboursé.' })
+      }
+      if (!r.ok) {
+        const { ok, status, ...corps } = r
+        return res.status(status || 400).json(corps)
+      }
+      return res.status(200).json(r)
+    }
+    if (remboursementCents !== undefined && remboursementCents !== null) {
+      return res.status(400).json({
+        error: 'Cette réservation n\'a pas été payée en ligne : il n\'y a rien à rembourser.',
+        code: 'rien_a_rembourser'
+      })
+    }
 
     // Payload COMPLET, days inclus : Channex revalide tout a chaque ecriture et
-    // rejette une annulation partielle (mesure du protocole).
+    // rejette une annulation partielle (mesure du protocole). Le calcul (somme
+    // des `days` = `amount`, reliquat sur la derniere nuit) vit dans
+    // `payloadAnnulation`, partage avec l'annulation d'une vente du moteur.
     let envoi
     try {
-      envoi = await getProvider('channex').cancelBooking(bookingId, bien.provider_property_id, {
-      roomTypeId: bien.provider_room_type_id,
-      ratePlanId: bien.provider_rate_plan_id,
-      arrival: s.arrival, departure: s.departure, days,
-      amount: s.amount || 0, currency: s.currency || bien.currency || 'EUR',
-      customer: { name: s.firstName || '', surname: s.lastName || '' },
-      occupancy: { adults: s.numAdult ?? 1, children: s.numChild ?? 0 },
-        otaReservationCode: s.otaReservationCode || String(bookingId)
-      })
+      envoi = await getProvider('channex').cancelBooking(bookingId, bien.provider_property_id,
+        annulationMoteur.payloadAnnulation(bien, s, bookingId))
     } catch (e) {
       console.error('[resa-directe] annulation exception', e.message)
       return res.status(500).json({ error: 'exception', message: "L'annulation n'a pas pu être transmise." })

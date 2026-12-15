@@ -199,6 +199,25 @@ test('« jours à régler » suit la MÊME règle que le planning (§12.9c)', as
   assert.strictEqual(res.body.prestataires.find(p => p.id === LENA).aRegler, false)
 })
 
+test('chaque personne porte le MODE et le RANG de ses biens (spec-menages-mode-et-rang)', async () => {
+  // La fiche en a besoin pour dire, sous un bien « avec validation », qu'elle
+  // n'y sera sollicitée que les jours où la personne d'office est absente.
+  const { handler, etat } = preparer({ liaisons: [
+    LIAISON({ requires_ack: false, rang: 1 }),
+    LIAISON({ provider_id: LENA, requires_ack: true, rang: 2, weekdays: [0, 6] }),
+    LIAISON({ provider_id: LENA, property_id: BIEN2, requires_ack: true, rang: null, weekdays: [1] })
+  ] })
+  const res = reponse()
+  await handler(get(), res)
+  const reginaC = res.body.prestataires.find(p => p.id === REGINA).confies
+  assert.deepStrictEqual(reginaC.map(c => [c.bien, c.office, c.rang]), [[BIEN, true, 1]])
+  assert.deepStrictEqual(res.body.prestataires.find(p => p.id === LENA).confies,
+    [{ bien: BIEN, office: false, rang: 2, jours: [0, 6] }, { bien: BIEN2, office: false, rang: 1, jours: [1] }],
+    'un rang illisible vaut 1, comme sur la fiche ; les jours suivent')
+  const l = etat.lectures.find(x => x.table === 'property_cleaning_providers')
+  assert.ok(!l || !l.select || /\brang\b/.test(l.select), 'le rang est lu avec la liaison')
+})
+
 // ─── Les retours ────────────────────────────────────────────────────────────
 
 test('les retours sont comptés par personne, sur SA période à elle', async () => {

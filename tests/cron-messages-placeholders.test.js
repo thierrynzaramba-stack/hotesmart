@@ -61,14 +61,15 @@ test('les horaires du bien voyagent avec lui sur le chemin Channex', () => {
     'les horaires doivent etre SELECTIONNES, pas seulement recopies')
 })
 
-test('les horaires ont trois replis, le defaut en dernier', () => {
-  // Le CABLAGE ici, l'EFFET dans `tests/balises.test.js` (« le repli du
-  // provider sert quand la base est muette, et le defaut en dernier »).
-  // ⚠ UNE CHAINE de replis depuis la review : un `checkInStart` blanc ne doit
-  // plus masquer `checkin_time` (l'EFFET est mesure dans tests/balises.test.js).
+test('les horaires : la fiche, puis le defaut — jamais l heure du partenaire devant la fiche', () => {
+  // Le CABLAGE ici, l'EFFET dans `tests/heures-logement.test.js`.
+  // ⚠ RETOURNE PAR LA SPEC HEURES-LOGEMENT (22 novembre 2026) : ce test
+  // exigeait la chaine [checkInStart, checkin_time], qui faisait passer l'heure
+  // Beds24 devant celle de la fiche. L'heure saisie par l'hote l'emporte.
   const balises = lire('lib/balises.js')
-  assert.match(balises, /checkin: \[b\.checkInStart, b\.checkin_time\]/)
-  assert.match(balises, /checkout: \[b\.checkOutEnd, b\.checkout_time\]/)
+  assert.match(balises, /checkin: heureDeLaFiche\(b, 'checkin'\)/)
+  assert.match(balises, /checkout: heureDeLaFiche\(b, 'checkout'\)/)
+  assert.doesNotMatch(balises, /checkin: \[b\.checkInStart/)
   assert.match(balises, /defaut: '18:00'/)
   assert.match(balises, /defaut: '10:00'/)
 })
@@ -158,7 +159,9 @@ test('la knowledge est transmise aux deux appels de generateAutoMessage', () => 
   // comme un appel, et le test annoncait trois appels pour deux.
   const appels = messages.match(/await generateAutoMessage\([^)]*\)/g) || []
   assert.equal(appels.length, 2, appels.join(' | '))
-  appels.forEach(a => assert.match(a, /guestName, k, userId\)$/, a))
+  // Depuis l'etape 2 du chantier traduction, la langue du voyageur suit la
+  // knowledge : les DEUX sites la passent (un oubli enverrait en francais).
+  appels.forEach(a => assert.match(a, /guestName, k, userId, langueT?\)$/, a))
 })
 
 

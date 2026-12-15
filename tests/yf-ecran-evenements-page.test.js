@@ -38,7 +38,8 @@ test('LE TEST QUI COMPTE (règle 2) : le chiffre du niveau est toujours écrit �
   // ⚠ ET LES BARRES DE LA FRISE : trop étroites pour l'écrire, elles le
   // portent dans leur nom accessible et leur infobulle (review de l'étape 2).
   const frise = r.rendreFrise(d, idx, null, fmt)
-  const barres = [...frise.matchAll(/<button type="button" class="yfe-niv yfe-niv--(\d) yfe-barre"[^>]*title="([^"]*)"[^>]*aria-label="([^"]*)"/g)]
+  // (§18 : une barre dont le nom ne tient pas porte `yfe-barre--chiffre`.)
+  const barres = [...frise.matchAll(/<button type="button" class="yfe-niv yfe-niv--(\d) yfe-barre(?: yfe-barre--chiffre)?"[^>]*title="([^"]*)"[^>]*aria-label="([^"]*)"/g)]
   assert.ok(barres.length > 10, `${barres.length} barres`)
   for (const [, n, titre, aria] of barres) {
     assert.ok(titre.includes(`${n} · yfe.niveau_${n}`) && aria.includes(`${n} · yfe.niveau_${n}`), `barre ${n} sans son chiffre : ${titre}`)
@@ -112,8 +113,13 @@ test('la frise place chaque événement pris en compte sur un couloir sans cheva
   const reglages = new Map([['commercial:saint_valentin', { segment: 'commercial:saint_valentin', actif: false, crans: null }]])
   const d = await reponseEcran({ reglages })
   const { barres } = r.barresDeLaFrise(d.evenements, r.indexerNuits(d.nuits), d.fenetre)
-  assert.ok(!barres.some(b => b.e.cle === 'commercial:saint_valentin'))
-  assert.equal(barres.length, d.evenements.filter(e => e.actif).length)
+  assert.ok(!barres.some(b => b.membres.some(m => m.cle === 'commercial:saint_valentin')))
+  // §18 : une barre par OCCASION — chaque date prise en compte est couverte
+  // par UNE barre, et une seule (le férié, son pont et son week-end en
+  // partagent une).
+  const couvertes = barres.flatMap(b => b.membres)
+  assert.equal(couvertes.length, d.evenements.filter(e => e.actif).length)
+  assert.equal(new Set(couvertes).size, couvertes.length)
   const parCouloir = new Map()
   for (const b of barres) {
     const l = parCouloir.get(b.couloir) || []
@@ -313,6 +319,35 @@ test('LE TEST QUI COMPTE (sécurité) : une réponse qui ne se met pas en cache 
   // Un logement non calculable non plus ne se garde pas (on n'y repeindrait rien de juste).
   const nu = await monter({ cache: r.pourLeCache(d), ecran: async () => ({ ...d, nuits: undefined, evenements: undefined, fenetre: undefined, indisponible: 'calcul_impossible' }) })
   assert.equal(nu.cache.lire('yield-evenements', nu.MOI, nu.COMPTE), null)
+})
+
+test('LE TEST QUI COMPTE — dette 138 : le calcul en panne, la page montre la LISTE, dit pourquoi les prix manquent, et ne la garde pas', async () => {
+  const d = await reponseEcran()
+  const sans = await reponseEcran({ sansCalcul: true })
+  const r = await import(RENDU)
+  const b = await monter({ cache: r.pourLeCache(d), ecran: async () => sans })
+  // Pas de cache : la prochaine visite doit relire, pas repeindre la panne.
+  assert.equal(b.cache.lire('yield-evenements', b.MOI, b.COMPTE), null, 'une réponse sans calcul efface le cache')
+  // La liste : les memes evenements que la page calculee.
+  const noms = x => x.$$('.yfe-ev__nom').map(n => n.textContent)
+  const complet = await monter({ ecran: async () => d })
+  assert.ok(noms(b).length > 0, 'la liste des événements est montrée')
+  assert.deepEqual(noms(b), noms(complet), 'les mêmes événements qu’avec le calcul')
+  // Le motif, dit une fois en alerte ; aucune heure de calcul.
+  assert.match(b.$('[data-bind="alertes"]').textContent, /n’ont pas pu être calculés/)
+  assert.doesNotMatch(b.$('[data-bind="alertes"]').textContent, /calcul_impossible|yfe\./, 'une clé brute ne s’affiche jamais')
+  // La légende se tait : l'alerte dit la panne, et la phrase générique
+  // (« pas encore assez de nuits vendues ») en donnerait une fausse cause
+  // (review de l'étape 4, constat 2).
+  assert.equal(b.$('[data-bind="legende"]').textContent.trim(), '')
+  assert.doesNotMatch(b.w.document.body.textContent, /pas encore assez de nuits vendues/)
+  // L'horizon du calendrier scolaire reste dit (constat 3).
+  assert.match(b.$('[data-bind="alertes"]').textContent, /3 juillet 2027/)
+  // Ouvrir un evenement ne casse rien, et aucun prix n'est invente.
+  await b.cliquer(b.$$('.yfe-barre').find(x => x.dataset.ouvrir.startsWith(NOEL + '|')))
+  const ouvert = b.$('.yfe-ev--ouvert')
+  assert.ok(ouvert, 'l’événement s’ouvre')
+  assert.doesNotMatch(ouvert.textContent, /\d+\s?€|NaN|undefined|null/, 'aucun chiffre ni trou de rendu')
 })
 
 test('LE TEST QUI COMPTE : une panne APRÈS un changement de logement ne laisse pas l’écran de l’ancien sous le nom du nouveau', async () => {
