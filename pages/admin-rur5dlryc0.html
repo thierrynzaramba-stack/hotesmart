@@ -32,7 +32,12 @@
   .adm-alerte { padding: 10px 14px; border-radius: var(--radius-card); background: var(--warn-soft); font-size: var(--fs-small); margin: 0; }
   .adm-alerte--ko { background: var(--danger-soft); }
   .adm-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-card); }
-  .adm table { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 1100px; font-size: var(--fs-small); }
+  .adm table { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 880px; font-size: var(--fs-small); }
+  /* ⚠ L'E-MAIL ET LE NOM SE COUPENT (lot 2) : un e-mail long élargissait sa
+     colonne sans limite, et le tableau débordait de la page à 1280 px — la
+     colonne « Voir » n'était plus visible qu'en faisant défiler le tableau. */
+  .adm tbody th[scope="row"] { max-width: 240px; overflow-wrap: anywhere; }
+  .adm tbody td:nth-child(3) { max-width: 160px; overflow-wrap: anywhere; }
   .adm th, .adm td { padding: 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
   .adm thead th { background: var(--surface-2); color: var(--muted); font-size: var(--fs-caption); font-weight: var(--fw-semibold); white-space: nowrap; }
   .adm tbody tr:last-child td, .adm tbody tr:last-child th { border-bottom: 0; }
@@ -44,6 +49,27 @@
   .adm-canaux { display: flex; flex-wrap: wrap; gap: 4px; }
   .adm-canal { padding: 2px 8px; border-radius: var(--radius-pill); border: 1px solid var(--border); font-size: var(--fs-caption); font-weight: var(--fw-semibold); white-space: nowrap; }
   .adm .btn { white-space: nowrap; }
+  /* Lot 2 (téléphone) : sous 1 200 px, le tableau laisse la place aux CARTES —
+     les mêmes informations, rendues par shared/admin-comptes-vue.js. Le seuil
+     est MESURÉ au banc : à 1 101 px, les dix colonnes débordaient encore et
+     « Voir » sortait de l'écran ; elles tiennent dès 1 150 px. 1 200 garde
+     de la marge pour des noms plus longs que ceux du banc. */
+  .adm-cartes { display: none; flex-direction: column; gap: var(--gap-s); }
+  .adm-cartes__liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--gap-s); align-items: start; }
+  .adm-cartes__resume { margin: 0; font-size: var(--fs-small); font-weight: var(--fw-semibold); }
+  .adm-carte { border: 1px solid var(--border); border-radius: var(--radius-card); padding: var(--gap-m); display: flex; flex-direction: column; gap: 12px; background: var(--surface); }
+  .adm-carte__tete { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--gap-s); }
+  .adm-carte__qui { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .adm-carte__qui strong { overflow-wrap: anywhere; }
+  .adm-carte__ca { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-weight: var(--fw-bold); white-space: nowrap; }
+  .adm-carte__infos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; margin: 0; font-size: var(--fs-small); }
+  .adm-carte__infos dt { color: var(--muted); font-size: var(--fs-caption); }
+  .adm-carte__infos dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+  @media (max-width: 1199px) {
+    .adm-table-wrap { display: none; }
+    .adm-cartes { display: flex; }
+    .adm-outils, .adm-outils label, .adm-outils input[type="search"] { width: 100%; min-width: 0; }
+  }
 </style>
 </head>
 <body>
@@ -65,7 +91,8 @@
   <p class="adm-alerte adm-alerte--ko" data-bind="refus" hidden></p>
   <p class="adm-alerte" data-bind="manques" hidden></p>
 
-  <div class="adm-table-wrap" data-bind="tableau" hidden>
+  <div data-bind="vue" hidden>
+  <div class="adm-table-wrap">
     <table>
       <thead>
         <tr>
@@ -85,6 +112,11 @@
       <tfoot data-bind="pied"></tfoot>
     </table>
   </div>
+  <div class="adm-cartes">
+    <p class="adm-cartes__resume" data-bind="resume"></p>
+    <div class="adm-cartes__liste" data-bind="cartes"></div>
+  </div>
+  </div>
   <p class="adm-sous" data-bind="legende" hidden>CA : séjours de l’année civile, tous canaux, reçus et à venir (même calcul que la vue Année des Revenus de l’hôte). * : partiel, des séjours n’ont pas de montant net. « Voir » ouvre l’appli de l’hôte en lecture seule : le serveur refuse toute modification.</p>
 </main>
 
@@ -100,15 +132,13 @@
   await exigerCompteProprePage({ nomPage: 'Cette page' })
   import { requireAuth } from '/components/auth-guard.js'
   import { supabase } from '/shared/supabase.js'
+  import { ligneTableau, carte, piedTableau, resumeCartes } from '/shared/admin-comptes-vue.js'
 
   const session = await requireAuth()
   if (!session) throw new Error('non connecté')
 
   const ADRESSE_API = '/api/admin-rur5dlryc0'
   const $ = (sel) => document.querySelector(`[data-bind="${sel}"]`)
-  const echapper = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-
   async function appel (methode, corps = null) {
     const { data: { session: s } } = await supabase.auth.getSession()
     const res = await fetch(ADRESSE_API, {
@@ -121,70 +151,24 @@
     return { statut: res.status, json: json || {} }
   }
 
-  // ─── Formats ─────────────────────────────────────────────────────────────
-  const date = (iso) => {
-    if (!iso) return null
-    const d = new Date(iso)
-    return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })
-  }
-  const dateHeure = (iso) => {
-    if (!iso) return null
-    const d = new Date(iso)
-    return Number.isNaN(d.getTime()) ? null
-      : d.toLocaleString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-  }
-  const euros = (c) => (c === null || c === undefined) ? null
-    : (c / 100).toLocaleString('fr-FR', { maximumFractionDigits: 0 }) + ' €'
-  const idCourt = (id) => { const s = String(id || ''); return s.length > 12 ? `${s.slice(0, 4)}…${s.slice(-4)}` : s }
-  const NOMS_CANAUX = { airbnb: 'Airbnb', booking: 'Booking', expedia: 'Expedia', vrbo: 'Vrbo' }
-  const nomCanal = (o) => NOMS_CANAUX[o] || (String(o).charAt(0).toUpperCase() + String(o).slice(1))
-
   // ─── État ────────────────────────────────────────────────────────────────
   let comptes = []
   let charge = null
 
-  function ligne (c) {
-    const canaux = c.canaux === null
-      ? '<span class="gris">—</span>'
-      : (c.canaux.length
-        ? `<div class="adm-canaux">${c.canaux.map(o => `<span class="adm-canal">${echapper(nomCanal(o))}</span>`).join('')}</div>`
-        : '<span class="gris">Aucun</span>')
-    const connexion = !c.connexion_connue ? '<span class="gris">—</span>'
-      : (c.derniere_connexion ? echapper(dateHeure(c.derniere_connexion)) : '<span class="gris">Jamais</span>')
-    const ca = c.ca_cents === null
-      ? '<span class="gris" title="Lecture du CA en échec">indisponible</span>'
-      : echapper(euros(c.ca_cents)) + (c.ca_partiel ? ' <span title="Partiel : des séjours n’ont pas de montant net">*</span>' : '')
-    const archives = c.biens_archives ? `<span class="petit">+ ${c.biens_archives} archivé${c.biens_archives > 1 ? 's' : ''}</span>` : ''
-    return `<tr>
-      <td><span class="id" title="${echapper(c.id)}">${echapper(idCourt(c.id))}</span></td>
-      <th scope="row">${c.email ? echapper(c.email) : '<span class="gris">—</span>'}</th>
-      <td>${c.fondateur ? echapper(c.fondateur) : '<span class="gris">—</span>'}</td>
-      <td>${c.contact ? `<a href="tel:${echapper(c.contact)}">${echapper(c.contact)}</a>` : '<span class="gris">—</span>'}</td>
-      <td>${c.cree_le ? echapper(date(c.cree_le)) : '<span class="gris">—</span>'}</td>
-      <td>${connexion}</td>
-      <td class="num">${c.biens}${archives}</td>
-      <td>${canaux}</td>
-      <td class="num">${ca}</td>
-      <td><button type="button" class="btn btn--secondary" data-voir="${echapper(c.id)}">Voir</button></td>
-    </tr>`
-  }
-
+  // ⚠ LES DEUX RENDUS À CHAQUE PEINTURE : le CSS choisit lequel se voit
+  // (tableau sur ordinateur, cartes sous 1 200 px). Ils sortent du même module,
+  // donc d'une même lecture des données.
   function peindre () {
     const q = String($('recherche').value || '').trim().toLowerCase()
     const visibles = q
       ? comptes.filter(c => [c.id, c.email, c.fondateur, c.contact].some(v => String(v || '').toLowerCase().includes(q)))
       : comptes
-    $('lignes').innerHTML = visibles.map(ligne).join('') ||
+    $('lignes').innerHTML = visibles.map(ligneTableau).join('') ||
       '<tr><td colspan="10" class="gris">Aucun compte ne correspond.</td></tr>'
-    const totalBiens = visibles.reduce((s, c) => s + (c.biens || 0), 0)
-    const caInconnu = visibles.some(c => c.ca_cents === null)
-    const totalCa = visibles.reduce((s, c) => s + (c.ca_cents || 0), 0)
-    $('pied').innerHTML = `<tr>
-      <td></td><th scope="row">${visibles.length} compte${visibles.length > 1 ? 's' : ''}</th>
-      <td></td><td></td><td></td><td></td>
-      <td class="num">${totalBiens}</td><td></td>
-      <td class="num">${caInconnu ? 'au moins ' : ''}${echapper(euros(totalCa))}</td><td></td>
-    </tr>`
+    $('pied').innerHTML = piedTableau(visibles)
+    $('cartes').innerHTML = visibles.map(c => carte(c, charge && charge.annee)).join('') ||
+      '<p class="gris">Aucun compte ne correspond.</p>'
+    $('resume').innerHTML = resumeCartes(visibles)
   }
 
   // ─── Chargement ──────────────────────────────────────────────────────────
@@ -210,7 +194,7 @@
       $('manques').textContent = `Lecture incomplète : ${manques.join(', ')}. Les autres colonnes sont à jour.`
       $('manques').hidden = false
     }
-    $('tableau').hidden = false
+    $('vue').hidden = false
     $('legende').hidden = false
     peindre()
   }
@@ -219,7 +203,7 @@
 
   // « Voir » : le serveur confirme le compte, puis l'appli de l'hôte s'ouvre en
   // lecture admin dans CET onglet.
-  $('lignes').addEventListener('click', async (e) => {
+  $('vue').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-voir]')
     if (!b) return
     b.disabled = true

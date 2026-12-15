@@ -146,7 +146,7 @@ test('lecture admin : la déconnexion et une bascule explicite la terminent', as
 
 test('D3 : le fichier servi à tous les hôtes ne cite pas l’adresse de la page admin', () => {
   assert.ok(!/rur5dlryc0/.test(SOURCE))
-  for (const f of ['shared/nav.js', 'shared/api-client.js', 'pages/aujourdhui.html', 'vercel.json']) {
+  for (const f of ['shared/nav.js', 'shared/api-client.js', 'shared/admin-comptes-vue.js', 'pages/aujourdhui.html', 'vercel.json']) {
     assert.ok(!/rur5dlryc0/.test(fs.readFileSync(path.join(racine, f), 'utf8')), `${f} ne la cite pas`)
   }
 })

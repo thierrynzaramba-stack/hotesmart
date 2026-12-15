@@ -5,7 +5,7 @@ docs/kb/profils-et-droits.md §14.
 
 ## Où
 
-- Page : `pages/admin-rur5dlryc0.html`, ouverte par son adresse
+- Page : `pages/admin-rur5dlryc0.html` (rendu : `shared/admin-comptes-vue.js`), ouverte par son adresse
   `/pages/admin-rur5dlryc0`. **Aucun lien, aucun menu, `noindex`**
   (décision D3 : « ne la rend pas simple à trouver »). Un test refuse que
   `shared/compte-courant.js`, `shared/nav.js`, `shared/api-client.js`,
@@ -16,6 +16,14 @@ docs/kb/profils-et-droits.md §14.
   déjà posée pour le labo IA et le diagnostic). **Tout autre appelant reçoit
   404 « Introuvable »**, jamais 401 ni 403, et rien n'est lu en base avant.
   Sur staging, `FOUNDER_EMAIL` doit valoir l'e-mail du compte de test.
+
+## Deux rendus, un module (lot 2)
+
+Le rendu de la liste vit dans `shared/admin-comptes-vue.js` : la ligne du
+tableau (≥ 1 200 px) et la carte (en dessous) sortent des mêmes fonctions.
+Seuil mesuré : à 1 101 px le tableau débordait, il tient dès 1 150 px. Tout
+ce qui vient d'un hôte passe par `echapper` (tests/super-admin-vue.test.js,
+rendu dans un vrai DOM).
 
 ## Ce que la liste montre, et d'où ça vient
 
