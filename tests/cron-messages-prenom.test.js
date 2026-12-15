@@ -99,12 +99,15 @@ test('LE TEST QUI COMPTE : ce que l hote LIT quand un message est retenu faute d
 test('et la contre-epreuve : avec le code, l amelioration de l IA est GARDEE', async () => {
   // Sans elle, « on ecarte l IA » resterait vrai d un code qui ne manque pas,
   // et le lot aurait silencieusement supprime l amelioration pour tout le monde.
-  const { mod } = charger('texte ameliore')
+  // ⚠ Une amelioration REALISTE : depuis l'etape 2 du chantier traduction, le
+  // prenom pose fait partie des valeurs a garder mot pour mot, et une reponse
+  // qui le perd renvoie au texte substitue (lib/messages/langue-voyageur.js).
+  const { mod } = charger('Bonjour Carole ! Bienvenue chez nous.')
   const m = await mod.generateAutoMessage(
     modele('Bonjour {prenom}, bienvenue.'),
     { firstName: 'Carole', arrival: '2026-10-08', departure: '2026-10-10' },
     bien, 'Carole', {}, 'u1')
-  assert.equal(m, 'texte ameliore')
+  assert.equal(m, 'Bonjour Carole ! Bienvenue chez nous.')
 })
 
 test('et le meme message part NORMALEMENT quand l information est la', async () => {

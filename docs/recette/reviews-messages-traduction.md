@@ -180,3 +180,24 @@ Le lot touche l'**envoi au voyageur** : trois reviews au plus, la deuxième et l
 | 5 | mineur | Une valeur tapée en clair dans le modèle n'est protégée que par ses chiffres. | **Limite écrite** dans la spec §5.1. |
 | 6 | mineur | Aucun test ne prouvait que l'enveloppe du journal transmet les options de l'appel. | **Corrigé** : test ajouté dans `tests/ia-journal.test.js`. |
 | — | détail | La JSDoc de `remplacerBalises` était incomplète. | **Corrigé.** |
+
+### Recette sur staging (14 décembre 2026), en mode Test
+
+**Mesures en production, avant le merge** (spec §11.1, lues par Thierry) :
+- langue des réservations Beds24 : pas de défaut généralisé ;
+- durée des appels `message_auto` : médiane 1,8 s, 95e centile 4,4 s.
+
+**Le vrai moteur, la vraie IA.** `triggerTemplates` a été lancé depuis le PC de Thierry (worktree `~/hotesmart-verif` à `b453edd2`) contre la base staging, avec la clé IA de `.env.local`.
+- Le mode est forcé sur Test et la pause du logement levée, **dans la commande seulement** : rien ne pouvait partir.
+- La réservation de test est celle du fil `STG-RECETTE-BALISES-1`, avec `lang: 'es'`. Le modèle utilisé est la confirmation de réservation du logement STG-BIEN-3.
+- La trace d'une préparation précédente a d'abord été retirée de `message_sent_log` (1 ligne).
+
+**Résultat :** une proposition, en espagnol.
+- Les dates sont traduites (« jueves 24 de diciembre », « lunes 28 de diciembre »).
+- Les heures et le téléphone sont intacts.
+
+**Un écart, corrigé sur la branche (règle 8) :** le prénom « Maria » est ressorti « María ». Le prénom du voyageur entre dans les valeurs à garder mot pour mot (`VERBATIM`, `lib/balises.js`). Un test le fige, et le fixture de `tests/cron-messages-prenom.test.js` devient une amélioration réaliste, qui garde le prénom.
+
+**Seconde préparation, après le correctif (`ad46e02e`, 14 décembre 2026 à 20:24).** Même commande, même réservation. La proposition est en espagnol, avec « **Hola Maria** » sans accent : nommer le prénom dans la consigne a suffi à l'IA pour le respecter. Les dates sont traduites, les heures et le téléphone intacts. **Recette conforme.**
+
+**Nettoyage.** Les deux propositions de test sont supprimées de `agent_tasks`. La trace `message_sent_log` de la confirmation sur ce fil existait avant la recette, et elle existe de nouveau : l'état est le même qu'avant.
