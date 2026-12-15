@@ -2280,3 +2280,42 @@ plafonné à 1000, calcul seulement, non mesuré en base) : **dette 199**.
 Après correctifs : suite complète 10968/10968 ; horloge décalée J+5 à J+400
 sans rouge sur les fichiers touchés ; chaque correctif contre-éprouvé par
 mutation (le test rougit quand on retire le correctif).
+
+### 20.11 Migrations et recette de l'étape 1 (14-15 décembre 2026)
+
+**Staging** (`ortyofzzdsthlhqmzsnq`) :
+- migration `2026-12-14-comparables-nuits` posée par Thierry le 14 décembre à
+  16 h 22 (« Success. No rows returned ») ; contrôle à 16 h 23 : lignes 1 à 5
+  à `true` (table, 12 colonnes nommées, RLS active, 0 policy, ni `anon` ni
+  `authenticated`), ligne 6 : 0 nuit, 0 logement ;
+- branche mergée dans `staging` par le chef de file le 14 décembre à 17 h 15
+  (`691cdf4192a020a7a7697c76b8b7db5b2b74dc10`, tête de branche
+  `61807c4c62a390733b9ef7d93f08eecb65c1ce7f`) ;
+- rattrapage lancé par Thierry depuis une copie détachée de `origin/staging`
+  (`dbc2cdd4`, supprimée depuis) : **à blanc** (compte rendu du chef de file
+  à 23 h 09) — 1 logement
+  (`992d1ebe-c0b4-4c87-bda6-a4d66e5f030c`), 5 calendriers en cache sur 5,
+  relevé du 2026-11-25, 341 nuits (2026-11-25 → 2027-10-31), 341 avec
+  médiane, rien écrit — puis **`--go`** (compte rendu avant 23 h 54) : 341
+  écrites, code 0, aucune garde déclenchée, aucun appel AirROI. Le
+  `node_modules` du clone principal de Thierry était vide : le script a tourné
+  avec celui de `hotesmart-v23` (même version de `@supabase/supabase-js`) ;
+- contrôle SQL après écriture (23 h 54) : 341 nuits, 1 logement, du
+  2026-11-25 au 2027-10-31, `releve_le` unique 2026-11-25, 341 avec médiane,
+  `comparables_total` = 5, au plus 3 indisponibles sur une nuit.
+
+**Production** (`cjmrizpdyhrcurmgyrhs`) :
+- migration `2026-12-14-comparables-nuits` posée par Thierry le 15 décembre à
+  0 h 06 (« Success. No rows returned »), AVANT le merge dans `main` ;
+- contrôle à 0 h 07 : lignes 1 à 5 à `true` (table, 12 colonnes sur 12, RLS
+  active, 0 policy, ni `anon` ni `authenticated`), ligne 6 : 0 nuit,
+  0 logement.
+
+**Ordre prévu pour la production** : (1) merge dans `main` par le chef de
+file, sur go de Thierry, et déploiement vérifié pour le SHA complet ;
+(2) rattrapage **à blanc** par Thierry sur la production (copie détachée
+d'`origin/main`, `ENV_FILE` de production), lu avant tout geste ;
+(3) **`--go`** par Thierry ; (4) contrôle SQL du nombre de nuits et de
+logements. Sans rattrapage, la table se remplit d'elle-même au prochain relevé
+mensuel de chaque logement (un par passage du cron) — le rattrapage ne fait
+qu'avancer ce moment, sans rien payer.
