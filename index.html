@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>HôteSmart — L'IA qui répond à vos voyageurs pendant que vous dormez</title>
   <meta name="description" content="L'IA française qui gère les messages voyageurs, les codes d'accès et les ménages. Connectée à Airbnb et Booking. De 1 bien à toute une conciergerie. Essai gratuit 15 jours.">
+  <!-- ⚠ LE MANIFESTE EST ANNONCÉ ICI, EN DUR (PWA lot 5, application du Play
+       Store). Ailleurs, c'est shared/nav.js qui le pose — mais seulement sur
+       les écrans réservés aux comptes connectés. Un outil qui arrive sans
+       session (PWABuilder, qui fabrique l'application Android) tombait sur
+       cette page ou sur la connexion, et n'y trouvait aucun manifeste. Mêmes
+       valeurs que nav.js, et tests/pwa-manifeste-accueil.test.js les compare. -->
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
   <!-- ⚠ SYNCHRONE, EN TETE DU HEAD, AVANT LA FEUILLE DE STYLE. Un visiteur deja
        connecte ne doit pas voir la landing. Le test porte sur le SEUL
        localStorage : charger supabase-js pour le poser coutait 9 requetes et
