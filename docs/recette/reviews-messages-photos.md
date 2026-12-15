@@ -46,3 +46,23 @@ ci-dessous sont corrigés sans nouvelle review.
   mise en service, liste blanche, type lu dans les octets, `ignoreDuplicates`,
   et dans la page : rendu, demande `pieces=1`, pose, fil tenu en main, erreur
   d'image.
+
+## Étape 1 — recette sur staging (15 décembre 2026)
+
+Arbre recetté : `staging` à `18b47b4c`, qui contient la branche à `7d81b6fa`.
+
+- **Migration** collée par Thierry à 21:00 ; contrôle en lecture seule dans
+  l'éditeur SQL (le script de preuve n'a pas pu tourner : pas de
+  `.env.staging` sur le Mac) : 10 valeurs conformes.
+- **Décor** (22:42, dans l'éditeur SQL de staging) : un message de l'hôte sans
+  texte dans le fil `STG-RECETTE-BALISES-1`, avec une pièce dont l'adresse est
+  une vraie photo Channex, envoyée par Thierry depuis l'application le jour
+  même. Rien n'est parti vers un voyageur.
+- **La page** l'affiche aussitôt : « Photo en cours de récupération ». La
+  jointure `messages → messages_pieces` fonctionne sur staging.
+- **Première copie** (`scripts/copier-photos.js --go` depuis le Mac de
+  Thierry) : **échec `http_406`**. Le code envoyait `Accept: image/*`, que
+  Channex refuse ; la mesure du 14 décembre (200) avait été faite avec
+  `Accept: */*`. **Corrigé sur la branche** (règle 8) : `Accept: */*`, et le
+  test du chemin réel l'exige (il rougit contre `image/*`). Correctif sans
+  nouvelle review : une ligne, aucun enjeu de sécurité.

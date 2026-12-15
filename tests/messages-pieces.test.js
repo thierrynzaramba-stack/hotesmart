@@ -197,6 +197,8 @@ test('LE TEST QUI COMPTE : une piece a copier est telechargee, deposee dans l\'e
   assert.equal(appels.length, 1)
   assert.equal(appels[0].u, URL_OK)
   assert.ok(appels[0].o.signal, 'le telechargement a son propre delai')
+  // Recette staging du 15 decembre 2026 : Channex rend 406 a `Accept: image/*`.
+  assert.equal(appels[0].o.headers.accept, '*/*', 'Channex refuse image/* (406)')
   const d = db.journal.depots[0]
   assert.equal(d.bucket, 'messages-photos', 'l\'espace PRIVE')
   assert.equal(d.chemin, `${COMPTE}/${MSG}/${ID(1)}.jpg`, 'compte / message / piece')
