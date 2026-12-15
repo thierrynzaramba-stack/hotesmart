@@ -301,7 +301,12 @@ export const api = {
   // page — les deux visent le meme endpoint.
   connaissance: {
     lire: (params = '') => apiCall(`ecran/connaissance${params ? '?' + params : ''}`, 'GET'),
-    ecrire: (corps) => apiCall('ecran/connaissance', 'POST', corps)
+    ecrire: (corps) => apiCall('ecran/connaissance', 'POST', corps),
+    // « Suggérer depuis mes conversations » : l'IA lit les messages du cœur et
+    // PROPOSE ; rien n'est écrit (api/connaissance-suggestions.js). Chacun de
+    // ces refus a sa phrase dans le bloc de l'écran : la barre rouge générique
+    // en ferait un double message (relecture 1, constat 7).
+    suggerer: (corps) => apiCall('connaissance-suggestions', 'POST', corps, { refusGeres: [409, 429, 500, 502, 503] })
   },
   // Les entites juridiques (facture voyageur, etape 1) : UN endpoint, qui peint
   // tout l'ecran en GET et porte un geste a la fois en POST.

@@ -26,6 +26,9 @@
     "api/labo-ia.js": {
       "maxDuration": 120
     },
+    "api/connaissance-suggestions.js": {
+      "maxDuration": 60
+    },
     "api/diagnostic.js": {
       "maxDuration": 60
     },
@@ -242,6 +245,11 @@
     {
       "source": "/m/calendrier",
       "destination": "/calendrier",
+      "permanent": false
+    },
+    {
+      "source": "/apps/agent-ai/analyze",
+      "destination": "/connaissance",
       "permanent": false
     },
     {

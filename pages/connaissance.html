@@ -101,6 +101,9 @@ async function init () {
   monterConnaissance({
     racine, appel, t, esc, selecteur: true,
     bien: params.get('bien'), resa: params.get('resa'),
+    // « Suggérer depuis mes conversations » (lot 3 des pages V5) : la page
+    // seule le fournit — le tiroir de Messages ne le montre pas.
+    suggerer: (corps) => api.connaissance.suggerer(corps),
     // L'adresse suit le logement affiché : un retour arrière ou un
     // rechargement rouvre le même.
     onBien: (vu) => {

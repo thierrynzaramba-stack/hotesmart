@@ -519,12 +519,37 @@ h1, h2, h3, p { margin: 0; }
 .kb-note--ok { color: var(--ok); }
 .kb-info, .kb-vide { margin: 6px 18px; }
 .kb button:disabled { opacity: .5; cursor: default; }
+/* « Suggérer depuis mes conversations » (lot 3 des pages V5,
+   docs/specs/spec-pages-v5-analyse.md) : au-dessus des réponses prêtes. */
+.kb-suggerer { display: flex; flex-direction: column; gap: 8px; margin: 10px 18px 2px; }
+.kb-suggerer--ouvert { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface-2); }
+.kb-suggerer__bouton { align-self: flex-start; }
+.kb-suggerer .kb-note { margin: 0; }
+.kb-sug__lus { margin: 0; }
+.kb-sug__titre { margin: 6px 0 0; font-size: var(--fs-small); font-weight: var(--fw-bold); }
+.kb-sug__sujets { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.kb-sug__sujets li { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: var(--radius-pill); background: var(--surface); border: 1px solid var(--line); font-size: var(--fs-small); }
+.kb-sug__liste { display: flex; flex-direction: column; gap: 10px; }
+.kb-sug { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); }
+.kb-sug--faite { opacity: .7; }
+.kb-sug__tete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; cursor: pointer; }
+.kb-sug__tete input { width: 20px; height: 20px; flex: none; accent-color: var(--info); }
+.kb-sug__sujet { font-weight: var(--fw-semibold); margin-inline-end: auto; }
+.kb-sug__alerte { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--warn); font-size: var(--fs-small); font-weight: var(--fw-semibold); }
+.kb-sug__alerte .icon { width: 16px; height: 16px; flex: none; margin-top: 2px; }
+.kb-sug__avant { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kb-sug__avant span { font-weight: var(--fw-semibold); }
+.kb-sug textarea { width: 100%; min-height: 90px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-small); line-height: 1.5; resize: vertical; }
+.kb-sug textarea:focus, .kb-sug input:focus { border-color: var(--ink); outline: none; }
 /* La page téléphone : la vue plein écran, sous un en-tête de retour. */
 .kb-page { max-width: 640px; margin: 0 auto; padding-bottom: 96px; }
 .kb-page__entete { display: flex; align-items: center; gap: 10px; padding: 12px 18px 4px; }
 .kb-page__entete h1 { margin: 0; }
 @media (max-width: 899px) {
   .kb-inserer, .kb-lien, .kb-supprimer, .kb-utiliser { min-height: 44px; }
+  .kb-suggerer__bouton { align-self: stretch; min-height: 44px; }
+  .kb-sug__tete { min-height: 44px; }
+  .kb-suggerer .btn--primary { width: 100%; min-height: 44px; }
 }
 @media (max-width: 899px) {
   .msg-retour { display: inline-flex; }
