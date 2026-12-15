@@ -8,8 +8,9 @@
 // Ce que ce fichier tient :
 //   - une balise, une seule, dans le <head> de l'accueil ;
 //   - les MÊMES valeurs que celles que nav.js pose (adresse et crossorigin),
-//     lues en exécutant nav.js, pas recopiées ;
-//   - l'adresse est bien celle que vercel.json sert depuis /api/pwa.
+//     lues en exécutant nav.js, pas recopiées.
+// La route /manifest.webmanifest → /api/pwa est tenue par
+// tests/pwa-manifeste.test.js (pas de doublon ici : review 1, constat 2).
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -47,12 +48,4 @@ test('l\'accueil et nav.js annoncent le même manifeste, de la même façon', ()
   assert.ok(nav, 'nav.js pose bien un manifeste')
   assert.equal(ici.getAttribute('href'), nav.getAttribute('href'))
   assert.equal(ici.getAttribute('crossorigin'), nav.getAttribute('crossorigin'))
-})
-
-test('l\'adresse annoncée est celle que vercel.json sert depuis /api/pwa', () => {
-  const vercel = JSON.parse(lire('vercel.json'))
-  const regles = [...(vercel.rewrites || []), ...(vercel.redirects || [])]
-  const regle = regles.find(r => r.source === '/manifest.webmanifest')
-  assert.ok(regle, 'une règle sert /manifest.webmanifest')
-  assert.match(regle.destination, /^\/api\/pwa\?f=manifest$/)
 })
