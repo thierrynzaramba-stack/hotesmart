@@ -450,3 +450,18 @@ test('review 2.9 : le remboursement d un paiement SANS offre sur ce compte ne fa
   const lu = m.requetes.find(x => x.table === 'gift_card_offers')
   assert.equal(filtre(lu, 'user_id'), A, 'l offre se cherche sur le compte du jeton')
 })
+
+test('provenance (14 décembre 2026) : l\'e-mail à l\'hôte dit d\'où vient la vente, relue en base', async () => {
+  const m = monde()
+  m.bon.source = 'coeurdevie65.com'
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, m.deps)
+  const hote = m.envois.hote.find(e => e.destinataire === 'hote@exemple.fr')
+  assert.ok(hote, 'annonce à l hôte envoyée')
+  assert.match(hote.html, /Provenance<\/td><td[^>]*>coeurdevie65\.com</)
+  // La colonne est DEMANDÉE à la relecture : le double ne rend que ce qu'on lit.
+  const lu = m.requetes.find(x => x.table === 'gift_cards' && x.op === 'select')
+  assert.ok(lu.colonnes.split(',').map(c => c.trim()).includes('source'))
+  const sans = monde()
+  await traiter(evt('checkout.session.completed', session()), HOTE_A, sans.deps)
+  assert.match(sans.envois.hote.find(e => e.destinataire === 'hote@exemple.fr').html, /Provenance<\/td><td[^>]*>non renseignée</)
+})
