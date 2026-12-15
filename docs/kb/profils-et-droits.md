@@ -1209,3 +1209,47 @@ ordre de source. Un test qui mesure un masquage doit donc s'appuyer sur un
 sélecteur **composé** — sinon il reste vert quand la règle disparaît. Mesure
 du 19 octobre : en retirant `[hidden] { … !important }`, les 13 tests de
 `tests/canaux-bouton-actualiser.test.js` restaient verts.
+
+## §14. La lecture admin du fondateur (super admin V1, 14 décembre 2026)
+
+Spec : docs/specs/spec-super-admin.md §3. KB : docs/kb/super-admin.md.
+
+- **Le fondateur peut REGARDER le compte de n'importe quel hôte, et n'y écrit
+  jamais.** Il y est traité comme un **membre en lecture sur tous les
+  domaines**, périmètre `all` — exactement le modèle déjà audité des membres en
+  lecture (preset « propriétaire »). Aucun endpoint n'a à connaître ce mode.
+- **Point unique : `lib/require-permission.js`** (`compteDemande`,
+  `profilLectureAdmin`, étape 5 de `requirePermission`, `contexteDEcran`).
+  Trois conditions, toutes nécessaires : l'en-tête `X-Compte` vise CE compte ;
+  l'appelant n'a pas de profil réel dessus ; son e-mail Auth est
+  `FOUNDER_EMAIL` (relu à chaque appel).
+- **Le profil est synthétique et passe les mêmes portes qu'un vrai** dans
+  `lib/permissions.js` (`active`, `accepted_at`, `member_user_id`,
+  `account_user_id`). Droits : `read` partout, `self_*` à `none`.
+  `profil.id` est `null` : rien ne s'écrit à son nom, et une lecture qui
+  filtrerait sur l'identifiant du profil ne trouve rien.
+- **Ce qui reste refusé** : toute garde `write` (403), le domaine `titulaire`
+  (403), un bien d'un AUTRE compte que celui nommé par l'en-tête (le bien
+  désigne le compte, l'en-tête ne le suit pas), et tout le reste sans
+  l'en-tête — sans `X-Compte`, le fondateur n'a RIEN de plus qu'avant.
+- **Et la MÉTHODE : seuls GET et HEAD passent** (`METHODES_LECTURE`). Toute
+  autre méthode rend 403 « Lecture seule », même derrière une garde `read` —
+  des endpoints écrivent derrière une telle garde (constat 1 de la review :
+  POST `relever_canaux`, PUT des préférences de l'écran Événements). Les gardes
+  rendent `lectureAdmin: true` à l'endpoint.
+- L'exception fondateur de `compteDemande` est **opt-in** (`{ lectureAdmin:
+  true }`, passé par les deux gardes seulement) : `api/grok.js`, qui ne s'en
+  sert que pour imputer un coût, garde le comportement d'avant. Et elle ne
+  vaut que **sans profil** : un profil réel désactivé ou en attente reste un
+  refus, même pour le fondateur.
+- **Une panne Auth pendant la vérification est un 503**, jamais un accès.
+  L'e-mail de session est réutilisé (`lireSession`) : aucun appel Auth admin de
+  plus quand il est connu, donc pas de 503 pour un membre révoqué.
+- Côté navigateur, `shared/compte-courant.js` lit l'entrée `hs.lecture_admin`
+  (sessionStorage, posée par la page admin après le OUI du serveur), fixe le
+  compte courant et des droits en lecture, et pose le bandeau « Lecture
+  seule ». Le module **ne donne aucun accès** : une entrée posée à la main par
+  quelqu'un d'autre fait seulement rendre 403 à chaque requête.
+- Tests : `tests/lecture-admin.test.js` (serveur, contre-éprouvé contre le code
+  d'avant et contre deux mutations trop permissives) et
+  `tests/lecture-admin-front.test.js`.

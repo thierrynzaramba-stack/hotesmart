@@ -56,6 +56,11 @@ const NON_DELEGABLES = [
   'pages/labo-ia.html',             // labo IA (20 novembre 2026) : FONDATEUR seul,
                                     // sur son compte propre — /api/labo-ia refuse
                                     // tout autre compte et un compte basculé en 403
+  'pages/admin-rur5dlryc0.html',    // super admin V1 (14 décembre 2026) : FONDATEUR
+                                    // seul, sous son identité — /api/admin-rur5dlryc0
+                                    // rend 404 à tout autre appelant et à un compte
+                                    // basculé. La page termine la lecture admin AVANT
+                                    // le garde-fou (spec-super-admin.md §3)
   'apps/menages/prestataires.html', // public_tokens — réservé au titulaire
     'apps/reservation-directe/index.html'      // liens de réservation et
                                     // conditions d'annulation : réglage de la
