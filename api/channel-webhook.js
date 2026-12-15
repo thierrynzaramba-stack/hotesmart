@@ -410,8 +410,22 @@ async function handleMessage(payload) {
     // le fuseau explicite au point d'entree, une fois, plutot que dans chaque
     // lecteur ». Releve en review le 14 septembre 2026.
     sentAt:        enUTC(payload.inserted_at || payload.timestamp || null),
-    kind:          'message'
+    kind:          'message',
+    // Les photos du message (spec-messages-photos.md §4.1 ; doc Channex,
+    // evenement `message` : `attachments`). Le writer ne garde que les pieces
+    // Channex ; l'import les apporte aussi, et la meme adresse n'est notee
+    // qu'une fois par message.
+    pieces:        Array.isArray(payload.attachments) ? payload.attachments : null
   })
+  // ⚠ LA FORME, PAS L'ADRESSE : une adresse de piece s'ouvre sans cle (mesure
+  // du 14 decembre 2026), elle n'a rien a faire dans un journal. On note
+  // seulement le nombre et l'hote, pour confirmer la forme au premier envoi.
+  if (Array.isArray(payload.attachments) && payload.attachments.length) {
+    const hotes = payload.attachments.map(a => {
+      try { return new URL(typeof a === 'string' ? a : (a && a.url) || '').hostname } catch { return typeof a }
+    })
+    console.log('[channel-webhook] message avec pieces :', payload.attachments.length, [...new Set(hotes)].join(','))
+  }
 
   console.log('[channel-webhook] message', payload.booking_id, '->', owner.user_id)
   return { ok: true }

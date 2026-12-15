@@ -53,9 +53,11 @@ const lire = (...p) => fs.readFileSync(path.join(RACINE, ...p), 'utf8')
 // (spec-info-manquante-choix.md), evalues pour de vrai eux aussi.
 // ⚠ `avis-traduction` : la bulle traduite et sa bascule « Voir l'original »
 // (spec-messages-traduction.md §4.4), le MEME rendu que les avis.
+// ⚠ `messages-pieces` : les photos d'une bulle et leur relecture
+// (spec-messages-photos.md §4.3).
 const PARTAGES = ['properties', 'aujourdhui', 'messages-programmes', 'calendrier-resa',
   'confirmer', 'accueil-voyageur', 'connaissance-vue', 'messages-direct', 'info-manquante',
-  'avis-traduction']
+  'avis-traduction', 'messages-pieces']
 const scriptPartage = (nom) => lire('shared', nom + '.js')
   .replace(/^import[\s\S]*?from\s*'[^']*'\s*$/gm, '')
   .replace(/^export default /gm, 'const __defaut_' + nom.replace(/-/g, '_') + ' = ')
@@ -302,6 +304,8 @@ function monter ({ appel = async () => ({}), titulaire = true, ecriture = true, 
       relireListe, chargerPageSuivante,
       // La traduction d'un message (spec-messages-traduction.md §4.3 et §4.4).
       traductionsEnAttente, demanderTraductions, appliquerTraductions, filEnMain,
+      // Les photos d'un message (spec-messages-photos.md §4.3).
+      appliquerPieces, ouvrirPhoto, fermerPhoto,
       // Information manquante : l'envoi de la saisie, le bouton « IA » et son
       // « Annuler » (la carte, elle, se clique dans le fil).
       envoyer, redigerBrouillon, annulerIA, peindreSaisieIA, apresFrappeSaisie,
