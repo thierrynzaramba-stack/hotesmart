@@ -58,7 +58,8 @@ Copiée telle quelle :
 
 - **Constat 2** : test 3 retiré, remplacé par un renvoi vers
   `tests/pwa-manifeste.test.js`, qui tient déjà la route.
-- **Constat 1** : décision produit, posée à Thierry (invite d'installation
-  automatique sur la page commerciale : la garder ou la couper).
+- **Constat 1** : décision produit de Thierry, 15 décembre 2026 : « oui on
+  laisse » — l'invite d'installation reste sur la page d'accueil. Aucun
+  changement de code.
 - **Hors du diff** : `related_applications` posé à Thierry pour plus tard ;
   PWABuilder sera lancé sur l'adresse racine.
