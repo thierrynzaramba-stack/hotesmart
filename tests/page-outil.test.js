@@ -51,7 +51,9 @@ test('LE TEST QUI COMPTE : le bloc PAGES OUTILS n habille que des classes `out-`
   for (const m of css.matchAll(/([^{}@]+)\{[^{}]*\}/g)) {
     for (const s of m[1].split(',')) { const x = s.trim(); if (x && !/^(from|to|\d+%)$/.test(x)) selecteurs.push(x) }
   }
-  assert.ok(selecteurs.length > 60, `trop peu de sélecteurs lus : ${selecteurs.length}`)
+  // Le seuil prouve seulement que la lecture a marché : 35 sélecteurs depuis
+  // le tri du 15 décembre 2026 (il en restait plus de 60 avant).
+  assert.ok(selecteurs.length >= 30, `trop peu de sélecteurs lus : ${selecteurs.length}`)
   const etrangers = selecteurs.filter(s => !/\.out(-[\w-]+)?\b/.test(s))
   assert.deepEqual(etrangers, [], 'sélecteurs hors `out-` dans le bloc')
   assert.ok(!/#[0-9A-Fa-f]{3,6}\b/.test(css), 'couleur en dur dans le bloc')
@@ -115,4 +117,42 @@ test('LE TEST QUI COMPTE : monterCoquille ne passe aucune section Outils au menu
   const src = sansCommentaires(lire('shared/page-outil.js'))
   assert.doesNotMatch(src, /\boutils\s*:/)
   assert.doesNotMatch(src, /HSNav\.outils/)
+})
+
+// ⚠ LE BANDEAU D'INCITATION NE PARAÎT SUR AUCUN ÉCRAN V5 YIELDFLOW (décision
+// de Thierry du 15 décembre 2026, relecture 1 de la reprise, constat 4). Il
+// était gardé parce que l'ancienne barre latérale le posait ; aucun autre écran
+// V5 ne l'affiche, il n'est pas traduit, et il coûtait trois lectures par
+// chargement. Avec lui part la règle qui ouvrait le menu ≡ sous sa hauteur
+// (`--bandeau-h`) : sans bandeau, le menu s'ouvre à la place du socle.
+const ECRANS_YIELDFLOW = ['apps/yield/marche.html', 'apps/yield/marche-global.html', 'apps/yield/marche-temperature.html', 'apps/yield/comparables.html', 'apps/yield/index.html']
+test('LE TEST QUI COMPTE : aucun écran V5 YieldFlow ne charge le bandeau d incitation', () => {
+  for (const f of ECRANS_YIELDFLOW) {
+    const src = sansCommentaires(lire(f))
+    assert.match(src, /\bout-page\b/, `${f} n est plus une page outil`)
+    assert.doesNotMatch(src, /onboarding-banner|renderOnboardingBanner/, `${f} charge encore le bandeau`)
+  }
+  assert.doesNotMatch(blocOutils().replace(/\/\*[\s\S]*?\*\//g, ''), /--bandeau-h/, 'le bloc des pages outils décale encore le menu sous un bandeau absent')
+})
+
+// ⚠ AUCUNE CLASSE SANS EMPLOI (tri du 15 décembre 2026, relecture 1 de la
+// reprise, constat 5). shared/ui.css est chargée par TOUS les écrans V5 : une
+// règle qu'aucun écran n'emploie est payée partout. Chaque classe `out-`
+// déclarée dans le bloc doit paraître dans au moins un fichier du front.
+test('LE TEST QUI COMPTE : chaque classe du bloc PAGES OUTILS est employée par un écran', () => {
+  const css = blocOutils().replace(/\/\*[\s\S]*?\*\//g, '')
+  const classes = [...new Set([...css.matchAll(/\.(out(?:-[\w-]+)?)(?![\w-])/g)].map(m => m[1]))]
+  assert.ok(classes.length >= 10, `classes lues : ${classes.join(', ')}`)
+  const textes = []
+  const parcourir = (rel) => {
+    for (const e of fs.readdirSync(path.join(RACINE, rel), { withFileTypes: true })) {
+      const r = `${rel}/${e.name}`
+      if (e.isDirectory()) { parcourir(r); continue }
+      if (/\.(html|js|css)$/.test(e.name) && r !== 'shared/ui.css') textes.push(lire(r))
+    }
+  }
+  for (const d of ['apps', 'pages', 'shared', 'components']) parcourir(d)
+  const tout = textes.join('\n')
+  const orphelines = classes.filter(c => !new RegExp(`(?<![\\w-])${c}(?![\\w-])`).test(tout))
+  assert.deepEqual(orphelines, [], 'classes du bloc qu aucun écran n emploie')
 })

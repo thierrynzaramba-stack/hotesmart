@@ -23,7 +23,10 @@
   /* Les trois annees : N-2 la plus pale, N la plus soutenue. Des RENVOIS a
      la charte : la page ne porte plus de couleur. */
   .out-pont {
-    --mg-n2: var(--yf-annee-n2); --mg-n1: var(--yf-annee-n1); --mg-n: var(--yf-annee-n);
+    /* N et N-1 À L'ENCRE, écrits comme main depuis la palette bleue du
+       30 novembre 2026 (tests/palette-bleue-prediction.test.js) : `--text` et
+       `--text2` sont les alias du pont `.out-pont` vers l'encre du socle V5. */
+    --mg-n2: var(--yf-annee-n2); --mg-n1: var(--text2); --mg-n: var(--text);
     --mg-barre: var(--yf-barre); --mg-barre-partielle: var(--yf-barre-partielle);
   }
   /* ⚠ VARIANTE SOMBRE RETIREE — double validation de Thierry du 2 novembre
@@ -131,7 +134,6 @@
   import { sansArchives } from '/shared/biens-vivants.js'
   import { supabase, signOut } from '/shared/supabase.js'
   import { initErrorHandler } from '/shared/error-handler.js'
-  import { renderOnboardingBanner } from '/components/onboarding-banner.js'
   import { monterCoquille, tHtml, brut, moisIso, formaterDate, listeLocale } from '/shared/page-outil.js'
   import { monterOngletsYieldFlow } from '/shared/yieldflow-onglets.js'
   import { monterAnneeTemperature, fermerDetail, badge, niv, parlerLangue } from '/shared/temperature-calendrier.js'
@@ -198,8 +200,8 @@
       deconnexion: () => signOut()
     })
     monterOngletsYieldFlow(document.querySelector('[data-yf-onglets]'), 'marche-global', t)
-    // Le bandeau d'incitation que l'ancienne barre latérale posait : gardé.
-    renderOnboardingBanner().catch(() => {})
+    // ⚠ PLUS DE BANDEAU D'INCITATION (décision de Thierry du 15 décembre
+    // 2026) : aucun écran V5 ne l'affiche ; il reste sur les anciennes pages.
     const compte = compteCourant()
     // ⚠ UN LOGEMENT ARCHIVE NE PARAIT PLUS DANS LE SELECTEUR (point 7 du constat
     // de Thierry du 3 novembre 2026). Cette lecture est CLIENT — elle passe par

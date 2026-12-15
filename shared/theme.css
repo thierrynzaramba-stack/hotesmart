@@ -175,13 +175,11 @@
        ⚠ EN GRIS DEPUIS LE 30 NOVEMBRE 2026 (décision de Thierry, lot « palette
        bleue », docs/specs/spec-palette-niveaux-bleue.md §4) : ces bleus étaient
        de la famille des niveaux de prix, montrés sur la même page, et une
-       courbe de la couleur d'un niveau se lit comme ce niveau. Valeurs reprises
-       au caractère de la page d'avant : #ABABAB, et l'encre de l'ancien socle
-       (--text2 #6B6B6B, --text #1A1A1A), pas --muted ni --ink, qui en
-       diffèrent. */
+       courbe de la couleur d'un niveau se lit comme ce niveau. Les années N et
+       N-1 sont à l'ENCRE (la page écrit `var(--text)` et `var(--text2)`, alias
+       de --ink et --muted sur le socle V5) : seuls le gris de N-2 et ceux des
+       barres, qui ne sont pas l'encre, ont un jeton ici. */
   --yf-annee-n2: #ABABAB;
-  --yf-annee-n1: #6B6B6B;
-  --yf-annee-n: #1A1A1A;
   --yf-barre: #ABABAB;
   --yf-barre-partielle: #D6D6D6;
   /*  · « Choisir vos comparables » : les points de la carte (et sa légende).

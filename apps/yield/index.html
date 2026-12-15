@@ -186,7 +186,6 @@
   import { sansArchives } from '/shared/biens-vivants.js'
   import { supabase, signOut } from '/shared/supabase.js'
   import { initErrorHandler } from '/shared/error-handler.js'
-  import { renderOnboardingBanner } from '/components/onboarding-banner.js'
   import { monterCoquille, tHtml, brut, jourIso, moisIso } from '/shared/page-outil.js'
   import { monterOngletsYieldFlow } from '/shared/yieldflow-onglets.js'
   import { motif, nomSegment, refus, MOTIFS, DRAPEAUX_ECRAN, NIVEAUX_REFERENCE } from '/shared/yield-motifs.js'
@@ -309,8 +308,8 @@
       deconnexion: () => signOut()
     })
     monterOngletsYieldFlow(document.querySelector('[data-yf-onglets]'), 'synthese', t)
-    // Le bandeau d'incitation que l'ancienne barre latérale posait : gardé.
-    renderOnboardingBanner().catch(() => {})
+    // ⚠ PLUS DE BANDEAU D'INCITATION (décision de Thierry du 15 décembre
+    // 2026) : aucun écran V5 ne l'affiche ; il reste sur les anciennes pages.
 
     const an = new Date().getFullYear()
     el('yf-annee').innerHTML = [an, an - 1, an - 2]
@@ -334,6 +333,7 @@
       el(id).addEventListener('change', verifierEtendue)
     }
     el('yf-annee').addEventListener('change', charger)
+    el('yf-bien').addEventListener('change', changerBien)
     verifierEtendue()
     if (ok && el('yf-bien').value) charger()
   }
@@ -347,6 +347,21 @@
     // (revenir en Exploration avec une fenêtre trop large repartait en 400) et
     // écrasait le message honnête « aucun logement accessible » par une erreur
     // technique.
+    if (!el('yf-bien').value) return
+    if (el('yf-charger').disabled) return
+    charger()
+  }
+
+  // ⚠ CHANGER DE LOGEMENT RECHARGE, EN PILOTAGE ET EN BILAN (décision de
+  // Thierry du 15 décembre 2026 ; spec §12.4 point 7, relevé par la review du
+  // sous-lot 2c). L'ancien écran ne rechargeait rien : les chiffres du
+  // logement d'avant restaient affichés sous le nom du nouveau, sans bouton
+  // « Afficher » hors Exploration, et une déclaration de période répondait
+  // « affichez-le d'abord » sans moyen de le faire. Mêmes gardes que
+  // `changerVue`. En Exploration, rien ne change : l'hôte demande l'affichage
+  // par « Afficher », comme pour les dates et le détail.
+  function changerBien () {
+    if (vue === 'exploration') return
     if (!el('yf-bien').value) return
     if (el('yf-charger').disabled) return
     charger()

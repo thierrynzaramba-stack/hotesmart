@@ -260,7 +260,6 @@
   import { sansArchives } from '/shared/biens-vivants.js'
   import { supabase, signOut } from '/shared/supabase.js'
   import { initErrorHandler } from '/shared/error-handler.js'
-  import { renderOnboardingBanner } from '/components/onboarding-banner.js'
   import { monterCoquille, esc, listeLocale } from '/shared/page-outil.js'
   import { monterOngletsYieldFlow } from '/shared/yieldflow-onglets.js'
 
@@ -404,8 +403,8 @@
       deconnexion: () => signOut()
     })
     monterOngletsYieldFlow(document.querySelector('[data-yf-onglets]'), 'comparables', t)
-    // Le bandeau d'incitation que l'ancienne barre latérale posait : gardé.
-    renderOnboardingBanner().catch(() => {})
+    // ⚠ PLUS DE BANDEAU D'INCITATION (décision de Thierry du 15 décembre
+    // 2026) : aucun écran V5 ne l'affiche ; il reste sur les anciennes pages.
     lireCouleurs()
     for (const i of document.querySelectorAll('[data-couleur]')) i.style.background = COULEUR[i.dataset.couleur]
     for (const i of document.querySelectorAll('[data-contour]')) { i.style.border = `3px solid ${COULEUR.equipements}`; i.style.background = 'transparent' }

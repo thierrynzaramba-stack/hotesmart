@@ -76,6 +76,28 @@ const TABLES = {
     : { data: [{ module: 'guestflow', status: 'trialing', trial_ends_at: '2026-11-30T00:00:00Z', current_period_end: null, cancel_at_period_end: false, quantity: 2 }], error: null }
 }
 
+// ⚠ UNE MESURE INCOMPLÈTE EST REFUSÉE, ELLE NE SE REND PAS (relecture 1 de
+// la reprise du 15 décembre 2026, constat 3 ; REVIEW.md règle 16). Les modules
+// de main avaient gagné des imports (`lireSession`, `estAppAndroid`) que l'outil
+// ne fournissait pas : `requireAuth` levait, le bandeau levait en silence sous
+// le `.catch` de la page, et l'outil affichait « 0 appel /api » — un chiffre
+// faux, avec l'aplomb d'un vrai. Chaque module évalué ici est donc confronté à
+// ses propres `import` : un nom non fourni arrête la mesure, et le dit.
+function importsDe (rel) {
+  const src = require('fs').readFileSync(require('path').join(RACINE, rel), 'utf8')
+  const noms = []
+  for (const m of src.matchAll(/^import\s+(?:([\w$]+)\s*,?\s*)?(?:\{([^}]*)\})?\s*from\s+['"][^'"]+['"]/gm)) {
+    if (m[1]) noms.push(m[1])
+    for (const x of (m[2] || '').split(',')) { const n = x.trim().split(/\s+as\s+/).pop(); if (n) noms.push(n) }
+  }
+  return noms
+}
+function evaluerExige (w, rel, deps) {
+  const manquants = importsDe(rel).filter(n => !(n in deps))
+  if (manquants.length) throw new Error(`mesure refusée : ${rel} importe ${manquants.join(', ')}, que l'outil ne fournit pas`)
+  return evaluerModule(w, rel, deps)
+}
+
 function injecter (w, journal, supabase) {
   const contexte = { charge: false }
   const chargerContexte = async () => {
@@ -93,12 +115,15 @@ function injecter (w, journal, supabase) {
   const getUser = async () => (await supabase.auth.getUser()).data.user
   const getSession = async () => (await supabase.auth.getSession()).data.session
   const signOut = async () => { journal.auth.push('signOut') }
-  const { requireAuth, markOnboardingCompleted } = evaluerModule(w, 'components/auth-guard.js', {
-    supabase, getSession, purgerCachesLocaux: async () => {}, chargerContexte, reinitialiser: () => {}
+  // `lireSession` rend la session AVEC sa raison (shared/supabase.js).
+  const lireSession = async () => ({ session: await getSession(), panneReseau: false })
+  const { requireAuth, markOnboardingCompleted } = evaluerExige(w, 'components/auth-guard.js', {
+    supabase, getSession, lireSession, purgerCachesLocaux: async () => {}, chargerContexte, reinitialiser: () => {}
   })
-  const { renderOnboardingBanner } = evaluerModule(w, 'components/onboarding-banner.js', { supabase, getUser })
-  const { sansArchives } = evaluerModule(w, 'shared/biens-vivants.js', {})
-  const CONFIG = evaluerModule(w, 'shared/config.js', {}).default
+  const { estAppAndroid } = evaluerExige(w, 'shared/app-android.js', {})
+  const { renderOnboardingBanner } = evaluerExige(w, 'components/onboarding-banner.js', { supabase, getUser, estAppAndroid })
+  const { sansArchives } = evaluerExige(w, 'shared/biens-vivants.js', {})
+  const CONFIG = evaluerExige(w, 'shared/config.js', {}).default
   const pageOutil = evaluerModule(w, 'shared/page-outil.js', {})
   // Les modules YieldFlow (lot 2), sans import : exécutés tels quels.
   const yieldFlow = {}
@@ -108,7 +133,7 @@ function injecter (w, journal, supabase) {
     if (require('fs').existsSync(fichier)) Object.assign(yieldFlow, evaluerModule(w, m, {}))
   }
   delete yieldFlow.default
-  const { renderSidebar } = evaluerModule(w, 'components/sidebar.js', {
+  const { renderSidebar } = evaluerExige(w, 'components/sidebar.js', {
     getUser, signOut, supabase, CONFIG, sansArchives, renderOnboardingBanner, ...cc
   })
   return {
@@ -156,6 +181,13 @@ async function main () {
   if (!pages.length) { console.error('usage : node tests/outils/mesurer-pages-outils.js <page.html> …'); process.exit(2) }
   const sortie = []
   for (const p of pages) { const r = await mesurer(p); r.erreurs.push(...rejets.splice(0)); sortie.push(r) }
+  // Une page qui a levé n'a pas été mesurée : on n'en rend AUCUN chiffre.
+  const fautives = sortie.filter(r => r.erreurs.length)
+  if (fautives.length) {
+    for (const r of fautives) console.error(`MESURE REFUSÉE — ${r.page} : ${r.erreurs.join(' || ')}`)
+    process.exitCode = 1
+    return
+  }
   if (process.env.JSON) { console.log(JSON.stringify(sortie, null, 2)); return }
   for (const r of sortie) {
     console.log(`\n## ${r.page}`)

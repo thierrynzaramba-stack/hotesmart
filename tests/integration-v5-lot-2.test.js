@@ -103,7 +103,9 @@ test('LE TEST QUI COMPTE : au chargement, barre du haut, menu ≡ sans section O
     // événements » mène à la page V5 depuis le 25 novembre 2026 (541f0360).
     const liens = p.$$('[data-yf-onglets] a').map(a => a.getAttribute('href'))
     assert.deepEqual(liens, ['/apps/yield', '/apps/yield/prix', '/apps/yield/evenements', '/apps/yield/marche-global', '/apps/yield/comparables'], page)
-    assert.deepEqual(p.journal.coquille, ['bandeau'], `${page} : le bandeau d incitation, et aucune barre latérale`)
+    // ⚠ NI BANDEAU D'INCITATION NI BARRE LATÉRALE (bandeau retiré des écrans
+    // V5 YieldFlow, décision de Thierry du 15 décembre 2026).
+    assert.deepEqual(p.journal.coquille, [], `${page} : ni bandeau d incitation, ni barre latérale`)
     assert.equal(p.d.title, `HôteSmart — ${DICOS.fr[{ 'apps/yield/marche-temperature.html': 'mt.titre', 'apps/yield/marche.html': 'mc.titre', 'apps/yield/marche-global.html': 'mg.titre' }[page]]}`)
     p.fermer()
   }
@@ -242,14 +244,16 @@ test('LE TEST QUI COMPTE : aucun hexa ni emoji dans les trois écrans ; les pale
   const AVANT = {
     'yf-pacing-1': '#D8E4F5', 'yf-pacing-2': '#9DB9E3', 'yf-pacing-3': '#5B87C9', 'yf-pacing-4': '#234E8C', 'yf-pacing-fond': '#E6EEF9',
     'yf-mensuel-1': '#F1E6D2', 'yf-mensuel-2': '#DEC49A', 'yf-mensuel-3': '#B98C47', 'yf-mensuel-4': '#7A5418', 'yf-mensuel-fond': '#F4ECDF',
-    'yf-annee-n2': '#ABABAB', 'yf-annee-n1': '#6B6B6B', 'yf-annee-n': '#1A1A1A', 'yf-barre': '#ABABAB', 'yf-barre-partielle': '#D6D6D6'
+    'yf-annee-n2': '#ABABAB', 'yf-barre': '#ABABAB', 'yf-barre-partielle': '#D6D6D6'
   }
   for (const [jeton, valeur] of Object.entries(AVANT)) assert.match(theme, new RegExp(`--${jeton}: ${valeur};`), jeton)
   // Et chaque page emploie ceux qui la concernent.
   const marche = lire('apps/yield/marche.html')
   for (const j of ['yf-pacing-1', 'yf-pacing-4', 'yf-pacing-fond', 'yf-mensuel-1', 'yf-mensuel-4', 'yf-mensuel-fond']) assert.match(marche, new RegExp(`var\\(--${j}\\)`), j)
   const global = lire('apps/yield/marche-global.html')
-  for (const j of ['yf-annee-n2', 'yf-annee-n1', 'yf-annee-n', 'yf-barre', 'yf-barre-partielle']) assert.match(global, new RegExp(`var\\(--${j}\\)`), j)
+  for (const j of ['yf-annee-n2', 'yf-barre', 'yf-barre-partielle']) assert.match(global, new RegExp(`var\\(--${j}\\)`), j)
+  // N et N-1 sont à l'encre, écrits comme main (palette bleue du 30 novembre).
+  assert.match(global, /--mg-n1: var\(--text2\); --mg-n: var\(--text\);/)
 })
 
 test('LE TEST QUI COMPTE : les cinq niveaux copiés dans ui.css sont ceux de public/style.css, au caractère', () => {
@@ -402,7 +406,7 @@ test('LE TEST QUI COMPTE (2b) : comparables charge le socle V5, la coquille, et 
   assert.ok(p.$('[data-menu] a[href="/guide"]'), 'le menu ≡ est monté')
   assert.equal(p.$('[data-menu] a[href="/apps/yield"]'), null, 'une section Outils est revenue dans le menu ≡')
   assert.deepEqual(p.$$('[data-yf-onglets] [aria-current="page"]').map(a => a.getAttribute('href')), ['/apps/yield/comparables'])
-  assert.deepEqual(p.journal.coquille, ['bandeau'])
+  assert.deepEqual(p.journal.coquille, [], 'ni bandeau d incitation, ni barre latérale')
   p.fermer()
 })
 
@@ -568,6 +572,56 @@ test('2c (sécurité, non-régression) : le nom du logement, les motifs déclar�
   assert.equal(q.$$('img[src="x"]').length, 0)
   assert.ok(q.$('#yf-contenu').textContent.includes(P('erreur')))
   q.fermer()
+})
+
+// ⚠ CHANGER DE LOGEMENT RECHARGE EN PILOTAGE ET EN BILAN (décision de Thierry
+// du 15 décembre 2026, spec §12.4 point 7). L'ancien écran laissait les
+// chiffres du logement d'avant sous le nom du nouveau. En Exploration, rien ne
+// part : l'hôte demande l'affichage par « Afficher ».
+test('LE TEST QUI COMPTE (2c) : changer de logement relit la synthèse en Pilotage et en Bilan, pas en Exploration', async () => {
+  const api = (u) => {
+    const bien = new URL(u, 'https://exemple.test').searchParams.get('property_id')
+    return { body: reponseYield({ bien: { ...reponseYield().bien, id: bien, name: bien === 'B2' ? 'Cœur de vie 23' : 'La bulle' } }) }
+  }
+  const lus = (p) => p.journal.fetch.filter(f => f.url.startsWith('/api/yield?')).map(f => new URL(f.url, 'https://exemple.test').searchParams.get('property_id'))
+  const changer = async (p, valeur) => {
+    const sel = p.$('#yf-bien')
+    sel.value = valeur
+    sel.dispatchEvent(new p.w.Event('change', { bubbles: true }))
+    await p.attendre()
+  }
+  // Pilotage, la vue par défaut.
+  const p = await monter(SYNTHESE, { api })
+  const premier = p.$('#yf-bien').value
+  const autre = premier === 'B1' ? 'B2' : 'B1'
+  assert.deepEqual(lus(p), [premier])
+  await changer(p, autre)
+  assert.deepEqual(lus(p), [premier, autre], 'Pilotage : le nouveau logement n est pas relu')
+  // Une déclaration vise désormais le logement affiché, sans « affichez-le d'abord ».
+  p.$('#yf-exc-debut').value = '2025-03-01'
+  p.$('#yf-exc-fin').value = '2025-03-10'
+  p.$('#yf-exc-motif').value = 'travaux'
+  p.$('#yf-exc-form').dispatchEvent(new p.w.Event('submit', { cancelable: true }))
+  await p.attendre()
+  const post = p.journal.fetch.find(f => f.url === '/api/yield-exceptions')
+  assert.ok(post, 'la déclaration est refusée alors que le logement est affiché')
+  assert.equal(post.corps.property_id, autre)
+  p.fermer()
+  // Bilan.
+  const b = await monter(SYNTHESE, { api })
+  await b.cliquer(b.$('#yf-vue-bilan'))
+  const avantBilan = lus(b).length
+  await changer(b, autre)
+  assert.equal(lus(b).length, avantBilan + 1, 'Bilan : le nouveau logement n est pas relu')
+  assert.equal(lus(b).at(-1), autre)
+  b.fermer()
+  // Exploration : rien ne part avant « Afficher ».
+  const e = await monter(SYNTHESE, { api })
+  await e.cliquer(e.$('#yf-vue-exploration'))
+  const avantExploration = lus(e).length
+  await changer(e, autre)
+  assert.equal(lus(e).length, avantExploration, 'Exploration : un changement de logement a lu sans « Afficher »')
+  e.fermer()
 })
 
 test('2c (non-régression) : déclarer une période part au même endpoint, avec le même corps, puis relit tout', async () => {

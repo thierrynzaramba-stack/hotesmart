@@ -122,7 +122,6 @@
   import { sansArchives } from '/shared/biens-vivants.js'
   import { supabase, signOut } from '/shared/supabase.js'
   import { initErrorHandler } from '/shared/error-handler.js'
-  import { renderOnboardingBanner } from '/components/onboarding-banner.js'
   import { monterCoquille, tHtml, brut, jourIso, moisIso } from '/shared/page-outil.js'
   import { monterOngletsYieldFlow } from '/shared/yieldflow-onglets.js'
 
@@ -168,8 +167,8 @@
       deconnexion: () => signOut()
     })
     monterOngletsYieldFlow(document.querySelector('[data-yf-onglets]'), null, t)
-    // Le bandeau d'incitation que l'ancienne barre latérale posait : gardé.
-    renderOnboardingBanner().catch(() => {})
+    // ⚠ PLUS DE BANDEAU D'INCITATION (décision de Thierry du 15 décembre
+    // 2026) : aucun écran V5 ne l'affiche ; il reste sur les anciennes pages.
     // ⚠ UN LOGEMENT, SON MARCHE (securite, review du 24 septembre) : la vue
     // ne rend que le marche relie au logement choisi, sous sa garde.
     const compte = compteCourant()

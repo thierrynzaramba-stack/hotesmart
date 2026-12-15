@@ -49,28 +49,10 @@ export function appliquerRiches (racine, t) {
   }
 }
 
-// ─── L'état d'un service : TOUJOURS un mot ──────────────────────────────────
-// type : 'ok' | 'off' | 'attente' | 'erreur' | 'bientot'. La couleur n'est
-// qu'un renfort (règle du dépôt : jamais la couleur seule).
-const ETATS = ['ok', 'attente', 'erreur', 'bientot']
-export function poserEtat (el, type, texte, base = 'out-etat') {
-  if (!el) return
-  el.className = base + (ETATS.includes(type) ? ` ${base}--${type}` : '')
-  el.textContent = texte
-}
-
-// ─── Le retour d'un geste ───────────────────────────────────────────────────
-// Un message sous le geste, effacé après `delai` ms (les anciennes pages :
-// 4 ou 5 s). Un nouveau message annule l'effacement du précédent.
-const minuteries = new WeakMap()
-export function afficherRetour (el, texte, type = 'ok', delai = 4000) {
-  if (!el) return
-  clearTimeout(minuteries.get(el))
-  el.className = 'out-retour' + (['ok', 'erreur', 'attente'].includes(type) ? ` out-retour--${type}` : '')
-  el.textContent = texte
-  el.setAttribute('role', type === 'erreur' ? 'alert' : 'status')
-  if (delai > 0) minuteries.set(el, setTimeout(() => { el.textContent = '' }, delai))
-}
+// ⚠ `poserEtat` (l'état d'un service) et `afficherRetour` (le retour d'un
+// geste) sont partis au tri du 15 décembre 2026 (relecture 1 de la reprise,
+// constat 5) : seules les pages du lot 1, devenues des redirections, les
+// employaient. Leurs classes `out-etat--*` et `out-retour--*` aussi.
 
 // ─── Une date pour l'écran, qui ne lève JAMAIS ─────────────────────────────
 // `I18n.date` (Intl) LÈVE sur une date illisible, là où l'ancien

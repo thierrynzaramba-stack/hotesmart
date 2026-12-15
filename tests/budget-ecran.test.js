@@ -265,10 +265,11 @@ const ATTENDU = {
     '/api/marche-comparables': 1
   },
   // Sous-lot 2c (spec §12) : la synthèse « Tarification dynamique ». Une
-  // lecture (/api/yield) au chargement, au changement de vue ou d'année, et
-  // sur « Afficher » en Exploration — PAS au changement de logement en
-  // Pilotage ou en Bilan (défaut d'avant, gardé à l'identique ; spec §12.4) ;
-  // le seul chemin d'écriture, /api/yield-exceptions (POST, DELETE), sur geste.
+  // lecture (/api/yield) au chargement, au changement de vue ou d'année, au
+  // changement de logement en Pilotage et en Bilan (décision de Thierry du
+  // 15 décembre 2026, spec §12.4 point 7), et sur « Afficher » en
+  // Exploration — un seul site d'appel pour tous ; le seul chemin
+  // d'écriture, /api/yield-exceptions (POST, DELETE), sur geste.
   'apps/yield/index.html': {
     '/api/yield': 1,
     '/api/yield-exceptions': 2

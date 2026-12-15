@@ -88,7 +88,6 @@
   import { sansArchives } from '/shared/biens-vivants.js'
   import { supabase, signOut } from '/shared/supabase.js'
   import { initErrorHandler } from '/shared/error-handler.js'
-  import { renderOnboardingBanner } from '/components/onboarding-banner.js'
   import { monterCoquille, tHtml, brut, jourIso, moisIso } from '/shared/page-outil.js'
   import { monterOngletsYieldFlow } from '/shared/yieldflow-onglets.js'
   import { monterCalendrierTemperature, ech, badge, parlerLangue } from '/shared/temperature-calendrier.js'
@@ -118,9 +117,8 @@
       deconnexion: () => signOut()
     })
     monterOngletsYieldFlow(document.querySelector('[data-yf-onglets]'), null, t)
-    // Le bandeau d'incitation que l'ancienne barre latérale posait : gardé
-    // (spec du lot 1, §3.1 et §8), sans attente.
-    renderOnboardingBanner().catch(() => {})
+    // ⚠ PLUS DE BANDEAU D'INCITATION (décision de Thierry du 15 décembre
+    // 2026) : aucun écran V5 ne l'affiche ; il reste sur les anciennes pages.
     const compte = compteCourant()
     // ⚠ UN LOGEMENT ARCHIVE NE PARAIT PLUS DANS LE SELECTEUR (point 7 du constat
     // de Thierry du 3 novembre 2026). Cette lecture est CLIENT — elle passe par

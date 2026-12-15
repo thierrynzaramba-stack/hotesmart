@@ -86,15 +86,15 @@ abonnement, devenues depuis des redirections (Réglages V5) : à la reprise du
 
 - **`shared/page-outil.js`** : la coquille (`monterCoquille` — onglets, menu ≡
   avec les droits des écrans V5, initiales ; plus de section « Outils », que
-  le menu ≡ a perdue), l'état d'un service
-  (`poserEtat`, toujours un mot), le retour d'un geste (`afficherRetour`) et
-  le **texte riche** des explications (`data-riche="clé"`) : une traduction
+  le menu ≡ a perdue), et le **texte riche** des explications (`data-riche="clé"`) : une traduction
   peut porter `**gras**`, `` `code` `` et `[libellé](nom)` — l'URL vient de la
   page (`data-lien-<nom>`), jamais du dictionnaire, et tout est échappé avant.
-- **le bloc `out-`** de `shared/ui.css` (« PAGES OUTILS », avant la page Charges) : cartes,
-  états, étapes, champs, interrupteur, fenêtre `<dialog>`, et le pont
-  `.out-pont` qui relie les noms de variables de l'ancien socle aux jetons,
-  pour l'assistant de connexion des plateformes.
+- **le bloc `out-`** de `shared/ui.css` (« PAGES OUTILS », avant la page
+  Charges) : en-tête, explications (`out-note`), champs (`out-saisie`),
+  sélecteur de logement (`out-choix`), rangées d'onglets (`out-onglets`,
+  `out-yf`), et le pont `.out-pont` qui relie les noms de variables de
+  l'ancien socle (`--bg`, `--text`, `--text2`, `--border2`) aux jetons. Trié
+  le 15 décembre 2026 : ne restent que les règles qu'un écran emploie.
 - **le banc** `tests/outils/banc-page.js` : il exécute une page entière (vrai
   moteur i18n, vrai `nav.js`), et `tests/outils/mesurer-pages-outils.js` en
   tire la mesure AVANT / APRÈS de la règle de performance.

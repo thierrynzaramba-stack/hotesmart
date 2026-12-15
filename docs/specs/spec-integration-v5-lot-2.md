@@ -35,7 +35,9 @@ L'inventaire de 2b et 2c s'écrit AVANT leur code, dans cette spec.
 - **Délégables**, comme avant (`tests/pages-non-delegables.test.js`) : aucune
   garde de compte propre. La coquille V5 (`monterCoquille`) prend les droits du
   compte courant ; un membre qui lit les réservations voit « YieldFlow » dans
-  les outils.
+  les outils. ⚠ *Reprise du 15 décembre 2026* : le menu ≡ n'a plus de
+  section « Outils » (Réglages V5, étape 3) ; on atteint YieldFlow par la page
+  Calendrier, puis d'un écran à l'autre par la rangée d'onglets (§14).
 - **L'ancien contrat de mise en page `.layout > .sidebar + .main > .content`
   disparaît** avec la barre latérale ; la page vit dans `main.page`.
 - **Les feuilles** : `public/style.css` n'est plus chargée. Chaque page garde
@@ -119,8 +121,8 @@ voit le menu ≡ du compte courant avec ses droits, comme sur les écrans V5.
 | Fonction / information | Sort |
 |---|---|
 | Le sous-menu YieldFlow (Prédiction de prix, Vos événements, Le marché global, Choisir vos comparables) sous l'entrée « Tarification dynamique » | **déplacé** : une rangée d'onglets en tête de chaque écran YieldFlow (`shared/yieldflow-onglets.js`, une seule liste), aux MÊMES adresses et aux MÊMES libellés — lus par un test dans `components/sidebar.js` —, précédée de « Tarification dynamique » (`/apps/yield`, le nom de l'app dans `shared/config.js`). L'écran courant y est marqué ; « La température du marché » et « Le marché », qui n'étaient pas dans ce sous-menu, n'y entrent pas. |
-| L'entrée « Tarification dynamique » du menu | déplacée : « YieldFlow » dans les Outils du menu ≡ (`HSNav.outils`, lot 1), au droit `reservations` comme avant |
-| Le bandeau d'incitation, le sélecteur de compte, les badges | comme au lot 1 (§3.1) : bandeau gardé, sélecteur de compte dans le menu ≡ |
+| L'entrée « Tarification dynamique » du menu | déplacée le 15 novembre dans les Outils du menu ≡ (`HSNav.outils`, lot 1) ; **retirée par `main` avant la mise en ligne** (Réglages V5, étape 3 : plus de section « Outils ») — accès par la page Calendrier et la rangée d'onglets (§14) |
+| Le bandeau d'incitation, le sélecteur de compte, les badges | sélecteur de compte dans le menu ≡ ; le bandeau, gardé le 15 novembre, est **retiré** de ces écrans (décision de Thierry du 15 décembre 2026, §14.6) |
 
 ## 4. Catégorie des données affichées
 
@@ -220,7 +222,7 @@ sien).
    l'échelle mensuelle et les trois bleus du marché global étaient des hexas
    dans les pages ; la règle V5 les veut dans `shared/theme.css`. Copiés tels
    quels, sous des noms `--yf-*` : aucune couleur ne change. À valider comme
-   ajout à la charte.
+   ajout à la charte. → **Validé par Thierry le 15 décembre 2026** (§14.6).
 2. **Ce qui reste en français dans une autre langue : ce que l'API écrit.**
    Les noms des jours de la semaine du bloc « Week-end ou semaine »
    (`lundi`…), les noms d'événements et de suggestions (« Noël », « Saison
@@ -229,7 +231,8 @@ sien).
    commun (`shared/temperature-calendrier.js`), lui, parle désormais la langue
    de l'hôte quand l'écran le lui demande (`parlerLangue`) — sans cela, il
    garde le français d'avant au caractère : aucun autre appelant ne change.
-3. **Le bandeau d'incitation** : comme au lot 1 (§8, point 1).
+3. **Le bandeau d'incitation** : comme au lot 1 (§8, point 1). → **Retiré de
+   ces écrans, décision de Thierry du 15 décembre 2026** (§14.6).
 
 ## 9. Constat mobile par page
 
@@ -719,7 +722,8 @@ par la langue (`I18n.num`) ; en français, le rendu d'avant.
    d'abord. » sans bouton pour le faire. L'ancien écran faisait exactement
    pareil (mesuré par la review sur les deux), et ce lot est tenu à la
    parité. Le correctif proposé : recharger au changement de logement, avec
-   les gardes de `changerVue`. À trancher par Thierry, en lot à part.
+   les gardes de `changerVue`. À trancher par Thierry, en lot à part. →
+   **Corrigé dans ce lot, décision de Thierry du 15 décembre 2026** (§14.6).
 
 ### 12.5 Mesures, contre-épreuve, horloge, téléphone
 
@@ -939,19 +943,178 @@ qui survit du lot 1, parce que les écrans YieldFlow l'emploient :
 | `tests/budget-ecran.test.js` | oui | **les deux** : l'entrée Réservation directe de `main` et les cinq écrans YieldFlow ; les quatre pages du lot 1 sortent |
 | `shared/i18n/{fr,en,es}.json` | non (doublons) | **recomposés** : la version de `main` (2 505 clés) + les 604 clés des écrans YieldFlow (`tc`, `yfs`, `cp`, `yfnav`, `yfm`, `mt`, `mc`, `mg`), aucune collision. Les 265 clés du lot 1 sortent : 14 `serrures.*` doublaient celles de `main` (fiche du logement), les autres n'ont plus de page |
 | `shared/yieldflow-onglets.js` | non | « Vos événements » mène à `/apps/yield/evenements`, comme l'ancienne barre latérale depuis le 25 novembre (`541f0360`) |
-| `tests/integration-v5-lot-1.test.js` | — | **supprimé** (58 tests sur 60 visaient les quatre pages ou la section « Outils ») ; les six qui portent sur du code vivant passent dans `tests/page-outil.test.js` |
+| `tests/integration-v5-lot-1.test.js` | — | **supprimé** (58 tests sur 60 visaient les quatre pages ou la section « Outils ») ; ceux qui portent sur du code vivant passent dans `tests/page-outil.test.js` |
 | `tests/integration-v5-lot-2.test.js` | — | menu ≡ sans section « Outils » (deux tests) ; adresse de « Vos événements » ; années du marché global en gris |
 
 ### 14.3 Ce que la reprise ne change pas
 
 Le fond des cinq écrans : leurs appels, leurs gestes, leurs états, leur
-inventaire (§3, §11.1, §12.1). Les points laissés à Thierry restent les siens :
-§8 points 1 et 3, §11.4, §12.4 (dont le point 7, le changement de logement
-qui ne recharge rien en Pilotage et en Bilan).
+inventaire (§3, §11.1, §12.1). Trois points laissés à Thierry en novembre ont
+été tranchés le 15 décembre (§14.6) ; les autres (§11.4, §12.4 points 1 à 6 :
+ce qui reste en français parce que l'API l'écrit) ne demandent pas de
+décision.
 
 ### 14.4 Mesures
 
 Les mesures AVANT et APRÈS de novembre (§6 bis, §6 ter, §11.5, §12.5) ont un
 mois : la production a changé sous les anciennes pages (menu, palette). Elles
-se reprennent à la recette sur `staging`, avec le même outil
-(`tests/outils/mesurer-pages-outils.js`) et en Resource Timing.
+se reprennent à la recette, en production pour AVANT et sur `staging` pour
+APRÈS, en Resource Timing. ⚠ L'outil du banc
+(`tests/outils/mesurer-pages-outils.js`) rendait « 0 appel » depuis que les
+modules de `main` importent `lireSession` et `estAppAndroid` : réparé, et il
+refuse désormais une mesure incomplète (§14.7, constat 3).
+
+### 14.5 Relecture 1 de la reprise (15 décembre 2026, rapport reproduit tel quel)
+
+Archivé aussi dans `/home/claude/revues/pages-v5-yieldflow-relecture-1.md`.
+Les titres de niveau 2 du rapport sont descendus au niveau 4 pour tenir dans
+cette section ; le texte est inchangé.
+
+(rapport de l'agent de review, reproduit tel quel — 15 décembre 2026)
+
+**Arbre lu :** `/home/claude/hotesmart-yf-v5`, branche `pages-v5-yieldflow`, HEAD = `3161c64db68f599760d10898530f217ab432dbc1`. Parents : `279ab858…` et `f54262c344f6eb70b1036e8e09d28dbf863558c5`. La base de fusion est `082d376e85c644687efb57d13101a13e311ebb67`. La plage relue est `f54262c3..3161c64d`, soit 32 fichiers.
+
+**CONSTAT DE SÉCURITÉ : non**
+
+**La branche ne peut pas partir en l'état : la suite complète rend 11 153 tests, 11 152 verts et 1 rouge.**
+
+#### Constats
+
+**1. Bloquant : la fusion fait rougir une garde de `main`, et à moitié en silence**
+- **Lieu :** `apps/yield/marche-global.html:26-27` et `shared/theme.css:182-186`.
+- **Scénario :** la page déclare maintenant `--mg-n: var(--yf-annee-n)`. Le test de `main` `tests/palette-bleue-prediction.test.js`, ligne 94 (hors plage), exige `--mg-n: var(--text)`. Il échoue sur « l'année N est à l'encre ».
+- **Mesure :**
+  - Le test rougit aussi lancé seul.
+  - Avec la page de `main` posée dans une copie de l'arbre, il est vert : c'est donc la fusion qui le casse.
+  - Il y a pire. Sa première moitié (« aucune année en bleu ») ne lit que les hexas écrits dans la page, et la page n'en a plus. Je l'ai vérifié : en remettant N-2 et N en bleu dans `theme.css` (`#9DB9E3`, `#1E3F73`) et en élargissant seulement l'assertion finale, le test passe à 4/4 verts.
+- **Correction :** recibler le test pour qu'il lise la vraie valeur des jetons `var(--yf-*)` dans `shared/theme.css` avant de contrôler la teinte, et qu'il exige l'encre pour N (`#1A1A1A`). Il ne faut pas juste élargir la regex (REVIEW.md règle 17). J'ai écrit et éprouvé cette version dans `/tmp` : verte sur `3161c64d`, rouge sur les deux mutations.
+
+**2. Moyen : une garde encore utile a été supprimée sans être portée**
+- **Lieu :** `shared/ui.css:2733` (`.out-page .menu { top: calc(64px + var(--bandeau-h, 0px)) }`) et `tests/page-outil.test.js`.
+- **Scénario :** le test du lot 1 « au téléphone, le menu ≡ s'ouvre SOUS le bandeau d'incitation » (constat 1 de sa review) est parti avec `tests/integration-v5-lot-1.test.js`. Or les cinq écrans YieldFlow portent `out-page` et appellent le bandeau (par exemple `apps/yield/marche.html:172`).
+- **Mesure :** règle retirée dans une copie, les 59 fichiers de test qui touchent `ui.css`, `out-` ou le bandeau restent verts (1 828/1 828). Le §14.2 dit que les tests sur du code vivant sont passés ; celui-ci n'y est pas.
+- **Correction :** le porter dans `tests/page-outil.test.js`. Il doit contrôler la règle téléphone, le `top: 64px` du socle, et la classe `out-page` sur les cinq écrans.
+
+**3. Moyen-faible : l'outil de mesure que le §14.4 désigne ne mesure plus rien de juste**
+- **Lieu :** `tests/outils/mesurer-pages-outils.js:97` et `:99`.
+- **Scénario :**
+  - Ligne 97 : l'outil ne fournit pas `lireSession`, que `auth-guard.js` de `main` importe. `requireAuth` lève, et l'outil affiche « 0 appel /api » sur les cinq écrans.
+  - Ligne 99 : il ne fournit pas `estAppAndroid`, que le bandeau de `main` importe. Le bandeau lève sans message (la page l'avale par `.catch`), et ses 3 lectures Supabase ne sont plus comptées.
+- **Mesure sur `marche.html` :**
+
+  | État de l'outil | Résultat |
+  |---|---|
+  | Tel quel | 0 appel `/api` |
+  | Avec `lireSession` seul | 6 requêtes, dont 2 lectures Supabase |
+  | Avec les deux | 10 requêtes, dont 5 lectures Supabase (les chiffres de novembre) |
+
+- **Correction :** fournir les deux à l'outil, et lui faire refuser de rendre une mesure quand un module lève (REVIEW.md règle 16).
+
+**4. Faible, décision produit pour Thierry : le bandeau d'incitation**
+- **Lieu :** `renderOnboardingBanner()` dans les cinq écrans (`comparables.html:408`, `index.html:313`, `marche-global.html:202`, `marche-temperature.html:123`, `marche.html:172`).
+- **Constat :** ce sont désormais les seuls écrans V5 qui l'affichent. `main` ne l'a mis sur aucun autre, y compris Réservation directe et Prestataires passés en V5 en décembre.
+- **Conséquence :** un texte en français seul avec « Voir les offres », et 3 lectures de base en plus à chaque chargement. C'est le point §8.3 resté ouvert, qu'il faut maintenant trancher face à la façon de faire de `main`.
+
+**5. Faible : du code et du style sans emploi partent en production**
+- 60 des 75 classes du bloc `out-` n'ont aucun utilisateur, soit environ 18 Ko de `shared/ui.css`, une feuille que chargent tous les écrans V5. Sont concernés entre autres : cartes, états, étapes, fenêtres, le pont `.out-pont .btn`, et les alias `--green` / `--radius` de l'assistant de connexion.
+- Même chose pour `poserEtat` et `afficherRetour` (`shared/page-outil.js:56` et `:66`).
+- **Correction :** trier, ou inscrire en dette avec une date.
+
+**6. Documentation**
+- `docs/specs/spec-integration-v5-lot-2.md:122` (§3.4) et §2 (lignes 37-38) disent encore « YieldFlow dans les Outils du menu ≡ ». L'inventaire doit dire : « retiré par `main` (Réglages V5, étape 3) ; accès par Calendrier et la rangée d'onglets ».
+- `shared/README-ui-v5.md` décrit encore le pont `.out-pont` « pour l'assistant de connexion des plateformes », dont la page n'existe plus.
+
+#### Ce qui a été vérifié et tient
+
+- **Rien de `main` n'est perdu**, contrôlé sur chaque fichier modifié des deux côtés :
+  - `shared/ui.css` : +243/-0 par rapport à `main`, bloc `out-` placé avant « PAGE CHARGES ».
+  - `shared/theme.css` : +41/-0.
+  - Dictionnaires : les 2 505 clés de `main` sont toutes présentes à valeur identique, plus 604 clés YieldFlow, aucune collision. Les 251 clés du lot 1 sorties, plus les 14 clés `serrures` déjà dans `main`, font bien les 265 annoncées.
+  - `tests/budget-ecran.test.js` : +30/-0, toutes les entrées de `main` restent.
+  - `tests/logement-nouveau-dom.test.js` : les tests des heures du logement de `main` sont intacts.
+  - `shared/temperature-calendrier.js` : le bloc de styles est identique à `main` au caractère, et le repère des niveaux est présent sur ses cinq usages.
+  - `marche-temperature-page` garde le repli `#1C3A5A` de `main`, `v2-marche` garde `comparables-nuits.js`.
+  - Les gris du marché global sont repris au caractère, y compris `#6B6B6B` et `#1A1A1A`, qui sont les valeurs de `--text2` et `--text` dans `public/style.css`.
+- **Les cinq écrans sont identiques à l'octet à `279ab858`** (la version relue en novembre). Côté code, seuls `page-outil.js` (plus d'`outils:`) et `yieldflow-onglets.js` (adresse de « Vos événements ») changent.
+- **Les écrans fonctionnent avec les modules actuels de `main` :**
+  - Aucun fichier dont dépendent leurs endpoints n'a été modifié par `main`, sauf trois modules de notification : les contrats d'API sont inchangés.
+  - `compte-courant`, `biens-vivants`, `error-handler`, `i18n.js` n'ont pas changé depuis la base.
+  - `nav.js`, `auth-guard.js` (qui peut rendre `null` hors connexion ; les pages s'arrêtent alors) et le bandeau sont compatibles. Le banc qui charge le vrai `nav.js` de `main` est vert.
+- **Droits :**
+  - Les écrans restent délégables.
+  - Les logements sont filtrés sur le compte courant et sans les archivés, et `?bien=` est vérifié contre cette liste.
+  - Chaque appel porte l'en-tête du compte.
+  - Les écritures sont gardées côté serveur : `yield-exceptions` et `marche-comparables` exigent `reglages`/`write`.
+- **Sécurité :**
+  - Tout texte traduit du calendrier commun passe par l'échappement ; les usages de `tHtml` et `brut()` ont été inspectés ; le test de sécurité de `rendreRiche` est porté.
+  - Dictionnaires YieldFlow, dans les trois langues : aucun emoji, `**` et `` ` `` équilibrés, aucune adresse dans une traduction.
+  - Aucun secret dans le diff.
+- **Les nouvelles gardes de la fusion mordent** :
+
+  | Mutation | Résultat |
+  |---|---|
+  | Ancienne adresse de « Vos événements » | 2 rouges |
+  | Année N repassée en bleu | 1 rouge |
+  | `outils:` repassé à la coquille | 1 rouge |
+  | Appel de la coquille retiré | 1 rouge |
+
+- **Règles du dépôt :**
+  - `node scripts/i18n-check.js` passe (3 109 clés dans chaque langue). Les 580 clés employées existent toutes, y compris les clés composées.
+  - Aucun hexa dans les écrans, `page-outil.js` et les onglets ; l'icône `i-menu` existe.
+  - Contraste des cinq niveaux avec l'encre V5 : au moins 6,39:1 en texte sombre, 6,82:1 en blanc.
+  - Le test `[hidden]` et la police V5 sont verts.
+- **Horloge décalée** à J+0, J+60 et J+200 sur les 15 fichiers de test touchés (280 tests) : aucun vrai rouge. Le seul rouge est un artefact de la copie sans `.git`, et le même test est vert dans l'arbre.
+- **Hors fusion, sans régression :** le jeton de session est lu une fois au chargement, comme dans les anciennes pages de `main`.
+
+#### Fichiers lus
+
+- **Dans la plage :** les 5 écrans de `apps/yield/`, `shared/page-outil.js`, `shared/yieldflow-onglets.js`, `shared/temperature-calendrier.js`, `shared/theme.css`, `shared/ui.css`, `shared/i18n/{fr,en,es}.json`, `shared/README-ui-v5.md`, `docs/specs/spec-integration-v5-lot-{1,2}.md`, `tests/page-outil.test.js`, `tests/integration-v5-lot-2.test.js`, `tests/budget-ecran.test.js`, `tests/logement-nouveau-dom.test.js`, `tests/palette-niveaux.test.js`, `tests/marche-temperature-page.test.js`, `tests/v2-marche-aucune-ecriture-calendrier.test.js`, `tests/outils/banc-page.js`, `tests/outils/mesurer-pages-outils.js`.
+- **Lus à part, sans en faire le lieu d'un constat :**
+  - Tests : `tests/palette-bleue-prediction.test.js`, `tests/nav-i18n-cles.test.js`, `tests/integration-v5-lot-1.test.js` (à `279ab858`).
+  - Modules communs : `shared/nav.js`, `components/auth-guard.js`, `components/onboarding-banner.js`, `shared/supabase.js`, `shared/app-android.js`, `shared/compte-courant.js` et `shared/biens-vivants.js` (leurs exports).
+  - Écrans et styles : `apps/yield/evenements.html`, `pages/calendrier.html`, `components/sidebar.js`, `public/style.css`.
+  - Endpoints et outils : les gardes de `api/yield-exceptions.js` et `api/marche-comparables.js`, `scripts/i18n-check.js`.
+  - Documentation : `docs/specs/spec-palette-niveaux-bleue.md`, `docs/specs/spec-pages-v5.md`, `REVIEW.md`.
+- Les mutations ont été faites dans `/tmp/rv/arbre`, une copie tirée par `git archive`.
+
+```
+$ git -C /home/claude/hotesmart-yf-v5 status --short
+?? node_modules
+```
+
+### 14.6 Décisions de Thierry du 15 décembre 2026
+
+| Question | Décision |
+|---|---|
+| « Tarification dynamique » : changer de logement ne recharge rien en Pilotage et en Bilan (§12.4 point 7) | **Corriger dans ce lot** : le changement de logement relit l'écran, avec les gardes de `changerVue` ; en Exploration, rien ne change (« Afficher ») |
+| Le bandeau d'incitation sur ces écrans (§8 point 3) | **Le retirer de ces écrans**, comme sur les autres écrans V5 ; il reste sur les anciennes pages |
+| Les couleurs du marché et des comparables entrées dans la charte (§8 point 1) | **Validé** |
+
+### 14.7 Correctifs de la relecture 1 et décisions, sans nouvelle relecture des constats
+
+**Aucun constat de sécurité.** Les constats se corrigent sans nouvelle
+relecture (règle « une review par commit ») ; les décisions de Thierry (§14.6)
+sont du code neuf, relu avec les correctifs par la relecture 2, la dernière
+(deux relectures sans constat de sécurité).
+
+| Constat | Correctif |
+|---|---|
+| 1. Garde de `main` rouge, et à moitié vide | La page écrit N et N-1 comme `main` : `--mg-n: var(--text)`, `--mg-n1: var(--text2)` — l'encre, par le pont vers `--ink` et `--muted` du socle V5. Les jetons `--yf-annee-n` et `--yf-annee-n1` sortent de la charte. Le test de `main` remonte désormais chaque `var(--…)` jusqu'à sa valeur (charte, pont, ancien socle) avant de contrôler la teinte : il rougit sur trois mutations (jeton N-2 en bleu, N-1 vers `--info`, alias du pont vers un niveau). |
+| 2. Garde du bandeau perdue | Sans objet : le bandeau est retiré (§14.6), et avec lui la règle `--bandeau-h`. Remplacée par une garde : aucun écran V5 YieldFlow ne charge le bandeau, et le bloc `out-` ne décale plus le menu. |
+| 3. Outil de mesure faux | L'outil fournit `lireSession` et `estAppAndroid`, et confronte chaque module qu'il évalue à ses propres `import` : un nom non fourni arrête la mesure (« mesure refusée », code de sortie 1, aucun chiffre). Une page qui lève aussi. |
+| 4. Bandeau d'incitation | Décision de Thierry : retiré (§14.6). |
+| 5. Code et style sans emploi | **Trié.** Le bloc `out-` passe de 17 574 à 6 363 octets : 60 classes sans emploi et les alias de l'assistant de connexion (`--bg2`, `--green`, `--radius`, `--radius-lg`) sortent. `poserEtat` et `afficherRetour` sortent de `shared/page-outil.js`. Nouvelle garde : chaque classe du bloc doit être employée par un fichier du front. |
+| 6. Documentation | §2 et §3.4 disent le retrait de la section « Outils » et du bandeau ; `shared/README-ui-v5.md` décrit le bloc trié et le pont réel. |
+
+**Décision 1, mesurée** : un test monte l'écran, change de logement en
+Pilotage puis en Bilan (une relecture chacun, du bon logement), vérifie qu'une
+déclaration de période part alors sur le logement affiché, et qu'en
+Exploration rien ne part avant « Afficher ». Deux mutations le rougissent
+(écouteur retiré ; garde d'Exploration retirée).
+
+**Mesure du banc après correctifs** (outil réparé, réponses minimales) :
+« Le marché » et « Tarification dynamique » font 6 requêtes au chargement
+chacun — 2 appels `/api`, 2 lectures Supabase, 2 dictionnaires —, contre 10
+pour « Le marché » avec le bandeau (mesure de la relecture). Les mesures en
+conditions réelles se prennent à la recette (§14.4).
+
