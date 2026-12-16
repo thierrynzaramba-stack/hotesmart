@@ -2202,6 +2202,28 @@ ce qui existe réellement ».
 - Table absente ou lecture en panne : la page reste, **sans la couche**, et le
   dit (motif d'écran).
 
+**Ce qui est livré (étape 2, 16 décembre 2026)** — lecteur
+`lireLesNuits` dans `lib/marche/comparables-nuits.js`, appelé par
+`api/ecran/evenements.js` **avant** le calcul et attendu après (les deux se
+recouvrent) :
+- chaque nuit reçoit `comparables: { mediane, min, max, mesures, avec_prix,
+  indisponibles, motif }` **en euros**, comme `nuits[].prix` — ou `null` si
+  aucune ligne ne la couvre ;
+- la racine reçoit `comparables_releve: { releve_le, comparables }` (le relevé
+  le plus récent, `null` s'il n'y en a aucun) et `comparables_choisis` (le
+  nombre de comparables actifs du logement). ⚠ **C'est ce second nombre qui
+  sépare « pas encore relevé » (choisis > 0, relevé `null`) de « aucun
+  comparable choisi » (0)** : sans lui, un logement comme `06d26200-…` le
+  15 décembre aurait été envoyé vers « Choisir vos comparables » alors qu'il en
+  a cinq ;
+- lecture en panne : `comparables_indisponibles: 'lecture_impossible'`,
+  `comparables_choisis` et `comparables_releve` à `null`, toutes les nuits à
+  `null` — une panne ne se confond pas avec une absence, et aucun message de la
+  base ne sort ;
+- par nuit, le relevé le plus récent (deux relevés côte à côte si une purge a
+  échoué) ; curseur composite (nuit, relevé) ;
+- la liste sans calcul (dette 138) les porte aussi.
+
 ### 20.6 Inventaire
 
 Rien n'est retiré : la ligne est **ajoutée** à la place réservée au 4b. La
@@ -2223,8 +2245,11 @@ survol devient l'appui long, comme pour les séjours (4b).
 4. **`private, no-store`** : inchangé, avant le premier refus.
 5. **Statiques versionnés** : inchangé.
 6. **Lecture tronquée** : la lecture est paginée par curseur.
-7. **Budget** : **+1 requête** (une page) ; `Server-Timing` la compte. Le test
-   qui compte les appels de la page reste à 1.
+7. **Budget** : **+2 requêtes** — une page de nuits et le compte des
+   comparables choisis (la conception disait +1 : le compte est apparu au code,
+   pour distinguer « pas encore relevé » de « aucun choisi »). Les deux partent
+   en parallèle du calcul. `Server-Timing` les compte ; le test qui compte les
+   appels de la page reste à 1.
 8. **Mesure AVANT** (production, 14 décembre 2026, La bulle, `GET
    /api/ecran/evenements`) : **1 appel d'écran** (plus `/api/membres`,
    commun), **17 requêtes**, **204 515 octets** décodés (**15,4 Ko**

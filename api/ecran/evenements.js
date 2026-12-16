@@ -36,6 +36,7 @@ const { peutLire, peutEcrire } = require('../../lib/permissions')
 const { compterRequetes, requetesJusquIci } = require('../../lib/compte-requetes')
 const { sansArchives } = require('../../lib/biens-vivants')
 const { assemblerEcranEvenements, assemblerSansCalcul } = require('../../lib/yield/ecran-evenements')
+const { lireLesNuits: lireComparables } = require('../../lib/marche/comparables-nuits')
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 
@@ -70,6 +71,38 @@ async function lireCouches (userId, compte) {
     return { eteintes: [], lisibles: false }
   }
   return { eteintes: nettoyer(data && data.valeur && data.valeur.eteintes), lisibles: true }
+}
+
+// ─── LES COMPARABLES, NUIT PAR NUIT (4c, etape 2, spec §20.5) ───────────────
+// ⚠ UN RESUME LU, JAMAIS CALCULE ICI : `comparables_nuits` est ecrit par le
+// releve mensuel. Lu EN PARALLELE du calcul de l'ecran, il ne l'allonge pas.
+// ⚠ ISOLE ET DIT : table absente ou lecture en panne, la page reste — sans la
+// couche, avec un motif. Jamais un message de la base.
+async function comparablesDuBien (bienId, depuis) {
+  try {
+    return await lireComparables(supabase, bienId, { depuis })
+  } catch (e) {
+    console.error('[ecran/evenements] comparables :', e && e.message)
+    return null
+  }
+}
+
+/**
+ * Pose les comparables sur les nuits de l'ecran, et leur releve a la racine.
+ * ⚠ `null` PAR NUIT VEUT DIRE « pas de ligne pour cette nuit » : la page dit
+ * « pas encore releve » si `comparables_releve` existe, rien sinon. Une lecture
+ * en panne ne se confond pas avec une absence : `comparables_indisponibles`.
+ */
+function avecComparables (ecran, lu) {
+  if (!lu) {
+    return { ...ecran,
+      nuits: (ecran.nuits || []).map(n => ({ ...n, comparables: null })),
+      comparables_choisis: null, comparables_releve: null, comparables_indisponibles: 'lecture_impossible' }
+  }
+  return { ...ecran,
+    nuits: (ecran.nuits || []).map(n => ({ ...n, comparables: lu.parNuit.get(n.date) || null })),
+    comparables_choisis: lu.choisis,
+    comparables_releve: lu.releve }
 }
 
 function lireCorps (req) {
@@ -185,6 +218,8 @@ async function traiter (req, res, t0) {
   // Les nuits vendues se lisent par la cle du canal : sans elle, pas de calcul.
   if (!bien.provider_property_id) return sansCalcul('bien_non_raccorde')
 
+  // Lancee AVANT le calcul, attendue apres : les deux se recouvrent.
+  const lectureComparables = comparablesDuBien(bien.id, aujourdhui)
   let ecran
   try {
     ecran = await assemblerEcranEvenements(supabase, bien, compte, { aujourdHui: aujourdhui })
@@ -199,10 +234,16 @@ async function traiter (req, res, t0) {
       // ⚠ LE SELECTEUR SURVIT AUSSI A CETTE PANNE-LA : l'hote peut changer de
       // logement, et la page dit pourquoi celui-ci ne s'affiche pas.
       console.error('[ecran/evenements] liste sans calcul :', e2 && e2.message)
+      // La lecture des comparables se termine avant la reponse : rien ne
+      // tourne apres elle, et `Server-Timing` compte tout ce qui a ete lu.
+      await lectureComparables
       return sansCalcul('calcul_impossible')
     }
     // Pas de `calcule_a` : rien n'a ete calcule.
-    return rendre(200, { ...entete, bien: bien.id, droits_ecriture: droitsEcriture, couches, ...ecran })
+    // ⚠ LA LISTE SANS CALCUL GARDE LES COMPARABLES (spec §20.5) : ce ne sont
+    // pas des chiffres du moteur, ils ne tombent pas avec lui.
+    return rendre(200, { ...entete, bien: bien.id, droits_ecriture: droitsEcriture, couches,
+      ...avecComparables(ecran, await lectureComparables) })
   }
   return rendre(200, {
     ...entete,
@@ -210,7 +251,7 @@ async function traiter (req, res, t0) {
     droits_ecriture: droitsEcriture,
     calcule_a: new Date().toISOString(),
     couches,
-    ...ecran
+    ...avecComparables(ecran, await lectureComparables)
   })
 }
 

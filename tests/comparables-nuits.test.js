@@ -10,7 +10,7 @@ const fs = require('fs')
 const path = require('path')
 
 const {
-  resumerLesNuits, ecrireLesNuits, calendriersDuCache, PRIX_MIN, MOTIF_PEU_DE_PRIX
+  resumerLesNuits, ecrireLesNuits, calendriersDuCache, lireLesNuits, PRIX_MIN, MOTIF_PEU_DE_PRIX
 } = require('../lib/marche/comparables-nuits')
 const { cleCanonique } = require('../lib/airroi/client')
 const { releverSiDu } = require('../lib/marche/comparables-releves')
@@ -577,4 +577,105 @@ test('avec --go, un lot plus recent en place n est pas remplace', () => {
 
 test('le rattrapage refuse une base qu il ne sait pas nommer', () => {
   assert.match(lire('scripts/resumer-comparables-nuits.js'), /nom !== 'PRODUCTION' && nom !== 'STAGING'/)
+})
+
+// ─── La lecture par l'ecran (etape 2) ──────────────────────────────────────
+
+// Un double qui APPLIQUE les filtres du lecteur, curseur compris, et le
+// plafond de PostgREST : un lecteur qui ne paginerait pas perdrait des lignes.
+function baseLecture ({ lignes = [], choisis = 0, erreurNuits = null, erreurCompte = null, plafond = 1000 } = {}) {
+  const vu = { pages: 0, filtres: [] }
+  return {
+    vu,
+    client: {
+      from (table) {
+        const f = { eq: {}, gte: null, or: null, limit: Infinity, head: false }
+        const q = {
+          select (cols, opts) { f.head = !!(opts && opts.head); return q },
+          eq (c, v) { f.eq[c] = v; return q },
+          gte (c, v) { f.gte = [c, v]; return q },
+          or (expr) { f.or = expr; vu.filtres.push(expr); return q },
+          order () { return q },
+          limit (n) { f.limit = n; return q },
+          then (ok, ko) {
+            if (table === 'comparables_retenus') {
+              return Promise.resolve(erreurCompte ? { count: null, error: erreurCompte } : { count: choisis, error: null }).then(ok, ko)
+            }
+            vu.pages++
+            if (erreurNuits) return Promise.resolve({ data: null, error: erreurNuits }).then(ok, ko)
+            let r = lignes.filter(l => l.property_id === f.eq.property_id && l.nuit >= f.gte[1])
+            if (f.or) {
+              const m = f.or.match(/^nuit\.gt\.(\S+),and\(nuit\.eq\.(\S+),releve_le\.gt\.(\S+)\)$/)
+              assert.ok(m, `curseur inattendu : ${f.or}`)
+              r = r.filter(l => l.nuit > m[1] || (l.nuit === m[2] && l.releve_le > m[3]))
+            }
+            r = r.sort((a, b) => a.nuit.localeCompare(b.nuit) || a.releve_le.localeCompare(b.releve_le))
+            return Promise.resolve({ data: r.slice(0, Math.min(f.limit, plafond)), error: null }).then(ok, ko)
+          }
+        }
+        return q
+      }
+    }
+  }
+}
+const ligneNuit = (nuit, releve_le, o = {}) => ({
+  property_id: 'bien-A', nuit, releve_le, mediane_cents: 12800, min_cents: 9500, max_cents: 16000,
+  comparables_mesures: 8, comparables_avec_prix: 7, indisponibles: 5, comparables_total: 8, motif: null, ...o
+})
+const joursDepuis = (d, n) => Array.from({ length: n }, (_, i) => new Date(Date.parse(`${d}T00:00:00Z`) + i * 864e5).toISOString().slice(0, 10))
+
+test('LE TEST QUI COMPTE : le lecteur rend chaque nuit en EUROS, le releve et les comparables choisis', async () => {
+  const { client } = baseLecture({ lignes: [ligneNuit('2026-12-20', '2026-12-05'), ligneNuit('2026-12-21', '2026-12-05', { mediane_cents: null, min_cents: null, max_cents: null, comparables_avec_prix: 2, motif: MOTIF_PEU_DE_PRIX })], choisis: 8 })
+  const r = await lireLesNuits(client, 'bien-A', { depuis: '2026-12-16' })
+  assert.strictEqual(r.choisis, 8)
+  assert.deepStrictEqual(r.releve, { releve_le: '2026-12-05', comparables: 8 })
+  assert.deepStrictEqual(r.parNuit.get('2026-12-20'), { mediane: 128, min: 95, max: 160, mesures: 8, avec_prix: 7, indisponibles: 5, motif: null })
+  assert.deepStrictEqual(r.parNuit.get('2026-12-21'), { mediane: null, min: null, max: null, mesures: 8, avec_prix: 2, indisponibles: 5, motif: MOTIF_PEU_DE_PRIX },
+    'une mediane absente garde son motif jusqu a la page')
+})
+
+test('LE TEST QUI COMPTE : au-dela d une page, rien ne se perd — curseur composite (nuit, releve)', async () => {
+  // Deux releves cote a cote (purge en echec) sur 400 nuits : 800 lignes,
+  // plus d'une page, et des nuits coupees en deux en bout de page.
+  const lignes = []
+  for (const d of joursDepuis('2026-12-16', 400)) lignes.push(ligneNuit(d, '2026-11-05', { mediane_cents: 10000 }), ligneNuit(d, '2026-12-05'))
+  const { client, vu } = baseLecture({ lignes, plafond: 1000 })
+  const r = await lireLesNuits(client, 'bien-A', { depuis: '2026-12-16' })
+  assert.strictEqual(r.parNuit.size, 400, `nuits perdues : ${400 - r.parNuit.size}`)
+  assert.ok(vu.pages >= 2, 'la lecture n a pas pagine')
+  // ⚠ PAR NUIT, LE PLUS RECENT : aucune nuit ne garde la mediane de novembre.
+  assert.ok([...r.parNuit.values()].every(n => n.mediane === 128), 'une nuit garde le releve le plus ancien')
+  assert.deepStrictEqual(r.releve, { releve_le: '2026-12-05', comparables: 8 })
+})
+
+test('LE TEST QUI COMPTE : un curseur sur la seule nuit perdrait la seconde ligne d une nuit coupee', async () => {
+  // Contre-epreuve du curseur : 500 lignes exactement remplissent la premiere
+  // page et la coupent entre les deux releves d'une meme nuit.
+  const lignes = []
+  for (const d of joursDepuis('2026-12-16', 250)) lignes.push(ligneNuit(d, '2026-11-05', { mediane_cents: 10000 }), ligneNuit(d, '2026-12-05'))
+  lignes.push(ligneNuit('2027-08-23', '2026-11-05', { mediane_cents: 10000 }), ligneNuit('2027-08-23', '2026-12-05'))
+  const { client, vu } = baseLecture({ lignes })
+  const r = await lireLesNuits(client, 'bien-A', { depuis: '2026-12-16' })
+  assert.strictEqual(r.parNuit.get('2027-08-23').mediane, 128)
+  assert.ok(vu.filtres.some(f => /and\(nuit\.eq\./.test(f)), 'le curseur n est pas composite')
+})
+
+test('aucun releve : `releve` null, `choisis` dit s il y a des comparables — « pas encore releve » n est pas « aucun choisi »', async () => {
+  const a = await lireLesNuits(baseLecture({ choisis: 5 }).client, 'bien-A', { depuis: '2026-12-16' })
+  assert.deepStrictEqual([a.choisis, a.releve, a.parNuit.size], [5, null, 0])
+  const b = await lireLesNuits(baseLecture({ choisis: 0 }).client, 'bien-A', { depuis: '2026-12-16' })
+  assert.deepStrictEqual([b.choisis, b.releve], [0, null])
+})
+
+test('une lecture en panne LEVE — l appelant decide, rien n est rendu a moitie', async () => {
+  await assert.rejects(lireLesNuits(baseLecture({ erreurNuits: { message: 'relation absente' } }).client, 'bien-A', { depuis: '2026-12-16' }), /lecture : relation absente/)
+  await assert.rejects(lireLesNuits(baseLecture({ erreurCompte: { message: 'timeout' } }).client, 'bien-A', { depuis: '2026-12-16' }), /comparables choisis : timeout/)
+  await assert.rejects(lireLesNuits(baseLecture().client, 'bien-A', { depuis: 'hier' }), /depuis invalide/)
+})
+
+test('le lecteur ne lit que les nuits a partir du jour demande, et que ce logement', async () => {
+  const { client } = baseLecture({ lignes: [ligneNuit('2026-12-10', '2026-12-05'), ligneNuit('2026-12-20', '2026-12-05'), { ...ligneNuit('2026-12-20', '2026-12-05'), property_id: 'bien-B', mediane_cents: 99900 }] })
+  const r = await lireLesNuits(client, 'bien-A', { depuis: '2026-12-16' })
+  assert.deepStrictEqual([...r.parNuit.keys()], ['2026-12-20'])
+  assert.strictEqual(r.parNuit.get('2026-12-20').mediane, 128)
 })
