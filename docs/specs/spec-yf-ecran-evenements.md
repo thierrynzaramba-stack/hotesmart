@@ -2378,3 +2378,37 @@ résumé** : leur relevé de décembre a été servi par une capture de calendri
 du 3 novembre, encore « fraîche » le 1er décembre — c'est la cause de la
 dette 198, dont c'est le second symptôme (mesure au registre). Ils n'auront
 pas de résumé par nuit avant le relevé de janvier.
+
+### 20.12 Review de l'étape 2 (16 décembre 2026)
+
+Review de `580659b99e1982b3bb4aba24c0cfa368ee79e88a` (le lecteur et l'écran) —
+arbre `/home/claude/hotesmart-4c2`, branche `yf-evenements-4c-etape2`, plage
+`d2deb7049aec36c4bb9aca47941616876d67968d..580659b99e1982b3bb4aba24c0cfa368ee79e88a`
+(5 fichiers). **Aucun constat de sécurité, aucun défaut réel en production.**
+Mesures de la review : la vraie bibliothèque supabase-js (sans réseau) produit
+`order=nuit.asc,releve_le.asc&limit=500`, le compte en `HEAD` avec
+`Prefer: count=exact`, et page 2
+`or=(nuit.gt.…,and(nuit.eq.…,releve_le.gt.…))` — syntaxe PostgREST documentée,
+curseur unique (clé primaire), boucle qui se termine ; la lecture part après le
+403, après le filtre du compte, des archives et du périmètre, et après le 404 ;
+aucun message de la base ne sort. Huit constats, corrigés en
+`ddcd061049b7cc20c900bc6c3cff483af4398d99` sans nouvelle review :
+
+| # | constat | correctif |
+|---|---|---|
+| 1 | le test du curseur composite ne coupait aucune nuit (paires pleines, pages de 500) : la mutation « curseur sur la nuit seule » restait verte | une nuit seule en tête décale tout d'une ligne ; le jeu d'essai vérifie que les 500ᵉ et 501ᵉ lignes sont les deux relevés d'une même nuit ; la mutation rougit |
+| 2 | le double triait tout seul : sans aucun tri, ou trié sur la nuit seule, le lecteur restait vert | le double ne trie que ce qu'on lui demande (sinon il rend à l'envers) et le test exige `nuit,releve_le` à chaque page |
+| 3 | le filtre `actif` du compte n'était gardé par aucun test | les deux doubles exigent `actif = true` ; un test compte 2 actifs sur 4 lignes |
+| 4 | l'attente de la lecture sur le chemin « tout tombe » n'était pas testée | lecture lente doublée : `Server-Timing` doit compter toutes les lectures ; la mutation sans `await` rougit |
+| 5 | une nuit couverte par le seul ancien lot (purge en échec) était servie sous la date et le nombre de comparables du nouveau | **le dernier relevé seulement**, comme le disait déjà §20.5 |
+| 6 | des comparables tous désactivés laissaient servir l'ancien lot, indéfiniment | plus aucun actif : rien n'est servi ; deux règles de lecture écrites pour la page (§20.5) |
+| 7 | §20.8 point 8 disait encore +1 requête et ~+16 Ko | +2 requêtes, ~+39 Ko mesurés (366 nuits, ~106 octets par nuit) |
+| 8 | un compte `null` sans erreur se lisait « aucun comparable » | il lève : un inconnu n'est pas 0 |
+
+Pour information (pas un défaut) : les 11 tests de
+`tests/ecran-evenements.test.js` passaient tous par la panne des comparables
+(leur double n'avait pas `gte`) ; il lit désormais sans panne.
+
+Après correctifs : suite complète 11265/11265 ; horloge décalée J+5, 60, 400
+sans rouge sur les fichiers touchés ; chaque mutation de la review rougit.
+
