@@ -3507,3 +3507,95 @@ aujourd'hui « Paramètres des sites » côté hôte : il changera avec le lot.
 
 **Inscrite au registre : dette 165** (`docs/kb/dettes-v1.md`, numéro donné
 par le chef de file le 2 décembre 2026).
+
+## 14. Lot 5 — le lien entre l'application Android et le site (16 décembre 2026)
+
+**Ce que c'est.** L'application du Play Store (`com.hotesmart.app`, paquet
+fabriqué par PWABuilder — `docs/specs/spec-pwa-lot5-play-store.md`, question
+Q11, branche `pwa-lot-5-play-store-spec`) ouvre le site dans Chrome en
+Trusted Web Activity, sur l'hôte `www.hotesmart.com` (saisi tel quel dans
+PWABuilder). Au lancement, Chrome lit
+`https://www.hotesmart.com/.well-known/assetlinks.json` (Digital Asset Links) :
+s'il y trouve le paquet ET l'empreinte du certificat qui a signé
+l'application installée, l'application s'ouvre en plein écran ; sinon, avec
+une barre d'adresse, comme un simple onglet.
+
+**Où ça vit.**
+- Contenu : `lib/pwa.js`, `assetLinks()`, `PAQUET_ANDROID`, `EMPREINTES_ANDROID`.
+- Service : `api/pwa.js?f=assetlinks`, en `application/json`, cache public
+  (même règle que le manifeste). Pas de nouvelle fonction Vercel.
+- Route : rewrite `/.well-known/assetlinks.json` dans `vercel.json`.
+- Garde-fous : `tests/pwa-assetlinks.test.js`.
+- Reviews : `docs/recette/reviews-pwa-lot5-assetlinks.md`.
+
+**Les trois empreintes** sont celles des clés de SIGNATURE D'APPLICATION que
+la Play Console affiche (page « Signature d'application », relevées le
+16 décembre 2026) — les clés de Google, qui signent les installations venues
+du Play Store, pistes de test interne et fermée comprises :
+1. la clé d'origine (« précédente », 15 décembre 2026) — c'est celle de
+   l'extrait JSON que la Play Console propose elle-même ;
+2. la clé en cours, partie classique ;
+3. la clé en cours, partie post-quantique (bêta Google).
+
+Ce sont des empreintes de certificats PUBLICS : elles sont faites pour être
+publiées.
+
+**La clé d'importation n'y est PAS, et c'est voulu** (review 1, constat 2).
+Créée par PWABuilder, elle signe chaque envoi à la Play Console (Google
+vérifie puis re-signe) — la perdre bloque les mises à jour jusqu'à sa
+réinitialisation. Mais parmi les applications INSTALLÉES, seul l'APK de test
+installé à la main la porte, et elle est gardée hors de chez Google (Google
+Drive de Thierry ; ses mots de passe dans son gestionnaire, jamais ouverts
+par une session). La déclarer ferait reconnaître comme HôteSmart toute
+application signée par elle le jour où elle fuirait. `tests/pwa-assetlinks.test.js`
+refuse son retour.
+
+Conséquences assumées : un APK installé à la main s'ouvre avec une barre
+d'adresse, et **le « partage interne d'applications » de la Play Console
+aussi** (Google le signe avec une clé à part). Les testeurs passent par la
+piste de test interne ou fermée.
+
+**Quand ce fichier doit changer — deux cas opposés** (review 1, constat 1,
+sécurité) :
+- **Google change la clé de signature d'application** : relever la nouvelle
+  empreinte sur la même page de la Play Console et l'AJOUTER, sans retirer
+  l'ancienne — une application déjà installée peut encore porter l'ancienne.
+- **La clé d'importation est réinitialisée** (perdue ou volée) : rien à
+  ajouter ici, puisqu'elle n'y figure pas. Et si un jour elle y a été
+  ajoutée, l'ancienne empreinte se RETIRE : la garder laisserait un APK signé
+  par le voleur se faire reconnaître pour `www.hotesmart.com`, et capter les
+  liens reçus par e-mail ou SMS.
+
+Un retour en arrière vers un ancien déploiement sert les empreintes de ce
+déploiement-là : après un changement de clé, ne pas revenir avant lui.
+
+**Le paquet existe en deux copies** — `shared/app-android.js` (module ES,
+reconnaissance de l'application dans les pages) et `lib/pwa.js` (CommonJS) —
+parce qu'un module CommonJS ne peut pas importer un module ES. Le test les
+compare. Les empreintes, elles, n'ont qu'un exemplaire de contrôle (celle de
+l'extrait Play Console, dans le test) : une faute de frappe sur les deux
+autres passerait les tests.
+
+**Le seul vrai recoupement des empreintes** est la Play Console elle-même :
+le 16 décembre 2026, les trois valeurs ont été relevées par le BOUTON DE
+COPIE de la page « Signature d'application » (aucune saisie à la main), et
+celle de l'extrait JSON proposé par la page est identique à la première. À
+refaire de la même façon à chaque changement de clé.
+
+**Vérification après mise en production — ce que chaque contrôle prouve.**
+- L'outil de Google
+  `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://www.hotesmart.com&relation=delegate_permission/common.handle_all_urls`
+  prouve que le fichier est servi et lisible par Google. Il rend les
+  empreintes telles qu'elles sont servies : il ne voit pas une faute de
+  frappe.
+- Sur un téléphone où l'application vient de la piste de test (Android 12 et
+  plus) : `adb shell pm get-app-links com.hotesmart.app` doit dire `verified`
+  pour `www.hotesmart.com`, et l'application doit s'ouvrir sans barre
+  d'adresse. Cela prouve qu'AU MOINS une empreinte est juste — celle du
+  certificat qui a signé l'installation de CE téléphone — pas les autres.
+
+**Conséquence à connaître.** Une fois les liens vérifiés, un lien
+`https://www.hotesmart.com/...` reçu par e-mail ou SMS s'ouvre dans
+l'application. Les pages de redirection sans `nav.js` y perdent la mémoire de
+l'application : c'est la dette 197, à solder avant l'envoi à Google, et à
+recetter sur le téléphone avec le retour du paiement Stripe.
