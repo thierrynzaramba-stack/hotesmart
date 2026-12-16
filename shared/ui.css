@@ -358,6 +358,16 @@ h1, h2, h3, p { margin: 0; }
    (…) · Voir l'original » sous le texte, dans la bulle — la bascule agit sur
    sa bulle seule. Le style de la mention est celui des avis. */
 .bulle .avt-mention { margin-top: 6px; }
+/* Les photos d'un message (spec-messages-photos.md §4.3) : vignettes dans la
+   bulle, au-dessus du texte ; l'etat quand la photo n'est pas (encore) la. */
+.bulle__photos { display: flex; flex-wrap: wrap; gap: 6px; }
+.bulle__photos:not(:last-child) { margin-bottom: 6px; }
+.bulle__photo { display: block; padding: 0; border: 0; background: none; border-radius: 8px; overflow: hidden; cursor: zoom-in; }
+.bulle__photo img { display: block; max-width: 220px; max-height: 220px; width: auto; height: auto; object-fit: cover; }
+.bulle__photo--etat { cursor: default; padding: 10px 12px; border: 1px dashed var(--border); font-size: var(--fs-caption); color: var(--muted); white-space: normal; }
+.photo-plein { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--scrim); cursor: zoom-out; }
+.photo-plein img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+.photo-plein__fermer { position: absolute; top: calc(12px + env(safe-area-inset-top)); inset-inline-end: 12px; width: 40px; height: 40px; border-radius: var(--radius-pill); border: 0; background: var(--surface); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .bulle-meta { align-self: flex-end; display: flex; align-items: center; gap: 5px; font-size: var(--fs-caption); color: var(--muted); margin: 2px 4px 8px; }
 .bulle-meta--voyageur { align-self: flex-start; }
 .bulle-meta .icon { width: 13px; height: 13px; }

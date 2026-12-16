@@ -53,8 +53,12 @@ const { demarrerPassage } = require('../lib/metriques-cron')
 const { ecrireLePassage, purgerSiDue: purgerLesMesures,
         ECRITURE_MAX_MS, PURGE_MAX_MS } = require('../lib/cron-stats')
 const { sansArchives } = require('../lib/biens-vivants')
+const { copierPieces } = require('../lib/messages/pieces')
 // Meme mur que le cycle principal (`maxDuration` 60 s, vercel.json).
 const MUR_MESURE_MS = 59000
+// La copie des photos s'arrete ici, compte depuis le debut du passage : la
+// mesure (ecriture 2,5 s + purge 3 s) garde sa place avant le mur.
+const ECHEANCE_PIECES_MS = 50000
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 
@@ -227,6 +231,24 @@ module.exports = async function handler (req, res) {
                   : 'ils passeront en tete a la prochaine passe'))
   }
 
+  // ─── LES PHOTOS DES MESSAGES (spec-messages-photos.md §4.2) ───────────────
+  // APRES l'import, dans le meme passage : une photo que l'import vient de
+  // noter est copiee tout de suite, pas dix minutes plus tard.
+  // ⚠ BORNEE PAR LE TEMPS DU PASSAGE : elle s'arrete a `ECHEANCE_PIECES_MS`,
+  // ce qui laisse a la mesure du passage (au plus 5,5 s) sa place avant le mur
+  // de 59 s. Au plus 20 pieces : le reste attend le passage suivant.
+  // ⚠ ELLE NE LEVE PAS, et une panne ici n'efface rien de l'import.
+  let pieces = null
+  try {
+    pieces = await chrono.mesure('copie_pieces', () => copierPieces(supabase, { echeance: t0 + ECHEANCE_PIECES_MS }))
+    if (pieces && (pieces.echecs || pieces.abandonnees)) {
+      console.warn(`[cron-messages] photos : ${pieces.copiees} copiee(s), ${pieces.echecs} a reessayer, ${pieces.abandonnees} abandonnee(s)`)
+    }
+  } catch (err) {
+    console.error('[cron-messages] copie des photos :', err.message)
+    results.errors.push({ tache: 'copie_pieces', error: err.message })
+  }
+
   const bilan = {
     biens: aImporter.length,
     traites,
@@ -234,6 +256,8 @@ module.exports = async function handler (req, res) {
     aboutis,
     importes: results.messagesImportes || 0,
     abstentions: results.messagesImportAbstentions || 0,
+    photos: pieces ? { copiees: pieces.copiees, a_reessayer: pieces.echecs, abandonnees: pieces.abandonnees,
+      ...(pieces.motif ? { motif: pieces.motif } : {}) } : null,
     erreurs: results.errors.length,
     ms: Date.now() - t0
   }

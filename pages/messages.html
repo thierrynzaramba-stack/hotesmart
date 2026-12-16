@@ -143,6 +143,14 @@
          à UNE conversation et ne se montre que dans la sienne. -->
     <p class="caption muted" style="margin: 0; padding: 0 20px 10px" data-bind="info-etat" role="status" hidden></p>
   </section>
+  <!-- La photo d'un message en grand (spec-messages-photos.md §4.3) : un clic
+       ou Echap la ferme. -->
+  <div class="photo-plein" data-bind="photo-plein" role="dialog" aria-modal="true" data-i18n-attr="aria-label:messages.photo.alt" hidden>
+    <button type="button" class="photo-plein__fermer" data-photo-fermer data-i18n-attr="aria-label:messages.photo.fermer">
+      <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-close"/></svg>
+    </button>
+    <img alt="">
+  </div>
 </main>
 
 <aside class="msg-tiroir" data-bind="tiroir" hidden aria-labelledby="h-tiroir">
@@ -188,6 +196,9 @@ import { confirmerDansLaPage, OCCUPEE } from '/shared/confirmer.js'
 // que les avis — traduction visible, original masque, « Traduit (espagnol) ·
 // Voir l'original » —, partage, jamais recopie. La page ne traduit rien.
 import { paire as paireTraduite, mention as mentionTraduite, installer as installerTraductions, basculer as basculerTraduction } from '/shared/avis-traduction.js'
+// Les photos d'un message (spec-messages-photos.md §4.3) : rendu et regles de
+// relecture partages, testes sans navigateur.
+import { htmlDesPieces, piecesARelire, poserPieces, ERREUR_EXPIRATION_APRES_MS } from '/shared/messages-pieces.js'
 
 initErrorHandler()
 const t = (k, v) => I18n.t(k, v)
@@ -221,10 +232,37 @@ const originauxAffiches = new Set()
 // `pre-wrap`, un retour a la ligne s'y verrait (recette 5 du lot « delai de
 // reponse IA », tests/delai-reponse-ia-messages.test.js).
 function contenuDeBulle (m) {
+  // Les photos d'abord, puis le texte (un message sans texte n'a que sa photo).
+  const photos = htmlDesPieces(m && m.pieces, { esc, t })
   const trad = m && m.traduction && typeof m.traduction.texte === 'string' && m.traduction.texte.trim() ? m.traduction : null
-  if (!trad) return esc((m && m.body) || '')
+  if (!trad) return photos + esc((m && m.body) || '')
   const cle = cleDeZone(m)
-  return `<div class="msg-traduit" data-trad-zone="${cle}">${paireTraduite(m.body || '', trad, (x) => esc(x))}${mentionTraduite({ public: trad }, cle, t, langueLue())}</div>`
+  return `${photos}<div class="msg-traduit" data-trad-zone="${cle}">${paireTraduite(m.body || '', trad, (x) => esc(x))}${mentionTraduite({ public: trad }, cle, t, langueLue())}</div>`
+}
+// Pose les photos rendues par `pieces=1` (spec-messages-photos.md §4.3) : la
+// copie arrive apres le message, et les adresses vivent une heure. Un fil
+// tenu en main n'est pas repeint : la relecture suivante le fera.
+function appliquerPieces (c, liste) {
+  if (String(etat.ouverte) !== String(c.bookId)) return
+  c._piecesLuesLe = Date.now()
+  if (!poserPieces(c.messages, liste)) return
+  if (filEnMain()) { direct.piecesDifferees = true; return }
+  direct.piecesDifferees = false
+  repeindreSansPastille()
+}
+// La photo en grand : un calque, ferme au clic ou a Echap.
+function ouvrirPhoto (url) {
+  const calque = $('[data-bind="photo-plein"]')
+  if (!calque || !/^https:\/\//i.test(String(url || ''))) return
+  calque.querySelector('img').src = url
+  calque.hidden = false
+  calque.querySelector('[data-photo-fermer]').focus()
+}
+function fermerPhoto () {
+  const calque = $('[data-bind="photo-plein"]')
+  if (!calque || calque.hidden) return
+  calque.hidden = true
+  calque.querySelector('img').removeAttribute('src')
 }
 // Apres un rendu du fil : les originaux que l'hote avait demandes.
 function reappliquerOriginaux (deroule) {
@@ -378,6 +416,8 @@ async function charger () {
       // L'instant de la lecture, horloge SERVEUR : le point de depart du fil en direct.
       etat.luLe = r.lu_le || null
       for (const c of etat.conversations) c._luLe = etat.luLe
+      // L'heure ou les adresses des photos ont ete signees (elles vivent 1 h).
+      for (const c of etat.conversations) c._piecesLuesLe = Date.now()
       etat.hasMore = r.has_more === true
       etat.nextBefore = r.next_before != null ? r.next_before : null
       etat.nextBeforeId = r.next_before_id || null
@@ -605,6 +645,7 @@ async function chargerPageSuivante () {
     for (const c of r.conversations || []) {
       if (connus.has(String(c.bookId))) continue
       c._luLe = r.lu_le || null
+      c._piecesLuesLe = Date.now()
       etat.conversations.push(c)
     }
     etat.hasMore = r.has_more === true
@@ -4295,6 +4336,10 @@ const direct = {
   // traduction posee pendant que l'hote tenait le fil, a repeindre.
   traductionsDemandeesLe: 0,
   traductionsDifferees: false,
+  // Les photos du fil (spec-messages-photos.md §4.3) : la derniere demande
+  // `pieces=1`, au plus une par minute.
+  piecesDemandeesLe: 0,
+  piecesDifferees: false,
   generation: 0,           // change à chaque changement de fil : la réponse d'avant est jetée
   // Propositions closes ou retirées par la page, avec le NUMÉRO du retrait
   // (reviews 1 et 2) : une réponse lue AVANT le retrait ne les ressuscite pas,
@@ -4337,6 +4382,10 @@ async function relireDirect () {
   if (c) {
     params.set('fil', String(c.bookId))
     if (demanderTraductions(c)) params.set('traductions', '1')
+    if (piecesARelire(c, { demandeesLe: direct.piecesDemandeesLe })) {
+      direct.piecesDemandeesLe = Date.now()
+      params.set('pieces', '1')
+    }
     // Le curseur d'insertion rendu par le serveur ; au premier cycle d'un fil,
     // l'instant de la lecture de la liste (review 1, constat 3).
     params.set('depuis', c._curseur || recul(c._luLe || etat.luLe))
@@ -4347,10 +4396,14 @@ async function relireDirect () {
     montrerPanneDirect(false)
     // Règle 6 : la réponse d'un fil qu'on a quitté entre-temps est jetée.
     if (generation !== direct.generation) return
+    // Les photos AVANT les messages neufs : un repeint se fait avec des
+    // adresses fraiches.
+    if (c && Array.isArray(r.pieces)) appliquerPieces(c, r.pieces)
     if (c && Array.isArray(r.messages)) appliquerFil(c, r, lueA)
     if (c && Array.isArray(r.traductions)) appliquerTraductions(c, r.traductions)
     // Une traduction posee pendant que l'hote tenait le fil : repeinte des qu'il l'a lache.
     if (c && direct.traductionsDifferees && !filEnMain()) { direct.traductionsDifferees = false; repeindreSansPastille() }
+    if (c && direct.piecesDifferees && !filEnMain()) { direct.piecesDifferees = false; repeindreSansPastille() }
     if (r.dernier) await traiterDernier(r.dernier)
     if (direct.differe) rafraichirFil()
   } catch (e) {
@@ -4430,9 +4483,16 @@ async function relireListe (dernier) {
   const neuves = []
   for (const n of r.conversations || []) {
     const ancienne = parId.get(String(n.bookId))
-    if (!ancienne) { neuves.push(n); continue }
+    // ⚠ L'heure des photos ne se pose que sur une conversation NEUVE : une
+    // ancienne garde ses messages (et leurs adresses) d'avant la relecture.
+    if (!ancienne) { n._piecesLuesLe = Date.now(); neuves.push(n); continue }
     // Les messages se FONDENT : une bulle locale ou un message deja lu en
     // direct ne disparait pas parce que la liste est relue.
+    // ⚠ LES PHOTOS DES MESSAGES GARDES GARDENT LEURS ADRESSES (review 1,
+    // constat 7, choix motive) : les remplacer par celles de la liste relue
+    // ferait RETELECHARGER chaque image affichee (une adresse neuve est une
+    // autre ressource pour le navigateur), a chaque message arrive ailleurs.
+    // La signature de la relecture sert aux conversations NEUVES.
     const messages = fusionnerMessages(ancienne.messages, n.messages).messages
     Object.assign(ancienne, n, { messages, readAt: ancienne.readAt && n.readAt
       ? (new Date(ancienne.readAt) > new Date(n.readAt) ? ancienne.readAt : n.readAt)
@@ -4473,6 +4533,9 @@ function changerDeFilDirect () {
   // rien a repeindre de l'ancien (review 2, constat 6).
   direct.traductionsDemandeesLe = 0
   direct.traductionsDifferees = false
+  // Et ses propres photos (review 1, constat 8).
+  direct.piecesDemandeesLe = 0
+  direct.piecesDifferees = false
   montrerPastille(false)
   planifierDirect()
 }
@@ -4535,6 +4598,23 @@ async function init () {
   // « Voir l'original » / « Voir la traduction » : une bascule deleguee sur le
   // fil, qui survit aux repeints (shared/avis-traduction.js).
   installerTraductions($('[data-list="fil"]'), t)
+  // Les photos : un clic sur une vignette l'ouvre en grand ; une image qui ne
+  // se charge plus (adresse expiree, sortie de veille) fait redemander les
+  // photos du fil au cycle suivant du direct.
+  $('[data-list="fil"]').addEventListener('click', (ev) => {
+    const b = ev.target && ev.target.closest ? ev.target.closest('[data-photo]') : null
+    if (b) ouvrirPhoto(b.dataset.photo)
+  })
+  $('[data-list="fil"]').addEventListener('error', (ev) => {
+    if (!ev.target || !ev.target.matches || !ev.target.matches('img[data-photo-img]')) return
+    // ⚠ SEULEMENT SI LES ADRESSES PEUVENT AVOIR EXPIRE (review 1, constat 2) :
+    // une image qui echoue avec des adresses toutes fraiches echouerait
+    // encore, et chaque relecture la re-signerait et la repeindrait.
+    const c = conversationOuverte()
+    if (c && Date.now() - (Number(c._piecesLuesLe) || 0) >= ERREUR_EXPIRATION_APRES_MS) c._piecesLuesLe = 0
+  }, true)
+  $('[data-bind="photo-plein"]').addEventListener('click', fermerPhoto)
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') fermerPhoto() })
   // …et la page retient lesquelles montrent l'original (apres la bascule du
   // module, qui vient d'ecrire l'etat sur le bouton).
   $('[data-list="fil"]').addEventListener('click', (ev) => {
