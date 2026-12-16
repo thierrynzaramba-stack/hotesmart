@@ -3,6 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- ⚠ L'APPLICATION ANDROID SE NOTE AVANT TOUT RENVOI (dette 197). Ouverte en
+     premier dans l'application (lien d'un e-mail, d'un SMS), cette page est le
+     seul document dont le référent dit `android-app://…` : après le renvoi, la
+     page suivante ne le voit plus, et montrerait offres et paiement. Même règle
+     que shared/app-android.js ; même texte dans chaque page de renvoi, exigé par
+     tests/app-android-renvois.test.js. Placé AVANT tout renvoi, meta compris. -->
+<script>(function () { try { var r = String(document.referrer || ''), a = 'android-app://com.hotesmart.app'; if (r === a || r.indexOf(a + '/') === 0) sessionStorage.setItem('hs_app_android', '1') } catch (e) {} })()</script>
 <title>HôteSmart</title>
 <!-- « SERRURES » N'EST PLUS UN ÉCRAN depuis la refonte V5 des Réglages, étape 3
      (docs/specs/spec-reglages-v5.md §15.2). Cette page n'est plus qu'un renvoi

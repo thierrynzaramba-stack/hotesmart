@@ -446,10 +446,12 @@ test('Q3 : `#stripe` amène à la carte Stripe', async () => {
   assert.deepEqual(sans.journal.defilements, [])
 })
 
-// Le script d'un renvoi, exécuté avec une adresse donnée.
+// Le script d'un renvoi, exécuté avec une adresse donnée. C'est celui qui
+// appelle `location.replace(` : depuis la dette 197, un premier script note
+// l'application Android (tenu par tests/app-android-renvois.test.js).
 function renvoi (fichier, adresse) {
   const html = lire(fichier)
-  const code = html.match(/<script>([\s\S]*?)<\/script>/)[1]
+  const code = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(s => s.includes('location.replace('))
   const u = new URL(adresse, 'https://hotesmart.test')
   const vers = []
   const location = { search: u.search, hash: u.hash, replace: (x) => vers.push(x) }
