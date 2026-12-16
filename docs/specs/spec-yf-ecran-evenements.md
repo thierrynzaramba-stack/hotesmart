@@ -2319,3 +2319,18 @@ d'`origin/main`, `ENV_FILE` de production), lu avant tout geste ;
 logements. Sans rattrapage, la table se remplit d'elle-même au prochain relevé
 mensuel de chaque logement (un par passage du cron) — le rattrapage ne fait
 qu'avancer ce moment, sans rien payer.
+
+**Rattrapage de production, fait le 15 décembre 2026** (Thierry, depuis le
+Mac ; copie détachée d'`origin/main` `bb5501ff`, supprimée sans `--force`
+ensuite). Le seul fichier d'environnement de la machine, `.env.local`, a
+d'abord été identifié **PRODUCTION** par `nomDeLaBase`, sans rien afficher.
+À blanc puis `--go` : 3 logements à comparables actifs ; `efe1daf1-…` :
+5 calendriers sur 6, relevé du 2026-12-01, **365 nuits écrites**, toutes avec
+médiane ; `091d9abf-…` et `06d26200-…` : aucun calendrier de moins de
+28 jours, rien écrit. Contrôle SQL : 365 nuits, 1 logement, du 2026-12-01 au
+2027-11-30, `releve_le` unique 2026-12-01, 365 avec médiane,
+`comparables_total` 5, au plus 5 indisponibles. **Les deux logements sans
+résumé** : leur relevé de décembre a été servi par une capture de calendrier
+du 3 novembre, encore « fraîche » le 1er décembre — c'est la cause de la
+dette 198, dont c'est le second symptôme (mesure au registre). Ils n'auront
+pas de résumé par nuit avant le relevé de janvier.
