@@ -278,6 +278,11 @@
 .yfe-sejour--vendue.yfe-sejour--a2 { background: color-mix(in srgb, var(--sejour) 40%, var(--surface)); color: var(--ink); }
 .yfe-sejour--vendue.yfe-sejour--a3 { background: color-mix(in srgb, var(--sejour) 25%, var(--surface)); color: var(--ink); }
 .yfe-sejour--vide, .yfe-sejour--avant, .yfe-sejour--a_venir, .yfe-sejour--occupee { color: var(--muted); }
+/* 4c : la ligne « C » des comparables — GRISE, JAMAIS une couleur de niveau
+   (registre, maquette) : c'est le marché, pas un prix de l'hôte. */
+.yfe-sejour--comp { background: var(--surface-2); color: var(--ink); font-weight: var(--fw-regular); }
+.yfe-sejour--comp .yfe-sejour__an { padding: 0 4px; border-radius: 4px; background: var(--line); color: var(--ink); }
+.yfe-sejour--comp-non_releve { background: transparent; }
 /* Une barre CONTINUE : elle traverse l'espace entre deux cases — rembourrage
    (6) + bord (2) + la moitié de l'espace (3). Coupée au bord d'une semaine,
    elle reste carrée sans déborder ; arrondie à ses vraies extrémités seules. */
@@ -309,6 +314,8 @@
 .yfe-couche--a2 .yfe-couche__pastille { background: color-mix(in srgb, var(--sejour) 40%, var(--surface)); }
 .yfe-couche--a3 .yfe-couche__pastille { background: color-mix(in srgb, var(--sejour) 25%, var(--surface)); }
 .yfe-couche[aria-pressed="false"] .yfe-couche__pastille { background: transparent; border: 1px solid var(--muted); }
+/* 4c : la pastille des comparables, grise comme sa ligne. */
+.yfe-couche--comp .yfe-couche__pastille { background: var(--line); }
 
 /* ---------- Téléphone : la même grille, 7 colonnes de 150 px qui défilent
    (registre §1 : pas de composant linéaire). ---------- */

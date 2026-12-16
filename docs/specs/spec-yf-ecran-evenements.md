@@ -2441,3 +2441,42 @@ production sur La bulle : un autre logement, une autre base — les deux mesures
 ne se soustraient pas. Le surcoût se lit donc dans la même réponse, avec et
 sans les champs du lot.
 
+### 20.14 Étape 3, la page : ce qui est livré (17 décembre 2026)
+
+Tout dans `shared/yield-evenements-rendu.js` (module commun ordinateur et
+téléphone), sans un appel de plus :
+- **la ligne « C »** de chaque nuit, **dernière de la pile**, sous les années
+  passées : « 128 € · 63 % » (médiane, part indisponible arrondie) ; « 63 % »
+  seul sans médiane ; vide sur une nuit non couverte. **Grise** (`--surface-2`,
+  lettre sur `--line`), jamais une couleur de niveau ni de séjour — un test le
+  garde. ⚠ **La lettre « C » ne s'écrit que le lundi**, comme l'année des autres
+  lignes (registre §1 : la ligne se lit sur la semaine) — à valider en recette ;
+- **le survol** (`title`) et, au toucher, **le détail de la nuit** (le
+  téléphone n'a pas de survol) disent la phrase entière : « Mes 8 comparables ·
+  prix médian affiché 128 € (95 €–160 €) · 63 % indisponibles (réservées,
+  fermées ou bloquées par un séjour minimum) · vous êtes plus cher · relevé le
+  5 décembre » ; le nom accessible de la case la porte aussi ;
+- **le verdict** (C3) : écart du prix de la nuit (`nuits[].prix`) à la
+  médiane, strictement sous −8 % « moins cher », strictement au-dessus de +8 %
+  « plus cher », sinon « dans le marché » ; **prix inconnu : pas de verdict** ;
+- **la pastille** « Mes comparables (8) · relevé le 5 déc. » (ou « · pas encore
+  relevé »), clé `comparables`, allumée par défaut, gardée par personne comme
+  celles des années ; sans année passée, elle tient la barre seule ;
+- **les quatre cas de la réponse**, dans l'ordre de §20.5 : panne → une phrase,
+  ni ligne ni pastille ; `comparables_choisis === 0` → ni ligne ni pastille, et
+  « Aucun comparable choisi pour ce logement. Choisir vos comparables » (lien
+  vers `/apps/yield/comparables?bien=…`) ; choisis mais pas encore relevés →
+  pastille « pas encore relevé » et lignes vides ; **champs absents** (écran
+  sans nuits, cache d'une version d'avant) → **rien**, jamais « aucun choisi » ;
+- **relevé de plus de 45 jours** (strictement) : « Vos comparables ont été
+  relevés le 20 septembre, il y a plus de 45 jours : leurs prix ont pu changer
+  depuis. » — l'âge se compte depuis `aujourdhui` de la réponse, pas l'horloge
+  du navigateur ;
+- **depuis le cache** : la ligne C reste (ce ne sont pas des réservations,
+  `pourLeCache` les garde) ; sans les séjours, la pile ne porte qu'elle ;
+- i18n fr, en, es (`yfe.comp_*`, `yfe.couche_comparables*`) ; la légende des
+  pastilles devient « Ce qui s'affiche sous chaque nuit ».
+
+**Performance** : aucun appel ni requête de plus (le test de budget de la page
+reste à 1 appel d'écran) ; les octets sont ceux de l'étape 2 (§20.13).
+

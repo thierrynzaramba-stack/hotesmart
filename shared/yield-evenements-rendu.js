@@ -676,6 +676,10 @@ export function phrasesDeLaNuit (j, e, data, fmt, eteintes = []) {
   // 4b : les séjours de la pile, en mots — au toucher (le téléphone n'a pas
   // de survol) comme au lecteur d'écran.
   out.push(...phrasesDeLaPile(pileDeLaNuit(j.date, e, data, eteintes, { occupee: !!n.vendue }), fmt))
+  // 4c : les comparables, en mots — au toucher (le téléphone n'a pas de
+  // survol), au clavier et au lecteur d'écran.
+  const comp = phraseComparables(ligneComparables(n, data, eteintes), data, fmt)
+  if (comp) out.push(comp)
   return out
 }
 
@@ -818,15 +822,136 @@ function rendreLigne (l, date, fmt) {
   return `<span class="${classes.join(' ')}"${titre ? ` title="${esc(titre)}"` : ''}>${an}${corps}</span>`
 }
 
+// ─── 4c : LES COMPARABLES, NUIT PAR NUIT (spec §20.4) ───────────────────────
+// ⚠ LE SERVEUR A TOUT LU : la page ne calcule que le pourcentage et le verdict,
+// à partir de ce que la réponse porte (`nuits[].comparables`,
+// `comparables_releve`, `comparables_choisis`). Rien n'est deviné.
+
+/** La clé de la couche, la même que le serveur (`COUCHES`). */
+export const COUCHE_COMPARABLES = 'comparables'
+/** Le verdict : moins de −8 % « moins cher », plus de +8 % « plus cher » (décision C3). */
+export const SEUIL_VERDICT = 0.08
+/** Au-delà, le relevé se signale (relevés refusés par le plafond, spec §20.4). */
+export const JOURS_RELEVE_ANCIEN = 45
+
+/**
+ * Où en sont les comparables de l'écran.
+ * ⚠ L'ORDRE DE LECTURE EST CELUI DE LA SPEC (§20.5, review de l'étape 2) :
+ * une panne d'abord ; puis « aucun comparable choisi » (0), qui passe avant
+ * tout relevé ; et des champs ABSENTS (écran sans nuits, réponse d'une autre
+ * version gardée en cache) ne valent jamais 0 — `null`, pas d'information.
+ * @returns null | 'indisponible' | 'aucun' | 'non_releve' | 'releve'
+ */
+export function etatComparables (data) {
+  if (!data || typeof data !== 'object') return null
+  if (data.comparables_indisponibles) return 'indisponible'
+  const n = data.comparables_choisis
+  if (!Number.isInteger(n) || n < 0) return null
+  if (n === 0) return 'aucun'
+  const r = data.comparables_releve
+  return r && typeof r.releve_le === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.releve_le) ? 'releve' : 'non_releve'
+}
+
+/**
+ * La ligne « C » d'une nuit, ou `null` quand il n'y a rien à dire (couche
+ * éteinte, aucun comparable, panne, nuit hors de l'écran).
+ * @returns null | { etat: 'non_releve' } | { etat: 'sans_mediane', part, c }
+ *   | { etat: 'mesure', part, c, verdict: null|'moins_cher'|'dans_le_marche'|'plus_cher' }
+ */
+export function ligneComparables (n, data, eteintes = []) {
+  const etat = etatComparables(data)
+  if (etat !== 'releve' && etat !== 'non_releve') return null
+  if (eteintes.includes(COUCHE_COMPARABLES) || !n) return null
+  const c = n.comparables
+  // Nuit non couverte (C4) : la ligne reste, vide, et le survol le dit.
+  if (etat === 'non_releve' || !c || typeof c !== 'object') return { etat: 'non_releve' }
+  const part = Number.isFinite(c.mesures) && c.mesures > 0 && Number.isFinite(c.indisponibles)
+    ? Math.round(100 * c.indisponibles / c.mesures) : null
+  if (!(typeof c.mediane === 'number' && c.mediane > 0)) return { etat: 'sans_mediane', part, c }
+  // ⚠ PRIX DE LA NUIT INCONNU : PAS DE VERDICT, jamais deviné (C3).
+  let verdict = null
+  if (typeof n.prix === 'number' && Number.isFinite(n.prix) && n.prix > 0) {
+    const ecart = (n.prix - c.mediane) / c.mediane
+    verdict = ecart < -SEUIL_VERDICT ? 'moins_cher' : ecart > SEUIL_VERDICT ? 'plus_cher' : 'dans_le_marche'
+  }
+  return { etat: 'mesure', part, c, verdict }
+}
+
+const dateLongue = (iso, fmt) => fmt.date(dateLocale(iso), { day: 'numeric', month: 'long' })
+
+/** La phrase de la ligne « C » : au survol, dans le détail de la nuit, et pour un lecteur d'écran. */
+export function phraseComparables (l, data, fmt) {
+  if (!l) return null
+  if (l.etat === 'non_releve') return fmt.t('yfe.comp_non_releve')
+  const r = data.comparables_releve
+  const nb = Number.isInteger(r && r.comparables) ? r.comparables : data.comparables_choisis
+  const morceaux = []
+  const part = l.part != null ? l.part : '—'
+  if (l.etat === 'mesure') {
+    morceaux.push(fmt.t('yfe.comp_phrase', {
+      n: nb, mediane: fmt.money(l.c.mediane),
+      min: l.c.min != null ? fmt.money(l.c.min) : '—', max: l.c.max != null ? fmt.money(l.c.max) : '—', part
+    }))
+    if (l.verdict) morceaux.push(fmt.t('yfe.comp_verdict_' + l.verdict))
+  } else {
+    morceaux.push(fmt.t('yfe.comp_phrase_sans_mediane', { n: nb, part }))
+  }
+  morceaux.push(fmt.t('yfe.comp_releve_le', { date: dateLongue(r.releve_le, fmt) }))
+  return morceaux.join(' · ')
+}
+
+function rendreLigneComparables (l, date, data, fmt) {
+  const classes = ['yfe-sejour', 'yfe-sejour--comp', 'yfe-sejour--comp-' + l.etat]
+  // La lettre sur le LUNDI seulement, comme l'année des autres lignes (registre §1).
+  const lettre = jourSemaine(date) === 0 ? `<span class="yfe-sejour__an" aria-hidden="true">${esc(fmt.t('yfe.comp_lettre'))}</span>` : ''
+  let corps = ''
+  if (l.etat === 'mesure') corps = fmt.t('yfe.comp_court', { mediane: fmt.money(l.c.mediane), part: l.part != null ? l.part : '—' })
+  else if (l.etat === 'sans_mediane') corps = fmt.t('yfe.comp_court_part', { part: l.part != null ? l.part : '—' })
+  const titre = phraseComparables(l, data, fmt)
+  return `<span class="${classes.join(' ')}"${titre ? ` title="${esc(titre)}"` : ''}>${lettre}`
+    + (corps ? `<span class="yfe-sejour__prix num">${esc(corps)}</span>` : '') + `</span>`
+}
+
+/** La pastille, les alertes et le renvoi des comparables, au-dessus du calendrier. */
+function couchesComparables (data, ui, fmt) {
+  const etat = etatComparables(data)
+  if (etat === 'indisponible') return { bouton: '', notes: [fmt.t('yfe.comp_indisponibles')], lien: '' }
+  if (etat === 'aucun') {
+    const id = typeof data.bien === 'string' ? data.bien : ''
+    const href = '/apps/yield/comparables' + (id ? '?bien=' + encodeURIComponent(id) : '')
+    return { bouton: '', notes: [], lien: `<p class="caption muted">${esc(fmt.t('yfe.comp_aucun'))} <a href="${esc(href)}">${esc(fmt.t('yfe.comp_choisir'))}</a></p>` }
+  }
+  if (etat !== 'releve' && etat !== 'non_releve') return { bouton: '', notes: [], lien: '' }
+  const eteintes = (ui.couches && ui.couches.eteintes) || []
+  const on = !eteintes.includes(COUCHE_COMPARABLES)
+  const r = data.comparables_releve
+  const nb = etat === 'releve' && Number.isInteger(r.comparables) ? r.comparables : data.comparables_choisis
+  const quand = etat === 'releve'
+    ? fmt.t('yfe.couche_comparables_releve', { date: fmt.date(dateLocale(r.releve_le), { day: 'numeric', month: 'short' }) })
+    : fmt.t('yfe.couche_comparables_non_releve')
+  const bouton = `<button type="button" class="yfe-couche yfe-couche--comp" data-couche="${COUCHE_COMPARABLES}" aria-pressed="${on}">`
+    + `<span class="yfe-couche__pastille" aria-hidden="true"></span>${esc(fmt.t('yfe.couche_comparables', { n: nb }) + ' · ' + quand)}</button>`
+  const notes = []
+  const auj = data.aujourdhui || (data.fenetre && data.fenetre.debut) || null
+  if (etat === 'releve' && typeof auj === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(auj)) {
+    const age = Math.round((Date.parse(auj + 'T00:00:00Z') - Date.parse(r.releve_le + 'T00:00:00Z')) / 864e5)
+    if (age > JOURS_RELEVE_ANCIEN) notes.push(fmt.t('yfe.comp_releve_ancien', { date: dateLongue(r.releve_le, fmt) }))
+  }
+  return { bouton, notes, lien: '' }
+}
+
 /**
  * LES PASTILLES DES ANNÉES (« Afficher dans chaque nuit ») : une par année
  * passée présente, avec son bilan sur la zone affichée. Le choix est gardé
  * par personne et par compte (S2) ; la page l'écrit, le serveur ne le devine
  * pas.
  */
-export function rendreCouches (e, ui, fmt) {
+export function rendreCouches (e, ui, fmt, data = null) {
   const annees = anneesValides(e)
-  if (!annees.length) return ''
+  // 4c : la pastille des comparables vit avec celles des années ; sans année
+  // passée, elle tient la barre seule.
+  const comp = couchesComparables(data, ui, fmt)
+  if (!annees.length && !comp.bouton && !comp.notes.length && !comp.lien) return ''
   const eteintes = (ui.couches && ui.couches.eteintes) || []
   const boutons = annees.map(a => {
     const cle = COUCHE_DU_RECUL[a.recul]
@@ -847,10 +972,12 @@ export function rendreCouches (e, ui, fmt) {
   // chaque toucher, et une région vivante déjà remplie y était réannoncée.
   // L'annonce se fait UNE fois, par la région de la page (`couches-annonce`).
   const echec = ui.couchesMessage ? `<p class="yfe-message">${esc(ui.couchesMessage)}</p>` : ''
+  notes.push(...comp.notes)
+  const tousBoutons = boutons + comp.bouton
   return `<div class="yfe-couches" role="group" aria-label="${esc(fmt.t('yfe.couches_aria'))}">`
-    + `<span class="small muted">${esc(fmt.t('yfe.couches_titre'))}</span>${boutons}`
-    + `<p class="caption muted yfe-couches__garde">${esc(fmt.t(garde))}</p>`
-    + notes.map(n => `<p class="caption muted">${esc(n)}</p>`).join('') + echec + `</div>`
+    + (tousBoutons ? `<span class="small muted">${esc(fmt.t('yfe.couches_titre'))}</span>${tousBoutons}`
+      + `<p class="caption muted yfe-couches__garde">${esc(fmt.t(garde))}</p>` : '')
+    + notes.map(n => `<p class="caption muted">${esc(n)}</p>`).join('') + comp.lien + echec + `</div>`
 }
 
 // ⚠ DEUX MODES POUR UNE CASE. En lecture, toucher une nuit ouvre son détail
@@ -887,13 +1014,19 @@ function rendreJour (j, e, data, sel, fmt) {
   const eteintes = sel.eteintes || []
   const nomAccessible = [fmt.date(d, { weekday: 'long', day: 'numeric', month: 'long' }), ...phrasesDeLaNuit(j, e, data, fmt, eteintes)].join(' · ')
   const pile = pileDeLaNuit(j.date, e, data, eteintes, { occupee: !!(n && n.vendue) })
+  // 4c : la ligne « C » TOUJOURS SOUS les années passées (spec §20.4), et
+  // présente même quand la pile ne l'est pas (écran peint depuis le cache :
+  // les comparables ne sont pas des réservations, ils s'y gardent).
+  const comp = ligneComparables(n, data, eteintes)
+  const lignes = (pile || []).map(l => rendreLigne(l, j.date, fmt))
+  if (comp) lignes.push(rendreLigneComparables(comp, j.date, data, fmt))
   return `<button type="button" class="${classes.join(' ')}" data-nuit="${esc(j.date)}"${etatDeLaCase(j, sel)} aria-label="${esc(nomAccessible)}">`
     + `<span class="yfe-jour__tete"><span class="yfe-jour__num num">${num}</span><span class="yfe-jour__mois">${esc(mois)}</span></span>`
     + `<span class="yfe-jour__corps">${corps}</span>`
     + (marques.length ? `<span class="yfe-jour__marques">${marques.map(m => `<span>${esc(m)}</span>`).join('')}</span>` : '')
     // ⚠ LA PILE EST DANS LE BOUTON MAIS MUETTE : le nom accessible de la case
     // dit déjà chaque ligne en mots ; la lire deux fois noierait la nuit.
-    + (pile ? `<span class="yfe-pile" aria-hidden="true">${pile.map(l => rendreLigne(l, j.date, fmt)).join('')}</span>` : '')
+    + (lignes.length ? `<span class="yfe-pile" aria-hidden="true">${lignes.join('')}</span>` : '')
     + `</button>`
 }
 
@@ -1528,7 +1661,7 @@ export function rendreListe (data, idx, ui, fmt, jourLong) {
           // 4b : les pastilles des années, au-dessus du calendrier qu'elles
           // remplissent (maquette) — pour tous, réglage ou non : c'est un
           // affichage.
-          + (e.actif ? rendreCouches(e, ui, fmt) + legende + rendreCalendrier(e, idx, data, sel, fmt) : `<p class="muted small">${esc(fmt.t('yfe.coupe_detail'))}</p>`)
+          + (e.actif ? rendreCouches(e, ui, fmt, data) + legende + rendreCalendrier(e, idx, data, sel, fmt) : `<p class="muted small">${esc(fmt.t('yfe.coupe_detail'))}</p>`)
           + message
           + (reglable ? rendreGestes(e, data, uiCarte, fmt) : '')
           + rendreCransDAvant(e, { ...uiCarte, ecrire: ecrire && e.actif }, fmt)
