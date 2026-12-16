@@ -11,12 +11,17 @@
 //
 // ⚠ PUBLIC PAR NATURE, ET C'EST POUR ÇA QU'IL N'A PAS DE GARDE. Ce qu'il sert
 // est identique pour tout le monde et ne dit rien d'aucun compte : le nom de
-// l'application, ses couleurs (lues dans shared/theme.css) et ses icônes. Il
-// est recensé comme tel dans tests/cache-prive-endpoints.test.js.
+// l'application, ses couleurs (lues dans shared/theme.css), ses icônes, et —
+// pour l'application Android — son paquet et les empreintes PUBLIQUES des
+// certificats de Google qui la signent. Il est recensé comme tel dans
+// tests/cache-prive-endpoints.test.js.
 //
 // ⚠ POURQUOI UNE FONCTION ET PAS UN FICHIER STATIQUE : les couleurs viennent
 // de theme.css, seul fichier du dépôt qui porte des hexas. Un manifeste
-// statique en serait une COPIE, et deux copies divergent.
+// statique en serait une COPIE, et deux copies divergent. Même raison pour
+// assetlinks : le paquet et les empreintes ont UNE source, lib/pwa.js, que
+// tests/pwa-assetlinks.test.js compare à shared/app-android.js ; un fichier
+// statique sous .well-known serait une copie de plus à tenir à jour.
 const { manifeste, serviceWorker, versionDuDeploiement, assetLinks } = require('../lib/pwa')
 
 // Navigateur : revalide toujours. CDN Vercel : une heure — sa clé de cache

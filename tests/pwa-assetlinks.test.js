@@ -83,12 +83,34 @@ test('la route : réécrite vers la fonction, sans fichier statique qui la masqu
   assert.ok(!fs.existsSync(path.join(RACINE, '.well-known', 'assetlinks.json')),
     'un fichier statique est servi AVANT la réécriture')
   // Les seules redirections qui peuvent toucher ce chemin sont celles qui ne
-  // valent que pour un AUTRE hôte (hotesmart.vercel.app → www) : Chrome lit
-  // le fichier sur l'hôte de l'application, www.hotesmart.com.
+  // valent que pour un AUTRE hôte, nommé en clair (hotesmart.vercel.app →
+  // www) : Chrome lit le fichier sur l'hôte de l'application,
+  // www.hotesmart.com. Un hôte écrit en expression régulière ne compte pas
+  // comme « autre » : il pourrait couvrir www.
+  const pourUnAutreHote = (regle) => (regle.has || []).some(h =>
+    h.type === 'host' && /^[a-z0-9.-]+$/.test(String(h.value)) && h.value !== 'www.hotesmart.com')
   for (const red of v.redirects || []) {
-    const pourUnHote = (red.has || []).some(h => h.type === 'host' && h.value !== 'www.hotesmart.com')
-    if (pourUnHote) continue
-    assert.ok(!String(red.source).startsWith('/.well-known'), 'redirection sur /.well-known : ' + red.source)
-    assert.ok(!/^\/:[\w]+\(/.test(String(red.source)), 'redirection attrape-tout sans hôte : ' + red.source)
+    if (pourUnAutreHote(red)) continue
+    assert.ok(!peutAttraper(red.source), 'redirection qui peut attraper /.well-known/assetlinks.json : ' + red.source)
   }
+  // Une réécriture placée AVANT celle-ci et capable d'attraper le chemin la
+  // masquerait : Vercel applique la première qui correspond.
+  const rang = v.rewrites.indexOf(r)
+  for (const avant of v.rewrites.slice(0, rang)) {
+    if (pourUnAutreHote(avant)) continue
+    assert.ok(!peutAttraper(avant.source), 'réécriture placée avant, qui peut attraper le chemin : ' + avant.source)
+  }
+})
+
+// Une source peut attraper /.well-known/assetlinks.json si elle vise
+// /.well-known, ou si elle commence par un attrape-tout : `/(…)`, `/:nom*`,
+// `/:nom+`, `/:nom(…)`.
+function peutAttraper (source) {
+  const s = String(source)
+  return s.startsWith('/.well-known') || /^\/\(/.test(s) || /^\/:\w+[*+(]/.test(s)
+}
+
+test('peutAttraper reconnaît les attrape-tout que la review a essayés', () => {
+  for (const s of ['/:chemin*', '/:chemin+', '/(.*)', '/:chemin((?!api).*)', '/.well-known/:f']) assert.ok(peutAttraper(s), s)
+  for (const s of ['/manifest.webmanifest', '/biens/:id', '/book/:token', '/:id/calendrier']) assert.ok(!peutAttraper(s), s)
 })
