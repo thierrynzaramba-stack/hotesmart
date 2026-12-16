@@ -726,7 +726,9 @@ par la langue (`I18n.num`) ; en français, le rendu d'avant.
    pareil (mesuré par la review sur les deux), et ce lot est tenu à la
    parité. Le correctif proposé : recharger au changement de logement, avec
    les gardes de `changerVue`. À trancher par Thierry, en lot à part. →
-   **Corrigé dans ce lot, décision de Thierry du 15 décembre 2026** (§14.6).
+   **Corrigé dans ce lot, décision de Thierry du 15 décembre 2026** (§14.6),
+   **puis aligné le 16 décembre 2026 sur le correctif d'octobre**
+   (`fix-yield-selecteur-bien`), Exploration comprise (§14.10).
 
 ### 12.5 Mesures, contre-épreuve, horloge, téléphone
 
@@ -1089,7 +1091,7 @@ $ git -C /home/claude/hotesmart-yf-v5 status --short
 
 | Question | Décision |
 |---|---|
-| « Tarification dynamique » : changer de logement ne recharge rien en Pilotage et en Bilan (§12.4 point 7) | **Corriger dans ce lot** : le changement de logement relit l'écran, avec les gardes de `changerVue` ; en Exploration, rien ne change (« Afficher ») |
+| « Tarification dynamique » : changer de logement ne recharge rien en Pilotage et en Bilan (§12.4 point 7) | **Corriger dans ce lot** : le changement de logement relit l'écran, avec les gardes de `changerVue` ; en Exploration, rien ne change (« Afficher »). ⚠ Remplacé le 16 décembre 2026 (§14.10) : Exploration comprise, une seule garde |
 | Le bandeau d'incitation sur ces écrans (§8 point 3) | **Le retirer de ces écrans**, comme sur les autres écrans V5 ; il reste sur les anciennes pages |
 | Les couleurs du marché et des comparables entrées dans la charte (§8 point 1) | **Validé** |
 
@@ -1113,7 +1115,8 @@ sont du code neuf, relu avec les correctifs par la relecture 2, la dernière
 Pilotage puis en Bilan (une relecture chacun, du bon logement), vérifie qu'une
 déclaration de période part alors sur le logement affiché, et qu'en
 Exploration rien ne part avant « Afficher ». Deux mutations le rougissent
-(écouteur retiré ; garde d'Exploration retirée).
+(écouteur retiré ; garde d'Exploration retirée). (L'Exploration a changé le
+16 décembre 2026 : §14.10.)
 
 **Mesure du banc après correctifs** (outil réparé, réponses minimales) :
 « Le marché » et « Tarification dynamique » font 6 requêtes au chargement
@@ -1259,3 +1262,40 @@ par commit »). Les correctifs ne sont pas relus.
 | 7. Règles mortes | Sortent : `.out-pont .btn:not([class*="btn--"])`, `.out-pont .btn.btn-primary`, `.out-note strong`, `.out-note ol/ul`, `.out-note p`, `.out-note p + p`. Le bloc fait 6 217 octets, en-tête compris (18 112 avant le premier tri) ; 28 sélecteurs. |
 | 8. Saisie effacée au changement de logement | **Soumis à Thierry, qui la laisse s'effacer** (15 décembre 2026) : la saisie portait sur l'ancien logement, même règle que le changement de vue ou d'année. |
 | 9. Documentation | En-tête de `shared/page-outil.js` à jour (deux besoins, non plus quatre) ; chiffres du §14.7 corrigés aux bornes du test ; en-tête du bloc dans `shared/ui.css` aussi. |
+
+### 14.10 Le correctif d'octobre absorbé — décision de Thierry du 16 décembre 2026
+
+**Ce qui a été trouvé à la remise.** `staging` porte depuis le 28 octobre 2026
+la branche `fix-yield-selecteur-bien` (`508ac3d3`, partie de `main`
+`3399dfba`), JAMAIS passée en production : elle corrige le même défaut que la
+décision 1 du §14.6 sur l'ancien écran — le sélecteur de logement sans
+écouteur — avec une garde partagée `chargerSiPossible` pour les trois gestes
+(logement, année, vue), et son test `tests/yield-selecteur-bien.test.js`.
+Mesuré contre ce lot avant l'alignement : le merge dans `staging` entrait en
+conflit sur `apps/yield/index.html`, et le test de `staging` rendait 7 rouges
+sur 8 contre l'écran V5. Les deux correctifs divergeaient aussi sur un point
+produit : en Exploration, le correctif d'octobre relit, ce lot attendait
+« Afficher ».
+
+**Décision de Thierry du 16 décembre 2026 : « Relire tout de suite »**, comme
+le correctif d'octobre — le sélecteur fait toujours relire, une seule règle
+pour le logement, l'année et la vue, sauf fenêtre trop large.
+
+**Ce qui est fait.**
+- `origin/fix-yield-selecteur-bien` est FUSIONNÉE dans cette branche (elle
+  part de `main` : règle 3 tenue). Le conflit sur `apps/yield/index.html` est
+  résolu sur l'écran V5, qui reprend la garde d'octobre : `chargerSiPossible`
+  (aucun logement → rien ; fenêtre comptée par `periodesDemandees` au-delà de
+  100 périodes → rien ; jamais le drapeau `yf-charger.disabled`), branchée sur
+  `yf-bien`, `yf-annee` et `changerVue`. `changerBien` disparaît.
+- `tests/yield-selecteur-bien.test.js` vient avec la fusion, adapté d'une
+  ligne : son banc pose un `I18n` minimal, que l'écran V5 lit. 8/8.
+- `tests/integration-v5-lot-2.test.js` : le cas Exploration attend désormais
+  une relecture, et aucune quand la fenêtre est trop large.
+- Cinq mutations rougissent les deux fichiers : garde du bouton remise,
+  contrôle de fenêtre retiré, sélecteur sur `charger` nu, Exploration exclue
+  (le choix d'hier), année sur `charger` nu.
+
+**Conséquence pour la file.** `fix-yield-selecteur-bien` ne doit plus passer
+seule dans `main` : son contenu y arrive par ce lot, et seul. Dans `staging`,
+le merge de ce lot ne bute plus sur ces deux fichiers.

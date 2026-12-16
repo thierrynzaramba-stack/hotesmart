@@ -574,11 +574,12 @@ test('2c (sécurité, non-régression) : le nom du logement, les motifs déclar�
   q.fermer()
 })
 
-// ⚠ CHANGER DE LOGEMENT RECHARGE EN PILOTAGE ET EN BILAN (décision de Thierry
-// du 15 décembre 2026, spec §12.4 point 7). L'ancien écran laissait les
-// chiffres du logement d'avant sous le nom du nouveau. En Exploration, rien ne
-// part : l'hôte demande l'affichage par « Afficher ».
-test('LE TEST QUI COMPTE (2c) : changer de logement relit la synthèse en Pilotage et en Bilan, pas en Exploration', async () => {
+// ⚠ CHANGER DE LOGEMENT RECHARGE, DANS LES TROIS VUES (décisions de Thierry
+// du 15 et du 16 décembre 2026, spec §12.4 point 7 et §14.10). L'ancien écran
+// laissait les chiffres du logement d'avant sous le nom du nouveau. En
+// Exploration aussi, sauf quand la fenêtre demandée est trop large : l'endpoint
+// la refuserait, et l'avertissement d'étendue reste affiché.
+test('LE TEST QUI COMPTE (2c) : changer de logement relit la synthèse dans les trois vues, sauf fenêtre trop large', async () => {
   const api = (u) => {
     const bien = new URL(u, 'https://exemple.test').searchParams.get('property_id')
     return { body: reponseYield({ bien: { ...reponseYield().bien, id: bien, name: bien === 'B2' ? 'Cœur de vie 23' : 'La bulle' } }) }
@@ -615,12 +616,22 @@ test('LE TEST QUI COMPTE (2c) : changer de logement relit la synthèse en Pilota
   assert.equal(lus(b).length, avantBilan + 1, 'Bilan : le nouveau logement n est pas relu')
   assert.equal(lus(b).at(-1), autre)
   b.fermer()
-  // Exploration : rien ne part avant « Afficher ».
+  // Exploration : relu aussi (décision du 16 décembre 2026)…
   const e = await monter(SYNTHESE, { api })
   await e.cliquer(e.$('#yf-vue-exploration'))
   const avantExploration = lus(e).length
   await changer(e, autre)
-  assert.equal(lus(e).length, avantExploration, 'Exploration : un changement de logement a lu sans « Afficher »')
+  assert.equal(lus(e).length, avantExploration + 1, 'Exploration : le nouveau logement n est pas relu')
+  assert.equal(lus(e).at(-1), autre)
+  // … sauf fenêtre trop large : 365 jours au détail « jour », plafond 100.
+  e.$('#yf-debut').value = '2026-01-01'
+  e.$('#yf-fin').value = '2026-12-31'
+  e.$('#yf-granularite').value = 'jour'
+  e.$('#yf-granularite').dispatchEvent(new e.w.Event('change', { bubbles: true }))
+  await e.attendre()
+  const avantTropLarge = lus(e).length
+  await changer(e, premier)
+  assert.equal(lus(e).length, avantTropLarge, 'Exploration : une fenêtre trop large est partie au changement de logement')
   e.fermer()
 })
 

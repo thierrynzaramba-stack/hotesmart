@@ -332,46 +332,66 @@
     for (const id of ['yf-debut', 'yf-fin', 'yf-granularite']) {
       el(id).addEventListener('change', verifierEtendue)
     }
-    el('yf-annee').addEventListener('change', charger)
-    el('yf-bien').addEventListener('change', changerBien)
+    // ⚠ LE SÉLECTEUR DE LOGEMENT, L'ANNÉE ET LA VUE PASSENT TOUS LES TROIS PAR
+    // `chargerSiPossible`, JAMAIS PAR `charger` NU. Repris du correctif
+    // `fix-yield-selecteur-bien` (28 octobre 2026, constat de recette de
+    // Thierry sur staging : changer de logement ne déclenchait RIEN, et
+    // l'écran affichait toujours le premier bien de la liste ; constat C1 de
+    // sa review : `yf-annee` portait l'appel nu, second déclencheur du même
+    // défaut). Le pourquoi est sur la fonction.
+    el('yf-bien').addEventListener('change', chargerSiPossible)
+    el('yf-annee').addEventListener('change', chargerSiPossible)
     verifierEtendue()
     if (ok && el('yf-bien').value) charger()
+  }
+
+  // ⚠ LES TROIS GESTES QUI REDEMANDENT UNE LECTURE PASSENT PAR ICI — changer
+  // de logement, changer d'année, changer de vue —, DANS LES TROIS VUES
+  // (décision de Thierry du 16 décembre 2026 : en Exploration aussi, changer
+  // de logement relit tout de suite, comme le correctif d'octobre ; le
+  // premier choix du lot V5, attendre « Afficher », est abandonné). Deux
+  // refus, et ils ne valent QUE si les trois points d'appel les appliquent :
+  // un seul qui appelle `charger()` directement les désarme pour tout l'écran.
+  //
+  // 1. AUCUN LOGEMENT SÉLECTIONNÉ — `charger()` partirait avec un
+  //    `property_id` vide, et son erreur technique écraserait le message
+  //    honnête « Aucun logement accessible sur ce compte. »
+  // 2. FENÊTRE TROP LARGE — l'endpoint refuserait (400). On compte les
+  //    périodes de `fenetreCourante()`, c'est-à-dire de la fenêtre QU'ON VA
+  //    DEMANDER, pas de celle des champs de dates : hors Exploration, la vue
+  //    ne les demande pas.
+  //
+  // ⚠ ET CETTE GARDE NE LIT PAS `yf-charger.disabled`, C'EST TOUT LE POINT.
+  // Ce drapeau porte TROIS sens écrits à trois endroits : `verifierEtendue`
+  // (l'avertissement d'étendue), `chargerBiens` (liste vide), et `charger()`
+  // lui-même, qui le pose le temps du `fetch` comme VERROU DE REQUÊTE EN VOL.
+  // Une garde qui le lit avale le changement de logement pendant toute la
+  // durée d'une lecture, et les chiffres du logement d'avant reviennent sous
+  // le nom du nouveau. Trouvé DEUX FOIS, indépendamment : par la review du
+  // correctif d'octobre (28 octobre 2026), puis par la relecture 2 de ce lot
+  // (15 décembre 2026, constat 1). Le séquencement est le travail du jeton
+  // `enCours` de `charger()`, qui fait gagner la dernière demande.
+  //
+  // ⚠ ET LE PREMIER CHARGEMENT NE PASSE PAS PAR ICI : `init()` finit par
+  // `if (ok && el('yf-bien').value) charger()`. Sans conséquence mesurée —
+  // la vue par défaut est Pilotage, 365 jours au mois, soit
+  // `ceil(365 / 28) = 14` périodes contre un plafond de 100.
+  //
+  // La période qu'on était en train de saisir s'efface quand la lecture
+  // repeint le formulaire (décision de Thierry du 15 décembre 2026 : la
+  // saisie portait sur l'ancien logement).
+  function chargerSiPossible () {
+    if (!el('yf-bien').value) return
+    const periodes = periodesDemandees(fenetreCourante())
+    if (periodes !== null && periodes > PERIODES_LISIBLES) return
+    charger()
   }
 
   function changerVue (nouvelle) {
     if (!nouvelle || nouvelle === vue) return
     vue = nouvelle
     appliquerVue()
-    // ⚠ LES MEMES GARDES QU'AU PREMIER CHARGEMENT — relevé en review.
-    // `charger()` inconditionnel court-circuitait l'avertissement d'étendue
-    // (revenir en Exploration avec une fenêtre trop large repartait en 400) et
-    // écrasait le message honnête « aucun logement accessible » par une erreur
-    // technique.
-    if (!el('yf-bien').value) return
-    if (el('yf-charger').disabled) return
-    charger()
-  }
-
-  // ⚠ CHANGER DE LOGEMENT RECHARGE, EN PILOTAGE ET EN BILAN (décision de
-  // Thierry du 15 décembre 2026 ; spec §12.4 point 7, relevé par la review du
-  // sous-lot 2c). L'ancien écran ne rechargeait rien : les chiffres du
-  // logement d'avant restaient affichés sous le nom du nouveau, sans bouton
-  // « Afficher » hors Exploration, et une déclaration de période répondait
-  // « affichez-le d'abord » sans moyen de le faire. En Exploration, rien ne
-  // change : l'hôte demande l'affichage par « Afficher », comme pour les dates
-  // et le détail.
-  // ⚠ PAS LA GARDE DU BOUTON DE `changerVue` (relecture 2, constat 1).
-  // `charger()` désactive « Afficher » dès son départ : la garde faisait donc
-  // ignorer un changement de logement fait PENDANT une lecture (premier
-  // chargement, flèches du clavier qui passent B1 → B2 → B3), et les chiffres
-  // du logement d'avant revenaient sous le nom du nouveau — le défaut même
-  // que ce correctif ferme. En Pilotage et en Bilan, l'étendue n'a pas à être
-  // gardée, et le jeton `enCours` de `charger()` fait gagner la dernière
-  // demande.
-  function changerBien () {
-    if (vue === 'exploration') return
-    if (!el('yf-bien').value) return
-    charger()
+    chargerSiPossible()
   }
 
   function appliquerVue () {
@@ -404,12 +424,24 @@
 
   // Au plus 200 périodes côté serveur, N-1 compris : on prévient à 100.
   const PERIODES_LISIBLES = 100
+  // ⚠ UN SEUL COMPTAGE, PARTAGÉ PAR L'AVERTISSEMENT ET PAR LA GARDE. Deux
+  // copies divergent, et c'est ce que la garde a payé : elle jugeait par un
+  // drapeau d'affichage au lieu de compter la fenêtre qu'elle demandait.
+  // `null` quand la fenêtre n'est pas lisible — une saisie en cours ne décide
+  // de rien.
+  function periodesDemandees (f) {
+    if (!f || !f.debut || !f.fin || f.fin < f.debut) return null
+    const jours = Math.round((Date.parse(f.fin) - Date.parse(f.debut)) / 86400000) + 1
+    if (f.granularite === 'jour') return jours
+    return f.granularite === 'mois' ? Math.ceil(jours / 28) : Math.ceil(jours / 365)
+  }
+
   function verifierEtendue () {
-    const d = el('yf-debut').value, f = el('yf-fin').value
-    const g = el('yf-granularite').value
-    if (!d || !f || f < d) return
-    const jours = Math.round((Date.parse(f) - Date.parse(d)) / 86400000) + 1
-    const periodes = g === 'jour' ? jours : (g === 'mois' ? Math.ceil(jours / 28) : Math.ceil(jours / 365))
+    const periodes = periodesDemandees({
+      debut: el('yf-debut').value, fin: el('yf-fin').value,
+      granularite: el('yf-granularite').value
+    })
+    if (periodes === null) return
     const trop = periodes > PERIODES_LISIBLES
     el('yf-charger').disabled = trop
     if (trop) {
