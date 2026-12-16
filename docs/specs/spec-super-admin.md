@@ -122,3 +122,36 @@ détail des logements) n'est pas livrée en V1 (D5).
   aucun appel Auth de plus quand l'e-mail de session est connu.
 - Navigateur : la lecture admin vit en `sessionStorage` seul ; le cache
   d'écran n'écrit rien de l'hôte.
+
+## 8. Lot 2 — écrans étroits (téléphone, tablette), 15 décembre 2026
+
+Décision de Thierry (15 décembre, « oui » puis « go ») : sur téléphone, le
+tableau laisse la place à une liste de cartes, mêmes informations, bouton
+« Voir », téléphone cliquable. Le serveur ne change pas.
+
+- **Un seul rendu** : `shared/admin-comptes-vue.js` porte la ligne du tableau
+  ET la carte (formats, échappée, « — » / « Jamais » / « indisponible »). La
+  page peint les deux ; le CSS choisit.
+- **Seuil : 1 200 px, mesuré au banc** (Chrome sans tête, données d'exemple) :
+  à 1 101 px les dix colonnes débordaient et « Voir » sortait de l'écran,
+  elles tiennent dès 1 150 px. Sous 1 200 px, les cartes ; au-dessus, le
+  tableau.
+- **Retouche de l'ordinateur, nommée** : la V1 débordait déjà à 1 280 px (un
+  e-mail long élargissait sa colonne sans limite, « Voir » n'apparaissait
+  qu'en faisant défiler le tableau — vu en recette sur staging). L'e-mail est
+  borné à 240 px et le nom à 160 px, coupés au besoin ; largeur mini du
+  tableau 880 px.
+
+### Case « Performance »
+
+1. Un écran = un endpoint : inchangé (`/api/admin-rur5dlryc0`).
+2. Non urgent : inchangé.
+3. Cache navigateur : sans objet, inchangé.
+4. En-tête privé : inchangé (aucun code serveur).
+5. Statique : un module de plus (`shared/admin-comptes-vue.js`), chargé par la
+   seule page admin, comme les autres modules `shared/` qu'elle importe.
+6. Troncature : sans objet.
+7. Budget : 1 appel à l'ouverture, inchangé ; le rendu des deux vues est fait
+   en mémoire à partir de la même réponse.
+8. Mesure avant/après : appels 1 → 1, requêtes inchangées, un module statique
+   de plus (≈ 6 Ko non compressé).
