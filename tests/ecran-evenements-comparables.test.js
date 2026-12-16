@@ -32,7 +32,7 @@ const ligne = (property_id, nuit, o = {}) => ({
   comparables_mesures: 8, comparables_avec_prix: 7, indisponibles: 5, comparables_total: 8, motif: null, ...o
 })
 
-function preparer ({ user = TITULAIRE, profil = null, permissions = null, nuitsComp = [], choisis = 8, panneComparables = false, assembler = null, sansCalcul = null } = {}) {
+function preparer ({ user = TITULAIRE, profil = null, permissions = null, nuitsComp = [], choisis = 8, panneComparables = false, assembler = null, sansCalcul = null, delaiComparables = 0 } = {}) {
   const etat = { tables: [], fetchs: 0, assemblees: 0 }
   globalThis.fetch = async () => { etat.fetchs++; return { ok: true } }
   const viaFetch = chemin => globalThis.fetch(process.env.SUPABASE_URL + chemin)
@@ -52,6 +52,9 @@ function preparer ({ user = TITULAIRE, profil = null, permissions = null, nuitsC
         then (ok, ko) { return lire().then(ok, ko) }
       }
       async function lire () {
+        // Une lecture LENTE des comparables : elle ne passe par `fetch` qu'apres
+        // le delai — une reponse rendue sans l'attendre ne la compterait pas.
+        if (delaiComparables && nom.startsWith('comparables_')) await new Promise(r => setTimeout(r, delaiComparables))
         await viaFetch('/rest/v1/' + nom)
         if (nom === 'properties') {
           let c = [BIEN_A, BIEN_B].filter(b => f.eq.user_id == null || b.user_id === f.eq.user_id)
@@ -66,7 +69,8 @@ function preparer ({ user = TITULAIRE, profil = null, permissions = null, nuitsC
         if (nom === 'profile_permissions') return { data: permissions && profil ? [{ ...permissions, profile_id: profil.id }] : [], error: null }
         if (nom === 'comparables_retenus') {
           if (panneComparables) return { count: null, error: { message: 'relation comparables_retenus : panne 10.0.0.12' } }
-          return { count: f.eq.property_id === BIEN_A.id ? choisis : 0, error: null }
+          // ⚠ LE FILTRE `actif` EST EXIGE : sans lui, le double ne compte rien.
+          return { count: f.eq.property_id === BIEN_A.id && f.eq.actif === true ? choisis : 0, error: null }
         }
         if (nom === 'comparables_nuits') {
           if (panneComparables) return { data: null, error: { message: 'relation comparables_nuits : panne 10.0.0.12' } }
@@ -191,4 +195,14 @@ test('LE TEST QUI COMPTE (§20.8) : `Server-Timing` compte aussi la lecture des 
   // Une page de nuits + le compte des choisis : deux lectures, en parallèle du calcul.
   assert.equal(etat.tables.filter(t => t === 'comparables_nuits').length, 1)
   assert.equal(etat.tables.filter(t => t === 'comparables_retenus').length, 1)
+})
+
+test('LE TEST QUI COMPTE : calcul ET liste en panne — la lecture des comparables se termine AVANT la réponse', async () => {
+  // Review de l'etape 2, constat 4 : sans l'attente, la reponse partait et la
+  // lecture continuait derriere elle, hors du compte de `Server-Timing`.
+  const { res, etat } = await appeler({ delaiComparables: 30, assembler: () => { throw new Error('panne') } }, { bien: BIEN_A.id })
+  assert.equal(res.body.indisponible, 'calcul_impossible')
+  await new Promise(r => setTimeout(r, 80))
+  const n = Number(res.entetes['server-timing'].match(/"(\d+) requêtes"/)[1])
+  assert.equal(n, etat.fetchs, `${etat.fetchs - n} lecture(s) faite(s) après la réponse`)
 })

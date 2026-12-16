@@ -2220,9 +2220,25 @@ recouvrent) :
   `comparables_choisis` et `comparables_releve` à `null`, toutes les nuits à
   `null` — une panne ne se confond pas avec une absence, et aucun message de la
   base ne sort ;
-- par nuit, le relevé le plus récent (deux relevés côte à côte si une purge a
-  échoué) ; curseur composite (nuit, relevé) ;
+- **le dernier relevé seulement** : si une purge a échoué et que deux relevés
+  coexistent, les lignes de l'ancien sont écartées — sinon une nuit que seul
+  l'ancien couvrait serait servie avec ses valeurs, sous la date et le nombre
+  de comparables du nouveau (review, constat 5) ; curseur composite (nuit,
+  relevé), tri sur les deux colonnes à chaque page ;
+- **plus aucun comparable actif : aucun relevé servi** (`comparables_releve`
+  `null`, nuits `null`) — un lot résumé sur des comparables retirés depuis ne
+  décrit plus le marché de l'hôte, et le relevé mensuel ne le remplacera pas
+  (constat 6). Des comparables **remplacés** (d'autres choisis) restent servis
+  avec l'ancien lot jusqu'au relevé suivant : la date du relevé le dit ;
+- un compte des comparables illisible est une **panne**, jamais 0 (constat 8) ;
 - la liste sans calcul (dette 138) les porte aussi.
+
+**Pour l'étape 3 (la page), deux règles de lecture de la réponse** (review,
+constat 6) : (1) `comparables_choisis === 0` passe avant tout — « Choisir vos
+comparables » ; (2) sur les réponses sans nuits (`bien_non_raccorde`,
+`configuration_incomplete`, `calcul_impossible`) et dans une réponse plus
+ancienne gardée en cache, les champs `comparables_*` sont **absents** : la page
+les lit « pas d'information », jamais 0.
 
 ### 20.6 Inventaire
 
@@ -2254,7 +2270,10 @@ survol devient l'appui long, comme pour les séjours (4b).
    /api/ecran/evenements`) : **1 appel d'écran** (plus `/api/membres`,
    commun), **17 requêtes**, **204 515 octets** décodés (**15,4 Ko**
    transférés), **2,7 à 3,5 s**. **APRÈS** : mesuré à la recette, même
-   logement. Attendu : +1 requête, ~+16 Ko décodés (~40 octets × ~400 nuits).
+   logement. Attendu : **+2 requêtes**, et **~+39 Ko décodés** — mesuré par la
+   review de l'étape 2 sur 366 nuits avec comparables : 38 796 octets
+   (~106 octets par nuit), 6 954 si toutes les nuits sont `null`, soit ~+19 %
+   sur les 204 Ko d'AVANT (la conception disait +1 requête et ~+16 Ko).
    ⚠ Le temps dépasse déjà le budget de 2 s : c'est la **dette 143** (niveau de
    chaque nuit calculé à l'ouverture), que ce lot n'aggrave pas d'une requête
    de plus en parallèle.
