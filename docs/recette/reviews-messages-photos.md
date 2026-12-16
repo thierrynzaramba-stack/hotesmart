@@ -90,6 +90,14 @@ adresses piégées essayées une à une (encodages, `@`, antislash, point final,
 `..`, ports, relatif) : refusées ou ramenées sur le vrai hôte ; l'adresse
 présignée ne sort pas de la fonction ; un seul délai couvre les deux requêtes.
 
+⚠ **Correction de cette trace (17 décembre 2026, remarque du chef de file).**
+La plage `A..B` exclut `A` : celle ci-dessus n'a donc **pas** relu `81768800`
+(l'en-tête `Accept: */*` de la copie). Ce commit est en production sans review ;
+le chef de file l'a accepté en l'état (une ligne, mesurée à la recette). La
+plage qui couvrait les deux commits partait du parent :
+`7d81b6fab76ef485e6028f61d14a5099b7933d56..e99e19dd3c05e2f5a39c8341d47e964459d28ade`.
+Désormais, une plage de review part du **parent** du premier commit relu.
+
 | # | Gravité | Constat | Suite donnée |
 |---|---|---|---|
 | 1 | défaut | Le second filet comparait l'adresse brute à `res.url`, que `fetch` normalise (espace, fragment) : faux refus | Corrigé : l'adresse est normalisée avant d'être demandée, fragment retiré ; test |

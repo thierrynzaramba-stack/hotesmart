@@ -57,7 +57,7 @@ const lire = (...p) => fs.readFileSync(path.join(RACINE, ...p), 'utf8')
 // (spec-messages-photos.md §4.3).
 const PARTAGES = ['properties', 'aujourdhui', 'messages-programmes', 'calendrier-resa',
   'confirmer', 'accueil-voyageur', 'connaissance-vue', 'messages-direct', 'info-manquante',
-  'avis-traduction', 'messages-pieces']
+  'avis-traduction', 'messages-pieces', 'messages-photos-envoi']
 const scriptPartage = (nom) => lire('shared', nom + '.js')
   .replace(/^import[\s\S]*?from\s*'[^']*'\s*$/gm, '')
   .replace(/^export default /gm, 'const __defaut_' + nom.replace(/-/g, '_') + ' = ')
@@ -306,6 +306,8 @@ function monter ({ appel = async () => ({}), titulaire = true, ecriture = true, 
       traductionsEnAttente, demanderTraductions, appliquerTraductions, filEnMain,
       // Les photos d'un message (spec-messages-photos.md §4.3).
       appliquerPieces, ouvrirPhoto, fermerPhoto,
+      // L'envoi de photos (spec-messages-photos.md §5).
+      ajouterPhotos, retirerPhotoChoisie, peindrePhotosChoisies, reessayer,
       // Information manquante : l'envoi de la saisie, le bouton « IA » et son
       // « Annuler » (la carte, elle, se clique dans le fil).
       envoyer, redigerBrouillon, annulerIA, peindreSaisieIA, apresFrappeSaisie,
