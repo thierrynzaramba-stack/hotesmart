@@ -2,6 +2,8 @@
 //
 //   GET /manifest.webmanifest  → /api/pwa?f=manifest   (rewrite vercel.json)
 //   GET /sw.js                 → /api/pwa?f=sw         (rewrite vercel.json)
+//   GET /.well-known/assetlinks.json → /api/pwa?f=assetlinks (PWA lot 5 :
+//       le lien entre l'application Android du Play Store et le site)
 //
 // Le service worker est le modèle shared/pwa/service-worker.js, avec le SHA
 // du déploiement injecté (lib/pwa.js) : chaque déploiement en produit un
@@ -9,13 +11,19 @@
 //
 // ⚠ PUBLIC PAR NATURE, ET C'EST POUR ÇA QU'IL N'A PAS DE GARDE. Ce qu'il sert
 // est identique pour tout le monde et ne dit rien d'aucun compte : le nom de
-// l'application, ses couleurs (lues dans shared/theme.css) et ses icônes. Il
-// est recensé comme tel dans tests/cache-prive-endpoints.test.js.
+// l'application, ses couleurs (lues dans shared/theme.css), ses icônes, et —
+// pour l'application Android — son paquet et les empreintes PUBLIQUES des
+// certificats de Google qui la signent. Il est recensé comme tel dans
+// tests/cache-prive-endpoints.test.js.
 //
 // ⚠ POURQUOI UNE FONCTION ET PAS UN FICHIER STATIQUE : les couleurs viennent
 // de theme.css, seul fichier du dépôt qui porte des hexas. Un manifeste
-// statique en serait une COPIE, et deux copies divergent.
-const { manifeste, serviceWorker, versionDuDeploiement } = require('../lib/pwa')
+// statique en serait une COPIE, et deux copies divergent. Même raison pour
+// assetlinks : le paquet vit déjà en deux copies (lib/pwa.js et
+// shared/app-android.js, que tests/pwa-assetlinks.test.js compare) et les
+// empreintes n'existent que dans lib/pwa.js ; un fichier statique sous
+// .well-known serait une copie de plus à tenir à jour.
+const { manifeste, serviceWorker, versionDuDeploiement, assetLinks } = require('../lib/pwa')
 
 // Navigateur : revalide toujours. CDN Vercel : une heure — sa clé de cache
 // inclut l'URL unique du DÉPLOIEMENT (doc Vercel « Cache keys »), donc un
@@ -40,6 +48,14 @@ module.exports = async function handler (req, res) {
     if (f === 'manifest') {
       const corps = JSON.stringify(manifeste())
       res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8')
+      poserCachePublic(res)
+      return res.status(200).send(corps)
+    }
+    if (f === 'assetlinks') {
+      // Chrome n'accepte ce fichier qu'en `application/json`, servi en 200,
+      // sans redirection (spécification Digital Asset Links).
+      const corps = JSON.stringify(assetLinks())
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
       poserCachePublic(res)
       return res.status(200).send(corps)
     }
