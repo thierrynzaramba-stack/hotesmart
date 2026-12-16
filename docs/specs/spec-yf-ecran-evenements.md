@@ -2412,3 +2412,32 @@ Pour information (pas un défaut) : les 11 tests de
 Après correctifs : suite complète 11265/11265 ; horloge décalée J+5, 60, 400
 sans rouge sur les fichiers touchés ; chaque mutation de la review rougit.
 
+### 20.13 Recette de l'étape 2 sur staging (16 décembre 2026)
+
+Branche mergée dans `staging` par le chef de file
+(`53dcd589bedabcdf9bcce62170a71bd7c4022b54`, déploiement à 16:14:34Z). Mesure
+dans le navigateur, session de Thierry, logement
+`992d1ebe-c0b4-4c87-bda6-a4d66e5f030c` (5 comparables, relevé du 2026-11-25) :
+
+- **la réponse porte les comparables** : 366 nuits, la clé `comparables` sur
+  chacune ; 320 nuits couvertes (du 16 décembre au 31 octobre 2027, fin du
+  relevé), toutes avec médiane ; les 46 suivantes à `null` (« pas encore
+  relevé » à l'étape 3). Racine : `comparables_choisis` 5,
+  `comparables_releve` `{ releve_le: '2026-11-25', comparables: 5 }`, aucun
+  `comparables_indisponibles`. Exemple, nuit du 16 décembre : prix 90 €,
+  médiane 135 €, min 73,10 €, max 224,50 €, 0 indisponible sur 5 ;
+- **l'écran est inchangé** : la page s'affiche, sans message d'erreur, et le
+  mot « comparable » n'y paraît nulle part ;
+- **coût** : 1 appel d'écran au chargement ; `Server-Timing` 17 requêtes en
+  tout, dont les 2 lectures des comparables (une page de nuits, le compte des
+  choisis — leur nombre exact est garanti par
+  `tests/ecran-evenements-comparables.test.js`) ; **+36 658 octets décodés**
+  (176 287 contre 139 629 sans les comparables, soit +26 %), 11 439 octets
+  transférés pour toute la réponse compressée ; 1,7 à 2,2 s, au-dessus du
+  budget de 2 s comme avant le lot (dette 143).
+
+La mesure AVANT de §20.8 (17 requêtes, 204 515 octets) avait été prise en
+production sur La bulle : un autre logement, une autre base — les deux mesures
+ne se soustraient pas. Le surcoût se lit donc dans la même réponse, avec et
+sans les champs du lot.
+
