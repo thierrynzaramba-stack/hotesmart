@@ -76,6 +76,44 @@ en livre déjà cinq. Le filet qui ne peut pas avoir de trou est la **somme** :
 tout `data-i18n="` du fichier doit tomber dans l'un des deux comptes, et rien
 d'autre. C'est la règle à reprendre pour le balayage de la dette 81.
 
+## Les pages OUTILS (intégration V5)
+
+Les écrans de l'ancien socle passés sur le socle V5 sans changer ce qu'ils
+font (spec : `docs/specs/spec-integration-v5-lot-*.md`) partagent ce qui
+suit. ⚠ Écrit le 15 novembre 2026 pour serrures, SMS, connexions et
+abonnement, devenues depuis des redirections (Réglages V5) : à la reprise du
+15 décembre 2026, ces pages outils sont les écrans YieldFlow.
+
+- **`shared/page-outil.js`** : la coquille (`monterCoquille` — onglets, menu ≡
+  avec les droits des écrans V5, initiales ; plus de section « Outils », que
+  le menu ≡ a perdue), et le **texte riche** des explications (`data-riche="clé"`) : une traduction
+  peut porter `**gras**`, `` `code` `` et `[libellé](nom)` — l'URL vient de la
+  page (`data-lien-<nom>`), jamais du dictionnaire, et tout est échappé avant.
+- **le bloc `out-`** de `shared/ui.css` (« PAGES OUTILS », avant la page
+  Charges) : en-tête, explications (`out-note`), champs (`out-saisie`),
+  sélecteur de logement (`out-choix`), rangées d'onglets (`out-onglets`,
+  `out-yf`), et le pont `.out-pont` qui relie les noms de variables de
+  l'ancien socle (`--bg`, `--text`, `--text2`, `--border2`) aux jetons. Trié
+  le 15 décembre 2026 : ne restent que les règles qu'un écran emploie.
+- **le banc** `tests/outils/banc-page.js` : il exécute une page entière (vrai
+  moteur i18n, vrai `nav.js`), et `tests/outils/mesurer-pages-outils.js` en
+  tire la mesure AVANT / APRÈS de la règle de performance.
+
+Les **écrans YieldFlow** (lot 2, `docs/specs/spec-integration-v5-lot-2.md`)
+ajoutent :
+
+- **le sous-menu YieldFlow** de l'ancienne barre latérale, déplacé en rangée
+  d'onglets : `monterOngletsYieldFlow(conteneur, actif, t)` de
+  `shared/yieldflow-onglets.js`, une seule liste ;
+- **les palettes du marché** dans `shared/theme.css` (`--yf-pacing-*`,
+  `--yf-mensuel-*`, `--yf-annee-*`, `--yf-barre*`) et **les cinq niveaux**
+  `.out-pont .n-*`, copie au caractère de `public/style.css` ;
+- dans `shared/page-outil.js` : `tHtml` (une traduction posée en HTML, la
+  donnée échappée, `**gras**` du dictionnaire seulement), `jourIso`,
+  `moisIso`, `listeLocale` ;
+- le calendrier commun `shared/temperature-calendrier.js` parle la langue de
+  l'hôte après `parlerLangue(I18n)`, le français d'avant sans.
+
 ## Tester en local
 
 ```
