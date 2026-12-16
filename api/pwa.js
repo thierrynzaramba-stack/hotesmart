@@ -19,9 +19,10 @@
 // ⚠ POURQUOI UNE FONCTION ET PAS UN FICHIER STATIQUE : les couleurs viennent
 // de theme.css, seul fichier du dépôt qui porte des hexas. Un manifeste
 // statique en serait une COPIE, et deux copies divergent. Même raison pour
-// assetlinks : le paquet et les empreintes ont UNE source, lib/pwa.js, que
-// tests/pwa-assetlinks.test.js compare à shared/app-android.js ; un fichier
-// statique sous .well-known serait une copie de plus à tenir à jour.
+// assetlinks : le paquet vit déjà en deux copies (lib/pwa.js et
+// shared/app-android.js, que tests/pwa-assetlinks.test.js compare) et les
+// empreintes n'existent que dans lib/pwa.js ; un fichier statique sous
+// .well-known serait une copie de plus à tenir à jour.
 const { manifeste, serviceWorker, versionDuDeploiement, assetLinks } = require('../lib/pwa')
 
 // Navigateur : revalide toujours. CDN Vercel : une heure — sa clé de cache

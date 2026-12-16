@@ -83,12 +83,14 @@ test('la route : réécrite vers la fonction, sans fichier statique qui la masqu
   assert.ok(!fs.existsSync(path.join(RACINE, '.well-known', 'assetlinks.json')),
     'un fichier statique est servi AVANT la réécriture')
   // Les seules redirections qui peuvent toucher ce chemin sont celles qui ne
-  // valent que pour un AUTRE hôte, nommé en clair (hotesmart.vercel.app →
-  // www) : Chrome lit le fichier sur l'hôte de l'application,
-  // www.hotesmart.com. Un hôte écrit en expression régulière ne compte pas
-  // comme « autre » : il pourrait couvrir www.
-  const pourUnAutreHote = (regle) => (regle.has || []).some(h =>
-    h.type === 'host' && /^[a-z0-9.-]+$/.test(String(h.value)) && h.value !== 'www.hotesmart.com')
+  // valent que pour un AUTRE hôte (hotesmart.vercel.app → www) : Chrome lit
+  // le fichier sur l'hôte de l'application, www.hotesmart.com. La valeur
+  // `has` d'un hôte est une expression régulière (le point y est un joker) :
+  // on la TESTE contre www.hotesmart.com au lieu de la comparer au texte.
+  const pourUnAutreHote = (regle) => (regle.has || []).some(h => {
+    if (h.type !== 'host') return false
+    try { return !new RegExp('^(?:' + h.value + ')$', 'i').test('www.hotesmart.com') } catch (e) { return false }
+  })
   for (const red of v.redirects || []) {
     if (pourUnAutreHote(red)) continue
     assert.ok(!peutAttraper(red.source), 'redirection qui peut attraper /.well-known/assetlinks.json : ' + red.source)
@@ -102,15 +104,31 @@ test('la route : réécrite vers la fonction, sans fichier statique qui la masqu
   }
 })
 
-// Une source peut attraper /.well-known/assetlinks.json si elle vise
-// /.well-known, ou si elle commence par un attrape-tout : `/(…)`, `/:nom*`,
-// `/:nom+`, `/:nom(…)`.
+// Une source peut-elle attraper /.well-known/assetlinks.json ? Comparaison
+// SEGMENT PAR SEGMENT (review 2, constat 1) : un segment littéral doit être
+// identique, un `:nom` nu accepte n'importe quel segment, et toute autre
+// forme (`*`, `+`, `?`, groupe, joker) compte comme « peut attraper ».
+const CIBLE = ['.well-known', 'assetlinks.json']
 function peutAttraper (source) {
-  const s = String(source)
-  return s.startsWith('/.well-known') || /^\/\(/.test(s) || /^\/:\w+[*+(]/.test(s)
+  const segs = String(source).replace(/^\//, '').split('/')
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i]
+    if (/^:\w+$/.test(s)) { if (i >= CIBLE.length) return false; continue }
+    if (/[*+?()[\]{}\\|^$]/.test(s) || /^:/.test(s)) return true
+    if (i >= CIBLE.length || s !== CIBLE[i]) return false
+  }
+  return segs.length === CIBLE.length
 }
 
-test('peutAttraper reconnaît les attrape-tout que la review a essayés', () => {
-  for (const s of ['/:chemin*', '/:chemin+', '/(.*)', '/:chemin((?!api).*)', '/.well-known/:f']) assert.ok(peutAttraper(s), s)
-  for (const s of ['/manifest.webmanifest', '/biens/:id', '/book/:token', '/:id/calendrier']) assert.ok(!peutAttraper(s), s)
+test('peutAttraper reconnaît les attrape-tout que les reviews ont essayés', () => {
+  for (const s of ['/:chemin*', '/:chemin+', '/(.*)', '/:chemin((?!api).*)', '/.well-known/:f',
+    '/:a/:b', '/:a/(.*)', '/:a/:b*', '/.well-known/assetlinks.json']) assert.ok(peutAttraper(s), s)
+  for (const s of ['/manifest.webmanifest', '/biens/:id', '/book/:token', '/:id/calendrier', '/:a',
+    '/biens/:id/calendrier', '/.well-known/apple-app-site-association']) assert.ok(!peutAttraper(s), s)
+})
+
+test('la clé d\'importation reste HORS de la liste (review 1, constat 2 ; KB pwa.md §14)', () => {
+  const CLE_IMPORTATION = '29:5A:03:9D:B5:DD:00:82:DA:1B:2C:3F:27:44:A5:49:06:83:D9:2A:11:B0:55:FB:ED:DF:15:C9:7B:8E:1C:20'
+  assert.ok(!EMPREINTES_ANDROID.includes(CLE_IMPORTATION),
+    'empreinte de la clé d\'importation déclarée : elle ferait reconnaître tout APK signé par elle si elle fuyait (docs/kb/pwa.md §14)')
 })

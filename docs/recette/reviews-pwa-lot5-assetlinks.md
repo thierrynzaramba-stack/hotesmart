@@ -99,3 +99,109 @@ Copiée telle quelle :
   (vérifié dans le formulaire le 16 décembre) ; l'ouverture des liens dans
   l'application est notée au §14, avec renvoi à la dette 197.
 - Correctifs relus par la review 2 (la dernière), ci-dessous.
+
+## Review 2 — 16 décembre 2026 (la dernière : correctifs seulement)
+
+- Arbre : `/home/claude/hs-assetlinks` ; branche `pwa-lot-5-assetlinks` ;
+  plage : `397182c1fe05b82e06f17cfb6a76732c816c08ae..b97fd0774e2386592f06bcd130e8c60f34d80e29`
+  (5 fichiers).
+- Contrôle de l'arbre : la review dit avoir lu cet arbre et ce SHA ; chaque
+  fichier cité est dans la plage.
+- **Aucun constat de sécurité, aucun bloquant** : ses six constats mineurs se
+  corrigent sans nouvelle review.
+
+Copiée telle quelle :
+
+> **Review 2 (la dernière) du lot `pwa-lot-5-assetlinks` : aucun problème de sécurité, rien de bloquant. Les six correctifs font ce que la « Suite donnée » annonce. Les nouvelles formulations laissent six défauts mineurs (deux dans le test, quatre phrases inexactes dans la KB et les commentaires).**
+>
+> - Arbre lu : `/home/claude/hs-assetlinks`
+> - Branche : `pwa-lot-5-assetlinks`
+> - SHA de tête constaté : `b97fd0774e2386592f06bcd130e8c60f34d80e29`
+> - Plage relue : `397182c1fe05b82e06f17cfb6a76732c816c08ae..b97fd0774e2386592f06bcd130e8c60f34d80e29`, un seul commit, les cinq fichiers annoncés.
+>
+> Je n'ai rien modifié, rien commité, rien poussé. Les mutations ont été faites dans une copie extraite par `git archive` dans `/tmp`, effacée ensuite.
+>
+> ## Ce que j'ai mesuré
+>
+> - **Les trois fichiers de test** : 27 verts, 0 rouge.
+> - **La clé d'importation n'a jamais été servie.** La branche n'existe pas sur le distant, et `397182c` n'est dans aucune autre branche. Il n'y a donc rien à révoquer.
+> - **Mutations de `vercel.json`** (dans la copie) :
+>
+> | ajout | résultat | attendu |
+> |---|---|---|
+> | redirection `/:chemin*`, sans hôte | rouge | oui |
+> | redirection `/(.*)`, sans hôte | rouge | oui |
+> | redirection `/:chemin*`, hôte écrit en expression régulière `(?<h>.*)` | rouge | oui |
+> | réécriture `/:chemin*` placée avant | rouge | oui |
+> | réécriture `/:chemin*` placée après | vert | oui |
+> | redirection `/:a/:b`, ou `/:a/(.*)` | **vert** | non (constat 1) |
+> | réécriture `/:a/:b` placée avant | **vert** | non (constat 1) |
+> | redirection `/:chemin*` avec hôte `www.hotesmart.co.` | **vert** | non (constat 1) |
+>
+> - **Une vérification a été bloquée.** Je voulais vérifier avec l'outil de routage de Vercel (`@vercel/routing-utils`, installé dans `/tmp`) que `/:a/:b` attrape vraiment `/.well-known/assetlinks.json`. Un contrôle de sécurité automatique a refusé cette commande, et je n'ai pas cherché à la faire autrement. Le constat 1 sur ce point est donc **déduit, pas mesuré**. Si Thierry la veut, il peut la redemander en nommant la commande et ce qu'elle vérifie.
+>
+> ## Les correctifs, un par un
+>
+> 1. **Constat 1 (sécurité)** : conforme. `docs/kb/pwa.md:3551-3560` sépare bien les deux cas : on AJOUTE quand la clé de signature change, on RETIRE quand la clé d'importation est réinitialisée.
+> 2. **Constat 2** : conforme. `lib/pwa.js:139-148` ne garde que trois empreintes. Mais aucun test ne garde ce retrait (constat 6).
+> 3. **Constat 3** : conforme (`docs/kb/pwa.md:3514-3515`).
+> 4. **Constat 4** : conforme, avec une formulation inexacte (constat 5).
+> 5. **Constat 5** : conforme pour les formes citées, mais il reste des trous (constat 1).
+> 6. **Constat 6** : les commandes sont ajoutées, mais la KB leur prête plus qu'elles ne prouvent (constat 2).
+>
+> ## Constats
+>
+> **1. `tests/pwa-assetlinks.test.js:108-111` (et `:90-91`) — mineur, le test reste aveugle sur certains cas.**
+> - **Scénario.** `peutAttraper` ne regarde que le début de la source. Une source sur deux segments, comme `/:a/:b`, `/:a/(.*)` ou `/:a/:b*`, n'est pas repérée, alors qu'un paramètre accepte `.well-known` comme segment. Ce dernier point est déduit, pas mesuré.
+> - **Deuxième trou.** `pourUnAutreHote` traite comme « hôte en clair » toute valeur faite de lettres, chiffres, points et tirets. Or le point est un joker dans une valeur `has` : `www.hotesmart.co.` passe pour un autre hôte, alors qu'il désigne aussi `www.hotesmart.com`. C'est mesuré : le test reste vert.
+> - Aucune de ces formes n'existe aujourd'hui dans `vercel.json`.
+> - **Correction.**
+>   - Comparer la source segment par segment à `['.well-known', 'assetlinks.json']` : un segment littéral doit être identique, un `:nom` nu accepte n'importe quel segment, et toute autre forme (`*`, `+`, `?`, groupe) compte comme « peut attraper ».
+>   - Pour l'hôte : `!new RegExp('^(?:' + h.value + ')$', 'i').test('www.hotesmart.com')`. Ce test remplace à la fois le filtre de caractères et le `!==`.
+>
+> **2. `docs/kb/pwa.md:3568-3578` — mineur, phrase fausse créée par le correctif 6.**
+> - La KB dit qu'une faute de frappe sur les deux autres empreintes « passerait les tests, d'où les recoupements ci-dessous ». Ces recoupements ne la verraient pas :
+>   - l'outil `statements:list` de Google rend les empreintes telles qu'elles sont servies, faute comprise ;
+>   - `verified` prouve seulement qu'**au moins une** empreinte de la liste est juste, celle du certificat qui a signé l'installation de CE téléphone.
+> - **Scénario.** Une faute sur `46:49…` (la clé en cours). Le téléphone de recette reçoit une installation signée par la clé précédente (`B0:D2…`) et répond `verified`. Les téléphones qui reçoivent la clé en cours ouvrent l'application avec une barre d'adresse.
+> - La partie post-quantique n'est probablement vérifiée par aucun téléphone.
+> - `pm get-app-links` n'existe qu'à partir d'Android 12.
+> - **Correction.**
+>   - Écrire ce que chaque vérification prouve.
+>   - Ajouter le seul vrai recoupement : copier chaque empreinte avec le bouton de copie de la Play Console et la comparer par script à `lib/pwa.js`. Ce sont des valeurs publiques.
+>
+> **3. `docs/kb/pwa.md:3533-3534` et `:3549`, `lib/pwa.js:137-139` — mineur, à connaître.**
+> - « Toute installation venue du Play Store » et « les testeurs installent depuis le Play Store » sont faux pour le **partage interne d'applications** : Google re-signe ces installations avec une clé à part. Source : [aide Play Console, partage interne](https://support.google.com/googleplay/android-developer/answer/9303479?authuser=8).
+> - **Scénario.** Thierry partage un build par lien interne. Le testeur voit une barre d'adresse et croit que `assetlinks` est cassé.
+> - **Correction.** Préciser « piste de test interne ou fermée », et écrire que le partage interne s'ouvre aussi avec une barre d'adresse (ou faire trancher par Thierry l'ajout de cette clé-là).
+>
+> **4. `docs/kb/pwa.md:3544` et `lib/pwa.js:134` — mineur, formulation créée par le correctif.**
+> - « Elle ne signe que l'APK de test installé à la main » est faux : la clé d'importation signe aussi chaque envoi à la Play Console, c'est son rôle (Google vérifie puis re-signe).
+> - **Risque.** Sous-estimer la clé, alors que la perdre bloque les mises à jour jusqu'à sa réinitialisation.
+> - **Correction.** « Parmi les applications installées, seul l'APK de test la porte ; elle signe aussi chaque envoi à la Play Console. »
+>
+> **5. `api/pwa.js:22-24` — mineur, contradiction avec la KB.**
+> - Le commentaire dit que « le paquet et les empreintes ont UNE source, lib/pwa.js, que le test compare à shared/app-android.js ».
+> - Or `docs/kb/pwa.md:3565` dit que le paquet existe en deux copies. Et le test ne compare que le paquet : les empreintes ne sont comparées à rien.
+> - **Correction.** « Le paquet vit en deux copies (`lib/pwa.js`, `shared/app-android.js`) que le test compare ; les empreintes n'existent que dans `lib/pwa.js`. »
+>
+> **6. `tests/pwa-assetlinks.test.js:68-76` — optionnel.**
+> - Le retrait de la clé d'importation, qui répond au constat de sécurité, ne vit que dans des commentaires. Rien n'empêche une session de la remettre pour faire s'ouvrir l'APK de test en plein écran.
+> - **Correction.** Vérifier que `29:5A:03:9D:…:1C:20` est absente, avec un message qui renvoie au §14 de la KB. C'est une empreinte publique, déjà dans l'historique.
+>
+> Selon la règle « une review par commit », ces six constats se corrigent sans nouvelle review, ou se notent comme dette.
+
+### Suite donnée (sans nouvelle review)
+
+- **Constat 1** : `peutAttraper` compare la source segment par segment ;
+  l'hôte est testé comme une expression régulière contre `www.hotesmart.com`.
+- **Constat 2** : le §14 dit ce que prouve chaque vérification, et consigne
+  le vrai recoupement : les trois empreintes ont été relevées par le bouton de
+  copie de la Play Console le 16 décembre (aucune saisie à la main).
+- **Constat 3** : « piste de test interne ou fermée » ; le partage interne
+  d'applications s'ouvre avec une barre d'adresse, et c'est écrit.
+- **Constat 4** : la clé d'importation signe aussi chaque envoi à la Play
+  Console — formulation corrigée.
+- **Constat 5** : commentaire d'`api/pwa.js` corrigé.
+- **Constat 6** : le test refuse le retour de l'empreinte de la clé
+  d'importation.

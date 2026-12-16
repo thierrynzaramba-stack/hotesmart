@@ -3530,8 +3530,8 @@ une barre d'adresse, comme un simple onglet.
 
 **Les trois empreintes** sont celles des clés de SIGNATURE D'APPLICATION que
 la Play Console affiche (page « Signature d'application », relevées le
-16 décembre 2026) — les clés de Google, qui signent toute installation venue
-du Play Store :
+16 décembre 2026) — les clés de Google, qui signent les installations venues
+du Play Store, pistes de test interne et fermée comprises :
 1. la clé d'origine (« précédente », 15 décembre 2026) — c'est celle de
    l'extrait JSON que la Play Console propose elle-même ;
 2. la clé en cours, partie classique ;
@@ -3541,12 +3541,19 @@ Ce sont des empreintes de certificats PUBLICS : elles sont faites pour être
 publiées.
 
 **La clé d'importation n'y est PAS, et c'est voulu** (review 1, constat 2).
-Créée par PWABuilder, elle ne signe que l'APK de test installé à la main, et
-elle est gardée hors de chez Google (Google Drive de Thierry ; ses mots de
-passe dans son gestionnaire, jamais ouverts par une session). La déclarer
-ferait reconnaître comme HôteSmart toute application signée par elle le jour
-où elle fuirait. Conséquence assumée : un APK installé à la main s'ouvre avec
-une barre d'adresse ; les testeurs installent depuis le Play Store.
+Créée par PWABuilder, elle signe chaque envoi à la Play Console (Google
+vérifie puis re-signe) — la perdre bloque les mises à jour jusqu'à sa
+réinitialisation. Mais parmi les applications INSTALLÉES, seul l'APK de test
+installé à la main la porte, et elle est gardée hors de chez Google (Google
+Drive de Thierry ; ses mots de passe dans son gestionnaire, jamais ouverts
+par une session). La déclarer ferait reconnaître comme HôteSmart toute
+application signée par elle le jour où elle fuirait. `tests/pwa-assetlinks.test.js`
+refuse son retour.
+
+Conséquences assumées : un APK installé à la main s'ouvre avec une barre
+d'adresse, et **le « partage interne d'applications » de la Play Console
+aussi** (Google le signe avec une clé à part). Les testeurs passent par la
+piste de test interne ou fermée.
 
 **Quand ce fichier doit changer — deux cas opposés** (review 1, constat 1,
 sécurité) :
@@ -3567,15 +3574,25 @@ reconnaissance de l'application dans les pages) et `lib/pwa.js` (CommonJS) —
 parce qu'un module CommonJS ne peut pas importer un module ES. Le test les
 compare. Les empreintes, elles, n'ont qu'un exemplaire de contrôle (celle de
 l'extrait Play Console, dans le test) : une faute de frappe sur les deux
-autres passerait les tests, d'où les recoupements ci-dessous.
+autres passerait les tests.
 
-**Vérification après mise en production.**
+**Le seul vrai recoupement des empreintes** est la Play Console elle-même :
+le 16 décembre 2026, les trois valeurs ont été relevées par le BOUTON DE
+COPIE de la page « Signature d'application » (aucune saisie à la main), et
+celle de l'extrait JSON proposé par la page est identique à la première. À
+refaire de la même façon à chaque changement de clé.
+
+**Vérification après mise en production — ce que chaque contrôle prouve.**
 - L'outil de Google
   `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://www.hotesmart.com&relation=delegate_permission/common.handle_all_urls`
-  doit rendre la déclaration pour `com.hotesmart.app`.
-- Sur un téléphone où l'application est installée depuis le Play Store :
-  `adb shell pm get-app-links com.hotesmart.app` doit dire `verified` pour
-  `www.hotesmart.com`, et l'application doit s'ouvrir sans barre d'adresse.
+  prouve que le fichier est servi et lisible par Google. Il rend les
+  empreintes telles qu'elles sont servies : il ne voit pas une faute de
+  frappe.
+- Sur un téléphone où l'application vient de la piste de test (Android 12 et
+  plus) : `adb shell pm get-app-links com.hotesmart.app` doit dire `verified`
+  pour `www.hotesmart.com`, et l'application doit s'ouvrir sans barre
+  d'adresse. Cela prouve qu'AU MOINS une empreinte est juste — celle du
+  certificat qui a signé l'installation de CE téléphone — pas les autres.
 
 **Conséquence à connaître.** Une fois les liens vérifiés, un lien
 `https://www.hotesmart.com/...` reçu par e-mail ou SMS s'ouvre dans
