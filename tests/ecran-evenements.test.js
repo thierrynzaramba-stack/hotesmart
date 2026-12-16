@@ -479,6 +479,9 @@ function preparerEndpoint ({ user = TITULAIRE, profil = null, permissions = null
         eq (c, v) { q.f[c] = v; return chaine },
         is (c, v) { q.f[c] = v; return chaine },
         in () { return chaine }, or () { return chaine }, order () { return chaine }, limit () { return chaine },
+        // 4c, etape 2 : la lecture des comparables (`gte`, compte en `head`).
+        // Sans elle, chaque test de ce fichier passait par sa PANNE (review).
+        gte () { return chaine },
         maybeSingle: async () => { const r = await lire(); return { data: (r.data || [])[0] || null, error: r.error } },
         then (ok, ko) { return lire().then(ok, ko) }
       }
@@ -496,6 +499,7 @@ function preparerEndpoint ({ user = TITULAIRE, profil = null, permissions = null
           return { data: ok ? [profil] : [], error: null }
         }
         if (nom === 'profile_permissions') return { data: permissions && profil ? [{ ...permissions, profile_id: profil.id }] : [], error: null }
+        if (nom === 'comparables_retenus') return { count: 0, error: null }
         return { data: [], error: null }
       }
       return chaine

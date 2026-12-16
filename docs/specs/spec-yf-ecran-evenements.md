@@ -2202,6 +2202,44 @@ ce qui existe réellement ».
 - Table absente ou lecture en panne : la page reste, **sans la couche**, et le
   dit (motif d'écran).
 
+**Ce qui est livré (étape 2, 16 décembre 2026)** — lecteur
+`lireLesNuits` dans `lib/marche/comparables-nuits.js`, appelé par
+`api/ecran/evenements.js` **avant** le calcul et attendu après (les deux se
+recouvrent) :
+- chaque nuit reçoit `comparables: { mediane, min, max, mesures, avec_prix,
+  indisponibles, motif }` **en euros**, comme `nuits[].prix` — ou `null` si
+  aucune ligne ne la couvre ;
+- la racine reçoit `comparables_releve: { releve_le, comparables }` (le relevé
+  le plus récent, `null` s'il n'y en a aucun) et `comparables_choisis` (le
+  nombre de comparables actifs du logement). ⚠ **C'est ce second nombre qui
+  sépare « pas encore relevé » (choisis > 0, relevé `null`) de « aucun
+  comparable choisi » (0)** : sans lui, un logement comme `06d26200-…` le
+  15 décembre aurait été envoyé vers « Choisir vos comparables » alors qu'il en
+  a cinq ;
+- lecture en panne : `comparables_indisponibles: 'lecture_impossible'`,
+  `comparables_choisis` et `comparables_releve` à `null`, toutes les nuits à
+  `null` — une panne ne se confond pas avec une absence, et aucun message de la
+  base ne sort ;
+- **le dernier relevé seulement** : si une purge a échoué et que deux relevés
+  coexistent, les lignes de l'ancien sont écartées — sinon une nuit que seul
+  l'ancien couvrait serait servie avec ses valeurs, sous la date et le nombre
+  de comparables du nouveau (review, constat 5) ; curseur composite (nuit,
+  relevé), tri sur les deux colonnes à chaque page ;
+- **plus aucun comparable actif : aucun relevé servi** (`comparables_releve`
+  `null`, nuits `null`) — un lot résumé sur des comparables retirés depuis ne
+  décrit plus le marché de l'hôte, et le relevé mensuel ne le remplacera pas
+  (constat 6). Des comparables **remplacés** (d'autres choisis) restent servis
+  avec l'ancien lot jusqu'au relevé suivant : la date du relevé le dit ;
+- un compte des comparables illisible est une **panne**, jamais 0 (constat 8) ;
+- la liste sans calcul (dette 138) les porte aussi.
+
+**Pour l'étape 3 (la page), deux règles de lecture de la réponse** (review,
+constat 6) : (1) `comparables_choisis === 0` passe avant tout — « Choisir vos
+comparables » ; (2) sur les réponses sans nuits (`bien_non_raccorde`,
+`configuration_incomplete`, `calcul_impossible`) et dans une réponse plus
+ancienne gardée en cache, les champs `comparables_*` sont **absents** : la page
+les lit « pas d'information », jamais 0.
+
 ### 20.6 Inventaire
 
 Rien n'est retiré : la ligne est **ajoutée** à la place réservée au 4b. La
@@ -2223,13 +2261,19 @@ survol devient l'appui long, comme pour les séjours (4b).
 4. **`private, no-store`** : inchangé, avant le premier refus.
 5. **Statiques versionnés** : inchangé.
 6. **Lecture tronquée** : la lecture est paginée par curseur.
-7. **Budget** : **+1 requête** (une page) ; `Server-Timing` la compte. Le test
-   qui compte les appels de la page reste à 1.
+7. **Budget** : **+2 requêtes** — une page de nuits et le compte des
+   comparables choisis (la conception disait +1 : le compte est apparu au code,
+   pour distinguer « pas encore relevé » de « aucun choisi »). Les deux partent
+   en parallèle du calcul. `Server-Timing` les compte ; le test qui compte les
+   appels de la page reste à 1.
 8. **Mesure AVANT** (production, 14 décembre 2026, La bulle, `GET
    /api/ecran/evenements`) : **1 appel d'écran** (plus `/api/membres`,
    commun), **17 requêtes**, **204 515 octets** décodés (**15,4 Ko**
    transférés), **2,7 à 3,5 s**. **APRÈS** : mesuré à la recette, même
-   logement. Attendu : +1 requête, ~+16 Ko décodés (~40 octets × ~400 nuits).
+   logement. Attendu : **+2 requêtes**, et **~+39 Ko décodés** — mesuré par la
+   review de l'étape 2 sur 366 nuits avec comparables : 38 796 octets
+   (~106 octets par nuit), 6 954 si toutes les nuits sont `null`, soit ~+19 %
+   sur les 204 Ko d'AVANT (la conception disait +1 requête et ~+16 Ko).
    ⚠ Le temps dépasse déjà le budget de 2 s : c'est la **dette 143** (niveau de
    chaque nuit calculé à l'ouverture), que ce lot n'aggrave pas d'une requête
    de plus en parallèle.
@@ -2334,3 +2378,66 @@ résumé** : leur relevé de décembre a été servi par une capture de calendri
 du 3 novembre, encore « fraîche » le 1er décembre — c'est la cause de la
 dette 198, dont c'est le second symptôme (mesure au registre). Ils n'auront
 pas de résumé par nuit avant le relevé de janvier.
+
+### 20.12 Review de l'étape 2 (16 décembre 2026)
+
+Review de `580659b99e1982b3bb4aba24c0cfa368ee79e88a` (le lecteur et l'écran) —
+arbre `/home/claude/hotesmart-4c2`, branche `yf-evenements-4c-etape2`, plage
+`d2deb7049aec36c4bb9aca47941616876d67968d..580659b99e1982b3bb4aba24c0cfa368ee79e88a`
+(5 fichiers). **Aucun constat de sécurité, aucun défaut réel en production.**
+Mesures de la review : la vraie bibliothèque supabase-js (sans réseau) produit
+`order=nuit.asc,releve_le.asc&limit=500`, le compte en `HEAD` avec
+`Prefer: count=exact`, et page 2
+`or=(nuit.gt.…,and(nuit.eq.…,releve_le.gt.…))` — syntaxe PostgREST documentée,
+curseur unique (clé primaire), boucle qui se termine ; la lecture part après le
+403, après le filtre du compte, des archives et du périmètre, et après le 404 ;
+aucun message de la base ne sort. Huit constats, corrigés en
+`ddcd061049b7cc20c900bc6c3cff483af4398d99` sans nouvelle review :
+
+| # | constat | correctif |
+|---|---|---|
+| 1 | le test du curseur composite ne coupait aucune nuit (paires pleines, pages de 500) : la mutation « curseur sur la nuit seule » restait verte | une nuit seule en tête décale tout d'une ligne ; le jeu d'essai vérifie que les 500ᵉ et 501ᵉ lignes sont les deux relevés d'une même nuit ; la mutation rougit |
+| 2 | le double triait tout seul : sans aucun tri, ou trié sur la nuit seule, le lecteur restait vert | le double ne trie que ce qu'on lui demande (sinon il rend à l'envers) et le test exige `nuit,releve_le` à chaque page |
+| 3 | le filtre `actif` du compte n'était gardé par aucun test | les deux doubles exigent `actif = true` ; un test compte 2 actifs sur 4 lignes |
+| 4 | l'attente de la lecture sur le chemin « tout tombe » n'était pas testée | lecture lente doublée : `Server-Timing` doit compter toutes les lectures ; la mutation sans `await` rougit |
+| 5 | une nuit couverte par le seul ancien lot (purge en échec) était servie sous la date et le nombre de comparables du nouveau | **le dernier relevé seulement**, comme le disait déjà §20.5 |
+| 6 | des comparables tous désactivés laissaient servir l'ancien lot, indéfiniment | plus aucun actif : rien n'est servi ; deux règles de lecture écrites pour la page (§20.5) |
+| 7 | §20.8 point 8 disait encore +1 requête et ~+16 Ko | +2 requêtes, ~+39 Ko mesurés (366 nuits, ~106 octets par nuit) |
+| 8 | un compte `null` sans erreur se lisait « aucun comparable » | il lève : un inconnu n'est pas 0 |
+
+Pour information (pas un défaut) : les 11 tests de
+`tests/ecran-evenements.test.js` passaient tous par la panne des comparables
+(leur double n'avait pas `gte`) ; il lit désormais sans panne.
+
+Après correctifs : suite complète 11265/11265 ; horloge décalée J+5, 60, 400
+sans rouge sur les fichiers touchés ; chaque mutation de la review rougit.
+
+### 20.13 Recette de l'étape 2 sur staging (16 décembre 2026)
+
+Branche mergée dans `staging` par le chef de file
+(`53dcd589bedabcdf9bcce62170a71bd7c4022b54`, déploiement à 16:14:34Z). Mesure
+dans le navigateur, session de Thierry, logement
+`992d1ebe-c0b4-4c87-bda6-a4d66e5f030c` (5 comparables, relevé du 2026-11-25) :
+
+- **la réponse porte les comparables** : 366 nuits, la clé `comparables` sur
+  chacune ; 320 nuits couvertes (du 16 décembre au 31 octobre 2027, fin du
+  relevé), toutes avec médiane ; les 46 suivantes à `null` (« pas encore
+  relevé » à l'étape 3). Racine : `comparables_choisis` 5,
+  `comparables_releve` `{ releve_le: '2026-11-25', comparables: 5 }`, aucun
+  `comparables_indisponibles`. Exemple, nuit du 16 décembre : prix 90 €,
+  médiane 135 €, min 73,10 €, max 224,50 €, 0 indisponible sur 5 ;
+- **l'écran est inchangé** : la page s'affiche, sans message d'erreur, et le
+  mot « comparable » n'y paraît nulle part ;
+- **coût** : 1 appel d'écran au chargement ; `Server-Timing` 17 requêtes en
+  tout, dont les 2 lectures des comparables (une page de nuits, le compte des
+  choisis — leur nombre exact est garanti par
+  `tests/ecran-evenements-comparables.test.js`) ; **+36 658 octets décodés**
+  (176 287 contre 139 629 sans les comparables, soit +26 %), 11 439 octets
+  transférés pour toute la réponse compressée ; 1,7 à 2,2 s, au-dessus du
+  budget de 2 s comme avant le lot (dette 143).
+
+La mesure AVANT de §20.8 (17 requêtes, 204 515 octets) avait été prise en
+production sur La bulle : un autre logement, une autre base — les deux mesures
+ne se soustraient pas. Le surcoût se lit donc dans la même réponse, avec et
+sans les champs du lot.
+
