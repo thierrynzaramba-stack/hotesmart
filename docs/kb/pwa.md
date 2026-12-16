@@ -3507,3 +3507,48 @@ aujourd'hui « Paramètres des sites » côté hôte : il changera avec le lot.
 
 **Inscrite au registre : dette 165** (`docs/kb/dettes-v1.md`, numéro donné
 par le chef de file le 2 décembre 2026).
+
+## 14. Lot 5 — le lien entre l'application Android et le site (16 décembre 2026)
+
+**Ce que c'est.** L'application du Play Store (`com.hotesmart.app`, paquet
+fabriqué par PWABuilder, Q11) ouvre le site dans Chrome en Trusted Web
+Activity. Au lancement, Chrome lit `https://www.hotesmart.com/.well-known/assetlinks.json`
+(Digital Asset Links) : s'il y trouve le paquet ET l'empreinte du certificat
+qui a signé l'application installée, l'application s'ouvre en plein écran ;
+sinon, avec une barre d'adresse, comme un simple onglet.
+
+**Où ça vit.**
+- Contenu : `lib/pwa.js`, `assetLinks()`, `PAQUET_ANDROID`, `EMPREINTES_ANDROID`.
+- Service : `api/pwa.js?f=assetlinks`, en `application/json`, cache public
+  (même règle que le manifeste). Pas de nouvelle fonction Vercel.
+- Route : rewrite `/.well-known/assetlinks.json` dans `vercel.json`.
+- Garde-fous : `tests/pwa-assetlinks.test.js`.
+
+**Les quatre empreintes** sont toutes celles que la Play Console affiche pour
+l'application (page « Signature d'application », relevées le 16 décembre
+2026) :
+1. la clé de signature d'origine (« précédente », 15 décembre 2026) — c'est
+   celle de l'extrait JSON que la Play Console propose elle-même ;
+2. la clé de signature en cours, partie classique ;
+3. la clé de signature en cours, partie post-quantique (bêta Google) ;
+4. la clé d'importation (créée par PWABuilder), qui signe l'APK de test
+   installé à la main.
+
+Ce sont des empreintes de certificats PUBLICS : elles sont faites pour être
+publiées. **La clé d'importation elle-même et ses mots de passe sont un
+secret** : rangés par Thierry (Google Drive et gestionnaire de mots de passe),
+jamais ouverts par une session.
+
+**Quand ce fichier doit changer.** Si Google change la clé de signature, ou
+si la clé d'importation est réinitialisée : relever les nouvelles empreintes
+sur la même page de la Play Console et les AJOUTER (une application déjà
+installée peut encore porter l'ancienne).
+
+**Le paquet existe en deux copies** — `shared/app-android.js` (module ES,
+reconnaissance de l'application dans les pages) et `lib/pwa.js` (CommonJS) —
+parce qu'un module CommonJS ne peut pas importer un module ES. Le test les
+compare.
+
+**Vérification après mise en production** : l'outil de Google
+`https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://www.hotesmart.com&relation=delegate_permission/common.handle_all_urls`
+doit rendre la déclaration pour `com.hotesmart.app`.

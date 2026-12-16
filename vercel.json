@@ -66,6 +66,10 @@
       "destination": "/api/pwa?f=sw"
     },
     {
+      "source": "/.well-known/assetlinks.json",
+      "destination": "/api/pwa?f=assetlinks"
+    },
+    {
       "source": "/shared/i18n/i18n.js",
       "destination": "/api/i18n"
     },
