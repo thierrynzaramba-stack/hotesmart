@@ -1,6 +1,12 @@
 // tests/yield-selecteur-bien.test.js
 // LE SELECTEUR DE LOGEMENT DES SIX ECRANS YIELDFLOW.
 //
+// ⚠ ECRIT SUR L'ANCIEN ECRAN (branche `fix-yield-selecteur-bien`, 28 octobre
+// 2026), GARDE TEL QUEL SUR L'ECRAN V5 (pages YieldFlow en V5, 16 decembre
+// 2026, spec-integration-v5-lot-2.md §14.10) : la garde partagee a ete
+// reprise a l'identique, le banc pose seulement le moteur i18n que l'ecran V5
+// lit. En Exploration aussi, changer de logement relit (decision de Thierry).
+//
 // ⚠ LE DEFAUT QU'IL EMPECHE, CONSTATE EN RECETTE SUR STAGING LE 28 OCTOBRE
 // 2026 : sur `/apps/yield`, changer de logement ne changeait PAS la requete.
 // `GET /api/yield` partait toujours avec le meme `property_id` — celui du
@@ -111,15 +117,27 @@ test.before(async () => {
   // Le DOM REEL de la page. Les scripts ne sont pas executes par jsdom (pas de
   // `runScripts`) : on veut les elements, pas `init()`.
   const dom = new JSDOM(page)
-  const script = page.match(/<script type="module">([\s\S]*?)<\/script>/)[1]
+  const brut = page.match(/<script type="module">([\s\S]*?)<\/script>/)[1]
+  // ⚠ L'AMORCE DE L'ÉCRAN V5 EST `init().catch(…)`, plus `init()` seul : le
+  // motif d'octobre ne la retirait plus, et `init()` tournait dans le banc,
+  // arrêté par accident à sa première ligne (relecture 3, constat 5). On
+  // retire la ligne entière, et on vérifie qu'elle était là puis qu'elle n'y
+  // est plus — un retrait qui ne retire rien doit rougir, pas passer.
+  const AMORCE = /^\s*init\(\)[^\n]*$/m
+  assert.match(brut, AMORCE, 'l amorce `init()` de l ecran est introuvable : le banc ne sait plus la neutraliser')
+  const script = brut
     .replace(/^\s*import .*$/gm, '')
     .replace(/^\s*initErrorHandler\(\)\s*$/m, '')
-    .replace(/^\s*init\(\)\s*$/m, '')
+    .replace(AMORCE, '')
+  assert.doesNotMatch(script, AMORCE, 'l amorce `init()` tourne encore dans le banc')
 
   global.document = dom.window.document
   global.window = dom.window
   global.compteCourant = () => null
   global.enteteCompte = () => ({})
+  // L'écran V5 parle par le moteur i18n (spec-integration-v5-lot-2.md) : une
+  // clé suffit ici, le banc ne juge que les requêtes qui partent.
+  global.I18n = { t: (k) => k, apply: () => {}, langue: () => 'fr' }
   // ⚠ LA REPONSE DU BANC EST UN REFUS NET. `charger()` s'arrete alors sur
   // `!r.ok` apres avoir affiche l'erreur : on mesure le DEPART de la requete
   // sans traverser tout le rendu, et sans promesse rejetee en suspens.
@@ -229,7 +247,7 @@ test('LE TEST QUI COMPTE : les trois gestes passent par la garde, aucun n appell
 // ⚠ LE CAS QUI A FAIT RENVERSER LE PREMIER CORRECTIF — releve par la review
 // independante du 28 octobre 2026, APRES un premier verdict favorable.
 //
-// `yf-charger.disabled` porte DEUX sens, pas un : l'avertissement d'etendue
+// `yf-charger.disabled` porte TROIS sens, pas un : l'avertissement d'etendue
 // (`verifierEtendue`), la liste vide (`chargerBiens`), ET le verrou de
 // requete EN VOL pose par `charger()` lui-meme. Une garde qui lit ce drapeau
 // sans distinguer les trois AVALE le changement de logement pendant toute la
@@ -273,4 +291,42 @@ test("LE TEST QUI COMPTE : une lecture EN VOL n avale pas le changement de logem
   retenues.forEach(f => f())
   retenues = null
   await tick(); await tick()
+})
+
+// ⚠ LA BORNE DES 100 PÉRIODES ET LES DEUX AUTRES REFUS DE L'ENDPOINT
+// (relecture 3 de pages-v5-yieldflow, constats 1 et 4). La borne n'était
+// figée par aucun test (`>=` au lieu de `>` passait), et la garde laissait
+// partir 800 jours et plus, ou une fin avant le début : l'endpoint répondait
+// 400 dans son français à lui.
+test('LE TEST QUI COMPTE : la garde refuse ce que l endpoint refuserait, et rien d autre', async () => {
+  const essai = async (debut, fin, granularite) => {
+    poser({ bien: 'b-choisi' })
+    banc._choisirVue('exploration')
+    document.getElementById('yf-debut').value = debut
+    document.getElementById('yf-fin').value = fin
+    document.getElementById('yf-granularite').value = granularite
+    banc._garde()
+    await tick(); await tick()
+    const n = envois.length
+    banc._choisirVue('pilotage')
+    return n
+  }
+  assert.equal(await essai('2026-01-01', '2026-04-10', 'jour'), 1, '100 jours au détail « jour » : 100 périodes, la lecture part')
+  assert.equal(await essai('2026-01-01', '2026-04-11', 'jour'), 0, '101 périodes : refusé')
+  assert.equal(await essai('2024-01-01', '2026-03-10', 'mois'), 1, '800 jours au mois : la lecture part')
+  assert.equal(await essai('2024-01-01', '2026-03-11', 'mois'), 0, '801 jours : l endpoint refuserait (JOURS_MAX)')
+  assert.equal(await essai('2023-01-01', '2026-12-31', 'annee'), 0, 'quatre ans par année : 5 périodes, mais 1461 jours')
+  assert.equal(await essai('2026-06-01', '2026-01-01', 'mois'), 0, 'fin avant le début : refusé')
+  assert.equal(await essai('', '2026-01-01', 'mois'), 1, 'sans début, l endpoint prend l année civile : la lecture part')
+  // Le refus se DIT : l'écran porte le motif, plus les chiffres d'avant.
+  await essai('2026-06-01', '2026-01-01', 'mois')
+  assert.equal(document.getElementById('yf-contenu').textContent, 'yfs.exc_fin_avant')
+})
+
+test('LA BORNE DE L ÉCRAN EST CELLE DE L ENDPOINT : 800 jours des deux côtés', () => {
+  const page = lire('apps/yield/index.html')
+  const ecran = Number((/const JOURS_LISIBLES = (\d+)/.exec(page) || [])[1])
+  const serveur = Number((/^const JOURS_MAX = (\d+)/m.exec(lire('api/yield.js')) || [])[1])
+  assert.ok(serveur > 0, 'JOURS_MAX introuvable dans api/yield.js')
+  assert.equal(ecran, serveur, 'l écran et l endpoint ne bornent plus la même fenêtre')
 })

@@ -242,6 +242,37 @@ const ATTENDU = {
   // (Resource Timing, spec §3.3 point 8), pas ici.
   'apps/reservation-directe/index.html': {
     '/api/booking-links': 1
+  },
+  // ⚠ LES ÉCRANS DU MARCHÉ (YieldFlow) INTÉGRÉS AU SOCLE V5 (15 novembre 2026,
+  // docs/specs/spec-integration-v5-lot-2.md, sous-lot 2a). Lecture seule, des
+  // résumés calculés par le cron. Sites d'appel IDENTIQUES à ceux d'avant
+  // l'intégration (mesuré sur fb93b24e) ; pas d'endpoint d'écran (il
+  // demanderait un fichier api/, hors du lot — spec §6, point 1).
+  'apps/yield/marche-temperature.html': {
+    '/api/marche-temperature': 1 // le modèle AirROI du logement, au chargement et au changement de logement
+  },
+  'apps/yield/marche.html': {
+    '/api/yield-marche': 1   // l'étude du marché (vue calendrier), au chargement et au changement de logement
+  },
+  'apps/yield/marche-global.html': {
+    '/api/marche-global': 1,      // l'historique du marché (sections 1 à 3)
+    '/api/marche-temperature': 1  // le modèle AirROI (section 4 et « En résumé ») — deux pipelines étanches
+  },
+  // Sous-lot 2b (même date, spec §11) : un seul site d'appel, la fonction
+  // `appeler` — le GET au chargement, puis les POST des GESTES (profil,
+  // chercher, plus, retenir, stratégie, relever), jamais au chargement.
+  'apps/yield/comparables.html': {
+    '/api/marche-comparables': 1
+  },
+  // Sous-lot 2c (spec §12) : la synthèse « Tarification dynamique ». Une
+  // lecture (/api/yield) au chargement, au changement de vue ou d'année, au
+  // changement de logement en Pilotage et en Bilan (décision de Thierry du
+  // 15 décembre 2026, spec §12.4 point 7), et sur « Afficher » en
+  // Exploration — un seul site d'appel pour tous ; le seul chemin
+  // d'écriture, /api/yield-exceptions (POST, DELETE), sur geste.
+  'apps/yield/index.html': {
+    '/api/yield': 1,
+    '/api/yield-exceptions': 2
   }
 }
 
