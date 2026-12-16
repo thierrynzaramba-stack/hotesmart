@@ -1292,10 +1292,192 @@ pour le logement, l'année et la vue, sauf fenêtre trop large.
   ligne : son banc pose un `I18n` minimal, que l'écran V5 lit. 8/8.
 - `tests/integration-v5-lot-2.test.js` : le cas Exploration attend désormais
   une relecture, et aucune quand la fenêtre est trop large.
-- Cinq mutations rougissent les deux fichiers : garde du bouton remise,
-  contrôle de fenêtre retiré, sélecteur sur `charger` nu, Exploration exclue
-  (le choix d'hier), année sur `charger` nu.
+- Cinq mutations : garde du bouton remise, contrôle de fenêtre retiré,
+  sélecteur sur `charger` nu, Exploration exclue (le choix d'hier) rougissent
+  les deux fichiers ; année sur `charger` nu n'en rougissait qu'un, par
+  lecture du code (chiffre corrigé à la relecture 3, constat 3 ; les tests
+  d'exécution ajoutés au §14.12 la rougissent désormais).
 
 **Conséquence pour la file.** `fix-yield-selecteur-bien` ne doit plus passer
 seule dans `main` : son contenu y arrive par ce lot, et seul. Dans `staging`,
 le merge de ce lot ne bute plus sur ces deux fichiers.
+
+### 14.11 Relecture 3 : le correctif d'octobre absorbé (16 décembre 2026, rapport reproduit tel quel)
+
+Le commit `128ff01d` apportait un comportement neuf (décision de Thierry du
+16 décembre 2026), donc sa relecture, une seule, limitée à ce commit.
+
+(rapport de l'agent de review, reproduit tel quel — 16 décembre 2026)
+
+- **Arbre lu :** `/home/claude/hotesmart-yf-v5`
+- **Branche :** `pages-v5-yieldflow`
+- **HEAD :** `128ff01d7bc0996929cffbd497750346e30ef4d7`, merge de `ab0de84d…` et `508ac3d3…`
+- **Plage relue :** `ab0de84d9d098d86e352734fe6795bca8e622c89..128ff01d7bc0996929cffbd497750346e30ef4d7`, soit 4 fichiers : `apps/yield/index.html`, `docs/specs/spec-integration-v5-lot-2.md`, `tests/integration-v5-lot-2.test.js`, `tests/yield-selecteur-bien.test.js`
+- **Où j'ai travaillé :** toutes les expériences ont été faites dans des copies tirées par `git archive` : `/tmp/rv3/arbre` (128ff01d) et `/tmp/rv3/ab0` (ab0de84d). Les scénarios sont dans `/tmp/rv3/scen/scenarios.test.js`, les mutations dans `/tmp/rv3/scen/mutations.js` et `/tmp/rv3/scen/appliquer.js`. Les simulations de merge ont écrit leurs objets git dans `/tmp/rv3/obj`. L'arbre relu n'a pas bougé : `git status --short` ne montre que `?? node_modules`, déjà présent avant moi.
+
+**CONSTAT DE SÉCURITÉ : non**
+
+Le lot ne touche que le navigateur. `/api/yield` et `/api/yield-exceptions` gardent leur garde serveur `requirePermission` avec `bienRequis: true`. Les déclarations de période partent toujours avec `property_id: bienAffiche`.
+
+---
+
+## Constats
+
+### 1. La garde laisse partir des fenêtres que l'endpoint refuse : un nouveau chemin vers le 400 en Exploration
+
+- **Gravité :** mineure.
+- **Lieu :** `apps/yield/index.html:383-388` (`chargerSiPossible`) et `:432-437` (`periodesDemandees`).
+- **Cause :** la garde ne vérifie que le plafond de 100 périodes. Deux refus du serveur lui échappent :
+  - la borne de 800 jours (`JOURS_MAX`, `api/yield.js:40` et `:199`), qui touche les détails « par mois » et « par année » ;
+  - les dates inversées (fin avant début) : `periodesDemandees` rend alors `null`, et la garde laisse passer.
+
+  Avant ce merge, changer de logement en Exploration ne lisait rien. Désormais la requête part.
+- **Scénarios mesurés** (banc de la page, avec un double du serveur qui applique ses vrais refus) :
+  - S1 : Exploration, du 2026-06-01 au 2026-01-01, puis changement vers B2. La lecture part, le serveur répond 400, et l'écran affiche « fin antérieure à debut ».
+  - S2 : Exploration, du 2024-01-01 au 2026-12-31 par mois. La garde compte 40 périodes et laisse passer. Changement vers B2 : 400, et l'écran affiche « fenêtre trop large (max 800 jours) ».
+  - S2b : par année, du 2023-01-01 au 2026-12-31. La garde compte 5 périodes. Même 400.
+  - Sur ab0de84d, les trois scénarios ne font partir aucune lecture.
+  - Le texte d'erreur est celui du serveur, en français, quelle que soit la langue de l'hôte.
+  - Le bouton « Afficher » partait déjà en 400 sur ces fenêtres avant le lot.
+  - Aucun chiffre ne s'affiche sous le mauvais nom, et aucune écriture n'est possible : `etat()` vide le contenu.
+- **Correction proposée :**
+  - dans `periodesDemandees`, traiter aussi plus de 800 jours comme « trop » (un retour au-delà du plafond, ou un motif distinct avec sa clé i18n), pour que `verifierEtendue` prévienne et que la garde refuse ;
+  - pour les dates inversées : refuser dans la garde et le dire dans `verifierEtendue`. C'est un choix produit, à soumettre à Thierry.
+
+### 2. Course : une lecture qui atterrit efface l'avertissement, et un changement de logement refusé laisse le logement d'avant à l'écran
+
+- **Gravité :** mineure. La cause est préexistante dans `charger()`, mais ce lot la rend atteignable par le sélecteur de logement en Exploration.
+- **Lieu :** `apps/yield/index.html:505` (`el('yf-charger').disabled = false` à l'arrivée de la réponse, sans revérifier la fenêtre) et `:386` (refus silencieux de la garde).
+- **Scénario S5, mesuré :**
+  1. En Exploration, l'hôte passe de B1 à B2 : la lecture de B2 est en vol.
+  2. Il choisit le détail « jour » sur un an. L'écran affiche « 365 périodes demandées… » et « Afficher » est grisé.
+  3. La réponse de B2 arrive. Les chiffres de B2 sont peints, l'avertissement disparaît et « Afficher » redevient actif, alors que la fenêtre fait toujours 365 périodes.
+  4. L'hôte repasse sur B1 : la garde refuse, aucune lecture ne part. Le contenu reste celui de B2 (titre `<h2>` « Logement B2 », `:665`) alors que le sélecteur affiche B1.
+  5. Une déclaration de période est refusée sans POST, avec « Le logement sélectionné a changé : affichez-le d'abord. » La règle `bienAffiche` tient.
+  6. Un clic sur « Afficher » part en 400 : « trop de périodes (730, max 200) ».
+  - Sur ab0de84d, le même enchaînement garde l'avertissement affiché, car le sélecteur ne lisait rien en Exploration.
+- **Correction proposée :**
+  - quand la garde refuse pour fenêtre trop large, appeler `etat(t('yfs.trop_de_periodes', { n: periodes }))` : les chiffres périmés disparaissent et le refus devient visible ;
+  - à l'arrivée d'une lecture, recalculer le drapeau en Exploration (`vue === 'exploration' && periodes > PERIODES_LISIBLES`) au lieu de le remettre à `false`.
+
+### 3. La spec §14.10 annonce plus de mutations rouges qu'il n'y en a
+
+- **Gravité :** mineure (documentation).
+- **Lieu :** `docs/specs/spec-integration-v5-lot-2.md:1295`, « Cinq mutations rougissent les deux fichiers ».
+- **Mesure :** chaque mutation a été appliquée à une copie fraîche de la page, et chaque fichier de test lancé seul.
+
+| Mutation | `yield-selecteur-bien` | `integration-v5-lot-2` |
+|---|---|---|
+| M1 garde du bouton remise | 1 rouge | 1 rouge |
+| M2 contrôle de fenêtre retiré | 1 | 1 |
+| M3 sélecteur sur `charger` nu | 2 | 1 |
+| M4 Exploration exclue | 2 | 1 |
+| M5 année sur `charger` nu | 1, **par une regex sur le code** (l. 220-237) | **0** |
+
+- **Correction proposée :** écrire ce qui a été mesuré (quatre mutations sur cinq rougissent les deux fichiers ; la cinquième n'en rougit qu'un, par lecture du code), ou ajouter le test d'exécution du constat 4.
+
+### 4. Les choix de fond de la garde ne sont tenus que par lecture du code, ou pas du tout
+
+- **Gravité :** mineure (tests). Le code est juste aujourd'hui.
+- **Lieu :** `tests/yield-selecteur-bien.test.js` (banc, l. 155-237) et `tests/integration-v5-lot-2.test.js:619-634`.
+- **Mesure :**
+  - **M6, la garde compte les champs de dates au lieu de `fenetreCourante()` : 0 rouge dans les deux fichiers.** C'est pourtant le choix que le commentaire de la garde justifie (« hors Exploration, la vue ne les demande pas »). Comportement sous M6 (S6) : après une fenêtre trop large en Exploration, revenir en Pilotage ne lit rien (0 lecture, l'avertissement périmé reste affiché), et changer de logement en Pilotage ne lit rien non plus. C'est le défaut de recette d'octobre, rouvert dans la vue par défaut. Sur 128ff01d, S6 fait bien une lecture à chaque geste.
+  - **M5 et M7** (année et `changerVue` branchés sur `charger` nu) : seule une regex rougit. Comportement mesuré :
+    - S7 (compte sans logement, onglet Bilan, changement d'année, onglet Exploration) : sous M5, 1 lecture `property_id=` vide, et « property_id requis » écrase « Aucun logement accessible sur ce compte. » Sous M7, 2 lectures.
+    - S9 sous M7 (passage en Exploration avec 365 périodes déjà saisies) : 400 « trop de périodes (730, max 200) ».
+  - **M9** (`>=` au lieu de `>`, donc 100 périodes refusées) et **M11** (fenêtre illisible refusée) survivent : la borne de 100 et le cas `null` ne sont figés par aucun test.
+- **Correction proposée :**
+  - le banc de `yield-selecteur-bien` n'exécute pas `init()`, donc ne pose pas les écouteurs : ces cas vont dans le banc d'intégration. Ajouter S6, S7 et S9. Sur 128ff01d ils donnent 1, 0 et 0 lecture ; ils rougissent respectivement sous M6, M5/M7 et M7 ;
+  - ajouter au banc de la garde la borne : 100 jours au détail « jour » part, 101 non.
+
+### 5. Le banc de `yield-selecteur-bien` neutralise mal `init()`, et ne marche que par accident
+
+- **Gravité :** mineure.
+- **Lieu :** `tests/yield-selecteur-bien.test.js:120-123`, et `apps/yield/index.html:1157`.
+- **Cause :** le motif `^\s*init\(\)\s*$` correspondait à l'ancien écran (`init()` seul sur sa ligne). Il ne correspond plus à l'amorce V5 `init().catch(e => console.error('[yield]', e))`.
+- **Mesure :** `init()` s'exécute dans le banc et s'arrête à sa première ligne. Chaque passage journalise `# [yield] TypeError: I18n.init is not a function`. Les mesures de la garde restent valides : `init` meurt avant tout écouteur et toute requête, et `poser()` remet les compteurs à zéro. Mais si l'on ajoutait `init` au double `I18n` — l'évolution naturelle du banc — `init()` irait plus loin sans que rien ne le signale.
+- **Correction proposée :**
+  - remplacer par `.replace(/^\s*init\(\)[^\n]*$/m, '')` ;
+  - affirmer que le remplacement a bien eu lieu (motif présent avant, absent après).
+  - Au passage, l. 241 : « porte DEUX sens, pas un » est suivi de trois sens.
+
+### 6. « Afficher » est un quatrième chemin vers `charger()` qui ne passe pas par la garde
+
+- **Gravité :** mineure, préexistante (mesurée aussi sur ab0de84d). C'est hors de la plage, mais dans le contrat « aucun logement → rien ».
+- **Lieu :** `apps/yield/index.html:327` (`addEventListener('click', charger)`), `:411` et `:446` (le drapeau remis à `false` par `appliquerVue` et `verifierEtendue`), et le commentaire `:365`.
+- **Scénario S8, mesuré sur les deux arbres :** compte sans logement, onglet Exploration. « Afficher » est actif (`disabled: false`). Un clic envoie `GET /api/yield?property_id=&…` : 400, et « property_id requis » écrase « Aucun logement accessible sur ce compte. » Le commentaire `:365` compte « TROIS sens écrits à trois endroits » ; `appliquerVue` (`:411`) en est un quatrième.
+- **Correction proposée :** brancher « Afficher » sur `chargerSiPossible`. Une seule règle pour les quatre gestes ; cela ferme aussi le 400 de l'étape 6 du constat 2. Corriger le commentaire.
+
+---
+
+## Ce qui a été vérifié et tient
+
+- **Tests**, sur `tests/integration-v5-lot-2.test.js`, `tests/yield-selecteur-bien.test.js` et `tests/budget-ecran.test.js` : **53/53** à l'heure réelle, à J+60 et à J+200 (outil `horloge-decalee`). `scripts/i18n-check.js` : fr/en/es à 3109 clés.
+- **La garde :**
+  - `chargerSiPossible`, `changerVue`, `periodesDemandees` et `fenetreCourante` sont identiques au caractère à `508ac3d3` ;
+  - la garde ne lit pas `yf-charger.disabled` : M1 rougit les deux fichiers ;
+  - les trois gestes passent par elle ;
+  - en Exploration, son refus coïncide avec l'avertissement de `verifierEtendue` (même fonction, mêmes entrées) ;
+  - le premier chargement appelle `charger()` directement, sur 2026-12-01..2027-11-30 au mois : 14 périodes, le commentaire dit vrai.
+- **`enCours` :** les scénarios « en vol » du test d'intégration passent, et M12 (jeton retiré) les rougit.
+- **`bienAffiche` :** les déclarations visent le logement affiché ; en cas d'écart, le refus part sans POST (S5). Toute relecture repeint le contenu par `etat()` : aucun formulaire périmé ne survit à un échec.
+- **Exploration :**
+  - S4 : fenêtre trop large, puis changement de logement, puis correction de la fenêtre. Aucune lecture, aucun chiffre affiché ; « Afficher » lit ensuite le bon logement. L'avertissement reste affiché après la correction, comme avant le lot.
+  - S3 : « Du » vidé. La lecture part et le serveur prend l'année civile : pas de 400.
+  - S6 : retour en Pilotage depuis une fenêtre trop large, la lecture part.
+- **Gain mesuré :** S7 (aucun logement, changement d'année ou de vue) ne fait partir aucune lecture, et le message honnête reste. Sur ab0de84d, le même geste envoyait `property_id=` vide et affichait « property_id requis » : le défaut C1 d'octobre existait encore sur l'écran V5, et ce merge le ferme.
+- **Résolution du merge :**
+  - tout le code d'octobre (hors commentaires) est présent ;
+  - par rapport à ab0de84d, `charger`, `declarerException`, `supprimerException`, `appliquerVue` et `chargerBiens` sont identiques ; `init` ne diffère que par les deux écouteurs ;
+  - les apports V5 (`is-on`, `sansArchives`, les textes i18n de `etat`) sont conservés ;
+  - `changerBien` ne garantissait rien que la garde ne garantisse, sauf l'exclusion d'Exploration, retirée par décision.
+- **Spec §14.10, affirmations vérifiées :**
+  - `508ac3d3` part de `3399dfba`, qui est un ancêtre de `origin/main` ;
+  - il est dans `origin/staging` depuis `c8b1742d` (28 octobre 2026, 22:08) et n'est pas dans `origin/main` ;
+  - le test d'octobre rend 7 rouges sur 8 contre l'écran d'ab0de84d ;
+  - l'adaptation du banc tient en une ligne de code ; 8/8 ;
+  - le nouveau cas Exploration rougit contre ab0de84d (1 rouge sur 32) ;
+  - `git merge-tree` dans `origin/staging` : ab0de84d entre en conflit sur `apps/yield/index.html`, 128ff01d ne bute plus ni sur lui ni sur le test.
+  - **À l'attention du chef de file :** 128ff01d entre encore en conflit sur `docs/kb/dettes-v1.md`. Le lot ne modifie pas ce fichier par rapport à `main` : c'est une divergence entre `main` et `staging`.
+  - Seule l'affirmation du constat 3 est inexacte.
+
+## Fichiers lus
+
+**Dans la plage :**
+- `apps/yield/index.html`
+- `docs/specs/spec-integration-v5-lot-2.md` (§12.4, §14.6 à §14.10)
+- `tests/integration-v5-lot-2.test.js`
+- `tests/yield-selecteur-bien.test.js`
+
+**À part :**
+- `CLAUDE.md`, `REVIEW.md` (sommaire des règles)
+- `api/yield.js` (validation de la fenêtre, garde)
+- `api/yield-exceptions.js` (garde, par grep)
+- `lib/yield/capacite.js` (`joursDeLaPeriode`, `JOURS_MAX`)
+- `lib/yield/indicateurs.js` (`periodePrecedente`)
+- `tests/outils/banc-page.js`
+- `docs/kb/restitution-yield.md` et `pages/guide.html` (grep « Exploration »)
+- `508ac3d3:apps/yield/index.html`, `508ac3d3:tests/yield-selecteur-bien.test.js`
+- `ab0de84d:apps/yield/index.html` (copie `/tmp/rv3/ab0`)
+- exécutés seulement : `tests/budget-ecran.test.js`, `scripts/i18n-check.js`
+
+### 14.12 Correctifs de la relecture 3, sans nouvelle relecture
+
+**Aucun constat de sécurité** : les correctifs ne sont pas relus.
+
+| Constat | Correctif |
+|---|---|
+| 1. Fenêtres que l'endpoint refuse | `refusDeFenetre` dit pourquoi l'endpoint refuserait : fin avant le début (texte du formulaire des périodes, `yfs.exc_fin_avant`), plus de 800 jours (`yfs.trop_de_jours`, nouvelle clé fr/en/es), plus de 100 périodes. La garde et l'avertissement la partagent. Une fenêtre incomplète n'est pas refusée (l'endpoint prend l'année civile). `JOURS_LISIBLES = 800`, comparé par un test à `JOURS_MAX` de `api/yield.js`. |
+| 2. Lecture en vol par-dessus l'avertissement | Un refus passe par `refuserFenetre` : il écarte la lecture en vol (`enCours`), grise « Afficher » et dit le motif à la place des chiffres d'avant. |
+| 3. Spec | Chiffre des mutations corrigé au §14.10. |
+| 4. Choix tenus par lecture du code seulement | Tests d'exécution sur l'écran monté entier (`tests/integration-v5-lot-2.test.js`) : S5, S6, S7, S8, S9, et les deux refus du constat 1. Bornes au banc de la garde : 100 périodes partent, 101 non ; 800 jours partent, 801 non ; quatre ans par année refusés ; fenêtre sans début acceptée. |
+| 5. Banc qui neutralise mal `init()` | La ligne d'amorce entière est retirée, et le banc vérifie qu'elle était là puis qu'elle n'y est plus. « DEUX sens » corrigé en « TROIS ». |
+| 6. « Afficher » hors de la garde | Branché sur `chargerSiPossible` : une seule règle pour les quatre gestes. Commentaire corrigé (trois sens, quatre endroits). |
+
+**Mutations, chacune sur une copie fraîche de l'écran** (les deux fichiers de
+test lancés ensemble) : « Afficher » sur `charger` nu, refus sans écarter la
+lecture en vol, refus silencieux, garde sur les champs de dates (M6), année
+sur `charger` nu (M5), `changerVue` sur `charger` nu (M7), borne `>=` (M9),
+borne des 800 jours retirée, fin avant le début acceptée, fenêtre incomplète
+refusée (M11) : **les dix rougissent**. L'écran de `128ff01d` aussi (3
+rouges). Fichiers touchés, à J+0, J+60 et J+200 : 64/64.

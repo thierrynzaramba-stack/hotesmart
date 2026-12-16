@@ -2522,6 +2522,7 @@
   "yfs.annee": "Year",
   "yfs.afficher": "Show",
   "yfs.jours_court": "{v} d",
+  "yfs.trop_de_jours": "{n} days requested: more than one screen can read ({max} at most). Narrow the window.",
   "yfs.trop_de_periodes": "{n} periods requested: too many for one screen, and too many to read. Narrow the window, or choose a coarser detail.",
   "yfs.lecture": "Reading the data core…",
   "yfs.lecture_impossible": "Unable to read: {message}",

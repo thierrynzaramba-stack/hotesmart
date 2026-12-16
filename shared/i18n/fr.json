@@ -2522,6 +2522,7 @@
   "yfs.annee": "Année",
   "yfs.afficher": "Afficher",
   "yfs.jours_court": "{v} j",
+  "yfs.trop_de_jours": "{n} jours demandés : c’est plus que ce qu’un écran peut lire ({max} au plus). Réduisez la fenêtre.",
   "yfs.trop_de_periodes": "{n} périodes demandées : c’est trop pour un seul écran, et trop pour être lu. Réduisez la fenêtre, ou choisissez un détail moins fin.",
   "yfs.lecture": "Lecture du cœur de données…",
   "yfs.lecture_impossible": "Lecture impossible : {message}",

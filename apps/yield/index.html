@@ -324,7 +324,10 @@
     appliquerVue()
 
     const ok = await chargerBiens()
-    el('yf-charger').addEventListener('click', charger)
+    // « Afficher » passe par la même garde que les trois autres gestes
+    // (relecture 3, constat 6) : branché sur `charger` nu, il envoyait un
+    // `property_id` vide sur un compte sans logement.
+    el('yf-charger').addEventListener('click', chargerSiPossible)
     // ⚠ LE SELECTEUR PROPOSAIT UNE OPTION QUI NE POUVAIT PAS MARCHER. Le détail
     // « par jour » sur l'année civile demande 730 périodes avec leurs N-1, au-delà
     // de ce que l'endpoint accepte : l'hôte recevait une erreur sans savoir qu'il
@@ -345,8 +348,8 @@
     if (ok && el('yf-bien').value) charger()
   }
 
-  // ⚠ LES TROIS GESTES QUI REDEMANDENT UNE LECTURE PASSENT PAR ICI — changer
-  // de logement, changer d'année, changer de vue —, DANS LES TROIS VUES
+  // ⚠ LES QUATRE GESTES QUI DEMANDENT UNE LECTURE PASSENT PAR ICI — changer
+  // de logement, changer d'année, changer de vue, « Afficher » —, DANS LES TROIS VUES
   // (décision de Thierry du 16 décembre 2026 : en Exploration aussi, changer
   // de logement relit tout de suite, comme le correctif d'octobre ; le
   // premier choix du lot V5, attendre « Afficher », est abandonné). Deux
@@ -356,15 +359,19 @@
   // 1. AUCUN LOGEMENT SÉLECTIONNÉ — `charger()` partirait avec un
   //    `property_id` vide, et son erreur technique écraserait le message
   //    honnête « Aucun logement accessible sur ce compte. »
-  // 2. FENÊTRE TROP LARGE — l'endpoint refuserait (400). On compte les
-  //    périodes de `fenetreCourante()`, c'est-à-dire de la fenêtre QU'ON VA
-  //    DEMANDER, pas de celle des champs de dates : hors Exploration, la vue
-  //    ne les demande pas.
+  // 2. FENÊTRE QUE L'ENDPOINT REFUSERAIT (400) — plus de 100 périodes, plus
+  //    de 800 jours, ou une fin avant le début (`refusDeFenetre`, relecture
+  //    3, constat 1). On juge la fenêtre de `fenetreCourante()`, c'est-à-dire
+  //    celle QU'ON VA DEMANDER, pas celle des champs de dates : hors
+  //    Exploration, la vue ne les demande pas. Le refus se DIT (`etat`) et
+  //    écarte une lecture en vol (`enCours`) : sinon les chiffres du logement
+  //    d'avant restaient sous le nom du nouveau (relecture 3, constat 2).
   //
   // ⚠ ET CETTE GARDE NE LIT PAS `yf-charger.disabled`, C'EST TOUT LE POINT.
-  // Ce drapeau porte TROIS sens écrits à trois endroits : `verifierEtendue`
-  // (l'avertissement d'étendue), `chargerBiens` (liste vide), et `charger()`
-  // lui-même, qui le pose le temps du `fetch` comme VERROU DE REQUÊTE EN VOL.
+  // Ce drapeau porte TROIS sens, écrits à quatre endroits : `verifierEtendue`
+  // (l'avertissement d'étendue), `chargerBiens` (liste vide), `appliquerVue`
+  // (qui le rend hors Exploration), et `charger()` lui-même, qui le pose le
+  // temps du `fetch` comme VERROU DE REQUÊTE EN VOL.
   // Une garde qui le lit avale le changement de logement pendant toute la
   // durée d'une lecture, et les chiffres du logement d'avant reviennent sous
   // le nom du nouveau. Trouvé DEUX FOIS, indépendamment : par la review du
@@ -382,9 +389,19 @@
   // saisie portait sur l'ancien logement).
   function chargerSiPossible () {
     if (!el('yf-bien').value) return
-    const periodes = periodesDemandees(fenetreCourante())
-    if (periodes !== null && periodes > PERIODES_LISIBLES) return
+    const refus = refusDeFenetre(fenetreCourante())
+    if (refus) { refuserFenetre(refus); return }
     charger()
+  }
+
+  // Un refus de fenêtre efface l'écran au profit du motif, garde « Afficher »
+  // grisé, et écarte la lecture en vol : sa réponse, en arrivant, aurait
+  // repeint les chiffres d'une autre fenêtre ou d'un autre logement par-dessus
+  // l'avertissement, et rendu le bouton actif (relecture 3, constat 2).
+  function refuserFenetre (motif) {
+    enCours++
+    el('yf-charger').disabled = true
+    etat(motif)
   }
 
   function changerVue (nouvelle) {
@@ -424,6 +441,10 @@
 
   // Au plus 200 périodes côté serveur, N-1 compris : on prévient à 100.
   const PERIODES_LISIBLES = 100
+  // Et au plus 800 jours (`JOURS_MAX` de api/yield.js ; un test compare les
+  // deux) : au détail « mois » ou « année », trois ans tiennent sous 100
+  // périodes mais pas sous 800 jours (relecture 3, constat 1).
+  const JOURS_LISIBLES = 800
   // ⚠ UN SEUL COMPTAGE, PARTAGÉ PAR L'AVERTISSEMENT ET PAR LA GARDE. Deux
   // copies divergent, et c'est ce que la garde a payé : elle jugeait par un
   // drapeau d'affichage au lieu de compter la fenêtre qu'elle demandait.
@@ -436,17 +457,27 @@
     return f.granularite === 'mois' ? Math.ceil(jours / 28) : Math.ceil(jours / 365)
   }
 
+  // Le motif pour lequel l'endpoint refuserait cette fenêtre, ou `null`. Une
+  // fenêtre incomplète n'est pas refusée : sans dates, l'endpoint prend
+  // l'année civile. La fin avant le début reprend le texte du formulaire des
+  // périodes déclarées (`yfs.exc_fin_avant`).
+  function refusDeFenetre (f) {
+    if (!f || !f.debut || !f.fin) return null
+    if (f.fin < f.debut) return t('yfs.exc_fin_avant')
+    const jours = Math.round((Date.parse(f.fin) - Date.parse(f.debut)) / 86400000) + 1
+    if (jours > JOURS_LISIBLES) return t('yfs.trop_de_jours', { n: jours, max: JOURS_LISIBLES })
+    const periodes = periodesDemandees(f)
+    if (periodes > PERIODES_LISIBLES) return t('yfs.trop_de_periodes', { n: periodes })
+    return null
+  }
+
   function verifierEtendue () {
-    const periodes = periodesDemandees({
-      debut: el('yf-debut').value, fin: el('yf-fin').value,
-      granularite: el('yf-granularite').value
-    })
-    if (periodes === null) return
-    const trop = periodes > PERIODES_LISIBLES
-    el('yf-charger').disabled = trop
-    if (trop) {
-      etat(t('yfs.trop_de_periodes', { n: periodes }))
-    }
+    const f = { debut: el('yf-debut').value, fin: el('yf-fin').value,
+      granularite: el('yf-granularite').value }
+    if (!f.debut || !f.fin) return
+    const refus = refusDeFenetre(f)
+    if (refus) { refuserFenetre(refus); return }
+    el('yf-charger').disabled = false
   }
 
   async function chargerBiens () {

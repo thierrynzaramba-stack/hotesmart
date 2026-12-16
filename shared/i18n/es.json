@@ -2522,6 +2522,7 @@
   "yfs.annee": "Año",
   "yfs.afficher": "Mostrar",
   "yfs.jours_court": "{v} d",
+  "yfs.trop_de_jours": "{n} días solicitados: más de lo que una pantalla puede leer ({max} como máximo). Reduzca la ventana.",
   "yfs.trop_de_periodes": "{n} periodos solicitados: demasiados para una sola pantalla y para leerlos. Reduzca la ventana o elija un detalle menos fino.",
   "yfs.lecture": "Leyendo el núcleo de datos…",
   "yfs.lecture_impossible": "No se puede leer: {message}",

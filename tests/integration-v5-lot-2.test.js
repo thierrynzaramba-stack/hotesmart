@@ -703,6 +703,127 @@ test('LE TEST QUI COMPTE (2c) : un changement de logement fait PENDANT une lectu
   }
 })
 
+// ⚠ LES SCÉNARIOS DE LA RELECTURE 3 (16 décembre 2026, constats 1, 2, 4 et
+// 6), sur l'écran monté EN ENTIER : les écouteurs sont ceux de `init()`, et
+// une lecture peut être retenue en vol. Le banc de
+// tests/yield-selecteur-bien.test.js n'exécute pas `init()` ; ces choix-là
+// n'étaient tenus que par une lecture du code, ou pas du tout.
+test('LE TEST QUI COMPTE (2c) : les quatre gestes passent par la garde, et un refus se dit et écarte la lecture en vol', async () => {
+  const lus = (p) => p.journal.fetch.filter(f => f.url.startsWith('/api/yield?')).map(f => new URL(f.url, 'https://exemple.test').searchParams.get('property_id'))
+  const BIENS3 = { data: [{ id: 'B1', name: 'La bulle' }, { id: 'B2', name: 'Cœur de vie 23' }, { id: 'B3', name: 'Ofuro' }], error: null }
+  const retenue = () => {
+    const enAttente = []
+    const api = (u) => {
+      const id = new URL(u, 'https://exemple.test').searchParams.get('property_id')
+      return new Promise(r => enAttente.push(() => r({ body: reponseYield({ bien: { ...reponseYield().bien, id, name: `Logement ${id}` } }) })))
+    }
+    return { api, enAttente }
+  }
+  const immediate = (u) => {
+    const id = new URL(u, 'https://exemple.test').searchParams.get('property_id')
+    return { body: reponseYield({ bien: { ...reponseYield().bien, id, name: `Logement ${id}` } }) }
+  }
+  const choisir = async (p, id, valeur) => {
+    const champ = p.$(id); champ.value = valeur
+    champ.dispatchEvent(new p.w.Event('change', { bubbles: true }))
+    await p.attendre()
+  }
+  const fenetre = async (p, debut, fin, granularite) => {
+    p.$('#yf-debut').value = debut; p.$('#yf-fin').value = fin
+    await choisir(p, '#yf-granularite', granularite)
+  }
+  // « Afficher » cliqué même grisé : c'est la garde qui doit refuser.
+  const afficher = async (p) => { p.$('#yf-charger').dispatchEvent(new p.w.Event('click', { bubbles: true })); await p.attendre() }
+
+  // S5 (constat 2) : une lecture en vol n'efface pas l'avertissement, et un
+  // changement de logement refusé ne laisse pas les chiffres d'avant.
+  {
+    const { api, enAttente } = retenue()
+    const p = await monter(SYNTHESE, { api, tables: { properties: BIENS3 } })
+    enAttente.shift()(); await p.attendre()
+    await p.cliquer(p.$('#yf-vue-exploration'))
+    enAttente.shift()(); await p.attendre()
+    const depart = p.$('#yf-bien').value
+    const autre = depart === 'B2' ? 'B3' : 'B2'
+    await choisir(p, '#yf-bien', autre)
+    assert.equal(lus(p).at(-1), autre, 'Exploration : le changement de logement est lu')
+    await fenetre(p, '2026-01-01', '2026-12-31', 'jour')     // 365 périodes, lecture de `autre` en vol
+    assert.match(p.$('#yf-contenu').textContent, /365/, 'l avertissement d étendue n est pas affiché')
+    enAttente.forEach(f => f()); await p.attendre()
+    assert.match(p.$('#yf-contenu').textContent, /365/, 'la lecture en vol a repeint par-dessus l avertissement')
+    assert.equal(p.$('#yf-charger').disabled, true, 'la lecture en vol a rendu « Afficher » actif sur une fenêtre trop large')
+    const avant = lus(p).length
+    await choisir(p, '#yf-bien', depart)
+    assert.equal(lus(p).length, avant, 'fenêtre trop large : le changement de logement est parti')
+    assert.doesNotMatch(p.$('#yf-contenu').textContent, new RegExp(`Logement ${autre}`), 'les chiffres de l autre logement restent sous le nom de celui-ci')
+    await afficher(p)
+    assert.equal(lus(p).length, avant, '« Afficher » est parti sur une fenêtre trop large')
+    p.fermer()
+  }
+  // Constat 1 : 800 jours et plus, ou une fin avant le début — l'endpoint
+  // refuserait ; l'écran le dit dans la langue de l'hôte, et rien ne part.
+  {
+    const p = await monter(SYNTHESE, { api: immediate, tables: { properties: BIENS3 } })
+    await p.cliquer(p.$('#yf-vue-exploration'))
+    const autre = p.$('#yf-bien').value === 'B2' ? 'B3' : 'B2'
+    await fenetre(p, '2024-01-01', '2026-12-31', 'mois')     // 40 périodes, mais 1096 jours
+    assert.match(p.$('#yf-contenu').textContent, /1096/, 'plus de 800 jours : rien ne le dit')
+    const avant = lus(p).length
+    await choisir(p, '#yf-bien', autre)
+    await afficher(p)
+    assert.equal(lus(p).length, avant, 'plus de 800 jours : une lecture est partie')
+    await fenetre(p, '2026-06-01', '2026-01-01', 'mois')
+    assert.match(p.$('#yf-contenu').textContent, /La date de fin précède la date de début/)
+    await choisir(p, '#yf-bien', 'B1')
+    await afficher(p)
+    assert.equal(lus(p).length, avant, 'fin avant le début : une lecture est partie')
+    // La fenêtre corrigée, « Afficher » lit le logement choisi.
+    await fenetre(p, '2026-01-01', '2026-03-31', 'mois')
+    await afficher(p)
+    assert.deepEqual([lus(p).length, lus(p).at(-1)], [avant + 1, 'B1'])
+    p.fermer()
+  }
+  // S6 (constat 4) : la garde juge la fenêtre DEMANDÉE, pas les champs de
+  // dates. Une fenêtre trop large laissée en Exploration n'empêche ni le
+  // retour en Pilotage ni un changement de logement en Pilotage.
+  {
+    const p = await monter(SYNTHESE, { api: immediate, tables: { properties: BIENS3 } })
+    await p.cliquer(p.$('#yf-vue-exploration'))
+    await fenetre(p, '2026-01-01', '2026-12-31', 'jour')
+    const avant = lus(p).length
+    await p.cliquer(p.$('#yf-vue-pilotage'))
+    assert.equal(lus(p).length, avant + 1, 'retour en Pilotage : rien n est lu')
+    const autre = p.$('#yf-bien').value === 'B2' ? 'B3' : 'B2'
+    await choisir(p, '#yf-bien', autre)
+    assert.deepEqual([lus(p).length, lus(p).at(-1)], [avant + 2, autre], 'Pilotage : le changement de logement n est pas lu')
+    p.fermer()
+  }
+  // S9 (constat 4) : passer en Exploration avec une fenêtre déjà trop large
+  // ne lit rien.
+  {
+    const p = await monter(SYNTHESE, { api: immediate, tables: { properties: BIENS3 } })
+    p.$('#yf-debut').value = '2026-01-01'; p.$('#yf-fin').value = '2026-12-31'; p.$('#yf-granularite').value = 'jour'
+    const avant = lus(p).length
+    await p.cliquer(p.$('#yf-vue-exploration'))
+    assert.equal(lus(p).length, avant, 'passage en Exploration : une fenêtre trop large est partie')
+    assert.match(p.$('#yf-contenu').textContent, /365/)
+    p.fermer()
+  }
+  // S7 et S8 (constats 4 et 6) : sans logement, ni l'année, ni la vue, ni
+  // « Afficher » ne lisent, et le message honnête reste.
+  {
+    const p = await monter(SYNTHESE, { api: immediate, tables: { properties: { data: [], error: null } } })
+    await p.cliquer(p.$('#yf-vue-bilan'))
+    const annee = p.$('#yf-annee')
+    if (annee.options.length > 1) await choisir(p, '#yf-annee', annee.options[1].value)
+    await p.cliquer(p.$('#yf-vue-exploration'))
+    await afficher(p)
+    assert.deepEqual(lus(p), [], 'sans logement, une lecture est partie')
+    assert.match(p.$('#yf-contenu').textContent, /Aucun logement accessible sur ce compte/)
+    p.fermer()
+  }
+})
+
 test('2c (non-régression) : déclarer une période part au même endpoint, avec le même corps, puis relit tout', async () => {
   const p = await monter(SYNTHESE, { api: (u, e) => (u.startsWith('/api/yield-exceptions') ? { body: { ok: true } } : { body: reponseYield() }) })
   p.$('#yf-exc-debut').value = '2025-03-01'
