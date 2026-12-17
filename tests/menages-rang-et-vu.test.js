@@ -24,7 +24,6 @@ const Module = require('node:module')
 const { pathToFileURL } = require('node:url')
 
 const regle = require('../lib/cleaning/cache-a-la-porteuse')
-const { deciderParGarde } = require('../lib/cleaning/assign')
 
 const U = 'compte-1', BIEN = 'ofuro'
 const SOPHIA = 'p-sophia', TIPHAINE = 'p-tiphaine', LENA = 'p-lena', ANA = 'p-ana'
@@ -78,25 +77,48 @@ test('un ménage de l\'hôte, ou sans porteuse, n\'est jamais caché', () => {
     { liaisons: LIAISONS, maintenant: MAINTENANT }), false)
 })
 
-test('AVANT LA FENÊTRE : le tour du dessus n\'est pas parti, le vrai moteur dit qu\'il partira → caché', () => {
+const poserait = (liaisons = LIAISONS, exclus = null) =>
+  regle.tourQuePoseraitLeMoteur(bienDuMoteur(liaisons), AVANT_LA_FENETRE, { exclus, maintenant: MAINTENANT })
+
+test('AVANT LA FENÊTRE : le tour du dessus n\'est pas parti, le vrai moteur le poserait → caché', () => {
   // ⚠ C'est la lecture retenue pour R1 (spec §1) : il apparaît UNE fois, à la
   // fin du tour du dessus, au lieu d'apparaître, disparaître à J-7 et revenir.
   const m = MENAGE({ departure_date: AVANT_LA_FENETRE })
-  const choix = deciderParGarde(bienDuMoteur(), AVANT_LA_FENETRE, { maintenant: MAINTENANT })
+  const choix = poserait()
   assert.strictEqual(choix.providerId, SOPHIA, 'le moteur la désigne bien porteuse')
-  assert.strictEqual(choix.differee, true, 'et dit que le tour du dessus partira plus tard')
+  assert.deepStrictEqual([...choix.proposees].sort(), [LENA, TIPHAINE], 'et poserait le tour du dessus')
   assert.strictEqual(regle.cacheALaPorteuse(m, { liaisons: LIAISONS, choix, maintenant: MAINTENANT }), true)
 })
 
 test('avant la fenêtre, personne au-dessus n\'a à valider → visible', () => {
   const liaisons = [LIAISON(TIPHAINE, 1, false), LIAISON(SOPHIA, 2, false)]
-  const choix = deciderParGarde(bienDuMoteur(liaisons), AVANT_LA_FENETRE, { maintenant: MAINTENANT })
+  const choix = poserait(liaisons)
   const m = MENAGE({ provider_id: choix.providerId, departure_date: AVANT_LA_FENETRE })
   assert.strictEqual(regle.cacheALaPorteuse(m, { liaisons, choix, maintenant: MAINTENANT }), false)
 })
 
+test('review 1, constat 6 : une personne au-dessus SANS jours réglés ne sera jamais sollicitée → visible', () => {
+  const liaisons = [LIAISON(TIPHAINE, 1, true, { weekdays: null }), LIAISON(SOPHIA, 2, false)]
+  const choix = poserait(liaisons)
+  assert.strictEqual(regle.cacheALaPorteuse(MENAGE({ departure_date: AVANT_LA_FENETRE }),
+    { liaisons, choix, maintenant: MAINTENANT }), false)
+})
+
+test('review 1, constat 1 : tout le dessus a déjà refusé (mémoire des refus) → visible', () => {
+  const choix = poserait(LIAISONS, new Set([TIPHAINE, LENA]))
+  assert.strictEqual(regle.cacheALaPorteuse(MENAGE({ departure_date: AVANT_LA_FENETRE }),
+    { liaisons: LIAISONS, choix, maintenant: MAINTENANT }), false)
+})
+
+test('review 1, constat 5 : un tour ÉCHU ne cache plus, même si le cron ne l\'a pas encore effacé', () => {
+  const echu = MENAGE({ proposee_a: [TIPHAINE, LENA], offer_expires_at: new Date(MAINTENANT - 60000).toISOString() })
+  assert.strictEqual(regle.cacheALaPorteuse(echu, { liaisons: LIAISONS, maintenant: MAINTENANT }), false)
+  const vivant = MENAGE({ proposee_a: [TIPHAINE, LENA], offer_expires_at: new Date(MAINTENANT + 60000).toISOString() })
+  assert.strictEqual(regle.cacheALaPorteuse(vivant, { liaisons: LIAISONS, maintenant: MAINTENANT }), true)
+})
+
 test('avant la fenêtre : confié À LA MAIN, ou moteur qui désigne une autre porteuse → visible', () => {
-  const choix = deciderParGarde(bienDuMoteur(), AVANT_LA_FENETRE, { maintenant: MAINTENANT })
+  const choix = poserait()
   assert.strictEqual(regle.cacheALaPorteuse(
     MENAGE({ departure_date: AVANT_LA_FENETRE, assigned_by: 'manual' }),
     { liaisons: LIAISONS, choix, maintenant: MAINTENANT }), false, 'l\'hôte l\'a choisie')
@@ -109,7 +131,7 @@ test('avant la fenêtre : confié À LA MAIN, ou moteur qui désigne une autre p
 })
 
 test('DANS la fenêtre sans tour en base : la base dit la vérité → visible', () => {
-  const choix = deciderParGarde(bienDuMoteur(), DANS_LA_FENETRE, { maintenant: MAINTENANT })
+  const choix = regle.tourQuePoseraitLeMoteur(bienDuMoteur(), DANS_LA_FENETRE, { maintenant: MAINTENANT })
   assert.strictEqual(regle.cacheALaPorteuse(MENAGE(), { liaisons: LIAISONS, choix, maintenant: MAINTENANT }), false)
 })
 
@@ -152,13 +174,13 @@ test('lot : un tour en cours → UNE lecture (les liaisons), et le ménage cach�
   assert.deepStrictEqual(sb.lectures, ['property_cleaning_providers'])
 })
 
-test('lot : avant la fenêtre avec quelqu\'un au-dessus à valider → les disponibilités sont lues, et il est caché', async () => {
+test('lot : avant la fenêtre avec quelqu\'un au-dessus à valider → disponibilités et refus sont lus, et il est caché', async () => {
   const sb = fauxClient()
-  const m = MENAGE({ departure_date: AVANT_LA_FENETRE })
+  const m = MENAGE({ id: 'm1', departure_date: AVANT_LA_FENETRE })
   const caches = await regle.cachesEnBase(sb, [m], { maintenant: MAINTENANT })
   assert.ok(caches.has(m))
   assert.deepStrictEqual(sb.lectures, ['property_cleaning_providers', 'provider_availability_rules',
-    'provider_availability_exceptions', 'conges_plages'])
+    'provider_availability_exceptions', 'conges_plages', 'menage_assignment_log'])
 })
 
 test('lot : avant la fenêtre SANS personne au-dessus à valider → pas de lecture des disponibilités', async () => {
@@ -179,16 +201,26 @@ test('lot : une panne de lecture des liaisons ne cache RIEN, et se dit', async (
 
 // ─── 3. L'avis de fin de tour (R2) ─────────────────────────────────────────
 
-function clientVu (ligne) {
-  return { from () {
-    const chain = { select () { return chain }, eq () { return chain },
-                    maybeSingle () { return Promise.resolve({ data: ligne, error: null }) } }
+// La ligne relue (`ligne`), les liaisons du bien, et rien d'autre.
+function clientAnnonce ({ ligne, erreurLecture = null }) {
+  return { from (table) {
+    const rep = () => table === 'property_cleaning_providers' ? { data: LIAISONS, error: null } : { data: [], error: null }
+    const chain = {
+      select () { return chain }, eq () { return chain }, in () { return chain },
+      gte () { return chain }, lte () { return chain }, order () { return chain },
+      range (from) { return Promise.resolve(from === 0 ? rep() : { data: [], error: null }) },
+      maybeSingle () { return Promise.resolve(erreurLecture ? { data: null, error: erreurLecture } : { data: ligne, error: null }) },
+      then (ok, ko) { return Promise.resolve(rep()).then(ok, ko) }
+    }
     return chain
   } }
 }
-const annonce = async ({ depart, ligne = null, maintenant = MAINTENANT }) => {
+const LIGNE = (o = {}) => ({ id: 'm1', provider_id: SOPHIA, status: 'accepted', proposee_a: null, offered_to: null,
+  offer_expires_at: null, assigned_by: 'auto', assignment_mode: 'garde', vu_le: null, vu_par: null,
+  relance_vu_j0_le: null, relance_vu_j1_le: null, ...o })
+const annonce = async ({ depart, ligne = LIGNE(), erreurLecture = null, maintenant = MAINTENANT }) => {
   const envois = []
-  const r = await regle.annoncerALaPorteuse(clientVu(ligne), {
+  const r = await regle.annoncerALaPorteuse(clientAnnonce({ ligne, erreurLecture }), {
     userId: U, propertyId: BIEN, bookingId: 'b1', departureDate: depart, providerId: SOPHIA,
     propertyName: 'Ofuro Futari', lien: 'https://x/apps/menages/public', maintenant
   }, { notifier: async (o) => { envois.push(o); return { sms: true } } })
@@ -202,25 +234,51 @@ test('fin de tour, départ dans 3 jours : la porteuse reçoit « un ménage vous
     [[SOPHIA, DANS_LA_FENETRE, 'Ofuro Futari']])
 })
 
-test('départ DEMAIN après 9 h, pas encore vu : la relance « Vu » du passage s\'en charge (pas deux messages)', async () => {
+test('départ DEMAIN après 9 h, pas encore vu, relance pas encore partie : la relance du passage s\'en charge', async () => {
   const { r, envois } = await annonce({ depart: '2026-12-18' })
   assert.strictEqual(r.motif, 'relance')
   assert.deepStrictEqual(envois, [])
 })
 
-test('LE CAS RÉEL : départ demain, mais déjà VU par elle avant d\'être caché → l\'avis part (la relance ne viendrait pas)', async () => {
+test('review 1, constat 4 : départ demain, mais la relance de la veille est DÉJÀ partie → l\'avis part', async () => {
   const { r, envois } = await annonce({ depart: '2026-12-18',
-    ligne: { vu_le: '2026-12-17T11:07:35Z', vu_par: SOPHIA, provider_id: SOPHIA } })
+    ligne: LIGNE({ relance_vu_j1_le: '2026-12-17T08:05:00Z' }) })
   assert.strictEqual(r.envoye, true)
   assert.strictEqual(envois.length, 1)
 })
 
-test('le ménage a changé de main entre-temps, ou le départ est passé : rien ne part', async () => {
-  const autre = await annonce({ depart: DANS_LA_FENETRE, ligne: { provider_id: TIPHAINE } })
+test('LE CAS RÉEL : départ demain, mais déjà VU par elle avant d\'être caché → l\'avis part (la relance ne viendrait pas)', async () => {
+  const { r, envois } = await annonce({ depart: '2026-12-18',
+    ligne: LIGNE({ vu_le: '2026-12-17T11:07:35Z', vu_par: SOPHIA }) })
+  assert.strictEqual(r.envoye, true)
+  assert.strictEqual(envois.length, 1)
+})
+
+test('review 1, constat 1 : la ligne relue est ENCORE cachée → rien ne part', async () => {
+  // Avant la fenêtre, Tiphaine et Lena seront sollicitées à J-7 ; ou un tour
+  // au-dessus court encore.
+  const avant = await annonce({ depart: AVANT_LA_FENETRE })
+  assert.strictEqual(avant.r.motif, 'encore_cache')
+  const tour = await annonce({ depart: DANS_LA_FENETRE, ligne: LIGNE({ proposee_a: [LENA],
+    offer_expires_at: new Date(MAINTENANT + 3600000).toISOString() }) })
+  assert.strictEqual(tour.r.motif, 'encore_cache')
+  assert.deepStrictEqual([...avant.envois, ...tour.envois], [])
+})
+
+test('review 1, constat 7 : une relecture en panne ne prévient pas', async () => {
+  const { r, envois } = await annonce({ depart: DANS_LA_FENETRE, erreurLecture: { message: 'panne' } })
+  assert.strictEqual(r.motif, 'lecture')
+  assert.deepStrictEqual(envois, [])
+})
+
+test('le ménage a changé de main, a été annulé, ou son départ est passé : rien ne part', async () => {
+  const autre = await annonce({ depart: DANS_LA_FENETRE, ligne: LIGNE({ provider_id: TIPHAINE }) })
   assert.strictEqual(autre.r.motif, 'autre_porteuse')
+  const annule = await annonce({ depart: DANS_LA_FENETRE, ligne: LIGNE({ status: 'cancelled' }) })
+  assert.strictEqual(annule.r.motif, 'introuvable')
   const passe = await annonce({ depart: '2026-12-16' })
   assert.strictEqual(passe.r.motif, 'passe')
-  assert.deepStrictEqual([...autre.envois, ...passe.envois], [])
+  assert.deepStrictEqual([...autre.envois, ...annule.envois, ...passe.envois], [])
 })
 
 // ─── 4. Sa liste (api/menages-public.js) ───────────────────────────────────
@@ -231,12 +289,14 @@ const jourRelatif = (n) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 // ⚠ DATES RELATIVES ICI : l'endpoint lit l'horloge réelle (règle du dépôt).
-const DEP_1 = jourRelatif(1), DEP_5 = jourRelatif(5)
+const DEP_1 = jourRelatif(1), DEP_5 = jourRelatif(5), DEP_30 = jourRelatif(30)
 const SNAPS = [
   { booking_id: 'b1', property_id: BIEN,
     snapshot: { status: 'confirmed', arrival: jourRelatif(0), departure: DEP_1, firstName: 'Marine', lastName: 'De Oliveira', provider: 'channex' } },
   { booking_id: 'b2', property_id: BIEN,
-    snapshot: { status: 'confirmed', arrival: jourRelatif(3), departure: DEP_5, firstName: 'Paul', lastName: 'Durand', provider: 'channex' } }
+    snapshot: { status: 'confirmed', arrival: jourRelatif(3), departure: DEP_5, firstName: 'Paul', lastName: 'Durand', provider: 'channex' } },
+  { booking_id: 'b3', property_id: BIEN,
+    snapshot: { status: 'confirmed', arrival: jourRelatif(28), departure: DEP_30, firstName: 'Léa', lastName: 'Morel', provider: 'channex' } }
 ]
 
 function preparerListe ({ menages, liaisons = LIAISONS, erreurLiaisons = null } = {}) {
@@ -306,7 +366,7 @@ const lireSaListe = async () => {
   assert.strictEqual(res.code, null, `la lecture a échoué : ${JSON.stringify(res.body)}`)
   return res.body.bookings.map(b => String(b.id)).sort()
 }
-const SIEN = (booking, depart, o = {}) => MENAGE({ booking_id: booking, departure_date: depart, ...o })
+const SIEN = (booking, depart, o = {}) => MENAGE({ id: 'id-' + booking, booking_id: booking, departure_date: depart, ...o })
 
 test('SA LISTE : le ménage proposé à Tiphaine et Lena en sort, l\'autre reste', async () => {
   preparerListe({ menages: [SIEN('b1', DEP_1, { proposee_a: [TIPHAINE, LENA] }), SIEN('b2', DEP_5)] })
@@ -330,6 +390,20 @@ test('sa liste : ce qu\'on LUI propose reste (elle n\'en est pas porteuse) — e
     provider_id: TIPHAINE, proposee_a: [SOPHIA] })] })
   assert.deepStrictEqual(await lireSaListe(), ['b1'])
   assert.ok(!lectures.some(a => a.table === 'property_cleaning_providers'), 'aucune lecture des liaisons de plus')
+})
+
+test('sa liste, AVANT la fenêtre : un ménage dont le moteur posera le tour du dessus à J-7 n\'y est pas encore', async () => {
+  preparerListe({ menages: [SIEN('b3', DEP_30), SIEN('b2', DEP_5)] })
+  assert.deepStrictEqual(await lireSaListe(), ['b2'])
+})
+
+test('review 1, constat 8 : la lecture de ses ménages demande ce dont la règle a besoin', async () => {
+  const lectures = preparerListe({ menages: [SIEN('b2', DEP_5)] })
+  await lireSaListe()
+  const lu = lectures.find(a => a.table === 'menages' && /departure_date/.test(String(a.colonnes || '')))
+  for (const c of ['id', 'assigned_by', 'assignment_mode', 'offer_expires_at', 'proposee_a']) {
+    assert.ok(new RegExp(`\\b${c}\\b`).test(lu.colonnes), `${c} absente de : ${lu.colonnes}`)
+  }
 })
 
 // ─── 5. L'hôte ne l'accuse pas de « Pas vu » (R3) ──────────────────────────

@@ -33,11 +33,13 @@ revenu après) le faisait disparaître puis réapparaître.
 `lib/cleaning/cache-a-la-porteuse.js`, fonction `cacheALaPorteuse(m, { liaisons, choix, maintenant })` :
 
 1. Pas de porteuse, ou ménage de l'hôte (sans réservation) → **visible** (rien à cacher).
-2. **Un tour court** (`proposee_a` non vide) → caché **si et seulement si
-   toutes** les sollicitées sont classées **strictement au-dessus** d'elle sur
-   ce bien (liaisons actives). Une proposition faite par l'hôte à une personne
-   de même rang ou en dessous, ou à une personne sans liaison, la laisse
-   visible, avec la mention existante.
+2. **Un tour court** (`proposee_a` non vide, échéance pas encore passée) →
+   caché **si et seulement si toutes** les sollicitées sont classées
+   **strictement au-dessus** d'elle sur ce bien (liaisons actives). Une
+   proposition faite par l'hôte à une personne de même rang ou en dessous, ou
+   à une personne sans liaison, la laisse visible, avec la mention existante.
+   **Un tour échu ne cache plus**, même si le cron ne l'a pas encore effacé
+   (review 1, constat 5).
 3. **Pas de tour, ménage qui n'a pas été attribué par le moteur**
    (`assigned_by` autre que `auto`, en pratique `manual`) → **visible** :
    l'hôte l'a choisie, et la pose différée des tours (`poserNouveauxTours`)
@@ -45,10 +47,12 @@ revenu après) le faisait disparaître puis réapparaître.
 4. **Pas de tour, dans la fenêtre de proposition ou départ passé** → **visible**
    : dans la fenêtre, c'est la base qui dit la vérité (le cron pose les tours
    toutes les 5 minutes).
-5. **Pas de tour, avant la fenêtre** → caché si le moteur
-   (`deciderParGarde`, sans exclusions) désigne **cette même porteuse** et dit
-   `differee` : des personnes classées au-dessus d'elle, de garde ce jour-là,
-   seront sollicitées quand le départ approchera.
+5. **Pas de tour, avant la fenêtre** → caché si le tour que le moteur
+   poserait (`tourQuePoseraitLeMoteur` : `deciderParGarde` sans fenêtre, avec
+   la **mémoire des refus**) désigne **cette même porteuse** et vise des
+   personnes classées **au-dessus** d'elle. C'est exactement le tour que la pose
+   différée posera à J-7 : une personne sans jours réglés, ou qui a déjà
+   refusé, ne cache rien (review 1, constats 1 et 6).
 
 Sans les liaisons du bien (panne de lecture), la règle rend **visible** :
 l'app retombe sur l'affichage d'avant ce lot, jamais sur un ménage perdu.
@@ -66,11 +70,17 @@ l'app retombe sur l'affichage d'avant ce lot, jamais sur un ménage perdu.
 | « **Retirer la proposition** » par l'hôte (`reassigner`) | idem |
 | « **Personne** » ou « **Assigner** » à une autre par l'hôte | la porteuse à qui le ménage était caché ne reçoit **pas** « ne vous est plus confié » : elle ne l'a jamais vu |
 | réactivation d'un ménage annulé (`sync-menages-entite`) | pas d'avis « de nouveau prévu » / « nouveau » à une porteuse à qui le ménage est caché |
+| **annulation** d'un ménage (réservation annulée, dates déplacées) | pas d'avis « annulé » à une porteuse à qui il était caché (review 1, constat 2) |
 
 **L'avis de fin de tour** est celui d'un « Assigner » de l'hôte
-(`notifierAssignation`). Il ne part pas quand la relance « Vu » du même passage
-s'en charge (départ aujourd'hui ou demain, après 9 h, pas encore vu) : deux
-messages en une minute sinon — même garde que la synchronisation (Q52).
+(`notifierAssignation`). Avant de partir, il **relit la ligne et rejuge la
+règle** : il ne prévient que d'un ménage réellement visible (review 1,
+constat 1), et se tait si la relecture est en panne (constat 7). Il ne part
+pas non plus quand la relance « Vu » du même passage s'en charge (départ
+aujourd'hui ou demain, après 9 h, pas encore vu, **relance du jour pas encore
+partie** — constat 4) : deux messages en une minute sinon — même garde que la
+synchronisation (Q52). À l'échéance, il n'attend un tour suivant que pour un
+ménage que la pose différée reprendra (`auto`, mode `garde`, constat 3).
 
 **Ce que le lot ne fait pas, et pourquoi** :
 - Un ménage caché avant la fenêtre qui y entre **sans** que personne au-dessus
@@ -121,8 +131,10 @@ Ménages, propositions, « Vu » : **temps réel**. Aucun résumé.
      Compté par `tests/menages-rang-et-vu.test.js` (« lot : … »).
    - Relance « Vu » (cron) : **1 requête de plus** (les liaisons) quand il y
      a des ménages à relancer, 0 sinon.
-   - Gestes de l'hôte (`reassigner`), fin de tour par refus ou par échéance :
-     1 à 5 lectures de plus, sur le geste ou le cycle concerné seulement.
+   - Gestes de l'hôte (`reassigner`), fin de tour par refus ou par échéance,
+     annulation : jusqu'à une dizaine de lectures de plus (liaisons,
+     disponibilités, refus, relecture de la ligne), sur le geste ou le cycle
+     concerné seulement — jamais à l'ouverture d'un écran.
 8. **Mesure avant / après** : appels HTTP du navigateur **inchangés** des
    deux côtés (0 de plus, aucun écran ne fait d'appel neuf) ; requêtes
    Supabase comptées par les tests ci-dessus ; octets : un booléen
@@ -158,3 +170,9 @@ prestataires est elle-même l'écran mobile.
 - **Contre-épreuve** (`git archive` de `main`, tests du lot copiés) : tous les
   tests neufs rougissent, sauf les témoins ; avec la seule règle ajoutée à
   `main`, les 8 tests de la liste, de `nonVuPar` et du planning rougissent.
+
+## 10. Review 1 (17 décembre 2026)
+
+Aucun constat de sécurité. Neuf constats, tous corrigés sans nouvelle review
+(règle « une review par commit ») : trace copiée dans
+`docs/recette/reviews-menages-rang-et-vu.md`.

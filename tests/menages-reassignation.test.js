@@ -90,7 +90,11 @@ function preparer ({ user = PROD, profil = null, permissions = null, compteAtten
                         // la date de lecture dans l'endpoint ne cassait plus
                         // rien (REVIEW.md regle 8).
                         a.f.departure_date === dateAttendue
-            return Promise.resolve({ data: bon ? menage : null, error: null })
+            // Spec menages-rang-et-vu : l'avis de fin de tour RELIT la ligne,
+            // telle que l'écriture de ce geste l'a laissée.
+            const apres = menage && etat.majs.filter(q => q.table === 'menages' && q.id === menage.id)
+              .reduce((o, q) => ({ ...o, ...q.row }), menage)
+            return Promise.resolve({ data: bon ? apres : null, error: null })
           }
           if (table === 'property_cleaning_providers') return Promise.resolve({ data: liaison, error: erreurLiaison })
           return Promise.resolve({ data: null, error: null })
@@ -690,4 +694,13 @@ test('« Retirer la proposition » du dessus : la porteuse en réserve découvre
   await handler(post({ ...CORPS, departure_date: PROCHE, provider_id: REGINA }), res)
   assert.strictEqual(res.body.retiree, true)
   assert.deepStrictEqual(etat.notifs.map(o => [o.providerId, o.departureDate]), [[REGINA, PROCHE]])
+})
+
+test('review 1, constat 9 : « Retirer la proposition » AVANT la fenêtre, le moteur reposera le tour du dessus à J-7 — rien ne part', async () => {
+  const { handler, etat } = preparer({ menage: CACHEE,
+    liaisons: [LIEE(NOUVELLE, 1, true), LIEE(REGINA, 2, false)] })
+  const res = reponse()
+  await handler(post({ ...CORPS, provider_id: REGINA }), res)
+  assert.strictEqual(res.body.retiree, true)
+  assert.deepStrictEqual(etat.notifs, [], 'encore caché : aucun « attribué »')
 })

@@ -1630,7 +1630,7 @@ async function reassigner (req, res) {
   }
 
   const { data: avant, error: errLire } = await supabase.from('menages')
-    .select('id, provider_id, status, offered_to, proposee_a, assigned_by')
+    .select('id, provider_id, status, offered_to, proposee_a, offer_expires_at, assigned_by, assignment_mode')
     .eq('user_id', userId).eq('property_id', String(property_id))
     .eq('booking_id', String(booking_id)).eq('departure_date', departure_date)
     .maybeSingle()
@@ -1745,23 +1745,17 @@ async function reassigner (req, res) {
   // ⚠ LA PORTEUSE EN RESERVE (decisions de Thierry du 17 decembre 2026 ;
   // docs/specs/spec-menages-rang-et-vu.md §3). Le menage lui etait-il cache
   // AVANT le geste (celles classees au-dessus d'elle pouvaient encore le
-  // prendre), et l'est-il encore APRES ? Lu avant l'ecriture : apres, la ligne
-  // ne dit plus ce qu'elle voyait. Une panne de lecture vaut « visible » des
-  // deux cotes — l'affichage et les avis d'avant ce lot.
-  const ligneDe = (etat) => ({ user_id: userId, property_id: String(property_id), booking_id: String(booking_id),
-                               departure_date, ...etat })
-  const etatAvant = ligneDe({ provider_id: avant.provider_id, proposee_a: avant.proposee_a,
-                               offered_to: avant.offered_to, assigned_by: avant.assigned_by })
-  const etatApres = ligneDe({
-    provider_id: 'provider_id' in maj ? maj.provider_id : avant.provider_id,
-    proposee_a: 'proposee_a' in maj ? maj.proposee_a : avant.proposee_a,
-    offered_to: 'offered_to' in maj ? maj.offered_to : avant.offered_to,
-    assigned_by: 'assigned_by' in maj ? maj.assigned_by : avant.assigned_by
-  })
+  // prendre) ? Lu avant l'ecriture : apres, la ligne ne dit plus ce qu'elle
+  // voyait. Une panne de lecture vaut « visible » — les avis d'avant ce lot.
+  // Ce qu'elle voit APRES, c'est `annoncerALaPorteuse` qui le rejuge sur la
+  // ligne relue (review 1, constat 1) : on ne previent que d'un menage visible.
+  const etatAvant = { id: avant.id, user_id: userId, property_id: String(property_id),
+                      booking_id: String(booking_id), departure_date,
+                      provider_id: avant.provider_id, proposee_a: avant.proposee_a,
+                      offered_to: avant.offered_to, offer_expires_at: avant.offer_expires_at,
+                      assigned_by: avant.assigned_by, assignment_mode: avant.assignment_mode }
   const cacheAvant = avant.provider_id ? (await cachesEnBase(supabase, [etatAvant])).has(etatAvant) : false
-  const cacheApres = (cacheAvant && etatApres.provider_id &&
-                      String(etatApres.provider_id) === String(avant.provider_id))
-    ? (await cachesEnBase(supabase, [etatApres])).has(etatApres) : false
+  const porteuseApres = 'provider_id' in maj ? maj.provider_id : avant.provider_id
 
   const { error: errMaj } = await supabase.from('menages').update(maj).eq('id', avant.id)
   if (errMaj) {
@@ -1814,9 +1808,10 @@ async function reassigner (req, res) {
 
   // ⚠ ET ELLE APPREND QU'IL EST A ELLE QUAND LE GESTE LE LUI MONTRE : la
   // proposition du dessus vient d'etre retiree, et plus personne au-dessus
-  // d'elle ne peut le prendre (R2). Meme avis qu'un « Assigner ».
-  const devoilee = cacheAvant && !cacheApres && !!etatApres.provider_id &&
-                   String(etatApres.provider_id) === String(avant.provider_id) && aVenir(departure_date)
+  // d'elle ne peut le prendre (R2). Meme avis qu'un « Assigner » — et
+  // `annoncerALaPorteuse` se tait s'il lui est encore cache.
+  const devoilee = cacheAvant && !!porteuseApres &&
+                   String(porteuseApres) === String(avant.provider_id) && aVenir(departure_date)
 
   let bien = null
   if ((reponse.assignee && choisi) || aProposer || aPrevenir.length || devoilee) {

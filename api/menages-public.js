@@ -832,9 +832,11 @@ module.exports = async function handler(req, res) {
     // GET rend 503 — la page de CHAQUE prestataire affiche « service
     // indisponible », pour un bouton de confort. On relit donc sans elle, et
     // le bouton « Vu » disparait le temps que la colonne arrive.
-    // `assigned_by` : la regle « cache a la porteuse » (spec menages-rang-et-vu
-    // §2) ne cache jamais un menage que l'hote lui a confie a la main.
-    const COLONNES_MENAGE = 'booking_id, property_id, departure_date, status, provider_id, offered_to, proposee_a, offer_expires_at, assigned_by'
+    // `id`, `assigned_by`, `assignment_mode` : la regle « cache a la porteuse »
+    // (spec menages-rang-et-vu §2) ne cache jamais un menage que l'hote lui a
+    // confie a la main, et lit la memoire des refus par `id`. Aucun des trois
+    // ne sort dans la reponse (la projection plus bas est explicite).
+    const COLONNES_MENAGE = 'id, booking_id, property_id, departure_date, status, provider_id, offered_to, proposee_a, offer_expires_at, assigned_by, assignment_mode'
     const COLONNES_VALIDATION = 'vu_le, vu_par'
     const requeteMenages = (colonnes) => supabase.from('menages')
       .select(colonnes)

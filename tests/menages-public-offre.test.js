@@ -121,7 +121,11 @@ function preparer ({ profil = { id: MARIE, first_name: 'Marie', active: true },
                         String(a.f.property_id) === '209413' &&
                         String(a.f.booking_id) === 'b1' &&
                         a.f.departure_date === depart
-            return Promise.resolve({ data: bon ? menage : null, error: null })
+            // Spec menages-rang-et-vu : l'avis de fin de tour RELIT la ligne,
+            // telle que l'écriture de ce geste l'a laissée.
+            const apres = etat.majs.filter(q => q.table === 'menages')
+              .reduce((o, q) => ({ ...o, ...q.row }), menage)
+            return Promise.resolve({ data: bon ? apres : null, error: null })
           }
           return Promise.resolve({ data: null, error: null })
         },
@@ -869,5 +873,33 @@ test('refus d\'une personne classée APRÈS la porteuse : rien ne lui était cac
   const etat = preparer({ liaisons: LIAISONS_RESERVE(3) })
   const handler = require('../api/menages-public')
   await handler(post('refuserMenage'), reponse())
+  assert.deepStrictEqual(etat.assignations || [], [])
+})
+
+test('review 1, constat 9 : la dernière du rang 1 refuse, le rang 2 (encore au-dessus d\'elle) est sollicité — rien pour la porteuse', async () => {
+  const etat = preparer({ liaisons: [
+    { id: 'l1', user_id: U, property_id: '209413', provider_id: MARIE, rang: 1, weekdays: TOUS_LES_JOURS, requires_ack: true, active: true },
+    { id: 'l3', user_id: U, property_id: '209413', provider_id: 'p-autre', rang: 2, weekdays: TOUS_LES_JOURS, requires_ack: true, active: true },
+    { id: 'l2', user_id: U, property_id: '209413', provider_id: REGINA, rang: 3, weekdays: TOUS_LES_JOURS, requires_ack: false, active: true }] })
+  const handler = require('../api/menages-public')
+  await handler(post('refuserMenage'), reponse())
+  assert.deepStrictEqual(etat.notifs.map(o => o.providerId), ['p-autre'], 'l\'escalade part')
+  assert.deepStrictEqual(etat.assignations || [], [], 'la porteuse ne voit toujours rien')
+})
+
+test('review 1, constat 1 : refus AVANT la fenêtre, un autre au-dessus sera sollicité à J-7 — rien pour la porteuse', async () => {
+  const loin = (() => { const d = new Date(); d.setDate(d.getDate() + 25)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
+  const etat = preparer({ depart: loin,
+    menage: { id: 'm1', provider_id: REGINA, proposee_a: [MARIE], status: 'accepted', assigned_by: 'auto', assignment_mode: 'garde' },
+    liaisons: [
+      { id: 'l1', user_id: U, property_id: '209413', provider_id: MARIE, rang: 1, weekdays: TOUS_LES_JOURS, requires_ack: true, active: true },
+      { id: 'l3', user_id: U, property_id: '209413', provider_id: 'p-autre', rang: 1, weekdays: TOUS_LES_JOURS, requires_ack: true, active: true },
+      { id: 'l2', user_id: U, property_id: '209413', provider_id: REGINA, rang: 2, weekdays: TOUS_LES_JOURS, requires_ack: false, active: true }],
+    refus: [{ menage_id: 'm1', from_provider_id: MARIE, event: 'declined' }] })
+  const handler = require('../api/menages-public')
+  const res = reponse()
+  await handler(post('refuserMenage', { departure_date: loin }), res)
+  assert.strictEqual(res.body.success, true)
   assert.deepStrictEqual(etat.assignations || [], [])
 })

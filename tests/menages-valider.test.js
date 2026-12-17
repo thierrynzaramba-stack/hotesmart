@@ -610,3 +610,22 @@ test('relance : la même proposition faite à quelqu\'un classé APRÈS elle ne 
   await relancerValidations({}, { maintenant: A_NEUF_HEURES })
   assert.strictEqual(etat.notifs.length, 1, 'la relance part comme avant')
 })
+
+test('review 1, constat 8 : la lecture de la relance demande ce dont la règle a besoin', async () => {
+  const etat = preparerRelance({ menages: [DOFFICE()] })
+  const { relancerValidations } = require('../lib/cleaning/relance-validation')
+  await relancerValidations({}, { maintenant: A_NEUF_HEURES })
+  const lu = etat.lectures[0]
+  for (const c of ['proposee_a', 'offered_to', 'offer_expires_at', 'assigned_by']) {
+    assert.ok(new RegExp(`\\b${c}\\b`).test(lu.colonnes), `${c} absente de : ${lu.colonnes}`)
+  }
+})
+
+test('review 1, constat 5 : un tour du dessus ÉCHU ne retient plus la relance', async () => {
+  const etat = preparerRelance({ menages: [DOFFICE({ proposee_a: ['p-tiphaine'], assigned_by: 'auto',
+                                                     offer_expires_at: '2026-10-14T06:00:00Z' })],
+                                 liaisons: AU_DESSUS })
+  const { relancerValidations } = require('../lib/cleaning/relance-validation')
+  await relancerValidations({}, { maintenant: A_NEUF_HEURES })
+  assert.strictEqual(etat.notifs.length, 1)
+})

@@ -36,9 +36,10 @@ const { createClient } = require('@supabase/supabase-js')
 const { requirePermission, verifierSession } = require('../lib/require-permission')
 const { refsDuPerimetre, filtrePerimetreSql, peutLire } = require('../lib/permissions')
 const { planningDeGarde } = require('../lib/cleaning/garde')
-const { chargerLiaisons, chargerDisponibilites, deciderParGarde,
+const { chargerLiaisons, chargerDisponibilites, chargerRefus,
         dansLaFenetreDeProposition, proposeesDe } = require('../lib/cleaning/assign')
-const { cacheALaPorteuse, aBesoinDuMoteur, quelquUnAuDessusAValider } = require('../lib/cleaning/cache-a-la-porteuse')
+const { cacheALaPorteuse, aBesoinDuMoteur, quelquUnAuDessusAValider,
+        tourQuePoseraitLeMoteur } = require('../lib/cleaning/cache-a-la-porteuse')
 const { extraitVerifie } = require('../lib/extrait-verifie')
 const { colonneAbsente } = require('../lib/colonne-absente')
 const menageHote = require('../lib/cleaning/menage-hote')
@@ -267,7 +268,7 @@ module.exports = async function handler (req, res) {
     // pour la porteuse (c'est exactement a cela que sert son `undefined`), donc
     // l'alerte « Non valide » disparait au lieu d'accuser tout le monde.
     // `assigned_by` : la regle « cache a la porteuse » (spec menages-rang-et-vu §2).
-    const COLONNES_MENAGE = 'id, property_id, booking_id, departure_date, status, provider_id, offered_to, proposee_a, offer_expires_at, assignment_reason, offered_at, accepted_at, assigned_by'
+    const COLONNES_MENAGE = 'id, property_id, booking_id, departure_date, status, provider_id, offered_to, proposee_a, offer_expires_at, assignment_reason, offered_at, accepted_at, assigned_by, assignment_mode'
     const lireMenages = (colonnes) => supabase.from('menages')
       .select(colonnes)
       .eq('user_id', userId)
@@ -591,18 +592,27 @@ module.exports = async function handler (req, res) {
       }
     }
 
-    // La regle « cache a la porteuse », menage par menage. Aucune lecture de
-    // plus : liaisons et disponibilites sont deja la. Le moteur n'est consulte
-    // qu'avant la fenetre de proposition, et seulement sur un bien ou quelqu'un
-    // classe au-dessus de la porteuse doit valider.
+    // La regle « cache a la porteuse », menage par menage. Liaisons et
+    // disponibilites sont deja la ; le moteur n'est consulte qu'avant la
+    // fenetre de proposition, et seulement sur un bien ou quelqu'un classe
+    // au-dessus de la porteuse doit valider — avec la memoire des refus, lue
+    // UNE fois pour ces menages-la (review 1 du lot, constat 1).
+    // ⚠ Refus illisibles : ces menages restent visibles (la regle sans `choix`).
+    const liaisonsDuMenage = (m) => liaisonsParBien.get(`${userId}|${String(m.property_id)}`) || []
+    const aJugerParLeMoteur = (menagesRows || []).filter(m => m.provider_id &&
+      aBesoinDuMoteur(m) && quelquUnAuDessusAValider(m.provider_id, liaisonsDuMenage(m)))
+    let refusDuMoteur = null
+    if (aJugerParLeMoteur.length) {
+      try { refusDuMoteur = await chargerRefus(supabase, aJugerParLeMoteur.map(m => m.id)) }
+      catch (e) { console.error('[garde] memoire des refus illisible', e.message) }
+    }
     const porteuseEnReserve = (m) => {
       if (!m.provider_id) return false
-      const liaisons = liaisonsParBien.get(`${userId}|${String(m.property_id)}`) || []
-      const date = String(m.departure_date).slice(0, 10)
-      const choix = (aBesoinDuMoteur(m) && quelquUnAuDessusAValider(m.provider_id, liaisons))
-        ? deciderParGarde({ userId, propertyId: String(m.property_id), liaisons,
-                            regles: dispos.regles, exceptions: dispos.exceptions, conges: dispos.conges },
-                          date, {})
+      const liaisons = liaisonsDuMenage(m)
+      const choix = (refusDuMoteur && aJugerParLeMoteur.includes(m))
+        ? tourQuePoseraitLeMoteur({ userId, propertyId: String(m.property_id), liaisons,
+                                    regles: dispos.regles, exceptions: dispos.exceptions, conges: dispos.conges },
+                                  m.departure_date, { exclus: refusDuMoteur.get(String(m.id)) || null })
         : null
       return cacheALaPorteuse(m, { liaisons, choix })
     }

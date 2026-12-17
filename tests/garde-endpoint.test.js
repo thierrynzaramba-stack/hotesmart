@@ -1659,3 +1659,28 @@ test('la lecture des ménages demande `assigned_by` (la règle en a besoin avant
   const lu = etat.lectures.find(a => a.table === 'menages' && /departure_date/.test(String(a.cols || '')) && !a.f.like_booking_id)
   assert.ok(lu && /\bassigned_by\b/.test(lu.cols), String(lu && lu.cols))
 })
+
+test('review 1, constat 9 : AVANT la fenêtre, le moteur posera le tour du dessus → « caché à la porteuse »', async () => {
+  // Une semaine dans un mois : hors de la fenêtre de proposition (7 jours).
+  const jourDans = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10)
+  const du = jourDans(30), au = jourDans(36)
+  const tous = [0, 1, 2, 3, 4, 5, 6]
+  const { handler } = preparer({
+    liaisons: [LIAISON({ provider_id: SECONDE, rang: 1, requires_ack: true, weekdays: tous }),
+               LIAISON({ provider_id: REGINA, rang: 2, requires_ack: false, weekdays: tous })],
+    menages: [MENAGE({ departure_date: jourDans(33), assigned_by: 'auto', assignment_mode: 'garde', vu_le: null })] })
+  const res = reponse()
+  await handler(get({ du, au }), res)
+  assert.strictEqual(res.body.menages[0].cacheALaPorteuse, true)
+})
+
+test('... et pas quand la personne au-dessus n\'a aucun jour réglé : personne ne la sollicitera (témoin)', async () => {
+  const jourDans = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10)
+  const { handler } = preparer({
+    liaisons: [LIAISON({ provider_id: SECONDE, rang: 1, requires_ack: true, weekdays: null }),
+               LIAISON({ provider_id: REGINA, rang: 2, requires_ack: false, weekdays: [0, 1, 2, 3, 4, 5, 6] })],
+    menages: [MENAGE({ departure_date: jourDans(33), assigned_by: 'auto', assignment_mode: 'garde', vu_le: null })] })
+  const res = reponse()
+  await handler(get({ du: jourDans(30), au: jourDans(36) }), res)
+  assert.strictEqual(res.body.menages[0].cacheALaPorteuse, false)
+})
