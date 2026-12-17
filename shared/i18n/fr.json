@@ -1557,6 +1557,7 @@
   "validate.capped": "{n}+ à valider",
   "validate.count_capped": "{n}+",
   "validate.empty": "Rien à valider",
+  "validate.unavailable": "Lecture impossible, rechargez la page",
   "validate.more": "{n, plural, one {# autre dans Messages} other {# autres dans Messages}}",
   "validate.reply_to": "Réponse à {name}",
   "validate.settings": "Régler ce qu’il valide seul",
