@@ -47,9 +47,21 @@ const bienDuMoteur = (liaisons = LIAISONS) => ({ userId: U, propertyId: BIEN, li
 
 // ─── 1. La règle, cas par cas (spec §2) ─────────────────────────────────────
 
-test('LE CAS RÉEL : proposé à Tiphaine et Lena, classées au-dessus de Sophia → caché à Sophia', () => {
+test('proposé à Tiphaine et Lena, classées au-dessus de Sophia, départ dans 3 jours → caché à Sophia', () => {
   assert.strictEqual(regle.cacheALaPorteuse(MENAGE({ proposee_a: [TIPHAINE, LENA] }),
     { liaisons: LIAISONS, maintenant: MAINTENANT }), true)
+})
+
+test('LE CAS RÉEL, à MOINS DE 48 H (départ demain) : jamais caché — décision de Thierry', () => {
+  // « ok pour les ménages de moins de 48h » : une proposition peut courir
+  // jusqu'à minuit le jour du départ ; cachée jusque-là, Sophia le
+  // découvrirait trop tard pour le faire. Même borne que l'alerte « Pas vu » :
+  // aujourd'hui, demain, après-demain.
+  for (const depart of ['2026-12-17', '2026-12-18', '2026-12-19']) {
+    assert.strictEqual(regle.cacheALaPorteuse(MENAGE({ departure_date: depart, proposee_a: [TIPHAINE, LENA] }),
+      { liaisons: LIAISONS, maintenant: MAINTENANT }), false, depart)
+  }
+  assert.strictEqual(regle.departImminent('2026-12-20', MAINTENANT), false, 'J+3 n\'est plus imminent')
 })
 
 test('le tour vise une personne de MÊME rang, en dessous, ou sans liaison → visible', () => {
@@ -289,10 +301,12 @@ const jourRelatif = (n) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 // ⚠ DATES RELATIVES ICI : l'endpoint lit l'horloge réelle (règle du dépôt).
-const DEP_1 = jourRelatif(1), DEP_5 = jourRelatif(5), DEP_30 = jourRelatif(30)
+const DEP_1 = jourRelatif(1), DEP_4 = jourRelatif(4), DEP_5 = jourRelatif(5), DEP_30 = jourRelatif(30)
 const SNAPS = [
   { booking_id: 'b1', property_id: BIEN,
-    snapshot: { status: 'confirmed', arrival: jourRelatif(0), departure: DEP_1, firstName: 'Marine', lastName: 'De Oliveira', provider: 'channex' } },
+    snapshot: { status: 'confirmed', arrival: jourRelatif(2), departure: DEP_4, firstName: 'Marine', lastName: 'De Oliveira', provider: 'channex' } },
+  { booking_id: 'b4', property_id: BIEN,
+    snapshot: { status: 'confirmed', arrival: jourRelatif(0), departure: DEP_1, firstName: 'Nina', lastName: 'Roux', provider: 'channex' } },
   { booking_id: 'b2', property_id: BIEN,
     snapshot: { status: 'confirmed', arrival: jourRelatif(3), departure: DEP_5, firstName: 'Paul', lastName: 'Durand', provider: 'channex' } },
   { booking_id: 'b3', property_id: BIEN,
@@ -369,24 +383,29 @@ const lireSaListe = async () => {
 const SIEN = (booking, depart, o = {}) => MENAGE({ id: 'id-' + booking, booking_id: booking, departure_date: depart, ...o })
 
 test('SA LISTE : le ménage proposé à Tiphaine et Lena en sort, l\'autre reste', async () => {
-  preparerListe({ menages: [SIEN('b1', DEP_1, { proposee_a: [TIPHAINE, LENA] }), SIEN('b2', DEP_5)] })
+  preparerListe({ menages: [SIEN('b1', DEP_4, { proposee_a: [TIPHAINE, LENA] }), SIEN('b2', DEP_5)] })
   assert.deepStrictEqual(await lireSaListe(), ['b2'])
 })
 
+test('sa liste, À MOINS DE 48 H : le ménage proposé au-dessus RESTE (décision de Thierry)', async () => {
+  preparerListe({ menages: [SIEN('b4', DEP_1, { proposee_a: [TIPHAINE, LENA] }), SIEN('b2', DEP_5)] })
+  assert.deepStrictEqual(await lireSaListe(), ['b2', 'b4'])
+})
+
 test('sa liste : une proposition à quelqu\'un de même rang garde le ménage chez elle', async () => {
-  preparerListe({ menages: [SIEN('b1', DEP_1, { proposee_a: [ANA] }), SIEN('b2', DEP_5)],
+  preparerListe({ menages: [SIEN('b1', DEP_4, { proposee_a: [ANA] }), SIEN('b2', DEP_5)],
                   liaisons: [...LIAISONS, LIAISON(ANA, 2, true)] })
   assert.deepStrictEqual(await lireSaListe(), ['b1', 'b2'])
 })
 
 test('sa liste : une panne des liaisons ne fait rien disparaître', async () => {
-  preparerListe({ menages: [SIEN('b1', DEP_1, { proposee_a: [TIPHAINE, LENA] }), SIEN('b2', DEP_5)],
+  preparerListe({ menages: [SIEN('b1', DEP_4, { proposee_a: [TIPHAINE, LENA] }), SIEN('b2', DEP_5)],
                   erreurLiaisons: { message: 'panne' } })
   assert.deepStrictEqual(await lireSaListe(), ['b1', 'b2'])
 })
 
 test('sa liste : ce qu\'on LUI propose reste (elle n\'en est pas porteuse) — et sans porteuse, pas de lecture des liaisons', async () => {
-  const lectures = preparerListe({ menages: [MENAGE({ booking_id: 'b1', departure_date: DEP_1,
+  const lectures = preparerListe({ menages: [MENAGE({ booking_id: 'b1', departure_date: DEP_4,
     provider_id: TIPHAINE, proposee_a: [SOPHIA] })] })
   assert.deepStrictEqual(await lireSaListe(), ['b1'])
   assert.ok(!lectures.some(a => a.table === 'property_cleaning_providers'), 'aucune lecture des liaisons de plus')

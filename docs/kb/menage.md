@@ -5580,7 +5580,7 @@ ou pas ».
   visible — une panne ne cache jamais rien.
 - **Où** : sa liste (`api/menages-public.js`, avant la jointure : calendrier, 30 jours et
   pastilles suivent) ; `/api/garde` sert `cacheALaPorteuse` ; `nonVuPar` ne la dit pas
-  « Pas vu » ; la relance de 9 h ne l'envoie pas et ne marque rien.
+  « Pas vu ».
 - **Elle l'apprend** (`annoncerALaPorteuse`, même avis qu'« Assigner ») à la fin du tour du
   dessus sans preneuse : échéance (cron, si plus aucun rang au-dessus d'elle ne suit), refus de
   la dernière sollicitée, « Retirer la proposition » par l'hôte. Pas d'avis quand la relance
@@ -5590,6 +5590,10 @@ ou pas ».
 - **Lecture retenue avant J-7** (question posée deux fois, non comprise) : caché tant que des
   personnes au-dessus seront sollicitées — il apparaît une seule fois, sans clignoter. À
   vérifier en recette.
+- **Jamais à moins de 48 h** (Thierry, après la review 1 : « ok pour les ménages de moins de
+  48h ») : une proposition peut courir jusqu'à minuit le jour du départ. Borne de l'alerte
+  « Pas vu » : aujourd'hui, demain, après-demain. Conséquence : la relance de 9 h (J0, J-1)
+  n'est pas touchée.
 - **Planning de l'hôte** : petite coche verte sur la pastille d'un ménage à faire, à venir, vu
   par sa porteuse (à la place du pouce, qui ne vit que sur un ménage fait), légende au survol ;
   l'infobulle de la case dit « vu par … le … », « pas encore vu par … » ou « pas encore montré

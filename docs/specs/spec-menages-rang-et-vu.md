@@ -18,6 +18,7 @@ ou pas ».
 | R2 | Elle le voit, **et reçoit sa notification**, quand la proposition se termine sans preneuse (échéance, ou refus de toutes). |
 | R3 | Pendant ce temps, **pas d'alerte « Pas vu »** sur elle chez l'hôte (ni dans la bulle, ni par la relance de 9 h). |
 | R4 | Sur le planning de la page Ménages de l'hôte : **« une petite encoche comme celle qui est utilisée pour Vu, avec la légende au survol »** pour distinguer les ménages vus et pas vus. |
+| R5 | Après la review 1 : **« ok pour les ménages de moins de 48h »** — à moins de 48 heures du départ, un ménage n'est **jamais** caché. Une proposition peut courir jusqu'à minuit le jour du départ : cachée jusque-là, la porteuse le découvrirait trop tard pour le faire. Elle le voit alors avec la mention « proposé à quelqu'un ». |
 
 **Lecture retenue pour R1, avant la fenêtre de proposition** (question posée
 deux fois, Thierry n'a pas compris la question ; lecture prise au plus près de
@@ -32,6 +33,9 @@ revenu après) le faisait disparaître puis réapparaître.
 
 `lib/cleaning/cache-a-la-porteuse.js`, fonction `cacheALaPorteuse(m, { liaisons, choix, maintenant })` :
 
+0. **Départ à moins de 48 heures** (R5) → **visible**. La borne est celle de
+   l'alerte « Pas vu » (`JOURS_IMMINENT`) : deux jours calendaires à Paris —
+   aujourd'hui, demain, après-demain.
 1. Pas de porteuse, ou ménage de l'hôte (sans réservation) → **visible** (rien à cacher).
 2. **Un tour court** (`proposee_a` non vide, échéance pas encore passée) →
    caché **si et seulement si toutes** les sollicitées sont classées
@@ -64,7 +68,7 @@ l'app retombe sur l'affichage d'avant ce lot, jamais sur un ménage perdu.
 | `api/menages-public.js` (liste de la prestataire) | les ménages qu'elle porte et qui lui sont cachés sortent de la liste, donc du calendrier, de la liste des 30 jours et des pastilles |
 | `api/garde.js` | chaque ménage porte `cacheALaPorteuse` (booléen) |
 | `shared/menages-a-traiter.js` (`nonVuPar`) | une porteuse à qui le ménage est caché n'est jamais « Pas vu » (bulle, en-tête de sa fiche) |
-| `lib/cleaning/relance-validation.js` | pas de relance « Vu » ni d'alerte « Pas vu » sur un ménage caché, et **pas de marqueur** : la relance part au cycle suivant la fin du tour |
+| `lib/cleaning/relance-validation.js` | **inchangé** : la relance ne vise que les départs du jour et du lendemain, toujours à moins de 48 heures, donc jamais cachés (R5) |
 | fin de tour par **échéance** (`expirerPropositions`, cron) | si le tour expiré était au-dessus d'elle et qu'aucun autre tour au-dessus ne suit → avis « nouveau ménage » à la porteuse |
 | fin de tour par **refus** de la dernière sollicitée (`repondreALOffre`) | idem |
 | « **Retirer la proposition** » par l'hôte (`reassigner`) | idem |
@@ -129,8 +133,7 @@ Ménages, propositions, « Vu » : **temps réel**. Aucun résumé.
      `chargerDisponibilites`) seulement si un ménage qu'elle porte est avant
      la fenêtre sur un bien où quelqu'un de classé au-dessus doit valider.
      Compté par `tests/menages-rang-et-vu.test.js` (« lot : … »).
-   - Relance « Vu » (cron) : **1 requête de plus** (les liaisons) quand il y
-     a des ménages à relancer, 0 sinon.
+   - Relance « Vu » (cron) : **0 requête de plus** (inchangée, R5).
    - Gestes de l'hôte (`reassigner`), fin de tour par refus ou par échéance,
      annulation : jusqu'à une dizaine de lectures de plus (liaisons,
      disponibilités, refus, relecture de la ligne), sur le geste ou le cycle
@@ -171,7 +174,13 @@ prestataires est elle-même l'écran mobile.
   tests neufs rougissent, sauf les témoins ; avec la seule règle ajoutée à
   `main`, les 8 tests de la liste, de `nonVuPar` et du planning rougissent.
 
-## 10. Review 1 (17 décembre 2026)
+## 10. Review 1 (17 décembre 2026), puis R5
+
+R5 a rendu sans objet les changements de la relance (constats 4 et 5 côté
+relance, constat 8 côté relance) : `lib/cleaning/relance-validation.js` et
+`tests/menages-valider.test.js` sont revenus à leur état de `main`.
+
+
 
 Aucun constat de sécurité. Neuf constats, tous corrigés sans nouvelle review
 (règle « une review par commit ») : trace copiée dans
