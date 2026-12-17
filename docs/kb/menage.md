@@ -468,13 +468,40 @@ docs/specs/spec-pages-v5-prestataires.md.
 - Les styles et gabarits parlent encore l'ancien vocabulaire (`--bg`,
   `--text2`, `--green`…) : une **correspondance à portée de page** (sur
   `.prs`, le `<main>`, et le bandeau de confirmation) traduit chaque ancienne
-  variable en jeton V5. Elle disparaît au lot 2b.
+  variable en jeton V5. Annoncée pour disparaître au lot 2b, elle est restée :
+  la retirer touche les styles en ligne de tout le script, hors de la
+  traduction (spec §9.2).
   `tests/prestataires-v5.test.js` refuse toute variable employée qui ne serait
   ni un jeton V5 ni traduite.
 - Plus aucun hexa ni pictogramme affiché ; le bouton qui copiait le lien
   (icône seule) dit maintenant « Copier ».
 - Le menu V5 se pose **dans `init()`** : les tests DOM de la page évaluent le
   module sans appeler `init()`.
+
+### La page Prestataires dans la langue de l'hôte (lot 2b, 17 décembre 2026)
+
+Dette 202 soldée. **Aucun texte en dur** : chaque texte est une clé `prs.*`
+de `shared/i18n/` (fr, en, es) — par `data-i18n` dans le gabarit, par `t()`
+dans le script — et le **français est resté identique au caractère** (parité
+mesurée sur 78 états de la page, spec §9.4 ; un seul écart, voulu :
+« n'auraont » corrigé en « n'auront »). Spec :
+docs/specs/spec-pages-v5-prestataires.md §9.
+
+- `<html lang>` suit l'hôte, et un changement de langue **recharge la page**,
+  comme toutes les pages V5.
+- Dates, mois et jours par `Intl` dans la langue de l'hôte ; les lettres des
+  jours sont la forme `narrow` (L M M J V S D en français, comme avant).
+- Pluriels ICU du moteur (`prs.office_sur`) ; « n'aura / n'auront » en deux
+  clés, le moteur ne permettant pas de variable dans un cas de pluriel.
+- Les **messages du serveur** (`data.error`, `erreur` du bus, `error.message`)
+  restent dans la langue du serveur, après le préfixe traduit de la page. La
+  page de refus « non délégable » de `shared/compte-courant.js` reste en
+  français, comme ailleurs.
+- Les tests DOM de la page montent le **vrai moteur** de traduction, en
+  français (`tests/outils/i18n-banc.js`). `tests/prestataires-i18n.test.js`
+  rend la page dans 78 états (`tests/outils/prestataires-scenarios.js`) et
+  refuse un texte en dur, du français dans le rendu anglais ou espagnol, une
+  clé absente d'une langue, et une clé `prs.*` que la page n'emploie pas.
 
 ### Créer un prestataire (lot 2.5)
 

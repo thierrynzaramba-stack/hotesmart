@@ -197,3 +197,113 @@ Thierry : modifier une prestataire de recette, puis remettre l'état d'avant.
 
 **Conforme.**
 
+
+## 9. Lot 2b : la page dans la langue de l'hôte (dette 202)
+
+Lancé le 17 décembre 2026 (« go » de Thierry). Branche
+`pages-v5-prestataires-i18n`, partie de `main` `d40974f7`.
+
+### 9.1 Ce qui change
+
+| | avant (lot 2a) | après |
+|---|---|---|
+| Textes | ~200 phrases françaises en dur (gabarit, script, `alert`, `confirm`, bandeau) | une clé `prs.*` chacune, dans `shared/i18n/fr.json`, `en.json`, `es.json` ; **le français affiché est inchangé, au caractère** (§9.4) |
+| Langue de la page | `<html lang="fr">` forcé, aucun rechargement au changement | la langue de l'hôte (`I18n.apply`), et **rechargement au changement de langue**, comme toutes les pages V5 (`i18n:changed` → `location.reload()`) |
+| Dates, mois, jours | `toLocaleDateString('fr-FR')`, noms et lettres des jours écrits en français | `Intl` dans la langue de l'hôte (`I18n.lang`) ; lettres des jours par `weekday: 'narrow'` (L M M J V S D en français, comme avant) |
+| Pluriels | faits à la main (`bien${n > 1 ? 's' : ''}`) | pluriels ICU du moteur i18n |
+| Logique | — | **aucune fonction métier modifiée** : seuls changent les textes, et la façon de les composer |
+
+Le terme anglais suit le vocabulaire déjà traduit de `/menages` : *cleaner*,
+*property*, *clean*, *rank*, *time off*, *offer*, et « she » ; l'espagnol :
+*limpiadora*, *alojamiento*, *limpieza*, *rango*, *vacaciones*, *propuesta*,
+vouvoiement (*usted*).
+
+### 9.2 Hors champ, et dit
+
+- **Le signe ⚠** reste dans la page, devant le texte traduit : les
+  dictionnaires n'ont pas d'emoji (`tests/aujourdhui.test.js`), et ⚠ en est
+  un pour Unicode. ✓ ✎ ✕ n'en sont pas, ils restent dans les textes.
+- **Les messages du serveur** (`data.error` de `/api/membres`, `/api/menages`,
+  `/api/disponibilites`, `erreur` du bus des avis, `error.message` de
+  Supabase) restent dans la langue du serveur : la page les affiche tels
+  qu'elle les reçoit, après son propre préfixe traduit.
+- **La page de refus « page non délégable »** (`exigerCompteProprePage` de
+  `shared/compte-courant.js`) est commune à plusieurs pages et s'affiche avant
+  le chargement des traductions : elle reste en français, comme ailleurs.
+- **La correspondance des anciennes variables de couleur** (§2, « disparaîtra
+  au lot 2b ») reste en place : la retirer touche les styles en ligne de tout
+  le script, hors de la traduction. Elle ne change rien à l'écran.
+
+### 9.3 Inventaire (la forme ne supprime jamais le fond)
+
+Tout est **conservé**, à l'identique : chaque fonction de l'inventaire du §3,
+chaque avertissement, chaque refus, chaque bandeau. Rien n'est déplacé, rien
+n'est retiré. Seule la langue suit l'hôte.
+
+### 9.4 Preuves
+
+- **Parité du français, au caractère** : l'ancienne page (`main`) et la
+  nouvelle (dictionnaire français) sont rendues dans les mêmes scénarios
+  (liste variée, création, modification, jours de travail simples, alternés et
+  illisibles, congés, trace, visibilité, canaux, refus, réglage de retrait) ; le
+  texte visible, les attributs (`title`, `placeholder`, `aria-label`) et les
+  messages (`alert`, `confirm`, bandeau) doivent être identiques.
+- **Aucun texte en dur** : rendue avec un moteur qui affiche la clé entre
+  crochets, la page ne montre que des clés `prs.*` (ou du socle) et des
+  données.
+- **Anglais et espagnol** : la page rendue en anglais ne contient aucun
+  caractère accentué hors des données ; en espagnol, aucune phrase française
+  du dictionnaire.
+- `node scripts/i18n-check.js` : les trois langues ont les mêmes clés.
+
+### 9.5 Case performance (8 points)
+
+1. **Un endpoint d'écran** : sans objet, lectures inchangées (§4).
+2. **Donnée non urgente** : aucune.
+3. **Cache navigateur** : aucun, inchangé.
+4. **`private, no-store`** : endpoints inchangés.
+5. **Statiques versionnés** : les dictionnaires le sont déjà (empreinte calculée
+   au déploiement, cache d'un an). Ils grossissent pour toutes les pages : la
+   mesure est au §9.6.
+6. **Lectures bornées** : inchangées.
+7. **Budget** : aucun appel ajouté ; le changement de langue recharge la page,
+   comme ailleurs.
+8. **Mesure AVANT / APRÈS** : §9.6.
+
+### 9.6 Mesures (17 décembre 2026)
+
+**Appels** : aucun ajouté. La page chargeait déjà `fr.json` (le socle V5) ; un
+hôte anglophone ou hispanophone charge aussi sa langue, comme sur toute page
+V5. La mesure réseau AVANT (production) / APRÈS (staging) se fait à la recette,
+comme au lot 2a (§4 point 8).
+
+**Octets**, mesurés sur les fichiers (`main` `d40974f7` → la branche) :
+
+| | avant | après | écart | compressé (gzip -9) |
+|---|---|---|---|---|
+| `fr.json` | 217 225 | 231 000 | +13 775 | 58 173 → 62 280 (+4 107) |
+| `en.json` | 202 263 | 214 917 | +12 654 | 55 569 → 59 349 (+3 780) |
+| `es.json` | 214 119 | 227 818 | +13 699 | 58 140 → 62 189 (+4 049) |
+| la page | 151 091 | 149 438 | −1 653 | 46 146 → 45 188 |
+
+Les dictionnaires sont communs à toutes les pages et mis en cache un an : un
+hôte paie ces 4 Ko compressés une fois par version des traductions, pas à
+chaque page.
+
+**Parité du français** (§9.4), mesurée par
+`tests/outils/prestataires-scenarios.js` sur la page de `main` et celle de la
+branche : **78 états, 363 033 octets de texte comparés** (texte visible,
+`title`, `placeholder`, `aria-label`, `alert`, `confirm`, bandeau et textes
+passagers), **un seul écart, voulu** : l'ancienne page écrivait « Studio,
+Chalet, Loft **n'auraont** plus personne d'office » (pluriel fait main,
+`n'aura${n > 1 ? 'ont' : ''}`) ; la nouvelle écrit « n'auront ». Sensibilité
+de la mesure : douze valeurs françaises altérées une à une, douze écarts vus.
+
+**Contre-épreuves** de `tests/prestataires-i18n.test.js` : contre la page de
+`main`, 6 rouges sur 6 ; et rouge à chaque mutation — un texte remis en dur,
+une clé retirée de l'anglais, une phrase française recopiée en espagnol ou en
+anglais (avec ou sans accent), un pluriel français laissé en anglais, un
+pluriel refait à la main, les mois ou les lettres des jours forcés en
+français. Limite dite dans le test : un mot de moins de huit lettres recopié
+du français dans une autre langue n'est pas vu par le contrôle des
+morceaux ; il l'est par celui des crochets s'il est écrit dans la page.
