@@ -141,3 +141,21 @@ Désormais, une plage de review part du **parent** du premier commit relu.
 Contre-épreuve : chaque correctif rougit quand on le retire (9 mutations,
 9 rouges). Les tests neufs rougissent contre `d40974f7` (41 sur 45 ; les
 4 autres sont des gardes de non-régression : « rien n'est déposé »).
+
+### Review 2 (17 décembre 2026, diff des correctifs)
+
+**Arbre lu** : `/home/claude/hotesmart-photos-envoi`, plage
+`efbe064920a55dfb19819ba23d8abc7bdae76f68..f8e82eff1e6ae0f9f072df58b6fd50b678058763`
+(14 fichiers, tous dans le diff). **Sécurité : 0 constat.** Deux reviews sans
+constat de sécurité : la branche se pousse ; les mineurs se corrigent sans
+nouvelle review.
+
+| # | constat | suite |
+|---|---|---|
+| 1 | Bulle locale d'une photo prise pour celle d'une autre photo sans texte (repli sans ligne) | Noté en limite (spec §11.1) : rare, sans perte |
+| 2 | Course 23505 : pièce en cours d'écriture invisible à la relecture | Noté en limite (spec §11.1) |
+| 3 | 20 s par appel, au-delà de la durée de la fonction : borne inopérante | Corrigé : un budget de 13 s (6 + 7) |
+| 4 | 413 Booking.com affiché « Non envoyée », réessayer sans fin | Corrigé : « trop lourde pour ce canal » ; test |
+| 5 | Hors réseau, « Peut-être envoyée » à tort | Corrigé : `navigator.onLine === false` = rien n'est parti ; test |
+
+Contre-épreuve des deux correctifs de page : chacun rougit quand on le retire.

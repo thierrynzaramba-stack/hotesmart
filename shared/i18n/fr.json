@@ -1264,6 +1264,7 @@
   "messages.photo.retirer": "Retirer cette photo",
   "messages.photo.not_sent": "Non envoyée",
   "messages.photo.incertaine": "Peut-être envoyée : vérifiez dans la conversation avant de réessayer",
+  "messages.photo.trop_lourde": "Non envoyée : photo trop lourde pour ce canal",
   "messages.photo.max": "{n} photos au plus par envoi : les suivantes n’ont pas été ajoutées.",
   "messages.photo.illisible": "Cette photo n’a pas pu être lue. Essayez une photo en JPEG.",
   "messages.part_bientot": "Part d’un instant à l’autre",

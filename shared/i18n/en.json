@@ -1264,6 +1264,7 @@
   "messages.photo.retirer": "Remove this photo",
   "messages.photo.not_sent": "Not sent",
   "messages.photo.incertaine": "Maybe sent: check the conversation before retrying",
+  "messages.photo.trop_lourde": "Not sent: photo too large for this channel",
   "messages.photo.max": "{n} photos at most per send: the others were not added.",
   "messages.photo.illisible": "This photo could not be read. Try a JPEG photo.",
   "messages.part_bientot": "Going out any moment now",

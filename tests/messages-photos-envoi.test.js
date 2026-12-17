@@ -314,6 +314,34 @@ test('LE TEST QUI COMPTE : une photo PEUT-ETRE partie (coupure, 504, reponse per
   v.fermer()
 })
 
+test('hors reseau, rien n\'est parti : « Non envoyee », pas « Peut-etre envoyee » (review 2, constat 5)', async () => {
+  const v = await monter()
+  await v.msg.ajouterPhotos(['a'], outils)
+  Object.defineProperty(v.banc.window.navigator, 'onLine', { configurable: true, get: () => false })
+  v.banc.window.fetch = async () => { throw new TypeError('Failed to fetch') }
+  await v.msg.envoyer(); await attendre(20)
+  const fil = v.doc.querySelector('[data-list="fil"]').textContent
+  assert.match(fil, /messages\.photo\.not_sent|Non envoyée/)
+  assert.doesNotMatch(fil, /messages\.photo\.incertaine|Peut-être envoyée/)
+  v.fermer()
+  // En ligne, une reponse perdue (aucun statut) reste incertaine.
+  const w = await monter()
+  await w.msg.ajouterPhotos(['a'], outils)
+  Object.defineProperty(w.banc.window.navigator, 'onLine', { configurable: true, get: () => true })
+  w.banc.window.fetch = async () => { throw new TypeError('Failed to fetch') }
+  await w.msg.envoyer(); await attendre(20)
+  assert.match(w.doc.querySelector('[data-list="fil"]').textContent, /messages\.photo\.incertaine|Peut-être envoyée/)
+  w.fermer()
+})
+
+test('trop lourde pour le canal (413) : la page dit pourquoi (review 2, constat 4)', async () => {
+  const v = await monter({ repondre: () => ({ __statut: 413, __corps: { motif: 'trop_lourde' } }) })
+  await v.msg.ajouterPhotos(['a'], outils)
+  await v.msg.envoyer(); await attendre(20)
+  assert.match(v.doc.querySelector('[data-list="fil"]').textContent, /messages\.photo\.trop_lourde|trop lourde pour ce canal/)
+  v.fermer()
+})
+
 test('une photo partie reste visible tout de suite (bulle locale), en attendant sa ligne du coeur', async () => {
   const v = await monter()
   await v.msg.ajouterPhotos(['a'], outils)

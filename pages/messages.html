@@ -842,7 +842,7 @@ function renderFil () {
     + (etat.envois.get(String(c.bookId)) || []).map((e, i) => `
       <div class="bulle bulle--hote${e.etatEnvoi === 'echec' ? ' bulle--echec' : ''}">${e.photo ? htmlPhotoEnAttente(e.photo) : esc(e.texte)}</div>
       <span class="bulle-meta">${e.etatEnvoi === 'echec'
-        ? `<span class="msg-echec">${esc(t(e.photo ? (e.incertaine ? 'messages.photo.incertaine' : 'messages.photo.not_sent') : 'messages.not_sent'))}</span> · <button type="button" class="link caption msg-reessayer" data-reessayer="${i}">${esc(t('messages.retry'))}</button>`
+        ? `<span class="msg-echec">${esc(t(e.photo ? (e.incertaine ? 'messages.photo.incertaine' : (e.tropLourde ? 'messages.photo.trop_lourde' : 'messages.photo.not_sent')) : 'messages.not_sent'))}</span> · <button type="button" class="link caption msg-reessayer" data-reessayer="${i}">${esc(t('messages.retry'))}</button>`
         : esc(t('messages.sending'))}</span>`).join('')
   // Le fil vide d'une reservation directe (spec messages-reservation-directe
   // §5.3) : une ligne dit ou partira le message. SANS l'adresse : les
@@ -1233,7 +1233,12 @@ async function lancerEnvoiPhoto (c, entree) {
     // l'envoi), la plateforme a coupe la fonction (504), ou la reponse s'est
     // perdue en route (pas de statut). « Reessayer » pourrait l'envoyer deux
     // fois : la page le dit.
-    entree.incertaine = !!(err && ((err.body && err.body.incertain === true) || err.status === 504 || err.status == null))
+    // ⚠ HORS RESEAU, RIEN N'EST PARTI (review 2, constat 5) : la requete n'a
+    // pas quitte le telephone, ce n'est pas « peut-etre envoyee ».
+    const horsReseau = err && err.status == null && navigator.onLine === false
+    entree.incertaine = !horsReseau && !!(err && ((err.body && err.body.incertain === true) || err.status === 504 || err.status == null))
+    // Trop lourde pour le canal (413) : le dire, reessayer n'y changera rien.
+    entree.tropLourde = !!(err && err.status === 413)
   }
   if (String(etat.ouverte) === k) renderFil()
   renderListe()

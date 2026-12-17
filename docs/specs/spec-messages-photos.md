@@ -280,7 +280,8 @@ l'étape 1). **Aucune migration** : la table et l'espace de l'étape 1 suffisent
   - une requête porte un texte **ou** une photo, jamais les deux ;
   - la photo est contrôlée par ses octets (JPEG, en-tête et fin ; 3 Mo au
     plus, 1 Mo pour Booking.com, qui refuse au-delà) ;
-  - chaque appel à Channex est borné à 20 s ; un délai dépassé à l'envoi est
+  - les deux appels à Channex tiennent dans un budget de 13 s (dépôt 6 s,
+    envoi 7 s), sous la durée de la fonction ; un délai dépassé à l'envoi est
     incertain ;
   - refus 422 hors Airbnb/Booking.com/Expedia, hors logement Channex, ou quand
     le logement désigné n'est pas celui de la réservation ;
@@ -314,4 +315,13 @@ l'étape 1). **Aucune migration** : la table et l'espace de l'étape 1 suffisent
   Une photo réduite à 1 600 px en JPEG 0,85 pèse en général 300 à 700 Ko ;
   au-delà de 900 Ko, la page redescend la qualité (0,7, 0,55, puis 0,4), et
   le serveur refuse au-delà de 1 Mo pour Booking.com. Le poids réel est à
-  regarder à la recette.
+  regarder à la recette. Une photo refusée pour son poids le dit
+  (« trop lourde pour ce canal »).
+- **Repli sans ligne** (Channex sans identifiant, ou écriture échouée) : la
+  bulle locale d'une photo peut être prise pour celle d'une autre photo sans
+  texte envoyée dans les 5 minutes, et disparaître jusqu'au passage de
+  l'import. Cas rare, sans perte : la photo est partie, l'import l'apporte.
+- **Course 23505 et pièces** : la relecture de la ligne gagnante voit ses
+  pièces, mais une pièce en cours d'écriture (quelques centaines de
+  millisecondes) peut échapper : deux images dans la même bulle. Il faut une
+  course entre l'envoi et l'import sur le même message, dans cette fenêtre.
