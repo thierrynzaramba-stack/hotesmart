@@ -565,9 +565,95 @@ compte, page `/apps/menages/prestataires`, cache navigateur chaud :
 | séquence données + traductions | 7 : `i18n.js`, `onboarding_state`, `langues.json`, `fr.json`, `/api/menages`, `public_tokens`, `menage_reglages` | les mêmes 7, dans le même ordre |
 | dictionnaire | depuis le cache | depuis le cache (0 octet transféré) |
 | fin du dernier appel | 1 183 ms | 2 574 ms |
+| requêtes serveur | inchangées par construction : le lot ne touche aucun endpoint ni aucune lecture Supabase | idem |
+| octets | non relevés en total à la recette ; par fichier au §9.6 (+4 Ko compressés par dictionnaire, une fois par version) | idem |
 
 L'écart de durée vient des temps de réponse du serveur de staging
 (`/api/menages` 1,4 s contre 0,6 s ; `onboarding_state` 0,64 s contre 0,13 s),
-que le lot ne touche pas. Aucun appel ajouté ni retiré. Un premier relevé sur
+que le lot ne touche pas. **Budget (« écran complet < 2 s »)** : tenu en production avant
+(1 183 ms), dépassé sur staging après (2 574 ms) pour cette seule raison ; le
+lot n'ajoutant ni appel ni requête, la mesure se refait en production après le
+go. Aucun appel ajouté ni retiré. Un premier relevé sur
 staging portait un appel `/api/membres` et un rafraîchissement de jeton de
 plus : artefact de session, absent au relevé suivant.
+
+### 9.10 Relecture du correctif de recette (agent distinct, `c12ba7ad..c68d77d2`) — rapport intégral
+
+Archivé aussi hors dépôt (`/home/claude/revues/pages-v5-lot2b-recette-relecture-1.md`).
+
+Arbre lu : `/home/claude/hotesmart-presta-i18n`, branche `pages-v5-prestataires-i18n`, tête `c68d77d27b723bfe559bc7e33ac37a0222060392`. Plage relue : `c12ba7ad..c68d77d2`, soit 4 fichiers : `apps/menages/prestataires.html`, `tests/prestataires-i18n.test.js`, `docs/specs/spec-pages-v5-prestataires.md`, `docs/kb/menage.md`.
+
+Le correctif de la page est juste. Mais la modification du test 6 le fait rougir à tort tout le mois de mai.
+
+## CONSTAT DE SÉCURITÉ : non
+
+## Constats
+
+**1. `tests/prestataires-i18n.test.js:172-180` — le test 6 rougit tout le mois de mai, alors que la page est correcte. Gravité moyenne.**
+- **Origine :** ce commit, par la comparaison en minuscules.
+- **Cause :** le test cherche le mois anglais comme sous-chaîne du titre espagnol. En minuscules, « mayo de 2027 » contient « may ». Avant, la casse l'empêchait (« May » n'est pas dans « mayo »).
+- **Mesure à horloge décalée** (`JOURS=N node --require ./tests/outils/horloge-decalee.js --test --test-name-pattern=… tests/prestataires-i18n.test.js`) :
+  - J+134 (30 avril 2027) : `# fail 0`
+  - J+135 (1er mai 2027) : `error: 'es : mois écrit en en'`, `# fail 1`
+  - J+165 (31 mai) : même rouge
+  - J+166 (1er juin) : `# fail 0`
+  - Tous les autres mois de l'année (J+15, 60, 88, 110, 180, 200, 241, 272, 302, 333, 363) : `fail 0`.
+- **Contre-épreuve :** ancien code et ancien test à J+140 et J+165 : `fail 0`. Le rouge vient donc bien de l'assouplissement.
+- **Preuve directe :** `"mayo de 2027".includes("may")` rend `true`, alors que `"mayo de 2027".includes("May")` rend `false`.
+- **Correctif proposé** (essayé sur une copie hors de l'arbre) : comparer par mot entier, comme le dit déjà le commentaire « on compare le MOT ». On construit `const mots = new Set(titre.split(/[^\p{L}]+/u))`, puis `mots.has(...)` à la place des deux `includes`. Résultat : vert à J+0, J+135 et J+165.
+- **Effet sur la preuve :** l'assouplissement ne crée pas de faux vert. Une page qui écrirait la mauvaise langue reste attrapée par la vérification du mois étranger. Le défaut est un faux rouge, pas une preuve affaiblie.
+
+**2. `tests/prestataires-i18n.test.js:192-194` (et la phrase de `docs/kb/menage.md` qui le décrit) — le test ne lit que les `<style>` de la page. Gravité mineure.**
+- Une règle `text-transform: capitalize` remise sur ces éléments depuis `shared/ui.css` (que la page charge) passe le test.
+- Contre-épreuve : avec `.dispo-titre-mois, .dispo-mois h6 { text-transform: capitalize; }` ajouté à `shared/ui.css` sur une copie, le test reste vert.
+- C'est une limite, pas un défaut actuel : `shared/ui.css`, lu en contexte, ne vise aucun élément de cette page avec `capitalize`. La phrase du KB (« un test sur le source qui refuse la règle ») pourrait préciser « les styles de la page ».
+
+**3. `docs/specs/spec-pages-v5-prestataires.md` §9.9, tableau de mesure — incomplet par rapport au point 8 de la règle « chargement rapide ». Gravité mineure, documentation.**
+- La règle demande trois nombres : appels, requêtes, octets. Le §9.9 donne les appels (34 / 34) et des durées. Les octets sont mesurés sur les fichiers au §9.6, mais pas le total transféré avant / après, ni le nombre de requêtes.
+- Le lot ne touche aucun endpoint, donc les requêtes sont inchangées par construction. Il suffirait de l'écrire.
+- La durée après (2 574 ms) dépasse le budget de 2 s. La spec l'attribue à la lenteur de staging, sans la comparer au budget.
+
+**Hors plage, signalé seulement — à ne pas traiter dans ce commit.** Sous `TZ=Pacific/Kiritimati` (UTC+14), le test 5 (« Réglé le 20 novembre 2026 ») rend « 21 novembre ».
+- La date de la ligne 2133 de la page est formatée sans `timeZone`.
+- C'est déjà rouge sur `c12ba7ad` (mesuré), donc ce n'est pas ce commit.
+
+## Ce qui a été vérifié et tient
+
+- **Rendu de `titreMois`** (Node 22) : « Décembre 2026 », « December 2026 », « Diciembre de 2026 ». `toLocaleUpperCase(langue())` est correct. Une langue invalide aurait déjà fait planter `moisLisible`, donc aucun nouveau cas d'échec.
+- **Aucun autre affichage de mois touché :**
+  - Les deux règles retirées ne visaient que `#dispo-titre` (seul élément `.dispo-titre-mois`, ligne 398) et les `<h6>` de `peindreMois` (ligne 2277).
+  - Les deux passent par `titreMois`.
+  - `prs.horizon` garde `moisLisible`, donc le mois reste en minuscule en français et en espagnol dans la phrase.
+  - Plus aucun `capitalize` dans la page. La seule autre règle de casse (`uppercase`, ligne 176) concerne les libellés de formulaire.
+  - En français, l'écran est inchangé : « Décembre 2026 — Janvier 2027 », comme ce que faisait le CSS.
+- **`echapper` autour du titre du `<h6>`** : aucun effet sur un texte d'`Intl`, qui ne contient pas de caractère réservé. C'est une sécurité de plus, l'ancien code ne l'avait pas.
+- **Sécurité :** le titre vient d'`Intl`, posé par `textContent` ou échappé. Aucune donnée utilisateur, aucune injection.
+- **Le test 7 rougit bien contre l'ancien code** (`git archive` de `c12ba7ad` hors de l'arbre, test neuf copié) :
+  - `not ok 7`, d'abord sur la vérification du CSS ;
+  - CSS retiré de l'ancien code, il rougit encore sur le texte : `expected 'Décembre 2026 — Janvier 2027'`, `actual 'décembre 2026 — janvier 2027'` ;
+  - variante où le `<h6>` repasse par `moisLisible` : rouge ;
+  - variante où `titreMois` ne met plus la majuscule : rouge.
+- **Le test 7 tient dans le temps :** vert sur les 12 mois mesurés et sous UTC+14. La page et le test calculent tous deux en UTC.
+- **Suite demandée :** `node --test tests/prestataires-i18n.test.js tests/prestataires-*-dom.test.js tests/prestataires-v5.test.js` rend 107 tests, 107 verts, `fail 0`.
+- **Docs :**
+  - Le §9.9 et le KB disent vrai sur la cause, le correctif, les contre-épreuves et l'absence de changement en français.
+  - `81e9a8e2` existe bien : merge de `c12ba7ad` dans staging, parents `e31f5628` et `c12ba7ad` (vérifié par `gh api`).
+  - Les deux autres endroits signalés (`.cal-mois__nav b` ligne 863 et `.men-cfg__moisNom` ligne 1471 de `shared/ui.css`) sont bien remplis par `Intl` dans la langue de l'hôte (`pages/calendrier.html:977`, `pages/menages.html:2248`, lus en contexte).
+  - Les mesures réseau de la recette ne sont pas vérifiables d'ici.
+- **Arbre intact :** aucun fichier modifié (`git status --short` : seulement `?? node_modules`, déjà présent). Copies temporaires supprimées.
+
+## Fichiers lus
+
+- **Du diff :** `apps/menages/prestataires.html`, `tests/prestataires-i18n.test.js`, `docs/specs/spec-pages-v5-prestataires.md`, `docs/kb/menage.md`.
+- **En contexte seulement :** `shared/ui.css`, `shared/theme.css`, `shared/i18n/{fr,en,es}.json` (clé `prs.horizon`), `apps/menages/public.html`, `pages/calendrier.html`, `pages/menages.html`, `tests/outils/prestataires-scenarios.js`, `tests/outils/horloge-decalee.js` (exécuté).
+
+### 9.11 Suites de la relecture du correctif
+
+Aucun constat de sécurité : corrigé sans nouvelle relecture.
+
+| Constat | Suite |
+|---|---|
+| 1. Test 6 rouge tout le mois de mai | Comparaison par **mot entier** en minuscules (`mots.has`), plus par sous-chaîne. Vert à J+0, J+135 (1er mai 2027) et J+165 (31 mai). Une page qui écrit le mois en français dans les trois langues reste rouge (tests 1, 2, 6 et 7). |
+| 2. Seuls les `<style>` de la page étaient lus | Le test lit aussi les feuilles locales que la page charge (`shared/theme.css`, `shared/ui.css`) et refuse un `capitalize` sur un sélecteur `dispo-`. Rouge si on l'ajoute à `shared/ui.css`. KB précisé. |
+| 3. Mesure incomplète | §9.9 : requêtes (inchangées par construction), octets (non relevés en total, par fichier au §9.6), budget comparé. |
+| Hors plage : test 5 sous UTC+14 | Déjà vrai sur `c12ba7ad`. La date « Réglé le … » suit le fuseau de l'hôte, ce qui est voulu ; c'est le test qui suppose un fuseau entre UTC−10 et UTC+13. Suite et CI tournent en UTC. Noté, non traité. |

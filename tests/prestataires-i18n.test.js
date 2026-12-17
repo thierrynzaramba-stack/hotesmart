@@ -168,16 +168,19 @@ test('la page peint les jours et les mois dans la langue de l hôte', async () =
     b.conf.api['/api/disponibilites#GET'] = { ok: true, body: { regles: [], exceptions: [], conges: [], visibilite: null } }
     b.p.editPrestataire('t1')
     for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r))
-    // le titre porte une majuscule en tête (test suivant) : on compare le MOT
-    const titre = b.w.document.getElementById('dispo-titre').textContent.toLocaleLowerCase(langue)
+    // Le titre porte une majuscule en tête (test suivant) : on compare le MOT
+    // entier, en minuscules. Une sous-chaîne ne suffit pas : « mayo » contient
+    // « may » (relecture du correctif de recette, constat 1 : rouge tout mai).
+    const titre = b.w.document.getElementById('dispo-titre').textContent
+    const mots = new Set(titre.toLocaleLowerCase(langue).split(/[^\p{L}]+/u))
     const maintenant = new Date()
     const attendu = new Intl.DateTimeFormat(langue, { month: 'long', timeZone: 'UTC' })
       .format(new Date(Date.UTC(maintenant.getUTCFullYear(), maintenant.getUTCMonth(), 15)))
-    assert.ok(titre.includes(attendu.toLocaleLowerCase(langue)), `${langue} : le titre des mois « ${titre} » ne dit pas « ${attendu} »`)
+    assert.ok(mots.has(attendu.toLocaleLowerCase(langue)), `${langue} : le titre des mois « ${titre} » ne dit pas « ${attendu} »`)
     for (const [autre, f] of fixe) {
       if (autre === langue) continue
       const etranger = f.format(new Date(Date.UTC(maintenant.getUTCFullYear(), maintenant.getUTCMonth(), 15)))
-      if (etranger !== attendu) assert.ok(!titre.includes(etranger.toLocaleLowerCase(langue)), `${langue} : mois écrit en ${autre}`)
+      if (etranger !== attendu) assert.ok(!mots.has(etranger.toLocaleLowerCase(langue)), `${langue} : mois écrit en ${autre}`)
     }
   }
 })
@@ -192,6 +195,18 @@ test('un titre de mois porte une seule majuscule, en tête — « Diciembre de 2
   const style = [...SRC.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n')
   assert.ok(!/text-transform\s*:\s*capitalize/.test(style),
     'la page ne doit pas capitaliser par le CSS : capitalize met une majuscule à chaque mot (« Diciembre De 2026 »)')
+  // Et les feuilles partagées que la page charge (relecture du correctif,
+  // constat 2) : aucune ne capitalise un élément du calendrier de la page.
+  const feuilles = [...SRC.matchAll(/<link[^>]*rel="stylesheet"[^>]*href="(\/[^"?]+)/g)].map(m => m[1])
+  assert.ok(feuilles.includes('/shared/ui.css'), 'la page charge shared/ui.css : la lecture des feuilles doit le voir')
+  for (const f of feuilles) {
+    const css = fs.readFileSync(path.join(RACINE, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const [, selecteur, corps] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (/text-transform\s*:\s*capitalize/.test(corps)) {
+        assert.ok(!/dispo-/.test(selecteur), `${f} capitalise « ${selecteur.trim()} » : une majuscule à chaque mot`)
+      }
+    }
+  }
   for (const langue of ['fr', 'en', 'es']) {
     const b = await monter(undefined, langue)
     b.p.poser({ properties: [{ id: '101', uuid: 'u-101', name: 'Studio' }], liaisons: [], prestataires: [{ id: 't1', token: 'a', label: 'X', property_ids: [] }],

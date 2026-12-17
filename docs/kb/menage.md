@@ -498,7 +498,8 @@ Spec : docs/specs/spec-pages-v5-prestataires.md §9.
   (`titreMois`), jamais par le CSS `text-transform: capitalize`, qui en met une
   à chaque mot : l'espagnol écrit « diciembre de 2026 », et l'écran affichait
   « Diciembre De 2026 » (trouvé en recette sur staging, 17 décembre 2026).
-  jsdom n'applique pas le CSS : c'est un test sur le source qui refuse la règle.
+  jsdom n'applique pas le CSS : c'est un test qui refuse la règle dans les styles
+  de la page et dans les feuilles partagées qu'elle charge.
 - Pluriels ICU du moteur (`prs.office_sur`) ; « n'aura / n'auront » en deux
   clés, le moteur ne permettant pas de variable dans un cas de pluriel.
 - Les **messages du serveur** (`data.error`, `erreur` du bus, `error.message`)
