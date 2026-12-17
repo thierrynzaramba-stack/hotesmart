@@ -246,6 +246,11 @@
       "source": "/:chemin*",
       "missing": [{ "type": "host", "value": "www.hotesmart.com" }],
       "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }]
+    },
+    {
+      "source": "/",
+      "missing": [{ "type": "host", "value": "www.hotesmart.com" }],
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }]
     }
   ],
   "redirects": [
