@@ -5,6 +5,7 @@
 const { createClient } = require('@supabase/supabase-js')
 const { requirePermission } = require('../lib/require-permission')
 const { avecContexteIA } = require('../lib/ia/journal')
+const { MODELE, maxTokens, texteDe } = require('../lib/ia/modele')
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -101,14 +102,17 @@ ${trimmed}
 Retourne maintenant le JSON des réponses extraites.`
 
   try {
+    // Effort par defaut : extraire des faits d'un historique demande de lire
+    // juste, et une reponse inventee entrerait dans la base de connaissance.
     const response = await avecContexteIA({ fonction: 'extraction_kb', propertyId }, () => claude.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 4096,
+      model: MODELE,
+      max_tokens: maxTokens(MODELE, 4096),
       system: systemPrompt,
       messages: [{ role: 'user', content: userPrompt }]
     }))
 
-    const text = response.content[0].text.trim()
+    // Par TYPE de bloc : le premier bloc peut etre le raisonnement.
+    const text = texteDe(response).trim()
     // Nettoyer si l'IA a malgré tout mis des backticks
     const cleaned = text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim()
 
