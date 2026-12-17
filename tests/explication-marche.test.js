@@ -131,7 +131,9 @@ test('FRONTIERE V2 : les modules purs ne touchent aucune base ; les autres, seul
   // dossiers compris.)
   // `marche_temperature_airroi` : le pipeline AirROI (§15, 4 octobre 2026).
   // `bien_profil` : le profil decrit par l'hote (§20, 5 octobre 2026).
-  const V2 = new Set(['airroi_cache', 'airroi_appels', 'comparables_retenus', 'grille_controle', 'marche_calendrier', 'marche_biens', 'marche_temperature_airroi', 'bien_profil', 'airroi_annonces_retirees', 'comparables_releves'])
+  const V2 = new Set(['airroi_cache', 'airroi_appels', 'comparables_retenus', 'grille_controle', 'marche_calendrier', 'marche_biens', 'marche_temperature_airroi', 'bien_profil', 'airroi_annonces_retirees', 'comparables_releves', 'comparables_nuits'])
+  // `comparables_nuits` : le resume par nuit de l'ecran Evenements (§20 de
+  // spec-yf-ecran-evenements, 14 decembre 2026).
   // `airroi_annonces_retirees` : les annonces retirees d'Airbnb (§22.9, 5 octobre 2026).
   // `comparables_releves` : les releves mensuels des comparables (28 octobre
   // 2026, spec-revenus-comparables). ⚠ `cron_logs` n'y entre PAS, et c'est

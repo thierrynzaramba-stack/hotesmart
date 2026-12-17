@@ -47,12 +47,16 @@ function fichiersServis () {
 // l'ancienne exemption rangeait un écran VIVANT avec deux écrans morts).
 const MORTS = new Set([
   'pages/biens.html',          // l'ancienne liste, redirigée
-  'pages/biens-detail.html'    // l'ancienne fiche (iframe dormante), redirigée
+  'pages/biens-detail.html',   // l'ancienne fiche (iframe dormante), redirigée
+  // ⚠ MORT DEPUIS L'ÉTAPE 2 DES HEURES DU LOGEMENT (décision 8 de Thierry,
+  // 2 décembre 2026) : `/pages/biens-nouveau` est redirigée vers
+  // `/logements/nouveau` dans `vercel.json`. Elle créait un logement SANS ses
+  // deux heures, devenues obligatoires : il ne reste qu'une page de création.
+  'pages/biens-nouveau.html'
 ])
-// ⚠ `biens-nouveau` N'EST PAS MORT : c'est l'écran de création, servi sous
-// `/logements/nouveau`, au style d'avant jusqu'à l'étape 4. Ses liens, EUX,
-// doivent déjà être à jour : il fait partie du parcours V5.
-const VIVANTS_AU_STYLE_D_AVANT = new Set(['pages/biens-nouveau.html'])
+// Plus aucun écran vivant au style d'avant : l'écran de création V5
+// (`pages/logement-nouveau.html`) n'est exempté de rien.
+const VIVANTS_AU_STYLE_D_AVANT = new Set()
 const EXEMPTS = MORTS
 
 const sansCommentaires = (src) => src
@@ -91,8 +95,8 @@ test('LE TEST QUI COMPTE : aucun lien du site ne mène plus à l ancien écran',
 
 test('les exemptions sont COMPTÉES, et elles ne mélangent pas les morts et les vivants', () => {
   // Une exemption qui grossit en silence est une règle qui s éteint.
-  assert.equal(MORTS.size, 2)
-  assert.equal(VIVANTS_AU_STYLE_D_AVANT.size, 1)
+  assert.equal(MORTS.size, 3)
+  assert.equal(VIVANTS_AU_STYLE_D_AVANT.size, 0)
   for (const f of [...MORTS, ...VIVANTS_AU_STYLE_D_AVANT]) {
     assert.ok(fs.existsSync(path.join(racine, f)), `${f} : exemption pour un fichier disparu`)
   }
@@ -101,7 +105,8 @@ test('les exemptions sont COMPTÉES, et elles ne mélangent pas les morts et les
 test('LE TEST QUI COMPTE : l écran de CRÉATION, lui, n est pas exempté de ses liens', () => {
   // Il est servi sous `/logements/nouveau` et fait partie du parcours V5 : ses
   // propres liens ne doivent plus repasser par l ancienne URL.
-  for (const f of VIVANTS_AU_STYLE_D_AVANT) {
+  assert.ok(!EXEMPTS.has('pages/logement-nouveau.html'), 'l écran V5 de création ne s exempte pas')
+  for (const f of ['pages/logement-nouveau.html', ...VIVANTS_AU_STYLE_D_AVANT]) {
     const src = sansCommentaires(fs.readFileSync(path.join(racine, f), 'utf8'))
     for (const motif of MOTIFS) {
       assert.doesNotMatch(src, motif, `${f} mène encore à l ancien écran`)
@@ -155,33 +160,60 @@ test('LE TEST QUI COMPTE : les deux anciennes URL redirigent vers leur équivale
 // C'est exactement ce que la bascule d'un ecran vers un autre casse en silence :
 // un chemin de retour qui nommait l'ancienne page.
 
-test('LE TEST QUI COMPTE : le retour Airbnb aboutit sur la page qui le REPREND', () => {
+// ⚠ DEPUIS LES RÉGLAGES V5 (étape 2a, décision Q6 du 8 décembre 2026), la page
+// qui reprend le retour est Réglages › Connexions, servie par une RÉÉCRITURE
+// (`/settings` → `/pages/settings`) : le chemin de l'adresse ne désigne plus le
+// fichier, on le résout donc par `vercel.json`, comme le fait Vercel.
+function pageDuRetour () {
   const retour = fs.readFileSync(path.join(__dirname, '..', 'pages/airbnb-retour.html'), 'utf8')
-
-  // 1. Vers ou le repli pleine page renvoie-t-il ?
   const m = retour.match(/location\.replace\('([^']*airbnb_return=1[^']*)'\)/)
   assert.ok(m, 'le repli pleine page doit renvoyer quelque part avec `airbnb_return=1`')
-  const cible = m[1].split('?')[0]
+  const adresse = new URL(m[1], 'https://hotesmart.test')
+  const { rewrites = [] } = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8'))
+  const reecrite = rewrites.find(r => r.source === adresse.pathname)
+  // `cleanUrls` : pas de `.html` dans l URL
+  const cible = (reecrite ? reecrite.destination : adresse.pathname).replace(/^\//, '') + '.html'
+  return { adresse, fichier: path.join(__dirname, '..', cible), cible }
+}
 
-  // 2. Ce chemin designe quel fichier ? (`cleanUrls` : pas de `.html` dans l URL)
-  const fichier = path.join(__dirname, '..', cible.replace(/^\//, '') + '.html')
+test('LE TEST QUI COMPTE : le retour Airbnb aboutit sur la page qui le REPREND', async () => {
+  // 1. Vers où le repli pleine page renvoie-t-il, et quel fichier cela sert-il ?
+  const { adresse, fichier, cible } = pageDuRetour()
   assert.ok(fs.existsSync(fichier), `le retour renvoie vers ${cible}, qui n existe pas`)
-
-  // 3. Et cette page reprend-elle le retour ?
   const page = fs.readFileSync(fichier, 'utf8')
-  assert.match(page, /import \{[^}]*bootstrapAirbnbReturn[^}]*\} from '\/components\/airbnb-connect\.js'/,
-    `${cible} doit importer bootstrapAirbnbReturn`)
-  assert.match(page, /^\s*bootstrapAirbnbReturn\(\)/m,
-    `${cible} doit APPELER bootstrapAirbnbReturn : l importer sans l appeler ne reprend rien`)
+
+  // 2. La page ouvre-t-elle la rubrique qui reprend le retour ?
+  assert.equal(adresse.searchParams.get('onglet'), 'connexions', 'le retour doit ouvrir Réglages › Connexions')
+  assert.match(page, /import \{[^}]*ouvrirAssistantDemande[^}]*\} from '\/shared\/reglages-connexions\.js'/)
+  assert.match(page, /import \{[^}]*chargerAssistant[^}]*\} from '\/shared\/reglages-assistant\.js'/)
+  assert.match(page, /await ouvrirAssistantDemande\(\{[\s\S]{0,200}charger: chargerAssistant/,
+    `${cible} doit APPELER la reprise, avec le vrai assistant`)
+
+  // 3. L'assistant chargé est-il le vrai ?
+  const assistant = fs.readFileSync(path.join(__dirname, '..', 'shared/reglages-assistant.js'), 'utf8')
+  assert.match(assistant, /import\('\/components\/airbnb-connect\.js'\)/)
+  assert.match(assistant, /bootstrapAirbnbReturn: airbnb\.bootstrapAirbnbReturn/)
+
+  // 4. Et la reprise APPELLE-t-elle bootstrapAirbnbReturn sur cette adresse ?
+  // L'importer sans l'appeler ne reprendrait rien.
+  const R = await import('../shared/reglages-connexions.js')
+  const appels = []
+  const res = await R.ouvrirAssistantDemande({
+    params: adresse.searchParams,
+    appeler: async (u) => { appels.push(u); return { ok: true, data: {} } },
+    charger: async () => ({ openConnexions: () => appels.push('openConnexions'), bootstrapAirbnbReturn: () => appels.push('bootstrapAirbnbReturn') }),
+    retour: () => {}, t: (k) => k
+  })
+  assert.equal(res, 'airbnb')
+  assert.deepEqual(appels, ['bootstrapAirbnbReturn'], 'aucune autre lecture : l assistant résout le bien par le jeton')
 })
 
 test('la page qui reprend le retour est NON DELEGABLE', () => {
   // Rouvrir une connexion Airbnb est un geste `reglages`. Poser ce retour sur
   // la liste des logements — qui est deleguee — le mettrait a portee d un
   // membre.
-  const retour = fs.readFileSync(path.join(__dirname, '..', 'pages/airbnb-retour.html'), 'utf8')
-  const cible = retour.match(/location\.replace\('([^']*airbnb_return=1[^']*)'\)/)[1].split('?')[0]
-  const page = fs.readFileSync(path.join(__dirname, '..', cible.replace(/^\//, '') + '.html'), 'utf8')
+  const { fichier, cible } = pageDuRetour()
+  const page = fs.readFileSync(fichier, 'utf8')
   assert.match(page, /exigerCompteProprePage/,
     `${cible} doit porter la garde de page non delegable`)
 })

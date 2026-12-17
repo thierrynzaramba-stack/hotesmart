@@ -432,7 +432,7 @@ import { requireAuth } from '/components/auth-guard.js'
 // premiere version du 401 avait fait, et il en resultait une boucle de
 // redirection, `login` renvoyant vers l'accueil tant que la session locale
 // existait.
-import { supabase, signOut } from '/shared/supabase.js'
+import { supabase, signOut, estPanneReseau } from '/shared/supabase.js'
 import { initErrorHandler } from '/shared/error-handler.js'
 import { logger } from '/shared/logger.js'
 import { escapeHtml as esc } from '/shared/properties.js'
@@ -492,9 +492,11 @@ const etat = {
   // ceux du compte. Voir le commentaire de `renderAnnee`.
   filtreAnnee: null,
   biens: [], bookings: [], menages: [], prestataires: [],
-  menagesOk: null, etatsArrivee: {}, conversations: new Set(),
+  menagesOk: null, menagesSansDroit: false, etatsArrivee: {}, conversations: new Set(),
   taches: [], tachesOk: null,
   alarmes: [],
+  // Sous-lot 4d, étape 3 : les événements dont les dates sont à préciser.
+  datesAPreciser: [],
   // ⚠ `parBien` A DISPARU AVEC LES DEUX APPELS `/api/yield` PAR BIEN : plus
   // personne ne l'ecrit, et une Map vide que des lecteurs interrogent est une
   // source de « non calculable » qu'aucun calcul n'explique.
@@ -769,9 +771,22 @@ let sessionPerdue = false
 //     la forme DOMINANTE de « session expiree », et c'est le constat n. 1 de
 //     Thierry qui se reproduisait a l'identique.
 //     `pages/messages.html` a deja la bonne ligne ; on la copie.
+//
+// ⚠ ET UNE SESSION NULLE PAR PANNE DE RÉSEAU NE SE REFERME PAS
+// (spec-session-iphone.md, défaut 2 — « sur iPhone, le compte se déconnecte
+// après une pause »). Après une heure, le jeton doit être renouvelé ; si le
+// réseau manque, le client rend `null` mais GARDE la session sur le disque,
+// toujours bonne. La refermer ici l'EFFAÇAIT (`signOut`) : un trou de réseau au
+// réveil du téléphone valait une déconnexion. C'est une lecture qui échoue,
+// rien de plus : le bloc affiche sa panne, et la session reste.
 async function appel (chemin) {
-  const { data: { session } } = await supabase.auth.getSession()
-  if (!session || !session.access_token) return refermerLaSession()
+  const { data: { session }, error } = await supabase.auth.getSession()
+  if (!session || !session.access_token) {
+    if (estPanneReseau(error)) {
+      const e = new Error('réseau indisponible'); e.status = 0; e.reseau = true; throw e
+    }
+    return refermerLaSession()
+  }
   const r = await fetch(chemin, {
     headers: { Authorization: 'Bearer ' + session.access_token, ...enteteCompte() }
   })
@@ -934,9 +949,29 @@ function nomDuBien (ref) {
 // Une alarme qui se decrit faussement se classe faussement : l'hote cherche un
 // conflit de calendrier et ne lit pas le message qui ne part pas.
 const TYPES_ENVOI = ['message_ota_a_verifier', 'message_ota_arret', 'email_voyageur_abandon']
+// ⚠ LES DATES À PRÉCISER PARTAGENT LA ZONE DES ALERTES, PAS SON ACQUITTEMENT.
+// Une alarme se ferme d'un bouton ; une période probable s'éteint quand l'hôte
+// a AGI sur l'événement (spec §19.11, décision 5 de Thierry) — modifier ses
+// dates, ou les dire bonnes, sur la page des événements. La carte y mène donc,
+// au lieu d'offrir un « J'ai vu » qui laisserait les prix hauts en place.
+function carteDatesAPreciser (d) {
+  const nom = nomDuBien(d.property_id)
+  const titre = nom ? t('alarm.dates_title', { name: nom }) : t('alarm.dates_title_anon')
+  const jours = { day: 'numeric', month: 'long' }
+  const corps = t('alarm.dates_body', { event: d.nom || '', from: dateDuJour(d.debut, jours), to: dateDuJour(d.fin, jours) })
+  const lien = '/apps/yield/evenements?' + new URLSearchParams({ bien: d.property_id, evenement: d.id }).toString()
+  return `<div class="alert" role="alert" data-dates-a-preciser="${esc(d.id)}">
+      ${icone('i-alert', 'icon icon--lg')}
+      <span class="alert__title">${esc(titre)}</span>
+      <span class="small">${esc(corps)}</span>
+      <span class="caption muted">${esc(t('alarm.dates_since', { date: dateDuJour(d.rappel_le, jours) }))}</span>
+      <a class="btn btn--primary" href="${esc(lien)}">${esc(t(peutEcrire('reglages') ? 'alarm.dates_action' : 'alarm.dates_voir'))}</a>
+    </div>`
+}
 function renderAlarmes () {
   const zone = $('[data-list="alarms"]')
-  zone.hidden = !etat.alarmes.length
+  const dates = Array.isArray(etat.datesAPreciser) ? etat.datesAPreciser : []
+  zone.hidden = !etat.alarmes.length && !dates.length
   const acquittable = peutEcrire('reservations')
   zone.innerHTML = etat.alarmes.map(a => {
     const nom = nomDuBien(a.property_id)
@@ -952,7 +987,7 @@ function renderAlarmes () {
       <span class="caption muted">${esc(envoi ? t('alarm.send_since', { date }) : t('alarm.since', { date }))}</span>
       ${acquittable ? `<button type="button" class="btn btn--primary" data-acquitter="${esc(a.id)}">${esc(t('alarm.ack'))}</button>` : ''}
     </div>`
-  }).join('')
+  }).join('') + dates.map(carteDatesAPreciser).join('')
   zone.querySelectorAll('[data-acquitter]').forEach(b => b.addEventListener('click', () => acquitter(b)))
 }
 async function chargerAlarmes () {
@@ -961,6 +996,8 @@ async function chargerAlarmes () {
   // n'y en a pas.
   const a = etat.ecran && etat.ecran.alarmes
   etat.alarmes = Array.isArray(a) ? a : []
+  const d = etat.ecran && etat.ecran.dates_a_preciser
+  etat.datesAPreciser = Array.isArray(d) ? d : []
 }
 
 async function acquitter (b) {
@@ -1034,7 +1071,19 @@ const aPlat = (oui) => {
 }
 function renderEvenements () {
   const zone = $('[data-list="events"]')
-  if (etat.menagesOk === false) { aPlat(true); zone.innerHTML = `<p class="muted">${esc(t('today.unavailable'))}</p>`; return }
+  // ⚠ UN REFUS DE DROIT N'EST PAS UNE PANNE. Un membre sans le droit Ménages
+  // lisait « Lecture impossible, rechargez la page » : recharger n'y changeait
+  // rien, et rien ne lui disait pourquoi (décision de Thierry, 17 décembre
+  // 2026 : un message d'accès, comme Calendrier et Messages).
+  // ⚠ ET LE REFUS SE LIT CHEZ LE SERVEUR, PAS DANS LE NAVIGATEUR — même règle
+  // que les avis (`chargerDerniersAvis`). `peutLire('menages')` répond faux
+  // aussi quand les droits n'ont pas pu être LUS (`chargerPermissions` retombe
+  // sur « aucun droit ») : on aurait dit « pas d'accès » à un membre qui l'a,
+  // pendant une panne. Seuls un 403 de `/api/menages` ou `refuses` de l'appel
+  // d'écran disent le refus ; sinon c'est une panne.
+  const sansDroit = etat.menagesSansDroit
+    || (Array.isArray(etat.ecran && etat.ecran.refuses) && etat.ecran.refuses.includes('menages'))
+  if (etat.menagesOk === false) { aPlat(true); zone.innerHTML = `<p class="muted">${esc(t(sansDroit ? 'today.no_access' : 'today.unavailable'))}</p>`; return }
   const evts = evenements()
   if (!evts.length) { aPlat(true); zone.innerHTML = `<p class="muted">${esc(t('today.empty'))}</p>`; return }
   aPlat(false)
@@ -1086,6 +1135,9 @@ async function chargerReservations () {
   } catch (e) {
     logger.error('Aujourdhui', 'reservations', e)
     etat.menagesOk = false
+    // Le serveur a le dernier mot sur le droit : un 403 est un refus, pas une
+    // panne, même quand les droits lus par la page disaient le contraire.
+    etat.menagesSansDroit = !!(e && e.status === 403)
   }
 }
 
@@ -3343,19 +3395,7 @@ async function init () {
   HSNav.renderMenu({
     comptes: comptes(), compteActif: compteCourant(),
     onCompte: id => basculerVers(id), onDeconnexion: () => signOut(),
-    reglages: estTitulaire(), avis: peutLire('avis'),
-    // PROVISOIRE (décision de Thierry du 10 octobre 2026) : les outils sans
-    // onglet V5, retirés lot par lot. Mêmes droits que l'ancienne barre
-    // latérale : YieldFlow est délégable (lecture des réservations), les
-    // autres travaillent sur le compte propre et restent au titulaire.
-    outils: [
-      peutLire('reservations') && { href: '/apps/yield', key: 'nav.tool_yield', icon: 'i-price' },
-      estTitulaire() && { href: '/apps/serrures', key: 'nav.tool_locks', icon: 'i-key' },
-      estTitulaire() && { href: '/apps/sms', key: 'nav.tool_sms', icon: 'i-send' },
-      estTitulaire() && { href: '/apps/reservation-directe', key: 'nav.tool_direct', icon: 'i-calendar' },
-      estTitulaire() && { href: '/connexions', key: 'nav.tool_connections', icon: 'i-link' },
-      estTitulaire() && { href: '/abonnement', key: 'nav.tool_billing', icon: 'i-euro' }
-    ].filter(Boolean)
+    reglages: estTitulaire(), avis: peutLire('avis')
   })
 
   // ⚠ LES BIENS VIENNENT DE L'APPEL D'ÉCRAN, PLUS D'UNE LECTURE DIRECTE.

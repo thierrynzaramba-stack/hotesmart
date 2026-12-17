@@ -32,7 +32,7 @@ const CODE_V2 = [
   'apps/yield/comparables.html', 'apps/yield/marche-global.html', 'apps/yield/marche-temperature.html', 'apps/yield/marche.html',
   'lib/airroi/client.js', 'lib/airroi/cout.js', 'lib/airroi/depot.js', 'lib/airroi/fixture-sure.js', 'lib/airroi/json.js',
   'lib/marche/activite.js', 'lib/marche/annonces-retirees.js', 'lib/marche/calendrier-marche.js', 'lib/marche/choix-comparables.js',
-  'lib/marche/comparables-releves.js',
+  'lib/marche/comparables-nuits.js', 'lib/marche/comparables-releves.js',
   'lib/marche/controle.js', 'lib/marche/critere.js', 'lib/marche/etude.js', 'lib/marche/explication.js', 'lib/marche/grille-marche.js',
   'lib/marche/marche-global.js', 'lib/marche/menage.js', 'lib/marche/pertinence.js', 'lib/marche/prix-depart.js', 'lib/marche/profil-bien.js',
   'lib/marche/progression-marche.js', 'lib/marche/saisons.js', 'lib/marche/temperature-airroi.js', 'shared/temperature-calendrier.js',
@@ -203,8 +203,18 @@ test('passage en prod : le menu YieldFlow mene aux deux pages de la V2 (« pages
   const menu = lire('components/sidebar.js')
   assert.match(menu, /href="\/apps\/yield\/marche-global">[\s\S]{0,120}Le marché global/)
   assert.match(menu, /href="\/apps\/yield\/comparables">[\s\S]{0,120}Choisir vos comparables/)
-  assert.match(lire('apps/yield/marche-global.html'), /renderSidebar\('yield-marche-global'\)/)
-  assert.match(lire('apps/yield/comparables.html'), /renderSidebar\('yield-comparables'\)/)
+  // ⚠ INTEGRATION V5 (lot 2, 15 novembre 2026) : « Le marche global » n'a plus
+  // la barre laterale. Son sous-menu YieldFlow est DEPLACE, pas retire : une
+  // rangee d'onglets (shared/yieldflow-onglets.js), aux MEMES adresses, et la
+  // page s'y declare comme ecran courant.
+  const onglets = lire('shared/yieldflow-onglets.js')
+  const fr = JSON.parse(lire('shared/i18n/fr.json'))
+  assert.match(onglets, /href: '\/apps\/yield\/marche-global', cle: 'yfnav\.marche_global'/)
+  assert.equal(fr['yfnav.marche_global'], 'Le marché global')
+  assert.match(onglets, /href: '\/apps\/yield\/comparables', cle: 'yfnav\.comparables'/)
+  assert.equal(fr['yfnav.comparables'], 'Choisir vos comparables')
+  assert.match(lire('apps/yield/marche-global.html'), /monterOngletsYieldFlow\(.*, 'marche-global', t\)/)
+  assert.match(lire('apps/yield/comparables.html'), /monterOngletsYieldFlow\(.*, 'comparables', t\)/)
 })
 
 test('LE TEST QUI COMPTE (garantie prod, §22.13) : la colonne « Prix de depart » de l ecran Prix ne fait que LIRE — deux GET, aucune methode d ecriture', () => {

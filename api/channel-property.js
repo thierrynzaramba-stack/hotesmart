@@ -20,6 +20,7 @@ const { proprieteChezLePartenaire } = require('../lib/logement/lecture')
 const { refusPlancher, valeurEffective } = require('../lib/plancher-vs-base')
 const { refsDuPerimetre } = require('../lib/permissions')
 const { poserDerivesParDefaut } = require('../lib/rate-plans-derives')
+const { normaliserHeure } = require('../lib/heures-logement')
 const { clesMigrees } = require('../lib/cles-migrees')
 const { sansArchives, clesArchivees, cleDuBien } = require('../lib/biens-vivants')
 const { proprieteChezLeProvider, canPushRates } = require('../lib/rate-sync')
@@ -1416,7 +1417,7 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    const { name, capacity, currency, address, city, country, zip_code, base_price, included_guests, extra_guest_fee, ota_connect_status } = req.body || {}
+    const { name, capacity, currency, address, city, country, zip_code, base_price, included_guests, extra_guest_fee, ota_connect_status, checkin_time, checkout_time } = req.body || {}
 
     // Statut de connexion OTA a la creation (facultatif). Seul 'requested' est
     // accepte (parcours onboarding : l'hote demande la connexion en creant le bien).
@@ -1463,6 +1464,26 @@ module.exports = async function handler(req, res) {
     const extraFee = extra_guest_fee != null && extra_guest_fee !== '' ? parseFloat(extra_guest_fee) : null
     if (extraFee != null && (extraFee < 0 || extraFee > 100000)) {
       return res.status(400).json({ error: 'Supplement invalide' })
+    }
+    // ⚠ LES DEUX HEURES SONT EXIGEES, ET AVANT TOUT APPEL AU PARTENAIRE (etape 2
+    // des heures du logement, decisions de Thierry du 22 novembre et du
+    // 2 decembre 2026 ; docs/specs/spec-heures-logement.md §8). Un refus ici ne
+    // provisionne rien chez lui. La forme « HH:MM » vient du module de l'etape 1
+    // — la meme que le bloc « Accueil du voyageur » et la synchro Beds24 —,
+    // jamais d'une copie.
+    const heures = {}
+    for (const [colonne, brut, libelle] of [
+      ['checkin_time', checkin_time, "Heure d'arrivée"],
+      ['checkout_time', checkout_time, 'Heure de départ']
+    ]) {
+      if (brut == null || String(brut).trim() === '') {
+        return res.status(400).json({ error: `${libelle} requise (HH:MM)`, code: 'heure_obligatoire', champ: colonne })
+      }
+      const heure = normaliserHeure(brut)
+      if (!heure) {
+        return res.status(400).json({ error: `${libelle} illisible (HH:MM attendu)`, code: 'heure_illisible', champ: colonne })
+      }
+      heures[colonne] = heure
     }
 
     let providerPropertyId = null
@@ -1614,6 +1635,10 @@ module.exports = async function handler(req, res) {
           base_price: basePrice,
           included_guests: incGuests,
           extra_guest_fee: extraFee,
+          // La fiche porte les heures des sa naissance : c'est la source unique
+          // que lisent messages, IA et code d'acces (etape 1).
+          checkin_time: heures.checkin_time,
+          checkout_time: heures.checkout_time,
           // ⚠ UN BIEN CREE ICI NAIT EN `managed`, ET CE N'EST PAS UN DEFAUT DE
           // CONFORT. Sans cette ligne, le defaut de la base (`keep`) s'applique
           // a un mode que l'hote n'a jamais choisi et que cet ecran ne nomme

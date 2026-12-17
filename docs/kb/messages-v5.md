@@ -304,8 +304,12 @@ apprend : réponse prête à créer ou à modifier) vient après sa recette.
   tâche quand le voyageur écrit encore : des choix pris sur l'ancienne carte,
   appliqués par position, répondraient à des questions jamais lues.
   Écart : `409 questions_changees`.
-- **La carte ne se montre que si l'hôte n'a pas répondu depuis la tâche** : le
-  cron ne clôt jamais une tâche `pending` quand l'hôte répond à la main. Après
+- **La carte ne se montre que si l'hôte n'a pas répondu depuis la question**
+  (`created_at`), ou s'il a le dernier mot sur le voyageur. ⚠ **Depuis la
+  dette 166 (2 décembre 2026, décision de Thierry du 23 novembre), le cron
+  CLÔT la tâche quand l'hôte répond à la main** (`fermerApresReponseHote`,
+  docs/kb/guestflow.md « La réponse de l'hôte ferme tout ») ; la règle
+  inverse, « le cron ne clôt jamais une tâche `pending` », est retirée. Après
   un envoi depuis la carte, `POST /api/messages { action: 'info_traitee' }`
   la clôt (`pending` → `done`, sous condition de statut).
 - **L'alerte n'est pas retirée par la clôture** : elle part dans le tour de
@@ -335,9 +339,12 @@ apprend : réponse prête à créer ou à modifier) vient après sa recette.
   la note demande ajoutait la réponse au texte de l'autre voyageur.
 - **L'engagement de clôture tombe** quand on quitte le fil de la réponse
   rédigée, quand la saisie est vidée, ou quand une rédaction suivante est
-  jetée (review 3, constat 2) : un « je reviens vers vous » ne clôt jamais la
-  question. Laisser une question ouverte ne coûte rien ; la clore à tort la
-  fait disparaître d'« À valider ».
+  jetée (review 3, constat 2) : la PAGE ne clôt pas la question sur un autre
+  message que celui né de la carte. ⚠ **Mais depuis la dette 166, le CRON la
+  clôt sur tout message de l'hôte**, « je reviens vers vous » compris : le
+  message de l'hôte du cas mesuré le 23 novembre (« je vous dis dès que c'est
+  terminé ») était lui-même un message d'attente, et Thierry a demandé que la
+  carte parte. L'hôte qui écrit au voyageur a pris le fil en main.
 - Une clôture refusée parce que le voyageur a posé une nouvelle question
   entre-temps se DIT dans le fil (« elle reste dans À valider »).
 - **Une rédaction ne tient pas la page** : délai de 30 s
@@ -349,3 +356,32 @@ apprend : réponse prête à créer ou à modifier) vient après sa recette.
   `shared/info-manquante.js` (page), copies tenues par
   `tests/info-manquante-regles.test.js` ; la page par
   `tests/info-manquante-dom.test.js` (banc `tests/outils/banc-messages.js`).
+
+## Le fil vide d'une réservation directe (décembre 2026)
+
+Spec : `docs/specs/spec-messages-reservation-directe.md` (décisions de
+Thierry des 7 et 8 décembre 2026 ; vécu : une vente du moteur sur Ofuro
+Futari impossible à contacter depuis HôteSmart).
+
+- **Ce qu'on peut ouvrir, c'est ce qu'on peut envoyer.** Une vente directe
+  (`Offline`) avec une adresse, à venir ou en cours, rattachée à un bien et
+  sans aucun message a un **fil vide** : la fiche du calendrier allume
+  « Ouvrir la conversation » (`GET /api/messages?booking_id=` → `peut_ecrire`,
+  sinon `motif`), et la liste de Messages le montre. Le premier message part
+  par e-mail par le chemin existant (`api/channel-message.js`, `canalPour`) et
+  crée le fil. Règle unique : `lib/messages/fil-vide.js`.
+- **La liste** : même forme de conversation (`conversationDe`), `filVide:
+  true`, `messages: []`, rangé à son entrée dans le cœur ; toujours en
+  première page, jamais redonné ensuite, et le curseur se calcule sans lui.
+  Aucun compteur ne s'allume (« non lu » exige un message entrant).
+- **Lecture dédiée et bornée** : les ventes directes à venir, filtrées en
+  SQL, paginées par curseur, lues en parallèle ; l'existence de leurs messages
+  par paquets de 100, échec fermé par paquet. La lecture générale des
+  instantanés de la liste, elle, n'a pas de borne (constat hors lot).
+- **Cloisonnement** : compte et périmètre sur chaque lecture ; un membre
+  limité à un autre bien reçoit `introuvable`. Le téléphone d'un fil vide
+  n'est rendu qu'au titulaire. La promesse « partira par e-mail » ne
+  s'affiche qu'à qui peut écrire.
+- « Offline » s'affiche « Direct » : c'est le mot du partenaire de canal
+  (marque blanche).
+

@@ -17,7 +17,7 @@
      RÈGLES : aucun hexa, aucun texte en dur, aucune icône dessinée ici,
      aucun appel provider ; X-Compte sur chaque appel. -->
 </head>
-<body>
+<body class="page-messages">
 
 <header class="topbar">
   <a class="topbar__brand" href="/pages/aujourdhui">
@@ -112,8 +112,17 @@
          ni quand il partira, ni comment y renoncer — exactement les trois
          informations de la maquette. -->
     <div class="msg-saisie__echeance" data-bind="saisie-echeance" hidden></div>
+    <!-- Les photos choisies, pas encore parties (spec-messages-photos.md §5) :
+         elles partent avec « Envoyer », après le texte. Pour le fil qui les a
+         choisies, et lui seul. -->
+    <div class="msg-photos-choisies" data-bind="photos-choisies" hidden></div>
     <div class="msg-saisie" data-bind="saisie" hidden>
       <textarea rows="1" data-bind="texte" data-i18n-attr="placeholder:messages.write;aria-label:messages.write"></textarea>
+      <button type="button" class="btn btn--secondary btn--icon" data-bind="photo" hidden
+        data-i18n-attr="aria-label:messages.photo.choisir;title:messages.photo.choisir">
+        <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-photo"/></svg>
+      </button>
+      <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden data-bind="photo-fichiers">
       <!-- La base de connaissance À CÔTÉ DE LA SAISIE (recette du 7 novembre
            2026, demande de Thierry). Au téléphone, le bouton d'en-tête ne vit
            que sur la LISTE : pour l'atteindre il fallait quitter le fil, et la
@@ -143,6 +152,14 @@
          à UNE conversation et ne se montre que dans la sienne. -->
     <p class="caption muted" style="margin: 0; padding: 0 20px 10px" data-bind="info-etat" role="status" hidden></p>
   </section>
+  <!-- La photo d'un message en grand (spec-messages-photos.md §4.3) : un clic
+       ou Echap la ferme. -->
+  <div class="photo-plein" data-bind="photo-plein" role="dialog" aria-modal="true" data-i18n-attr="aria-label:messages.photo.alt" hidden>
+    <button type="button" class="photo-plein__fermer" data-photo-fermer data-i18n-attr="aria-label:messages.photo.fermer">
+      <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-close"/></svg>
+    </button>
+    <img alt="">
+  </div>
 </main>
 
 <aside class="msg-tiroir" data-bind="tiroir" hidden aria-labelledby="h-tiroir">
@@ -184,6 +201,16 @@ import { infoAAfficher, etatInitial as etatInfoInitial, memeCarte, choisir as ch
 import { corpsBase, propositionsInitiales, propositionsVisibles, corpsEnregistrer, cleErreurBase, MAX_SUJET_BASE, MAX_TEXTE_BASE }
   from '/shared/info-manquante.js'
 import { confirmerDansLaPage, OCCUPEE } from '/shared/confirmer.js'
+// La traduction d'un message (spec-messages-traduction.md §4.4) : le MEME rendu
+// que les avis — traduction visible, original masque, « Traduit (espagnol) ·
+// Voir l'original » —, partage, jamais recopie. La page ne traduit rien.
+import { paire as paireTraduite, mention as mentionTraduite, installer as installerTraductions, basculer as basculerTraduction } from '/shared/avis-traduction.js'
+// Les photos d'un message (spec-messages-photos.md §4.3) : rendu et regles de
+// relecture partages, testes sans navigateur.
+import { htmlDesPieces, piecesARelire, poserPieces, ERREUR_EXPIRATION_APRES_MS } from '/shared/messages-pieces.js'
+// L'envoi de photos (spec-messages-photos.md §5) : a qui, combien, a quelle
+// taille — regles partagees, testees sans navigateur.
+import { photoPossible, placeRestante, reduirePhoto, outilsDuNavigateur, MAX_PHOTOS } from '/shared/messages-photos-envoi.js'
 
 initErrorHandler()
 const t = (k, v) => I18n.t(k, v)
@@ -193,6 +220,129 @@ const icone = (id, cls = 'icon') => `<svg class="${cls}" aria-hidden="true"><use
 const PAGE = 50            // conversations affichées, puis « afficher plus » (spec §3.2)
 // Une date illisible ne fait tomber NI la liste NI le fil.
 const valide = (iso) => iso != null && Number.isFinite(new Date(iso).getTime())
+
+// ─── La traduction d'un message (spec-messages-traduction.md §4.3 et §4.4) ──
+// La langue de lecture est celle d'affichage : le serveur ne renvoie que SA
+// version, a jour, et rien pour un message deja dans cette langue.
+const LANGUES_LECTURE = ['fr', 'en', 'es']
+const langueLue = () => (LANGUES_LECTURE.includes(I18n.lang) ? I18n.lang : 'fr')
+// La cle d'une zone traduite : STABLE d'un rendu a l'autre (le sens, l'instant
+// et le texte du message), pour qu'un « Voir l'original » ouvert le reste
+// apres un repeint (review 1, constat 9).
+function cleDeZone (m) {
+  let h = 5381
+  const s = `${m.direction}|${m.sent_at}|${m.body || ''}`
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0
+  return `msg-${h.toString(36)}`
+}
+// Les zones dont l'hote a demande l'original : reappliquees apres chaque rendu.
+const originauxAffiches = new Set()
+// Le contenu d'une bulle : la traduction visible et l'original masque, avec
+// « Traduit (…) · Voir l'original », dans une zone a elle — ou l'original
+// seul.
+// ⚠ SUR UNE SEULE LIGNE, SANS BLANC ENTRE LES BALISES : `.bulle` est en
+// `pre-wrap`, un retour a la ligne s'y verrait (recette 5 du lot « delai de
+// reponse IA », tests/delai-reponse-ia-messages.test.js).
+function contenuDeBulle (m) {
+  // Les photos d'abord, puis le texte (un message sans texte n'a que sa photo).
+  // Une photo que la page vient d'envoyer : son apercu, en attendant sa ligne
+  // du coeur (spec-messages-photos.md §5).
+  const photos = m && m._local && m._apercu ? htmlPhotoEnAttente({ apercu: m._apercu }, true) : htmlDesPieces(m && m.pieces, { esc, t })
+  const trad = m && m.traduction && typeof m.traduction.texte === 'string' && m.traduction.texte.trim() ? m.traduction : null
+  if (!trad) return photos + esc((m && m.body) || '')
+  const cle = cleDeZone(m)
+  return `${photos}<div class="msg-traduit" data-trad-zone="${cle}">${paireTraduite(m.body || '', trad, (x) => esc(x))}${mentionTraduite({ public: trad }, cle, t, langueLue())}</div>`
+}
+// Pose les photos rendues par `pieces=1` (spec-messages-photos.md §4.3) : la
+// copie arrive apres le message, et les adresses vivent une heure. Un fil
+// tenu en main n'est pas repeint : la relecture suivante le fera.
+function appliquerPieces (c, liste) {
+  if (String(etat.ouverte) !== String(c.bookId)) return
+  c._piecesLuesLe = Date.now()
+  if (!poserPieces(c.messages, liste)) return
+  if (filEnMain()) { direct.piecesDifferees = true; return }
+  direct.piecesDifferees = false
+  repeindreSansPastille()
+}
+// La photo en grand : un calque, ferme au clic ou a Echap.
+function ouvrirPhoto (url) {
+  const calque = $('[data-bind="photo-plein"]')
+  if (!calque || !/^https:\/\//i.test(String(url || ''))) return
+  calque.querySelector('img').src = url
+  calque.hidden = false
+  calque.querySelector('[data-photo-fermer]').focus()
+}
+function fermerPhoto () {
+  const calque = $('[data-bind="photo-plein"]')
+  if (!calque || calque.hidden) return
+  calque.hidden = true
+  calque.querySelector('img').removeAttribute('src')
+}
+// Apres un rendu du fil : les originaux que l'hote avait demandes.
+function reappliquerOriginaux (deroule) {
+  for (const cle of originauxAffiches) basculerTraduction(deroule, cle, t)
+}
+// ⚠ LA TRADUCTION ARRIVE APRES LE MESSAGE (le cron la pose en 5 minutes au
+// plus). Tant que le fil ouvert a un message de moins de 15 minutes dont la
+// traduction n'est pas REGLEE, la relecture en direct demande les traductions
+// recentes — au plus une fois par minute (review 1, constat 1 : un message
+// francais lu en francais n'a jamais de traduction a montrer, et etait
+// redemande toutes les 5 s pendant 15 minutes).
+const FENETRE_TRADUCTIONS_MS = 15 * 60 * 1000
+const ECART_TRADUCTIONS_MS = 60 * 1000
+function traductionsEnAttente (c, maintenant = Date.now()) {
+  const borne = maintenant - FENETRE_TRADUCTIONS_MS
+  return (c.messages || []).some(m => !m._local && !m.traduction && !m._traductionReglee && String(m.body || '').trim()
+    && valide(m.sent_at) && new Date(m.sent_at).getTime() >= borne)
+}
+// La meme question, bornee dans le temps : faut-il demander a CE cycle ?
+function demanderTraductions (c, maintenant = Date.now()) {
+  if (!traductionsEnAttente(c, maintenant)) return false
+  // Une heure qui recule (sortie de veille) ne bloque pas : on redemande.
+  const ecart = maintenant - direct.traductionsDemandeesLe
+  if (direct.traductionsDemandeesLe && ecart >= 0 && ecart < ECART_TRADUCTIONS_MS) return false
+  direct.traductionsDemandeesLe = maintenant
+  return true
+}
+// ⚠ LE FIL « TENU EN MAIN » SE JUGE SUR LES TROIS ZONES QUE `renderFil`
+// REDESSINE (review 1, constat 2) : le deroule, l'en-tete (son menu ⋯) et le
+// bandeau d'echeance. La meme regle sert au fil en direct (`rafraichirFil`).
+function filEnMain () {
+  const deroule = $('[data-list="fil"]')
+  const actif = document.activeElement
+  const tenus = [deroule, $('[data-bind="fil-entete"]'), $('[data-bind="saisie-echeance"]')]
+  return !!((actif && actif !== document.body && tenus.some(z => z && z.contains(actif)))
+    || tenus.some(z => z && z.querySelector('details[open]')))
+}
+// Repeint le fil en gardant la position de lecture, SANS pastille : rien
+// n'est arrive, un texte a change.
+function repeindreSansPastille () {
+  const deroule = $('[data-list="fil"]')
+  const enBas = deroule.scrollHeight - deroule.scrollTop - deroule.clientHeight < 80
+  const position = deroule.scrollTop
+  renderFil()
+  if (!enBas) deroule.scrollTop = position
+}
+// Pose les traductions arrivees sur les messages deja affiches, reconnus par
+// leur sens, leur instant et leur texte ; un message REGLE ne sera plus
+// demande. Un fil tenu en main n'est pas repeint : la relecture suivante le
+// fera, quand l'hote l'aura lache.
+function appliquerTraductions (c, liste) {
+  if (String(etat.ouverte) !== String(c.bookId)) return
+  let change = false
+  for (const n of liste) {
+    if (!n || (!n.traduction && !n.reglee)) continue
+    const tn = new Date(n.sent_at).getTime()
+    const m = (c.messages || []).find(x => !x._local && !x.traduction && x.direction === n.direction
+      && new Date(x.sent_at).getTime() === tn && (x.body || '') === (n.body || ''))
+    if (!m) continue
+    if (n.traduction) { m.traduction = n.traduction; change = true } else m._traductionReglee = true
+  }
+  if (!change) return
+  if (filEnMain()) { direct.traductionsDifferees = true; return }
+  direct.traductionsDifferees = false
+  repeindreSansPastille()
+}
 const etat = {
   aujourdHui: jourParis(),
   conversations: [], chargementOk: null,
@@ -209,6 +359,9 @@ const etat = {
   // « rien n'est en pause ».
   pausesLues: false,
   envois: new Map(),                   // bookId -> [{ texte, etatEnvoi }] en cours / echoues
+  // Les photos choisies, pas encore parties : bookId -> [{ donnees, apercu }].
+  // ⚠ PAR FIL : une photo choisie pour un voyageur ne part jamais chez un autre.
+  photosChoisies: new Map(),
   enEdition: null,         // { tacheId, bookId } : proposition descendue dans la saisie (etape 3)
   saisieRemplie: null,     // { bookId, textes, vide } : textes posés par « Utiliser », remplis pour CE fil
   modes: null,             // provider_property_id -> 'test' | 'auto' (etape 4) ; null = illisible
@@ -275,11 +428,13 @@ async function appel (chemin, corpsPost) {
 // ─── Lectures ────────────────────────────────────────────────────────────────
 async function charger () {
   const lectures = [
-    appel(`/api/messages?limit=${PAGE}`).then(r => {
+    appel(`/api/messages?limit=${PAGE}&langue=${langueLue()}`).then(r => {
       etat.conversations = r.conversations || []
       // L'instant de la lecture, horloge SERVEUR : le point de depart du fil en direct.
       etat.luLe = r.lu_le || null
       for (const c of etat.conversations) c._luLe = etat.luLe
+      // L'heure ou les adresses des photos ont ete signees (elles vivent 1 h).
+      for (const c of etat.conversations) c._piecesLuesLe = Date.now()
       etat.hasMore = r.has_more === true
       etat.nextBefore = r.next_before != null ? r.next_before : null
       etat.nextBeforeId = r.next_before_id || null
@@ -376,6 +531,11 @@ const nonLue = (c) => {
   if (!refs.length) return true
   return new Date(dernierEntrant.sent_at).getTime() > Math.max(...refs)
 }
+// Un fil vide (spec messages-reservation-directe §4.2) : la reservation
+// directe a qui l'on n'a encore rien ecrit, et dont aucun envoi n'est en cours.
+// Il cesse de l'etre au premier message, sans rechargement.
+const filSansMessage = (c) => c.filVide === true && !c.messages.length
+  && !(etat.envois.get(String(c.bookId)) || []).length
 const enCours = (c) => c.lastNight && String(c.lastNight).slice(0, 10) >= etat.aujourdHui
   && String(c.status || '').toLowerCase() !== 'cancelled'
 // Arrivee du jour (0), de demain (1), autre (2) — fonction CONSERVEE de
@@ -476,6 +636,7 @@ function renderListe () {
       <span style="min-width: 0">
         <span class="conv__nom">${esc(c.guestName || t('messages.guest'))}</span>
         <span class="conv__sous"><span class="conv__etat${enCours(c) ? ' conv__etat--encours' : ''}"></span>${esc([bien?.name, periode(c)].filter(Boolean).join(' · '))}</span>
+        ${filSansMessage(c) ? `<span class="caption muted" style="display: block; margin-top: 3px">${esc(t(peutEcrireMessages() ? 'messages.thread_empty' : 'messages.thread_empty_read'))}</span>` : ''}
         ${badgeArrivee(c)}
       </span>
       <span class="conv__droite">${proposition ? icone('i-ai', 'icon icon--robot') : ''}${c.epinglee ? icone('i-pin', 'icon icon--epingle') : ''}${nonLue(c) ? `<span class="conv__nonlu" role="img" data-i18n-attr="aria-label:messages.unread"></span>` : ''}</span>
@@ -496,11 +657,12 @@ function renderListe () {
 async function chargerPageSuivante () {
   if (etat.nextBefore == null) { etat.hasMore = false; renderListe(); return }
   try {
-    const r = await appel(`/api/messages?limit=${PAGE}&before=${encodeURIComponent(etat.nextBefore)}&before_id=${encodeURIComponent(etat.nextBeforeId || '')}`)
+    const r = await appel(`/api/messages?limit=${PAGE}&before=${encodeURIComponent(etat.nextBefore)}&before_id=${encodeURIComponent(etat.nextBeforeId || '')}&langue=${langueLue()}`)
     const connus = new Set(etat.conversations.map(c => String(c.bookId)))
     for (const c of r.conversations || []) {
       if (connus.has(String(c.bookId))) continue
       c._luLe = r.lu_le || null
+      c._piecesLuesLe = Date.now()
       etat.conversations.push(c)
     }
     etat.hasMore = r.has_more === true
@@ -577,6 +739,11 @@ function renderFil () {
   const extras = $('[data-bind="fil-extras"]')
   extras.innerHTML = [
     c.arrivee?.menage === 'fait' ? `<span class="row caption muted" style="gap: 5px">${icone('i-cleaning', 'icon')}${esc(t('messages.cleaning_done'))}</span>` : '',
+    // ⚠ LE CODE ATTEND UN CONTRÔLE QUALITÉ (spec menage-sans-reservation §3.10) :
+    // sans cette ligne, l'hôte voit « ménage fait » ailleurs et un code qui ne
+    // part pas, sans savoir pourquoi. Dans le fil seulement : la liste ne porte
+    // que des pastilles POSITIVES (règle de l'ancienne page).
+    c.arrivee?.menage === 'controle_a_faire' ? `<span class="row caption muted" style="gap: 5px">${icone('i-cleaning', 'icon')}${esc(t('messages.quality_control_pending'))}</span>` : '',
     lienTelephone(c)
   ].filter(Boolean).join('')
   const resa = $('[data-bind="fil-resa"]')
@@ -665,7 +832,7 @@ function renderFil () {
       const m = e.m
       const voyageur = m.direction === 'inbound'
       const robot = !voyageur && (m.kind === 'auto' || /^ia_/.test(String(m.origine || '')))
-      morceaux.push(`<div class="bulle ${voyageur ? 'bulle--voyageur' : 'bulle--hote'}">${esc(m.body || '')}</div>
+      morceaux.push(`<div class="bulle ${voyageur ? 'bulle--voyageur' : 'bulle--hote'}">${contenuDeBulle(m)}</div>
         <span class="bulle-meta${voyageur ? ' bulle-meta--voyageur' : ''}">${robot ? icone('i-ai') : ''}${esc(valide(m.sent_at) ? I18n.time(new Date(m.sent_at)) : '')}</span>`)
     }
     return morceaux.join('')
@@ -673,10 +840,16 @@ function renderFil () {
     // Les envois en cours ou ECHOUES, toujours en bas du fil : le texte ne se
     // perd jamais (spec §3.4), « Réessayer » rejoue le même envoi.
     + (etat.envois.get(String(c.bookId)) || []).map((e, i) => `
-      <div class="bulle bulle--hote${e.etatEnvoi === 'echec' ? ' bulle--echec' : ''}">${esc(e.texte)}</div>
+      <div class="bulle bulle--hote${e.etatEnvoi === 'echec' ? ' bulle--echec' : ''}">${e.photo ? htmlPhotoEnAttente(e.photo) : esc(e.texte)}</div>
       <span class="bulle-meta">${e.etatEnvoi === 'echec'
-        ? `<span class="msg-echec">${esc(t('messages.not_sent'))}</span> · <button type="button" class="link caption msg-reessayer" data-reessayer="${i}">${esc(t('messages.retry'))}</button>`
+        ? `<span class="msg-echec">${esc(t(e.photo ? (e.incertaine ? 'messages.photo.incertaine' : (e.tropLourde ? 'messages.photo.trop_lourde' : 'messages.photo.not_sent')) : 'messages.not_sent'))}</span> · <button type="button" class="link caption msg-reessayer" data-reessayer="${i}">${esc(t('messages.retry'))}</button>`
         : esc(t('messages.sending'))}</span>`).join('')
+  // Le fil vide d'une reservation directe (spec messages-reservation-directe
+  // §5.3) : une ligne dit ou partira le message. SANS l'adresse : les
+  // coordonnees restent au titulaire (regle de la fiche du calendrier).
+  // Seulement a qui peut ecrire : la saisie est retiree a un membre en lecture,
+  // une promesse d'envoi n'a rien a lui dire (review 1, constat 6).
+  if (filSansMessage(c) && peutEcrireMessages()) deroule.insertAdjacentHTML('afterbegin', `<p class="caption muted" style="text-align: center; padding: 14px" data-fil-vide-aide>${esc(t('messages.thread_empty_hint'))}</p>`)
   deroule.querySelectorAll('[data-reessayer]').forEach(b =>
     b.addEventListener('click', () => reessayer(c, Number(b.dataset.reessayer))))
   deroule.querySelectorAll('[data-envoyer-prop]').forEach(b =>
@@ -700,7 +873,6 @@ function renderFil () {
   // resa : la fenetre standard avis.evaluer et ses boutons a niveaux).
   deroule.insertAdjacentHTML('beforeend', `<span data-bind="fil-evaluation"></span>`)
   peindreEvaluation(c, deroule.querySelector('[data-bind="fil-evaluation"]'))
-  deroule.scrollTop = deroule.scrollHeight
 
   // La saisie (etape 2) : retiree sans droit d'ecriture, jamais grisee.
   const saisie = $('[data-bind="saisie"]')
@@ -713,9 +885,23 @@ function renderFil () {
   if (!saisie.hidden) ajusterHauteur($('[data-bind="texte"]'))
   const enPause = etat.pauses[String(c.propertyId)] === true
   const btnIA = $('[data-bind="proposer"]')
+  // Un fil vide n'a aucun message du voyageur : il n'y a rien a quoi
+  // proposer une reponse (spec messages-reservation-directe §5.3).
+  btnIA.hidden = c.filVide === true && !c.messages.length
   btnIA.disabled = enPause
   btnIA.title = enPause ? t('messages.paused') : t('messages.propose')
+  peindrePhotosChoisies(c)
   peindreSaisieIA()
+  // ⚠ ON DESCEND AU DERNIER MESSAGE EN DERNIER (review du lot saisie figee,
+  // constat 2) : la saisie, l'etat de l'IA et le champ remesure se montrent
+  // AU-DESSUS, et chacun raccourcit la colonne. Descendre avant laissait le
+  // dernier message coupe d'environ 70 px au premier fil ouvert (et par le
+  // lien ?conv= de l'accueil). Invisible tant que la page entiere defilait.
+  // Les « Voir l'original » que l'hote avait ouverts restent ouverts — AVANT
+  // la descente (review 2, constat 3) : un original plus long change la
+  // hauteur, et la descente doit rester le dernier geste.
+  reappliquerOriginaux(deroule)
+  deroule.scrollTop = deroule.scrollHeight
 }
 
 // ─── Envoi manuel (etape 2) ──────────────────────────────────────────────────
@@ -808,11 +994,20 @@ async function lancerEnvoi (c, entree) {
         entree.reservee = true
       } catch (err) {
         if (err.status === 409) {
-          noteReglage(t('messages.deja_partie'))
+          noteReglage(t(cleDuRefusDeReservation(err)))
           const liste = envoisDe(c.bookId)
           liste.splice(liste.indexOf(entree), 1)
           retirerTache(x)
           etat.enEdition = null
+          // ⚠ PROPOSITION RETIRÉE : LE TEXTE DE L'HÔTE N'EST PAS PERDU (review 2
+          // de la dette 166, constat 4). Il l'avait réécrit, rien n'est parti :
+          // il revient dans la saisie, l'hôte décide. Seulement dans le fil de
+          // cette entrée, et seulement si la saisie est vide — jamais par-dessus
+          // un autre texte.
+          if (err.body && err.body.statut === 'expired' && String(etat.ouverte) === String(c.bookId)) {
+            const saisie = $('[data-bind="texte"]')
+            if (saisie && !saisie.value.trim()) { saisie.value = entree.texte; ajusterHauteur(saisie) }
+          }
           renderFil()
           return
         }
@@ -827,6 +1022,8 @@ async function lancerEnvoi (c, entree) {
   try {
     const origine = entree.valideTache ? 'ia_modifiee' : 'hote'
     await posterMessage(c, entree.texte, origine)
+    // Parti : les photos du meme geste peuvent suivre (spec-messages-photos §5).
+    entree.partie = true
     // Information manquante : la réponse rédigée depuis la carte est PARTIE, la
     // tâche se clôt (spec §2 A). Seulement l'entrée née de ce geste — jamais le
     // « Réessayer » d'un vieux message du même fil.
@@ -874,7 +1071,10 @@ async function envoyer () {
   const c = etat.conversations.find(x => String(x.bookId) === String(etat.ouverte))
   const zone = $('[data-bind="texte"]')
   const texte = zone.value.trim()
-  if (!c || !texte) return
+  if (!c) return
+  // Les photos choisies POUR CE FIL ; elles partent apres le texte.
+  const photos = photoPossible(c) && peutEcrireMessages() ? (etat.photosChoisies.get(String(c.bookId)) || []) : []
+  if (!texte) { if (photos.length && !etat.photosEnPreparation) lancerPhotos(c, photos, null); return }
   // ⚠ UN TEXTE POSÉ PAR « UTILISER » NE PART QUE DANS SA CONVERSATION —
   // constat 1 de la review du lot, mesuré : rempli pour Ana (logement P2), il
   // restait dans la saisie PARTAGÉE après un changement de fil, et « Envoyer »
@@ -915,11 +1115,133 @@ async function envoyer () {
   etat.saisieDouteuse = null
   if (etat.infoNote && String(etat.infoNote.bookId) === String(c.bookId)) etat.infoNote = null
   envoisDe(c.bookId).push(entree)
-  lancerEnvoi(c, entree)
+  const envoiDuTexte = lancerEnvoi(c, entree)
+  // ⚠ LE TEXTE PART D'ABORD, LES PHOTOS ENSUITE (spec §5). `saisieRemplieAilleurs`
+  // a deja rendu plus haut si le texte etait d'un autre fil : les photos de
+  // CE fil, elles, attendent dans leurs vignettes.
+  if (photos.length && !etat.photosEnPreparation) lancerPhotos(c, photos, envoiDuTexte, entree)
 }
 function reessayer (c, index) {
   const entree = (etat.envois.get(String(c.bookId)) || [])[index]
-  if (entree) lancerEnvoi(c, entree)
+  if (!entree || entree.etatEnvoi === 'en_cours') return
+  if (entree.photo) lancerEnvoiPhoto(c, entree)
+  else lancerEnvoi(c, entree)
+}
+
+// ─── Les photos envoyees au voyageur (spec-messages-photos.md §5) ───────────
+// Choisies (1 a 5), reduites sur l'appareil a 1 600 px en JPEG, montrees en
+// vignettes sous le fil ; « Envoyer » les fait partir apres le texte, UNE
+// requete par photo, l'une apres l'autre. Un echec garde la photo dans le fil
+// avec « Non envoyee · Reessayer » : rien n'est perdu.
+// Une adresse d'apercu ne vient que de la reduction : `data:image/jpeg`.
+// Le gabarit d'une bulle tient sur UNE ligne (il se rend en `pre-wrap`).
+// `partie` : la bulle locale d'une photo partie, qui attend sa ligne du coeur.
+const htmlPhotoEnAttente = (p, partie = false) => `<span class="bulle__photos"><span class="bulle__photo ${partie ? 'bulle__photo--partie' : 'bulle__photo--envoi'}"><img src="${esc(apercuSur(p.apercu))}" alt="${esc(t('messages.photo.alt'))}"></span></span>`
+const apercuSur = (u) => (/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(String(u || '')) ? u : '')
+function peindrePhotosChoisies (c) {
+  const btn = $('[data-bind="photo"]')
+  const zone = $('[data-bind="photos-choisies"]')
+  if (!btn || !zone) return
+  const permis = !!c && photoPossible(c) && peutEcrireMessages()
+  const choisies = permis ? (etat.photosChoisies.get(String(c.bookId)) || []) : []
+  btn.hidden = !permis
+  btn.disabled = !!etat.photosEnPreparation || choisies.length >= MAX_PHOTOS
+  zone.hidden = !choisies.length
+  zone.innerHTML = choisies.map((p, i) => `<span class="msg-photos-choisies__photo">
+      <img src="${esc(apercuSur(p.apercu))}" alt="${esc(t('messages.photo.alt'))}">
+      <button type="button" class="msg-photos-choisies__retirer" data-photo-retirer="${i}"
+        aria-label="${esc(t('messages.photo.retirer'))}" title="${esc(t('messages.photo.retirer'))}">${icone('i-close')}</button>
+    </span>`).join('')
+}
+// Le geste du bouton : le choix de l'appareil, puis la reduction de chaque photo.
+// `outils` : ceux du navigateur, doubles en test.
+async function ajouterPhotos (fichiers, outils = outilsDuNavigateur(window)) {
+  const c = etat.conversations.find(x => String(x.bookId) === String(etat.ouverte))
+  if (!c || !photoPossible(c) || !peutEcrireMessages() || etat.photosEnPreparation) return
+  const k = String(c.bookId)
+  const deja = etat.photosChoisies.get(k) || []
+  const { gardes, refuses } = placeRestante(deja.length, fichiers)
+  if (!gardes.length && !refuses) return
+  etat.photosEnPreparation = true
+  peindrePhotosChoisies(c)
+  let illisibles = 0
+  const nouvelles = []
+  try {
+    for (const f of gardes) {
+      try { nouvelles.push(await reduirePhoto(f, outils)) }
+      catch (err) { illisibles++; logger.error('Messages', 'photo illisible', err) }
+    }
+  } finally {
+    etat.photosEnPreparation = false
+  }
+  if (nouvelles.length) etat.photosChoisies.set(k, [...(etat.photosChoisies.get(k) || []), ...nouvelles].slice(0, MAX_PHOTOS))
+  if (refuses) noteReglage(t('messages.photo.max', { n: MAX_PHOTOS }))
+  else if (illisibles) noteReglage(t('messages.photo.illisible'))
+  // Le fil a pu changer pendant la reduction : on repeint celui qui est ouvert.
+  const ouverte = etat.conversations.find(x => String(x.bookId) === String(etat.ouverte))
+  peindrePhotosChoisies(ouverte)
+}
+function retirerPhotoChoisie (index) {
+  const c = etat.conversations.find(x => String(x.bookId) === String(etat.ouverte))
+  if (!c) return
+  const k = String(c.bookId)
+  const liste = (etat.photosChoisies.get(k) || []).filter((_, i) => i !== index)
+  if (liste.length) etat.photosChoisies.set(k, liste)
+  else etat.photosChoisies.delete(k)
+  peindrePhotosChoisies(c)
+}
+// Les photos quittent les vignettes et deviennent des envois du fil, puis
+// partent l'une apres l'autre — apres le texte quand il y en a un (`avant`).
+async function lancerPhotos (c, photos, avant, entreeTexte = null) {
+  const k = String(c.bookId)
+  etat.photosChoisies.delete(k)
+  const entrees = photos.map(p => ({ photo: p, etatEnvoi: 'en_cours' }))
+  envoisDe(c.bookId).push(...entrees)
+  if (String(etat.ouverte) === k) { peindrePhotosChoisies(c); renderFil() }
+  try { await avant } catch (err) { /* l'echec du texte est montre par son entree */ }
+  // ⚠ LE TEXTE N'EST PAS PARTI : LES PHOTOS NE PARTENT PAS AVANT LUI (review 1,
+  // D3). Le voyageur recevrait la photo sans sa legende, puis la legende apres.
+  // Elles restent dans le fil, « Non envoyee · Reessayer » : l'hote renvoie le
+  // texte, puis les photos.
+  if (entreeTexte && !entreeTexte.partie) {
+    for (const e of entrees) e.etatEnvoi = 'echec'
+    if (String(etat.ouverte) === k) renderFil()
+    return
+  }
+  for (const e of entrees) await lancerEnvoiPhoto(c, e)
+}
+async function lancerEnvoiPhoto (c, entree) {
+  entree.etatEnvoi = 'en_cours'
+  entree.incertaine = false
+  const k = String(c.bookId)
+  if (String(etat.ouverte) === k) renderFil()
+  try {
+    await appel('/api/channel-message', { bookingId: c.bookId, propertyId: c.propertyId || null,
+      photo: entree.photo.donnees, origine: 'hote' })
+    const liste = envoisDe(c.bookId)
+    const i = liste.indexOf(entree)
+    if (i >= 0) liste.splice(i, 1)
+    // Partie : une bulle locale la montre tout de suite (review 1, M2) ; la
+    // ligne du coeur la remplacera, avec sa photo deja copiee.
+    const maintenant = new Date().toISOString()
+    c.messages.push({ direction: 'outbound', body: '', sent_at: maintenant, kind: 'message', origine: 'hote', _local: true, _apercu: entree.photo.apercu })
+    c.lastTime = maintenant
+  } catch (err) {
+    logger.error('Messages', 'envoi photo', err)
+    entree.etatEnvoi = 'echec'
+    // ⚠ PEUT-ETRE PARTIE (review 1, M1) : le serveur l'a dit (coupure apres
+    // l'envoi), la plateforme a coupe la fonction (504), ou la reponse s'est
+    // perdue en route (pas de statut). « Reessayer » pourrait l'envoyer deux
+    // fois : la page le dit.
+    // ⚠ HORS RESEAU, RIEN N'EST PARTI (review 2, constat 5) : la requete n'a
+    // pas quitte le telephone, ce n'est pas « peut-etre envoyee ».
+    const horsReseau = err && err.status == null && navigator.onLine === false
+    entree.incertaine = !horsReseau && !!(err && ((err.body && err.body.incertain === true) || err.status === 504 || err.status == null))
+    // Trop lourde pour le canal (413) : le dire, reessayer n'y changera rien.
+    entree.tropLourde = !!(err && err.status === 413)
+  }
+  if (String(etat.ouverte) === k) renderFil()
+  renderListe()
 }
 
 // ─── Information manquante : Oui / Non / Autre, l'IA rédige ─────────────────
@@ -1386,7 +1708,7 @@ async function envoyerProposition (id) {
     await cloreTache(x, 'done', texte, c)
   } catch (err) {
     if (err.status === 409) {
-      noteReglage(t('messages.deja_partie'))
+      noteReglage(t(cleDuRefusDeReservation(err)))
       retirerTache(x)
       return
     }
@@ -1401,6 +1723,16 @@ async function envoyerProposition (id) {
     x.etatEnvoi = 'echec'
     renderFil()
   }
+}
+// ⚠ UN 409 DE `reserver` NE VEUT PAS TOUJOURS DIRE « PARTIE » (review 1 de la
+// dette 166, constat 4). Depuis la dette 166, le cron RETIRE une proposition
+// quand l'hôte a répondu (`expired`) : la page encore ouverte, un clic sur
+// « Envoyer » annonçait alors un envoi qui n'avait pas eu lieu. Le serveur rend
+// le statut lu dans le corps (`statut`).
+function cleDuRefusDeReservation (err) {
+  return err && err.body && err.body.statut === 'expired'
+    ? 'messages.retiree_hote_a_repondu'
+    : 'messages.deja_partie'
 }
 function modifierProposition (id) {
   const x = tacheParId(id)
@@ -4144,6 +4476,15 @@ const direct = {
   dernierConnu: null,      // instant du message le plus récent que la LISTE connaît
   derniereListe: 0,        // dernière relecture de la liste (au plus une par minute)
   differe: false,          // un rendu attend que l'hôte ait fini avec un élément du fil
+  // La traduction des messages (spec-messages-traduction.md §4.3) : la
+  // derniere demande des traductions recentes (au plus une par minute), et une
+  // traduction posee pendant que l'hote tenait le fil, a repeindre.
+  traductionsDemandeesLe: 0,
+  traductionsDifferees: false,
+  // Les photos du fil (spec-messages-photos.md §4.3) : la derniere demande
+  // `pieces=1`, au plus une par minute.
+  piecesDemandeesLe: 0,
+  piecesDifferees: false,
   generation: 0,           // change à chaque changement de fil : la réponse d'avant est jetée
   // Propositions closes ou retirées par la page, avec le NUMÉRO du retrait
   // (reviews 1 et 2) : une réponse lue AVANT le retrait ne les ressuscite pas,
@@ -4181,10 +4522,15 @@ async function relireDirect () {
   direct.enCours = true
   const generation = direct.generation
   const c = conversationOuverte()
-  const params = new URLSearchParams({ direct: '1' })
+  const params = new URLSearchParams({ direct: '1', langue: langueLue() })
   const lueA = ++direct.tic
   if (c) {
     params.set('fil', String(c.bookId))
+    if (demanderTraductions(c)) params.set('traductions', '1')
+    if (piecesARelire(c, { demandeesLe: direct.piecesDemandeesLe })) {
+      direct.piecesDemandeesLe = Date.now()
+      params.set('pieces', '1')
+    }
     // Le curseur d'insertion rendu par le serveur ; au premier cycle d'un fil,
     // l'instant de la lecture de la liste (review 1, constat 3).
     params.set('depuis', c._curseur || recul(c._luLe || etat.luLe))
@@ -4195,7 +4541,14 @@ async function relireDirect () {
     montrerPanneDirect(false)
     // Règle 6 : la réponse d'un fil qu'on a quitté entre-temps est jetée.
     if (generation !== direct.generation) return
+    // Les photos AVANT les messages neufs : un repeint se fait avec des
+    // adresses fraiches.
+    if (c && Array.isArray(r.pieces)) appliquerPieces(c, r.pieces)
     if (c && Array.isArray(r.messages)) appliquerFil(c, r, lueA)
+    if (c && Array.isArray(r.traductions)) appliquerTraductions(c, r.traductions)
+    // Une traduction posee pendant que l'hote tenait le fil : repeinte des qu'il l'a lache.
+    if (c && direct.traductionsDifferees && !filEnMain()) { direct.traductionsDifferees = false; repeindreSansPastille() }
+    if (c && direct.piecesDifferees && !filEnMain()) { direct.piecesDifferees = false; repeindreSansPastille() }
     if (r.dernier) await traiterDernier(r.dernier)
     if (direct.differe) rafraichirFil()
   } catch (e) {
@@ -4240,14 +4593,11 @@ function appliquerFil (c, r, lueA = ++direct.tic) {
 // défilement est respecté.
 function rafraichirFil () {
   const deroule = $('[data-list="fil"]')
-  const actif = document.activeElement
   // ⚠ LE FIL DÉROULÉ, L'EN-TÊTE (son menu ⋯) ET LE BANDEAU D'ÉCHÉANCE : les
   // trois sont redessinés par `renderFil` (review 1, constat 6). La saisie,
-  // elle, ne l'est pas : on peut taper pendant qu'un message arrive.
-  const tenus = [deroule, $('[data-bind="fil-entete"]'), $('[data-bind="saisie-echeance"]')]
-  const enMain = (actif && actif !== document.body && tenus.some(z => z && z.contains(actif)))
-    || tenus.some(z => z && z.querySelector('details[open]'))
-  if (enMain) { direct.differe = true; montrerPastille(true); return }
+  // elle, ne l'est pas : on peut taper pendant qu'un message arrive. La règle
+  // est `filEnMain()`, partagée avec la pose des traductions.
+  if (filEnMain()) { direct.differe = true; montrerPastille(true); return }
   direct.differe = false
   const enBas = deroule.scrollHeight - deroule.scrollTop - deroule.clientHeight < 80
   const position = deroule.scrollTop
@@ -4270,7 +4620,7 @@ async function traiterDernier (dernier) {
 // minute, et seulement quand le serveur annonce du neuf. Les pages suivantes
 // déjà chargées restent ; le fil ouvert garde ses bulles locales.
 async function relireListe (dernier) {
-  const r = await appel(`/api/messages?limit=${PAGE}`)
+  const r = await appel(`/api/messages?limit=${PAGE}&langue=${langueLue()}`)
   // Chaque conversation porte l'instant de la lecture qui a produit ses
   // messages : le premier cycle de SON fil part de la (review 2, constat 5).
   for (const n of r.conversations || []) n._luLe = r.lu_le || null
@@ -4278,9 +4628,16 @@ async function relireListe (dernier) {
   const neuves = []
   for (const n of r.conversations || []) {
     const ancienne = parId.get(String(n.bookId))
-    if (!ancienne) { neuves.push(n); continue }
+    // ⚠ L'heure des photos ne se pose que sur une conversation NEUVE : une
+    // ancienne garde ses messages (et leurs adresses) d'avant la relecture.
+    if (!ancienne) { n._piecesLuesLe = Date.now(); neuves.push(n); continue }
     // Les messages se FONDENT : une bulle locale ou un message deja lu en
     // direct ne disparait pas parce que la liste est relue.
+    // ⚠ LES PHOTOS DES MESSAGES GARDES GARDENT LEURS ADRESSES (review 1,
+    // constat 7, choix motive) : les remplacer par celles de la liste relue
+    // ferait RETELECHARGER chaque image affichee (une adresse neuve est une
+    // autre ressource pour le navigateur), a chaque message arrive ailleurs.
+    // La signature de la relecture sert aux conversations NEUVES.
     const messages = fusionnerMessages(ancienne.messages, n.messages).messages
     Object.assign(ancienne, n, { messages, readAt: ancienne.readAt && n.readAt
       ? (new Date(ancienne.readAt) > new Date(n.readAt) ? ancienne.readAt : n.readAt)
@@ -4317,6 +4674,13 @@ function marquerLuDirect (c) {
 function changerDeFilDirect () {
   direct.generation++
   direct.differe = false
+  // Le nouveau fil a ses propres traductions a demander, tout de suite, et
+  // rien a repeindre de l'ancien (review 2, constat 6).
+  direct.traductionsDemandeesLe = 0
+  direct.traductionsDifferees = false
+  // Et ses propres photos (review 1, constat 8).
+  direct.piecesDemandeesLe = 0
+  direct.piecesDifferees = false
   montrerPastille(false)
   planifierDirect()
 }
@@ -4376,20 +4740,40 @@ async function init () {
   if (!session) return
   await I18n.init()
   document.addEventListener('i18n:changed', () => location.reload())
+  // « Voir l'original » / « Voir la traduction » : une bascule deleguee sur le
+  // fil, qui survit aux repeints (shared/avis-traduction.js).
+  installerTraductions($('[data-list="fil"]'), t)
+  // Les photos : un clic sur une vignette l'ouvre en grand ; une image qui ne
+  // se charge plus (adresse expiree, sortie de veille) fait redemander les
+  // photos du fil au cycle suivant du direct.
+  $('[data-list="fil"]').addEventListener('click', (ev) => {
+    const b = ev.target && ev.target.closest ? ev.target.closest('[data-photo]') : null
+    if (b) ouvrirPhoto(b.dataset.photo)
+  })
+  $('[data-list="fil"]').addEventListener('error', (ev) => {
+    if (!ev.target || !ev.target.matches || !ev.target.matches('img[data-photo-img]')) return
+    // ⚠ SEULEMENT SI LES ADRESSES PEUVENT AVOIR EXPIRE (review 1, constat 2) :
+    // une image qui echoue avec des adresses toutes fraiches echouerait
+    // encore, et chaque relecture la re-signerait et la repeindrait.
+    const c = conversationOuverte()
+    if (c && Date.now() - (Number(c._piecesLuesLe) || 0) >= ERREUR_EXPIRATION_APRES_MS) c._piecesLuesLe = 0
+  }, true)
+  $('[data-bind="photo-plein"]').addEventListener('click', fermerPhoto)
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') fermerPhoto() })
+  // …et la page retient lesquelles montrent l'original (apres la bascule du
+  // module, qui vient d'ecrire l'etat sur le bouton).
+  $('[data-list="fil"]').addEventListener('click', (ev) => {
+    const b = ev.target && ev.target.closest ? ev.target.closest('[data-trad-bascule]') : null
+    if (!b) return
+    if (b.dataset.original === '1') originauxAffiches.add(b.dataset.tradBascule)
+    else originauxAffiches.delete(b.dataset.tradBascule)
+  })
   const user = await getUser()
   $('[data-bind="initials"]').textContent = (user?.email || '').slice(0, 2).toUpperCase()
   HSNav.renderMenu({
     comptes: comptes(), compteActif: compteCourant(),
     onCompte: id => basculerVers(id), onDeconnexion: () => signOut(),
-    reglages: estTitulaire(), avis: peutLire('avis'),
-    outils: [
-      peutLire('reservations') && { href: '/apps/yield', key: 'nav.tool_yield', icon: 'i-price' },
-      estTitulaire() && { href: '/apps/serrures', key: 'nav.tool_locks', icon: 'i-key' },
-      estTitulaire() && { href: '/apps/sms', key: 'nav.tool_sms', icon: 'i-send' },
-      estTitulaire() && { href: '/apps/reservation-directe', key: 'nav.tool_direct', icon: 'i-calendar' },
-      estTitulaire() && { href: '/connexions', key: 'nav.tool_connections', icon: 'i-link' },
-      estTitulaire() && { href: '/abonnement', key: 'nav.tool_billing', icon: 'i-euro' }
-    ].filter(Boolean)
+    reglages: estTitulaire(), avis: peutLire('avis')
   })
   if (!peutLire('messages')) {
     $('.msg-liste__outils').hidden = true
@@ -4461,6 +4845,20 @@ async function init () {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); envoyer() }
   })
   $('[data-bind="envoyer"]').addEventListener('click', envoyer)
+  // Les photos (spec-messages-photos.md §5) : le bouton ouvre le choix de
+  // l'appareil ; le champ est vide apres chaque choix, pour qu'on puisse
+  // reprendre la meme photo apres l'avoir retiree.
+  const champPhotos = $('[data-bind="photo-fichiers"]')
+  $('[data-bind="photo"]').addEventListener('click', () => champPhotos.click())
+  champPhotos.addEventListener('change', () => {
+    const fichiers = Array.from(champPhotos.files || [])
+    champPhotos.value = ''
+    ajouterPhotos(fichiers)
+  })
+  $('[data-bind="photos-choisies"]').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-photo-retirer]')
+    if (b) retirerPhotoChoisie(Number(b.dataset.photoRetirer))
+  })
   $('[data-bind="proposer"]').addEventListener('click', proposer)
   // Le bouton « IA » (spec-info-manquante-choix.md §2 B) : visible dès qu'un
   // texte est tapé ; une retouche de la version rédigée retire « Annuler ».

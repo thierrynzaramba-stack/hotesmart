@@ -29,11 +29,18 @@ test.before(async () => {
   const script = page.match(/<script type="module">([\s\S]*?)<\/script>/)[1]
     .replace(/^\s*import .*$/gm, '')
     .replace(/^\s*initErrorHandler\(\)\s*$/m, '')
-    .replace(/^\s*init\(\)\s*$/m, '')
+    .replace(/^\s*init\(\)(?:\.catch\(.*\))?\s*$/m, '')
   const motifs = fs.readFileSync(path.join(RACINE, 'shared/yield-motifs.js'), 'utf8')
     .replace(/^export /gm, '')
+  // ⚠ DEPUIS L'INTEGRATION V5 (lot 2c), la page traduit par le VRAI moteur
+  // i18n (global `I18n`) et forme son HTML par shared/page-outil.js (tHtml,
+  // brut, jourIso, moisIso) : ce banc leur donne les vrais, en francais —
+  // chaque phrase affirmee plus bas l'est donc au caractere, rendue.
+  const outil = fs.readFileSync(path.join(RACINE, 'shared/page-outil.js'), 'utf8')
+    .replace(/^export /gm, '')
+  globalThis.I18n = await require('./outils/banc-page').moteurI18nNode('fr')
   tmp = path.join(os.tmpdir(), `yf-ecran-${process.pid}.mjs`)
-  fs.writeFileSync(tmp, `${motifs}\n${script}\nexport { rendre, choisirVue, MOTIFS }\n`
+  fs.writeFileSync(tmp, `${outil}\n${motifs}\n${script}\nexport { rendre, choisirVue, MOTIFS }\n`
     + 'function choisirVue (v) { vue = v }\n')
   ecran = await import(`file://${tmp}`)
 })
@@ -177,12 +184,37 @@ test('LE TEST QUI COMPTE : en pilotage, le realise n affiche pas l avenir', () =
 })
 
 test('aucune periode ecoulee : on le DIT, on n additionne pas zero', () => {
+  // ⚠ `<b>` OU `<strong>` : depuis l'intégration V5 le gras sort du
+  // dictionnaire en `<b>`, et la regex d'avant ne pouvait plus rien attraper
+  // (review 2c, constat 4).
+  const zeroDur = /Périodes écoulées\s*:\s*<(?:strong|b)>0/
   const d = reponse({ realise: [periode('2026-10'), periode('2026-11')] })
   ecran.choisirVue('pilotage')
   const html = ecran.rendre(d)
-  assert.ok(!/Périodes écoulées\s*:\s*<strong>0/.test(html),
+  assert.ok(!zeroDur.test(html),
     'un zero dur la ou la verite est « aucune periode ecoulee »')
   assert.match(html, /Aucune période écoulée/)
+  // Et le cas où la regex PORTE : en Exploration, le seul mois de la fenêtre
+  // est EN COURS — une ligne au tableau, aucune période écoulée, donc pas de
+  // total (sinon « Périodes écoulées : 0 € »).
+  ecran.choisirVue('exploration')
+  const encours = ecran.rendre(reponse({ realise: [periode('2026-09')] }))
+  assert.ok(!zeroDur.test(encours), 'un total à zéro sur un mois qui n est pas fini')
+  assert.match(encours, /Aucune période écoulée dans cette fenêtre — un total n’aurait rien à additionner\./)
+  ecran.choisirVue('pilotage')
+})
+
+test('une baisse d un demi-point s arrondit comme avant (−12,5 % → −13 %), sans séparateur de milliers', () => {
+  // Review 2c, constat 1 : `Math.round` arrondissait les baisses vers zéro.
+  ecran.choisirVue('exploration')
+  const html = ecran.rendre(reponse({ realise: [
+    periode('2025-06', { vs_n1: { ca: { valeur: 700, n1: 800, ecart: -100, variation: -0.125 } } }),
+    periode('2025-07', { vs_n1: { ca: { valeur: 13145, n1: 980, ecart: 12165, variation: 12.345 } } })
+  ] }))
+  ecran.choisirVue('pilotage')
+  assert.match(html, />-13\s%</)
+  assert.doesNotMatch(html, />-12\s%</)
+  assert.match(html, />\+1235\s%</)
 })
 
 test('LE TEST QUI COMPTE : le motif PRECIS de capacite, pas le generique', () => {

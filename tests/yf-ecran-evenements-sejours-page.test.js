@@ -180,7 +180,7 @@ test('LE TEST QUI COMPTE (S2) : les couches éteintes par le serveur arrivent é
   assert.ok(b.$$('.yfe-ev--ouvert .yfe-sejour--a1').length > 0)
   const b2 = await monter({ ecran: async () => reponseEcran({ eclatements: SEJOURS, couches: { eteintes: [], lisibles: false } }) })
   await ouvrirNoel(b2)
-  assert.match(b2.$('.yfe-ev--ouvert .yfe-couches').textContent, /Votre choix n’a pas pu être lu : toutes les années sont affichées\./)
+  assert.match(b2.$('.yfe-ev--ouvert .yfe-couches').textContent, /Votre choix n’a pas pu être lu : tout est affiché\./)
 })
 
 test('LE TEST QUI COMPTE (§16.7, point 3) : un écran peint depuis le cache n’a PAS de pile — elle arrive avec la réponse du serveur', async () => {

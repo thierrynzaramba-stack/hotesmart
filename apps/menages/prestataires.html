@@ -1,12 +1,69 @@
 <!DOCTYPE html>
-<!-- ⚠️ DOC : comportement documenté dans docs/kb/menage.md — si tu modifies/ajoutes/supprimes une fonctionnalité ici, mets à jour ce(s) kb (MÊME COMMIT). -->
+<!-- ⚠ DOC : comportement documenté dans docs/kb/menage.md — si tu modifies/ajoutes/supprimes une fonctionnalité ici, mets à jour ce(s) kb (MÊME COMMIT). -->
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>HôteSmart — Prestataires ménages</title>
-  <link rel="stylesheet" href="/public/style.css">
+  <link rel="icon" href="/shared/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/shared/theme.css">
+  <link rel="stylesheet" href="/shared/ui.css">
+  <!-- PASSÉE EN V5 LE 14 DÉCEMBRE 2026, HABILLAGE SEUL (lot 2a du chantier des
+       pages V5, docs/specs/spec-pages-v5-prestataires.md). Menu, en-tête et
+       couleurs V5 ; logique INCHANGÉE.
+       ⚠ TRADUITE LE 17 DÉCEMBRE 2026 (lot 2b, dette 202, spec §9) : AUCUN
+       TEXTE EN DUR. Tout ce qui s'affiche est une clé `prs.*` de
+       shared/i18n/ — dans le gabarit par `data-i18n`, dans le script par
+       `t()` — ou une donnée ; le signe ⚠ est posé par la page, devant le
+       texte traduit (les dictionnaires n'ont pas d'emoji, tests/aujourdhui).
+       ⚠ LE GABARIT PORTE AUSSI SON FRANÇAIS, comme texte de REPLI (relecture
+       1 du lot 2b, constat 1) : sans lui, une panne des traductions laissait
+       des boutons et des listes VIDES — dont le délai de retrait, qui
+       s'enregistre au premier changement. `I18n.apply` l'écrase en temps
+       normal ; tests/prestataires-i18n.test.js exige qu'il soit, au
+       caractère, la valeur française de sa clé.
+       Le français y est le texte EXACT d'avant, au
+       caractère (spec §9.4). tests/prestataires-i18n.test.js refuse une phrase
+       en dur. -->
   <style>
+    /* ⚠ LA CORRESPONDANCE DES ANCIENNES VARIABLES, À PORTÉE DE PAGE (lot 2a).
+       Le style et les gabarits de cette page parlent le vocabulaire de
+       l'ancienne feuille (`--bg`, `--text2`, `--green`…). Plutôt que de
+       réécrire deux cents lignes de gabarits, chaque ancienne variable est
+       traduite ici en JETON V5 — aucun hexa — sur le `<main>` et le bandeau de
+       confirmation seulement : la barre V5 et le menu gardent leurs jetons à
+       eux. À retirer au lot 2b, quand la page parlera V5. */
+    .prs, .copy-toast {
+      --bg: var(--surface); --bg2: var(--surface-2); --bg3: var(--line);
+      --text: var(--ink); --text2: var(--muted); --text3: var(--muted-2);
+      --border2: var(--border);
+      --green: var(--ok); --green-bg: var(--ok-soft);
+      --amber: var(--warn); --amber-bg: var(--warn-soft);
+      --primary: var(--info);
+      --radius: var(--radius-tile); --radius-lg: var(--radius-card);
+      --dispo-red: var(--danger); --dispo-red-bg: var(--danger-soft);
+    }
+    /* Les quatre classes que la page empruntait à l'ancienne feuille.
+       ⚠ SOUS `:where(.prs)`, ET C'EST VOULU (relecture 1 du lot, constat 1) :
+       `:where()` ne compte pas dans la force d'une règle, qui reste donc
+       celle d'une classe seule, comme dans l'ancienne feuille. Écrites
+       `.prs .form-input`, elles étaient plus fortes que `.visibility-select`,
+       `.rang-select` et `.rang-num`, qui gagnaient jusque-là par l'ordre :
+       les menus passaient à toute la largeur et le texte s'écrasait à côté. */
+    :where(.prs) .btn { background: var(--surface); color: var(--ink); border-color: var(--border); cursor: pointer; }
+    :where(.prs) .btn-primary { border-color: var(--ink); }
+    :where(.prs) .section-title { font-size: var(--fs-small); font-weight: var(--fw-semibold); margin-bottom: 12px; color: var(--ink); }
+    :where(.prs) .form-input { width: 100%; padding: 8px 12px; min-height: 40px; border: 1px solid var(--border);
+                       border-radius: 10px; font-size: var(--fs-caption); color: var(--ink);
+                       background: var(--surface); font-family: inherit; }
+    :where(.prs) .form-input:focus { outline: none; border-color: var(--ok); }
+    .prs-retour { display: inline-flex; align-items: center; gap: 6px; color: var(--muted);
+                  font-size: var(--fs-small); font-weight: var(--fw-semibold); text-decoration: none; }
+    .prs-retour .icon { transform: rotate(180deg); width: 16px; height: 16px; }
+    .prs-tete .h1 { margin: 0; }
+    .prs-tete p { margin: 4px 0 0; }
     .section-card { background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 20px; margin-bottom: 20px; }
     .presta-list { display: flex; flex-direction: column; gap: 12px; }
     .presta-card { border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 16px; background: var(--bg); }
@@ -15,10 +72,14 @@
     .presta-actions { display: flex; gap: 8px; }
     .presta-link { background: var(--bg2); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 8px 12px; font-size: 11px; color: var(--text2); font-family: monospace; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
     .presta-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .btn-copy { background: none; border: none; cursor: pointer; font-size: 14px; padding: 2px; flex-shrink: 0; }
+    /* « Copier » en toutes lettres : l'ancien pictogramme seul n'avait que son
+       survol pour dire ce qu'il faisait, et un survol n'existe pas au doigt. */
+    .btn-copy { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-pill);
+                cursor: pointer; font: inherit; font-size: 12px; font-weight: var(--fw-semibold);
+                color: var(--ink); padding: 4px 12px; min-height: 32px; flex-shrink: 0; }
     .presta-props { display: flex; flex-wrap: wrap; gap: 6px; }
     .prop-tag { background: var(--bg2); border: 0.5px solid var(--border); border-radius: 20px; padding: 3px 10px; font-size: 11px; color: var(--text2); }
-    .prop-tag.active { background: #EEEDFE; color: #3C3489; border-color: #C4B5FD; }
+    .prop-tag.active { background: var(--presta-3); color: var(--ink); border-color: var(--border); }
 
     .form-section { background: var(--bg2); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 20px; }
     .form-row { display: flex; gap: 12px; margin-bottom: 12px; }
@@ -39,7 +100,7 @@
     .jour-case input { cursor: pointer; accent-color: var(--primary); margin: 0; }
     .jour-tous { background: none; border: 0.5px solid var(--border); border-radius: 12px;
                  font-size: 10px; color: var(--text2); padding: 1px 8px; cursor: pointer; }
-    .jours-aide { font-size: 11px; color: #92400E; padding: 2px 0 0 26px; }
+    .jours-aide { font-size: 11px; color: var(--warn); padding: 2px 0 0 26px; }
     .dispo-bloc { border: 0.5px solid var(--border); border-radius: var(--radius); padding: 12px; margin-bottom: 16px; }
     .dispo-ligne { display: flex; align-items: center; justify-content: space-between; gap: 8px;
                    font-size: 12px; padding: 4px 0; border-bottom: 0.5px solid var(--border); }
@@ -49,7 +110,7 @@
     /* ── LE CALENDRIER DES JOURS DE TRAVAIL (lot 2b, 15 septembre 2026) ──
        ⚠ PAIRE ROUGE AJOUTEE AU SYSTEME. `public/style.css` porte --green et
        --amber ; il n'avait aucune couleur pour « absente », seulement un
-       #c0392b improvise dans un badge. Meme saturation que le vert, pour que
+       rouge improvise dans un badge. Meme saturation que le vert, pour que
        les trois etats se lisent comme une famille. */
     .dispo-recur { display: flex; flex-direction: column; gap: 8px; }
     .dispo-ligne-jours { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -66,22 +127,22 @@
     .dispo-j input { position: absolute; opacity: 0; pointer-events: none; }
     .dispo-j:has(input:checked) { background: var(--green-bg); border-color: var(--green); color: var(--green); }
     .dispo-j.b:has(input:checked) { background: var(--amber-bg); border-color: var(--amber); color: var(--amber); }
-    .dispo-j:focus-within { outline: 2px solid var(--primary, #007aff); outline-offset: 1px; }
+    .dispo-j:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; }
     .dispo-ancre { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
                    font-size: 11.5px; color: var(--text2); background: var(--bg2);
                    border-radius: var(--radius); padding: 7px 10px; }
     .dispo-ancre b { color: var(--text); }
-    .dispo-lien { border: none; background: none; color: var(--primary, #007aff);
+    .dispo-lien { border: none; background: none; color: var(--primary);
                   font-size: 11.5px; cursor: pointer; text-decoration: underline; padding: 0; font-family: inherit; }
     .dispo-hint { font-size: 11px; color: var(--text2); margin: 0; }
     .dispo-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0 8px; }
-    .dispo-titre-mois { font-size: 13px; font-weight: 600; text-transform: capitalize; }
+    .dispo-titre-mois { font-size: 13px; font-weight: 600; }
     .dispo-rond { width: 28px; height: 28px; border-radius: 50%; border: 0.5px solid var(--border2);
                   background: var(--bg); color: var(--text); cursor: pointer; font-size: 14px;
                   line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
     .dispo-rond[disabled] { opacity: .3; cursor: not-allowed; }
     .dispo-months { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
-    .dispo-mois h6 { font-size: 12px; font-weight: 600; margin-bottom: 6px; text-transform: capitalize; }
+    .dispo-mois h6 { font-size: 12px; font-weight: 600; margin: 0 0 6px; }
     .dispo-grille { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
     .dispo-grille.alt { grid-template-columns: 16px repeat(7, 1fr); }
     .dispo-sem { display: flex; align-items: center; justify-content: center;
@@ -93,7 +154,7 @@
                   font-size: 11.5px; font-variant-numeric: tabular-nums; cursor: pointer;
                   background: var(--green-bg); color: var(--green); font-weight: 600;
                   position: relative; user-select: none; -webkit-user-select: none; }
-    .dispo-case.off { background: var(--dispo-red-bg, #FBE9E6); color: var(--dispo-red, #C0392B); }
+    .dispo-case.off { background: var(--dispo-red-bg); color: var(--dispo-red); }
     .dispo-case.vide { background: transparent; cursor: default; }
     .dispo-case.passe { opacity: .3; cursor: not-allowed; }
     .dispo-case.conge { background: var(--bg3); color: var(--text3); cursor: not-allowed;
@@ -101,11 +162,11 @@
     .dispo-case.conge::after { content: "✕"; position: absolute; font-size: 13px;
                                color: var(--text2); opacity: .7; }
     .dispo-case.conge span { opacity: .25; }
-    .dispo-case.auj { box-shadow: inset 0 0 0 2px var(--primary, #007aff); }
+    .dispo-case.auj { box-shadow: inset 0 0 0 2px var(--primary); }
     .dispo-case.manuel::before { content: ""; position: absolute; bottom: 3px;
                                  width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
-    .dispo-case.sel { outline: 2px solid var(--primary, #007aff); outline-offset: -2px; }
-    .dispo-case:focus-visible { outline: 2px solid var(--primary, #007aff); outline-offset: 1px; }
+    .dispo-case.sel { outline: 2px solid var(--primary); outline-offset: -2px; }
+    .dispo-case:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
     .dispo-legende { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px;
                      color: var(--text2); margin-top: 8px; }
     .dispo-legende i { display: inline-block; width: 10px; height: 10px; border-radius: 3px;
@@ -132,10 +193,15 @@
       /* Le rang et l'engagement, au pouce (spec proposition-par-rang). */
       .rang-select, .rang-num { min-height: 44px; }
       .rang-num { margin-left: 0; margin-top: 6px; }
+      /* Voir / Modifier / Supprimer débordaient de la carte à 375 px (déjà
+         avant le lot) ; sans l'ancienne zone de défilement, toute la page
+         défilait de côté (relecture 1, constat 6). */
+      .presta-card-header { flex-wrap: wrap; gap: 8px; }
+      .presta-actions { flex-wrap: wrap; }
     }
     .btn-mini { background: none; border: 0.5px solid var(--border); border-radius: 12px;
                 font-size: 11px; color: var(--text2); padding: 2px 10px; cursor: pointer; }
-    .avert-rang { background: #FEF3C7; border: 0.5px solid #D97706; color: #92400E;
+    .avert-rang { background: var(--warn-soft); border: 1px solid var(--warn); color: var(--warn);
                   border-radius: var(--radius); padding: 8px 10px; font-size: 12px;
                   line-height: 1.45; margin: 8px 0 4px; }
     .presta-rang { font-size: 11px; color: var(--text2); }
@@ -151,38 +217,52 @@
 
     .presta-meta { display: flex; gap: 12px; margin-bottom: 10px; }
     .presta-meta-item { font-size: 11px; color: var(--text2); background: var(--bg2); border: 0.5px solid var(--border); border-radius: 20px; padding: 2px 10px; }
-    .presta-meta-item.highlight { background: #EEEDFE; color: #3C3489; border-color: #C4B5FD; }
+    .presta-meta-item.highlight { background: var(--presta-3); color: var(--ink); border-color: var(--border); }
 
-    .copy-toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: white; padding: 8px 16px; border-radius: 20px; font-size: 12px; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 100; }
+    .copy-toast { position: fixed; bottom: calc(20px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--on-ink); padding: 8px 16px; border-radius: 20px; font-size: 12px; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 100; }
     .copy-toast.show { opacity: 1; }
 
     .empty-state { text-align: center; padding: 30px; color: var(--text2); font-size: 13px; }
-    .btn-danger { background: none; border: 0.5px solid #E24B4A; color: #E24B4A; }
-    .btn-danger:hover { background: #FEE2E2; }
+    :where(.prs) .btn-danger { background: var(--surface); border-color: var(--danger); color: var(--danger); }
+    :where(.prs) .btn-danger:hover { background: var(--danger-soft); }
   </style>
 </head>
 <body>
 
-<div class="layout">
-  <div class="sidebar" id="sidebar"></div>
+<header class="topbar">
+  <a class="topbar__brand" href="/pages/aujourdhui">
+    <img src="/shared/logo.svg" width="34" height="34" alt="">
+    <span>HôteSmart</span>
+  </a>
+  <nav class="topbar__nav" data-i18n-attr="aria-label:nav.menu"><!-- rempli par nav.js --></nav>
+  <div class="topbar__actions">
+    <button type="button" class="btn btn--secondary" style="padding-inline: 14px 8px" data-menu-toggle aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
+      <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-menu"/></svg>
+      <span class="avatar" data-bind="initials"></span>
+    </button>
+    <div class="menu" data-menu hidden><!-- rempli par nav.js --></div>
+  </div>
+</header>
 
-  <div class="main">
-    <div class="topbar">
-      <div>
-        <div class="page-title">Prestataires ménages</div>
-        <div class="page-sub">Gérez les accès de vos intervenants</div>
-      </div>
-    </div>
+<main class="page prs">
+  <!-- Le retour vers Ménages : la page n'est pas un onglet, on y arrive depuis
+       le volet Équipe de /menages. Libellé par la clé existante `nav.cleaning`
+       — aucun texte neuf dans ce lot. -->
+  <a class="prs-retour" href="/menages"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-chevron"/></svg><span data-i18n="nav.cleaning"></span></a>
+  <div class="prs-tete">
+    <h1 class="h1" data-i18n="prs.titre">Prestataires ménages</h1>
+    <p class="muted" data-i18n="prs.sous_titre">Gérez les accès de vos intervenants</p>
+  </div>
 
     <div class="content">
 
       <div class="section-card">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
-          <div class="section-title" style="margin:0">Mes prestataires</div>
-          <button class="btn btn-primary" id="btn-show-form">+ Nouveau prestataire</button>
+          <div class="section-title" style="margin:0" data-i18n="prs.mes_prestataires">Mes prestataires</div>
+          <button class="btn btn-primary" id="btn-show-form" data-i18n="prs.btn_nouveau">+ Nouveau prestataire</button>
         </div>
         <div id="presta-list">
-          <div class="empty-state">Chargement...</div>
+          <div class="empty-state" data-i18n="prs.chargement_points">Chargement...</div>
         </div>
       </div>
 
@@ -195,27 +275,25 @@
            La config d'une app vit DANS l'app (docs/kb/coeur-de-donnees.md) :
            ce réglage n'a aucun sens si l'app ménage n'existe pas. -->
       <div class="section-card" id="reglages-compte">
-        <div class="section-title">Retrait d'un ménage</div>
+        <div class="section-title" data-i18n="prs.retrait_titre">Retrait d'un ménage</div>
         <div class="visibility-row">
           <div class="visibility-label">
-            Jusqu'à quand une prestataire peut se retirer seule
-            <small>Passé ce délai, elle doit vous prévenir directement. Le ménage
-            qu'elle retire repasse « à prendre » pour vos autres prestataires, et
-            vous en êtes informé.</small>
+            <span data-i18n="prs.retrait_label">Jusqu'à quand une prestataire peut se retirer seule</span>
+            <small data-i18n="prs.retrait_aide">Passé ce délai, elle doit vous prévenir directement. Le ménage qu'elle retire repasse « à prendre » pour vos autres prestataires, et vous en êtes informé.</small>
           </div>
           <select class="form-input visibility-select" id="retrait-delai">
-            <option value="0">Jusqu'au dernier moment</option>
-            <option value="12">12 h avant</option>
-            <option value="24" selected>24 h avant</option>
-            <option value="48">48 h avant</option>
-            <option value="72">72 h avant</option>
+            <option value="0" data-i18n="prs.retrait_0">Jusqu'au dernier moment</option>
+            <option value="12" data-i18n="prs.retrait_h" data-i18n-vars='{"n":12}'>12 h avant</option>
+            <option value="24" selected data-i18n="prs.retrait_h" data-i18n-vars='{"n":24}'>24 h avant</option>
+            <option value="48" data-i18n="prs.retrait_h" data-i18n-vars='{"n":48}'>48 h avant</option>
+            <option value="72" data-i18n="prs.retrait_h" data-i18n-vars='{"n":72}'>72 h avant</option>
           </select>
         </div>
         <div id="retrait-etat" style="font-size:12px;color:var(--text2);margin-top:8px"></div>
       </div>
 
       <div class="section-card" id="form-section" style="display:none">
-        <div class="section-title" id="form-title">Nouveau prestataire</div>
+        <div class="section-title" id="form-title" data-i18n="prs.form_nouveau">Nouveau prestataire</div>
         <div class="form-section">
           <!-- ⚠ DEUX CHAMPS, ET LE NOM DE FAMILLE EST REQUIS (15 sept. 2026).
                Il n'y avait qu'un champ, envoye en `first_name` a la creation et
@@ -235,8 +313,8 @@
                Ce qu'elles ne peuvent plus, c'est etre enregistrees DEPUIS CET
                ECRAN sans qu'on repare le nom au passage. -->
           <div class="form-row">
-            <input class="form-input" id="presta-prenom" placeholder="Prénom * (ex: Marie)">
-            <input class="form-input" id="presta-nom" placeholder="Nom * (ex: Dupont)">
+            <input class="form-input" id="presta-prenom" data-i18n-attr="placeholder:prs.ph_prenom" placeholder="Prénom * (ex: Marie)">
+            <input class="form-input" id="presta-nom" data-i18n-attr="placeholder:prs.ph_nom" placeholder="Nom * (ex: Dupont)">
           </div>
           <div style="font-size:11px;color:var(--text2);margin:-4px 0 12px" id="aide-nom"></div>
 
@@ -259,15 +337,11 @@
                commit c6d0553, « elle a ete prevenue etait un mensonge ». -->
           <div class="form-row">
             <input class="form-input" id="presta-phone" type="tel"
-                   placeholder="Téléphone (optionnel, ex: +33612345678)">
+                   data-i18n-attr="placeholder:prs.ph_tel" placeholder="Téléphone (optionnel, ex: +33612345678)">
             <input class="form-input" id="presta-email" type="email"
-                   placeholder="Email (optionnel)">
+                   data-i18n-attr="placeholder:prs.ph_email" placeholder="Email (optionnel)">
           </div>
-          <div style="font-size:11px;color:var(--text2);margin:-4px 0 10px" id="aide-contact">
-            Sert à la prévenir quand vous lui assignez un ménage en urgence,
-            et quand un ménage lui est proposé — avec son délai de réponse.
-            Sans aucun des deux, elle ne le verra qu'en ouvrant son lien.
-          </div>
+          <div style="font-size:11px;color:var(--text2);margin:-4px 0 10px" id="aide-contact" data-i18n="prs.aide_contact">Sert à la prévenir quand vous lui assignez un ménage en urgence, et quand un ménage lui est proposé — avec son délai de réponse. Sans aucun des deux, elle ne le verra qu'en ouvrant son lien.</div>
 
           <!-- ⚠ DEUX CHOIX, PAS UNE DEDUCTION (15 septembre 2026).
                Jusqu'ici le canal se DEDUISAIT de la coordonnee : renseigner un
@@ -284,18 +358,18 @@
           <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:6px">
             <label class="prop-checkbox">
               <input type="checkbox" id="presta-notif-sms">
-              <span style="font-size:12px">La prévenir par SMS</span>
+              <span style="font-size:12px" data-i18n="prs.notif_sms">La prévenir par SMS</span>
             </label>
             <label class="prop-checkbox">
               <input type="checkbox" id="presta-notif-email">
-              <span style="font-size:12px">La prévenir par e-mail</span>
+              <span style="font-size:12px" data-i18n="prs.notif_email">La prévenir par e-mail</span>
             </label>
           </div>
           <div style="font-size:11px;margin:0 0 12px" id="avert-canaux"></div>
 
-          <div style="font-size:11px;color:var(--text2);margin-bottom:8px;font-weight:500">BIENS ACCESSIBLES</div>
+          <div style="font-size:11px;color:var(--text2);margin-bottom:8px;font-weight:500" data-i18n="prs.biens_accessibles">BIENS ACCESSIBLES</div>
           <div class="prop-checkboxes" id="prop-checkboxes">
-            <div style="font-size:12px;color:var(--text2)">Chargement...</div>
+            <div style="font-size:12px;color:var(--text2)" data-i18n="prs.chargement_points">Chargement...</div>
           </div>
           <div id="avert-rang" class="avert-rang" style="display:none"></div>
 
@@ -308,7 +382,7 @@
                (pas au « Enregistrer » du formulaire), parce qu'ils ne dépendent
                d'aucun autre champ de la fiche. -->
           <div id="dispo-section" style="display:none">
-            <div style="font-size:11px;color:var(--text2);margin:16px 0 8px;font-weight:500">SES JOURS DE TRAVAIL</div>
+            <div style="font-size:11px;color:var(--text2);margin:16px 0 8px;font-weight:500" data-i18n="prs.jours_travail">SES JOURS DE TRAVAIL</div>
             <div class="dispo-bloc">
 
               <!-- ⚠ LE CALENDRIER EST LE FORMULAIRE (maquette v3, validée le
@@ -316,14 +390,14 @@
                    côté et un champ date de l'autre : on coche des jours en tête,
                    on clique ou on glisse dans le calendrier, et l'état se lit
                    d'un coup d'œil. Un réglage qu'on ne voit pas se vérifie mal. -->
-              <div id="dispo-recur" class="dispo-recur"><div class="dispo-vide">Chargement…</div></div>
+              <div id="dispo-recur" class="dispo-recur"><div class="dispo-vide" data-i18n="prs.chargement">Chargement…</div></div>
               <p class="dispo-hint" id="dispo-hint"></p>
 
               <div class="dispo-nav">
-                <button type="button" class="dispo-rond" id="dispo-prec" aria-label="Mois précédent">‹</button>
+                <button type="button" class="dispo-rond" id="dispo-prec" data-i18n-attr="aria-label:prs.mois_prec" aria-label="Mois précédent">‹</button>
                 <span class="dispo-titre-mois" id="dispo-titre"></span>
-                <button type="button" class="dispo-rond" id="dispo-suiv" aria-label="Mois suivant">›</button>
-                <button type="button" class="btn-mini" id="dispo-auj">Aujourd'hui</button>
+                <button type="button" class="dispo-rond" id="dispo-suiv" data-i18n-attr="aria-label:prs.mois_suiv" aria-label="Mois suivant">›</button>
+                <button type="button" class="btn-mini" id="dispo-auj" data-i18n="prs.aujourdhui">Aujourd'hui</button>
                 <span class="dispo-hint" id="dispo-horizon" style="margin-left:auto"></span>
               </div>
 
@@ -335,17 +409,17 @@
                    sont VERROUILLÉS dans le calendrier — gratter un jour au
                    milieu laisserait une plage qui dit une chose et un
                    calendrier qui en montre une autre. -->
-              <div style="font-size:12px;margin:14px 0 6px">Ses congés</div>
+              <div style="font-size:12px;margin:14px 0 6px" data-i18n="prs.ses_conges">Ses congés</div>
               <div class="dispo-conge-form">
-                <label class="dispo-champ"><span>Du</span>
+                <label class="dispo-champ"><span data-i18n="prs.du">Du</span>
                   <input type="date" class="form-input" id="conge-du"></label>
-                <label class="dispo-champ"><span>Au</span>
+                <label class="dispo-champ"><span data-i18n="prs.au">Au</span>
                   <input type="date" class="form-input" id="conge-au"></label>
-                <label class="dispo-champ" style="flex:1;min-width:120px"><span>Motif (facultatif)</span>
-                  <input type="text" class="form-input" id="conge-motif" placeholder="Vacances"></label>
-                <button type="button" class="btn-mini" id="btn-conge">Poser le congé</button>
+                <label class="dispo-champ" style="flex:1;min-width:120px"><span data-i18n="prs.motif">Motif (facultatif)</span>
+                  <input type="text" class="form-input" id="conge-motif" data-i18n-attr="placeholder:prs.ph_motif" placeholder="Vacances"></label>
+                <button type="button" class="btn-mini" id="btn-conge" data-i18n="prs.poser_conge">Poser le congé</button>
               </div>
-              <div id="dispo-conges" style="margin-top:8px"><div class="dispo-vide">Chargement…</div></div>
+              <div id="dispo-conges" style="margin-top:8px"><div class="dispo-vide" data-i18n="prs.chargement">Chargement…</div></div>
 
               <!-- ⚠ CE QU'ELLE VOIT DES MÉNAGES DES AUTRES (spec visibilite,
                    2 octobre 2026). Par défaut, rien : elle ne voit que les
@@ -353,11 +427,11 @@
                    le reste de ce bloc. Le serveur vérifie le réglage à chaque
                    lecture de sa PWA : l'écran n'est jamais la garde. -->
               <div id="vis-carte">
-                <div style="font-size:12px;margin:16px 0 6px">Ce qu'elle voit des autres</div>
+                <div style="font-size:12px;margin:16px 0 6px" data-i18n="prs.vis_titre">Ce qu'elle voit des autres</div>
                 <label class="vis-ligne"><input type="checkbox" id="vis-par-bien">
-                  <span>Les ménages pris par d'autres sur les biens dont elle reçoit les propositions
+                  <span><span data-i18n="prs.vis_par_bien">Les ménages pris par d'autres sur les biens dont elle reçoit les propositions</span>
                     <span class="dispo-hint" id="vis-biens"></span></span></label>
-                <div class="vis-sous">Les ménages pris par :</div>
+                <div class="vis-sous" data-i18n="prs.vis_pris_par">Les ménages pris par :</div>
                 <div class="vis-profils" id="vis-profils"></div>
                 <p class="dispo-hint" id="vis-etat"></p>
               </div>
@@ -368,7 +442,7 @@
                    inatteignable, et le réglage invisible. -->
               <label class="prop-checkbox" style="margin-top:12px">
                 <input type="checkbox" id="presta-self-dispo" checked>
-                <span style="font-size:12px">Elle peut déclarer ses absences depuis son application</span>
+                <span style="font-size:12px" data-i18n="prs.self_dispo">Elle peut déclarer ses absences depuis son application</span>
               </label>
               <div class="jours-aide" id="aide-self-dispo" style="display:none;padding-left:0"></div>
             </div>
@@ -384,16 +458,16 @@
                alors cachée. « Seulement si vous l'y autorisez » (décision du
                2 octobre 2026) : la case naît décochée. -->
           <div id="eval-section" style="display:none">
-            <div style="font-size:11px;color:var(--text2);margin:16px 0 8px;font-weight:500">ÉVALUATION DES VOYAGEURS</div>
+            <div style="font-size:11px;color:var(--text2);margin:16px 0 8px;font-weight:500" data-i18n="prs.eval_titre">ÉVALUATION DES VOYAGEURS</div>
             <div class="dispo-bloc">
               <label class="prop-checkbox">
                 <input type="checkbox" id="eval-participe">
-                <span style="font-size:12px">Elle remplit les questions marquées « La prestataire » dans votre grille d’évaluation</span>
+                <span style="font-size:12px" data-i18n="prs.eval_participe">Elle remplit les questions marquées « La prestataire » dans votre grille d’évaluation</span>
               </label>
-              <label class="dispo-champ" style="margin-top:10px;display:block"><span>Quand elle a fini sa part</span>
+              <label class="dispo-champ" style="margin-top:10px;display:block"><span data-i18n="prs.eval_quand">Quand elle a fini sa part</span>
                 <select class="form-input" id="eval-pouvoir">
-                  <option value="soumettre">Vous relisez et publiez</option>
-                  <option value="valider">Elle publie elle-même — sauf un avis négatif, qui vous revient toujours</option>
+                  <option value="soumettre" data-i18n="prs.eval_soumettre">Vous relisez et publiez</option>
+                  <option value="valider" data-i18n="prs.eval_valider">Elle publie elle-même — sauf un avis négatif, qui vous revient toujours</option>
                 </select>
               </label>
               <div class="jours-aide" id="eval-etat" aria-live="polite" style="padding-left:0;margin-top:6px"></div>
@@ -403,15 +477,15 @@
           <!-- Visibilité calendrier -->
           <div class="visibility-row">
             <div class="visibility-label">
-              Visibilité du calendrier
-              <small>Nombre de jours visibles par la femme de ménage à partir d'aujourd'hui</small>
+              <span data-i18n="prs.visib_titre">Visibilité du calendrier</span>
+              <small data-i18n="prs.visib_aide">Nombre de jours visibles par la femme de ménage à partir d'aujourd'hui</small>
             </div>
             <select class="form-input visibility-select" id="visibility-days">
-              <option value="7">7 jours</option>
-              <option value="14">14 jours</option>
-              <option value="30" selected>30 jours</option>
-              <option value="60">60 jours</option>
-              <option value="90">90 jours</option>
+              <option value="7" data-i18n="prs.n_jours" data-i18n-vars='{"n":7}'>7 jours</option>
+              <option value="14" data-i18n="prs.n_jours" data-i18n-vars='{"n":14}'>14 jours</option>
+              <option value="30" selected data-i18n="prs.n_jours" data-i18n-vars='{"n":30}'>30 jours</option>
+              <option value="60" data-i18n="prs.n_jours" data-i18n-vars='{"n":60}'>60 jours</option>
+              <option value="90" data-i18n="prs.n_jours" data-i18n-vars='{"n":90}'>90 jours</option>
             </select>
           </div>
 
@@ -419,45 +493,59 @@
                menage vit dans l'app menage (docs/kb/coeur-de-donnees.md). -->
           <div class="visibility-row">
             <div class="visibility-label">
-              Période du ratio affiché
-              <small>Sur quelle période la prestataire voit ses avis de propreté comptés, dans son app</small>
+              <span data-i18n="prs.ratio_titre">Période du ratio affiché</span>
+              <small data-i18n="prs.ratio_aide">Sur quelle période la prestataire voit ses avis de propreté comptés, dans son app</small>
             </div>
             <select class="form-input visibility-select" id="ratio-periode">
-              <option value="15j">15 jours</option>
-              <option value="30j">30 jours</option>
-              <option value="6mois">6 mois</option>
-              <option value="toujours" selected>Depuis le début</option>
+              <option value="15j" data-i18n="prs.n_jours" data-i18n-vars='{"n":15}'>15 jours</option>
+              <option value="30j" data-i18n="prs.n_jours" data-i18n-vars='{"n":30}'>30 jours</option>
+              <option value="6mois" data-i18n="prs.n_mois" data-i18n-vars='{"n":6}'>6 mois</option>
+              <option value="toujours" selected data-i18n="prs.depuis_debut">Depuis le début</option>
             </select>
           </div>
 
           <div style="display:flex;gap:8px">
-            <button class="btn btn-primary" id="btn-create">Créer et générer le lien</button>
-            <button class="btn" id="btn-cancel">Annuler</button>
+            <button class="btn btn-primary" id="btn-create" data-i18n="prs.btn_creer">Créer et générer le lien</button>
+            <button class="btn" id="btn-cancel" data-i18n="prs.annuler">Annuler</button>
           </div>
         </div>
       </div>
 
     </div>
-  </div>
-</div>
+</main>
 
-<div class="copy-toast" id="copy-toast">✓ Lien copié !</div>
+<nav class="bottombar" data-i18n-attr="aria-label:nav.menu"><!-- rempli par nav.js --></nav>
 
+<div class="copy-toast" id="copy-toast" data-i18n="prs.lien_copie">✓ Lien copié !</div>
+
+<script src="/shared/i18n/i18n.js"></script>
+<script src="/shared/nav.js"></script>
 <script type="module">
   // ⚠ PAGE NON DELEGABLE : elle montre les donnees de la personne connectee,
   // pas celles du compte sur lequel on travaille. Sans ce garde-fou, elle
   // s'ouvrait par URL directe en mode basculé et affichait un contresens.
-  import { exigerCompteProprePage } from '/shared/compte-courant.js'
+  import { exigerCompteProprePage, compteCourant, peutLire, estTitulaire, comptes, basculerVers } from '/shared/compte-courant.js'
   await exigerCompteProprePage({ nomPage: 'Les prestataires' })
 
   import { requireAuth } from '/components/auth-guard.js'
-  import { renderSidebar } from '/components/sidebar.js'
-  import { supabase } from '/shared/supabase.js'
+  import { signOut, supabase } from '/shared/supabase.js'
   // Le cœur parle aux apps par le bus, et par lui seul (docs/kb/protocole-coeur.md).
   import { hsBus } from '/shared/hs-bus.js'
   import { initErrorHandler } from '/shared/error-handler.js'
 
   initErrorHandler()
+
+  // ⚠ LES TEXTES DU SCRIPT PASSENT TOUS PAR ICI (lot 2b, dette 202). Si les
+  // traductions n'ont pas pu se charger, `t` rend la clé au lieu de lever :
+  // les textes composés par le script montrent alors leurs clés, mais les
+  // gestes restent possibles. Le GABARIT, lui, garde son français (voir
+  // l'en-tête du fichier).
+  const t = (k, v) => (window.I18n ? I18n.t(k, v) : k)
+  const langue = () => (window.I18n && I18n.lang) || 'fr'
+  // Un texte traduit qui porte des **gras** : on échappe d'abord, puis on pose
+  // les balises — la donnée interpolée ne peut donc jamais devenir du HTML.
+  const riche = (texte, styleGras) => echapper(texte)
+    .replace(/\*\*(.+?)\*\*/g, (_, x) => `<b${styleGras ? ` style="${styleGras}"` : ''}>${x}</b>`)
 
   let currentSession = null
   let properties = []
@@ -467,7 +555,33 @@
     currentSession = await requireAuth()
     if (!currentSession) return
 
-    await renderSidebar('menages-prestataires')
+    // Le menu V5 remplace l'ancien menu latéral (lot 2a) ; depuis le lot 2b,
+    // les traductions portent aussi TOUS les textes de la page.
+    // ⚠ ELLES NE BLOQUENT JAMAIS LE CHARGEMENT (relecture 1 du lot 2a,
+    // constat 3) : si elles ne répondent pas, on journalise et on charge. Le
+    // gabarit reste en français (son texte de repli), et le script montre ses
+    // clés (relecture 1 du lot 2b, constat 1).
+    try {
+      await I18n.init()
+      HSNav.renderMenu({
+        comptes: comptes(), compteActif: compteCourant(),
+        onCompte: id => basculerVers(id), onDeconnexion: () => signOut(),
+        reglages: estTitulaire(), avis: peutLire('avis')
+      })
+      HSNav.render({ peutLire })
+      I18n.apply(document)
+      document.title = t('prs.titre_onglet')
+    } catch (e) {
+      console.error('Prestataires : traductions indisponibles', e)
+    }
+    const initiales = document.querySelector('[data-bind="initials"]')
+    if (initiales) initiales.textContent = ((currentSession.user && currentSession.user.email) || '').slice(0, 2).toUpperCase()
+    // ⚠ LA PAGE PARLE LA LANGUE DE L'HÔTE DEPUIS LE LOT 2B : `I18n.apply` a
+    // posé sa langue sur <html>, et un changement de langue RECHARGE, comme
+    // toutes les pages V5 — les phrases composées par le script ne se
+    // retraduisent pas d'elles-mêmes.
+    document.addEventListener('i18n:changed', () => location.reload())
+
     await loadProperties()
     await loadPrestataires()
     renderPropCheckboxes()
@@ -476,7 +590,7 @@
     document.getElementById('btn-show-form').addEventListener('click', () => {
       document.getElementById('form-section').style.display = 'block'
       document.getElementById('btn-show-form').style.display = 'none'
-      document.getElementById('form-title').textContent = 'Nouveau prestataire'
+      document.getElementById('form-title').textContent = t('prs.form_nouveau')
       document.getElementById('presta-prenom').focus()
     })
 
@@ -526,7 +640,7 @@
       })
     } catch (e) {
       properties = []
-      return biensEnErreur('Connexion impossible. Vérifiez votre réseau.')
+      return biensEnErreur(echapper(t('prs.err_reseau')))
     }
     if (!res.ok) {
       console.error('[prestataires] chargement biens echec', res.status)
@@ -535,8 +649,8 @@
       // prestataires existants dispraitraient de l'affichage — l'hote croirait a
       // une perte de donnees.
       return biensEnErreur(res.status === 401
-        ? 'Session expirée. <a href="/login">Se reconnecter</a>'
-        : 'Impossible de charger vos biens. Réessayez dans un instant.')
+        ? `${echapper(t('prs.session_expiree'))} <a href="/login">${echapper(t('prs.se_reconnecter'))}</a>`
+        : echapper(t('prs.err_biens')))
     }
     const data = await res.json()
     // `id` = provider_property_id (TEXT), `uuid` = properties.id — les deux sont
@@ -547,9 +661,10 @@
     rapprochementSur = data.rapprochement !== 'indisponible'
   }
 
-  function biensEnErreur(message) {
+  // `html` est déjà sûr : des textes traduits passés par `echapper`.
+  function biensEnErreur(html) {
     const liste = document.getElementById('presta-list')
-    if (liste) liste.innerHTML = `<div class="empty-state" style="color:var(--danger,#c0392b)">⚠️ ${message}</div>`
+    if (liste) liste.innerHTML = `<div class="empty-state" style="color:var(--danger)">⚠ ${html}</div>`
   }
 
   let liaisons = []          // property_cleaning_providers actives du compte
@@ -575,7 +690,7 @@
       .order('created_at', { ascending: false })
 
     if (error) {
-      document.getElementById('presta-list').innerHTML = '<div class="empty-state">Erreur chargement</div>'
+      document.getElementById('presta-list').innerHTML = `<div class="empty-state">${echapper(t('prs.err_chargement'))}</div>`
       return
     }
 
@@ -587,7 +702,7 @@
     const list = document.getElementById('presta-list')
 
     if (prestataires.length === 0) {
-      list.innerHTML = '<div class="empty-state">Aucun prestataire — créez-en un ci-dessous</div>'
+      list.innerHTML = `<div class="empty-state">${echapper(t('prs.liste_vide'))}</div>`
       return
     }
 
@@ -603,7 +718,7 @@
         !p.property_ids?.length || p.property_ids.includes(String(prop.id)))
       const propTags = siens.length
         ? siens.map(prop => `<span class="prop-tag active">${echapper(prop.name)}</span>`).join('')
-        : '<span class="prop-tag">Aucun bien — cette personne ne verra aucun ménage</span>'
+        : `<span class="prop-tag">${echapper(t('prs.aucun_bien_carte'))}</span>`
 
       // ⚠ « NOM MANQUANT » SE VOIT DANS LA LISTE, pas seulement dans la fiche.
       // La regle n'est pas retroactive : ces fiches continuent de fonctionner.
@@ -614,33 +729,32 @@
       // et l'afficher comme un defaut enverrait reparer ce qui va bien.
       const profilCarte = profilLie(p)
       const marqueNom = profilCarte && !profilCarte.nom
-        ? '<span class="prop-tag" style="color:#b45309;border-color:#b45309" ' +
-          'title="Un prénom seul ne distingue pas deux personnes. Son nom est demandé ' +
-          'au prochain enregistrement de sa fiche.">⚠️ Nom manquant</span>'
+        ? '<span class="prop-tag" style="color:var(--warn);border-color:var(--warn)" ' +
+          `title="${echapper(t('prs.nom_manquant_titre'))}">⚠ ${echapper(t('prs.nom_manquant'))}</span>`
         : ''
 
       return `
         <div class="presta-card">
           <div class="presta-card-header">
-            <div class="presta-name">🧹 ${echapper(p.label || 'Sans nom')}</div>
+            <div class="presta-name">${echapper(p.label || t('prs.sans_nom'))}</div>
             <div class="presta-actions">
-              <a class="btn" href="${url}" target="_blank">👁 Voir</a>
-              <button class="btn btn-edit" data-id="${p.id}">✏️ Modifier</button>
-              <button class="btn btn-danger btn-delete" data-id="${p.id}">Supprimer</button>
+              <a class="btn" href="${url}" target="_blank">${echapper(t('prs.voir'))}</a>
+              <button class="btn btn-edit" data-id="${p.id}">${echapper(t('prs.modifier'))}</button>
+              <button class="btn btn-danger btn-delete" data-id="${p.id}">${echapper(t('prs.supprimer'))}</button>
             </div>
           </div>
           <div class="presta-meta">
-            <span class="presta-meta-item highlight">📅 ${visibilityDays} jours visibles</span>
-            <span class="presta-meta-item">⭐ Ratio ${LIB_PERIODE_RATIO[p.ratio_periode] || 'non réglé (depuis le début)'}</span>
+            <span class="presta-meta-item highlight">${echapper(t('prs.jours_visibles', { n: visibilityDays }))}</span>
+            <span class="presta-meta-item">${echapper(t('prs.ratio_carte', { periode: libPeriodeRatio(p.ratio_periode) || t('prs.ratio_non_regle') }))}</span>
             ${marqueNom}
             ${resumeRang(p)}
           </div>
           <div class="presta-link">
             <span>${url}</span>
-            <button class="btn-copy" data-url="${url}" title="Copier le lien">📋</button>
+            <button class="btn-copy" data-url="${url}" title="${echapper(t('prs.copier_lien_titre'))}">${echapper(t('prs.copier'))}</button>
           </div>
           <div style="font-size:11px;color:var(--text2);margin-bottom:6px;font-weight:500">${
-            (p.property_ids || []).length ? 'BIENS ASSIGNÉS' : 'TOUS LES BIENS'}</div>
+            echapper(t((p.property_ids || []).length ? 'prs.biens_assignes' : 'prs.tous_les_biens'))}</div>
           <div class="presta-props">${propTags}</div>
         </div>
       `
@@ -663,25 +777,25 @@
   function resumeRang(p) {
     const profilId = profilDuToken(p)
     if (!profilId) {
-      return '<span class="presta-meta-item" style="background:#FEE2E2;color:#991B1B">⚠ lien seul — aucun ménage assignable</span>'
+      return `<span class="presta-meta-item" style="background:var(--danger-soft);color:var(--danger-ink)">⚠ ${echapper(t('prs.lien_seul'))}</span>`
     }
     const miennes = liaisons.filter(l => l.provider_id === profilId && l.active !== false)
-    if (!miennes.length) return '<span class="presta-meta-item">Aucun bien attribué</span>'
+    if (!miennes.length) return `<span class="presta-meta-item">${echapper(t('prs.aucun_bien_attribue'))}</span>`
     // ⚠ C'est `requires_ack` qui dit ce qui lui arrive, pas le rang (§12.3) :
     // une suppléante rodée peut être assignée d'office sans être promue devant
     // la titulaire, et l'ancien libellé lui promettait le contraire.
     const ref = miennes.filter(l => l.requires_ack === false).length
     const sup = miennes.length - ref
     const bouts = []
-    if (ref) bouts.push(`d'office sur ${ref} bien${ref > 1 ? 's' : ''}`)
-    if (sup) bouts.push(`à confirmer sur ${sup}`)
-    return `<span class="presta-meta-item">👤 ${bouts.join(', ')}</span>`
+    if (ref) bouts.push(t('prs.office_sur', { n: ref }))
+    if (sup) bouts.push(t('prs.confirmer_sur', { n: sup }))
+    return `<span class="presta-meta-item">${echapper(bouts.join(', '))}</span>`
   }
 
   function renderPropCheckboxes() {
     const container = document.getElementById('prop-checkboxes')
     if (properties.length === 0) {
-      container.innerHTML = '<div style="font-size:12px;color:var(--text2)">Aucun bien trouvé</div>'
+      container.innerHTML = `<div style="font-size:12px;color:var(--text2)">${echapper(t('prs.aucun_bien_trouve'))}</div>`
       return
     }
     // ⚠ TROIS RÉGLAGES PAR BIEN, ET ILS NE DISENT PAS LA MÊME CHOSE :
@@ -707,24 +821,24 @@
             <label for="prop-${p.id}">${echapper(p.name)}</label>
           </div>
           <select class="form-input rang-select" id="ack-${p.id}" data-bien="${p.id}">
-            <option value="1" selected>Elle confirme</option>
-            <option value="0">D'office — elle reçoit sans confirmer</option>
+            <option value="1" selected>${echapper(t('prs.elle_confirme'))}</option>
+            <option value="0">${echapper(t('prs.office_option'))}</option>
           </select>
           <select class="form-input rang-num" id="rang-${p.id}" data-bien="${p.id}"
-                  aria-label="Rang sur ce bien" title="Le rang compte pour toutes : une personne qui confirme n'est sollicitée que si elle est classée avant la personne d'office (à rang égal, d'office gagne). Les personnes du même rang reçoivent la proposition en même temps ; le rang suivant ne l'est que si personne n'a accepté.">
-            <option value="1" selected>Rang 1</option>
-            <option value="2">Rang 2</option>
-            <option value="3">Rang 3</option>
+                  aria-label="${echapper(t('prs.rang_aria'))}" title="${echapper(t('prs.rang_titre'))}">
+            <option value="1" selected>${echapper(t('prs.rang_n', { n: 1 }))}</option>
+            <option value="2">${echapper(t('prs.rang_n', { n: 2 }))}</option>
+            <option value="3">${echapper(t('prs.rang_n', { n: 3 }))}</option>
           </select>
         </div>
         <div class="jours-ligne" id="jours-${p.id}">
-          <span class="jours-titre">Jours confiés</span>
+          <span class="jours-titre">${echapper(t('prs.jours_confies'))}</span>
           ${JOURS.map(j => `
             <label class="jour-case">
               <input type="checkbox" class="jour-${p.id}" value="${j.n}">
-              <span>${j.court}</span>
+              <span>${echapper(lettreDuJour(j.n))}</span>
             </label>`).join('')}
-          <button type="button" class="jour-tous" data-bien="${p.id}">tous</button>
+          <button type="button" class="jour-tous" data-bien="${p.id}">${echapper(t('prs.tous'))}</button>
         </div>
         <div class="jours-aide" id="aide-jours-${p.id}"></div>
       </div>
@@ -755,10 +869,15 @@
   // Convention 0 = dimanche … 6 = samedi — celle de `getUTCDay()` et du §12.7.
   // ⚠ Affichée du lundi au dimanche, parce que c'est ainsi qu'on lit une
   // semaine de travail ; la VALEUR, elle, reste la convention du moteur.
-  const JOURS = [
-    { n: 1, court: 'L' }, { n: 2, court: 'M' }, { n: 3, court: 'M' },
-    { n: 4, court: 'J' }, { n: 5, court: 'V' }, { n: 6, court: 'S' }, { n: 0, court: 'D' }
-  ]
+  const JOURS = [{ n: 1 }, { n: 2 }, { n: 3 }, { n: 4 }, { n: 5 }, { n: 6 }, { n: 0 }]
+  // ⚠ LES NOMS DES JOURS VIENNENT DE `Intl`, DANS LA LANGUE DE L'HÔTE (lot 2b).
+  // La lettre est la forme « narrow » : L M M J V S D en français — les lettres
+  // d'avant —, M T W T F S S en anglais, L M X J V S D en espagnol. Le 4 janvier
+  // 2026 est un dimanche : `n` jours plus tard, c'est le jour `n` du moteur.
+  const jourIntl = (n, forme) => new Intl.DateTimeFormat(langue(), { weekday: forme, timeZone: 'UTC' })
+    .format(new Date(Date.UTC(2026, 0, 4 + n, 12)))
+  const lettreDuJour = n => jourIntl(n, 'narrow')
+  const nomDuJour = n => jourIntl(n, 'long')
 
   // Un bien décoché n'a rien à régler : laisser les contrôles actifs laisserait
   // croire qu'on peut poser un rôle sur un bien qu'on retire.
@@ -790,9 +909,7 @@
         // proposition ». Ne le montrer qu'aux personnes qui confirment laissait
         // passer le geste le plus destructeur en silence.
         aide.textContent = (cb.checked && !jours.length)
-          ? (confirme
-              ? '⚠️ Aucun jour confié : elle ne recevra aucune proposition sur ce bien.'
-              : '⚠️ Aucun jour confié : elle ne recevra AUCUN ménage sur ce bien.')
+          ? '⚠ ' + t(confirme ? 'prs.av_aucun_jour' : 'prs.av_aucun_jour_office')
           : ''
         aide.style.display = aide.textContent ? '' : 'none'
       }
@@ -830,7 +947,8 @@
       // d'office, les ménages sont PROPOSÉS à qui est de garde ce jour-là, et ne
       // restent sans personne que si nul ne répond. Le dire autrement, c'est
       // faire craindre à l'hôte une panne qui n'existe pas.
-      ? `⚠️ ${manquants.map(p => echapper(p.name)).join(', ')} n'aura${manquants.length > 1 ? 'ont' : ''} plus personne d'office : les ménages y seront seulement proposés, et resteront sans personne si nul ne répond.`
+      ? '⚠ ' + echapper(t(manquants.length > 1 ? 'prs.av_plus_office_n' : 'prs.av_plus_office_1',
+                   { biens: manquants.map(p => p.name).join(', ') }))
       : ''
     zone.style.display = manquants.length ? '' : 'none'
   }
@@ -871,20 +989,9 @@
     // formulaire vide de cases est un contresens — il chercherait une case qui
     // n'existe pas. Le refus reste (il protege du perimetre vide), le motif
     // change. Constat de review.
-    if (!properties.length) {
-      return 'Vos biens n\'ont pas pu être chargés : rien ne peut être enregistré '
-           + 'sans eux, faute de quoi le périmètre de cette personne serait vidé. '
-           + 'Rechargez la page et réessayez.'
-    }
-    if (!biens.length) {
-      return 'Cochez au moins un bien. Un périmètre vide ne retire pas l\'accès : '
-           + 'il l\'ouvre à TOUS les biens du compte. Pour retirer cette personne, '
-           + 'utilisez « Supprimer ».'
-    }
-    if (biens.some(b => !b.uuid)) {
-      return 'Un des biens cochés n\'a pas pu être identifié. Rechargez la page et '
-           + 'réessayez : enregistrer maintenant écrirait deux périmètres différents.'
-    }
+    if (!properties.length) return t('prs.refus_biens_non_charges')
+    if (!biens.length) return t('prs.refus_aucun_bien')
+    if (biens.some(b => !b.uuid)) return t('prs.refus_bien_inconnu')
     return null
   }
 
@@ -991,10 +1098,10 @@
         })
       })
       const data = await res.json().catch(() => null)
-      if (!res.ok) { alert('Création impossible : ' + ((data && data.error) || res.status)); return }
+      if (!res.ok) { alert(t('prs.creation_impossible', { raison: (data && data.error) || res.status })); return }
 
       const profilId = data.profil && data.profil.id
-      if (!profilId) { alert('Création incomplète : profil introuvable.'); return }
+      if (!profilId) { alert(t('prs.creation_incomplete')); return }
 
       const okLiaisons = await enregistrerLiaisons(profilId, biens)
 
@@ -1011,18 +1118,18 @@
                     visibility_days: parseInt(document.getElementById('visibility-days').value),
                     ratio_periode: periodeChoisie() })
           .eq('user_id', currentSession.user.id).eq('token', jeton)
-        if (eMaj) alert('Prestataire créé, mais ses réglages d\'affichage n\'ont pas été enregistrés.')
+        if (eMaj) alert(t('prs.cree_sans_reglages'))
       } else {
-        alert('Prestataire créé, mais son lien n\'a pas pu être lu : réglages d\'affichage non enregistrés.')
+        alert(t('prs.cree_sans_lien'))
       }
 
       await rechargerTout()
       resetForm()
       // ⚠ Le succes ne s'annonce QUE s'il est complet : afficher « créé ! »
       // juste apres « ses biens n'ont pas pu etre enregistres » se contredit.
-      if (okLiaisons) showToast('✓ Prestataire créé !')
+      if (okLiaisons) showToast(t('prs.cree'))
     } catch (e) {
-      alert('Connexion impossible. Réessayez.')
+      alert(t('prs.err_connexion'))
     } finally {
       btn.disabled = false
     }
@@ -1069,8 +1176,7 @@
       // ⚠ Message NEUTRE : cette fonction sert a la creation, a la modification
       // ET a la suppression. « Le prestataire est cree » etait faux deux fois
       // sur trois — et absurde apres une suppression.
-      alert('Ses biens n\'ont pas pu être enregistrés : '
-            + ((data && data.error) || res.status) + '. Rouvrez sa fiche pour réessayer.')
+      alert(t('prs.biens_non_enregistres', { raison: (data && data.error) || res.status }))
       return false
     }
     // ⚠ « Sans référente » ne veut plus rien dire depuis le lot 3.3 : ce statut
@@ -1083,7 +1189,7 @@
       const noms = data.sans_referent
         .map(ref => (properties.find(p => p.id === ref) || {}).name || ref)
         .join(', ')
-      showToast(`⚠️ Personne d'office : ${noms}`)
+      showToast('⚠ ' + t('prs.personne_office', { biens: noms }))
     }
     return true
   }
@@ -1096,15 +1202,12 @@
   // paraissait couvert et ne l'etait pas.
   async function deletePrestataire(id) {
     if (!rapprochementSur) {
-      alert('Impossible de retirer un prestataire pour le moment : le lien avec les personnes '
-            + 'n\'a pas pu être établi. Rechargez la page et réessayez.')
+      alert(t('prs.retrait_impossible_rapprochement'))
       return
     }
     const ligne = prestataires.find(p => p.id === id)
     const profilId = ligne ? profilDuToken(ligne) : null
-    if (!confirm(profilId
-      ? 'Retirer ce prestataire ? Son lien cessera de fonctionner et il ne recevra plus de ménages.'
-      : 'Supprimer ce lien ? Il cessera de fonctionner.')) return
+    if (!confirm(t(profilId ? 'prs.confirmer_retrait' : 'prs.confirmer_suppr_lien'))) return
 
     // Le profil d'abord : `deactivate` supprime lui-meme la ligne
     // `public_tokens` (api/membres.js), donc l'ordre inverse laisserait une
@@ -1118,7 +1221,7 @@
       })
       if (!rp.ok) {
         const d = await rp.json().catch(() => null)
-        alert('Retrait impossible : ' + ((d && d.error) || rp.status))
+        alert(t('prs.retrait_impossible', { raison: (d && d.error) || rp.status }))
         return
       }
       // Ses liaisons aussi : sinon le moteur continue de la choisir — il ne lit
@@ -1128,13 +1231,12 @@
       // verra jamais.
       const coupees = await enregistrerLiaisons(profilId, [])
       if (!coupees) {
-        alert('Le prestataire est désactivé, mais ses biens n\'ont pas pu être libérés. '
-              + 'Rouvrez sa fiche et décochez ses biens, sinon des ménages continueront de lui être attribués.')
+        alert(t('prs.desactive_biens_non_liberes'))
       }
     }
 
     const { error } = await supabase.from('public_tokens').delete().eq('id', id).eq('user_id', currentSession.user.id)
-    if (error && !profilId) { alert('Erreur suppression : ' + error.message); return }
+    if (error && !profilId) { alert(t('prs.err_suppression', { raison: error.message })); return }
     await rechargerTout()
   }
 
@@ -1159,10 +1261,8 @@
     }
     // Un pouvoir sans participation ne veut rien dire : on le grise.
     pouvoir.disabled = !participe.checked || participe.disabled
-    etat.textContent = message || (participe.checked
-      ? ''
-      : 'Elle ne voit aucune question tant que vous ne l’y autorisez pas.')
-    etat.style.color = ton === 'erreur' ? '#b3261e' : ''
+    etat.textContent = message || (participe.checked ? '' : t('prs.eval_aucune'))
+    etat.style.color = ton === 'erreur' ? 'var(--danger)' : ''
   }
 
   async function chargerReglagesAvis (profil) {
@@ -1188,7 +1288,7 @@
       // ⚠ UN REFUS SE DIT : un membre au périmètre partiel voit pourquoi il ne
       // peut pas régler, au lieu de cases qui n'enregistrent rien.
       participe.disabled = true
-      peindreReglagesAvis(null, (d && d.erreur) || 'Réglages illisibles.', 'erreur')
+      peindreReglagesAvis(null, (d && d.erreur) || t('prs.reglages_illisibles'), 'erreur')
       return
     }
     participe.disabled = false
@@ -1210,7 +1310,7 @@
       // ⚠ L'ÉCRAN NE GARDE PAS UNE VALEUR QUE LE SERVEUR N'A PAS PRISE : on relit,
       // et si la relecture échoue aussi, on revient à la dernière valeur que le
       // serveur a confirmée.
-      const raison = (r.data && r.data.erreur) || 'Le réglage n’a pas pu être enregistré.'
+      const raison = (r.data && r.data.erreur) || t('prs.reglage_non_enregistre')
       const relu = await hsBus.demander('avis.reglages_prestataire', { profile_id: demande })
       if (reglagesAvis !== jeton) return
       const connu = relu.ok && relu.data && relu.data.ok !== false ? relu.data : jeton.etat
@@ -1219,7 +1319,7 @@
       return
     }
     participe.disabled = false
-    peindreReglagesAvis(r.data, 'Enregistré.')
+    peindreReglagesAvis(r.data, t('prs.enregistre'))
   }
 
   document.getElementById('eval-participe').addEventListener('change', (ev) =>
@@ -1239,7 +1339,7 @@
       ? p.ratio_periode : 'toujours'
     document.getElementById('form-section').style.display = 'block'
     document.getElementById('btn-show-form').style.display = 'none'
-    document.getElementById('form-title').textContent = 'Modifier le prestataire'
+    document.getElementById('form-title').textContent = t('prs.form_modifier')
 
     // Le profil derriere ce lien, s'il en a un. Les liens crees avant le lot 2.5
     // n'en ont pas : on le DIT plutot que d'afficher un rang qui n'existe pas.
@@ -1279,8 +1379,7 @@
         profil.permissions.self_availability === 'write'
       const aideDispo = document.getElementById('aide-self-dispo')
       if (aideDispo) {
-        aideDispo.textContent = droitConnu ? ''
-          : '⚠️ Ce réglage n\'a pas pu être lu : il ne sera pas modifié en enregistrant.'
+        aideDispo.textContent = droitConnu ? '' : '⚠ ' + t('prs.droit_illisible')
         aideDispo.style.display = droitConnu ? 'none' : ''
       }
       chargerDisponibilites(profil.id)
@@ -1346,7 +1445,7 @@
     majEtatDesRangs()
 
     const btn = document.getElementById('btn-create')
-    btn.textContent = 'Sauvegarder les modifications'
+    btn.textContent = t('prs.btn_sauver')
     btn.onclick = () => saveEdit(id)
   }
 
@@ -1428,7 +1527,7 @@
       })
       if (!rp.ok) {
         const d = await rp.json().catch(() => null)
-        alert('Modification impossible : ' + ((d && d.error) || rp.status))
+        alert(t('prs.modification_impossible', { raison: (d && d.error) || rp.status }))
         return
       }
     }
@@ -1476,7 +1575,7 @@
 
     // ⚠ LE VERDICT SE LIT AVANT `resetForm`, QUI REMET `editionEnCours` A NULL.
     // Le tester apres rendait `!editionEnCours` TOUJOURS vrai : chaque
-    // enregistrement reussi s'annoncait « ⚠️ Lien sans personne », et le toast de
+    // enregistrement reussi s'annoncait « ⚠ Lien sans personne », et le toast de
     // succes etait devenu inatteignable — exactement l'inverse de ce qu'on
     // corrigeait.
     const avaitProfil = !!editionEnCours
@@ -1491,11 +1590,7 @@
     // bien prises en compte » serait le meme mensonge que c6d0553.
     if (error) {
       await rechargerTout()
-      alert(avaitProfil
-        ? 'Enregistrement incomplet. Ses coordonnées et son périmètre sont bien pris en compte, '
-          + 'mais son nom affiché et ses réglages d\'affichage n\'ont pas pu être écrits : '
-          + error.message
-        : 'Enregistrement impossible, rien n\'a été modifié : ' + error.message)
+      alert(t(avaitProfil ? 'prs.enreg_incomplet' : 'prs.enreg_impossible', { raison: error.message }))
       return
     }
 
@@ -1513,17 +1608,15 @@
     // sans personne » etait remplace par « ✓ Prestataire modifie ! » avant meme
     // d'etre lu, si bien qu'un enregistrement qui n'avait rien pu rattacher
     // s'annoncait comme un succes.
-    if (!avaitProfil) showToast('⚠️ Lien sans personne : aucun ménage ne peut lui être assigné')
-    else if (ok) showToast('✓ Prestataire modifié !')
+    if (!avaitProfil) showToast('⚠ ' + t('prs.lien_sans_personne'))
+    else if (ok) showToast(t('prs.modifie'))
   }
 
   // Les quatre cles reconnues par lib/stats-avis.js. Une cinquieme valeur serait
   // refusee par la contrainte CHECK de la colonne — autant ne jamais l'envoyer.
   const PERIODES_RATIO = ['15j', '30j', '6mois', 'toujours']
-  const LIB_PERIODE_RATIO = {
-    '15j': 'sur 15 jours', '30j': 'sur 30 jours',
-    '6mois': 'sur 6 mois', 'toujours': 'depuis le début'
-  }
+  // Le libellé de chaque période, ou `null` pour une valeur hors de la liste.
+  const libPeriodeRatio = v => (PERIODES_RATIO.includes(v) ? t('prs.ratio_' + v) : null)
 
   function periodeChoisie() {
     const v = document.getElementById('ratio-periode')?.value
@@ -1532,7 +1625,8 @@
 
   // Ouvre ou coupe les deux coordonnees, avec le motif ecrit a cote. Un lien
   // sans profil n'a aucun writer pour `profiles` : rien ne pourrait y etre ecrit.
-  const AIDE_CONTACT = document.getElementById('aide-contact').innerHTML
+  // ⚠ LE TEXTE D'AIDE SE LIT À L'USAGE, plus en capturant le gabarit au
+  // chargement du script : la capture précédait la traduction (lot 2b).
   function coordonneesSaisissables(ouvert) {
     // ⚠ LES CASES SUIVENT LES CHAMPS. Un lien sans profil n'a aucun writer pour
     // `profiles` : une case qui n'enregistre rien ne doit pas etre cliquable,
@@ -1549,12 +1643,8 @@
     // separe — c'est deja la garde de `deletePrestataire`. Conseiller « recreez
     // le prestataire » sur une simple panne de lecture pousserait a detruire une
     // prestataire parfaitement fonctionnelle.
-    document.getElementById('aide-contact').innerHTML = ouvert ? AIDE_CONTACT
-      : !rapprochementSur
-        ? 'Le lien avec les personnes n\'a pas pu être établi : téléphone et email sont '
-          + 'momentanément non modifiables. Rechargez la page et réessayez.'
-        : 'Ce lien n\'est rattaché à aucune personne : ni téléphone ni email ne peuvent y être '
-          + 'enregistrés. Recréez le prestataire pour qu\'il puisse être prévenu et recevoir des ménages.'
+    document.getElementById('aide-contact').textContent = t(ouvert ? 'prs.aide_contact'
+      : !rapprochementSur ? 'prs.contact_rapprochement' : 'prs.contact_sans_profil')
   }
 
   // ─── LES DEUX CANAUX DE NOTIFICATION ──────────────────────────────────────
@@ -1605,20 +1695,18 @@
                    !canalTouche.sms && !canalTouche.email
     if (vierge) { zone.textContent = ''; return }
     const vides = []
-    if (etat.notify_sms && !etat.phone) vides.push('aucun numéro n\'est renseigné')
-    if (etat.notify_email && !etat.email) vides.push('aucune adresse e-mail n\'est renseignée')
+    if (etat.notify_sms && !etat.phone) vides.push(t('prs.av_sans_numero'))
+    if (etat.notify_email && !etat.email) vides.push(t('prs.av_sans_email'))
     const ouverts = (etat.notify_sms && etat.phone) || (etat.notify_email && etat.email)
 
     if (vides.length) {
-      zone.style.color = '#b45309'
-      zone.textContent = '⚠️ ' + vides.join(', et ') +
-        ' : rien ne partira par ce canal tant que la coordonnée manque.'
+      zone.style.color = 'var(--warn)'
+      zone.textContent = '⚠ ' + t('prs.av_coordonnee_manque', { manques: vides.join(t('prs.et_liste')) })
       return
     }
     if (!ouverts) {
-      zone.style.color = '#b45309'
-      zone.textContent = '⚠️ Aucun canal actif : elle ne verra un ménage qu\'en ouvrant ' +
-        'son lien. Une assignation en urgence sera muette.'
+      zone.style.color = 'var(--warn)'
+      zone.textContent = '⚠ ' + t('prs.av_aucun_canal')
       return
     }
     zone.textContent = ''
@@ -1643,23 +1731,20 @@
   // cases de droits pour se voir opposer un 400 sur la premiere.
   function refusDuNom({ avecProfil = true } = {}) {
     const n = nomSaisi()
-    if (!n.prenom) return 'Entrez le prénom du prestataire.'
+    if (!n.prenom) return t('prs.refus_prenom')
     // ⚠ UN LIEN SANS PROFIL N'A PAS DE NOM DE FAMILLE A ECRIRE. Rien n'y a de
     // writer pour `profiles` : seul le LIBELLE du lien part. Exiger le nom la
     // rendrait cette fiche definitivement non enregistrable — le blocage
     // retroactif exact qu'on refuse. Ces liens sont d'avant le lot 2.5, et le
     // bandeau au-dessus dit deja de recreer le prestataire.
     if (!avecProfil) return null
-    if (!n.nom) return 'Entrez le nom de famille du prestataire. ' +
-      'Un prénom seul ne suffit pas à la distinguer d\'une autre personne — ' +
-      'dans le planning, dans les avis, et dans le SMS qu\'elle reçoit.'
+    if (!n.nom) return t('prs.refus_nom')
     // ⚠ LE FILET, si la coupe proposee a ete defaite ou ignoree. Un prenom qui
     // se TERMINE deja par le nom compose un libelle a rallonge (« Regina Martin
     // Martin ») — visible dans la liste et dans l'en-tete de sa PWA. On le
     // refuse au lieu de l'ecrire.
     if (n.prenom.toLowerCase().endsWith(' ' + n.nom.toLowerCase())) {
-      return 'Le prénom contient déjà « ' + n.nom + ' » : enregistrer donnerait ' +
-        '« ' + [n.prenom, n.nom].join(' ') + ' ». Retirez-le du prénom.'
+      return t('prs.refus_nom_double', { nom: n.nom, complet: [n.prenom, n.nom].join(' ') })
     }
     return null
   }
@@ -1671,10 +1756,8 @@
     const zone = document.getElementById('aide-nom')
     if (!zone) return
     if (coupeProposee) {
-      zone.style.color = '#b45309'
-      zone.textContent = '⚠️ Ce nom était enregistré en un seul bloc. Nous l\'avons coupé ' +
-        'en prénom et nom — vérifiez la coupe avant d\'enregistrer, surtout si le prénom ' +
-        'est composé.'
+      zone.style.color = 'var(--warn)'
+      zone.textContent = '⚠ ' + t('prs.aide_coupe')
       return
     }
     // ⚠ SANS PROFIL, LE NOM NE VA PAS OU L'HOTE LE CROIT. Le telephone et
@@ -1686,14 +1769,12 @@
     // affiche « ce lien n'est rattache a aucune personne » a vide.
     if (lienSansProfil) {
       zone.style.color = 'var(--text2)'
-      zone.textContent = 'Ce lien n\'est rattaché à aucune personne : ce nom sert ' +
-        'd\'étiquette au lien, il n\'est pas enregistré comme identité.'
+      zone.textContent = t('prs.aide_lien_sans_profil')
       return
     }
     if (profil && !profil.nom) {
-      zone.style.color = '#b45309'
-      zone.textContent = '⚠️ Nom manquant sur cette fiche. Elle continue de fonctionner, ' +
-        'mais son nom de famille est demandé pour l\'enregistrer.'
+      zone.style.color = 'var(--warn)'
+      zone.textContent = '⚠ ' + t('prs.aide_nom_manquant')
       return
     }
     zone.textContent = ''
@@ -1792,7 +1873,7 @@
     document.getElementById('form-section').style.display = 'none'
     document.getElementById('btn-show-form').style.display = 'inline-flex'
     const btn = document.getElementById('btn-create')
-    btn.textContent = 'Créer et générer le lien'
+    btn.textContent = t('prs.btn_creer')
     btn.onclick = createPrestataire
     renderPropCheckboxes()
   }
@@ -1820,9 +1901,9 @@
   // des jours et une cadence ; le serveur produit le standard, et il nous rend
   // la forme relue (`jours`, `cadence`, `ancre`) pour que les cases se
   // recochent. C'est la décision gravée au §2 de la spec.
-  const JOURS_SEM = [{ n: 1, c: 'L' }, { n: 2, c: 'M' }, { n: 3, c: 'M' }, { n: 4, c: 'J' },
-                     { n: 5, c: 'V' }, { n: 6, c: 'S' }, { n: 0, c: 'D' }]
-  const NOMS_SEM = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
+  // Lettres et noms des jours : `lettreDuJour` et `nomDuJour`, dans la langue
+  // de l'hôte (voir `JOURS`).
+  const JOURS_SEM = JOURS
   const HORIZON_MOIS = 12
 
   // ⚠ L'ÉTAT EST CELUI DU SERVEUR, jamais une supposition locale. Chaque geste
@@ -1853,7 +1934,13 @@
     return isoJour(new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86400000)) }
   function moisDe(n) { const b = jourDe(AUJ())
     return new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth() + n, 1, 12)) }
-  const moisLisible = d => d.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  const moisLisible = d => d.toLocaleDateString(langue(), { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  // ⚠ UNE SEULE MAJUSCULE, EN TÊTE DU TITRE (recette du lot 2b, 17 décembre
+  // 2026). Le CSS `text-transform: capitalize` mettait une majuscule à CHAQUE
+  // mot : invisible en français et en anglais, mais l'espagnol écrit « diciembre
+  // de 2026 », et l'écran disait « Diciembre De 2026 ». Le titre se capitalise
+  // donc ici ; au milieu d'une phrase (`prs.horizon`), le mois reste en minuscule.
+  const titreMois = d => { const s = moisLisible(d); return s.charAt(0).toLocaleUpperCase(langue()) + s.slice(1) }
   function numSemaine(t) { const d = jourDe(t)
     const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
     x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7) + 3)
@@ -1961,7 +2048,7 @@
 
   async function chargerDisponibilites(profilId) {
     dispo = { profilId, regles: [], exceptions: [], conges: [], mois: 0, forceAlternee: false }
-    document.getElementById('dispo-recur').innerHTML = '<div class="dispo-vide">Chargement…</div>'
+    document.getElementById('dispo-recur').innerHTML = `<div class="dispo-vide">${echapper(t('prs.chargement'))}</div>`
     document.getElementById('dispo-months').innerHTML = ''
     await rechargerDispo()
   }
@@ -1981,7 +2068,7 @@
     // assignable partout.
     if (!ok || !data) {
       document.getElementById('dispo-recur').innerHTML =
-        '<div class="dispo-vide">⚠️ Ses jours n\'ont pas pu être lus. Rouvrez la fiche.</div>'
+        `<div class="dispo-vide">⚠ ${echapper(t('prs.jours_illisibles'))}</div>`
       document.getElementById('dispo-months').innerHTML = ''
       document.getElementById('dispo-conges').innerHTML = ''
       return false
@@ -2016,8 +2103,8 @@
       .filter(l => String(l.provider_id) === String(dispo.profilId) && l.active !== false)
       .map(l => ((properties || []).find(p => String(p.id) === String(l.property_id)) || {}).name)
       .filter(Boolean)
-    document.getElementById('vis-biens').textContent = sesBiens.length
-      ? ` — aujourd'hui : ${sesBiens.join(', ')}` : ' — elle ne reçoit aujourd\'hui les propositions d\'aucun bien'
+    document.getElementById('vis-biens').textContent = ' — ' + (sesBiens.length
+      ? t('prs.vis_biens_liste', { biens: sesBiens.join(', ') }) : t('prs.vis_biens_aucun'))
     const autres = (prestatairesProfils || [])
       .filter(p => String(p.id) !== String(dispo.profilId) && (p.actif !== false || vus.has(String(p.id))))
     // ⚠ DEUX MEMES PRENOMS SE DISTINGUENT (demande de Thierry) : prenom + initiale
@@ -2029,18 +2116,24 @@
     document.getElementById('vis-profils').innerHTML = autres.length
       ? autres.map(p => `<label class="vis-ligne"><input type="checkbox" data-vis="${echapper(p.id)}"` +
           `${vus.has(String(p.id)) ? ' checked' : ''}><span>${echapper(nomAffiche(p))}` +
-          `${p.actif === false ? ' (désactivée)' : ''}</span></label>`).join('')
-      : '<div class="dispo-vide">Aucune autre prestataire sur ce compte.</div>'
+          `${p.actif === false ? ' ' + echapper(t('prs.desactivee')) : ''}</span></label>`).join('')
+      : `<div class="dispo-vide">${echapper(t('prs.vis_aucune_autre'))}</div>`
     // ⚠ L'ETAT PAR DEFAUT EST DIT EN CLAIR : sans phrase, un bloc tout decoche
     // ne dit pas si c'est voulu ou si rien n'a encore ete regle.
     const noms = autres.filter(p => vus.has(String(p.id))).map(nomAffiche)
     const parts = []
-    if (v.par_bien === true) parts.push('les ménages de ses biens')
-    if (noms.length) parts.push('ceux de ' + noms.join(', '))
-    let etat = parts.length ? 'Elle voit aussi ' + parts.join(', et ') + ' — le bien, la date, l\'heure et le nom, rien d\'autre.'
-                            : 'Elle ne voit que ses propres ménages.'
-    if (v.regle_le) etat += ` Réglé le ${new Date(v.regle_le).toLocaleDateString('fr-FR')}` +
-                           (v.regle_par ? ` par ${v.regle_par}.` : '.')
+    if (v.par_bien === true) parts.push(t('prs.vis_part_biens'))
+    if (noms.length) parts.push(t('prs.vis_part_noms', { noms: noms.join(', ') }))
+    let etat = parts.length ? t('prs.vis_voit_aussi', { quoi: parts.join(t('prs.et_liste')) })
+                            : t('prs.vis_seulement')
+    if (v.regle_le) {
+      // ⚠ LE MOIS EN LETTRES (décision de Thierry du 17 décembre 2026, relecture 1
+      // du lot 2b, constat 6) : en chiffres, l'anglais écrit « 10/2/2026 » pour
+      // le 2 octobre, et un hôte européen lit « 10 février ».
+      const date = new Date(v.regle_le).toLocaleDateString(langue(), { day: 'numeric', month: 'long', year: 'numeric' })
+      etat += ' ' + (v.regle_par ? t('prs.vis_regle_le_par', { date, qui: v.regle_par })
+                                 : t('prs.vis_regle_le', { date }))
+    }
     document.getElementById('vis-etat').textContent = etat
   }
 
@@ -2052,24 +2145,24 @@
       const { ok, data } = await appelDispo('POST', { provider_id: dispo.profilId, action: 'reglerVisibilite',
         par_bien: parBien, profils_vus: profils })
       if (!ok) {
-        alert((data && data.error) || 'Le réglage n\'a pas pu être enregistré.')
+        alert((data && data.error) || t('prs.vis_non_enregistre'))
         // On repeint l'etat CONNU : les cases ne doivent pas mentir apres un refus.
         peindreVisibilite()
         return
       }
       dispo.visibilite = data.visibilite || dispo.visibilite
       peindreVisibilite()
-      showToast('✓ Réglage enregistré')
+      showToast(t('prs.reglage_enregistre'))
     })
   }
 
   function ligneJours(cle, jours, tag, classe) {
-    const t = tag
-      ? `<span class="dispo-tag ${classe}">${tag}</span>`
-      : `<span class="dispo-tag simple">Elle travaille</span>`
-    return `<div class="dispo-ligne-jours">${t}` + JOURS_SEM.map(j =>
+    const etiquette = tag
+      ? `<span class="dispo-tag ${classe}">${echapper(tag)}</span>`
+      : `<span class="dispo-tag simple">${echapper(t('prs.elle_travaille'))}</span>`
+    return `<div class="dispo-ligne-jours">${etiquette}` + JOURS_SEM.map(j =>
       `<label class="dispo-j ${classe}"><input type="checkbox" data-lot="${cle}" value="${j.n}"` +
-      `${jours.includes(j.n) ? ' checked' : ''}><span>${j.c}</span></label>`).join('') + '</div>'
+      `${jours.includes(j.n) ? ' checked' : ''}><span>${echapper(lettreDuJour(j.n))}</span></label>`).join('') + '</div>'
   }
 
   // La derniere modification faite PAR ELLE, si elle existe.
@@ -2081,11 +2174,11 @@
     if (Number.isNaN(d.getTime())) return ''
     // ⚠ EN HEURE DE PARIS : `created_at` est un INSTANT, et l'afficher en UTC
     // annonce 23 h la veille pour un geste fait a 1 h du matin.
-    const lisible = d.toLocaleString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric',
+    const lisible = d.toLocaleString(langue(), { day: 'numeric', month: 'long', year: 'numeric',
                                                 hour: '2-digit', minute: '2-digit',
                                                 timeZone: 'Europe/Paris' })
     return `<div class="dispo-ancre" style="color:var(--amber)">` +
-           `<span>✎ Jours modifiés par elle depuis son application, le ${echapper(lisible)}.</span></div>`
+           `<span>${echapper(t('prs.trace', { quand: lisible }))}</span></div>`
   }
 
   function peindreRecurrence() {
@@ -2095,11 +2188,11 @@
     if (!alt) {
       const simple = fusionner(reglesLisibles())
       h += ligneJours('A', simple ? simple.jours : [], '', '')
-      h += `<div><button type="button" class="btn-mini" id="btn-alt">Une semaine sur deux…</button></div>`
+      h += `<div><button type="button" class="btn-mini" id="btn-alt">${echapper(t('prs.btn_alt'))}</button></div>`
     } else {
       const { a, b } = lotsAB()
-      h += ligneJours('A', a ? a.jours : [], 'Semaine A', 'a')
-      h += ligneJours('B', b ? b.jours : [], 'Semaine B', 'b')
+      h += ligneJours('A', a ? a.jours : [], t('prs.semaine', { q: 'A' }), 'a')
+      h += ligneJours('B', b ? b.jours : [], t('prs.semaine', { q: 'B' }), 'b')
       // ⚠ L'ANCRAGE EST ÉCRIT, ET IL S'INVERSE D'UN CLIC. Sans cette phrase,
       // « une semaine sur deux » ne désigne rien : la règle s'ancre sur le jour
       // du clic, une date que personne ne voit. Deux prestataires réglées à
@@ -2107,10 +2200,9 @@
       // écran ne l'explique.
       const l = lundiDe(AUJ()), f = isoJour(new Date(jourDe(l).getTime() + 6 * 86400000))
       const q = regleParJour(AUJ()) || 'A'
-      h += `<div class="dispo-ancre"><span>Cette semaine est une <b>semaine ${q}</b> —
-            du ${dateLisible(l)} au ${dateLisible(f)} (n° ${numSemaine(AUJ())})</span>
-            <button type="button" class="dispo-lien" id="btn-inverser">c'est plutôt une semaine ${q === 'A' ? 'B' : 'A'}</button></div>`
-      h += `<div><button type="button" class="btn-mini" id="btn-simple">Revenir à toutes les semaines</button></div>`
+      h += `<div class="dispo-ancre"><span>${riche(t('prs.ancre', { q, du: dateLisible(l), au: dateLisible(f), num: numSemaine(AUJ()) }))}</span>
+            <button type="button" class="dispo-lien" id="btn-inverser">${echapper(t('prs.inverser', { q: q === 'A' ? 'B' : 'A' }))}</button></div>`
+      h += `<div><button type="button" class="btn-mini" id="btn-simple">${echapper(t('prs.btn_simple'))}</button></div>`
     }
     // ⚠ LA TRACE : QUI A REGLE CES JOURS, ET QUAND.
     // Depuis le 15 septembre 2026, la prestataire peut les regler depuis sa PWA.
@@ -2140,38 +2232,34 @@
     // l'écran affirmerait « aucune règle » sur quelqu'un qui en a une.
     const opaques = reglesOpaques()
     const avertOpaque = opaques.length
-      ? `<br><b style="color:var(--amber)">⚠️ ${opaques.length} règle(s) d'un format que cet écran ` +
-        'ne sait pas afficher comptent aussi. Elles seront remplacées au prochain enregistrement.</b>'
+      ? `<br><b style="color:var(--amber)">⚠ ${echapper(t('prs.regles_opaques', { n: opaques.length }))}</b>`
       : ''
     if (!act.length && !opaques.length) {
       // ⚠ LE PIÈGE, DIT LÀ OÙ ON LE TEND. « Aucune règle = disponible » est la
       // règle du moteur depuis le lot 3.1 : tout décocher ne la rend pas
       // indisponible, ça la rend disponible PARTOUT — l'inverse du geste.
-      hint.innerHTML = '<b style="color:var(--amber)">Aucun jour coché : elle est disponible TOUS les jours.</b> ' +
-        'Cochez ses jours de travail, ou cliquez directement les jours du calendrier.' + avertOpaque
+      hint.innerHTML = riche(t('prs.hint_aucun_coche'), 'color:var(--amber)') + avertOpaque
     } else if (!estAlternee()) {
       const tous = fusionner(act)
-      hint.innerHTML = (tous
-        ? 'Elle travaille ' + tous.jours.map(j => NOMS_SEM[j]).join(', ') +
-          '. Tous les autres jours sont comptés absents.'
-        : 'Aucun jour coché.') + avertOpaque
+      hint.innerHTML = echapper(tous
+        ? t('prs.hint_travaille', { jours: tous.jours.map(nomDuJour).join(', ') })
+        : t('prs.hint_aucun')) + avertOpaque
     } else {
       const { a, b } = lotsAB()
-      const dire = r => (r && r.jours.length) ? r.jours.map(j => NOMS_SEM[j]).join(', ') : 'aucun jour'
+      const dire = r => (r && r.jours.length) ? r.jours.map(nomDuJour).join(', ') : t('prs.aucun_jour')
       // ⚠ UN LOT VIDE SE DIT EN TOUTES LETTRES. « Semaine A cochée, semaine B
       // vide » veut dire : elle travaille une semaine sur deux et l'autre PAS DU
       // TOUT. C'est le cas d'usage — et le piège si l'on oublie de remplir B.
-      hint.innerHTML = `<b>Semaine A</b> : ${dire(a)} · <b>Semaine B</b> : ${dire(b)}. ` +
-        'La lettre est rappelée à gauche de chaque semaine du calendrier.' + avertOpaque
+      hint.innerHTML = riche(t('prs.hint_ab', { a: dire(a), b: dire(b) })) + avertOpaque
     }
   }
 
   function peindreMois() {
     const a = moisDe(dispo.mois), b = moisDe(dispo.mois + 1)
-    document.getElementById('dispo-titre').textContent = moisLisible(a) + ' — ' + moisLisible(b)
+    document.getElementById('dispo-titre').textContent = titreMois(a) + ' — ' + titreMois(b)
     document.getElementById('dispo-prec').disabled = dispo.mois === 0
     document.getElementById('dispo-suiv').disabled = dispo.mois >= HORIZON_MOIS - 1
-    document.getElementById('dispo-horizon').textContent = 'réglable jusqu\'en ' + moisLisible(moisDe(HORIZON_MOIS))
+    document.getElementById('dispo-horizon').textContent = t('prs.horizon', { mois: moisLisible(moisDe(HORIZON_MOIS)) })
 
     const alt = estAlternee()
     const auj = AUJ()
@@ -2186,10 +2274,10 @@
         premier.getUTCFullYear(), premier.getUTCMonth(), d, 12))))
       while (cellules.length % 7) cellules.push(null)
 
-      out += `<div class="dispo-mois"><h6>${moisLisible(premier)}</h6>` +
+      out += `<div class="dispo-mois"><h6>${echapper(titreMois(premier))}</h6>` +
              `<div class="dispo-grille${alt ? ' alt' : ''}">`
       if (alt) out += '<div class="dispo-sem"></div>'
-      out += JOURS_SEM.map(j => `<div class="dispo-dow">${j.c}</div>`).join('')
+      out += JOURS_SEM.map(j => `<div class="dispo-dow">${echapper(lettreDuJour(j.n))}</div>`).join('')
       for (let w = 0; w < cellules.length; w += 7) {
         const sem = cellules.slice(w, w + 7)
         if (alt) {
@@ -2203,9 +2291,8 @@
           const manuel = !c && (dispo.exceptions || []).some(x => String(x.date).slice(0, 10) === j)
           const cls = 'dispo-case' + (c ? ' conge' : (libre ? '' : ' off')) +
                       (j < auj ? ' passe' : '') + (j === auj ? ' auj' : '') + (manuel ? ' manuel' : '')
-          const titre = c ? ('Congé' + (c.motif ? ' — ' + c.motif : '') +
-                             ' : verrouillé, supprimez le congé pour le libérer')
-                          : (libre ? 'Elle travaille' : 'Elle est absente')
+          const titre = c ? (c.motif ? t('prs.case_conge_motif', { motif: c.motif }) : t('prs.case_conge'))
+                          : t(libre ? 'prs.elle_travaille' : 'prs.elle_absente')
           out += `<div class="${cls}" data-jour="${j}" title="${echapper(titre)}" ` +
                  `tabindex="${(j < auj || c) ? -1 : 0}"><span>${+j.slice(8, 10)}</span></div>`
         }
@@ -2215,11 +2302,11 @@
     document.getElementById('dispo-months').innerHTML = out
 
     document.getElementById('dispo-legende').innerHTML =
-      '<span><i style="background:var(--green-bg);border:1px solid var(--green)"></i>Elle travaille</span>' +
-      '<span><i style="background:#FBE9E6;border:1px solid #C0392B"></i>Elle est absente</span>' +
-      '<span><i style="background:var(--bg3);border:1px dashed var(--border2)"></i>Congé — verrouillé</span>' +
-      '<span><i style="background:var(--green-bg);border:1px solid var(--green)"></i>le point = réglé à la main</span>' +
-      (alt ? '<span><b style="color:var(--green)">A</b>/<b style="color:var(--amber)">B</b> à gauche de chaque semaine</span>' : '')
+      `<span><i style="background:var(--green-bg);border:1px solid var(--green)"></i>${echapper(t('prs.elle_travaille'))}</span>` +
+      `<span><i style="background:var(--danger-soft);border:1px solid var(--danger)"></i>${echapper(t('prs.elle_absente'))}</span>` +
+      `<span><i style="background:var(--bg3);border:1px dashed var(--border2)"></i>${echapper(t('prs.leg_conge'))}</span>` +
+      `<span><i style="background:var(--green-bg);border:1px solid var(--green)"></i>${echapper(t('prs.leg_point'))}</span>` +
+      (alt ? `<span><b style="color:var(--green)">A</b>/<b style="color:var(--amber)">B</b> ${echapper(t('prs.leg_ab'))}</span>` : '')
   }
 
   function peindreConges() {
@@ -2227,11 +2314,11 @@
     const liste = (dispo.conges || []).slice()
       .sort((a, b) => String(a.debut).localeCompare(String(b.debut)))
     zone.innerHTML = liste.length ? liste.map(c =>
-      `<div class="dispo-ligne"><span>✕ du <b>${dateLisible(c.debut)}</b> au <b>${dateLisible(c.fin)}</b>` +
+      `<div class="dispo-ligne"><span>${riche(t('prs.conge_ligne', { du: dateLisible(c.debut), au: dateLisible(c.fin) }))}` +
       `${c.motif ? ' — ' + echapper(c.motif) : ''}` +
-      `<span style="color:var(--text2)"> · ${c.source === 'prestataire' ? 'déclaré par elle' : 'posé par vous'}</span>` +
-      `</span><button type="button" class="btn-mini" data-conge="${c.id}">supprimer</button></div>`).join('')
-      : '<div class="dispo-vide">Aucun congé posé.</div>'
+      `<span style="color:var(--text2)"> · ${echapper(t(c.source === 'prestataire' ? 'prs.conge_par_elle' : 'prs.conge_par_vous'))}</span>` +
+      `</span><button type="button" class="btn-mini" data-conge="${c.id}">${echapper(t('prs.supprimer_min'))}</button></div>`).join('')
+      : `<div class="dispo-vide">${echapper(t('prs.aucun_conge'))}</div>`
     zone.querySelectorAll('[data-conge]').forEach(b =>
       b.addEventListener('click', () => retirerConge(b.dataset.conge)))
   }
@@ -2285,7 +2372,7 @@
       // resterait active pour toujours, invisible et sans issue par l'écran.
       for (const r of reglesActives()) {
         const { ok } = await appelDispo('POST', { provider_id: dispo.profilId, action: 'retirerRegle', id: r.id })
-        if (!ok) { alert('Ses jours n\'ont pas pu être modifiés. Rouvrez la fiche.'); await rechargerDispo(); return }
+        if (!ok) { alert(t('prs.jours_non_modifies')); await rechargerDispo(); return }
       }
       for (const lot of lots) {
         if (!lot.jours.length) continue          // une ligne vide = aucun jour, c'est légitime
@@ -2293,8 +2380,7 @@
           provider_id: dispo.profilId, action: 'poserRegle',
           jours: lot.jours, toutes_les_n_semaines: alt ? 2 : 1, depuis: lot.ancre })
         if (!ok) {
-          alert('Ses jours n\'ont pas pu être enregistrés : ' + ((data && data.error) || '') +
-                ' — rouvrez la fiche pour vérifier.')
+          alert(t('prs.jours_non_enregistres_verif', { raison: (data && data.error) || '' }))
           break
         }
       }
@@ -2314,12 +2400,12 @@
       // retirer-puis-poser, et deux chemins l'ignoraient.
       for (const r of reglesActives()) {
         const { ok } = await appelDispo('POST', { provider_id: dispo.profilId, action: 'retirerRegle', id: r.id })
-        if (!ok) { alert('Ses jours n\'ont pas pu être modifiés. Rouvrez la fiche.'); await rechargerDispo(); return }
+        if (!ok) { alert(t('prs.jours_non_modifies')); await rechargerDispo(); return }
       }
       if (joursA.length) {
         const { ok, data } = await appelDispo('POST', { provider_id: dispo.profilId, action: 'poserRegle',
           jours: joursA, toutes_les_n_semaines: vers ? 2 : 1, depuis: lundiDe(AUJ()) })
-        if (!ok) alert('Ses jours n\'ont pas pu être enregistrés : ' + ((data && data.error) || ''))
+        if (!ok) alert(t('prs.jours_non_enregistres', { raison: (data && data.error) || '' }))
       }
       // ⚠ LE MODE SURVIT À L'ABSENCE DE RÈGLE. Sans ce drapeau, basculer en
       // quinzaine sans aucun jour coché ne posait rien, donc `estAlternee()`
@@ -2328,8 +2414,8 @@
       // créer.
       dispo.forceAlternee = !!vers
       await rechargerDispo()
-      if (vers) showToast('Cochez les jours de la semaine B')
-      else if (joursA.length) showToast('Les jours de la semaine A sont conservés')
+      if (vers) showToast(t('prs.cochez_b'))
+      else if (joursA.length) showToast(t('prs.a_conserves'))
     })
   }
 
@@ -2346,7 +2432,7 @@
       const joursA = a ? a.jours : [], joursB = b ? b.jours : []
       for (const r of reglesActives()) {
         const { ok } = await appelDispo('POST', { provider_id: dispo.profilId, action: 'retirerRegle', id: r.id })
-        if (!ok) { alert('L\'inversion n\'a pas pu être enregistrée. Rouvrez la fiche.'); await rechargerDispo(); return }
+        if (!ok) { alert(t('prs.inversion_echec')); await rechargerDispo(); return }
       }
       // Ce qui était en A part sur la semaine SUIVANTE, ce qui était en B vient
       // sur celle-ci : les deux lignes échangent leur contenu.
@@ -2354,7 +2440,7 @@
         if (!jours.length) continue
         const { ok, data } = await appelDispo('POST', { provider_id: dispo.profilId, action: 'poserRegle',
           jours, toutes_les_n_semaines: 2, depuis: ancre })
-        if (!ok) { alert('L\'inversion n\'a pas pu être enregistrée : ' + ((data && data.error) || '')); break }
+        if (!ok) { alert(t('prs.inversion_echec_raison', { raison: (data && data.error) || '' })); break }
       }
       await rechargerDispo()
     })
@@ -2412,8 +2498,7 @@
               date: j, available: voulu })
           }
           if (!r.ok) {
-            alert('Ces jours n\'ont pas pu être enregistrés en entier : ' +
-                  ((r.data && r.data.error) || '') + ' — vérifiez le calendrier.')
+            alert(t('prs.plage_echec', { raison: (r.data && r.data.error) || '' }))
             break
           }
         }
@@ -2427,10 +2512,10 @@
     await geste(async () => {
       const du = document.getElementById('conge-du').value
       const au = document.getElementById('conge-au').value
-      if (!du || !au) return alert('Choisissez une date de début et une date de fin.')
+      if (!du || !au) return alert(t('prs.conge_dates'))
       const { ok, data } = await appelDispo('POST', { provider_id: dispo.profilId, action: 'poserConge',
         debut: du, fin: au, motif: document.getElementById('conge-motif').value.trim() })
-      if (!ok) return alert((data && data.error) || 'Le congé n\'a pas pu être enregistré.')
+      if (!ok) return alert((data && data.error) || t('prs.conge_echec'))
       // ⚠ LES DATES SE VIDENT AUSSI. Les laisser en place avec un bouton actif
       // invite au second clic — et `conges_plages` n'a volontairement aucune
       // contrainte d'unicité : le doublon serait accepté en silence.
@@ -2443,14 +2528,14 @@
       dispo.mois = Math.max(0, Math.min(HORIZON_MOIS - 1,
         (d.getUTCFullYear() - b.getUTCFullYear()) * 12 + (d.getUTCMonth() - b.getUTCMonth())))
       await rechargerDispo()
-      showToast('✓ Congé posé')
+      showToast(t('prs.conge_pose'))
     })
   }
 
   async function retirerConge(id) {
     await geste(async () => {
       const { ok, data } = await appelDispo('POST', { provider_id: dispo.profilId, action: 'retirerConge', id })
-      if (!ok) return alert((data && data.error) || 'Le congé n\'a pas pu être retiré.')
+      if (!ok) return alert((data && data.error) || t('prs.conge_retrait_echec'))
       await rechargerDispo()
     })
   }
@@ -2460,7 +2545,7 @@
     if (!m) return String(d || '')
     // ⚠ En UTC : une date de calendrier lue en heure locale se décale d'un jour
     // à l'ouest de Greenwich — le piège déjà corrigé deux fois dans ce dépôt.
-    return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString('fr-FR',
+    return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(langue(),
       { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
   }
 
@@ -2550,7 +2635,7 @@
       // une panne ferait croire a l'hote que c'est son reglage — et il repartirait
       // sans rien changer, en croyant l'avoir verifie.
       champ.disabled = true
-      etat.textContent = 'Réglage non lisible pour le moment. Rechargez la page.'
+      etat.textContent = t('prs.retrait_illisible')
       return
     }
     champ.disabled = false
@@ -2569,7 +2654,7 @@
     if (!Array.prototype.some.call(champ.options, o => Number(o.value) === heures)) {
       const opt = document.createElement('option')
       opt.value = String(heures)
-      opt.textContent = `${heures} h avant`
+      opt.textContent = t('prs.retrait_h', { n: heures })
       champ.appendChild(opt)
     }
     champ.value = String(heures)
@@ -2582,7 +2667,7 @@
     const etat = document.getElementById('retrait-etat')
     const heures = parseInt(champ.value, 10)
     if (!Number.isFinite(heures)) return
-    etat.textContent = 'Enregistrement…'
+    etat.textContent = t('prs.enregistrement')
     const { error } = await supabase.from('menage_reglages')
       .upsert({ user_id: currentSession.user.id, retrait_delai_heures: heures,
                 updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
@@ -2595,15 +2680,13 @@
       // exactement le « il repart en croyant avoir verifie » que ce bloc existe
       // pour empecher.
       await chargerReglageRetrait(true)
-      etat.textContent = 'Non enregistré : ' + error.message
+      etat.textContent = t('prs.non_enregistre', { raison: error.message })
       return
     }
-    etat.textContent = heures === 0
-      ? '✓ Vos prestataires peuvent se retirer jusqu\'au dernier moment.'
-      : `✓ Vos prestataires peuvent se retirer jusqu'à ${heures} h avant le ménage.`
+    etat.textContent = heures === 0 ? t('prs.retrait_ok_0') : t('prs.retrait_ok', { n: heures })
   }
 
-  function showToast(msg = '✓ Lien copié !') {
+  function showToast(msg = t('prs.lien_copie')) {
     const toast = document.getElementById('copy-toast')
     toast.textContent = msg; toast.classList.add('show')
     setTimeout(() => toast.classList.remove('show'), 2000)

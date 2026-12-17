@@ -415,7 +415,9 @@ export function fraicheurAffichee (fiche, maintenant = Date.now()) {
 // besoin de la CLÉ DU PARTENAIRE pour lister les canaux ; la fiche ne la descend
 // pas, et ce lot ne commencera pas à la faire circuler. La page des connexions,
 // elle, la connaît déjà : on lui passe l'UUID du bien, et elle ouvre l'assistant
-// sur le bon logement.
+// sur le bon logement. Depuis les Réglages V5 (étape 2a, décision Q6 de Thierry
+// du 8 décembre 2026), c'est Réglages › Connexions, qui ouvre l'assistant sans
+// afficher de liste.
 //
 // ⚠ UNE SEULE ACTION POUR LE BLOC, pas une par canal : l'assistant traite déjà
 // chaque plateforme à l'intérieur, et une action par ligne ferait trois chemins
@@ -427,7 +429,7 @@ export function connecterHtml (fiche, outils, { peutModifier = false } = {}) {
   const cle = (noms && noms.length) ? 'fiche.connexions_gerer' : 'fiche.connecter'
   const id = encodeURIComponent((fiche.bien || {}).id || '')
   return `<p class="fic-liens"><a class="btn btn--secondary" data-bind="connecter"
-    href="/pages/connexions?bien=${esc(id)}">${icone('i-link', 'icon')}<span>${esc(t(cle))}</span></a></p>`
+    href="/settings?onglet=connexions&amp;bien=${esc(id)}">${icone('i-link', 'icon')}<span>${esc(t(cle))}</span></a></p>`
 }
 
 export function venteHtml (fiche, outils, { peutModifier = false } = {}) {
@@ -781,9 +783,18 @@ export function accueilHtml (fiche, outils, { enEdition = null, peutModifier = t
   // refuse d'écrire pour lui (`api/ecran/connaissance.js`, biens vivants
   // seulement), et le crayon menait à « Seul le titulaire… », un refus faux.
   const modifiable = peutModifier && !(fiche.bien && fiche.bien.archive_le)
-  const lignes = (a.faits || []).map(f => (modifiable && enEdition === f.cle
+  // ⚠ « AIRBNB EN VENTE » VIENT DE LA RÈGLE DES PASTILLES, IMPORTÉE (canal
+  // actif ET mappé pour ce bien) : l'avertissement des 16:00 ne s'affiche que
+  // là où l'annonce se vend vraiment (spec heures-logement §2.1). Canaux non
+  // lus : pas d'avertissement — on ne prévient pas sur un canal qu'on ignore.
+  const airbnbActif = (pastillesDesCanaux(fiche.canaux) || [])
+    .some(p => /airbnb/i.test(String(p.ota || '')) && p.etat === 'vente')
+  // ⚠ UN LOGEMENT ARCHIVÉ N'EST PAS « À COMPLÉTER » (spec heures-logement
+  // §2.1) : il ne loue plus, et rien ne s'y complète — il montre le défaut.
+  const archive = !!(fiche.bien && fiche.bien.archive_le)
+  const lignes = (a.faits || []).map(f => (archive && f.aCompleter ? { ...f, aCompleter: false } : f)).map(f => (modifiable && enEdition === f.cle
     ? editeurInfoHtml(f, { t, esc })
-    : ligneInfoHtml(f, { t, esc, peutModifier: modifiable })))
+    : ligneInfoHtml(f, { t, esc, peutModifier: modifiable, airbnbActif })))
   return `<p class="fic-aide caption">${esc(t('fiche.accueil_aide'))}</p>
     <div class="kb-faits" data-bind="accueil">${lignes.join('')}</div>
     <p class="fic-erreur caption" data-bind="accueil-erreur" role="alert" hidden></p>`
@@ -1161,8 +1172,11 @@ export function facturationBlocHtml (fiche, outils) {
 
 // ─── 7. Réglages ────────────────────────────────────────────────────────────
 //
-// ⚠ LECTURE ET LIEN SEULEMENT (spec §3.7). La serrure se règle dans son app,
-// la taxe dans la sienne : « la configuration d'une APP vit DANS l'app ».
+// ⚠ LECTURE ET LIEN SEULEMENT (spec §3.7), À UNE EXCEPTION PRÈS : les codes
+// d'accès de la serrure (Réglages V5, étape 3, décision Q1 de Thierry — « sur
+// la fiche du logement »), ouverts dans leur fenêtre. La clé Seam reste dans
+// Réglages › Connexions, la taxe dans son app : « la configuration d'une APP
+// vit DANS l'app ».
 //
 // ⚠ ET LE BARÈME SEUL POUR LA TAXE (décision de Thierry, 20 octobre 2026) : les
 // montants collectés restent sous `facturation`, hors de cette fiche.
@@ -1184,8 +1198,23 @@ export function reglagesHtml (fiche, outils, refuses = []) {
   if (refuse('serrures')) { /* refusé : rien, pas même un message */ }
   else if (!Array.isArray(fiche.serrures)) morceaux.push(nonLu('fiche.serrure_non_lue', outils))
   else if (!fiche.serrures.length) morceaux.push(`<div class="fic-ligne"><span class="fic-ligne__cle caption">${esc(t('fiche.serrure'))}</span><span class="fic-ligne__val fic-muet">${esc(t('fiche.serrure_aucune'))}</span></div>`)
-  else morceaux.push(`<div class="fic-ligne"><span class="fic-ligne__cle caption">${esc(t('fiche.serrure'))}</span>`
-    + `<span class="fic-ligne__val">${esc(t('fiche.serrure_n', { n: fiche.serrures.length }))}</span></div>`)
+  else {
+    morceaux.push(`<div class="fic-ligne"><span class="fic-ligne__cle caption">${esc(t('fiche.serrure'))}</span>`
+      + `<span class="fic-ligne__val">${esc(t('fiche.serrure_n', { n: fiche.serrures.length }))}</span></div>`)
+  }
+
+  // ⚠ LES CODES D'ACCÈS VIVENT ICI DEPUIS L'ÉTAPE 3 DES RÉGLAGES V5 (Q1) : la
+  // fenêtre (shared/serrures-vue.js) se charge au clic. Le bouton suit le droit
+  // `reservations` EN ÉCRITURE SEUL (Q11, Q13 — Thierry, 9 décembre 2026), pas
+  // le bloc des serrures ci-dessus, gardé par `reglages` : un membre
+  // « réservations seulement » le voit, sans voir la ligne « Serrure ». C'est le
+  // SERVEUR qui dit s'il a une serrure à gérer (`codes_acces`, périmètre Q12
+  // compris) ; le droit de l'écran n'est que la seconde garde, et api/serrures.js
+  // refuse en 403 de toute façon.
+  if (outils.peutCodes === true && fiche.codes_acces === true) {
+    morceaux.push(`<div class="fic-publier"><button type="button" class="btn btn--secondary" data-bind="codes">`
+      + `${esc(t('fiche.codes'))}</button></div>`)
+  }
 
   if (refuse('taxe')) { /* refusé : rien */ }
   else if (fiche.taxe == null) morceaux.push(nonLu('fiche.taxe_non_lue', outils))
@@ -1263,6 +1292,9 @@ export function ficheHtml (fiche, outils, droits = {}) {
   const refs = Array.isArray(fiche.refuses) ? fiche.refuses : []
   const o = { ...outils,
     peutPublier,
+    // Les codes d'accès demandent le même droit que « Publier mes prix » :
+    // `reservations` en écriture sur ce logement (Réglages V5, étape 3).
+    peutCodes: peutPublier,
     avisIndisponibles: inds.includes('avis'),
     // ⚠ UN FAIT DATÉ PARTIEL SE DIT (revue de 5c0d759). Le serveur pose
     // `indisponibles: ['fait_date']` quand il a pu affirmer une FERMETURE mais

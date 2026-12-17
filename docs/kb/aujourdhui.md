@@ -30,7 +30,7 @@ appels qui restent, et ce qu'ils portent :
 
 | appel | ce qu'il porte | jusqu'à quand |
 |---|---|---|
-| `GET /api/ecran/aujourdhui` | biens, à valider, alarmes, état du code, fils existants, notes, les 4 compteurs | — |
+| `GET /api/ecran/aujourdhui` | biens, à valider, alarmes, **dates d'événement à préciser** (4d, étape 3), état du code, fils existants, notes, les 4 compteurs | — |
 | `GET /api/menages?from=&to=+400` | arrivées, départs, occupé ce soir, prochaine arrivée, ménages | lot (d) : devient `/api/ecran/menages` |
 | `GET /api/yield` ×2 par bien | CA 30 j, occupation, min/max mensuels | lot (c) : tables de résumé |
 
@@ -54,7 +54,8 @@ sortie par un seul geste partagé, `purgerCachesLocaux` : déconnexion, autre
 utilisateur sur le poste, suppression de compte, et les deux boutons de la page
 d'invitation — « rejoindre » et « ce n'est pas moi »). Il ne garde QUE la liste des biens, les notes et les quatre
 compteurs — ce qui ne périme pas en une heure. Sont retirés **à l'écriture** :
-l'état du code d'accès, les alarmes, **les tâches** (elles portent le code
+l'état du code d'accès, les alarmes, **les dates d'événement à préciser** (une
+alerte éteinte par l'hôte ne doit pas revenir du cache), **les tâches** (elles portent le code
 d'accès en clair dans `summary` et `suggested_reply`), les arrivées, les fils,
 et **le compte de surréservation** — un champ à l'intérieur d'un bloc gardé,
 que l'interdit 2 nomme. Le premier affichage ne rend donc ni « À valider » ni le sous-titre
@@ -64,7 +65,7 @@ faux.
 | Bloc | Source | Règle |
 |---|---|---|
 | Biens | `properties`, **par `/api/ecran/aujourdhui`** (périmètre appliqué explicitement, `properties.id` borné en UUID) | Pas `/api/channel-property`, qui interroge Beds24 en direct. La page ne lit plus aucune table directement, sauf `profiles` pour le prénom (dette connue). |
-| Arrivées, départs, occupé ce soir, prochaine arrivée | `GET /api/menages?from=<jour>&to=<jour+400>` — **le seul appel métier qui reste hors de l'écran**, jusqu'au lot (d) | Réservations actives uniquement (annulations et blocages exclus). Nuits = départ − arrivée. Heure = `properties.checkin_time` / `checkout_time` du bien. |
+| Arrivées, départs, occupé ce soir, prochaine arrivée | `GET /api/menages?from=<jour>&to=<jour+400>` — **le seul appel métier qui reste hors de l'écran**, jusqu'au lot (d) | Réservations actives uniquement (annulations et blocages exclus). Nuits = départ − arrivée. Heure = `properties.checkin_time` / `checkout_time` du bien. Quand le **serveur** refuse le droit **Ménages** (403 de l'endpoint, ou `menages` dans `refuses` de l'appel d'écran — jamais le seul `peutLire` du navigateur, qui répond faux aussi quand les droits sont illisibles), le bloc dit « Vous n’avez pas accès aux arrivées et départs de ce compte » (`today.no_access`) ; « Lecture impossible » (`today.unavailable`) reste aux vraies pannes — décision de Thierry du 17 décembre 2026. |
 | Ménage d'un départ | même réponse : `menages` + `prestataires` (champ `prenom`) | « ménage après le départ de {checkout_time} » ; aucune heure de ménage n'existe. Clé composite bien et réservation. Le tour : `proposee_a` fait foi, `offered_to` seulement pour une ligne d'avant la bascule (même règle que `tourDe` du planning). Une proposition en cours n'est jamais « sans prestataire ». |
 | Code d'accès d'une arrivée | **`/api/ecran/aujourdhui`**, bloc `etats_arrivee` | Le verdict vit dans `lib/ecran/etat-du-code.js`, **partagé** avec `api/messages.js` — jamais recopié. « envoyé » seulement si un message sortant contient le code. ⚠ L'accueil n'appelle PLUS `/api/messages` : il payait 18 requêtes et 437 212 octets (42 % du poids de la page) pour ce seul champ. La lecture est bornée aux arrivées du jour et du lendemain, et aux **couples bien + réservation** — un identifiant Beds24 est numérique et n'est unique que par bien. Jamais servi depuis le cache (interdit 2). |
 | À valider | `agent_tasks`, statut `pending` ou `pending_validation`, **par `/api/ecran/aujourdhui`** (plafond 200, annoncé dans `tronquees` — le compte de Thierry porte 222 tâches ouvertes, la liste est donc déjà plafonnée) | Même population que la messagerie, **restreinte aux séjours À VENIR ou EN COURS** (décision de Thierry du 11 octobre 2026, qui resserre celle du 10 — la clause « dernier message < 7 jours » est retirée : un séjour terminé ne produit plus de « message à traiter », même si l'échange est récent). Le badge Messages compte les seules `pending_validation` ouvertes. |
@@ -252,3 +253,24 @@ Spec et décisions de Thierry : `docs/specs/spec-revenus-comparables.md` §7.
   « n'est plus retenu ».
 - **Dette préexistante 157** (spec §7.8, `docs/kb/dettes-v1.md`) : la lecture
   de la bande garde `.limit(5000)` contre un plafond PostgREST de 1 000 lignes.
+
+## Les dates d'événement à préciser (sous-lot 4d, étape 3, 8 décembre 2026)
+
+Bloc `dates_a_preciser` de `GET /api/ecran/aujourdhui` : les éditions d'un
+événement à date variable dont les dates sont encore **probables** et dont le
+**rappel est arrivé**, et dont la période **n'est pas finie**
+(`yield_events.dates_probables`, `rappel_le ≤ aujourd'hui ≤ date_fin`).
+Droits **`reglages` et `reservations` en lecture** (celui de l'événement, et
+celui de la page des événements où mène la carte) ; borné au
+périmètre en **UUID** (`yield_events.property_id` est un `uuid`) ; les **biens
+archivés** écartés par une seconde lecture, faite **seulement** s'il y a une
+ligne ; plafond de 25, annoncé dans `tronquees`. `null` = droit refusé ou
+lecture en échec (nommée dans `indisponibles`), jamais « aucune ».
+
+La page les montre dans la **zone des alertes**, après les alarmes, **sans
+bouton d'acquittement** : la carte (« Préciser les dates », ou « Voir
+l'événement » pour qui ne peut pas écrire) mène à l'édition
+(`/apps/yield/evenements?bien=…&evenement=…`), et c'est l'**état de
+l'événement** qui l'éteint — resserrer ses dates, ou « les dates sont les
+bonnes » (décision 5 de Thierry : « jusqu'à ce que l'hôte ait agi »). Détail :
+`docs/kb/evenements-yield.md` §10.

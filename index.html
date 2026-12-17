@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>HôteSmart — L'IA qui répond à vos voyageurs pendant que vous dormez</title>
   <meta name="description" content="L'IA française qui gère les messages voyageurs, les codes d'accès et les ménages. Connectée à Airbnb et Booking. De 1 bien à toute une conciergerie. Essai gratuit 15 jours.">
+  <!-- ⚠ LE MANIFESTE EST ANNONCÉ ICI, EN DUR (PWA lot 5, application du Play
+       Store). Ailleurs, c'est shared/nav.js qui le pose — mais seulement sur
+       les écrans réservés aux comptes connectés. Un outil qui arrive sans
+       session (PWABuilder, qui fabrique l'application Android) tombait sur
+       cette page ou sur la connexion, et n'y trouvait aucun manifeste. Mêmes
+       valeurs que nav.js, et tests/pwa-manifeste-accueil.test.js les compare. -->
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
   <!-- ⚠ SYNCHRONE, EN TETE DU HEAD, AVANT LA FEUILLE DE STYLE. Un visiteur deja
        connecte ne doit pas voir la landing. Le test porte sur le SEUL
        localStorage : charger supabase-js pour le poser coutait 9 requetes et
@@ -17,6 +24,14 @@
        /login. C'est le comportement voulu. -->
   <script>
     (function () {
+      // ⚠ L'APPLICATION ANDROID SE NOTE AVANT TOUT RENVOI (dette 197). Le lien
+      // de confirmation d'un changement d'e-mail arrive ICI (voir plus bas) :
+      // ouverte en premier dans l'application, cette page est le seul document
+      // dont le référent dit `android-app://…`, et le renvoi vers l'accueil
+      // connecté le perdrait. Même règle que shared/app-android.js, tenue par
+      // tests/app-android-renvois.test.js ; sa propre exception, rattrapée.
+      try { var r = String(document.referrer || ''), a = 'android-app://com.hotesmart.app'; if (r === a || r.indexOf(a + '/') === 0) sessionStorage.setItem('hs_app_android', '1') } catch (e) {}
+
       // ⚠ LE RETOUR D'AUTHENTIFICATION SE DECIDE AVANT DE TOUCHER AU STOCKAGE.
       // La confirmation d'inscription (`signUp`, pages/login.html) et le
       // changement d'e-mail (`updateUser({ email })`, pages/compte.html) ne

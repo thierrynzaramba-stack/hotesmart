@@ -52,6 +52,11 @@ async function monter ({ push = PRET, mod = moduleFactice(), apercu = false } = 
   const dom = new JSDOM(HTML, { url, runScripts: 'outside-only' })
   const w = dom.window
   w.alert = () => {}
+  // ⚠ LA RELECTURE TOUTES LES 5 MINUTES (spec-menages-relecture-auto.md) pose un
+  // `setInterval` : celui de jsdom garde le processus vivant, et le fichier ne
+  // finissait plus. Ce banc ne l'éprouve pas — `tests/pwa-presta-relecture-auto.test.js`
+  // le fait — donc il n'arme rien.
+  w.setInterval = () => 0
   w.matchMedia = q => ({ matches: false, media: q, addEventListener () {}, removeEventListener () {}, addListener () {}, removeListener () {} })
   Object.defineProperty(w.navigator, 'onLine', { value: true, configurable: true })
   w.__modPush = mod
@@ -174,7 +179,13 @@ test('LE TEST QUI COMPTE : au retour sur la page, une carte « bloquées » se r
   assert.deepEqual(mod.appels, ['etat'])
   assert.doesNotMatch($('notif-etat').textContent, /bloquées/)
   assert.equal(visible($('notif-activer')), true, 'le bouton Recevoir est revenu')
-  assert.deepEqual(reseau, [], 'aucun appel réseau')
+  // ⚠ DEPUIS LE 9 DÉCEMBRE 2026, LE RETOUR DANS L'APP RELIT SES MÉNAGES ET SES
+  // JOURS (spec-menages-relecture-auto.md, décision de Thierry) : ces deux
+  // lectures-là sont attendues. Ce que ce test garde ne change pas — la carte
+  // des notifications, elle, se relit SANS appel réseau.
+  const relecture = ['/api/menages-public?token=jeton-test',
+                     '/api/menages-public?action=disponibilites&token=jeton-test']
+  assert.deepEqual(reseau.filter(u => !relecture.includes(u)), [], 'aucun appel réseau pour la carte')
 
   // Contre-épreuve : hors de « bloquée », un retour ne repeint rien — le
   // message d'un refus reste en place.

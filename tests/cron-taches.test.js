@@ -41,7 +41,12 @@ const TACHES = [
   'poll_avis_beds24', 'classification_avis',
   'detection_messages', 'rattacher_menages', 'sync_menages', 'expirer_offres',
   'propositions_dues', 'relance_validation', 'tentatives_bloquees',
-  'purge_tentatives', 'pilote_yieldflow',
+  'purge_tentatives',
+  // ⚠ AJOUTEE LE 7 DECEMBRE 2026 (sous-lot 4d, etape 2) : le retour seul des
+  // evenements a date fixe, une fois par jour de Paris. JUSTE AVANT le pilote,
+  // et c'est voulu : l'edition creee le matin est tarifee dans le meme passage.
+  'retour_evenements',
+  'pilote_yieldflow',
   // 28 octobre 2026 — le releve mensuel des comparables
   // (spec-revenus-comparables). Place APRES le pilote, comme lui une tache
   // a cadence lente qui ne traite qu'UN bien par passage.
@@ -71,6 +76,12 @@ const TACHES = [
   // 25 s, et le plafond de cout decide par Thierry (10 par passage, 100 par
   // jour, zero si la file est vide).
   'traduction_avis',
+  // ⚠ AJOUTEE LE 10 DECEMBRE 2026 (spec-messages-traduction.md §4.2) : les
+  // traductions des messages, reprise des sejours en cours et a venir
+  // comprise. Juste apres les avis, AVANT le dispatch, budget mur de 12 s,
+  // plancher de 25 s, et le plafond de cout decide par Thierry (10 par
+  // passage, 200 par jour, zero si la file est vide).
+  'traduction_messages',
   'dispatch_changements',
   // Dette 59, 19 octobre 2026 — la seule entree neuve de ce lot.
   'releve_canaux'

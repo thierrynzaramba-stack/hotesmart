@@ -27,6 +27,9 @@ const Module = require('node:module')
 // Les libelles se lisent sur le VRAI module, avant que le double le remplace.
 const { LABELS, SANS_SMS, texteSms } = require('../lib/founder-notify')
 const { OU_REMPLIR } = require('../lib/balises')
+// Le module du rejeu, VRAI, avant son double : `estLimiteDeDebit` reste le
+// vrai classement ; seul le compteur (qui lit la base) est double.
+const VRAI_ENVOI_OTA = require('../lib/envoi-ota')
 
 const MODELE = {
   id: 'tmpl-1', lock_id: 'lock-1', event_type: 'menage_done', active: true,
@@ -48,9 +51,11 @@ function charger ({
   // Review 3, constat 2 : plusieurs modeles de code actifs.
   modeles = null,
   // Dette 141 : le comportement de la plateforme d'alerte, par type.
-  alerte = null
+  alerte = null,
+  // Refus « trop de requetes » (1er decembre 2026) : ce que rend le compteur.
+  rejeu = { reessayer: false, refus: null, motif: 'compte_illisible' }
 } = {}) {
-  const vus = { envois: [], alertes: [], taches: [], ordre: [], reseau: 0 }
+  const vus = { envois: [], alertes: [], taches: [], ordre: [], reseau: 0, rejeux: [], fils: [] }
   const table = (nom) => {
     const q = {
       select () { return q }, eq () { return q }, neq () { return q }, in () { return q },
@@ -59,6 +64,9 @@ function charger ({
       update (row) { if (nom === 'access_codes' && row.status === 'active') vus.ordre.push('actif'); return q },
       insert (row) {
         if (nom === 'agent_tasks') vus.taches.push(row)
+        // La ligne du fil legacy, avec le nombre d'envois deja faits : c'est
+        // ce qui dit si elle a ete ecrite avant ou apres l'envoi.
+        if (nom === 'conversations') vus.fils.push({ ...row, envoisAvant: vus.envois.length })
         return Promise.resolve({ data: null, error: null })
       },
       upsert () { return Promise.resolve({ data: null, error: null }) },
@@ -109,6 +117,10 @@ function charger ({
     }
   })
   doubler('lib/alert-notify.js', { alertMissingAccessCode: async () => {} })
+  doubler('lib/envoi-ota.js', {
+    ...VRAI_ENVOI_OTA,
+    reessaierApresLimite: async (ctx) => { vus.rejeux.push(ctx); return rejeu }
+  })
   delete require.cache[require.resolve('../lib/cles-migrees')]
   delete require.cache[require.resolve('../lib/cron-arrival-code')]
   const mod = require('../lib/cron-arrival-code')
@@ -556,4 +568,93 @@ test('refus du canal et balise INCONNUE (fiche complete) : UNE alerte, celle du 
   await mod.processArrivalCodes('u1', null, BIEN_AVEC_ADRESSE, [arrivante()], {})
   assert.deepStrictEqual(vus.alertes.map(a => a.type), ['message_envoye_incomplet'])
   assert.match(vus.alertes[0].detail, /NON ENVOYÉ par le canal/)
+})
+
+// ─── REFUS « TROP DE REQUETES » : LE CODE REPART AU PASSAGE SUIVANT ──────────
+// Vecu le 1er decembre 2026, La bulle, 15:00 : Channex rend 429 sur l'envoi du
+// code ; le chemin le traitait comme definitif (tache « a transmettre
+// manuellement », journal ecrit, plus de tentative). La voyageuse a reclame son
+// code a 18:04. Decision de Thierry : renvoyer 5 minutes plus tard.
+// ⚠ UNE RESERVATION AIRBNB, et c'est le cas du 1er decembre : sans `source`,
+// la reservation n'a AUCUN canal (`canalPour` rend « aucun »), et le fil n'est
+// jamais ecrit avant la preuve de l'envoi — on ne testerait pas le chemin OTA.
+const arrivanteAirbnb = () => ({ ...arrivante(), source: 'Airbnb' })
+const REFUS_429 = { ok: false, canal: 'ota', status: 429, error: 'http_too_many_requests', retryAfter: '30' }
+
+test('LE TEST QUI COMPTE : 429 dans le budget — RIEN ne s ecrit, le code reste a envoyer', async () => {
+  const { mod, vus } = charger({ envoi: REFUS_429, rejeu: { reessayer: true, refus: 1 } })
+  await mod.processArrivalCodes('u1', null, BIEN_AVEC_ADRESSE, [arrivanteAirbnb()], {})
+  assert.strictEqual(vus.envois.length, 1, 'jeu d essai : l envoi a ete tente')
+  assert.strictEqual(vus.rejeux.length, 1, 'le refus est compte')
+  assert.strictEqual(vus.taches.length, 0, 'aucune tache « a transmettre manuellement »')
+  assert.deepStrictEqual(vus.ordre, ['envoi'],
+    `ni journal anti-doublon, ni fil du coeur, ni code actif, ni alerte : ${vus.ordre.join(' > ')}`)
+  assert.strictEqual(vus.fils.length, 0, 'aucune ligne de fil : un passage refuse n en laisse pas')
+  assert.strictEqual(vus.alertes.length, 0, 'personne n est reveille pour un refus qui va etre rejoue')
+})
+
+test('le compteur recoit la reservation, le modele PREFIXE et le resultat de l envoi', async () => {
+  const { mod, vus } = charger({ envoi: REFUS_429, rejeu: { reessayer: true, refus: 1 } })
+  await mod.processArrivalCodes('u1', null, BIEN_AVEC_ADRESSE, [arrivanteAirbnb()], {})
+  const c = vus.rejeux[0]
+  assert.strictEqual(c.userId, 'u1')
+  assert.strictEqual(c.bookingId, 'ARRIVANTE')
+  assert.strictEqual(c.templateId, 'code:tmpl-1',
+    'prefixe : le compteur des messages programmes est cle sur le modele, celui-ci ne doit pas s y meler')
+  assert.strictEqual(c.propertyName, 'La bulle')
+  assert.strictEqual(c.sendRes, REFUS_429, 'le resultat brut, Retry-After compris, pour la mesure')
+})
+
+test('LE TEST QUI COMPTE : 429 au-dela du budget — on retombe sur le chemin d avant (tache, journal, actif, alerte)', async () => {
+  const { mod, vus } = charger({ envoi: REFUS_429, rejeu: { reessayer: false, refus: 6, motif: 'plafond' } })
+  await mod.processArrivalCodes('u1', null, BIEN_AVEC_ADRESSE, [arrivanteAirbnb()], {})
+  assert.strictEqual(vus.taches.length, 1, 'la tache a l hote existe : la porte ne reste pas fermee')
+  assert.match(vus.taches[0].summary, /à transmettre manuellement/)
+  assert.ok(vus.ordre.includes('noter'), 'le journal anti-doublon est ecrit : plus de rejeu')
+  assert.ok(vus.ordre.includes('actif'))
+  assert.strictEqual(vus.alertes.filter(a => a.type === 'code_acces_non_envoye').length, 1,
+    'le fondateur est prevenu, une fois')
+  assert.strictEqual(vus.fils.length, 1, 'le fil OTA est ecrit, comme pour tout refus definitif')
+})
+
+test('compteur illisible : dans le doute on ne rejoue pas, la tache part a l hote', async () => {
+  const { mod, vus } = charger({ envoi: REFUS_429 }) // rejeu par defaut : compte illisible
+  await mod.processArrivalCodes('u1', null, BIEN_AVEC_ADRESSE, [arrivanteAirbnb()], {})
+  assert.strictEqual(vus.rejeux.length, 1)
+  assert.strictEqual(vus.taches.length, 1, 'un compteur muet ne doit pas rejouer toute la journee')
+  assert.ok(vus.ordre.includes('noter'))
+})
+
+test('un refus qui n est PAS une limite de debit ne se rejoue pas : tache tout de suite, comme avant', async () => {
+  const { mod, vus } = charger({ envoi: { ok: false, canal: 'ota', status: 422, error: 'not_supported' },
+    rejeu: { reessayer: true, refus: 1 } })
+  await mod.processArrivalCodes('u1', null, BIEN_AVEC_ADRESSE, [arrivanteAirbnb()], {})
+  assert.strictEqual(vus.rejeux.length, 0, 'le compteur n est meme pas consulte')
+  assert.strictEqual(vus.taches.length, 1)
+})
+
+test('envoi INCERTAIN porteur d un 429 : jamais rejoue (le message a peut-etre ete recu)', async () => {
+  const { mod, vus } = charger({ envoi: { ...REFUS_429, incertain: true }, rejeu: { reessayer: true, refus: 1 } })
+  await mod.processArrivalCodes('u1', null, BIEN_AVEC_ADRESSE, [arrivanteAirbnb()], {})
+  assert.strictEqual(vus.rejeux.length, 0)
+  assert.strictEqual(vus.taches.length, 1)
+})
+
+test('le fil OTA s ecrit APRES l envoi, y compris sur un succes', async () => {
+  const { mod, vus } = charger({ envoi: { ok: true, canal: 'ota' } })
+  await mod.processArrivalCodes('u1', null, BIEN_AVEC_ADRESSE, [arrivanteAirbnb()], {})
+  assert.strictEqual(vus.fils.length, 1)
+  assert.strictEqual(vus.fils[0].envoisAvant, 1, 'ecrit apres l envoi, une fois')
+  assert.strictEqual(vus.fils[0].guest_message, '[AUTO: arrival_code]')
+})
+
+test('le passage suivant, Channex repond : le code part, normalement', async () => {
+  // Le premier passage a ete refuse (rien d ecrit) ; au second, rien ne bloque.
+  const premier = charger({ envoi: REFUS_429, rejeu: { reessayer: true, refus: 1 } })
+  await premier.mod.processArrivalCodes('u1', null, BIEN_AVEC_ADRESSE, [arrivanteAirbnb()], {})
+  assert.deepStrictEqual(premier.vus.ordre, ['envoi'])
+  const second = charger({ envoi: { ok: true, canal: 'ota' } })
+  await second.mod.processArrivalCodes('u1', null, BIEN_AVEC_ADRESSE, [arrivanteAirbnb()], {})
+  assert.deepStrictEqual(second.vus.ordre, ['envoi', 'noter', 'journal', 'actif'])
+  assert.strictEqual(second.vus.taches.length, 0)
 })

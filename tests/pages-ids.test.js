@@ -90,8 +90,13 @@ test('settings : le panneau de droits est reduit a QUATRE blocs', () => {
   // ⚠ La demande etait « simplification maximale ». Ce test fige la structure :
   // Identite, Biens, Droits, Acces — et rien d'autre.
   const html = sansCommentaires(fs.readFileSync(path.join(__dirname, '..', 'pages/settings.html'), 'utf8'))
-  for (const titre of ['Identité', 'Biens', 'Droits']) {
-    assert.ok(html.includes(`<div class="bloc-titre">${titre}`), `bloc manquant : ${titre}`)
+  // ⚠ RÉGLAGES V5 (étape 1) : les titres sont des clés de traduction. On garde
+  // la CLÉ dans la page et la VALEUR française, pour que le test dise encore
+  // « Identité, Biens, Droits » et pas seulement « une clé existe ».
+  const fr = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'shared/i18n/fr.json'), 'utf8'))
+  for (const [cle, titre] of [['reglages.bloc_identite', 'Identité'], ['reglages.bloc_biens', 'Biens'], ['reglages.bloc_droits', 'Droits']]) {
+    assert.ok(html.includes(`<div class="bloc-titre" data-i18n="${cle}">`), `bloc manquant : ${titre}`)
+    assert.strictEqual(fr[cle], titre, `le titre du bloc ${cle} a changé`)
   }
   assert.ok(html.includes("id=\"zone-acces\""), 'le bloc Accès est rendu par le script')
   // ⚠ On COMPTE, sinon le test ne tient pas sa promesse : rien n'empechait
@@ -113,11 +118,23 @@ test('settings : les huit domaines, et une seule phrase visible', () => {
                    'avis', 'reglages', 'facturation', 'equipe']) {
     assert.ok(table.includes(`'${d}'`), `domaine absent de DOMAINES : ${d}`)
   }
-  assert.ok(html.includes('Facturation et Équipe ne se délèguent pas en écriture.'),
+  // ⚠ RÉGLAGES V5 (étape 1) : la phrase et les trois choix sont des clés ; on
+  // garde la clé dans la page ET la valeur française.
+  const fr = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'shared/i18n/fr.json'), 'utf8'))
+  assert.ok(html.includes('<div class="regle" data-i18n="reglages.regle_droits">'),
     'la seule phrase visible du bloc Droits')
+  assert.strictEqual(fr['reglages.regle_droits'], 'Facturation et Équipe ne se délèguent pas en écriture.')
   // Les trois choix, dans le vocabulaire demande.
-  assert.ok(html.includes("['none', 'Rien'], ['read', 'Voir'], ['write', 'Modifier']"),
+  assert.ok(html.includes("[['none', 'reglages.choix_rien'], ['read', 'reglages.choix_voir'], ['write', 'reglages.choix_modifier']]"),
     'les trois choix doivent etre Rien / Voir / Modifier')
+  assert.deepStrictEqual(['choix_rien', 'choix_voir', 'choix_modifier'].map(c => fr['reglages.' + c]), ['Rien', 'Voir', 'Modifier'])
+  // Et chaque domaine a son nom et son infobulle, dans les trois langues.
+  for (const l of ['fr', 'en', 'es']) {
+    const d = JSON.parse(fs.readFileSync(path.join(__dirname, '..', `shared/i18n/${l}.json`), 'utf8'))
+    for (const dom of ['reservations', 'menages', 'prestataires', 'messages', 'avis', 'reglages', 'facturation', 'equipe']) {
+      assert.ok(d['reglages.dom_' + dom] && d['reglages.dom_' + dom + '_aide'], `${l} : domaine ${dom} sans nom ou sans aide`)
+    }
+  }
 })
 
 test('settings : chaque domaine porte une infobulle, aucun sous-texte', () => {
@@ -143,8 +160,13 @@ test('settings : la regle du perimetre est en TEXTE VISIBLE', () => {
   // Elle decide de ce que voit un collaborateur quand un bien est ajoute plus
   // tard : elle ne peut pas dependre d'un survol.
   const html = sansCommentaires(fs.readFileSync(path.join(__dirname, '..', 'pages/settings.html'), 'utf8'))
-  assert.ok(html.includes('Une sélection reste figée'), 'la regle doit etre lisible sans survol')
-  assert.ok(html.includes('y compris ceux ajoutés plus tard'),
+  // ⚠ RÉGLAGES V5 (étape 1) : clé dans la page, valeur française dans le dictionnaire.
+  const fr = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'shared/i18n/fr.json'), 'utf8'))
+  assert.ok(html.includes('<div class="regle" id="regle-perimetre" data-i18n="reglages.regle_perimetre">'),
+    'la regle doit etre lisible sans survol')
+  assert.match(fr['reglages.regle_perimetre'], /^Une sélection reste figée/)
+  assert.ok(html.includes('<option value="all" data-i18n="reglages.scope_tous">'), 'le libelle « tous les biens » est une cle')
+  assert.match(fr['reglages.scope_tous'], /y compris ceux ajoutés plus tard/,
     'le libelle « tous les biens » doit dire ce qu\'il inclut')
 })
 

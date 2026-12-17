@@ -87,7 +87,8 @@ test('« pas encore ouverte » : gris pointillé, distinct de « non renseignée
   for (const h of inconnue.match(/#[0-9A-Fa-f]{6}/g) || []) {
     assert.ok(rapport(text3, h) >= 1.3, `« pas encore ouverte » (${text3}) et « non renseignée » (${h}) se confondent`)
   }
-  assert.match(sansCommentaires, /\.qpb-bande--auto \{[^}]*dashed var\(--text2\)/)
+  // (La bande « automatique » de la pop-up « Quand vos prix bougent » vivait
+  // ici ; la pop-up est retirée le 9 décembre 2026, sous-lot 4d étape 4.)
 })
 
 test('LE TEST QUI COMPTE : « Le marché global » — les trois années ne prennent pas la couleur d’un niveau', () => {
@@ -99,7 +100,45 @@ test('LE TEST QUI COMPTE : « Le marché global » — les trois années ne pren
     .replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '')
   const decl = page.match(/--mg-[a-z0-9-]+:\s*[^;]+;/g) || []
   assert.ok(decl.length >= 5, `${decl.length} couleurs d'années déclarées`)
-  const fautives = decl.filter(d => (d.match(/#[0-9A-Fa-f]{6}\b/g) || []).some(bleute) || /var\(--(?:niveau-[1-5]|blue|info)\b/.test(d))
+  // ⚠ LA VALEUR SE LIT AU BOUT DES ALIAS (pages V5 YieldFlow, reprise du
+  // 15 décembre 2026 ; relecture 1, constat 1). La page passée au socle V5 ne
+  // porte plus d'hexa : ses couleurs sont des `var(--…)` vers la charte
+  // (shared/theme.css) ou vers le pont `.out-pont` (shared/ui.css). Ne lire
+  // que les hexas ÉCRITS dans la page rendait cette moitié du test vide : un
+  // jeton remis en bleu passait. On remonte donc chaque alias jusqu'à sa
+  // valeur, à travers la charte, le pont et l'ancien socle.
+  const sources = ['shared/theme.css', 'shared/ui.css', 'public/style.css']
+    .map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''))
+  const definition = (nom) => {
+    for (const src of sources) {
+      const m = new RegExp(`(?:^|[\\s;{])${nom}\\s*:\\s*([^;]+);`).exec(src)
+      if (m) return m[1].trim()
+    }
+    return null
+  }
+  const resoudre = (valeur, vus = new Set()) => {
+    const hexas = valeur.match(/#[0-9A-Fa-f]{6}\b/g) || []
+    const noms = [...valeur.matchAll(/var\((--[\w-]+)/g)].map(m => m[1])
+    for (const n of noms) {
+      if (vus.has(n)) continue
+      vus.add(n)
+      const def = definition(n)
+      if (def) { const r = resoudre(def, vus); hexas.push(...r.hexas); noms.push(...r.noms) }
+    }
+    return { hexas, noms }
+  }
+  // ⚠ ET UNE VALEUR QU'ON NE SAIT PAS JUGER EST FAUTIVE (relecture 2 de la
+  // reprise, constat 5) : un hexa à 3, 4 ou 8 chiffres, un `rgb()`/`hsl()`,
+  // ou un alias sans définition passaient le contrôle de teinte sans être lus.
+  const illisible = (valeur) => /#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{8})\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/.test(valeur)
+  const fautives = decl.filter(d => {
+    const valeur = d.replace(/^--mg-[a-z0-9-]+:\s*/, '')
+    const { hexas, noms } = resoudre(valeur)
+    const definitions = noms.map(definition)
+    if (definitions.some(x => x === null)) return true
+    if ([valeur, ...definitions].some(illisible)) return true
+    return hexas.some(bleute) || noms.some(n => /^--(?:niveau-[1-5]|blue|info)$/.test(n))
+  })
   assert.deepEqual(fautives, [], 'une année se lirait comme un niveau :\n' + fautives.join('\n'))
   assert.match(page, /--mg-n:\s*var\(--text\)/, 'l’année N est à l’encre')
 })

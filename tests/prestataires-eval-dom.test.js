@@ -16,6 +16,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 const { JSDOM } = require('jsdom')
+const { installerI18n } = require('./outils/i18n-banc')
 
 const FICHIER = path.join(__dirname, '..', 'apps', 'menages', 'prestataires.html')
 const BIENS = [{ id: 'ref-a', uuid: 'u-a', name: 'Studio' }]
@@ -44,6 +45,10 @@ function monterPage (reponses) {
   `
   const dom = new JSDOM(html, { url: 'https://hotesmart.vercel.app/apps/menages/prestataires', runScripts: 'outside-only' })
   const w = dom.window
+  // La page compose ses textes par le moteur de traduction depuis le lot 2b
+  // (dette 202) : le vrai moteur, en français, et le gabarit traduit.
+  installerI18n(w, 'fr')
+  w.I18n.apply(w.document)
   w.alert = () => {}
   w.confirm = () => true
   w.fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, sans_referent: [] }) })

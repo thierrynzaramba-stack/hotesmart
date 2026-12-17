@@ -500,6 +500,10 @@ const motifDe = (code, fmt) => (code && typeof fmt.motif === 'function' ? fmt.mo
 const prixOuMotif = (p, fmt) => (p != null ? fmt.money(p) : fmt.t('yfe.prix_non_calculable'))
 
 export function rendreLegende (niveaux, motif, fmt) {
+  // ⚠ CALCUL EN PANNE : LA LÉGENDE SE TAIT (review de l'étape 4, constat 2).
+  // L'alerte de la page dit déjà la panne ; la phrase générique ci-dessous
+  // (« pas encore assez de nuits vendues ») en donnerait une fausse cause.
+  if (motif === 'calcul_impossible') return ''
   if (!niveaux || !niveaux.length) {
     const m = motifDe(motif, fmt)
     return `<p class="yfe-alerte">${esc(fmt.t('yfe.niveaux_non_calculables'))}${m ? ' ' + esc(m.quoi) : ''}</p>`
@@ -672,6 +676,10 @@ export function phrasesDeLaNuit (j, e, data, fmt, eteintes = []) {
   // 4b : les séjours de la pile, en mots — au toucher (le téléphone n'a pas
   // de survol) comme au lecteur d'écran.
   out.push(...phrasesDeLaPile(pileDeLaNuit(j.date, e, data, eteintes, { occupee: !!n.vendue }), fmt))
+  // 4c : les comparables, en mots — au toucher (le téléphone n'a pas de
+  // survol), au clavier et au lecteur d'écran.
+  const comp = phraseComparables(ligneComparables(n, data, eteintes), data, fmt)
+  if (comp) out.push(comp)
   return out
 }
 
@@ -814,15 +822,147 @@ function rendreLigne (l, date, fmt) {
   return `<span class="${classes.join(' ')}"${titre ? ` title="${esc(titre)}"` : ''}>${an}${corps}</span>`
 }
 
+// ─── 4c : LES COMPARABLES, NUIT PAR NUIT (spec §20.4) ───────────────────────
+// ⚠ LE SERVEUR A TOUT LU : la page ne calcule que le pourcentage et le verdict,
+// à partir de ce que la réponse porte (`nuits[].comparables`,
+// `comparables_releve`, `comparables_choisis`). Rien n'est deviné.
+
+/** La clé de la couche, la même que le serveur (`COUCHES`). */
+export const COUCHE_COMPARABLES = 'comparables'
+/** Le verdict : moins de −8 % « moins cher », plus de +8 % « plus cher » (décision C3). */
+export const SEUIL_VERDICT = 0.08
+/** Au-delà, le relevé se signale (relevés refusés par le plafond, spec §20.4). */
+export const JOURS_RELEVE_ANCIEN = 45
+
+/**
+ * Où en sont les comparables de l'écran.
+ * ⚠ L'ORDRE DE LECTURE EST CELUI DE LA SPEC (§20.5, review de l'étape 2) :
+ * une panne d'abord ; puis « aucun comparable choisi » (0), qui passe avant
+ * tout relevé ; et des champs ABSENTS (écran sans nuits, réponse d'une autre
+ * version gardée en cache) ne valent jamais 0 — `null`, pas d'information.
+ * @returns null | 'indisponible' | 'aucun' | 'non_releve' | 'releve'
+ */
+export function etatComparables (data) {
+  if (!data || typeof data !== 'object') return null
+  if (data.comparables_indisponibles) return 'indisponible'
+  const n = data.comparables_choisis
+  if (!Number.isInteger(n) || n < 0) return null
+  if (n === 0) return 'aucun'
+  const r = data.comparables_releve
+  return r && typeof r.releve_le === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.releve_le) ? 'releve' : 'non_releve'
+}
+
+/**
+ * La ligne « C » d'une nuit, ou `null` quand il n'y a rien à dire (couche
+ * éteinte, aucun comparable, panne).
+ * @returns null | { etat: 'hors' } | { etat: 'non_releve' } | { etat: 'sans_mediane', part, c }
+ *   | { etat: 'mesure', part, c, verdict: null|'moins_cher'|'dans_le_marche'|'plus_cher' }
+ */
+export function ligneComparables (n, data, eteintes = []) {
+  const etat = etatComparables(data)
+  if (etat !== 'releve' && etat !== 'non_releve') return null
+  if (eteintes.includes(COUCHE_COMPARABLES)) return null
+  // ⚠ JOUR HORS PÉRIODE (review de l'étape 3, constat 1) : la ligne RESTE,
+  // vide et muette. La pile est posée au fond de la case : un jour sans la
+  // ligne C ferait descendre d'un cran toutes ses lignes, et une barre de
+  // séjour qui le traverse ferait une marche. Elle porte aussi la lettre du
+  // lundi, sinon une semaine qui commence hors période perd son « C ».
+  if (!n) return { etat: 'hors' }
+  const c = n.comparables
+  // Nuit non couverte (C4) : la ligne reste, vide, et le survol le dit.
+  if (etat === 'non_releve' || !c || typeof c !== 'object') return { etat: 'non_releve' }
+  const part = Number.isFinite(c.mesures) && c.mesures > 0 && Number.isFinite(c.indisponibles)
+    ? Math.round(100 * c.indisponibles / c.mesures) : null
+  if (!(typeof c.mediane === 'number' && c.mediane > 0)) return { etat: 'sans_mediane', part, c }
+  // ⚠ LE PRIX EN VENTE, PAS LE PRIX DU MOTEUR (décision de Thierry du
+  // 17 décembre 2026, question de la review de l'étape 3) : sur une nuit au
+  // prix posé à la main (✎), le moteur ne touche rien et le voyageur voit le ✎.
+  // Si les ✎ n'ont pas pu être lus, on ne sait pas quel prix est en vente :
+  // pas de verdict. Et PRIX INCONNU : pas de verdict, jamais deviné (C3).
+  let verdict = null
+  const enVente = data.prix_hote_illisibles ? null : (n.prix_hote != null ? n.prix_hote : n.prix)
+  if (typeof enVente === 'number' && Number.isFinite(enVente) && enVente > 0) {
+    const ecart = (enVente - c.mediane) / c.mediane
+    verdict = ecart < -SEUIL_VERDICT ? 'moins_cher' : ecart > SEUIL_VERDICT ? 'plus_cher' : 'dans_le_marche'
+  }
+  return { etat: 'mesure', part, c, verdict }
+}
+
+const dateLongue = (iso, fmt) => fmt.date(dateLocale(iso), { day: 'numeric', month: 'long' })
+
+/** La phrase de la ligne « C » : au survol, dans le détail de la nuit, et pour un lecteur d'écran. */
+export function phraseComparables (l, data, fmt) {
+  if (!l || l.etat === 'hors') return null
+  if (l.etat === 'non_releve') return fmt.t('yfe.comp_non_releve')
+  const r = data.comparables_releve
+  const nb = Number.isInteger(r && r.comparables) ? r.comparables : data.comparables_choisis
+  const morceaux = []
+  const part = l.part != null ? l.part : '—'
+  if (l.etat === 'mesure') {
+    morceaux.push(fmt.t('yfe.comp_phrase', {
+      n: nb, mediane: fmt.money(l.c.mediane),
+      min: l.c.min != null ? fmt.money(l.c.min) : '—', max: l.c.max != null ? fmt.money(l.c.max) : '—', part
+    }))
+    if (l.verdict) morceaux.push(fmt.t('yfe.comp_verdict_' + l.verdict))
+  } else {
+    morceaux.push(fmt.t('yfe.comp_phrase_sans_mediane', { n: nb, part }))
+  }
+  morceaux.push(fmt.t('yfe.comp_releve_le', { date: dateLongue(r.releve_le, fmt) }))
+  return morceaux.join(' · ')
+}
+
+function rendreLigneComparables (l, date, data, fmt) {
+  const classes = ['yfe-sejour', 'yfe-sejour--comp', 'yfe-sejour--comp-' + l.etat]
+  // La lettre sur le LUNDI seulement, comme l'année des autres lignes (registre §1).
+  const lettre = jourSemaine(date) === 0 ? `<span class="yfe-sejour__an" aria-hidden="true">${esc(fmt.t('yfe.comp_lettre'))}</span>` : ''
+  let corps = ''
+  if (l.etat === 'mesure') corps = fmt.t('yfe.comp_court', { mediane: fmt.money(l.c.mediane), part: l.part != null ? l.part : '—' })
+  else if (l.etat === 'sans_mediane') corps = fmt.t('yfe.comp_court_part', { part: l.part != null ? l.part : '—' })
+  const titre = phraseComparables(l, data, fmt)
+  return `<span class="${classes.join(' ')}"${titre ? ` title="${esc(titre)}"` : ''}>${lettre}`
+    + (corps ? `<span class="yfe-sejour__prix num">${esc(corps)}</span>` : '') + `</span>`
+}
+
+/** La pastille, les alertes et le renvoi des comparables, au-dessus du calendrier. */
+function couchesComparables (data, ui, fmt) {
+  const etat = etatComparables(data)
+  if (etat === 'indisponible') return { bouton: '', notes: [fmt.t('yfe.comp_indisponibles')], lien: '' }
+  if (etat === 'aucun') {
+    const id = typeof data.bien === 'string' ? data.bien : ''
+    const href = '/apps/yield/comparables' + (id ? '?bien=' + encodeURIComponent(id) : '')
+    return { bouton: '', notes: [], lien: `<p class="caption muted">${esc(fmt.t('yfe.comp_aucun'))} <a href="${esc(href)}">${esc(fmt.t('yfe.comp_choisir'))}</a></p>` }
+  }
+  if (etat !== 'releve' && etat !== 'non_releve') return { bouton: '', notes: [], lien: '' }
+  const eteintes = (ui.couches && ui.couches.eteintes) || []
+  const on = !eteintes.includes(COUCHE_COMPARABLES)
+  const r = data.comparables_releve
+  const nb = etat === 'releve' && Number.isInteger(r.comparables) ? r.comparables : data.comparables_choisis
+  const quand = etat === 'releve'
+    ? fmt.t('yfe.couche_comparables_releve', { date: fmt.date(dateLocale(r.releve_le), { day: 'numeric', month: 'short' }) })
+    : fmt.t('yfe.couche_comparables_non_releve')
+  const bouton = `<button type="button" class="yfe-couche yfe-couche--comp" data-couche="${COUCHE_COMPARABLES}" aria-pressed="${on}">`
+    + `<span class="yfe-couche__pastille" aria-hidden="true"></span>${esc(fmt.t('yfe.couche_comparables', { n: nb }) + ' · ' + quand)}</button>`
+  const notes = []
+  const auj = data.aujourdhui || (data.fenetre && data.fenetre.debut) || null
+  if (etat === 'releve' && typeof auj === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(auj)) {
+    const age = Math.round((Date.parse(auj + 'T00:00:00Z') - Date.parse(r.releve_le + 'T00:00:00Z')) / 864e5)
+    if (age > JOURS_RELEVE_ANCIEN) notes.push(fmt.t('yfe.comp_releve_ancien', { date: dateLongue(r.releve_le, fmt) }))
+  }
+  return { bouton, notes, lien: '' }
+}
+
 /**
  * LES PASTILLES DES ANNÉES (« Afficher dans chaque nuit ») : une par année
  * passée présente, avec son bilan sur la zone affichée. Le choix est gardé
  * par personne et par compte (S2) ; la page l'écrit, le serveur ne le devine
  * pas.
  */
-export function rendreCouches (e, ui, fmt) {
+export function rendreCouches (e, ui, fmt, data = null) {
   const annees = anneesValides(e)
-  if (!annees.length) return ''
+  // 4c : la pastille des comparables vit avec celles des années ; sans année
+  // passée, elle tient la barre seule.
+  const comp = couchesComparables(data, ui, fmt)
+  if (!annees.length && !comp.bouton && !comp.notes.length && !comp.lien) return ''
   const eteintes = (ui.couches && ui.couches.eteintes) || []
   const boutons = annees.map(a => {
     const cle = COUCHE_DU_RECUL[a.recul]
@@ -843,10 +983,12 @@ export function rendreCouches (e, ui, fmt) {
   // chaque toucher, et une région vivante déjà remplie y était réannoncée.
   // L'annonce se fait UNE fois, par la région de la page (`couches-annonce`).
   const echec = ui.couchesMessage ? `<p class="yfe-message">${esc(ui.couchesMessage)}</p>` : ''
+  notes.push(...comp.notes)
+  const tousBoutons = boutons + comp.bouton
   return `<div class="yfe-couches" role="group" aria-label="${esc(fmt.t('yfe.couches_aria'))}">`
-    + `<span class="small muted">${esc(fmt.t('yfe.couches_titre'))}</span>${boutons}`
-    + `<p class="caption muted yfe-couches__garde">${esc(fmt.t(garde))}</p>`
-    + notes.map(n => `<p class="caption muted">${esc(n)}</p>`).join('') + echec + `</div>`
+    + (tousBoutons ? `<span class="small muted">${esc(fmt.t('yfe.couches_titre'))}</span>${tousBoutons}`
+      + `<p class="caption muted yfe-couches__garde">${esc(fmt.t(garde))}</p>` : '')
+    + notes.map(n => `<p class="caption muted">${esc(n)}</p>`).join('') + comp.lien + echec + `</div>`
 }
 
 // ⚠ DEUX MODES POUR UNE CASE. En lecture, toucher une nuit ouvre son détail
@@ -883,13 +1025,19 @@ function rendreJour (j, e, data, sel, fmt) {
   const eteintes = sel.eteintes || []
   const nomAccessible = [fmt.date(d, { weekday: 'long', day: 'numeric', month: 'long' }), ...phrasesDeLaNuit(j, e, data, fmt, eteintes)].join(' · ')
   const pile = pileDeLaNuit(j.date, e, data, eteintes, { occupee: !!(n && n.vendue) })
+  // 4c : la ligne « C » TOUJOURS SOUS les années passées (spec §20.4), et
+  // présente même quand la pile ne l'est pas (écran peint depuis le cache :
+  // les comparables ne sont pas des réservations, ils s'y gardent).
+  const comp = ligneComparables(n, data, eteintes)
+  const lignes = (pile || []).map(l => rendreLigne(l, j.date, fmt))
+  if (comp) lignes.push(rendreLigneComparables(comp, j.date, data, fmt))
   return `<button type="button" class="${classes.join(' ')}" data-nuit="${esc(j.date)}"${etatDeLaCase(j, sel)} aria-label="${esc(nomAccessible)}">`
     + `<span class="yfe-jour__tete"><span class="yfe-jour__num num">${num}</span><span class="yfe-jour__mois">${esc(mois)}</span></span>`
     + `<span class="yfe-jour__corps">${corps}</span>`
     + (marques.length ? `<span class="yfe-jour__marques">${marques.map(m => `<span>${esc(m)}</span>`).join('')}</span>` : '')
     // ⚠ LA PILE EST DANS LE BOUTON MAIS MUETTE : le nom accessible de la case
     // dit déjà chaque ligne en mots ; la lire deux fois noierait la nuit.
-    + (pile ? `<span class="yfe-pile" aria-hidden="true">${pile.map(l => rendreLigne(l, j.date, fmt)).join('')}</span>` : '')
+    + (lignes.length ? `<span class="yfe-pile" aria-hidden="true">${lignes.join('')}</span>` : '')
     + `</button>`
 }
 
@@ -1097,6 +1245,386 @@ function rendreCransDAvant (e, ui, fmt) {
   return `<div class="yfe-crans">${texte}<button type="button" class="btn btn--secondary" data-crans-retirer${desactive(ui.occupe)}>${esc(fmt.t('yfe.remettre_auto'))}</button></div>`
 }
 
+// ─── 4d : les gestes sur l'événement lui-même (spec §19) ─────────────────────
+// Ajouter, ne plus appliquer / appliquer à nouveau, supprimer. Le serveur
+// existe (`POST`, `PATCH { segment, actif }`, `DELETE` de
+// `/api/yield-evenements`) ; la page ne fait que le rendre atteignable ici.
+
+/** Le brouillon du formulaire « Nouvel événement », vide. */
+export const BROUILLON_VIDE = Object.freeze({ ouvert: false, nom: '', recurrent: false, sorte: 'fixe', debut: '', fin: '', probables: false, rappel: '', message: null, invalide: null })
+
+/**
+ * L'interrupteur et la sorte de dates, traduits en récurrence du writer
+ * (`lib/yield/evenements.js`, `RECURRENCES`) — décision de Thierry du
+ * 2 décembre 2026 (spec §19.1, 3) : désactivé → une seule fois ; date fixe →
+ * `annuelle_fixe` ; date variable (un festival) → `annuelle_ajustable`.
+ */
+export function recurrenceDuBrouillon (b) {
+  if (!b || !b.recurrent) return 'ponctuelle'
+  return b.sorte === 'variable' ? 'annuelle_ajustable' : 'annuelle_fixe'
+}
+
+const JOUR_ISO = /^\d{4}-\d{2}-\d{2}$/
+
+/**
+ * Le corps du `POST`, ou la raison de ne pas l'envoyer. Ce contrôle est un
+ * confort : le writer revalide tout (nom, dates, durée, doublon), et son refus
+ * se dit par `erreurDAjout`. ⚠ Ni le logement ni le compte ne sont ici : la
+ * page ajoute le logement affiché, le serveur tranche le compte.
+ * @returns { corps } ou { erreur, valeurs, champ } — `champ` : 'nom' ou
+ *          'dates', celui à marquer invalide.
+ */
+export function corpsDeLAjout (b, limites = {}) {
+  const nom = String((b && b.nom) || '').trim()
+  if (!nom) return { erreur: 'yfe.ajout_err_nom', champ: 'nom' }
+  const max = Number.isInteger(limites && limites.nom_max) ? limites.nom_max : 80
+  if (nom.length > max) return { erreur: 'yfe.ajout_err_nom_long', valeurs: { max }, champ: 'nom' }
+  if (!JOUR_ISO.test(String(b.debut || '')) || !JOUR_ISO.test(String(b.fin || ''))) return { erreur: 'yfe.ajout_err_dates', champ: 'dates' }
+  if (b.fin < b.debut) return { erreur: 'yfe.ajout_err_ordre', champ: 'dates' }
+  const recurrence = recurrenceDuBrouillon(b)
+  const corps = { nom, debut: b.debut, fin: b.fin, recurrence }
+  // 4d, étape 3 (décision 4) : une date variable dont les dates ne sont pas
+  // encore sûres. Le rappel laissé vide vaut trois mois avant le début — c'est
+  // le SERVEUR qui le calcule (`rappelParDefaut`), la page ne recopie pas la règle.
+  if (recurrence === 'annuelle_ajustable' && probablesDuBrouillon(b)) {
+    corps.dates_probables = true
+    const rappel = String(b.rappel || '').trim()
+    if (rappel) {
+      if (!JOUR_ISO.test(rappel)) return { erreur: 'yfe.rappel_err_invalide', champ: 'rappel' }
+      corps.rappel = rappel
+    }
+  }
+  return { corps }
+}
+
+/** Le brouillon demande-t-il une période probable ? (date variable seulement) */
+export function probablesDuBrouillon (b) {
+  return !!(b && b.recurrent && b.sorte === 'variable' && b.probables)
+}
+
+/**
+ * Le refus du writer, dit à l'hôte. Les codes sont ceux de
+ * `api/yield-evenements.js` (POST) : `evenement_en_double`,
+ * `periode_trop_longue`, ou le message nu du writer (« nom requis »,
+ * « periode invalide », « nom trop long »…).
+ */
+export function erreurDAjout (r, t, limites = {}) {
+  if (!r) return t('yfe.err_reseau')
+  if (r.status === 401) return t('yfe.err_session')
+  if (r.status === 403) return t('yfe.err_refus')
+  const code = String((r.data && r.data.error) || '')
+  if (code === 'evenement_en_double') return t('yfe.ajout_err_doublon')
+  if (code === 'periode_trop_longue') return t('yfe.ajout_err_trop_long', { max: (limites && limites.duree_max_jours) || 200 })
+  if (/^nom requis/.test(code)) return t('yfe.ajout_err_nom')
+  if (/^nom trop long/.test(code)) return t('yfe.ajout_err_nom_long', { max: (limites && limites.nom_max) || 80 })
+  if (/^periode invalide/.test(code)) return t('yfe.ajout_err_dates')
+  const rappel = erreurDeRappel(code, t)
+  if (rappel) return rappel
+  return t('yfe.err_ecriture')
+}
+
+// Les refus de la date de rappel (4d, étape 3), communs à l'ajout et au pied.
+function erreurDeRappel (code, t) {
+  if (code === 'rappel_dans_le_passe') return t('yfe.rappel_err_passe')
+  if (code === 'rappel_apres_la_fin') return t('yfe.rappel_err_fin')
+  if (code === 'rappel_invalide' || code === 'rappel_requis') return t('yfe.rappel_err_invalide')
+  if (code === 'dates_deja_connues') return t('yfe.err_dates_connues')
+  if (code === 'dates_probables_periode_passee') return t('yfe.ajout_err_probable_passe')
+  if (code === 'dates_probables_a_preciser') return t('yfe.rec_err_probables')
+  return null
+}
+
+/** Le champ que le refus désigne, pour `aria-invalid`. */
+export function champDuRefus (code) {
+  const c = String(code || '')
+  if (/^rappel_/.test(c)) return 'rappel'
+  if (/^(periode|chevauche|evenement_en_double|dates_probables_periode_passee)/.test(c)) return 'dates'
+  return null
+}
+
+/**
+ * Le panneau « Nouvel événement » (maquette). `ui` : { occupe }.
+ * ⚠ LE BROUILLON SURVIT À UN REFUS : le panneau est redessiné depuis lui, et
+ * un refus ne le vide pas (règle de l'ancienne fenêtre, review du 28 octobre
+ * 2026 : « le texte n'est jamais perdu »).
+ */
+export function rendreNouvelEvenement (b, limites, ui, fmt) {
+  const t = fmt.t
+  const max = Number.isInteger(limites && limites.nom_max) ? limites.nom_max : 80
+  const occ = desactive(ui && ui.occupe)
+  // Le champ fautif le dit à qui ne voit pas la couleur : `aria-invalid`, et
+  // le message relié par `aria-describedby`.
+  const fautif = (quoi) => (b.message && b.invalide === quoi ? ' aria-invalid="true" aria-describedby="yfe-nouvel-message"' : '')
+  const radio = (valeur, cle) => `<label class="yfe-nouvel__choix"><input type="radio" name="yfe-nouvel-sorte" value="${valeur}" data-nouvel-champ="sorte"${b.sorte === valeur ? ' checked' : ''}${occ}>`
+    + `<span>${esc(t(cle))}</span></label>`
+  return `<section class="yfe-nouvel" aria-labelledby="yfe-nouvel-titre">`
+    + `<h2 id="yfe-nouvel-titre" class="yfe-nouvel__titre">${esc(t('yfe.nouvel_titre'))}</h2>`
+    + `<p class="small muted">${esc(t('yfe.nouvel_aide'))}</p>`
+    + `<div class="yfe-nouvel__champs">`
+    + `<label class="yfe-nouvel__champ yfe-nouvel__champ--nom"><span>${esc(t('yfe.nouvel_nom'))}</span>`
+    + `<input type="text" data-nouvel-champ="nom" maxlength="${max}" value="${esc(b.nom || '')}" placeholder="${esc(t('yfe.nouvel_nom_exemple'))}" autocomplete="off" required${fautif('nom')}${occ}></label>`
+    + `<label class="yfe-nouvel__champ"><span>${esc(t('yfe.nouvel_du'))}</span><input type="date" data-nouvel-champ="debut" value="${esc(b.debut || '')}" required${fautif('dates')}${occ}></label>`
+    + `<label class="yfe-nouvel__champ"><span>${esc(t('yfe.nouvel_au'))}</span><input type="date" data-nouvel-champ="fin" value="${esc(b.fin || '')}" required${fautif('dates')}${occ}></label>`
+    + `</div>`
+    + `<label class="yfe-nouvel__case"><input type="checkbox" data-nouvel-champ="recurrent"${b.recurrent ? ' checked' : ''}${occ}><span>${esc(t('yfe.nouvel_recurrent'))}</span></label>`
+    + `<fieldset class="yfe-nouvel__sorte" data-nouvel-sorte${b.recurrent ? '' : ' hidden'}><legend class="small">${esc(t('yfe.nouvel_sorte'))}</legend>`
+    + radio('fixe', 'yfe.nouvel_fixe') + radio('variable', 'yfe.nouvel_variable') + `</fieldset>`
+    // 4d, étape 3 : sur une date variable, « je ne connais pas encore les
+    // dates exactes » — les dates saisies deviennent une période probable, avec
+    // un rappel. Montré seulement pour « elles changent chaque année ».
+    + `<div class="yfe-nouvel__probable" data-nouvel-probable${b.recurrent && b.sorte === 'variable' ? '' : ' hidden'}>`
+    + `<label class="yfe-nouvel__case"><input type="checkbox" data-nouvel-champ="probables"${b.probables ? ' checked' : ''}${occ}><span>${esc(t('yfe.nouvel_probables'))}</span></label>`
+    + `<label class="yfe-nouvel__champ" data-nouvel-rappel${b.probables ? '' : ' hidden'}><span>${esc(t('yfe.nouvel_rappel'))}</span>`
+    + `<input type="date" data-nouvel-champ="rappel" value="${esc(b.rappel || '')}" aria-describedby="yfe-nouvel-rappel-aide"${fautif('rappel')}${occ}>`
+    + `<span class="caption muted" id="yfe-nouvel-rappel-aide">${esc(t('yfe.nouvel_rappel_aide'))}</span></label>`
+    + `</div>`
+    + (b.message ? `<p class="yfe-message yfe-message--refus" id="yfe-nouvel-message" role="alert">${esc(b.message)}</p>` : '')
+    + `<div class="yfe-geste__actions">`
+    + `<button type="button" class="btn btn--primary" data-nouvel-creer${occ}>${esc(t('yfe.nouvel_creer'))}</button>`
+    + `<button type="button" class="btn btn--secondary" data-nouvel-annuler${occ}>${esc(t('yfe.annuler'))}</button>`
+    + `</div></section>`
+}
+
+// ─── 4d, étape 2 : modifier les dates, l'interrupteur (spec §19.9) ───────────
+// Serveur : `PATCH /api/yield-evenements { id, debut, fin }` et
+// `{ id, recurrence, confirme }`. L'interrupteur vaut pour l'ÉVÉNEMENT (toutes
+// ses éditions) ; couper retire, après confirmation, les éditions revenues
+// toutes seules et pas encore commencées (décision 8 de Thierry).
+
+/** Une période d'édition, dans la langue de la page. */
+export function periodeLisible (debut, fin, fmt) {
+  const opts = { day: 'numeric', month: 'short', year: 'numeric' }
+  const d = fmt.date(dateLocale(debut), opts)
+  return debut === fin ? d : fmt.t('yfe.dates', { debut: d, fin: fmt.date(dateLocale(fin), opts) })
+}
+export const periodesLisibles = (liste, fmt) => (liste || []).map(p => periodeLisible(p.debut, p.fin, fmt)).join(', ')
+
+/** L'interrupteur et la sorte, lus dans la récurrence du writer. */
+export function etatRecurrence (recurrence) {
+  return {
+    recurrent: recurrence === 'annuelle_fixe' || recurrence === 'annuelle_ajustable',
+    sorte: recurrence === 'annuelle_ajustable' ? 'variable' : 'fixe'
+  }
+}
+
+/** Le corps du `PATCH` de dates, ou la raison de ne pas l'envoyer (confort : le writer revalide). */
+export function corpsDesDates (b) {
+  if (!b || !JOUR_ISO.test(String(b.debut || '')) || !JOUR_ISO.test(String(b.fin || ''))) return { erreur: 'yfe.ajout_err_dates', champ: 'dates' }
+  if (b.fin < b.debut) return { erreur: 'yfe.ajout_err_ordre', champ: 'dates' }
+  return { corps: { debut: b.debut, fin: b.fin } }
+}
+
+/** Le refus du `PATCH { id }`, dit à l'hôte. Codes : `api/yield-evenements.js`. */
+export function erreurDeModif (r, t, limites = {}) {
+  if (!r) return t('yfe.err_reseau')
+  if (r.status === 401) return t('yfe.err_session')
+  if (r.status === 403) return t('yfe.err_refus')
+  // Une panne : la page a relu l'écran — « rien n'a changé » serait faux.
+  if (r.status >= 500) return t('yfe.err_panne_relue')
+  const code = String((r.data && r.data.error) || '')
+  if (code === 'evenement_introuvable') return t('yfe.dates_err_introuvable')
+  if (code === 'chevauche_une_autre_edition') return t('yfe.dates_err_chevauche')
+  if (code === 'evenement_en_double') return t('yfe.ajout_err_doublon')
+  if (code === 'periode_trop_longue') return t('yfe.ajout_err_trop_long', { max: (limites && limites.duree_max_jours) || 200 })
+  if (/^periode invalide/.test(code)) return t('yfe.ajout_err_dates')
+  const rappel = erreurDeRappel(code, t)
+  if (rappel) return rappel
+  return t('yfe.err_ecriture')
+}
+
+/** Un jour seul, dans la langue de la page (« 12 avril 2027 »). */
+export function jourLisible (iso, fmt) {
+  if (!JOUR_ISO.test(String(iso || ''))) return ''
+  return fmt.date(dateLocale(iso), { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
+/**
+ * Ce qu'on ajoute au message d'un ajout réussi : la période probable et son
+ * rappel (étape 3), l'édition revenue tout de suite (étape 2). Vide sinon.
+ */
+export function suiteDeLAjout (data, fmt) {
+  const t = fmt.t
+  const cree = (data && data.evenement) || {}
+  const rv = data && data.revenue
+  const parts = []
+  if (cree.dates_probables === true && cree.rappel_le) {
+    parts.push(t('yfe.ajout_probable', { rappel: jourLisible(cree.rappel_le, fmt) }))
+  }
+  if (rv && rv.debut && rv.fin) {
+    parts.push(rv.dates_probables
+      ? t('yfe.ajout_revenue_probable', { periode: periodeLisible(rv.debut, rv.fin, fmt), rappel: jourLisible(rv.rappel, fmt) })
+      : t('yfe.ajout_revenue', { periode: periodeLisible(rv.debut, rv.fin, fmt) }))
+  }
+  return parts.length ? ' ' + parts.join(' ') : ''
+}
+
+/**
+ * Ce qu'on dit après des dates modifiées : l'édition, et celles qui suivent ou
+ * non. `etaitProbable` : l'édition était une période probable — la resserrer
+ * éteint son alerte (étape 3, décision 14).
+ */
+export function messageDates (data, nom, fmt, etaitProbable = false) {
+  const t = fmt.t
+  const suivies = (data && data.suivies) || []
+  const non = (data && data.non_suivies) || []
+  return [t('yfe.dates_fait', { nom }),
+    etaitProbable ? t('yfe.dates_fait_probable') : '',
+    suivies.length ? t(suivies.length > 1 ? 'yfe.dates_suit_plusieurs' : 'yfe.dates_suit_une', { periodes: periodesLisibles(suivies, fmt) }) : '',
+    non.length ? t('yfe.dates_non_suivie', { periodes: periodesLisibles(non, fmt) }) : ''].filter(Boolean).join(' ')
+}
+
+/** Ce qu'on dit après l'interrupteur. */
+export function messageRecurrence (data, nom, fmt) {
+  const t = fmt.t
+  const rec = data && data.recurrence
+  const creee = data && data.creee
+  const base = rec === 'annuelle_fixe'
+    ? (creee ? t('yfe.rec_fait_fixe_creee', { nom, periode: periodeLisible(creee.debut, creee.fin, fmt) }) : t('yfe.rec_fait_fixe', { nom }))
+    : rec === 'annuelle_ajustable'
+      ? (creee ? t('yfe.rec_fait_variable_creee', { nom, periode: periodeLisible(creee.debut, creee.fin, fmt), rappel: jourLisible(creee.rappel, fmt) })
+        : t('yfe.rec_fait_variable', { nom }))
+      : t('yfe.rec_fait_ponctuelle', { nom })
+  const retirees = (data && data.retirees) || []
+  return [base,
+    retirees.length ? t('yfe.rec_fait_retirees', { periodes: periodesLisibles(retirees, fmt) }) : '',
+    data && data.retour_differe ? t('yfe.rec_differe') : ''].filter(Boolean).join(' ')
+}
+
+// L'interrupteur d'un événement déclaré : il s'applique dès qu'on le touche
+// (une confirmation s'intercale seulement quand une édition serait retirée).
+function rendreRecurrence (e, ui, fmt) {
+  const t = fmt.t
+  // ⚠ ALLUMER DEMANDE D'ABORD LA SORTE (constat 10 de la review du 7 décembre
+  // 2026) : appliquer « date fixe » d'office créait l'édition suivante, qu'un
+  // hôte voulant « date variable » devait ensuite confirmer de retirer. Tant que
+  // la sorte n'est pas choisie, la case est cochée, aucun choix ne l'est, et
+  // rien ne part au serveur.
+  const enAttente = !!(ui.rec && ui.rec.ev === idEvenement(e))
+  const s = enAttente ? { recurrent: true, sorte: null } : etatRecurrence(e.recurrence)
+  const occ = desactive(ui.occupe)
+  const radio = (valeur, cle) => `<label class="yfe-nouvel__choix"><input type="radio" name="yfe-pied-sorte" value="${valeur}" data-pied-rec="sorte"${s.sorte === valeur ? ' checked' : ''}${occ}>`
+    + `<span>${esc(t(cle))}</span></label>`
+  return `<div class="yfe-pied-rec" role="group" aria-label="${esc(t('yfe.nouvel_recurrent'))}">`
+    + `<label class="yfe-nouvel__case"><input type="checkbox" data-pied-rec="recurrent"${s.recurrent ? ' checked' : ''}${occ}><span>${esc(t('yfe.nouvel_recurrent'))}</span></label>`
+    + `<fieldset class="yfe-nouvel__sorte" data-pied-rec-sorte${s.recurrent ? '' : ' hidden'}><legend class="small">${esc(t('yfe.nouvel_sorte'))}</legend>`
+    + radio('fixe', 'yfe.nouvel_fixe') + radio('variable', 'yfe.nouvel_variable') + `</fieldset></div>`
+}
+
+// Le formulaire « Modifier les dates » : il remplace les boutons du pied, un
+// seul geste à la fois. `b` : { debut, fin, message, invalide }.
+function rendreDates (b, ui, fmt) {
+  const t = fmt.t
+  const occ = desactive(ui.occupe)
+  const fautif = b.message && b.invalide === 'dates' ? ' aria-invalid="true" aria-describedby="yfe-dates-message"' : ''
+  return `<div class="yfe-geste yfe-pied-dates" role="group" aria-labelledby="yfe-dates-aide">`
+    + `<p class="small muted" id="yfe-dates-aide">${esc(t('yfe.dates_aide'))}</p>`
+    + `<div class="yfe-nouvel__champs">`
+    + `<label class="yfe-nouvel__champ"><span>${esc(t('yfe.nouvel_du'))}</span><input type="date" data-dates-champ="debut" value="${esc(b.debut || '')}" required${fautif}${occ}></label>`
+    + `<label class="yfe-nouvel__champ"><span>${esc(t('yfe.nouvel_au'))}</span><input type="date" data-dates-champ="fin" value="${esc(b.fin || '')}" required${fautif}${occ}></label>`
+    + `</div>`
+    + (b.message ? `<p class="yfe-message yfe-message--refus" id="yfe-dates-message" role="alert">${esc(b.message)}</p>` : '')
+    + `<div class="yfe-geste__actions">`
+    + `<button type="button" class="btn btn--primary" data-dates-enregistrer${occ}>${esc(t('yfe.dates_enregistrer'))}</button>`
+    + `<button type="button" class="btn btn--secondary" data-dates-annuler${occ}>${esc(t('yfe.annuler'))}</button>`
+    + `</div></div>`
+}
+
+// 4d, étape 3 : le formulaire « Changer la date de rappel ». `b` : { valeur, message }.
+function rendreRappel (b, ui, fmt) {
+  const t = fmt.t
+  const occ = desactive(ui.occupe)
+  const fautif = b.message ? ' aria-invalid="true" aria-describedby="yfe-rappel-message"' : ''
+  return `<div class="yfe-geste yfe-pied-rappel" role="group" aria-labelledby="yfe-rappel-aide">`
+    + `<p class="small muted" id="yfe-rappel-aide">${esc(t('yfe.rappel_aide'))}</p>`
+    + `<div class="yfe-nouvel__champs">`
+    + `<label class="yfe-nouvel__champ"><span>${esc(t('yfe.rappel_champ'))}</span><input type="date" data-rappel-champ value="${esc(b.valeur || '')}" required${fautif}${occ}></label>`
+    + `</div>`
+    + (b.message ? `<p class="yfe-message yfe-message--refus" id="yfe-rappel-message" role="alert">${esc(b.message)}</p>` : '')
+    + `<div class="yfe-geste__actions">`
+    + `<button type="button" class="btn btn--primary" data-rappel-enregistrer${occ}>${esc(t('yfe.rappel_enregistrer'))}</button>`
+    + `<button type="button" class="btn btn--secondary" data-rappel-annuler${occ}>${esc(t('yfe.annuler'))}</button>`
+    + `</div></div>`
+}
+
+// La ligne d'une édition probable : ce qu'elle est, et quand l'hôte sera prévenu.
+function rendreProbable (e, ui, fmt) {
+  const t = fmt.t
+  const occ = desactive(ui.occupe)
+  return `<div class="yfe-pied-probable" role="group" aria-labelledby="yfe-probable-ligne">`
+    + `<p class="small" id="yfe-probable-ligne">${esc(t('yfe.probable_ligne', { rappel: jourLisible(e.rappel_le, fmt) }))}</p>`
+    + `<div class="yfe-pied">`
+    + `<button type="button" class="yfe-pied__lien" data-pied="dates_bonnes"${occ}>${esc(t('yfe.pied_dates_bonnes'))}</button>`
+    + `<button type="button" class="yfe-pied__lien" data-pied="rappel"${occ}>${esc(t('yfe.pied_rappel'))}</button>`
+    + `</div></div>`
+}
+
+/**
+ * Le pied de l'événement ouvert : les gestes que son ORIGINE permet
+ * (`DROITS`, `lib/yield/calendrier-pilotage.js`) — une date commerciale se
+ * coupe et se reprend, un événement déclaré se supprime, un officiel ni l'un
+ * ni l'autre. `ui` : { ecrire, occupe, pied: { ev, quoi, retirees? } | null,
+ * dates: { ev, debut, fin, message, invalide } | null }.
+ * 4d, étape 2 : un événement déclaré a en plus « Modifier les dates » et
+ * l'interrupteur « Revient chaque année ».
+ * ⚠ MASQUER N'EST PAS PROTÉGER : sans `ecrire`, rien ne s'affiche, et le
+ * serveur refuse de toute façon en 403 (`reglages: write`).
+ */
+export function rendrePied (e, ui, fmt) {
+  if (!ui || !ui.ecrire || !e) return ''
+  const t = fmt.t
+  const d = e.droits || {}
+  const id = idEvenement(e)
+  const occ = desactive(ui.occupe)
+  const nom = nomDe(e, fmt)
+  const conf = ui.pied && ui.pied.ev === id ? ui.pied.quoi : null
+  // Décision 10 (7 décembre 2026) : supprimer une édition à date fixe arrête son
+  // retour — l'avertissement le dit. Une date variable aussi depuis l'étape 3 :
+  // elle revient seule sur sa période probable.
+  const avertirSuppr = e.recurrence === 'annuelle_fixe' || e.recurrence === 'annuelle_ajustable'
+    ? 'yfe.pied_supprimer_avertir_fixe' : 'yfe.pied_supprimer_avertir'
+  // Un événement DÉCLARÉ, avec sa ligne : le seul qui se modifie.
+  const declare = !!(d.supprimable && e.id)
+  if (conf === 'retrait') {
+    const ret = (ui.pied && ui.pied.retirees) || []
+    // Étape 3 : changer de SORTE retire aussi — mais l'événement revient
+    // toujours, sous l'autre sorte. « Ne reviendra plus » serait faux.
+    const change = ui.pied && ui.pied.recurrence && ui.pied.recurrence !== 'ponctuelle'
+    const cle = change ? (ret.length > 1 ? 'yfe.rec_change_plusieurs' : 'yfe.rec_change_une')
+      : (ret.length > 1 ? 'yfe.rec_retrait_plusieurs' : 'yfe.rec_retrait_une')
+    return `<div class="yfe-geste yfe-pied" role="group" aria-labelledby="yfe-pied-avertir">`
+      + `<p class="small" id="yfe-pied-avertir">${esc(t(cle, { nom, periodes: periodesLisibles(ret, fmt) }))}</p>`
+      + `<div class="yfe-geste__actions">`
+      + `<button type="button" class="btn btn--primary" data-pied-confirmer aria-describedby="yfe-pied-avertir"${occ}>${esc(t('yfe.rec_retrait_ok'))}</button>`
+      + `<button type="button" class="btn btn--secondary" data-pied-annuler${occ}>${esc(t('yfe.annuler'))}</button>`
+      + `</div></div>`
+  }
+  if (declare && ui.dates && ui.dates.ev === id) return rendreDates(ui.dates, ui, fmt)
+  if (declare && e.dates_probables && ui.rappel && ui.rappel.ev === id) return rendreRappel(ui.rappel, ui, fmt)
+  // La confirmation remplace les boutons : un seul geste à la fois.
+  if (conf === 'couper' || conf === 'supprimer') {
+    // Le groupe est nommé par son avertissement, et le bouton qui reçoit le
+    // focus y renvoie : « leurs prix vont changer » est lu avant de confirmer.
+    return `<div class="yfe-geste yfe-pied" role="group" aria-labelledby="yfe-pied-avertir">`
+      + `<p class="small" id="yfe-pied-avertir">${esc(t(conf === 'couper' ? 'yfe.pied_couper_avertir' : avertirSuppr, { nom }))}</p>`
+      + `<div class="yfe-geste__actions">`
+      + `<button type="button" class="btn btn--primary" data-pied-confirmer aria-describedby="yfe-pied-avertir"${occ}>${esc(t(conf === 'couper' ? 'yfe.pied_couper_ok' : 'yfe.pied_supprimer_ok'))}</button>`
+      + `<button type="button" class="btn btn--secondary" data-pied-annuler${occ}>${esc(t('yfe.annuler'))}</button>`
+      + `</div></div>`
+  }
+  const boutons = []
+  if (d.desactivable) boutons.push(e.actif
+    ? `<button type="button" class="yfe-pied__lien" data-pied="couper"${occ}>${esc(t('yfe.pied_couper'))}</button>`
+    : `<button type="button" class="yfe-pied__lien" data-pied="reprendre"${occ}>${esc(t('yfe.pied_reprendre'))}</button>`)
+  if (declare) boutons.push(`<button type="button" class="yfe-pied__lien" data-pied="dates"${occ}>${esc(t('yfe.pied_dates'))}</button>`)
+  if (d.supprimable && e.id) boutons.push(`<button type="button" class="yfe-pied__lien" data-pied="supprimer"${occ}>${esc(t('yfe.pied_supprimer'))}</button>`)
+  // L'interrupteur ne s'affiche que si l'écran connaît la récurrence : sans
+  // elle (serveur d'avant l'étape 2), il mentirait sur l'état.
+  const rec = declare && e.recurrence ? rendreRecurrence(e, ui, fmt) : ''
+  // Étape 3 : une période probable se dit d'abord, avec ses deux gestes.
+  const probable = declare && e.dates_probables ? rendreProbable(e, ui, fmt) : ''
+  return probable + rec + (boutons.length ? `<div class="yfe-pied">${boutons.join('')}</div>` : '')
+}
+
 /**
  * La liste, par mois. `ui` : { filtre, ouvert (id d'événement ou null),
  * nuit (date touchée dans l'événement ouvert, ou null), ecrire (bool),
@@ -1123,9 +1651,13 @@ export function rendreListe (data, idx, ui, fmt, jourLong) {
       if (r.regle) badges.push(`<span class="yfe-badge yfe-badge--regle">${esc(fmt.t('yfe.regle_par_vous'))}</span>`)
       if (e.actif && porteUnReglage(e, idx)) badges.push(`<span class="yfe-badge">${esc(fmt.t('yfe.chaque_annee'))}</span>`)
       if (!e.actif) badges.push(`<span class="yfe-badge">${esc(fmt.t('yfe.coupe'))}</span>`)
+      // 4d, étape 2 : une édition créée par le retour automatique le dit.
+      if (e.reconduit_auto) badges.push(`<span class="yfe-badge">${esc(fmt.t('yfe.revenu_seul'))}</span>`)
+      // 4d, étape 3 : des dates probables le disent, pour tous (lecture comprise).
+      if (e.dates_probables) badges.push(`<span class="yfe-badge yfe-badge--probable">${esc(fmt.t('yfe.dates_probables'))}</span>`)
       let detail = ''
       if (ouvert) {
-        // Une date coupée ne se règle pas (sa reprise est en 4d), et un
+        // Une date coupée ne se règle pas (elle se reprend au pied, 4d), et un
         // événement que son origine dirait non ajustable non plus.
         const reglable = ecrire && e.actif && !(e.droits && e.droits.ajustable === false)
         const g2 = ui.geste && ui.geste.ev === id ? ui.geste : null
@@ -1140,12 +1672,15 @@ export function rendreListe (data, idx, ui, fmt, jourLong) {
           // 4b : les pastilles des années, au-dessus du calendrier qu'elles
           // remplissent (maquette) — pour tous, réglage ou non : c'est un
           // affichage.
-          + (e.actif ? rendreCouches(e, ui, fmt) + legende + rendreCalendrier(e, idx, data, sel, fmt) : `<p class="muted small">${esc(fmt.t('yfe.coupe_detail'))}</p>`)
+          + (e.actif ? rendreCouches(e, ui, fmt, data) + legende + rendreCalendrier(e, idx, data, sel, fmt) : `<p class="muted small">${esc(fmt.t('yfe.coupe_detail'))}</p>`)
           + message
           + (reglable ? rendreGestes(e, data, uiCarte, fmt) : '')
           + rendreCransDAvant(e, { ...uiCarte, ecrire: ecrire && e.actif }, fmt)
           + rendreSansNuit(e, data, fmt, jourLong, uiCarte)
           + rendreGeste(g2 && g2.source === 'ligne' ? g2 : null, fmt)
+          // 4d : le pied — couper, reprendre, supprimer. `ecrire` (droits frais
+          // du serveur), pas `reglable` : une date coupée se REPREND.
+          + rendrePied(e, { ecrire, occupe: ui.occupe, pied: ui.pied || null, dates: ui.dates || null, rec: ui.rec || null, rappel: ui.rappel || null }, fmt)
           + `</div>`
       }
       return `<article class="yfe-ev${ouvert ? ' yfe-ev--ouvert' : ''}" data-ev="${esc(id)}">`

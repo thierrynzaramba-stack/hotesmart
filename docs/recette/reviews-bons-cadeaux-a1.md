@@ -1151,3 +1151,123 @@ Envoi au voyageur (e-mail à l'acheteur), relu ligne à ligne : objet, titre, re
 | 5 | mineur (test) | corrigé : un minimum de textes lus **par source** (contenu 25, e-mails 4, offrir 30, bon 2, utiliser 8, titres d'alerte 10, détails 15) | — |
 | 6 | à vérifier | vérifié : le texte de l'offre « Rien que nous deux » ne dit pas « bon » (SQL de création et des deux mises à jour, prod et staging) | lecture des SQL |
 | 7 | style | corrigé : `MOT_BON`, et l'interdiction de l'adjectif est écrite en commentaire | — |
+
+## 7. Commit D24 — le petit QR en bas de la carte, au centre (review unique de ce commit)
+
+Décision de Thierry du 2 décembre 2026 (spec D24, §15 quater). Branche
+`bons-cadeaux-qr-infos-bas`, partie de `main` `57c96d62`. Commit relu :
+`926b1453a1e68b3a9fa14321abc81c51a20a8e83`. Un fichier d'affichage, sans envoi
+ni argent : **une seule review** (consigne du chef de file). **Aucun constat de
+sécurité** : les correctifs suivent sans nouvelle review.
+
+Contrôle de l'arbre : la review dit avoir lu `/home/claude/hotesmart-qr-infos`
+à `926b1453…` ; les quatre fichiers qu'elle cite sont les quatre fichiers du
+diff.
+
+### 7.1 Le brief
+
+```
+Tu fais une REVIEW de code, en lecture seule. Ne modifie, ne commite et ne pousse rien.
+
+ARBRE ET PLAGE — NE SORS PAS DE CET ARBRE :
+- Worktree (chemin absolu) : /home/claude/hotesmart-qr-infos
+- Branche : bons-cadeaux-qr-infos-bas
+- Plage exacte : 57c96d62876913b29c5b010f15cbb3bfd918d86e..926b1453a1e68b3a9fa14321abc81c51a20a8e83
+  (lance : git -C /home/claude/hotesmart-qr-infos diff 57c96d62876913b29c5b010f15cbb3bfd918d86e 926b1453a1e68b3a9fa14321abc81c51a20a8e83)
+- Fichiers du diff : pages/bon.html, tests/bons-cadeaux-pages.test.js, docs/specs/spec-bons-cadeaux.md, docs/kb/bons-cadeaux.md. Tout constat doit porter sur l'un de ces fichiers. N'ouvre aucun autre worktree (/home/claude/hotesmart et /home/claude/hotesmart-lien-site sont d'autres lots).
+
+[Suivaient le contexte du lot (carte A4 fixe, déplacement du QR, `ajuster`, bandeau de test), cinq points à chercher — correction de `ajuster`, sécurité, cas oubliés, tests, docs — et le format du rapport : arbre et SHA lus en première ligne, constats numérotés avec fichier:ligne, gravité, scénario et correction.]
+```
+
+### 7.2 Le rapport, tel que rendu
+
+Arbre lu : /home/claude/hotesmart-qr-infos (branche bons-cadeaux-qr-infos-bas, HEAD = 926b1453a1e68b3a9fa14321abc81c51a20a8e83, arbre propre) ; plage : 57c96d62876913b29c5b010f15cbb3bfd918d86e..926b1453a1e68b3a9fa14321abc81c51a20a8e83
+
+J'ai tout mesuré dans Chrome sans écran, avec les polices du dépôt, sur une copie hors du dépôt (/tmp/revue-bon-d24). Le dépôt n'a pas été modifié. `node --test tests/bons-cadeaux-pages.test.js` : 18 verts sur 18.
+
+**Constats**
+
+1. **pages/bon.html:211-231 (fin de `ajuster`) et docs/kb/bons-cadeaux.md:234 — correction, cas rare.**
+   - **Défaut** : le petit QR peut encore sortir de la page. Quand le second `tenir()` rend `false`, `ajuster` le sait et ne fait rien de plus.
+   - **Marge réelle** : une carte ordinaire n'a que 9,75 px de libre. Avec le sous-titre de la KB §5 (« Une nuit à deux, dans la bulle de votre choix. »), les trois champs à leurs bornes passent à 12 px avec 0,86 px de libre.
+   - **Scénario** : les mêmes bornes tapées EN MAJUSCULES. On arrive à 12 px avec la classe `serre`, et le bloc QR dépasse de 1,14 px le bord de la carte. Au PDF, la légende « Infos et conditions » finit à 595,24 pt pour une page de 594,96 pt : elle est coupée. Le bas de l'image QR est à environ 5 mm du bord du papier.
+   - **Textes de l'hôte** (lot C) : un sous-titre sur 2 lignes donne 27 px de dépassement, un titre sur 2 lignes 18 px. `ajuster` ne réduit que les lignes de l'acheteur.
+   - **Correction** : ajouter un palier final qui resserre les espacements verticaux, par exemple une classe sur `.bon` avec gap 20 → 10, `.lignes` gap 14 → 8 et margin-top 0. On récupère environ 40 px, plus que les 29 mesurés.
+   - **Docs** : corriger « ne sorte jamais » (KB:234) et le commentaire l.210-211 (« un paragraphe tient à 12 px »). Noter dans la spec que le lot C devra borner les textes de l'hôte.
+
+2. **tests/bons-cadeaux-pages.test.js:296-312 — correction (tests qui peuvent passer pour une mauvaise raison).**
+   - **Défaut** : le faux `getBoundingClientRect` lit ce que le code a demandé (`style.getPropertyValue('--taille-lignes')`, `classList.contains('serre')`), pas ce que le navigateur applique. Il ignore `hidden`, et jsdom n'a pas de `document.fonts`.
+   - **Mutations essayées sur une copie** :
+
+   | Mutation | Résultat |
+   |---|---|
+   | `.ligne .v` n'utilise plus la variable | survit (0 rouge) |
+   | règle `.lignes.serre .ligne .v` supprimée | survit |
+   | `ajuster()` appelé avant `$('vue').hidden = false` | survit |
+   | ligne `document.fonts.ready.then(ajuster)` supprimée | survit |
+   | `classList.remove('serre')` supprimé | survit |
+   | tolérance 0.5 → 5 | survit |
+   | CSS : `margin-top: auto` retiré, bandeau de test remis dans le flux, marge du bas remise à 40 px | survivent |
+   | marge du bas ignorée dans `deborde` | tuée (2 rouges) |
+   | pas de reprise à 18 px après `serre` | tuée (1 rouge) |
+
+   - **Scénario** : on renomme la variable dans le CSS. La suite reste verte, la carte ne réduit plus rien, et le QR sort de la page.
+   - **Correction** :
+     - (a) Lire `serre` par `getComputedStyle(v).whiteSpace`. jsdom le résout, je l'ai vérifié.
+     - (b) jsdom ne résout pas `var()` : il rend la chaîne `"var(--taille-lignes, 18px)"`. Ajouter donc une assertion qui vérifie que cette déclaration existe.
+     - (c) Rendre des rectangles vides si `this.closest('[hidden]')`.
+     - (d) Poser un faux `document.fonts.ready` et une mise en page qui change quand les polices « arrivent ». Cela prouve la seconde passe et la remise à zéro de `serre`.
+     - Le test doit aussi garder l'ordre `ajuster()` puis lecture de `ready` (voir les points sans constat).
+
+3. **pages/bon.html:215-218 — mineur (robustesse).**
+   - **Défaut** : `deborde()` rend VRAI quand la carte est masquée. Tous les rectangles valent 0, et 0 > 0 − 28 + 0,5.
+   - **Scénario** : si `ajuster` était un jour appelé vue masquée (code réordonné, nouveau rendu), chaque carte descendrait à 12 px avec les retours à la ligne fondus. Aujourd'hui l'appel est au bon endroit, et rien ne le garde (voir constat 2).
+   - **Correction** : `if (!bon.getBoundingClientRect().height) return;` en tête de `ajuster`.
+
+4. **docs/specs/spec-bons-cadeaux.md:1073-1076 et 1044-1045 — mineur (docs).**
+   - « Sans objet … les octets » est faux : `bon.html` passe de 13 164 à 15 250 octets (+2 086, mesuré sur les deux SHA).
+   - « au plus 14 passages » vaut pour UN appel. Il y en a deux, donc 28 mesures au plus, chacune force une mise en page.
+   - « si le petit QR sort de la carte » : le code réduit dès que le bloc entre dans la marge du bas de 28 px (l.217), avant qu'il sorte de la carte.
+   - **Correction** : écrire les trois nombres mesurés, « 14 par appel, 28 au plus », et « s'il entre dans la marge du bas ».
+
+5. **pages/bon.html:48 — mineur, défaut qui existait avant le lot, sur une ligne que le diff a touchée.**
+   - **Défaut** : `.ligne .v` n'a pas de `overflow-wrap`.
+   - **Scénario** : un message fait d'un mot sans espace de 90 caractères déborde jusqu'à x = 1014 px, alors que la colonne finit à 727 px. La fin du mot est cachée sous le bloc bleu (`.droite`). `ajuster` ne regarde que la hauteur.
+   - **Correction** : `overflow-wrap: anywhere` sur `.ligne .v`.
+
+**Points sans constat**
+
+- **Boucle** : elle se termine toujours (7 mesures au plus par passe, 2 passes). Pas de problème d'unités ni d'arrondi : le padding est lu par `getComputedStyle`, avec une tolérance de 0,5 px.
+- **Polices** : l'ordre du code est juste. La mise en page forcée par `ajuster()` lance le chargement d'Inter 500/600 et d'Outfit, donc `document.fonts.ready` lu juste après est une promesse neuve, encore en attente.
+  - Mesuré avec la réponse de l'API retardée de 300 ms et les polices de 1,5 s : la première passe se fait pendant le chargement, la seconde polices chargées, et la taille finale est juste.
+  - Sans `document.fonts`, la garde tient : une seule passe.
+- **Impression** : dans Chrome, le PDF est identique à l'écran et tient sur une page dans les 5 cas imprimés. Même résultat avec un facteur d'échelle de 0,9, 1,25 et 1,5. Firefox et Safari n'ont pas été mesurés.
+- **Exceptions** : rien dans `ajuster` ne peut lever sur cette page. Le `.then(ajuster)` est hors du `try` : une erreur n'y donnerait qu'un rejet non géré, sans casser l'affichage.
+- **Sécurité** : rien. `setProperty` reçoit un entier tiré des constantes, plus « px ». Les classes sont constantes. Aucun `innerHTML` ajouté.
+- **Cas** : aucun défaut.
+  - Un seul logement : 18 px, QR centré dessous.
+  - Aucun logement : 169 px de libre.
+  - QR d'infos absent : la légende reste seule, centrée, comme avant le lot.
+  - Carte annulée : `ajuster` n'est jamais appelé.
+  - ES/EN aux bornes : 13 px ; en ES avec sous-titre, 12 px.
+  - Sous-titre vide : masqué, il n'entre pas dans le calcul.
+  - Bandeau de test : il finit à 32 px, l'en-tête commence à 40 px, sur une ligne en FR/ES/EN.
+- **Tests existants** : ils restent valides. La nouvelle signature de `charger` est compatible, et le double est posé dans chaque fenêtre jsdom, sans fuite d'un test à l'autre. Les 5 tests D24 rougissent bien contre 57c96d62 (contre-épreuve hors de l'arbre : 13 verts, 5 rouges).
+- **Docs vérifiées vraies** :
+  - QR de 72 px contre 84 px pour les logements.
+  - Marge du bas 40 → 28 px : avec 40 px, une carte ordinaire débordait de 2,25 px.
+  - Réduction de 18 à 12 px.
+  - Bandeau 8 px au-dessus de l'en-tête.
+  - Cinq tests D24.
+  - Lignes courtes fondues à 14 px : mesuré avec 11 et 22 lignes, sous-titre compris.
+  - Bornes à 12 px : vrai avec le sous-titre, 13 px sans.
+
+### 7.3 Sort des 5 constats — corrigés sans nouvelle review
+
+| n° | gravité | sort | preuve |
+|---|---|---|---|
+| 1 | correction | corrigé : troisième palier `compacte` (gap de la carte 20 → 10, des lignes 14 → 8, sans marge haute) ; commentaire et KB rectifiés (« mesuré jusqu'aux bornes de saisie de l'acheteur ») ; spec : le lot C devra borner les textes de l'hôte | Chrome sans écran : bornes en majuscules et en lettres larges, une page au PDF, QR entier ; test « dernier palier » |
+| 2 | correction (tests) | corrigé : le double lit le `white-space` et le `gap` CALCULÉS, rend des boîtes vides sous `[hidden]`, simule `document.fonts.ready` ; assertion que le texte prend sa taille de `var(--taille-lignes…)` ; test des réglages mesurés (marge 28 px, `margin-top: auto`, bandeau hors du flux) | les 11 mutations de la review et 5 autres, toutes tuées (16/16) ; contre-épreuve : 9 tests D24 rouges contre `main` |
+| 3 | mineur | corrigé : `ajuster` ne mesure pas une carte masquée | test « une carte masquée ne se mesure pas » ; mutation tuée |
+| 4 | mineur (docs) | corrigé : octets mesurés (13 164 → 16 068 après correctifs), lectures de mise en page « 22 par appel, 44 au plus », « dès qu'il entre dans la marge du bas » | — |
+| 5 | mineur (avant le lot) | corrigé : `overflow-wrap: anywhere` sur le texte des lignes | Chrome : un mot de 90 lettres reste dans sa colonne ; test des réglages |

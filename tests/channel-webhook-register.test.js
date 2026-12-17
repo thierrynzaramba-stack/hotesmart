@@ -210,6 +210,53 @@ test('LE TEST QUI COMPTE : un hote inconnu fait REFUSER l’action, il ne la det
   assert.strictEqual(etat.appels.length, 0, 'rien ne part chez le gestionnaire')
 })
 
+test('depuis www.hotesmart.com, l’action passe et la cible reste hotesmart.vercel.app (spec domaines, D1)', async () => {
+  // Les pages de l'ancienne adresse renvoient vers www.hotesmart.com : la page
+  // de diagnostic et la rotation du secret appellent donc depuis www, le meme
+  // deploiement de production. L'appelant est accepte, la CIBLE ne change pas.
+  const etat = preparer({})
+  const handler = require('../api/channel-webhook')
+  const res = reponse()
+  await handler(requete({ callback_url: URL_ATTENDUE }, { host: 'www.hotesmart.com' }), res)
+  assert.strictEqual(res.code, 201)
+  const post = etat.appels.find(a => a.methode === 'POST' && a.url.endsWith('/webhooks'))
+  assert.strictEqual(post.corps.webhook.callback_url, URL_ATTENDUE)
+  assert.ok(!JSON.stringify(etat.appels).includes('www.hotesmart.com'), 'rien ne vise www')
+  // Le bypass depend de la CIBLE, jamais de l'appelant (review 2, constat 1).
+  assert.deepStrictEqual(post.corps.webhook.request_params, {})
+  assert.ok(!JSON.stringify(post.corps).includes(process.env.VERCEL_BYPASS_TOKEN), 'le jeton de bypass ne part pas')
+})
+
+test('la liste des appelants ne lit PAS APP_URL : staging reste refusé même quand APP_URL est la sienne', async () => {
+  // HOTES_APPELANTS part de la constante ADRESSE_PUBLIQUE_PAR_DEFAUT. La faire
+  // partir de adressePublique() — qui lit APP_URL — rendrait staging appelant
+  // accepte, et rouvrirait le webhook de production porteur du secret de
+  // staging (review 2, constat 2). APP_URL se pose AVANT le require.
+  const avant = process.env.APP_URL
+  process.env.APP_URL = 'https://hotesmart-staging.vercel.app'
+  try {
+    const etat = preparer({})
+    const handler = require('../api/channel-webhook')
+    const res = reponse()
+    await handler(requete({}, { host: 'hotesmart-staging.vercel.app' }), res)
+    assert.strictEqual(res.code, 409)
+    assert.strictEqual(etat.appels.length, 0)
+  } finally {
+    if (avant === undefined) delete process.env.APP_URL; else process.env.APP_URL = avant
+  }
+})
+
+for (const hote of ['hotesmart-staging.vercel.app', 'hotesmart.com']) {
+  test(`un appelant hors liste reste refusé : « ${hote} »`, async () => {
+    const etat = preparer({})
+    const handler = require('../api/channel-webhook')
+    const res = reponse()
+    await handler(requete({}, { host: hote }), res)
+    assert.strictEqual(res.code, 409)
+    assert.strictEqual(etat.appels.length, 0)
+  })
+}
+
 test('LE TEST QUI COMPTE : le bypass Vercel ne part JAMAIS dans la cible de production', async () => {
   // Il depend desormais de la CIBLE, pas de l'environnement d'execution. La cible
   // etant un domaine applicatif, qui n'est pas derriere le mur Vercel, les

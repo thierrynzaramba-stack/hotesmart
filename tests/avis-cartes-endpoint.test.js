@@ -28,13 +28,27 @@ const MODULES = ['../api/avis', '../lib/require-permission', '../lib/permissions
 const jour = n => new Date(Date.now() + n * 86400000).toISOString()
 const j10 = n => jour(n).slice(0, 10)
 
-function preparer ({ user = PROD, profil = null, permissions = null, avis = [], evaluations = [], snapshots = [], menages = [], prestataires = [], relationTraduction = true } = {}) {
+function preparer ({ user = PROD, profil = null, permissions = null, avis = [], evaluations = [], snapshots = [], menages = [], prestataires = [], relationTraduction = true,
+                     // La personne du menage qui a PREPARE chaque sejour, rendue par la
+                     // fonction SQL `preparateurs_des_sejours` (spec-attribution-avis-menage).
+                     prepares = [] } = {}) {
   // `resume_bien_avis` : vide tant qu'un test ne l'a pas rempli par le VRAI
   // writer (`remplirResume`) — l'ecran lit les chiffres, il ne les calcule plus.
   const resume = []
   const etat = { requetes: [], resume }
   const client = {
     auth: { getUser: async () => ({ data: { user: { id: user } }, error: null }) },
+    rpc (nom, args) {
+      etat.rpcs = etat.rpcs || []
+      etat.rpcs.push({ nom, args })
+      if (nom !== 'preparateurs_des_sejours') return Promise.resolve({ data: [], error: null })
+      const demandes = new Set((args.p_sejours || []).map(x => x.booking_id))
+      // Comme la fonction : le nom vient du profil DU COMPTE.
+      const profil = id => prestataires.find(p => p.id === id && p.account_user_id === args.p_user)
+      return Promise.resolve({ data: prepares.filter(p => p.user_id === args.p_user && demandes.has(p.reservation) && profil(p.prestataire))
+        .map(({ reservation, prestataire }) => ({ reservation, prestataire,
+          prenom: profil(prestataire).first_name, nom: profil(prestataire).last_name })), error: null })
+    },
     from (nom) {
       const q = { table: nom, _f: {}, _ins: [], _neq: {} }
       etat.requetes.push(q)
@@ -515,4 +529,21 @@ test('une carte sans évaluation qui ne dirait que « Pas d’avis du voyageur �
   assert.ok(avecAvis('doute'), 'masqué par prudence seulement : rien ne change')
   assert.ok(avecAvis('double-a'), 'un autre avis du même séjour garde la carte')
   assert.equal(cartes.length, 4)
+})
+
+test('la carte nomme celle qui a PRÉPARÉ le séjour (décision de Thierry du 6 décembre 2026)', async () => {
+  // « L'avis propreté compte pour la personne qui a fait le ménage avant
+  // l'arrivée du locataire, point. » Le ménage du DÉPART n'est plus lu.
+  const etat = preparer({ avis: [MASQUE], evaluations: [EVAL], snapshots: [SNAP],
+    menages: [{ user_id: PROD, booking_id: 'u-masque', provider_id: 'p-depart', status: 'accepted' }],
+    prestataires: [{ id: 'p-prep', account_user_id: PROD, first_name: 'Lena', last_name: 'Lou' },
+                   { id: 'p-depart', account_user_id: PROD, first_name: 'Ana', last_name: null }],
+    prepares: [{ user_id: PROD, reservation: 'u-masque', prestataire: 'p-prep' }] })
+  const r = await appeler({})
+  assert.equal(r.code, 200)
+  const c = r.body.cartes.attente.find(x => x.cle === 'sejour:u-masque')
+  assert.equal(c.menage_par, 'Lena Lou')
+  const appel = etat.rpcs.find(x => x.nom === 'preparateurs_des_sejours')
+  assert.deepEqual(appel.args.p_sejours, [{ booking_id: 'u-masque', bien: REF_A, arrivee: j10(-4) }])
+  assert.equal(appel.args.p_user, PROD)
 })

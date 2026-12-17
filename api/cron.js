@@ -115,6 +115,7 @@ const { fetchBookings } = require('../lib/cron-beds24')
 const { pollChannelFeed } = require('../lib/cron-channel-feed')
 const { pollChannelReviews } = require('../lib/cron-channel-reviews')
 const { rattraperRevenusDerives } = require('../lib/cron-revenus-derives')
+const { faireRevenirLesEvenements } = require('../lib/yield/retour-evenements')
 const { pollBeds24Reviews } = require('../lib/cron-beds24-reviews')
 const { classerAvis } = require('../lib/cron-reviews-classify')
 const { classerMessages } = require('../lib/cron-messages-classify')
@@ -137,6 +138,7 @@ const { naitreAuDepart } = require('../lib/avis/naissance')
 const { executerAutoValidations } = require('../lib/avis/auto-validation')
 const { calculerResumesDus } = require('../lib/cron-resume-avis')
 const { traduireAvisDus } = require('../lib/cron-traduction-avis')
+const { traduireMessagesDus } = require('../lib/cron-traduction-messages')
 const { envoyerBrouillonsDus } = require('../lib/guestflow/brouillons-dus')
 const { viderFile: viderFileNotifications } = require('../lib/notifications/file')
 const { releverLesComptesDus } = require('../lib/canaux-du-bien')
@@ -614,6 +616,23 @@ module.exports = async function handler(req, res) {
       results.errors.push({ context: 'purge_tentatives', error: err.message })
     }
 
+    // 4terdecies-a. LE RETOUR SEUL DES EVENEMENTS A DATE FIXE (sous-lot 4d,
+    // etape 2 ; spec-yf-ecran-evenements.md §19.9). Decisions de Thierry du 2
+    // et du 7 decembre 2026 : un evenement a date fixe qui « revient chaque
+    // annee » voit son edition suivante creee des qu'elle entre dans les 12
+    // mois. Une fois par jour de Paris (marqueur cron_logs `retour_evenements`).
+    // ⚠ AVANT LE PILOTE : l'edition creee est tarifee dans le meme passage.
+    try {
+      await chrono.mesure('retour_evenements', async () => {
+        const bilanRetour = await faireRevenirLesEvenements(results, { supabase })
+        results.totalEvenementsRevenus = bilanRetour?.creees || 0
+      })
+    }
+    catch (err) {
+      console.error('[Cron] Erreur retour des evenements:', err.message)
+      results.errors.push({ context: 'retour_evenements', error: err.message })
+    }
+
     // 4terdecies. LE PILOTE QUOTIDIEN YIELDFLOW (lots 4.6.3 a 4.6.5, spec §2 ter).
     // Pour chaque bien pilote par YieldFlow, une fois par jour et UN bien par
     // tick : la matiere (grille, contexte, pression), l'OUVERTURE des nuits de
@@ -857,6 +876,32 @@ module.exports = async function handler(req, res) {
     catch (err) {
       console.error('[Cron] Erreur traduction avis:', err.message)
       results.errors.push({ context: 'traduction_avis', error: err.message })
+    }
+
+    // 4octodecies. LES TRADUCTIONS DES MESSAGES (spec-messages-traduction.md
+    // §4.2). Un message est traduit en fr/en/es ICI, et la page Messages lit la
+    // version de SA langue d'affichage, toute faite. La file porte aussi les
+    // messages des séjours en cours et à venir : c'est la reprise, sans script.
+    // ⚠ Le coût est une décision de Thierry (10 décembre 2026) : 10 appels à
+    // l'IA au plus par passage, 200 par jour, et ZÉRO quand la file est vide.
+    // Même place et même discipline que les avis : AVANT le dispatch, budget
+    // mur de 12 s, plancher de 25 s laissé au reste du cycle — une traduction
+    // peut attendre cinq minutes, un message de bienvenue non.
+    try {
+      await chrono.mesure('traduction_messages', async () => {
+        const bilanTraductionMessages = await traduireMessagesDus(results, {
+          supabase, resteMs: () => 55000 - chrono.total()
+        })
+        results.totalTraductionsMessages = bilanTraductionMessages?.traduits || 0
+        // ⚠ LE BILAN ENTIER, PAS SEULEMENT LE COMPTE (review 1, constat 6) :
+        // « file vide », « plafond du jour » et « jamais assez de temps dans le
+        // cycle » rendent tous 0 traduit — seul le motif les distingue.
+        results.traductionMessages = bilanTraductionMessages || null
+      })
+    }
+    catch (err) {
+      console.error('[Cron] Erreur traduction messages:', err.message)
+      results.errors.push({ context: 'traduction_messages', error: err.message })
     }
 
     // 5. DISTRIBUTION des changements de réservation, tous providers confondus.

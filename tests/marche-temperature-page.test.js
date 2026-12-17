@@ -10,7 +10,9 @@ const assert = require('node:assert/strict')
 const fs = require('fs')
 const path = require('path')
 
-const PAGE = fs.readFileSync(path.join(__dirname, '..', 'apps', 'yield', 'marche-temperature.html'), 'utf8')
+// ⚠ LA SOURCE AVEC SES TEXTES (intégration V5, lot 2) : les phrases vivent dans
+// shared/i18n/fr.json, tests/outils/source-traduite.js les remet à côté de leur clé.
+const PAGE = require('./outils/source-traduite').sourceTraduite('apps/yield/marche-temperature.html')
 const SCRIPT = PAGE.slice(PAGE.indexOf('<script type="module">'))
 // Le calendrier jour par jour vit dans un module COMMUN (§16.1) : ce qu'on
 // exige de la page, on l'exige aussi de lui.
@@ -63,7 +65,16 @@ test('toute donnee venue du serveur passe par l echappement HTML', () => {
   for (const m of (SCRIPT + MODULE).matchAll(/\$\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g)) {
     let expr = m[1]
     let avant
-    do { avant = expr; expr = expr.replace(/ech\((?:[^()]|\([^()]*\))*\)/g, '') } while (expr !== avant)
+    // ⚠ DEPUIS L'INTEGRATION V5 (lot 2a, constat 1 de sa review), `th(cle, {…})`
+    // ECHAPPE CHAQUE VALEUR PAR DEFAUT (shared/page-outil.js, tHtml) : une
+    // donnee passee en valeur est donc dans un contexte echappe, comme sous
+    // `ech()`. Seul `brut(…)` laisse passer du HTML — et un appel qui en
+    // contient n'est PAS retire ici : ce qu'il enveloppe reste verifie.
+    do {
+      avant = expr
+      expr = expr.replace(/ech\((?:[^()]|\([^()]*\))*\)/g, '')
+        .replace(/\bth\((?:'[^']*'|[^,()]+), \{((?:[^{}()]|\([^()]*\))*)\}\)/g, (m, corps) => (/brut\(/.test(corps) ? m : ''))
+    } while (expr !== avant)
     if (CHAMP.test(expr)) fautifs.push(m[0])
   }
   assert.deepEqual(fautifs, [])

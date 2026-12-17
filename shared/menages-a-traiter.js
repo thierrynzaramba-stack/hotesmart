@@ -153,7 +153,10 @@ export function lignesATraiter ({ biens = [], garde = [], menages = [],
 
     // ─── Non terminé : départ passé, jamais marqué fait ───────────────────
     if (passe) {
-      if (!m.fait && confie) ajouter('non_termine', bien, m.date, { bookingId: String(m.bookingId), qui: m.porteur || null })
+      // `hote` : un menage pose par l'hote, sans reservation — l'ecran ne lui
+      // offre pas « Changer » (il se modifie depuis sa fiche, et le serveur
+      // refuse les gestes d'assignation).
+      if (!m.fait && confie) ajouter('non_termine', bien, m.date, { bookingId: String(m.bookingId), qui: m.porteur || null, hote: !!m.hote })
       // ─── Mauvais retour : une remarque CONFIRMÉE sur un ménage fait ─────
       // (le serveur ne rend que les verdicts validés par un humain, et rien
       // du tout sans le droit `avis`.)
@@ -251,7 +254,7 @@ export function lignesATraiter ({ biens = [], garde = [], menages = [],
     // J−7, alors que c'est exactement ce qui demande une décision humaine
     // (§13 : « plus de preneur possible » ; revue de c197a10).
     if (m.differe && m.status !== 'orphaned') continue
-    ajouter('non_assigne', bien, m.date, { bookingId: String(m.bookingId) })
+    ajouter('non_assigne', bien, m.date, { bookingId: String(m.bookingId), hote: !!m.hote })
   }
 
   for (const v of pasVus.values()) {

@@ -242,6 +242,26 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---------- Messagerie (lot 2, spec-refonte-ui-v5-lot-messages.md) ---------- */
 .msg-layout { display: grid; grid-template-columns: 360px 1fr; min-height: calc(100vh - 81px); }
+/* ⚠ ORDINATEUR : LA PAGE TIENT DANS L'ECRAN, LA SAISIE RESTE EN BAS (demande
+   de Thierry du 9 decembre 2026). `min-height` seul laissait un long fil
+   allonger toute la page — mesure en production : 3 634 px pour un ecran de
+   730, la zone de saisie au pied du document.
+   Le body de la page devient une COLONNE de la hauteur de l'ecran, et la
+   grille prend CE QUI RESTE sous la barre du haut ; la rangee `minmax(0, 1fr)`
+   fait defiler la liste et le fil chacun DANS sa colonne (.msg-deroule,
+   .msg-fil__deroule, deja en `overflow-y: auto`).
+   ⚠ JAMAIS « 100vh MOINS LA BARRE » (review du lot, constat 1) : la barre est
+   en `flex-wrap`, elle fait 81 px sur une ligne mais 141 px sur deux et 191 px
+   sur trois — en francais, sous 1130 px de large (iPad a l'horizontale,
+   1280 px zoome a 125 %, demi-ecran). Avec une constante, la saisie passait
+   60 a 110 px SOUS le bas de l'ecran. Et `100dvh` apres `100vh` : sur une
+   tablette, `100vh` compte la barre d'adresse comme absente (constat 3).
+   Le telephone n'est pas concerne : son fil est deja plein ecran (plus bas). */
+@media (min-width: 900px) {
+  body.page-messages { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+  body.page-messages > .topbar { flex: none; }
+  .msg-layout { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+}
 .msg-liste { border-inline-end: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 .msg-liste__outils { display: flex; flex-direction: column; gap: 10px; padding: 14px 14px 10px; }
 .msg-recherche { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--muted); }
@@ -334,6 +354,28 @@ h1, h2, h3, p { margin: 0; }
 .msg-saisie__echeance { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 20px 0; }
 .msg-saisie__echeance .bulle__echeance { margin: 0; }
 .msg-saisie__echeance .bulle__pied { margin: 0; }
+/* Un message traduit (spec-messages-traduction.md §4.4) : la mention « Traduit
+   (…) · Voir l'original » sous le texte, dans la bulle — la bascule agit sur
+   sa bulle seule. Le style de la mention est celui des avis. */
+.bulle .avt-mention { margin-top: 6px; }
+/* Les photos d'un message (spec-messages-photos.md §4.3) : vignettes dans la
+   bulle, au-dessus du texte ; l'etat quand la photo n'est pas (encore) la. */
+.bulle__photos { display: flex; flex-wrap: wrap; gap: 6px; }
+.bulle__photos:not(:last-child) { margin-bottom: 6px; }
+.bulle__photo { display: block; padding: 0; border: 0; background: none; border-radius: 8px; overflow: hidden; cursor: zoom-in; }
+.bulle__photo img { display: block; max-width: 220px; max-height: 220px; width: auto; height: auto; object-fit: cover; }
+.bulle__photo--etat { cursor: default; padding: 10px 12px; border: 1px dashed var(--border); font-size: var(--fs-caption); color: var(--muted); white-space: normal; }
+.photo-plein { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--scrim); cursor: zoom-out; }
+.photo-plein img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+.photo-plein__fermer { position: absolute; top: calc(12px + env(safe-area-inset-top)); inset-inline-end: 12px; width: 40px; height: 40px; border-radius: var(--radius-pill); border: 0; background: var(--surface); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+/* L'envoi de photos (spec-messages-photos.md §5) : les vignettes choisies, au-dessus de la saisie,
+   et la photo d'un envoi en cours ou echoue dans le fil. */
+.msg-photos-choisies { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 20px 0; border-top: 1px solid var(--line); background: var(--surface); }
+.msg-photos-choisies__photo { position: relative; width: 64px; height: 64px; border-radius: 8px; overflow: hidden; background: var(--surface-2); }
+.msg-photos-choisies__photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.msg-photos-choisies__retirer { position: absolute; top: 2px; inset-inline-end: 2px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-pill); background: var(--surface); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.msg-photos-choisies__retirer .icon { width: 14px; height: 14px; }
+.bulle__photo--envoi, .bulle__photo--partie { cursor: default; }
 .bulle-meta { align-self: flex-end; display: flex; align-items: center; gap: 5px; font-size: var(--fs-caption); color: var(--muted); margin: 2px 4px 8px; }
 .bulle-meta--voyageur { align-self: flex-start; }
 .bulle-meta .icon { width: 13px; height: 13px; }
@@ -462,6 +504,8 @@ h1, h2, h3, p { margin: 0; }
 .kb-fait__libelle { display: flex; flex-direction: column; flex: 0 0 38%; font-size: var(--fs-small); color: var(--muted); }
 .kb-fait__valeur { flex: 1; min-width: 0; font-size: var(--fs-small); overflow-wrap: anywhere; }
 .kb-a-remplir { color: var(--danger); font-weight: var(--fw-semibold); }
+/* Heures du logement : l'arrivée après la limite d'Airbnb (spec heures-logement §2.1). */
+.kb-avertissement { margin: 2px 0 6px; color: var(--warn); }
 .kb-fait--edition { flex-wrap: wrap; }
 /* Accueil du voyageur (fiche du logement) : le bloc porte déjà sa marge. */
 .fic-bloc .kb-faits { padding: 0; }
@@ -493,12 +537,37 @@ h1, h2, h3, p { margin: 0; }
 .kb-note--ok { color: var(--ok); }
 .kb-info, .kb-vide { margin: 6px 18px; }
 .kb button:disabled { opacity: .5; cursor: default; }
+/* « Suggérer depuis mes conversations » (lot 3 des pages V5,
+   docs/specs/spec-pages-v5-analyse.md) : au-dessus des réponses prêtes. */
+.kb-suggerer { display: flex; flex-direction: column; gap: 8px; margin: 10px 18px 2px; }
+.kb-suggerer--ouvert { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface-2); }
+.kb-suggerer__bouton { align-self: flex-start; }
+.kb-suggerer .kb-note { margin: 0; }
+.kb-sug__lus { margin: 0; }
+.kb-sug__titre { margin: 6px 0 0; font-size: var(--fs-small); font-weight: var(--fw-bold); }
+.kb-sug__sujets { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.kb-sug__sujets li { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: var(--radius-pill); background: var(--surface); border: 1px solid var(--line); font-size: var(--fs-small); }
+.kb-sug__liste { display: flex; flex-direction: column; gap: 10px; }
+.kb-sug { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); }
+.kb-sug--faite { opacity: .7; }
+.kb-sug__tete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; cursor: pointer; }
+.kb-sug__tete input { width: 20px; height: 20px; flex: none; accent-color: var(--info); }
+.kb-sug__sujet { font-weight: var(--fw-semibold); margin-inline-end: auto; }
+.kb-sug__alerte { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--warn); font-size: var(--fs-small); font-weight: var(--fw-semibold); }
+.kb-sug__alerte .icon { width: 16px; height: 16px; flex: none; margin-top: 2px; }
+.kb-sug__avant { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kb-sug__avant span { font-weight: var(--fw-semibold); }
+.kb-sug textarea { width: 100%; min-height: 90px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-small); line-height: 1.5; resize: vertical; }
+.kb-sug textarea:focus, .kb-sug input:focus { border-color: var(--ink); outline: none; }
 /* La page téléphone : la vue plein écran, sous un en-tête de retour. */
 .kb-page { max-width: 640px; margin: 0 auto; padding-bottom: 96px; }
 .kb-page__entete { display: flex; align-items: center; gap: 10px; padding: 12px 18px 4px; }
 .kb-page__entete h1 { margin: 0; }
 @media (max-width: 899px) {
   .kb-inserer, .kb-lien, .kb-supprimer, .kb-utiliser { min-height: 44px; }
+  .kb-suggerer__bouton { align-self: stretch; min-height: 44px; }
+  .kb-sug__tete { min-height: 44px; }
+  .kb-suggerer .btn--primary { width: 100%; min-height: 44px; }
 }
 @media (max-width: 899px) {
   .msg-retour { display: inline-flex; }
@@ -851,6 +920,15 @@ a.menu__item:hover, button.menu__item:hover { background: var(--surface-2); }
 .cal-chip:has(input:checked) { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
 .cal-chip input { position: absolute; opacity: 0; }
 .cal-fiche__ligne { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-small); }
+/* Annuler et rembourser une vente du moteur (spec annuler-rembourser §9) */
+.cal-annul { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.cal-annul__panneau { display: flex; flex-direction: column; gap: 8px; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-card); padding: 12px 14px; }
+.cal-annul__panneau p { margin: 0; }
+.cal-annul__actions { gap: 12px; flex-wrap: wrap; align-items: center; }
+@media (max-width: 720px) {
+  .cal-annul .btn, .cal-annul .link, .cal-annul input { min-height: 44px; }
+  .cal-annul__actions { flex-direction: column; align-items: stretch; }
+}
 
 /* Toasts */
 .cal-toasts { position: fixed; bottom: calc(18px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 60; max-width: min(92vw, 480px); }
@@ -1114,6 +1192,14 @@ body.men-volet-ouvert { overflow: hidden; }
 .men-fiche__bloc { padding: 16px 0; border-top: 1px solid var(--line); }
 .men-fiche__note { width: 100%; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); color: var(--ink); padding: 10px 12px; font-size: var(--fs-small); font-family: inherit; resize: vertical; margin-top: 6px; }
 .men-fiche__presta { height: 36px; padding: 0 14px; font-size: var(--fs-caption); }
+/* Ménage sans réservation (spec menage-sans-reservation) : l'ajout et la
+   modification, dans le volet de la fiche. 44 px tapables au doigt, comme le
+   reste de l'écran ; une colonne, qui tient au téléphone. */
+.men-hote { display: grid; gap: 12px; }
+.men-hote__champ { display: grid; gap: 4px; }
+.men-hote__champ select, .men-hote__champ input { min-height: 44px; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); color: var(--ink); padding: 0 12px; font-size: var(--fs-small); font-family: inherit; }
+.men-hote__types { display: grid; gap: 6px; border: 0; margin: 0; padding: 0; }
+.men-hote__types label { min-height: 36px; align-items: center; }
 .men-fiche__retour { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-small); color: var(--ok); }
 .men-fiche__retour--mauvais { color: var(--danger); }
 .men-fiche__extrait { margin: 6px 0 0; font-style: italic; color: var(--muted); }
@@ -2351,6 +2437,155 @@ select.avp-prop { padding-inline-end: 10px; cursor: pointer; }
 @media (max-width: 899px) {
   .avp-long { display: none; }
   .avp-court { display: inline; }
+}
+
+/* ═══ PAGE RÉSERVATION DIRECTE (passage en V5, lot 1 — spec-pages-v5.md §3) ══
+   Rendue par /shared/reservation-directe-vue.js. À l'ordinateur, un lien est
+   une LIGNE (état, site, prix, adresse, gestes) ; au téléphone, une CARTE
+   empilée, cibles à 44 px (§3.4). Aucun hexa : les jetons de theme.css.
+   ⚠ PLACÉE AVANT LA PAGE CHARGES, et c'est voulu : tests/charges-page.test.js
+   lit le DERNIER bloc `@media (max-width: 899px)` de cette feuille comme celui
+   des Charges. Ajoutée en fin de fichier, cette section le lui prenait. */
+.rd { gap: var(--gap-m); }
+/* L'en-tête de PAGE a sa propre classe : `.rd-tete` est celui de chaque carte
+   (flex, nom à gauche, pastille à droite) et tirait le sous-titre au bord droit
+   (relecture 1 du lot, constat 2). */
+.rd-entete .h1 { margin: 0; }
+.rd-entete p { margin: 4px 0 0; }
+.rd-etat { margin: 0; padding: var(--gap-l) 0; text-align: center; color: var(--muted); }
+/* Le message suit l'écran : un coefficient changé en bas d'une longue page ne
+   doit pas répondre hors champ (constat de revue de l'ancienne page). */
+.rd-message { position: sticky; top: var(--gap-s); z-index: 5; margin: 0; padding: 10px 14px; border-radius: var(--radius-tile); font-size: var(--fs-small); border: 1px solid var(--border); background: var(--surface); }
+.rd-message--ok { background: var(--ok-soft); color: var(--ok-ink); border-color: var(--ok); }
+.rd-message--ko { background: var(--danger-soft); color: var(--danger-ink); border-color: var(--danger); }
+.rd-biens { display: flex; flex-direction: column; gap: var(--gap-m); }
+.rd-bien { gap: var(--gap-m); }
+.rd-bien:hover { box-shadow: none; }
+.rd-tete { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--gap-m); }
+.rd-tete__nom { min-width: 0; }
+.rd-nom { margin: 0; }
+.rd-tete__nom .caption { margin: 2px 0 0; }
+.rd-pastille { flex: none; padding: 4px 10px; border-radius: var(--radius-pill); font-size: var(--fs-caption); font-weight: var(--fw-semibold); white-space: nowrap; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+.rd-pastille--ok { background: var(--ok-soft); color: var(--ok-ink); border-color: transparent; }
+.rd-pastille--danger { background: var(--danger-soft); color: var(--danger-ink); border-color: transparent; }
+.rd-bloquant { margin: 0; padding: 10px 14px; border-radius: var(--radius-tile); background: var(--danger-soft); color: var(--danger-ink); border: 1px solid var(--danger); font-size: var(--fs-small); line-height: 1.5; }
+.rd-section { display: flex; flex-direction: column; gap: 10px; padding-top: var(--gap-m); border-top: 1px solid var(--line); }
+.rd-section .caption { margin: 0; line-height: 1.5; }
+.rd-titre { margin: 0; font-size: var(--fs-caption); font-weight: var(--fw-bold); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.rd-input { font: inherit; font-size: var(--fs-small); color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; min-height: var(--control); width: 100%; min-width: 0; }
+.rd-input:disabled { color: var(--muted); background: var(--surface-2); }
+.rd-select { width: auto; max-width: 100%; align-self: flex-start; }
+.rd-champ { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rd-coef { display: flex; align-items: center; gap: 6px; }
+.rd-coef .rd-input { width: 84px; }
+.rd-liens { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rd-lien { display: grid; grid-template-columns: 170px minmax(140px, 1fr) 120px minmax(160px, 1.4fr) auto; align-items: end; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.rd-lien:first-child { border-top: 0; }
+.rd-lien--revoque, .rd-lien--suspendu { color: var(--muted); }
+.rd-lien__etat { align-self: center; min-width: 0; }
+/* « suspendu (logement archivé) » dépasse 170 px en fr, en et es : dans sa
+   colonne, la pastille passe à la ligne au lieu de recouvrir le champ Site
+   (relecture 1 du lot, constat 3). */
+.rd-lien__etat .rd-pastille { white-space: normal; display: inline-block; max-width: 100%; }
+.rd-lien__url { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rd-url { font-family: ui-monospace, monospace; font-size: var(--fs-caption); color: var(--muted); word-break: break-all; min-height: var(--control); display: flex; align-items: center; }
+.rd-gestes { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.rd-gestes .btn { height: var(--control); padding: 0 14px; }
+.rd-creer { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.rd-creer .rd-champ:first-child { flex: 1 1 220px; max-width: 320px; }
+@media (max-width: 899px) {
+  .rd-tete { flex-direction: column; gap: 8px; }
+  .rd-lien { grid-template-columns: 1fr 120px; grid-template-areas: "etat etat" "site prix" "url url" "gestes gestes"; align-items: end; padding: 14px 0; }
+  .rd-lien__etat { grid-area: etat; }
+  .rd-lien > .rd-champ:not(.rd-champ--coef) { grid-area: site; }
+  .rd-lien > .rd-champ--coef { grid-area: prix; }
+  .rd-lien__url { grid-area: url; }
+  .rd-gestes { grid-area: gestes; justify-content: flex-start; }
+  .rd-gestes .btn { flex: 1 1 0; }
+  .rd-coef .rd-input { width: 100%; }
+  .rd-creer .rd-champ:first-child { max-width: none; flex-basis: 100%; }
+  .rd-creer .btn { flex: 1 1 auto; height: var(--control); }
+  .rd-select { width: 100%; }
+}
+
+/* ============================================================
+   PAGES OUTILS (intégration V5)
+   Les écrans qui étaient encore sur l'ancien socle (public/style.css et la
+   barre latérale) et passent au socle V5 sans changer ce qu'ils font :
+   aujourd'hui les écrans YieldFlow du marché, « Choisir vos comparables » et
+   « Tarification dynamique » (docs/specs/spec-integration-v5-lot-2.md).
+   Écrit le 15 novembre 2026 pour serrures, SMS, connexions et abonnement
+   aussi ; ces quatre pages sont devenues des redirections (Réglages V5) avant
+   d'avoir été mises en ligne. ⚠ TRIÉ À LA REPRISE DU 15 DÉCEMBRE 2026
+   (relectures 1 et 2) : ne restent que les règles qu'un écran emploie — la
+   feuille est chargée par TOUS les écrans V5, et le bloc passe de 18 112 à
+   6 217 octets, en-tête compris (tests/page-outil.test.js refuse une classe
+   qu'aucun écran n'emploie). Préfixe `out-`, et seulement des AJOUTS : aucune règle
+   de ce fichier n'est modifiée par ce bloc.
+   ⚠ PLACÉ AVANT LA PAGE CHARGES : tests/charges-page.test.js lit le DERNIER
+   bloc téléphone de la feuille et doit y trouver celui de la page Charges.
+   ⚠ LA FORME SEULEMENT. Chaque page garde ses gestes et ses appels : ce bloc
+   n'habille que ce qu'elle faisait déjà.
+   ============================================================ */
+.out { gap: var(--gap-l); }
+.out-tete { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--gap-m); }
+.out-tete__titre { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.out-sous { margin: 0; font-size: var(--fs-small); color: var(--muted); }
+/* Une explication : fond doux, liens soulignés. */
+.out-note { padding: 14px 16px; border-radius: var(--radius-tile); background: var(--surface-2); color: var(--muted); font-size: var(--fs-small); line-height: 1.6; }
+.out-note b { color: var(--ink); font-weight: var(--fw-semibold); }
+.out-note a, .out-lien { color: var(--ink); text-decoration: underline; font-weight: var(--fw-semibold); }
+.out-note code { font-size: .95em; padding: 1px 6px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); }
+.out-saisie {
+  font: inherit; font-size: var(--fs-small); font-weight: var(--fw-regular); color: var(--ink); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; min-height: var(--control); min-width: 0; width: 100%;
+}
+.out-saisie:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.out-saisie:disabled { background: var(--surface-2); color: var(--muted); }
+/* Les onglets d'un outil : le sélecteur `.seg` du socle, qui défile au
+   téléphone plutôt que de se tasser. */
+.out-onglets { align-self: flex-start; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.out-onglets::-webkit-scrollbar { display: none; }
+.out-onglets .seg__btn { white-space: nowrap; }
+/* Le pont des variables de l'ANCIEN socle. Les écrans YieldFlow et leurs
+   modules communs portent encore des styles écrits avec les noms de
+   public/style.css (`--bg`, `--text`, `--text2`), et ces écrans ne chargent
+   plus cette feuille. Des alias vers les jetons de la charte, aucune couleur
+   en dur — et seulement sur une page qui porte `out-pont`. (Les alias de
+   l'assistant de connexion des plateformes, `--bg2`, `--green`, `--radius`,
+   `--radius-lg`, et l'habillage des `.btn` de l'ancien socle sont partis au
+   tri du 15 décembre 2026 : aucun écran ne les lit plus.) */
+.out-pont {
+  --bg: var(--surface); --text: var(--ink); --text2: var(--muted);
+  /* Lot 2 (constat 4 de la review) : le calendrier commun du marché
+     (shared/temperature-calendrier.js) borde ses flèches et sa fenêtre de
+     détail en --border2, que seule l'ancienne feuille définissait. */
+  --border2: var(--border);
+}
+/* ── Les écrans YieldFlow (lot 2, docs/specs/spec-integration-v5-lot-2.md) ── */
+/* Le sous-menu de YieldFlow que portait l'ancienne barre latérale, en rangée
+   d'onglets (shared/yieldflow-onglets.js). Des LIENS, pas des boutons. */
+.out-yf { align-self: flex-start; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.out-yf::-webkit-scrollbar { display: none; }
+.out-yf a.seg__btn { white-space: nowrap; text-decoration: none; display: inline-flex; align-items: center; }
+/* L'avertissement en tête d'un écran du marché : « une estimation, pas un
+   prix ». Ambre doux, comme l'ancien — c'est une mise en garde, pas une aide. */
+.out-note--avertir { background: var(--amber-soft); color: var(--ink); }
+/* Le sélecteur de logement en tête d'écran, sur une ligne avec son libellé. */
+.out-choix { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-s); font-size: var(--fs-small); color: var(--muted); }
+.out-choix .out-saisie { width: auto; min-width: 200px; max-width: 100%; }
+/* ⚠ LES CINQ NIVEAUX, COPIÉS AU CARACTÈRE DE public/style.css (« de ma main »,
+   choix de Thierry du 3 novembre 2026, docs/kb/charte-ui.md §3). Les écrans
+   YieldFlow ne chargent plus cette feuille ; sans cette copie, leurs pastilles
+   perdaient fond, encre et liseré. Portée limitée aux pages du pont, et
+   `tests/integration-v5-lot-2.test.js` exige l'égalité avec la source. */
+.out-pont .n-base { --niveau-fond: var(--niveau-1); background: var(--niveau-fond); --niv-encre: var(--text); color: var(--niv-encre); --niveau-lisere: var(--niveau-4); }
+.out-pont .n-moyen { --niveau-fond: var(--niveau-2); background: var(--niveau-fond); --niv-encre: var(--text); color: var(--niv-encre); --niveau-lisere: var(--niveau-5); }
+.out-pont .n-haut { --niveau-fond: var(--niveau-3); background: var(--niveau-fond); --niv-encre: var(--text); color: var(--niv-encre); --niveau-lisere: var(--niveau-5); }
+.out-pont .n-tres-haut { --niveau-fond: var(--niveau-4); background: var(--niveau-fond); --niv-encre: var(--bg);   color: var(--niv-encre); --niveau-lisere: var(--niveau-1); }
+.out-pont .n-exceptionnel { --niveau-fond: var(--niveau-5); background: var(--niveau-fond); --niv-encre: var(--bg);   color: var(--niv-encre); --niveau-lisere: var(--niveau-3); }
+@media (max-width: 720px) {
+  .out { gap: var(--gap-m); }
 }
 
 /* ═══ PAGE CHARGES (lot 3 du compte de charges) ═══════════════════════════

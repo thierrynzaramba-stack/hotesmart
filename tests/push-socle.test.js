@@ -237,7 +237,8 @@ test('le message déclaratif : titre obligatoire, chemin du site seulement, suje
 test('le contact VAPID : e-mail fondateur, sinon l\'adresse du site', () => {
   assert.equal(sujetVapid({ FOUNDER_EMAIL: 'thierry@exemple.fr' }), 'mailto:thierry@exemple.fr')
   assert.equal(sujetVapid({ APP_URL: 'https://hotesmart-staging.vercel.app/' }), 'https://hotesmart-staging.vercel.app')
-  assert.equal(sujetVapid({}), 'https://hotesmart.vercel.app')
+  // Repli : le domaine de production (spec-domaines-hotesmart-com.md, D0 bis).
+  assert.equal(sujetVapid({}), 'https://www.hotesmart.com')
   assert.equal(clesVapid({ PUSH_VAPID_PUBLIC: 'x' }), null, 'une clé seule ne suffit pas')
 })
 

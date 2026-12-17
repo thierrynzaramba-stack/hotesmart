@@ -162,22 +162,30 @@ function masquePar (win, el) {
   return null
 }
 
-test('l’application mène à la page : écran de connexion et page Compte (règle « User Data » du Play Store)', () => {
+test('l’application mène à la page : écran de connexion et Réglages › Mon compte (règle « User Data » du Play Store)', () => {
   // Google exige un lien vers la politique DANS l'application, en plus du
   // champ de la Play Console (vérifié dans la doc le 4 décembre 2026, KB §4).
   // Les zones qu'un geste de l'utilisateur masque ou montre : le lien ne doit
   // vivre dans AUCUNE d'elles, sinon il disparaît d'un onglet ou d'un état.
+  // « Mon compte » est une rubrique des Réglages depuis la V5 : pages/compte.html
+  // n'est plus qu'un renvoi vers /settings?onglet=compte, et la page Réglages
+  // ne montre #zone-compte que sur cet onglet — le seul masquage admis.
   const CAS = {
-    'pages/login.html': ['form-login', 'form-register'],
-    'pages/compte.html': ['del-step1', 'del-step2']
+    'pages/login.html': { zones: ['form-login', 'form-register'] },
+    'pages/settings.html': { zones: ['del-step1', 'del-step2'], rubrique: 'zone-compte' }
   }
-  for (const [f, zones] of Object.entries(CAS)) {
+  const FR = JSON.parse(lire('shared/i18n/fr.json'))
+  for (const [f, { zones, rubrique }] of Object.entries(CAS)) {
     const win = domDe(f)
     const liens = [...win.document.querySelectorAll('a[href="/confidentialite"]')]
     assert.equal(liens.length, 1, `${f} : un lien vers /confidentialite, et un seul`)
     const lien = liens[0]
-    assert.equal(lien.textContent.trim(), 'Politique de confidentialité', `${f} : libellé du lien`)
-    assert.equal(masquePar(win, lien), null, `${f} : le lien est masqué par ${masquePar(win, lien)}`)
+    // Les pages V5 n'écrivent aucun texte en dur : le libellé vient du français.
+    const libelle = lien.dataset.i18n ? FR[lien.dataset.i18n] : lien.textContent.trim()
+    assert.equal(libelle, 'Politique de confidentialité', `${f} : libellé du lien`)
+    const masque = masquePar(win, lien)
+    assert.ok(masque === null || (rubrique && masque === `#${rubrique}`), `${f} : le lien est masqué par ${masque}`)
+    if (rubrique) assert.ok(lien.closest(`#${rubrique}`), `${f} : le lien est hors de #${rubrique}`)
     for (const id of zones) {
       assert.equal(lien.closest(`#${id}`), null, `${f} : le lien est dans #${id}, qui se masque selon l'onglet ou l'état`)
     }
@@ -265,13 +273,22 @@ const HOTES_SERVEUR = [
   [/(^|\.)supabase\.co$/, 'Supabase'],
   [/(^|\.)openrouter\.ai$/, 'OpenRouter'],
   [/(^|\.)airroi\.com$/, 'AirROI'],
-  [/^api-adresse\.data\.gouv\.fr$/, 'Base Adresse Nationale']
+  [/^api-adresse\.data\.gouv\.fr$/, 'Base Adresse Nationale'],
+  // lib/messages/pieces.js : le STOCKAGE de Channex, où son API redirige pour
+  // une pièce jointe de message (adresse présignée). On y lit la pièce, on
+  // n'y écrit rien : c'est Channex, déjà nommé par la page.
+  [/^production-log-storage\.fra1\.digitaloceanspaces\.com$/, 'Channex']
 ]
 // Hôtes cités sans recevoir de données : nous-mêmes, les leurres des tests de
 // garde, et les LIENS AFFICHÉS à l'utilisateur (une adresse qu'on lui montre
 // n'est pas un destinataire).
 const LEURRES = [
   /(^|\.)hotesmart\.vercel\.app$/,
+  // Nos propres domaines (lib/adresse-publique.js, dette 193).
+  /(^|\.)hotesmart\.(com|fr)$/,
+  // Exemples d'adresses dans les commentaires de lib/messages/traduction.js.
+  /^x\.fr$/,
+  /^bit\.ly$/,
   /(^|\.)example(\.com)?$/,
   /\.invalid$/,
   /\.test$/

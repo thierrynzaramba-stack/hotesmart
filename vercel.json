@@ -26,7 +26,13 @@
     "api/labo-ia.js": {
       "maxDuration": 120
     },
+    "api/connaissance-suggestions.js": {
+      "maxDuration": 60
+    },
     "api/diagnostic.js": {
+      "maxDuration": 60
+    },
+    "api/reservation-directe.js": {
       "maxDuration": 60
     },
     "api/pwa.js": {
@@ -58,6 +64,10 @@
     {
       "source": "/sw.js",
       "destination": "/api/pwa?f=sw"
+    },
+    {
+      "source": "/.well-known/assetlinks.json",
+      "destination": "/api/pwa?f=assetlinks"
     },
     {
       "source": "/shared/i18n/i18n.js",
@@ -235,8 +245,19 @@
   ],
   "redirects": [
     {
+      "source": "/:chemin((?!/*[aA][pP][iI](?:/|$)).*)",
+      "has": [{ "type": "host", "value": "hotesmart.vercel.app" }],
+      "destination": "https://www.hotesmart.com/:chemin",
+      "permanent": true
+    },
+    {
       "source": "/m/calendrier",
       "destination": "/calendrier",
+      "permanent": false
+    },
+    {
+      "source": "/apps/agent-ai/analyze",
+      "destination": "/connaissance",
       "permanent": false
     },
     {
@@ -252,6 +273,16 @@
     {
       "source": "/biens/nouveau",
       "destination": "/logements/nouveau",
+      "permanent": false
+    },
+    {
+      "source": "/pages/biens-nouveau",
+      "destination": "/logements/nouveau",
+      "permanent": false
+    },
+    {
+      "source": "/pages/compte",
+      "destination": "/settings?onglet=compte",
       "permanent": false
     },
     {

@@ -65,6 +65,11 @@ function monter ({ bookings = [], comments = [], events = [] } = {}) {
                                 runScripts: 'outside-only' })
   const w = dom.window
   w.alert = () => {}
+  // ⚠ LA RELECTURE TOUTES LES 5 MINUTES (spec-menages-relecture-auto.md) pose un
+  // `setInterval` : celui de jsdom garde le processus vivant, et le fichier ne
+  // finissait plus. Ce banc ne l'éprouve pas — `tests/pwa-presta-relecture-auto.test.js`
+  // le fait — donc il n'arme rien.
+  w.setInterval = () => 0
   w.matchMedia = q => ({ matches: /max-width/.test(q), media: q,
                          addEventListener () {}, removeEventListener () {},
                          addListener () {}, removeListener () {}, onchange: null })

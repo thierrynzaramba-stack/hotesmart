@@ -87,15 +87,19 @@ test('private, no-store AVANT le premier refus, 405 compris', async () => {
   }
 })
 
-test('LE TEST QUI COMPTE : la page publique ne voit ni compte, ni prefixe, ni lien de reservation', async () => {
+test('LE TEST QUI COMPTE : la page publique ne voit ni compte ni prefixe ; le lien de reservation, seulement sur « Utiliser ma carte » (B1)', async () => {
   remise()
+  const L = 'L'.repeat(43)
+  etat.biens = [{ property_id: 'p1', user_id: A, properties: { name: 'La bulle' }, booking_links: { token: L, active: true } },
+    { property_id: 'p2', user_id: A, properties: { name: 'Lien coupe' }, booking_links: { token: 'M'.repeat(43), active: false } }]
   const res = await appeler({ method: 'GET', query: { offre: JETON_OFFRE, page: 'utiliser' } })
   assert.equal(res.code, 200)
   const tout = JSON.stringify(res.corps)
-  for (const interdit of [A, 'RQND', 'offre-1', 'p1', 'user_id']) assert.ok(!tout.includes(interdit), `fuite : ${interdit}`)
-  assert.equal(res.corps.reservation.ouverte, false, 'le moteur n accepte pas encore le code (lot B1)')
-  assert.equal(res.corps.reservation.ouvre_le, '2026-12-18')
-  assert.ok(res.corps.contenu.fr.biens.every(b => !('lien' in b)), 'aucun lien de reservation avant B1')
+  for (const interdit of [A, 'RQND', 'offre-1', 'p1', 'p2', 'user_id', 'M'.repeat(43)]) assert.ok(!tout.includes(interdit), `fuite : ${interdit}`)
+  assert.equal(res.corps.reservation.ouverte, true, 'le moteur accepte le code (lot B1)')
+  assert.deepEqual(res.corps.contenu.fr.biens.map(b => b.lien || null), [L, null], 'un lien desactive n est pas rendu')
+  const achat = await appeler({ method: 'GET', query: { offre: JETON_OFFRE, page: 'offrir' } })
+  assert.ok(achat.corps.contenu.fr.biens.every(b => !('lien' in b)), 'la page d achat ne porte aucun lien de reservation')
 })
 
 test('ARRETER DE VENDRE ferme la page d achat, pas celle des bons vendus', async () => {
@@ -124,7 +128,8 @@ test('LE TEST QUI COMPTE : la Session nait chez le PROPRIETAIRE, carte seule, UR
   assert.deepEqual(p.payment_method_types, ['card'])
   assert.equal(p.line_items[0].price_data.unit_amount, 15000)
   assert.equal(p.success_url, `https://hote.test/offrir/${JETON_OFFRE}?paiement=ok`)
-  assert.equal(p.cancel_url, `https://hote.test/offrir/${JETON_OFFRE}?paiement=annule`)
+  // La provenance revient avec un paiement annulé (spec §19) : rien n'est stocké chez l'acheteur.
+  assert.equal(p.cancel_url, `https://hote.test/offrir/${JETON_OFFRE}?paiement=annule&utm_source=ofurofutari`)
   assert.equal(p.customer_email, 'marie@exemple.fr')
   assert.equal(p.metadata.source, 'hotesmart-bon')
   assert.equal(p.metadata.offer_id, 'offre-1')
@@ -277,4 +282,18 @@ test('review 2 de D22, constat 1 : un QR de logement en echec laisse le bon lisi
     qrcode.toString = vrai
     console.error = err
   }
+})
+
+test('provenance (spec §19) : encodée dans l\'adresse de retour d\'un paiement annulé, absente si vide', async () => {
+  remise()
+  await appeler(achat({ utm_source: 'a&b=c#d e' }))
+  const u = new URL(etat.sessions[0].p.cancel_url)
+  assert.equal(u.searchParams.get('paiement'), 'annule')
+  assert.equal(u.searchParams.get('utm_source'), 'a&b=c#d e', 'la valeur entière, sans paramètre ni fragment injecté')
+  assert.equal(u.hash, '')
+  assert.equal([...u.searchParams.keys()].join(','), 'paiement,utm_source')
+  assert.ok(!etat.sessions[0].p.success_url.includes('utm_source'), 'le retour payé n en a pas besoin')
+  remise()
+  await appeler(achat({ utm_source: '' }))
+  assert.equal(etat.sessions[0].p.cancel_url, `https://hote.test/offrir/${JETON_OFFRE}?paiement=annule`)
 })

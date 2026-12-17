@@ -79,17 +79,47 @@ export function libelleCanal (resa) {
  * de leurs reservations. `note` dit pourquoi il n'y a pas de bouton.
  * @param ecriture  peutEcrire('reservations') && !lectureSeule
  */
-export function droitsResa (bien, resa, ecriture) {
+export function droitsResa (bien, resa, ecriture, aujourdhui = jourLocal()) {
   const channex = bien.provider === 'channex' || bien.provider === 'channel'
   const venteEnLigne = resa.metaSource === 'hotesmart-engine'
   const modifiable = !!(resa.offline && channex && !venteEnLigne && ecriture)
+  // ANNULER ET REMBOURSER (spec annuler-rembourser §9) : une vente du moteur,
+  // payee en ligne, s'annule avec son remboursement — jusqu'au LENDEMAIN de
+  // l'arrivee (decision de Thierry : le voyageur qui ne s'est pas presente).
+  // Le serveur refait chacun de ces tests : ce drapeau n'est qu'un confort.
+  const tropTard = !!(resa.startISO && aujourdhui > jourSuivant(resa.startISO))
+  const annulableEnLigne = !!(venteEnLigne && channex && resa.offline && ecriture && !tropTard)
   const canal = libelleCanal(resa)
   let note
   if (modifiable) note = 'Réservation directe : modifiable depuis HôteSmart.'
+  else if (annulableEnLigne) note = 'Vendue par votre moteur de réservation et payée en ligne : elle s\'annule avec son remboursement. Ses dates et son prix ne se modifient pas.'
+  else if (venteEnLigne && channex && ecriture && tropTard) note = 'Vendue par votre moteur de réservation et payée en ligne : elle ne s\'annule plus après le lendemain de l\'arrivée.'
   else if (venteEnLigne && channex) note = 'Vendue par votre moteur de réservation et payée en ligne : toute modification passe par un remboursement ou un complément.'
   else if (resa.offline && channex) note = 'Réservation directe — vous n\'avez pas le droit de la modifier.'
   else note = channex ? 'Réservation venue de ' + canal + ' : modifiable uniquement chez ' + canal + '.' : 'Bien synchronisé hors HôteSmart : consultation seule.'
-  return { channex, venteEnLigne, modifiable, note }
+  return { channex, venteEnLigne, modifiable, annulableEnLigne, note }
+}
+
+function jourLocal () {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+function jourSuivant (iso) {
+  const d = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + 1)
+  return d.toISOString().slice(0, 10)
+}
+
+/**
+ * Un montant saisi par l'hote (« 70 », « 70,5 », « 70.50 ») en CENTIMES
+ * entiers ; `null` s'il n'est pas lisible ou a plus de deux decimales. Le
+ * serveur reverifie les bornes : ceci ne sert qu'a envoyer un entier.
+ */
+export function centimesSaisis (texte) {
+  const s = String(texte == null ? '' : texte).trim().replace(/\s/g, '').replace(',', '.')
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null
+  const [ent, dec = ''] = s.split('.')
+  return Number(ent) * 100 + Number((dec + '00').slice(0, 2))
 }
 
 // Une reservation sans messagerie OTA (directe) ne recoit rien sans e-mail.
@@ -115,6 +145,59 @@ export function messageCapacite (adultes, enfants, capacite) {
   return total > capacite
     ? 'Ce bien accueille ' + capacite + ' personne' + (capacite > 1 ? 's' : '') + ' au maximum — vous en avez saisi ' + total + '.'
     : null
+}
+
+// ─── La carte cadeau, sur la fiche (dette 179, spec bons cadeaux §17.6) ─────
+// UNE règle pour l'ordinateur et le téléphone. Le SERVEUR a tout décidé
+// (lib/bons-cadeaux/fiche.js) : les deux parts, la fin du code — au titulaire
+// seul —, l'état du recrédit. Ce module rend des LIGNES faites de clés de
+// texte et de valeurs brutes (centimes, jour) ; la page les formate.
+// `null` ou absent : la vente n'a pas été payée par carte, aucune ligne.
+const CLES_RECREDIT = {
+  recreditee: 'cal.gc_recreditee', en_cours: 'cal.gc_en_cours', hors_delai: 'cal.gc_hors_delai',
+  a_verifier: 'cal.gc_a_verifier', indisponible: 'cal.gc_indisponible'
+}
+export function presentationCarteCadeau (cc) {
+  if (!cc || typeof cc !== 'object') return []
+  // Une panne n'est pas une absence : on DIT que le détail manque.
+  if (cc.indisponible) return [{ libelle: 'cal.gc_libelle', texte: 'cal.gc_indisponible' }]
+  const lignes = [
+    { libelle: 'cal.gc_paye_carte', centimes: Number(cc.carte_cents) || 0, codeFin: cc.code_fin || null, codeIndisponible: !!cc.code_indisponible },
+    { libelle: 'cal.gc_paye_banque', centimes: Number(cc.banque_cents) || 0 }
+  ]
+  const r = cc.recredit
+  if (r && r.etat) {
+    const recreditee = r.etat === 'recreditee'
+    const jour = recreditee ? jourLocalDe(r.le) : null
+    lignes.push({
+      libelle: 'cal.gc_libelle',
+      // Sans instant lisible, la phrase ne finit pas sur « le » suivi de rien.
+      texte: recreditee ? (jour ? 'cal.gc_recreditee' : 'cal.gc_recreditee_sans_date') : (CLES_RECREDIT[r.etat] || 'cal.gc_indisponible'),
+      centimes: recreditee ? Number(r.montant_cents) || 0 : null,
+      jour
+    })
+  }
+  return lignes
+}
+// Un montant en CENTIMES, au centime près : c'est de l'argent rendu ou payé,
+// pas un prix arrondi à l'euro comme `prixIntl`.
+export function centimesIntl (centimes, devise, langue) {
+  if (centimes == null) return ''
+  const v = Number(centimes)
+  if (!Number.isFinite(v)) return ''
+  try {
+    return new Intl.NumberFormat(langue || 'fr', { style: 'currency', currency: devise || 'EUR', minimumFractionDigits: 2 }).format(v / 100)
+  } catch {
+    return new Intl.NumberFormat(langue || 'fr', { minimumFractionDigits: 2 }).format(v / 100) + ' ' + (devise || 'EUR')
+  }
+}
+// Le JOUR LOCAL d'un instant ISO (AAAA-MM-JJ) — jamais `slice(0, 10)`, qui
+// rend le jour en UTC (recette de la facture, 17 novembre 2026).
+export function jourLocalDe (iso) {
+  const d = iso ? new Date(iso) : null
+  if (!d || Number.isNaN(d.getTime())) return null
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
 
 // ─── La facture du voyageur, sur la fiche (étape 2b du lot facture) ─────────

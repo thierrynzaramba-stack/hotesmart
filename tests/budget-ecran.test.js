@@ -167,7 +167,13 @@ const ATTENDU = {
   'pages/calendrier.html': {
     '/api/calendar': 3,              // GET l'ecran, POST save, POST fermetures
     '/api/messages': 1,              // la fiche d'une resa : le fil du sejour
-    '/api/reservation-directe': 3,   // creer, modifier, annuler — des ACTIONS
+    // creer, modifier, annuler — des ACTIONS ; puis, depuis le 4 decembre 2026
+    // (spec annuler-rembourser §10), l'APERCU et l'annulation remboursee d'une
+    // vente du moteur. Les deux partent AU CLIC, jamais a l'ouverture de la
+    // fiche : des montants payes se relisent au geste, ils n'entrent pas dans
+    // l'appel d'ecran (interdit de cache, point 3). Un test d'execution le
+    // garde : tests/annulation-moteur-fiche.test.js (« aucun appel de plus »).
+    '/api/reservation-directe': 5,
     '/api/yield-pilote': 1,          // la fenetre du pilote, par bien pilote
     // ⚠ ET CELUI-CI NE PART QUE SUR UN GESTE. C'est toute la condition de
     // l'exception datee du 28 octobre 2026 (spec-yf-bouton-calendrier §6 bis) :
@@ -222,6 +228,51 @@ const ATTENDU = {
   'pages/charges.html': {
     '/api/ecran/charges': 1, // l'ecran en un appel (et « Afficher plus », et les relectures apres un geste)
     '/api/charges': 1        // les GESTES seulement : envoi, confirmer, valider, trancher, supprimer, consulter
+  },
+  // ⚠ LA PAGE RÉSERVATION DIRECTE ENTRE DANS CE TEST LE 13 DÉCEMBRE 2026, avec
+  // son passage en V5 (spec-pages-v5.md §3.3). Mesure AVANT en production le
+  // même jour : 9 appels au chargement (`membres`, `booking-links`, et
+  // 7 lectures Supabase de l'ancien menu). APRÈS : UN site d'appel, une
+  // constante `API` qui sert la liste au chargement ET les gestes (créer,
+  // renommer, coefficient, révoquer, conditions) — eux ne partent qu'au clic.
+  // ⚠ RÈGLE 19 : CETTE LIGNE EST VERTE CONTRE L'ANCIENNE PAGE (mesuré sur
+  // `44d6a75a`), parce que son script n'avait déjà qu'un site d'appel : ses
+  // huit autres appels venaient de `components/sidebar.js`, que ce test ne lit
+  // pas. C'est une garde de NON-RÉGRESSION ; le gain se mesure en recette
+  // (Resource Timing, spec §3.3 point 8), pas ici.
+  'apps/reservation-directe/index.html': {
+    '/api/booking-links': 1
+  },
+  // ⚠ LES ÉCRANS DU MARCHÉ (YieldFlow) INTÉGRÉS AU SOCLE V5 (15 novembre 2026,
+  // docs/specs/spec-integration-v5-lot-2.md, sous-lot 2a). Lecture seule, des
+  // résumés calculés par le cron. Sites d'appel IDENTIQUES à ceux d'avant
+  // l'intégration (mesuré sur fb93b24e) ; pas d'endpoint d'écran (il
+  // demanderait un fichier api/, hors du lot — spec §6, point 1).
+  'apps/yield/marche-temperature.html': {
+    '/api/marche-temperature': 1 // le modèle AirROI du logement, au chargement et au changement de logement
+  },
+  'apps/yield/marche.html': {
+    '/api/yield-marche': 1   // l'étude du marché (vue calendrier), au chargement et au changement de logement
+  },
+  'apps/yield/marche-global.html': {
+    '/api/marche-global': 1,      // l'historique du marché (sections 1 à 3)
+    '/api/marche-temperature': 1  // le modèle AirROI (section 4 et « En résumé ») — deux pipelines étanches
+  },
+  // Sous-lot 2b (même date, spec §11) : un seul site d'appel, la fonction
+  // `appeler` — le GET au chargement, puis les POST des GESTES (profil,
+  // chercher, plus, retenir, stratégie, relever), jamais au chargement.
+  'apps/yield/comparables.html': {
+    '/api/marche-comparables': 1
+  },
+  // Sous-lot 2c (spec §12) : la synthèse « Tarification dynamique ». Une
+  // lecture (/api/yield) au chargement, au changement de vue ou d'année, au
+  // changement de logement en Pilotage et en Bilan (décision de Thierry du
+  // 15 décembre 2026, spec §12.4 point 7), et sur « Afficher » en
+  // Exploration — un seul site d'appel pour tous ; le seul chemin
+  // d'écriture, /api/yield-exceptions (POST, DELETE), sur geste.
+  'apps/yield/index.html': {
+    '/api/yield': 1,
+    '/api/yield-exceptions': 2
   }
 }
 

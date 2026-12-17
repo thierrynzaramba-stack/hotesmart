@@ -1,7 +1,10 @@
 # KB — Codes d'accès (serrures connectées via Seam)
 
 <!-- SOURCES (mapping inverse). ⚠️ DOC en tête de ces fichiers pointe ici. Modif = MÊME COMMIT. -->
-> Sources : `apps/serrures/index.html` (config Seam + liste serrures), `api/serrures.js`,
+> Sources : `migrations/2026-12-10-serrures-ecriture-titulaire.sql` (écriture des serrures : titulaire seul),
+> `api/serrures.js` (clé Seam du compte ; codes d'UN logement), `lib/serrures/du-logement.js`
+> (serrures du logement, état, codes manuels), `shared/serrures-vue.js` (fenêtre « Codes d'accès » de la
+> fiche du logement), `pages/settings.html` (Réglages › Connexions : la clé Seam),
 > `lib/cron-arrival-code.js` (création code + heure d'envoi + mode + ménage + kill switch),
 > `lib/cron-access.js` (refresh/annulation), `lib/message-builder.js` (message + variables),
 > `apps/agent-ai/messages.html` (template + heure d'envoi + association serrure↔bien),
@@ -61,6 +64,24 @@ moment et seulement si le logement est prêt.
   texte. Deux modèles de code actifs sur un logement donnent chacun leur alerte. Un canal
   e-mail pas encore branché (`differe`, qui n'existe plus en production) n'alerte pas pour le
   refus lui-même — mais l'alerte « information manquante » part s'il en manque une.
+- **Si le canal répond « trop de requêtes » (429)** : le code **repart au passage suivant**, 5 minutes
+  plus tard, et **rien n'est écrit** entre-temps — ni tâche, ni journal anti-doublon, ni ligne de fil,
+  ni alerte ; le code reste en attente d'envoi. Un 429 est un refus certain et passager : le canal n'a
+  rien pris, la limite se lève, donc renvoyer ne fait pas de doublon. Seul le **statut 429** compte :
+  un code texte « trop de requêtes » sur un autre statut, ou un envoi incertain, ne se rejoue jamais.
+  Au bout de **6 refus** (environ 30 minutes), **une heure après le premier refus** quel que soit le
+  compte, ou si le refus n'a pas pu être compté (la ligne la plus récente n'est pas celle qu'on vient
+  de poser), on retombe sur le point précédent : tâche de transmission manuelle et alerte. Un 429 dont
+  le corps est une page HTML reste une limite, rejouée. Les autres refus (réservation sans messagerie, refus du canal)
+  restent immédiatement à l'hôte : les rejouer ne ferait que retarder la tâche. Le compte vit dans
+  `automation_incidents` (type `message_ota_echec`, clé `OTAKEY:<réservation>:code:<modèle>;`,
+  `lib/envoi-ota.js` `reessaierApresLimite`), et chaque refus y note le **`Retry-After`** que le
+  canal a demandé, pour trouver la cause des 429. **Vécu le 1er décembre 2026** sur La bulle : un 429
+  à 15:00, traité comme définitif, a rangé le code en tâche manuelle ; la voyageuse l'a réclamé à
+  18:04 et l'hôte l'a envoyé à la main. Mesure du mois de novembre : 52 incidents 429, tous dans la
+  première minute d'une heure pleine. Décision de Thierry du 1er décembre 2026 : « renvoyer 5 min
+  plus tard ». Le fil OTA (`conversations`) s'écrit désormais **après** l'envoi, pour qu'un refus
+  rejoué n'en laisse aucune ligne ; il reste écrit sur un refus définitif, comme avant.
 - **Conditionné au ménage — seulement si un suivi ménage existe pour le bien.** « Suivi ménage
   existe » = **un prestataire est affecté au bien** OU **au moins un ménage a déjà été validé**.
   Dans ce cas, pour un **2ᵉ voyageur et suivants**, le code n'est envoyé qu'après **validation du
@@ -83,12 +104,56 @@ moment et seulement si le logement est prêt.
 ## Connecter sa serrure (parcours hôte)
 1. Créer un **compte Seam** (getseam.com) — gratuit jusqu'à un certain volume d'appels.
 2. **Relier la serrure à Seam** via l'app du fabricant (voir §Igloohome pour ce cas).
-3. Dans **HôteSmart → Serrures (`/apps/serrures`) → onglet Configuration** : coller la **clé API
-   Seam** (`seam_xxxx`), **Enregistrer**, puis activer le toggle **« Activer les serrures
-   connectées »**.
-4. Les serrures remontées par Seam apparaissent dans l'onglet **Mes serrures**.
-5. **Associer la serrure au bien** : dans **Agent IA → Messages**, le template d'arrivée du bien
-   référence la serrure (`lock_id`). C'est cette association qui déclenche la création du code.
+3. Dans **HôteSmart → Réglages → Connexions → Seam** : coller la **clé API Seam** (`seam_xxxx`),
+   **Enregistrer**, puis activer les serrures connectées. (L'ancienne page `/apps/serrures` est un
+   renvoi vers la liste des logements depuis l'étape 3 des Réglages V5, décembre 2026.)
+4. **Associer la serrure au bien** : dans **Agent IA → Messages**, le template d'arrivée du bien
+   référence la serrure (`lock_id`). C'est cette association — au cœur, `property_locks` →
+   `locks` — qui déclenche la création du code, et qui fait apparaître la serrure sur la fiche
+   du logement (« Serrure : N »).
+
+## Codes manuels sur la fiche du logement (Réglages V5, étape 3 — décembre 2026)
+Décisions de Thierry : les codes d'accès se font **sur la fiche du logement** (Q1), l'ancienne
+adresse mène à **la liste des logements** (Q8), ils sont ouverts aux **membres qui peuvent
+modifier les réservations de ce logement** (Q11), une **serrure partagée avec un logement hors
+du périmètre** d'un membre lui est fermée (Q12), et le bouton suit le **seul droit Réservations
+en écriture** (Q13). Spec : `spec-reglages-v5.md` §15.
+- **Où** : fiche du logement → bloc Réglages → bouton **« Codes d'accès »**, présent quand le
+  profil a `reservations` en écriture sur ce logement et que la fiche annonce une serrure à gérer
+  (`codes_acces: true`, calculé par le serveur avec la règle de périmètre ci-dessous) — même si
+  la ligne « Serrure » lui est cachée (elle relève de `reglages`). Il ouvre une fenêtre, chargée
+  au clic.
+- **Ce qu'elle montre, serrure par serrure** : nom et marque, verrouillée ou ouverte, batterie,
+  connectée ou hors ligne (et ce que ça implique), la liste des codes (nom, numéro, du … au …).
+- **Ce qu'elle fait** : **Générer un code** (nom du voyageur, début, fin — défaut maintenant →
+  dans 7 jours, heure locale) et le **copier** ; **Supprimer** un code d'une serrure connectée,
+  après confirmation. Un code **hors ligne** (Igloohome) n'a pas de « Supprimer » : il expire à sa
+  date de fin, et le serveur refuse sa suppression (409).
+- **Numéro en cours de calcul** : une serrure hors ligne fait calculer le numéro par Seam, en
+  quelques secondes à quelques dizaines. Le serveur l'attend au plus 5 s (2 s puis 3 s) ; sinon la
+  fenêtre dit qu'il se calcule, et « Actualiser » le montre. Le cron, lui, n'attend pas (phase 2).
+- **Toujours relu** : chaque ouverture relit Seam (un appel serveur, deux appels Seam par
+  serrure, en parallèle). Rien n'est mis en cache — un code d'accès ne s'affiche jamais depuis
+  une copie.
+- **Garde** : le client ne désigne qu'un **logement** et une **serrure du cœur** ; le serveur
+  vérifie que la serrure est rattachée à ce logement, sur ce compte, en déduit l'appareil, et
+  vérifie chez Seam qu'un code appartient à cet appareil avant de le supprimer. Les anciennes
+  actions à identifiant d'appareil libre (`locks`, `codes`, `generateCode`, `deleteCode`) sont
+  retirées.
+- **Membre limité à certains logements** (Q12) : une serrure rattachée aussi à un logement hors
+  de son périmètre (porte d'immeuble partagée, ou rattachement ajouté à la main) lui est fermée :
+  absente de la fenêtre, et 404 sur ses codes. La serrure doit aussi appartenir au compte du
+  logement (`locks.user_id`). Le titulaire voit toutes les serrures de ses logements.
+  ⚠ **Seul le titulaire écrit une serrure** (Q14, 10 décembre 2026 — migration
+  `2026-12-10-serrures-ecriture-titulaire`) : la politique `locks_write` est `auth.uid() =
+  user_id`. Avant elle, un membre `reglages` en écriture, même limité à un logement, pouvait
+  changer l'appareil d'une serrure du compte et viser la porte d'un autre logement — le serveur
+  ne retient que l'appareil inscrit sur la serrure, et le cron des codes d'arrivée aussi.
+- **Serrure non rattachée** (ex. Colomiers, archivé) : elle n'apparaît sur aucune fiche, donc
+  plus de code manuel — décision Q9, on la rattachera le jour où elle resservira.
+- **Pannes dites, jamais tues** : clé absente (avec le chemin vers Réglages › Connexions), droits,
+  serrure qui ne répond pas, serrure sans appareil, refus de dates (fin avant début, fin passée,
+  plus d'un an).
 
 ## Ce qui est configurable (dans Agent IA → Messages)
 - **Le message** d'arrivée : texte libre (`template_text`) avec variables :
@@ -133,6 +198,29 @@ attendre le ménage**.
 ⚠️ Ne jamais réintroduire de tri par `updated_at` ici : ce champ ne porte aucune
 sémantique métier pour cette recherche.
 
+## Le contrôle qualité de l'hôte (3 décembre 2026)
+
+Spec : docs/specs/spec-menage-sans-reservation.md §3.9. Décision de Thierry du
+1er décembre 2026 : si un ménage de l'hôte de type **contrôle qualité**, non
+annulé, est prévu sur le bien entre le départ précédent et l'arrivée (**bornes
+comprises**), le code n'est envoyé qu'une fois **les deux** faits — le ménage
+de départ (règle ci-dessus, inchangée) ET le contrôle qualité.
+
+- `etatMenage` rend `'controle_a_faire'` ; `isMenageValidated` le traite comme
+  bloquant (liste blanche : tout état neuf bloque). Le ménage de départ manquant
+  est nommé en premier (`'a_faire'`, sans lire les contrôles).
+- Le « fait » du contrôle se lit **par identité** dans `menage_done`, jamais par
+  `last_menage_at` : un ménage de l'hôte n'écrit pas cette date
+  (`lib/cleaning/menage-fait`), et elle ne dit pas QUEL ménage a été fait.
+- Retient aussi sur un bien `sans_suivi` ; rien pour un premier séjour (pas de
+  fenêtre). Panne de lecture, ou lot de 50 contrôles plein : `'inconnu'`, le
+  code attend. Colonne `menages.type` absente (migration pas collée) : rien ne
+  change — sans elle, aucun ménage de l'hôte n'a pu naître.
+- « Contrôle » et « Supplémentaire » ne retiennent rien.
+- Coût : deux lectures de plus au plus (les contrôles de la fenêtre, puis leurs
+  faits), seulement quand le départ est réglé. `LECTURES_ETAT_MENAGE` de
+  l'accueil passe à 6.
+
 ## Interaction avec le kill switch / la pause auto
 Si l'IA est **coupée** (kill switch) ou le bien **en pause automatique** (coupe-circuit), **aucun
 code n'est créé ni envoyé** ; le **code déjà en place reste valable**. Voir `alertes.md`.
@@ -141,4 +229,4 @@ code n'est créé ni envoyé** ; le **code déjà en place reste valable**. Voir
 Un hôte peut ne **jamais** connecter de serrure — HôteSmart fonctionne sans.
 
 ## Fix août 2026 — claim et contrainte NOT NULL
-Le claim access_codes (INSERT pending avant appel Seam) porte starts_at/ends_at dès l'INSERT (colonnes NOT NULL). Fenêtre calculée avant le claim : starts_at = maintenant, ends_at = departure + heure checkout + 1h. Un échec de claim déclenche un incident fondateur (claim_failure).
+Le claim access_codes (INSERT pending avant appel Seam) porte starts_at/ends_at dès l'INSERT (colonnes NOT NULL). Fenêtre calculée avant le claim : starts_at = maintenant, ends_at = departure + heure checkout + 1h. L'heure de checkout est celle de la **fiche du logement** (`properties.checkout_time`, lue par `heureDeLaFiche`), et plus celle de la base de connaissance — la même que celle du message qui porte le code (spec heures-logement, 22 novembre 2026) ; fiche vide : 11:00. Un échec de claim déclenche un incident fondateur (claim_failure).

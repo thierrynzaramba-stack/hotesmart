@@ -565,12 +565,19 @@ test('les appelants qui ecrivent au VOYAGEUR transmettent la reservation', () =>
   }
 })
 
-test('l\'encart de /connexions explique le circuit', () => {
-  const html = fsn.readFileSync(pathn.join(__dirname, '..', 'pages/connexions.html'), 'utf8')
-  assert.ok(/Où arrivent les réponses de vos voyageurs/.test(html))
-  assert.ok(/et non\s*\n?\s*dans votre boîte mail|non\s+dans votre boîte mail/.test(html),
+test('l\'encart de Réglages › Connexions explique le circuit', () => {
+  // Réglages V5, étape 2a : l'encart vit sous l'adresse d'expédition, dans la
+  // carte Brevo ; ses textes sont dans les dictionnaires.
+  const html = fsn.readFileSync(pathn.join(__dirname, '..', 'pages/settings.html'), 'utf8')
+  const fr = JSON.parse(fsn.readFileSync(pathn.join(__dirname, '..', 'shared/i18n/fr.json'), 'utf8'))
+  const bloc = html.split('id="bloc-expediteur"')[1].split('id="msg-brevo"')[0]
+  for (const cle of ['reglages.cx_circuit_titre', 'reglages.cx_circuit_1', 'reglages.cx_circuit_2']) {
+    assert.ok(bloc.includes(`"${cle}"`), `${cle} est affichée sous l'adresse d'expédition`)
+  }
+  assert.ok(/Où arrivent les réponses de vos voyageurs/.test(fr['reglages.cx_circuit_titre']))
+  assert.ok(/et non dans votre boîte mail/.test(fr['reglages.cx_circuit_1']),
     'le changement d\'habitude est dit')
-  assert.ok(/une copie par e-mail/.test(html), 'et le filet aussi')
+  assert.ok(/une copie par e-mail/.test(fr['reglages.cx_circuit_2']), 'et le filet aussi')
 })
 
 // ─── Facture voyageur, étape 2a (décision de Thierry du 10 novembre 2026) ────

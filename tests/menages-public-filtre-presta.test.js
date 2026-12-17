@@ -77,7 +77,9 @@ function preparer ({ profil = { id: REGINA, first_name: 'Régina', active: true,
         in (c, v) { a.ins = { c, v }; return chain },
         gte (c, v) { a.gte = { c, v }; return chain },
         lte (c, v) { a.lte = { c, v }; return chain },
-        not () { return chain }, order () { return chain },
+        // ⚠ `not ... like` EST HONORE (menage sans reservation, 3 decembre 2026) :
+        // c'est le filtre qui garde les menages de l'hote hors de « a prendre ».
+        not (c, op, v) { (a.not = a.not || []).push({ c, op, v }); return chain }, order () { return chain },
         limit () { return Promise.resolve(rep()) },
         maybeSingle () {
           if (table === 'public_tokens') {
@@ -114,6 +116,9 @@ function preparer ({ profil = { id: REGINA, first_name: 'Régina', active: true,
           // familles — ce qu'elle porte, et ce qu'on lui propose. Un double qui
           // l'ignore rendrait le filtre indetectable.
           const d = (menages || []).filter(m => {
+            for (const n of (a.not || [])) {
+              if (n.op === 'like' && String(m[n.c] ?? '').startsWith(String(n.v).replace(/%$/, ''))) return false
+            }
             if (a.or) {
               // ⚠ TOUT TERME EST APPLIQUE, pas seulement ceux qu'on attend.
               // Extraire les seuls `provider_id`/`proposee_a` rendait
@@ -587,6 +592,67 @@ test("LE TEST QUI COMPTE : un menage A PRENDRE d'un bien archive reste propose t
 
 test("le meme menage a prendre sur un bien VIVANT : propose aussi (temoin)", async () => {
   preparer({ menages: [ORPHELIN] })
+  const handler = require('../api/menages-public')
+  const res = reponse()
+  await handler(req(), res)
+  assert.deepStrictEqual((res.body.a_prendre || []).map(m => m.booking_id), ['b2'])
+})
+
+
+// ─── LE MENAGE DE L'HOTE, SANS RESERVATION (spec menage-sans-reservation) ───
+// Aucune reservation ne le porte : sans le bloc dedie, la jointure le faisait
+// disparaitre de la page de la personne a qui l'hote venait de le confier.
+const HOTE_ID = 'hote-5d0b9c1e-0000-4000-8000-000000000042'
+
+test("LE TEST QUI COMPTE : le menage que l'hote lui confie apparait sur sa page, SANS donnee de sejour", async () => {
+  preparer({ menages: [MENAGE(HOTE_ID, REGINA, DEP_B, { type: 'controle_qualite', assigned_by: 'manual' })] })
+  const handler = require('../api/menages-public')
+  const res = reponse()
+  await handler(req(), res)
+  assert.strictEqual(res.code, null, `la lecture a échoué (${res.code}) : ce test ne mesure rien`)
+  const b = res.body.bookings.find(x => x.id === HOTE_ID)
+  assert.ok(b, 'le menage de l hote a disparu de sa page')
+  assert.strictEqual(b.origine, 'hote')
+  assert.strictEqual(b.type, 'controle_qualite')
+  assert.strictEqual(b.departure, DEP_B)
+  assert.strictEqual(b.propId, '209413')
+  assert.strictEqual(b.propName, 'La bulle')
+  assert.strictEqual(b.arrival, null)
+  assert.strictEqual(b.firstName, '')
+  assert.strictEqual(b.lastName, '')
+  assert.strictEqual(b.numAdult, null)
+})
+
+test("le menage de l'hote d'une COLLEGUE ne sort pas", async () => {
+  preparer({ menages: [MENAGE(HOTE_ID, NOUVELLE, DEP_B, { type: 'controle' })] })
+  const handler = require('../api/menages-public')
+  const res = reponse()
+  await handler(req(), res)
+  assert.deepStrictEqual(res.body.bookings, [])
+})
+
+test("le menage de l'hote d'un bien HORS de son lien ne sort pas", async () => {
+  preparer({ menages: [MENAGE(HOTE_ID, REGINA, DEP_B, { type: 'controle', property_id: '555' })] })
+  const handler = require('../api/menages-public')
+  const res = reponse()
+  await handler(req(), res)
+  assert.strictEqual(res.code, null)
+  assert.deepStrictEqual(res.body.bookings, [])
+})
+
+test("la CONSIGNE du menage de l'hote est lue avec les autres notes", async () => {
+  const journal = preparer({ menages: [MENAGE(HOTE_ID, REGINA, DEP_B, { type: 'controle' })] })
+  const handler = require('../api/menages-public')
+  await handler(req(), reponse())
+  const notes = journal.filter(a => a.table === 'menage_comments')
+  assert.ok(notes.some(a => a.ins && a.ins.c === 'booking_id' && a.ins.v.includes(HOTE_ID)),
+    'la consigne n est pas demandee : sa page montrerait le menage sans ce que l hote attend')
+})
+
+test("un menage de l'hote dont la personne s'est retiree n'est PAS « a prendre » ; le temoin, si", async () => {
+  // L'hote a choisi la personne (decision du 30 novembre) : il le reattribue.
+  preparer({ menages: [MENAGE(HOTE_ID, null, DEP_B, { status: 'orphaned', type: 'controle', assigned_by: 'manual' }),
+                       ORPHELIN] })
   const handler = require('../api/menages-public')
   const res = reponse()
   await handler(req(), res)

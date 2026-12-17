@@ -25,24 +25,26 @@ const CLES = [...new Set(STATIQUES)].sort()
 
 // ⚠ LE COMPTE EST L'ASSERTION. Sans lui, un motif d'extraction casse par une
 // reecriture de nav.js rendrait une liste VIDE, et un test vert sur rien.
-test('LE TEST QUI COMPTE : shared/nav.js porte 16 cles, et les voici', () => {
-  assert.equal(CLES.length, 16, `cles lues : ${CLES.join(', ')}`)
+// 15 depuis le 9 decembre 2026 (Reglages V5, etape 3) : la section « Outils »
+// part avec ses deux libelles (`nav.tools`, `nav.account_menu`), et
+// « Reservation directe » entre avec `nav.direct`.
+test('LE TEST QUI COMPTE : shared/nav.js porte 15 cles, et les voici', () => {
+  assert.equal(CLES.length, 15, `cles lues : ${CLES.join(', ')}`)
   assert.deepEqual(CLES, [
-    'nav.account', 'nav.account_menu', 'nav.account_mine', 'nav.account_shared',
-    'nav.calendar', 'nav.charges', 'nav.cleaning', 'nav.help', 'nav.language', 'nav.logout',
-    'nav.messages', 'nav.properties', 'nav.reviews', 'nav.settings', 'nav.today',
-    'nav.tools'
+    'nav.account', 'nav.account_mine', 'nav.account_shared',
+    'nav.calendar', 'nav.charges', 'nav.cleaning', 'nav.direct', 'nav.help', 'nav.language', 'nav.logout',
+    'nav.messages', 'nav.properties', 'nav.reviews', 'nav.settings', 'nav.today'
   ])
 })
 
-test('LE TEST QUI COMPTE : les 16 cles existent dans les TROIS langues', () => {
+test('LE TEST QUI COMPTE : les 15 cles existent dans les TROIS langues', () => {
   for (const code of LANGUES) {
     const manquantes = CLES.filter(k => !(k in TRADS[code]))
     assert.deepEqual(manquantes, [], `${code}.json`)
   }
 })
 
-test('aucune des 16 n est traduite par une chaine vide', () => {
+test('aucune des 15 n est traduite par une chaine vide', () => {
   for (const code of LANGUES) {
     for (const k of CLES) {
       assert.ok(String(TRADS[code][k]).trim().length > 0, `${code}.json : ${k} est vide`)
@@ -50,11 +52,13 @@ test('aucune des 16 n est traduite par une chaine vide', () => {
   }
 })
 
-// ⚠ UNE EXEMPTION SE COMPTE, ELLE NE SE DECRIT PAS. Deux expressions seulement
-// sont interpolees dans un `data-i18n`, et chacune est couverte plus bas.
-test('LE TEST QUI COMPTE : exactement deux cles interpolees, et ce sont celles-la', () => {
-  assert.deepEqual([...new Set(DYNAMIQUES)].sort(), ['${esc(o.key)}', '${n.key}'])
-  assert.equal(DYNAMIQUES.length, 3)   // `${n.key}` sort deux fois : ordinateur et telephone
+// ⚠ UNE EXEMPTION SE COMPTE, ELLE NE SE DECRIT PAS. Une seule expression est
+// interpolee dans un `data-i18n` depuis le 9 decembre 2026 : celle du tableau
+// des entrees. `${esc(o.key)}`, celle de la section « Outils », est partie avec
+// elle.
+test('LE TEST QUI COMPTE : exactement une cle interpolee, et c est celle-la', () => {
+  assert.deepEqual([...new Set(DYNAMIQUES)].sort(), ['${n.key}'])
+  assert.equal(DYNAMIQUES.length, 2)   // `${n.key}` sort deux fois : ordinateur et telephone
 })
 
 // ⚠ CONSTAT DE LA REVUE, ET IL ETAIT JUSTE. Mes deux filets laissaient passer
@@ -74,23 +78,22 @@ test('LE TEST QUI COMPTE : tout `data-i18n` tombe dans un des deux comptes', () 
   assert.equal(poses, statiques + DYNAMIQUES.length,
     `${poses} data-i18n poses, ${statiques} statiques + ${DYNAMIQUES.length} interpoles comptes : une forme MIXTE echappe aux deux`)
   // 13 depuis le 10 novembre 2026 : l'entree « Charges » du menu (compte de
-  // charges, lot 3).
-  assert.equal(poses, 13)
+  // charges, lot 3). 11 depuis le 9 decembre 2026 : la section « Outils » part
+  // avec ses trois `data-i18n`, « Reservation directe » en apporte un.
+  assert.equal(poses, 11)
   assert.equal((NAV.match(/data-i18n-attr/g) || []).length, 2)
 })
 
-// et aucune des 16 ne doit porter la trace d'une interpolation
-test('les 16 cles ont la forme d une cle, pas d un gabarit', () => {
+// et aucune des 15 ne doit porter la trace d'une interpolation
+test('les 15 cles ont la forme d une cle, pas d un gabarit', () => {
   for (const k of CLES) assert.match(k, /^[\w.]+$/, `cle suspecte : ${k}`)
 })
 
-// `${n.key}` ne peut valoir que les cles du tableau des entrees, qui sont dans
-// les 16 ci-dessus. Reste `${esc(o.key)}` : la section « Outils », dont les
-// cles viennent de l'APPELANT. On va les chercher chez lui.
-// ⚠ CONSTAT DE LA REVUE : cette liste etait RECOPIEE, exactement le defaut que
-// le commentaire en tete de ce fichier denonce. Une cinquieme page qui passerait
-// `outils:` a HSNav avec une cle neuve n'etait couverte dans aucune langue, et
-// le test restait vert. Elle se derive du depot.
+// ⚠ LA SECTION « OUTILS » EST RETIREE (Reglages V5, etape 3 ; spec §15.1), et
+// sa disparition se tient sur les DEUX bouts : `nav.js` ne sait plus la rendre,
+// et aucune page ne la lui passe. La decouverte des pages reste celle d'avant
+// (pages/ et apps/ parcourues, rien de recopie) : une page qui la
+// reintroduirait rougit ici.
 const PAGES_OUTILS = (function () {
   const trouves = []
   const parcourir = (rel) => {
@@ -104,26 +107,21 @@ const PAGES_OUTILS = (function () {
   parcourir('pages'); parcourir('apps')
   return trouves.sort()
 })()
-const outilsDe = (p) => {
-  const bloc = lire(p).match(/outils:\s*\[([\s\S]*?)\n\s*\]/)
-  assert.ok(bloc, `${p} : pas de section outils`)
-  return [...new Set(toutes(/\bkey:\s*'([^']+)'/g, bloc[1]))].sort()
-}
 
-// ⚠ ON N'EXIGE PAS UN NOMBRE D'APPELANTS, ON LES PREND TOUS. Un compte figé
-// ici devrait etre releve a chaque ecran neuf du chantier V5 — et un compte
-// qu'on releve par reflexe est une barriere qui ne fait plus arreter personne.
-// Le seuil ne sert qu'a prouver que la decouverte a marche ; c'est la boucle
-// qui protege, et elle couvre le cinquieme appelant comme le premier.
-test('LE TEST QUI COMPTE : la cle interpolee de la section Outils est tracee jusqu a TOUS ses appelants', () => {
-  assert.ok(PAGES_OUTILS.length >= 4, `decouverte vide ou trop courte : ${PAGES_OUTILS.join(', ')}`)
-  const reference = outilsDe(PAGES_OUTILS[0])
-  assert.equal(reference.length, 6, `cles Outils : ${reference.join(', ')}`)
-  for (const p of PAGES_OUTILS) assert.deepEqual(outilsDe(p), reference, p)
+test('LE TEST QUI COMPTE : plus aucune section « Outils », ni dans nav.js ni chez un appelant', () => {
+  assert.deepEqual(PAGES_OUTILS, [])
+  assert.ok(!/options\.outils/.test(NAV), 'nav.js lit encore options.outils')
   for (const code of LANGUES) {
-    const manquantes = reference.filter(k => !(k in TRADS[code]))
-    assert.deepEqual(manquantes, [], `${code}.json`)
+    const restes = Object.keys(TRADS[code]).filter(k => /^nav\.(tools?|tool_|account_menu)/.test(k))
+    assert.deepEqual(restes, [], `${code}.json garde des cles de la section Outils`)
   }
+})
+
+// « Reservation directe » : titulaire seul, comme l'app (Q4). Le drapeau vaut
+// par defaut celui des Reglages, sur le modele des Charges : les douze appels
+// de `renderMenu` passent `reglages: estTitulaire()`.
+test('Reservation directe : une entree a elle, sous le drapeau du titulaire', () => {
+  assert.match(NAV, /if \(options\.directe \?\? options\.reglages\) parts\.push\(`<a class="menu__item" href="\/apps\/reservation-directe">/)
 })
 
 // `nav.account` est passee de DEUX facons : en texte et en aria-label. Si la

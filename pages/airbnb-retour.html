@@ -44,7 +44,8 @@
     //   que cette URL ne sert plus. Un hote dont le navigateur bloque les
     //   popups revenait donc sur la liste, sans assistant et sans message : sa
     //   connexion Airbnb etait faite chez le partenaire, et perdue ici.
-    //   On revient sur `/pages/connexions`, qui porte l'assistant et qui est
+    //   On revient sur Réglages › Connexions (`/settings?onglet=connexions`,
+    //   Réglages V5 étape 2a, décision Q6), qui porte l'assistant et qui est
     //   NON DELEGABLE — rouvrir une connexion est un geste `reglages`.
     (function () {
       var q = new URLSearchParams(location.search)
@@ -81,7 +82,7 @@
       // Mode PLEINE PAGE (repli) : stocke et redirige vers l'assistant.
       try { sessionStorage.setItem('airbnb_return', JSON.stringify(payload)) } catch (e) {}
       done(ok, ok ? 'Compte autorisé' : 'Connexion refusée', 'Redirection vers HôteSmart…')
-      setTimeout(function () { location.replace('/pages/connexions?airbnb_return=1') }, 800)
+      setTimeout(function () { location.replace('/settings?onglet=connexions&airbnb_return=1') }, 800)
     })()
   </script>
 </body>
