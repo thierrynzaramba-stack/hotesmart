@@ -2063,7 +2063,7 @@
   "reglages.err_email_identique": "Ya es su dirección actual.",
   "reglages.deconnexion": "Cerrar sesión",
   "reglages.supp_titre": "Eliminar mi cuenta",
-  "reglages.supp_sous": "Esta acción es {fort}. Se eliminarán todos sus datos (reservas, mensajes, configuraciones, limpiezas). No se podrá recuperar nada.",
+  "reglages.supp_sous": "Esta acción es {fort}. Se eliminarán su cuenta y sus datos, salvo lo que indica la política de privacidad. No se podrá recuperar nada.",
   "reglages.supp_ouvrir": "Quiero eliminar mi cuenta",
   "reglages.supp_mot": "ELIMINAR",
   "reglages.supp_taper": "Escriba {mot} en mayúsculas para confirmar",

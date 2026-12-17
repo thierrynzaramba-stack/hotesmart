@@ -2063,7 +2063,7 @@
   "reglages.err_email_identique": "This is already your current address.",
   "reglages.deconnexion": "Sign out",
   "reglages.supp_titre": "Delete my account",
-  "reglages.supp_sous": "This action is {fort}. All your data (bookings, messages, settings, cleanings) will be deleted. Nothing can be recovered.",
+  "reglages.supp_sous": "This action is {fort}. Your account and its data will be deleted, except as set out in the privacy policy. Nothing can be recovered.",
   "reglages.supp_ouvrir": "I want to delete my account",
   "reglages.supp_mot": "DELETE",
   "reglages.supp_taper": "Type {mot} in capitals to confirm",

@@ -197,6 +197,14 @@ ce lot (l'accord de Thierry portait sur le lien) : question posée.
 **Depuis la V5, ce texte vit dans la clé `reglages.supp_sous`** (fr, en, es)
 de la carte « Supprimer mon compte » des Réglages, juste au-dessus du lien :
 la question posée vaut pour elle (review du 17 décembre 2026, constat 3).
+**Tranché par Thierry le 17 décembre 2026** : « Votre compte et ses données
+seront supprimés, sauf ce que précise la politique de confidentialité. Aucune
+récupération possible. » (fr, en, es ; `tests/reglages-v5.test.js` fige le
+français). Le même jour, sur sa décision, la page dit aussi que l'éditeur peut
+consulter un compte en lecture seule (espace fondateur, constat 1), nomme les
+photos reçues des voyageurs parmi ce que la suppression laisse (constat 2),
+cite la traduction des messages (constat 4) et mène à « Réglages › Mon
+compte » (constat 5).
 
 ### Trace de la review du lien (4 décembre 2026)
 

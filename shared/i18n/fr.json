@@ -2063,7 +2063,7 @@
   "reglages.err_email_identique": "C’est déjà votre adresse actuelle.",
   "reglages.deconnexion": "Se déconnecter",
   "reglages.supp_titre": "Supprimer mon compte",
-  "reglages.supp_sous": "Cette action est {fort}. Toutes vos données (réservations, messages, configurations, ménages) seront supprimées. Aucune récupération possible.",
+  "reglages.supp_sous": "Cette action est {fort}. Votre compte et ses données seront supprimés, sauf ce que précise la politique de confidentialité. Aucune récupération possible.",
   "reglages.supp_ouvrir": "Je veux supprimer mon compte",
   "reglages.supp_mot": "SUPPRIMER",
   "reglages.supp_taper": "Tapez {mot} en majuscules pour confirmer",
