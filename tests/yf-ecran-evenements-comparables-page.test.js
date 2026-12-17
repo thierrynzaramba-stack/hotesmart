@@ -30,14 +30,27 @@ const COMP = (o = {}) => ({ mediane: 128, min: 95, max: 160, mesures: 8, avec_pr
  * La réponse de l'écran, avec les champs du 4c.
  * @param f (nuit) → l'objet `comparables` de la nuit, ou null
  */
-async function reponse ({ f = () => COMP(), choisis = 8, releve = { releve_le: '2026-11-05', comparables: 8 }, indisponibles = false, sans = false } = {}) {
-  const d = await reponseEcran()
+async function reponse ({ f = () => COMP(), choisis = 8, releve = { releve_le: '2026-11-05', comparables: 8 }, indisponibles = false, sans = false, eclatements } = {}) {
+  const d = await reponseEcran(eclatements ? { eclatements } : {})
   if (sans) return d
   if (indisponibles) {
     return { ...d, nuits: d.nuits.map(n => ({ ...n, comparables: null })), comparables_choisis: null, comparables_releve: null, comparables_indisponibles: 'lecture_impossible' }
   }
   return { ...d, nuits: d.nuits.map(n => ({ ...n, comparables: f(n) })), comparables_choisis: choisis, comparables_releve: releve }
 }
+
+// Des séjours sur trois années (même jeu que la page des séjours, 4b) : la
+// pile porte alors cette année ET les années passées, et l'ordre s'éprouve.
+const decaler = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10)
+const ecl = (debut, n, o = {}) => ({
+  compte: true,
+  nuits: Array.from({ length: n }, (_, i) => ({ date: decaler(debut, i) })),
+  prix_par_nuit: o.prix === undefined ? 150 : o.prix,
+  canal: 'airbnb',
+  date_vente: null,
+  date_vente_fiable: false
+})
+const SEJOURS = [ecl('2026-12-22', 3), ecl('2025-12-23', 3), ecl('2024-06-01', 2, { prix: 90 })]
 
 async function ouvrirNoel (b) {
   await b.cliquer(b.$$('.yfe-barre').find(x => x.dataset.ouvrir.startsWith(NOEL + '|')))
@@ -57,6 +70,52 @@ test('LE TEST QUI COMPTE : chaque nuit porte sa ligne « C », toujours sous les
     const i = lignes.findIndex(l => l.classList.contains('yfe-sejour--comp'))
     assert.equal(i, lignes.length - 1, `${c.dataset.nuit} : la ligne C n’est pas la dernière de la pile`)
   }
+})
+
+test('LE TEST QUI COMPTE : avec des séjours sur trois années, la ligne C vient APRÈS les années passées', async () => {
+  // Review de l'étape 3, constat 3 : sans séjours, la pile ne portait que
+  // cette année, et une ligne C posée AU-DESSUS des années passées passait.
+  const d = await reponse({ eclatements: SEJOURS })
+  const b = await monter({ ecran: async () => d })
+  await ouvrirNoel(b)
+  const cellules = b.$$('.yfe-ev--ouvert [data-nuit]').filter(c => c.querySelector('.yfe-pile'))
+  assert.ok(cellules.length >= 14)
+  for (const c of cellules) {
+    const classes = [...c.querySelectorAll('.yfe-pile > .yfe-sejour')]
+      .map(l => l.classList.contains('yfe-sejour--comp') ? 'C' : [...l.classList].find(x => /^yfe-sejour--a\d$/.test(x)))
+    assert.deepEqual(classes, ['yfe-sejour--a0', 'yfe-sejour--a1', 'yfe-sejour--a2', 'C'], c.dataset.nuit)
+  }
+})
+
+test('LE TEST QUI COMPTE : un jour hors période garde sa ligne C, vide et muette — les lignes de la semaine restent alignées', async () => {
+  // Review de l'étape 3, constat 1 : sans elle, la pile du jour descendait
+  // d'un cran (elle est posée au fond de la case), et une semaine qui
+  // commence hors période perdait sa lettre « C ».
+  const plein = await reponse({ eclatements: SEJOURS })
+  const d = { ...plein, nuits: plein.nuits.filter(n => n.date >= '2026-12-23') }
+  const b = await monter({ ecran: async () => d })
+  const nuit = await ouvrirNoel(b)
+  for (const date of ['2026-12-21', '2026-12-22']) {
+    const c = nuit(date)
+    assert.ok(c && c.classList.contains('yfe-jour--vide'), `${date} : la fixture, un jour hors période`)
+    const l = ligneC(c)
+    assert.ok(l, `${date} : pas de ligne C`)
+    assert.ok(l.classList.contains('yfe-sejour--comp-hors'))
+    assert.equal(l.getAttribute('title'), null, 'rien à dire au survol')
+    assert.equal(l.querySelector('.yfe-sejour__prix'), null)
+    assert.doesNotMatch(c.getAttribute('aria-label'), /comparables/)
+  }
+  assert.ok(ligneC(nuit('2026-12-21')).querySelector('.yfe-sejour__an'), 'le lundi hors période garde la lettre')
+  const semaines = b.$$('.yfe-ev--ouvert .yfe-cal__semaine')
+  assert.ok(semaines.length >= 2, 'la fixture : des semaines rendues')
+  for (const semaine of semaines) {
+    const hauteurs = [...semaine.querySelectorAll('[data-nuit]')].map(c => c.querySelectorAll('.yfe-pile > .yfe-sejour').length)
+    assert.equal(new Set(hauteurs).size, 1, `une semaine aux piles inégales : ${hauteurs.join(',')}`)
+  }
+  // Couche éteinte : la ligne vide part aussi, partout.
+  const b2 = await monter({ ecran: async () => ({ ...d, couches: { eteintes: ['comparables'], lisibles: true } }) })
+  await ouvrirNoel(b2)
+  assert.equal(b2.$$('.yfe-ev--ouvert .yfe-sejour--comp').length, 0)
 })
 
 test('LE TEST QUI COMPTE : dans la case, la médiane et la part indisponible ; au survol, la phrase entière', async () => {
@@ -86,6 +145,20 @@ test('LE TEST QUI COMPTE : le verdict à ±8 % du prix de la nuit — et pas de 
   assert.match(ligneC(nuit(a.date)).getAttribute('title'), /vous êtes moins cher/)
   assert.match(ligneC(nuit(bb.date)).getAttribute('title'), /vous êtes plus cher/)
   assert.match(ligneC(nuit(c.date)).getAttribute('title'), /vous êtes dans le marché/)
+  // ⚠ LES BORNES (review de l'étape 3, constat 2) : l'écart se rapporte à la
+  // MÉDIANE, et ±8 % pile reste « dans le marché ». 92 € contre 100 € fait
+  // −8 % de la médiane (dans le marché) mais −8,7 % du prix (moins cher).
+  const [p1, p2, p3, p4] = nuitsCalculees(d0).filter(n => n.date >= '2026-12-19' && n.date <= '2027-01-03' && ![a.date, bb.date, c.date].includes(n.date))
+  assert.ok(p4, 'la fixture : quatre nuits de plus dans Noël')
+  const bornes = { [p1.date]: 92, [p2.date]: 108, [p3.date]: 91, [p4.date]: 109 }
+  const db = await reponse({ f: () => COMP({ mediane: 100, min: 50, max: 300 }) })
+  const dBornes = { ...db, nuits: db.nuits.map(n => (bornes[n.date] ? { ...n, prix: bornes[n.date] } : n)) }
+  const b3 = await monter({ ecran: async () => dBornes })
+  const nuit3 = await ouvrirNoel(b3)
+  assert.match(ligneC(nuit3(p1.date)).getAttribute('title'), /vous êtes dans le marché/, '−8 % pile')
+  assert.match(ligneC(nuit3(p2.date)).getAttribute('title'), /vous êtes dans le marché/, '+8 % pile')
+  assert.match(ligneC(nuit3(p3.date)).getAttribute('title'), /vous êtes moins cher/, '−9 %')
+  assert.match(ligneC(nuit3(p4.date)).getAttribute('title'), /vous êtes plus cher/, '+9 %')
   // ⚠ PRIX DE LA NUIT INCONNU : pas de verdict, jamais deviné (C3).
   const sansPrix = { ...d, nuits: d.nuits.map(n => (n.date === a.date ? { ...n, prix: null } : n)) }
   const b2 = await monter({ ecran: async () => sansPrix })
@@ -93,6 +166,27 @@ test('LE TEST QUI COMPTE : le verdict à ±8 % du prix de la nuit — et pas de 
   const t = ligneC(nuit2(a.date)).getAttribute('title')
   assert.doesNotMatch(t, /vous êtes/)
   assert.match(t, /^Mes 8 comparables · prix médian affiché/)
+})
+
+test('LE TEST QUI COMPTE : le verdict compare le PRIX EN VENTE — le ✎ s’il existe ; ✎ illisibles, pas de verdict', async () => {
+  // Décision de Thierry du 17 décembre 2026 : moteur 140 €, ✎ 180 €, médiane
+  // 175 € — le voyageur voit 180 €, la nuit est dans le marché.
+  const d0 = await reponseEcran()
+  const [a, bb] = nuitsCalculees(d0).filter(n => n.date >= '2026-12-19' && n.date <= '2027-01-03')
+  assert.ok(a && bb, 'la fixture : deux nuits calculées dans Noël')
+  const db = await reponse({ f: () => COMP({ mediane: 175, min: 100, max: 300 }) })
+  const d = { ...db, nuits: db.nuits.map(n => (n.date === a.date ? { ...n, prix: 140, prix_hote: 180 } : n.date === bb.date ? { ...n, prix: 140 } : n)) }
+  const b = await monter({ ecran: async () => d })
+  const nuit = await ouvrirNoel(b)
+  assert.match(ligneC(nuit(a.date)).getAttribute('title'), /vous êtes dans le marché/, 'le ✎ est le prix en vente')
+  assert.match(ligneC(nuit(bb.date)).getAttribute('title'), /vous êtes moins cher/, 'sans ✎, le prix du moteur')
+  const b2 = await monter({ ecran: async () => ({ ...d, prix_hote_illisibles: true }) })
+  const nuit2 = await ouvrirNoel(b2)
+  for (const x of [a, bb]) {
+    const t = ligneC(nuit2(x.date)).getAttribute('title')
+    assert.match(t, /^Mes 8 comparables · prix médian affiché/)
+    assert.doesNotMatch(t, /vous êtes/, `${x.date} : un ✎ peut exister, le prix en vente est inconnu`)
+  }
 })
 
 test('LE TEST QUI COMPTE : médiane absente — la part seule, et le survol dit pourquoi', async () => {
@@ -185,6 +279,10 @@ test('LE TEST QUI COMPTE : un relevé de plus de 45 jours se signale avec sa dat
   const b2 = await monter({ ecran: async () => pile })
   await ouvrirNoel(b2)
   assert.doesNotMatch(b2.$('.yfe-ev--ouvert .yfe-couches').textContent, /plus de 45 jours/)
+  const juste = await reponse({ releve: { releve_le: '2026-09-24', comparables: 8 } })    // 46 jours : la borne
+  const b3 = await monter({ ecran: async () => juste })
+  await ouvrirNoel(b3)
+  assert.match(b3.$('.yfe-ev--ouvert .yfe-couches').textContent, /relevés le 24 septembre, il y a plus de 45 jours/)
 })
 
 test('LE TEST QUI COMPTE (téléphone) : la nuit touchée dit les comparables en mots — pas de survol au doigt', async () => {

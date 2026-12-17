@@ -854,24 +854,35 @@ export function etatComparables (data) {
 
 /**
  * La ligne « C » d'une nuit, ou `null` quand il n'y a rien à dire (couche
- * éteinte, aucun comparable, panne, nuit hors de l'écran).
- * @returns null | { etat: 'non_releve' } | { etat: 'sans_mediane', part, c }
+ * éteinte, aucun comparable, panne).
+ * @returns null | { etat: 'hors' } | { etat: 'non_releve' } | { etat: 'sans_mediane', part, c }
  *   | { etat: 'mesure', part, c, verdict: null|'moins_cher'|'dans_le_marche'|'plus_cher' }
  */
 export function ligneComparables (n, data, eteintes = []) {
   const etat = etatComparables(data)
   if (etat !== 'releve' && etat !== 'non_releve') return null
-  if (eteintes.includes(COUCHE_COMPARABLES) || !n) return null
+  if (eteintes.includes(COUCHE_COMPARABLES)) return null
+  // ⚠ JOUR HORS PÉRIODE (review de l'étape 3, constat 1) : la ligne RESTE,
+  // vide et muette. La pile est posée au fond de la case : un jour sans la
+  // ligne C ferait descendre d'un cran toutes ses lignes, et une barre de
+  // séjour qui le traverse ferait une marche. Elle porte aussi la lettre du
+  // lundi, sinon une semaine qui commence hors période perd son « C ».
+  if (!n) return { etat: 'hors' }
   const c = n.comparables
   // Nuit non couverte (C4) : la ligne reste, vide, et le survol le dit.
   if (etat === 'non_releve' || !c || typeof c !== 'object') return { etat: 'non_releve' }
   const part = Number.isFinite(c.mesures) && c.mesures > 0 && Number.isFinite(c.indisponibles)
     ? Math.round(100 * c.indisponibles / c.mesures) : null
   if (!(typeof c.mediane === 'number' && c.mediane > 0)) return { etat: 'sans_mediane', part, c }
-  // ⚠ PRIX DE LA NUIT INCONNU : PAS DE VERDICT, jamais deviné (C3).
+  // ⚠ LE PRIX EN VENTE, PAS LE PRIX DU MOTEUR (décision de Thierry du
+  // 17 décembre 2026, question de la review de l'étape 3) : sur une nuit au
+  // prix posé à la main (✎), le moteur ne touche rien et le voyageur voit le ✎.
+  // Si les ✎ n'ont pas pu être lus, on ne sait pas quel prix est en vente :
+  // pas de verdict. Et PRIX INCONNU : pas de verdict, jamais deviné (C3).
   let verdict = null
-  if (typeof n.prix === 'number' && Number.isFinite(n.prix) && n.prix > 0) {
-    const ecart = (n.prix - c.mediane) / c.mediane
+  const enVente = data.prix_hote_illisibles ? null : (n.prix_hote != null ? n.prix_hote : n.prix)
+  if (typeof enVente === 'number' && Number.isFinite(enVente) && enVente > 0) {
+    const ecart = (enVente - c.mediane) / c.mediane
     verdict = ecart < -SEUIL_VERDICT ? 'moins_cher' : ecart > SEUIL_VERDICT ? 'plus_cher' : 'dans_le_marche'
   }
   return { etat: 'mesure', part, c, verdict }
@@ -881,7 +892,7 @@ const dateLongue = (iso, fmt) => fmt.date(dateLocale(iso), { day: 'numeric', mon
 
 /** La phrase de la ligne « C » : au survol, dans le détail de la nuit, et pour un lecteur d'écran. */
 export function phraseComparables (l, data, fmt) {
-  if (!l) return null
+  if (!l || l.etat === 'hors') return null
   if (l.etat === 'non_releve') return fmt.t('yfe.comp_non_releve')
   const r = data.comparables_releve
   const nb = Number.isInteger(r && r.comparables) ? r.comparables : data.comparables_choisis

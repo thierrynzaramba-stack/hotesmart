@@ -1688,7 +1688,7 @@
   "yfe.couches_titre": "Afficher dans chaque nuit",
   "yfe.couches_aria": "Ce qui s’affiche sous chaque nuit",
   "yfe.couches_garde": "Votre choix est gardé d’un événement à l’autre et d’une saison à l’autre.",
-  "yfe.couches_illisibles": "Votre choix n’a pas pu être lu : toutes les années sont affichées.",
+  "yfe.couches_illisibles": "Votre choix n’a pas pu être lu : tout est affiché.",
   "yfe.couches_non_enregistre": "Votre choix n’a pas pu être enregistré : il vaut pour cette visite.",
   "yfe.couche_nuits": "{n, plural, =0 {aucune nuit} one {# nuit} other {# nuits}}",
   "yfe.couche_prix_inconnus": "{annee} : {n, plural, one {# nuit vendue à un prix inconnu, hors du total.} other {# nuits vendues à un prix inconnu, hors du total.}}",
