@@ -136,13 +136,13 @@
                   font-size: 11.5px; cursor: pointer; text-decoration: underline; padding: 0; font-family: inherit; }
     .dispo-hint { font-size: 11px; color: var(--text2); margin: 0; }
     .dispo-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0 8px; }
-    .dispo-titre-mois { font-size: 13px; font-weight: 600; text-transform: capitalize; }
+    .dispo-titre-mois { font-size: 13px; font-weight: 600; }
     .dispo-rond { width: 28px; height: 28px; border-radius: 50%; border: 0.5px solid var(--border2);
                   background: var(--bg); color: var(--text); cursor: pointer; font-size: 14px;
                   line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
     .dispo-rond[disabled] { opacity: .3; cursor: not-allowed; }
     .dispo-months { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
-    .dispo-mois h6 { font-size: 12px; font-weight: 600; margin: 0 0 6px; text-transform: capitalize; }
+    .dispo-mois h6 { font-size: 12px; font-weight: 600; margin: 0 0 6px; }
     .dispo-grille { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
     .dispo-grille.alt { grid-template-columns: 16px repeat(7, 1fr); }
     .dispo-sem { display: flex; align-items: center; justify-content: center;
@@ -1935,6 +1935,12 @@
   function moisDe(n) { const b = jourDe(AUJ())
     return new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth() + n, 1, 12)) }
   const moisLisible = d => d.toLocaleDateString(langue(), { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  // ⚠ UNE SEULE MAJUSCULE, EN TÊTE DU TITRE (recette du lot 2b, 17 décembre
+  // 2026). Le CSS `text-transform: capitalize` mettait une majuscule à CHAQUE
+  // mot : invisible en français et en anglais, mais l'espagnol écrit « diciembre
+  // de 2026 », et l'écran disait « Diciembre De 2026 ». Le titre se capitalise
+  // donc ici ; au milieu d'une phrase (`prs.horizon`), le mois reste en minuscule.
+  const titreMois = d => { const s = moisLisible(d); return s.charAt(0).toLocaleUpperCase(langue()) + s.slice(1) }
   function numSemaine(t) { const d = jourDe(t)
     const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
     x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7) + 3)
@@ -2250,7 +2256,7 @@
 
   function peindreMois() {
     const a = moisDe(dispo.mois), b = moisDe(dispo.mois + 1)
-    document.getElementById('dispo-titre').textContent = moisLisible(a) + ' — ' + moisLisible(b)
+    document.getElementById('dispo-titre').textContent = titreMois(a) + ' — ' + titreMois(b)
     document.getElementById('dispo-prec').disabled = dispo.mois === 0
     document.getElementById('dispo-suiv').disabled = dispo.mois >= HORIZON_MOIS - 1
     document.getElementById('dispo-horizon').textContent = t('prs.horizon', { mois: moisLisible(moisDe(HORIZON_MOIS)) })
@@ -2268,7 +2274,7 @@
         premier.getUTCFullYear(), premier.getUTCMonth(), d, 12))))
       while (cellules.length % 7) cellules.push(null)
 
-      out += `<div class="dispo-mois"><h6>${moisLisible(premier)}</h6>` +
+      out += `<div class="dispo-mois"><h6>${echapper(titreMois(premier))}</h6>` +
              `<div class="dispo-grille${alt ? ' alt' : ''}">`
       if (alt) out += '<div class="dispo-sem"></div>'
       out += JOURS_SEM.map(j => `<div class="dispo-dow">${echapper(lettreDuJour(j.n))}</div>`).join('')
