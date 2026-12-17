@@ -21,7 +21,11 @@ const RETRAIT = API.slice(API.indexOf('async function retirerMonMenage'),
                           API.indexOf('// ─── « MES DISPONIBILITÉS »'))
 const DELAI = API.slice(API.indexOf('async function delaiDeRetrait'),
                         API.indexOf('async function retirerMonMenage'))
-const HOTE = fs.readFileSync(path.join(__dirname, '..', 'apps', 'menages', 'prestataires.html'), 'utf8')
+// ⚠ LA PAGE HÔTE EST TRADUITE DEPUIS LE LOT 2B (dette 202) : ses phrases sont
+// des clés `prs.*`. `sourceTraduite` écrit, après chaque clé, la phrase
+// française qu'elle affiche — les garde-fous la cherchent au même endroit.
+const { sourceTraduite } = require('./outils/source-traduite')
+const HOTE = sourceTraduite('apps/menages/prestataires.html')
 const MIGRATION = fs.readFileSync(path.join(__dirname, '..', 'migrations',
   '2026-09-17-menage-reglages-compte.sql'), 'utf8')
 const LECTURE = API.slice(API.indexOf('let aPrendre = []'),
@@ -247,7 +251,8 @@ test('l\'écran hôte ne montre PAS un défaut qu\'il n\'a pas pu lire', () => {
   // ⚠ ET LE MESSAGE SURVIT A LA RELECTURE. Pose AVANT `chargerReglageRetrait()`,
   // il etait efface par le chemin normal de celle-ci (`etat.textContent = ''`) :
   // l'hote voyait le champ revenir au defaut SANS UN MOT.
-  assert.ok(ecr.indexOf('await chargerReglageRetrait(true)') < ecr.indexOf("'Non enregistré : '"),
+  assert.ok(ecr.indexOf("'prs.non_enregistre«Non enregistré : {raison}»'") > 0, 'le refus n est plus dit')
+  assert.ok(ecr.indexOf('await chargerReglageRetrait(true)') < ecr.indexOf("'prs.non_enregistre«Non enregistré : {raison}»'"),
     'le refus s\'affiche APRES la relecture, sinon elle l\'efface')
 })
 

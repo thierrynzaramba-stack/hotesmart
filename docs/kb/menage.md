@@ -468,13 +468,52 @@ docs/specs/spec-pages-v5-prestataires.md.
 - Les styles et gabarits parlent encore l'ancien vocabulaire (`--bg`,
   `--text2`, `--green`…) : une **correspondance à portée de page** (sur
   `.prs`, le `<main>`, et le bandeau de confirmation) traduit chaque ancienne
-  variable en jeton V5. Elle disparaît au lot 2b.
+  variable en jeton V5. Annoncée pour disparaître au lot 2b, elle est restée :
+  la retirer touche les styles en ligne de tout le script, hors de la
+  traduction (spec §9.2).
   `tests/prestataires-v5.test.js` refuse toute variable employée qui ne serait
   ni un jeton V5 ni traduite.
 - Plus aucun hexa ni pictogramme affiché ; le bouton qui copiait le lien
   (icône seule) dit maintenant « Copier ».
 - Le menu V5 se pose **dans `init()`** : les tests DOM de la page évaluent le
   module sans appeler `init()`.
+
+### La page Prestataires dans la langue de l'hôte (lot 2b, 17 décembre 2026)
+
+Dette 202 soldée. **Aucun texte en dur** : chaque texte est une clé `prs.*`
+de `shared/i18n/` (fr, en, es) — par `data-i18n` dans le gabarit, par `t()`
+dans le script — et le **français est resté identique au caractère** (parité
+mesurée sur 78 états de la page, spec §9.6 ; deux écarts voulus :
+« n'auraont » corrigé en « n'auront », et la date « Réglé le … » de la
+visibilité avec son mois en lettres, décision de Thierry). Le gabarit garde son
+français comme **texte de repli** : si les traductions ne se chargent pas, ses
+boutons et ses listes restent lisibles (le script montre alors ses clés).
+Spec : docs/specs/spec-pages-v5-prestataires.md §9.
+
+- `<html lang>` suit l'hôte, et un changement de langue **recharge la page**,
+  comme toutes les pages V5.
+- Dates, mois et jours par `Intl` dans la langue de l'hôte ; les lettres des
+  jours sont la forme `narrow` (L M M J V S D en français, comme avant).
+- ⚠ **Un titre de mois prend UNE majuscule, en tête, posée par le script**
+  (`titreMois`), jamais par le CSS `text-transform: capitalize`, qui en met une
+  à chaque mot : l'espagnol écrit « diciembre de 2026 », et l'écran affichait
+  « Diciembre De 2026 » (trouvé en recette sur staging, 17 décembre 2026).
+  jsdom n'applique pas le CSS : c'est un test qui refuse la règle dans les styles
+  de la page et dans les feuilles partagées qu'elle charge.
+- Pluriels ICU du moteur (`prs.office_sur`) ; « n'aura / n'auront » en deux
+  clés, le moteur ne permettant pas de variable dans un cas de pluriel.
+- Les **messages du serveur** (`data.error`, `erreur` du bus, `error.message`)
+  restent dans la langue du serveur, après le préfixe traduit de la page. La
+  page de refus « non délégable » de `shared/compte-courant.js` reste en
+  français, comme ailleurs.
+- Les tests DOM de la page montent le **vrai moteur** de traduction, en
+  français (`tests/outils/i18n-banc.js`). `tests/prestataires-i18n.test.js`
+  rend la page dans 78 états (`tests/outils/prestataires-scenarios.js`) et
+  refuse : un texte en dur, y compris passé par une variable ; du français
+  dans le rendu anglais ou espagnol ; une clé absente d'une langue, ou que la
+  page n'emploie pas ; des variables ou un gras qui diffèrent entre langues ;
+  une donnée piégée qui devient du HTML ; un texte de repli qui n'est pas la
+  valeur française de sa clé.
 
 ### Créer un prestataire (lot 2.5)
 
