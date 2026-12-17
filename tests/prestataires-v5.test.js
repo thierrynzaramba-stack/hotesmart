@@ -76,8 +76,19 @@ test('AUCUN PICTOGRAMME dans ce qui s affiche', () => {
   // V5, restent permis.
   const pictos = SANS_COMMENTAIRES.match(/\p{Emoji_Presentation}|️/gu) || []
   assert.deepEqual(pictos, [], `pictogrammes affichés : ${pictos.join(' ')}`)
-  // L'ancien bouton « 📋 » n'avait que son survol pour dire ce qu'il faisait.
-  assert.match(PAGE, /class="btn-copy"[^>]*>Copier<\/button>/)
+  // ⚠ DEPUIS LE LOT 2B, LES TEXTES VIVENT DANS LES DICTIONNAIRES : la règle les
+  // suit là, dans les trois langues.
+  for (const langue of ['fr', 'en', 'es']) {
+    const dico = JSON.parse(fs.readFileSync(path.join(racine, `shared/i18n/${langue}.json`), 'utf8'))
+    const textes = Object.entries(dico).filter(([k]) => k.startsWith('prs.')).map(([, v]) => v).join('\n')
+    const enDico = textes.match(/\p{Emoji_Presentation}|️/gu) || []
+    assert.deepEqual(enDico, [], `${langue} : pictogrammes dans les textes prs.* : ${enDico.join(' ')}`)
+  }
+  // L'ancien bouton « 📋 » n'avait que son survol pour dire ce qu'il faisait :
+  // il porte un mot, « Copier » en français.
+  assert.match(PAGE, /class="btn-copy"[^>]*>\$\{echapper\(t\('prs\.copier'\)\)\}<\/button>/)
+  const FR = JSON.parse(fs.readFileSync(path.join(racine, 'shared/i18n/fr.json'), 'utf8'))
+  assert.equal(FR['prs.copier'], 'Copier')
 })
 
 test('CHAQUE VARIABLE EMPLOYEE EXISTE : jeton V5 ou traduite par la page', () => {
@@ -112,14 +123,18 @@ test('les classes empruntees a l ancienne feuille ont un style, SANS gagner en f
   }
 })
 
-test('le menu V5 ne bloque jamais le chargement, et la page reste en francais', () => {
+// ⚠ RETOURNÉ AU LOT 2B (dette 202, spec §9) : la page parlait français en dur
+// et gardait `<html lang="fr">` sans recharger ; elle parle maintenant la langue
+// de l'hôte, et recharge au changement de langue comme toutes les pages V5.
+// Ce qui ne change pas : les traductions ne bloquent jamais le chargement.
+test('le menu V5 et les traductions ne bloquent jamais le chargement ; la page suit la langue de l hote', () => {
   const init = SANS_COMMENTAIRES.match(/async function init\(\) \{([\s\S]*?)\n {2}\}/)[1]
   const iTry = init.indexOf('try {'); const iI18n = init.indexOf('await I18n.init()'); const iCatch = init.indexOf('} catch')
   const iCharge = init.indexOf('await loadProperties()')
   assert.ok(iTry >= 0 && iTry < iI18n && iI18n < iCatch && iCatch < iCharge,
     'I18n.init() n est plus dans un try placé avant le chargement des données')
-  assert.ok(!/location\.reload\(\)/.test(init), 'un changement de langue recharge encore la page (fiche perdue)')
-  assert.match(init, /document\.documentElement\.lang = 'fr'/)
+  assert.match(init, /addEventListener\('i18n:changed', \(\) => location\.reload\(\)\)/)
+  assert.ok(!/documentElement\.lang = 'fr'/.test(SANS_COMMENTAIRES), 'la page force encore le français sur <html>')
   assert.match(init, /\[data-bind="initials"\]/)
 })
 
