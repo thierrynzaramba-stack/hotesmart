@@ -276,7 +276,7 @@ test('LE TEST QUI COMPTE : supprimer le compte — le mot de confirmation, puis 
   assert.equal(b.$('del-step2').hidden, false)
   assert.equal(texte(b.q('label[for="del-confirm"]')), 'Tapez SUPPRIMER en majuscules pour confirmer')
   assert.equal(b.q('label[for="del-confirm"] strong').textContent, 'SUPPRIMER', 'le mot est mis en valeur, comme avant')
-  assert.equal(texte(b.$('supp-sous')), 'Cette action est définitive. Toutes vos données (réservations, messages, configurations, ménages) seront supprimées. Aucune récupération possible.')
+  assert.equal(texte(b.$('supp-sous')), 'Cette action est définitive. Votre compte et ses données seront supprimés, sauf ce que précise la politique de confidentialité. Aucune récupération possible.')
   assert.deepEqual(b.qq('#supp-sous strong').map(texte), ['définitive'], 'seul « définitive » est en gras, comme avant')
   b.$('del-password').value = 'mdp'
   b.$('del-confirm').value = 'supprimer'
