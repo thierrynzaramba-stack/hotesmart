@@ -73,13 +73,41 @@ Par million de tokens. Le journal `ia_appels` applique la grille longue à
 toute la requête dès que son prompt (entrée + cache) dépasse 100 000 tokens.
 La lecture du cache de Sonnet 5.5 était comptée 0,20 $ : corrigée à 0,10 $.
 
-## 5. GuestFlow : le code est prêt, la bascule est un geste de Thierry
+## 5. Ce que le merge change pour les voyageurs — et ce qu'il ne change pas
 
-Le défaut du code (`MODELE_PAR_DEFAUT`) est maintenant Haiku 5.5, mais la
-production tourne sur la variable Vercel **`GUESTFLOW_MODEL`**, posée sur
-Sonnet 5.5 depuis le 2 octobre 2026. Tant qu'elle est posée, **rien ne change
-pour les voyageurs**. La bascule : supprimer la variable (ou la poser sur
-`claude-haiku-5-5`) puis « Create Deployment ». Retour arrière : la reposer.
+⚠ **Ce lot TOUCHE L'ENVOI AU VOYAGEUR** (review du lot, constat 4 : une
+première version de ce paragraphe affirmait le contraire). Dès le merge, et
+quelle que soit `GUESTFLOW_MODEL`, passent sur Haiku 5.5 à l'effort bas :
+
+- l'**amélioration et la traduction des messages programmés**
+  (`lib/cron-messages.js`) ;
+- la **traduction du message d'arrivée avec code** (`traduireAvantEnvoi`).
+
+Les gardes tiennent ce qui se vérifie — chiffres, liens, adresses, valeurs
+fixes, code au caractère près, et depuis la review une fin de réponse anormale
+(`refusal`) renvoie au français — mais elles ne jugent ni le sens ni le ton.
+Ces deux envois n'ont pas été mesurés au Labo : la recette les regarde.
+
+**La réponse aux voyageurs (GuestFlow), elle, ne change pas** : la production
+tourne sur la variable Vercel **`GUESTFLOW_MODEL`**, posée sur Sonnet 5.5 depuis
+le 2 octobre 2026. Seul son **repli** change : si Sonnet est refusé (400/404),
+l'appel repasse désormais sur Haiku 5.5. La bascule de GuestFlow : supprimer la
+variable (ou la poser sur `claude-haiku-5-5`) puis « Create Deployment ».
+Retour arrière : la reposer.
 
 Ordre convenu le 17 décembre 2026 : **mesurer d'abord les codes d'accès** au
 Labo, puis la bascule, Thierry présent (envoi au voyageur).
+
+## 6. À mesurer en recette (review du lot, constat 3)
+
+Le Labo passait par OpenRouter, sans délai court (fonction à 120 s) et avec
+d'autres plafonds. En production :
+
+- **les factures ont 20 s** (`DELAI_IA_MS`). Une facture de plusieurs pages,
+  avec réflexion et vision, peut les dépasser : elle tombe alors en panne, et
+  une panne ne compte jamais comme échec — la charge resterait `a_lire` et
+  serait relue à chaque passage. **Recette : lire une régularisation EDF de
+  plusieurs pages** et regarder `duree_ms` dans `ia_appels` ;
+- **les messages programmés ont 8 s** : au-delà, le français part (sûr, mais
+  la traduction est perdue). Après déploiement : part des appels
+  `message_auto` et `message_auto_traduction` en erreur « timed out ».

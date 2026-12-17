@@ -97,6 +97,19 @@ test('LE TEST QUI COMPTE : sortieValable lit le texte APRES le bloc de raisonnem
   assert.deepEqual(L.sortieValable(src, r), { ok: true, texte: 'Llegada a las 16h. Wifi: 06 12 34 56 78.' })
 })
 
+// ⚠ Review du lot Haiku 5.5, constat 1 : un REFUS du modele arrive apres un
+// debut de texte. Sans chiffre ni lien dans la source, aucune garde ne le
+// voyait, et le message coupe partait au voyageur.
+test('LE TEST QUI COMPTE : sortieValable refuse un texte arrete par un refus du modele (ou toute fin anormale)', () => {
+  const src = 'Bonjour Ana, merci pour votre réservation, nous avons hâte de vous accueillir !'
+  assert.deepEqual(L.sortieValable(src, rep('Hola Ana, gracias por tu', 'refusal')), { ok: false, motif: 'refus' })
+  assert.deepEqual(L.sortieValable(src, rep('Hola Ana, gracias por tu', 'pause_turn')), { ok: false, motif: 'refus' })
+  // Les fins normales passent, et un double sans `stop_reason` aussi.
+  assert.equal(L.sortieValable(src, rep('¡Hola Ana! Gracias por tu reserva, ¡tenemos ganas de recibirte!')).ok, true)
+  assert.equal(L.sortieValable(src, rep('¡Hola Ana! Gracias por tu reserva.', 'stop_sequence')).ok, true)
+  assert.equal(L.sortieValable(src, { content: [{ type: 'text', text: '¡Hola Ana! Gracias por tu reserva.' }] }).ok, true)
+})
+
 test('sortieValable : vide, coupee, ou un chiffre / une adresse / un lien perdu — refusee', () => {
   const src = 'Arrivée à 16h. Wifi : 06 12 34 56 78. Plan : https://ex.fr/plan. Écrivez à a@b.fr.'
   assert.deepEqual(L.sortieValable(src, rep('  ')), { ok: false, motif: 'vide' })

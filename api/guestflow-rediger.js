@@ -274,8 +274,9 @@ async function proposerReponsesPretes ({ corps, garde, userId, bookingId, bien, 
   // mise à jour rend le texte COMPLET de chaque réponse visée. Avec la borne de
   // la classification, le JSON se coupait, l'appel était perdu, l'hôte ne
   // voyait rien.
-  const demande = requeteClassification(prompt, modeleConfigure())
-  demande.max_tokens = Math.max(demande.max_tokens || 0, 8000)
+  // La longueur de la REPONSE passe a la requete : la marge du raisonnement
+  // s'y ajoute (review du lot Haiku 5.5, constat 2).
+  const demande = requeteClassification(prompt, modeleConfigure(), 8000)
   let brut
   try {
     const reponse = await avecContexteIA({ fonction: R.FONCTION_IA, userId, propertyId: refBien, bookingId },

@@ -461,6 +461,30 @@ test('retour arriere : GUESTFLOW_MODEL=claude-haiku-4-5-20251001 → 1000 tokens
   assert.strictEqual(appelsIA[0].output_config, undefined)
 }))
 
+// ⚠ Review du lot Haiku 5.5, constat 2 : les suggestions de base de
+// connaissance (3000) et les reponses pretes (8000) relevaient le plafond par
+// `Math.max` — sous Haiku 5.5, il ne restait que 1000 tokens pour raisonner sur
+// douze mois de conversations, et la reponse etait coupee. La longueur de la
+// REPONSE passe a la requete, et la marge du raisonnement s'y AJOUTE.
+test('LE TEST QUI COMPTE : la longueur de reponse demandee recoit la marge du raisonnement, modele par modele', () => avecVariable(undefined, async () => {
+  const { mod } = charger({ tables: {}, messagesChannex: [], contenuIA: [] })
+  const IA = require('../lib/ia/modele')
+  for (const sortie of [1000, 3000, 8000]) {
+    assert.strictEqual(mod.requeteClassification('p', 'claude-haiku-5-5', sortie).max_tokens, sortie + IA.MARGE_RAISONNEMENT, `Haiku 5.5, ${sortie}`)
+    assert.strictEqual(mod.requeteClassification('p', 'claude-sonnet-5-5', sortie).max_tokens, sortie + IA.MARGE_RAISONNEMENT, `Sonnet 5.5, ${sortie}`)
+    assert.strictEqual(mod.requeteClassification('p', 'claude-haiku-4-5-20251001', sortie).max_tokens, sortie, `Haiku 4.5, ${sortie}`)
+  }
+  // Sans longueur : la reponse au voyageur, 1000 tokens de texte.
+  assert.strictEqual(mod.requeteClassification('p').max_tokens, 1000 + IA.MARGE_RAISONNEMENT)
+  // Les appelants passent bien leur longueur (plus de `Math.max` sur le plafond).
+  const fs = require('node:fs'), path = require('node:path')
+  for (const [f, n] of [['api/connaissance-suggestions.js', 'JETONS_REPONSE'], ['api/guestflow-rediger.js', '8000']]) {
+    const code = fs.readFileSync(path.join(__dirname, '..', f), 'utf8')
+    assert.ok(code.includes(`requeteClassification(prompt, modeleConfigure(), ${n})`), f)
+    assert.ok(!/max_tokens\s*=\s*Math\.max/.test(code), `${f} : plus de Math.max sur le plafond`)
+  }
+}))
+
 test('une variable vide vaut absence', () => avecVariable('  ', async () => {
   const { mod } = charger({ tables: {}, messagesChannex: [], contenuIA: [] })
   assert.strictEqual(mod.requeteClassification('p').model, 'claude-haiku-5-5')
