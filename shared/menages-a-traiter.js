@@ -91,6 +91,12 @@ export function nonVuPar (m, profilId, vueLe) {
   // quand la lecture des ouvertures de liens est en panne. C'est le menage
   // lui-meme qui porte la reponse.
   if (porte) {
+    // ⚠ UN MENAGE CACHE A SA PORTEUSE N'EST PAS « PAS VU » (decisions de
+    // Thierry du 17 decembre 2026, R3 ; docs/specs/spec-menages-rang-et-vu.md).
+    // Celles classees au-dessus d'elle peuvent encore le prendre : il n'est pas
+    // dans son app, elle n'a rien a voir. L'alerte accuserait quelqu'un qui ne
+    // PEUT pas l'eteindre.
+    if (m.cacheALaPorteuse === true) return false
     if (m.vuLe === undefined) return null
     return !m.vuLe
   }

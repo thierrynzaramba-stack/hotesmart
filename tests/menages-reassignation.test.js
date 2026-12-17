@@ -26,7 +26,10 @@ function preparer ({ user = PROD, profil = null, permissions = null, compteAtten
                      prestataire = { id: REGINA, first_name: 'Régina', active: true },
                      menage = { id: 'm1', provider_id: null, status: 'unassigned' },
                      liaison = { rang: 1, requires_ack: false }, erreurProfil = null, erreurLiaison = null,
-                     retraitJette = false } = {}) {
+                     retraitJette = false,
+                     // Spec menages-rang-et-vu : les liaisons du bien, lues en lot
+                     // pour savoir si le ménage était caché à sa porteuse.
+                     liaisons = [] } = {}) {
   const etat = { majs: [], journal: [], requetes: [], notifs: [], retraits: [], propositions: [] }
   const client = {
     auth: { getUser: async () => (user ? { data: { user: { id: user } }, error: null }
@@ -50,6 +53,10 @@ function preparer ({ user = PROD, profil = null, permissions = null, compteAtten
  not () { return chain }, order () { return chain },
         neq () { return chain }, gte () { return chain }, lte () { return chain },
         limit () { return Promise.resolve({ data: [], error: null }) },
+        range (from) {
+          if (table === 'property_cleaning_providers' && from === 0) return Promise.resolve({ data: liaisons, error: null })
+          return Promise.resolve({ data: [], error: null })
+        },
         update (row) { a.row = row; return { eq: (c, v) => { etat.majs.push({ table, row, id: v }); return Promise.resolve({ error: null }) } } },
         insert (rows) { etat.journal.push(...[].concat(rows)); return Promise.resolve({ error: null }) },
         maybeSingle () {
@@ -640,4 +647,47 @@ test('PASSÉ : le ménage DU JOUR se propose toujours', async () => {
   assert.strictEqual(res.code, 200)
   assert.deepStrictEqual(etat.majs[0].row.proposee_a, [NOUVELLE])
   assert.ok(Date.parse(etat.majs[0].row.offer_expires_at) > Date.now())
+})
+
+// ─── La porteuse en réserve (spec menages-rang-et-vu, 17 décembre 2026) ────
+//
+// ⚠ CE QUI EST EN JEU. Régina porte d'office en rang 2 ; le ménage est proposé
+// à Marie, rang 1, qui doit valider : il est CACHÉ à Régina. Deux gestes de
+// l'hôte changent ce qu'elle doit apprendre :
+//   - « Personne » : elle ne l'a jamais vu, « ne vous est plus confié » lui
+//     parlerait d'un ménage qu'elle ne connaît pas ;
+//   - « Retirer la proposition » : plus personne au-dessus d'elle ne peut le
+//     prendre, elle le découvre — et l'apprend (R2).
+
+const TJ = [0, 1, 2, 3, 4, 5, 6]
+const LIEE = (provider, rang, ack) => ({ id: 'l-' + provider, user_id: PROD, property_id: '209413',
+                                         provider_id: provider, rang, weekdays: TJ, requires_ack: ack, active: true })
+const PROCHE = (() => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + 3)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
+const CACHEE = { id: 'm1', provider_id: REGINA, proposee_a: [NOUVELLE], status: 'accepted', assigned_by: 'auto' }
+
+test('« Personne » sur un ménage CACHÉ à sa porteuse : pas de « ne vous est plus confié » pour elle', async () => {
+  const { handler, etat } = preparer({ menage: CACHEE, dateAttendue: PROCHE,
+    liaisons: [LIEE(NOUVELLE, 1, true), LIEE(REGINA, 2, false)] })
+  const res = reponse()
+  await handler(post({ ...CORPS, departure_date: PROCHE, provider_id: null }), res)
+  assert.strictEqual(res.code, 200)
+  assert.ok(!etat.retraits.some(r => r.providerId === REGINA), 'elle ne l\'a jamais vu dans son app')
+  assert.ok(etat.retraits.some(r => r.providerId === NOUVELLE), 'la sollicitée, elle, est prévenue comme avant')
+})
+
+test('« Personne » quand rien ne lui était caché : elle est prévenue comme avant (témoin)', async () => {
+  const { handler, etat } = preparer({ menage: CACHEE, dateAttendue: PROCHE,
+    liaisons: [LIEE(REGINA, 1, false), LIEE(NOUVELLE, 2, true)] })
+  await handler(post({ ...CORPS, departure_date: PROCHE, provider_id: null }), reponse())
+  assert.ok(etat.retraits.some(r => r.providerId === REGINA))
+})
+
+test('« Retirer la proposition » du dessus : la porteuse en réserve découvre le ménage, et l\'apprend', async () => {
+  const { handler, etat } = preparer({ menage: CACHEE, dateAttendue: PROCHE,
+    liaisons: [LIEE(NOUVELLE, 1, true), LIEE(REGINA, 2, false)] })
+  const res = reponse()
+  await handler(post({ ...CORPS, departure_date: PROCHE, provider_id: REGINA }), res)
+  assert.strictEqual(res.body.retiree, true)
+  assert.deepStrictEqual(etat.notifs.map(o => [o.providerId, o.departureDate]), [[REGINA, PROCHE]])
 })

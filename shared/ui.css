@@ -1180,6 +1180,11 @@ a.menu__item:hover, button.menu__item:hover { background: var(--surface-2); }
 .men-mk__retour { position: absolute; bottom: -5px; inset-inline-end: -6px; width: 16px; height: 16px; border-radius: var(--radius-pill); display: flex; align-items: center; justify-content: center; background: var(--ok); color: var(--surface); box-shadow: 0 0 0 2px var(--surface); }
 .men-mk__retour--mauvais { background: var(--danger); }
 .men-mk__retour .icon { width: 10px; height: 10px; }
+/* « Vu » par la porteuse (décision du 17 décembre 2026) : la même encoche que le
+   « Vu » de l'app des prestataires, à la place du pouce — l'un est sur un ménage
+   fait, l'autre sur un ménage à faire. La légende est au survol. */
+.men-mk__vu { position: absolute; bottom: -5px; inset-inline-end: -6px; width: 16px; height: 16px; border-radius: var(--radius-pill); display: flex; align-items: center; justify-content: center; background: var(--ok); color: var(--surface); box-shadow: 0 0 0 2px var(--surface); }
+.men-mk__vu .icon { width: 10px; height: 10px; }
 
 /* ── Volet « Équipe ménage » ─────────────────────────────────────────────── */
 .men-voile { position: fixed; inset: 0; background: rgba(0, 0, 0, .28); z-index: 50; }
