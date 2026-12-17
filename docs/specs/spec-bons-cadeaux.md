@@ -1788,3 +1788,109 @@ Aucun constat de sécurité. Le constat 1 (article 6 faux) a été tranché par
 Thierry ; les autres sont corrigés sans nouvelle review, sauf le 2 (texte non
 archivé), réduit par `conditions_offre` et laissé en dette, et le 8 (passage
 de version), traité par l'ordre de mise en place (recette §1).
+
+## 19. La provenance des ventes (14 décembre 2026)
+
+**Décision de Thierry du 14 décembre 2026** : pour compter les ventes de
+cartes selon leur provenance, « provenance seule » — HôteSmart garde la source
+de chaque vente, sans cookie, sans bandeau, sans outil tiers, et la montre dans
+l'e-mail « Carte cadeau vendue ». Google Analytics sur la page d'achat est
+écarté pour l'instant (il demanderait un identifiant par hôte, un bandeau et des
+mentions sur une page en marque blanche).
+
+**Ce qui existait** : la page envoyait `utm_source` (paramètre de l'adresse)
+et le webhook l'écrivait dans `gift_cards.source` (100 caractères au plus).
+Mais les boutons « Offrir une carte cadeau » des sites vitrines n'en portaient
+pas : leurs ventes arrivaient sans source, et l'e-mail ne la montrait pas.
+
+**Ce que le lot code** :
+
+- `pages/offrir.html` : la provenance est le **lien marqué**
+  (`?utm_source=…`, mis en minuscules), sinon le **site qui a envoyé
+  l'acheteur** (nom d'hôte du référent, sans `www.`). HôteSmart lui-même
+  (`hotesmart.com`, `hotesmart.fr`, `hotesmart*.vercel.app`, la page elle-même)
+  et Stripe ne sont jamais une provenance, et au retour de Stripe
+  (`?paiement=…`) le référent n'est pas lu. Coupée à 100 caractères.
+  **Rien n'est stocké chez l'acheteur** — ni cookie, ni stockage local.
+- `api/bon-public.js` : l'adresse de retour d'un **paiement annulé** porte la
+  provenance (`&utm_source=…`, encodée) : la page la relit dans l'adresse.
+- `lib/bons-cadeaux/webhook.js` : la relecture de la carte avant les e-mails
+  lit aussi `source`.
+- `lib/bons-cadeaux/contenu.js` : l'e-mail à l'hôte porte une ligne
+  « Provenance » (la valeur, échappée, ou « non renseignée »).
+- Sites vitrines (dépôt `sites-vitrines`, livré à part) : le lien « Offrir » de
+  coeurdevie65.com porte `utm_source=coeurdevie65.com`, celui d'ofurofutari.fr
+  `utm_source=ofurofutari.fr` — le même nom que le référent, pour qu'un site ne
+  compte pas sous deux noms.
+
+Aucune migration ; l'API ne change que par l'adresse de retour d'un paiement
+annulé. Le compte par source se lit dans
+`gift_cards.source` ; un écran viendra avec la page des cartes de l'hôte
+(lot A3).
+
+### 19.1 Case performance (le lot touche `pages/offrir.html`)
+
+1. Un écran = un endpoint : inchangé (un appel, `GET /api/bon-public?page=offrir`).
+2. Donnée non urgente : aucune.
+3. Cache navigateur : aucun ; rien n'est stocké chez l'acheteur.
+4. `private, no-store` : inchangé.
+5. Statiques : aucun fichier neuf.
+6. Lectures : aucune de plus (une colonne de plus sur une ligne déjà relue
+   par le webhook).
+7. Budget : aucun appel ni aucune requête de plus.
+8. Avant / après (fichier servi, mesuré sur l'arbre) :
+
+| mesure | AVANT (`main` a94f7ba5) | APRÈS |
+|---|---|---|
+| appels API de la page | 1 | 1 |
+| requêtes Supabase de la page | inchangées | inchangées |
+| page `offrir.html` | 28 368 octets | 29 576 octets |
+
+### 19.2 Review (une, indépendante, 15 décembre 2026)
+
+**Ce qui a été relu** (le brief nommait les deux arbres, et interdisait d'en
+sortir ; la review a rendu les SHA qu'elle a lus, identiques aux têtes) :
+
+| dépôt | arbre (chemin absolu) | branche | plage relue |
+|---|---|---|---|
+| HôteSmart | `/home/claude/hotesmart-provenance` | `bons-cadeaux-provenance` | `a94f7ba5e7b968b1f7e0ef4793b84cd6b4eb9962..c27ef14d15d5775ad4b6d0e8f4ef115404686c51` |
+| sites-vitrines | `/home/claude/sites-vitrines-provenance` | `offrir-utm` | `2b584d94a997d5d9d35d7047d90f53564bc05c1a..ee874e754826c1d239f3a5de3a90369469305fc5` |
+
+**Contrôle des fichiers cités** — chacun dans le diff de sa plage, ou déclaré
+comme contexte (lu pour juger, hors du diff relu) :
+
+| fichier cité | dépôt | statut |
+|---|---|---|
+| `pages/offrir.html` | HôteSmart | dans le diff |
+| `lib/bons-cadeaux/contenu.js` | HôteSmart | dans le diff |
+| `lib/bons-cadeaux/webhook.js` | HôteSmart | dans le diff |
+| `api/bon-public.js` | HôteSmart | contexte (borne et nettoyage de `utm_source`) ; entré dans le lot ensuite, par le correctif du constat 1 |
+| `lib/bons-cadeaux/conditions-vente.js` | HôteSmart | contexte (article « Données personnelles ») |
+| `lib/adresse-publique.js` | HôteSmart | contexte (adresses de retour Stripe) |
+| `migrations/2026-11-30-bons-cadeaux.sql` | HôteSmart | contexte (colonne `gift_cards.source`) |
+| `tools/site.config.js`, `tools-ofuro/config.js`, HTML régénérés | sites-vitrines | dans le diff |
+| `shared/suivi.js` | sites-vitrines | contexte (classement du clic, lu à la demande du brief) |
+
+Diff HôteSmart relu (7 fichiers) : `docs/kb/bons-cadeaux.md`,
+`docs/specs/spec-bons-cadeaux.md`, `lib/bons-cadeaux/contenu.js`,
+`lib/bons-cadeaux/webhook.js`, `pages/offrir.html`,
+`tests/bons-cadeaux-provenance.test.js`, `tests/bons-cadeaux-webhook.test.js`.
+Diff sites-vitrines relu (19 fichiers) : les deux configurations, 15 pages et
+2 plans de site régénérés.
+
+**Résultat** : aucun constat de sécurité, aucun bloquant. Quatre mineurs,
+corrigés sans nouvelle review — HôteSmart
+`eaad0b3cbe98a8d0a38d10062b851a1d700810a7`, sites-vitrines
+`76c44c0cad31d0d10b1e59b03eed7d93be12bf77` :
+1. Le `sessionStorage` est un traceur au sens de la CNIL : retiré. La
+   provenance d'un paiement annulé revient par l'adresse de retour
+   (`api/bon-public.js`, qui entre dans le lot).
+2. Ordre « dernier lien marqué gagne » : tenu (plus de valeur gardée).
+3. Domaine de paiement personnalisé au retour de Stripe : le référent n'est
+   plus lu quand l'adresse porte `paiement`.
+4. Un même site sous deux noms : les sites vitrines marquent du nom de
+   domaine, et le marquage passe en minuscules.
+Vérifié par la review : redirection `hotesmart.vercel.app` → `www.hotesmart.com`
+en 308 qui garde le paramètre ; e-mail échappé ; seul le nom d'hôte du
+référent est lu ; contre-épreuve hors de l'arbre sur `a94f7ba5` (8 essais
+neufs rouges sur 11, les 3 autres prouvés par mutants).

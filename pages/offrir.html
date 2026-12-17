@@ -211,6 +211,27 @@ var langue = (function () {
   var l = (params.get('lang') || navigator.language || 'fr').slice(0, 2).toLowerCase();
   return T[l] ? l : 'fr';
 })();
+// Provenance de la vente (décision de Thierry du 14 décembre 2026) : le lien
+// marqué (?utm_source=…) d'abord, sinon le site qui a envoyé l'acheteur. Elle
+// voyage avec l'achat (gift_cards.source) et s'affiche dans l'e-mail à l'hôte.
+// RIEN n'est stocké chez l'acheteur (ni cookie, ni stockage local : review du
+// 15 décembre, constat 1) : un paiement annulé revient avec la provenance dans
+// l'adresse (le serveur l'y remet) ; au retour de Stripe, le référent ne dit
+// rien et n'est pas lu. Jamais HôteSmart lui-même ni Stripe.
+var provenance = (function () {
+  var nu = function (h) { return String(h || '').toLowerCase().replace(/^www\./, ''); };
+  var neutre = function (h) {
+    return !h || h === nu(location.hostname) || /(^|\.)stripe\.com$/.test(h)
+      || /(^|\.)hotesmart\.(com|fr)$/.test(h) || /^hotesmart[a-z0-9-]*\.vercel\.app$/.test(h);
+  };
+  var marquee = (params.get('utm_source') || '').trim().toLowerCase();
+  var referent = '';
+  if (!params.get('paiement')) {
+    try { referent = document.referrer ? nu(new URL(document.referrer).hostname) : ''; } catch (e) { /* adresse illisible */ }
+    if (neutre(referent)) referent = '';
+  }
+  return (marquee || referent).slice(0, 100);
+})();
 var offre = null;
 var choisi = null;
 
@@ -382,7 +403,7 @@ async function payer (ev) {
     action: 'acheter', token: jeton, montant: montantActuel(), debut: $('debut').value,
     acheteur: { nom: $('nom').value, email: $('email').value },
     beneficiaires: $('beneficiaires').value, de_la_part: $('de-la-part').value, message: $('message').value,
-    lang: langue, utm_source: params.get('utm_source') || ''
+    lang: langue, utm_source: provenance
   };
   if (cv) corps.conditions = { acceptees: $('accepte').checked, version: cv.version, empreinte: cv.empreinte };
   $('payer').disabled = true; $('payer').textContent = t('redirection');
