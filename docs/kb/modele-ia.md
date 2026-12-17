@@ -110,4 +110,9 @@ d'autres plafonds. En production :
   plusieurs pages** et regarder `duree_ms` dans `ia_appels` ;
 - **les messages programmés ont 8 s** : au-delà, le français part (sûr, mais
   la traduction est perdue). Après déploiement : part des appels
-  `message_auto` et `message_auto_traduction` en erreur « timed out ».
+  `message_auto` et `message_auto_traduction` en erreur « timed out » ;
+- **les suggestions de base de connaissance ont 45 s** (`OPTIONS_IA`, sans
+  relance) et jusqu'à 6 000 tokens (3 000 de réponse + la marge) : sur un bien
+  à douze mois de conversations, l'échec possible n'est plus la réponse coupée
+  mais le délai dépassé — le même 502 pour l'hôte (review 2). Recette : lancer
+  les suggestions sur La bulle et regarder `duree_ms` de cet appel.
