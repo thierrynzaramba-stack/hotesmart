@@ -237,6 +237,15 @@
           "value": "public, max-age=31536000, immutable"
         }
       ]
+    },
+    {
+      "source": "/:chemin((?!guide$|robots\\.txt$|sitemap\\.xml$).+)",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }]
+    },
+    {
+      "source": "/:chemin*",
+      "missing": [{ "type": "host", "value": "www.hotesmart.com" }],
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }]
     }
   ],
   "redirects": [
