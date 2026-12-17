@@ -151,15 +151,17 @@ function domDe (f) {
   })
   return new JSDOM(html).window
 }
-// Visible = ni l'élément ni AUCUN de ses ancêtres n'est masqué (attribut
-// `hidden`, ou `display: none` calculé, feuilles et style en ligne compris).
-function masquePar (win, el) {
+// TOUS les éléments masqués de la chaîne, de l'élément à la racine (review du
+// 17 décembre 2026, constat 6 : s'arrêter au premier laissait passer un
+// masquage posé AU-DESSUS d'un ancêtre admis).
+function masquages (win, el) {
+  const out = []
   for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
     if (n.hasAttribute('hidden') || win.getComputedStyle(n).display === 'none') {
-      return n.id ? `#${n.id}` : `<${n.tagName.toLowerCase()} class="${n.className}">`
+      out.push(n.id ? `#${n.id}` : `<${n.tagName.toLowerCase()} class="${n.className}">`)
     }
   }
-  return null
+  return out
 }
 
 test('l’application mène à la page : écran de connexion et Réglages › Mon compte (règle « User Data » du Play Store)', () => {
@@ -172,7 +174,10 @@ test('l’application mène à la page : écran de connexion et Réglages › Mo
   // ne montre #zone-compte que sur cet onglet — le seul masquage admis.
   const CAS = {
     'pages/login.html': { zones: ['form-login', 'form-register'] },
-    'pages/settings.html': { zones: ['del-step1', 'del-step2'], rubrique: 'zone-compte' }
+    // `#supp-sous` et `#del-confirm-label` sont RÉÉCRITS par le script de la
+    // page (rendreCompte) : un lien posé dedans disparaîtrait à l'écran, et
+    // jsdom n'exécute pas les scripts (review du 17 décembre 2026, constat 7).
+    'pages/settings.html': { zones: ['del-step1', 'del-step2', 'supp-sous', 'del-confirm-label'], rubrique: 'zone-compte' }
   }
   const FR = JSON.parse(lire('shared/i18n/fr.json'))
   for (const [f, { zones, rubrique }] of Object.entries(CAS)) {
@@ -183,8 +188,8 @@ test('l’application mène à la page : écran de connexion et Réglages › Mo
     // Les pages V5 n'écrivent aucun texte en dur : le libellé vient du français.
     const libelle = lien.dataset.i18n ? FR[lien.dataset.i18n] : lien.textContent.trim()
     assert.equal(libelle, 'Politique de confidentialité', `${f} : libellé du lien`)
-    const masque = masquePar(win, lien)
-    assert.ok(masque === null || (rubrique && masque === `#${rubrique}`), `${f} : le lien est masqué par ${masque}`)
+    const masques = masquages(win, lien).filter(m => m !== `#${rubrique}`)
+    assert.deepEqual(masques, [], `${f} : le lien est masqué par ${masques.join(', ')}`)
     if (rubrique) assert.ok(lien.closest(`#${rubrique}`), `${f} : le lien est hors de #${rubrique}`)
     for (const id of zones) {
       assert.equal(lien.closest(`#${id}`), null, `${f} : le lien est dans #${id}, qui se masque selon l'onglet ou l'état`)
@@ -286,13 +291,16 @@ const LEURRES = [
   /(^|\.)hotesmart\.vercel\.app$/,
   // Nos propres domaines (lib/adresse-publique.js, dette 193).
   /(^|\.)hotesmart\.(com|fr)$/,
-  // Exemples d'adresses dans les commentaires de lib/messages/traduction.js.
-  /^x\.fr$/,
-  /^bit\.ly$/,
   /(^|\.)example(\.com)?$/,
   /\.invalid$/,
   /\.test$/
 ]
+// Exemples d'adresses écrits dans les COMMENTAIRES d'un fichier précis : exemptés
+// pour ce fichier seulement (review du 17 décembre 2026, constat 8). bit.ly est
+// un vrai service : un appel réel ailleurs dans le code doit rester rouge.
+const EXEMPLES_PAR_FICHIER = {
+  'lib/messages/traduction.js': [/^x\.fr$/, /^bit\.ly$/]
+}
 const LIENS_AFFICHES = [
   // api/yield-evenements.js : lien vers la source du calendrier scolaire,
   // montré à l'hôte. L'import lui-même vit dans scripts/, hors du service.
@@ -362,7 +370,7 @@ test('LE TEST QUI COMPTE : chaque prestataire écrit dans le code serveur est no
     const code = lire(f)
     for (const [, hote] of code.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/gi)) {
       const h = hote.toLowerCase()
-      if ([...LEURRES, ...LIENS_AFFICHES, ...IMPORTS_DE_CODE].some(re => re.test(h))) continue
+      if ([...LEURRES, ...LIENS_AFFICHES, ...IMPORTS_DE_CODE, ...(EXEMPLES_PAR_FICHIER[f] || [])].some(re => re.test(h))) continue
       const connu = HOTES_SERVEUR.find(([re]) => re.test(h))
       if (connu) attendus.add(connu[1]); else inconnus.add(`${h} (${f})`)
     }

@@ -154,6 +154,20 @@ confidentialité » :
 - sur la page Compte (`pages/compte.html`), dans le bloc « Supprimer mon
   compte ».
 
+⚠ **Depuis le merge de main du 17 décembre 2026, ce second lien vit dans
+Réglages › Mon compte** (`pages/settings.html`, carte « Supprimer mon
+compte », juste sous son texte) : `pages/compte.html` n'est plus qu'un renvoi
+vers `/settings?onglet=compte` depuis la refonte V5. Libellé par la clé
+`reglages.confidentialite` (fr, en, es), aucun texte en dur. Le test admet un
+seul masquage, `#zone-compte` (la rubrique, montrée sur son onglet), et refuse
+tout autre masquage de la chaîne ; zones interdites : `#del-step1`,
+`#del-step2`, et `#supp-sous` / `#del-confirm-label` que le script de la page
+réécrit. Contre-épreuves (copie hors de l'arbre), toutes rouges : `hidden` sur
+la `<section class="rgl-volet">` au-dessus de la rubrique ; lien dans
+`#supp-sous` ; et, côté hôtes, un appel à bit.ly hors de
+`lib/messages/traduction.js` (exemples exemptés pour ce seul fichier).
+Ce qui suit décrit la première version, sur `pages/compte.html`.
+
 Le test charge chaque page dans jsdom (scripts non exécutés, feuilles locales
 injectées) et exige : un seul lien, son libellé, qu'il ne soit masqué ni par
 lui-même ni par AUCUN ancêtre (`hidden` ou `display: none` calculé), et qu'il
@@ -180,6 +194,9 @@ appels d'IA, les photos et les factures envoyées, non. **Recommandation faite
 (réservations, messages, configurations, ménages) seront supprimées » — vrai
 pour ces quatre familles, faux pour ce que liste la dette 171. Non modifié dans
 ce lot (l'accord de Thierry portait sur le lien) : question posée.
+**Depuis la V5, ce texte vit dans la clé `reglages.supp_sous`** (fr, en, es)
+de la carte « Supprimer mon compte » des Réglages, juste au-dessus du lien :
+la question posée vaut pour elle (review du 17 décembre 2026, constat 3).
 
 ### Trace de la review du lien (4 décembre 2026)
 
@@ -273,3 +290,70 @@ dans la liste des transferts (contre-épreuve : Stripe retiré → rouge).
 ⚠ **Vérifié sur pièces publiques, pas sur les comptes de Thierry** : que le
 DPA de chaque prestataire s'applique bien à SON compte (offre gratuite ou
 payante, date d'acceptation) n'a pas été vérifié ici.
+
+## 8. Trace de la review du merge de main (17 décembre 2026)
+
+Sous-agent, arbre `/home/claude/hs-conf2`, branche `pwa-lot-5-confidentialite`,
+plage `79886d8981d2e839ef11bc1f4af801955e4fa0c5...c0d3fe04fb46a912a4f80d17687305300b7dedfe`
+(ce que la branche apporte à main après le merge de main, où `pages/compte.html`
+n'est plus qu'un renvoi : le lien est passé dans `pages/settings.html`). Les
+fichiers cités hors des 11 du diff le sont comme preuves, pour les points 3 et 4
+du brief qui le demandaient. Aucun constat de sécurité. Copiée telle quelle :
+
+> Arbre lu : /home/claude/hs-conf2, HEAD = c0d3fe04fb46a912a4f80d17687305300b7dedfe
+>
+> Je n'ai rien modifié dans l'arbre (`git status` vide avant et après). Les contre-épreuves ont tourné sur une copie `git archive` dans `/tmp/rev-conf2-mut/`. Des fichiers hors des 11 du diff sont cités, mais seulement comme preuves, pour les points 3 et 4 que vous avez demandés.
+>
+> **Tests mesurés**
+> - `confidentialite-page` : 15/15.
+> - `pages-non-delegables` : 33/33.
+> - `i18n-doublons` : 20/20.
+> - `i18n-parametres` : 5/5.
+> - `masquage-hidden` : 8/8.
+> - `scripts/i18n-check.js` : fr, en et es ont chacun 3329 clés.
+> - Suite complète sur la copie : 11485 tests, 3 rouges. Les 3 viennent de l'absence de `.git` dans la copie (`tests/reponse-partenaire-execution.test.js` et `tests/v2-marche-aucune-ecriture-calendrier.test.js` appellent git). Relancés dans l'arbre, ils passent : 4/4 et 12/12. Il n'y a donc aucun vrai rouge.
+>
+> **Point 1 — rien à signaler.**
+> - Le lien est visible sur l'onglet Compte. Sa chaîne de parents est `a < p.rgl-sous < div.rgl-danger-carte < #zone-compte`. `#zone-compte` est démasqué par `ouvrirRubrique('compte')` (`pages/settings.html:842`).
+> - Il est traduit : `I18n.apply(document)` (`pages/settings.html:1883`) remplit le texte du lien à partir de `data-i18n`. La clé `reglages.confidentialite` existe en fr, en et es, ligne 2071.
+> - La règle `/confidentialite` de `vercel.json` ne se heurte à aucun autre motif, et sa destination n'a pas de `.html`.
+> - Sur `pages/login.html`, le lien est hors de `#form-login` et de `#form-register`.
+>
+> **Constats**
+>
+> 1. **Défaut** — `pages/confidentialite.html:207`. La page dit : « Chaque compte ne voit que ses propres données ». C'est contredit par le super admin arrivé avec main :
+>    - `lib/require-permission.js:227-232` (`PERMISSIONS_LECTURE_ADMIN`) donne la lecture sur les réservations, messages, ménages, prestataires, avis, réglages, facturation et équipe ;
+>    - `lib/require-permission.js:282-308` et `api/admin-rur5dlryc0.js:14-17` permettent au compte du fondateur de lire le compte de n'importe quel hôte (en lecture seule).
+>
+>    À faire : Thierry décide de la formulation. La phrase actuelle est fausse depuis le merge.
+>
+> 2. **Défaut** — `pages/confidentialite.html:189` (rubrique 6) et `docs/kb/dettes-v1.md:181` (dette 171). La liste de ce que la suppression laisse oublie les photos reçues des voyageurs. Mesuré :
+>    - `lib/messages/pieces.js:445-448` copie les pièces jointes Channex dans l'espace `messages-photos`, sous le chemin `<user_id>/…` (`pieces.js:367`) ;
+>    - `supabase/functions/delete-account/index.ts:94` ne vide que la table `messages`, et la fonction ne touche jamais au stockage ;
+>    - les lignes de `messages_pieces` partent en cascade (`migrations/2026-12-15-messages-pieces.sql:25-26`), mais les fichiers restent, désormais sans aucune ligne qui les désigne.
+>
+>    La page ne parle que des « photos et factures que vous avez envoyées », or ces photos-là, l'hôte ne les a pas envoyées. Le garde-fou de la dette 171 (`tests/confidentialite-page.test.js:137-139`) ne surveille que `ORPHAN_TABLES` : un nouvel espace de stockage arrive donc sans faire rougir. À faire : compléter la ligne de la dette 171. Optionnel : faire rougir le test sur tout `insert into storage.buckets` non classé.
+>
+> 3. **Défaut, existait avant le lot mais touche au lien** — `pages/settings.html:387` avec `shared/i18n/fr.json:2066` (même chose en en/es, ligne 2066). La carte où vit maintenant le lien dit : « Toutes vos données (…) seront supprimées. Aucune récupération possible. » Une ligne plus bas, la politique dit le contraire (rubrique 6, dette 171). La KB (§4, ligne 179) avait déjà posé la question, mais pour `compte.html` ; le texte vit désormais dans la clé `reglages.supp_sous`. À faire : décision de Thierry, et au minimum repointer la question de la KB vers cette clé.
+>
+> 4. **Mineur** — `pages/confidentialite.html:149` et `:164`. La liste des usages de l'IA et le rôle d'Anthropic ne citent que la traduction des avis. Or main traduit aussi les messages : `lib/messages/traduction.js:4-7`, résultats stockés dans `messages_traductions`, client Anthropic à la ligne 221. C'est un usage absent de la page, pas un nouveau destinataire.
+>
+> 5. **Mineur** — `pages/confidentialite.html:196`. La page dit : « page **Compte**, rubrique « Supprimer mon compte » ». Sur main, ce chemin n'existe plus :
+>    - `/pages/compte` renvoie vers `/settings?onglet=compte` (redirection dans `vercel.json`) ;
+>    - le menu affiche « Réglages », puis la rubrique « Mon compte », puis la carte « Supprimer mon compte » (`shared/i18n/fr.json:2029, 2032, 2065`).
+>
+>    Un utilisateur qui suit le texte ne trouve pas « Compte ».
+>
+> 6. **Mineur** — `tests/confidentialite-page.test.js:156-163` et `:187`. `masquePar` s'arrête au premier ancêtre masqué. Comme `#zone-compte` est admis, tout masquage plus haut passe inaperçu. Contre-épreuve : `hidden` sur `<section class="rgl-volet">`, et le test reste vert. À faire : continuer la remontée après `#zone-compte`.
+>
+> 7. **Mineur** — `tests/confidentialite-page.test.js:175` et `:189-191`. Le test n'exécute pas les scripts. Si on place le lien dans `#supp-sous`, son contenu est remplacé par `rendreCompte` (`pages/settings.html:916`) et le lien disparaît à l'écran. Contre-épreuve : test vert. À faire : ajouter `supp-sous` (et `del-confirm-label`) aux zones interdites.
+>
+>    Ce que le test attrape bien (contre-épreuves) : lien retiré, rouge (« un seul ») ; lien dans `#del-step2`, rouge (« masqué par #del-step2 ») ; dans `#del-step1`, rouge ; dans `#zone-refus`, rouge.
+>
+> 8. **Mineur** — `tests/confidentialite-page.test.js:290-291`. Le classement est exact : `x.fr` et `bit.ly` n'apparaissent que dans des commentaires (`lib/messages/traduction.js:67-68` et `:103`). Mais ils sont mis en leurres pour tout le dépôt, côté serveur comme côté navigateur (lignes 365 et 406), et bit.ly est un vrai service tiers. Un futur vrai appel vers bit.ly passerait sans bruit. À faire : limiter l'exemption au fichier concerné, ou retirer les commentaires avant le balayage serveur.
+>
+> 9. **Mineur** — `docs/kb/confidentialite.md:150-166` et `:179`. Le §4 décrit encore le lien sur `pages/compte.html` (bloc `compte-legal`, zones et contre-épreuves de l'ancienne page). Le merge ne l'a pas mis à jour.
+>
+> **Point 3 — les trois classements d'hôtes sont exacts.**
+> - **DigitalOcean** : notre serveur ne fait qu'y lire. C'est un GET sans corps ni identifiants, avec seulement `accept: */*` et `redirect: 'manual'` (`lib/messages/pieces.js:315`). L'adresse visée n'est acceptée que si elle vient de la redirection de Channex, avec l'hôte exact et le bon dossier (`pieces.js:108-116`). Les photos envoyées par l'hôte partent chez Channex par `channelCall('POST', '/attachments')` (`lib/channels/channex.js:312`), jamais directement vers DigitalOcean. Les rattacher à Channex est donc juste.
+> - **`hotesmart.com/.fr`** : c'est notre propre adresse, qui sert à fabriquer des liens (`lib/adresse-publique.js:26, 35`). Aucun appel n'y part.
