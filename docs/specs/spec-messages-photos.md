@@ -248,3 +248,80 @@ dépendrait de la durée de vie de ce lien. Donc :
   même réservation, dix minutes) confondrait deux photos sans texte envoyées
   coup sur coup. L'envoi devra passer l'identifiant du message rendu par
   Channex, ou une autre clé.
+
+## 11. Étape 2 : ce qui a été codé (17 décembre 2026)
+
+Branche `messages-photos-envoi`, partie de `main` (`d40974f7`, qui contient
+l'étape 1). **Aucune migration** : la table et l'espace de l'étape 1 suffisent.
+
+- **Page** (`pages/messages.html`, règles dans `shared/messages-photos-envoi.js`) :
+  - bouton « Photo » dans la saisie, visible seulement pour une réservation
+    Airbnb, Booking.com ou Expedia d'un logement Channex, et pour qui peut
+    écrire ;
+  - 1 à 5 photos choisies, réduites sur l'appareil à 1 600 px en JPEG
+    (qualité 0,85, moins si la photo dépasse 900 Ko ; orientation du
+    téléphone gardée), montrées en vignettes
+    au-dessus de la saisie, retirables ;
+  - **rien ne part au choix** : « Envoyer » fait partir le texte d'abord, puis
+    chaque photo dans sa requête, l'une après l'autre ;
+  - les vignettes appartiennent à **leur fil** : changer de voyageur ne les
+    emporte pas, et elles attendent au retour ;
+  - un échec laisse la photo dans le fil avec « Non envoyée · Réessayer », qui
+    renvoie la même photo ; si le texte du même envoi échoue, les photos ne
+    partent pas avant lui (elles attendent, « Non envoyée ») ;
+  - une photo **peut-être partie** (coupure après l'envoi, fonction coupée,
+    réponse perdue) le dit : « Peut-être envoyée : vérifiez dans la
+    conversation avant de réessayer » ;
+  - une photo partie reste visible aussitôt (bulle locale), jusqu'à sa ligne
+    du cœur ;
+  - une photo illisible (HEIC dans Chrome) est écartée, et la page le dit.
+- **Serveur** (`api/channel-message.js`, même endpoint et même garde que le
+  texte) :
+  - une requête porte un texte **ou** une photo, jamais les deux ;
+  - la photo est contrôlée par ses octets (JPEG, en-tête et fin ; 3 Mo au
+    plus, 1 Mo pour Booking.com, qui refuse au-delà) ;
+  - les deux appels à Channex tiennent dans un budget de 13 s (dépôt 6 s,
+    envoi 7 s), sous la durée de la fonction ; un délai dépassé à l'envoi est
+    incertain ;
+  - refus 422 hors Airbnb/Booking.com/Expedia, hors logement Channex, ou quand
+    le logement désigné n'est pas celui de la réservation ;
+  - envoi chez Channex en deux appels (`lib/channels/channex.js`, `sendPhoto`) :
+    dépôt (`POST /attachments`), puis envoi (`{ message: { attachment_id } }`,
+    sans texte à côté) ;
+  - un échec au dépôt est sûr (rien n'est parti) ; une coupure à l'envoi est
+    dite **incertaine** (la photo a pu partir). Aucun des deux n'est rejoué.
+- **Cœur** (`lib/record-message.js`, `lib/messages/pieces.js`,
+  `noterPieceEnvoyee`) :
+  - le message s'écrit avec **l'identifiant que Channex lui donne** : l'import
+    le reconnaît, et deux photos sans texte ne se confondent plus (§10.1) ;
+  - sans cet identifiant, rien n'est écrit, et l'import apportera la photo ;
+  - la photo entre **déjà copiée** (les octets envoyés), avec pour source une
+    marque `envoi:<dépôt>`, jamais téléchargeable ;
+  - une ligne qui porte sa photo envoyée ne reçoit pas celle de l'import (pas
+    de double image) ;
+  - une photo envoyée n'est jamais rapprochée d'une vieille ligne sans texte ;
+  - un dépôt refusé n'écrit pas de ligne, une ligne refusée retire son fichier.
+
+### 11.1 Limites connues, à regarder à la recette
+
+- **La forme de la réponse Channex à l'envoi n'est pas mesurée.** La doc
+  annonce `data.id` (le message), son fil et son instant, et une liste de
+  pièces vide. Si l'identifiant manquait, la photo partirait quand même, et
+  l'import l'apporterait au passage suivant (journal :
+  « photo envoyée sans identifiant de message »).
+- **« Réessayer » après une coupure à l'envoi** peut envoyer la photo deux
+  fois. La page le dit (« Peut-être envoyée »), sans l'empêcher.
+- **Taille d'une photo chez Booking.com** : leur API limite une pièce à 1 Mo.
+  Une photo réduite à 1 600 px en JPEG 0,85 pèse en général 300 à 700 Ko ;
+  au-delà de 900 Ko, la page redescend la qualité (0,7, 0,55, puis 0,4), et
+  le serveur refuse au-delà de 1 Mo pour Booking.com. Le poids réel est à
+  regarder à la recette. Une photo refusée pour son poids le dit
+  (« trop lourde pour ce canal »).
+- **Repli sans ligne** (Channex sans identifiant, ou écriture échouée) : la
+  bulle locale d'une photo peut être prise pour celle d'une autre photo sans
+  texte envoyée dans les 5 minutes, et disparaître jusqu'au passage de
+  l'import. Cas rare, sans perte : la photo est partie, l'import l'apporte.
+- **Course 23505 et pièces** : la relecture de la ligne gagnante voit ses
+  pièces, mais une pièce en cours d'écriture (quelques centaines de
+  millisecondes) peut échapper : deux images dans la même bulle. Il faut une
+  course entre l'envoi et l'import sur le même message, dans cette fenêtre.

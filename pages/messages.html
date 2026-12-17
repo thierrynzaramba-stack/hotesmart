@@ -112,8 +112,17 @@
          ni quand il partira, ni comment y renoncer — exactement les trois
          informations de la maquette. -->
     <div class="msg-saisie__echeance" data-bind="saisie-echeance" hidden></div>
+    <!-- Les photos choisies, pas encore parties (spec-messages-photos.md §5) :
+         elles partent avec « Envoyer », après le texte. Pour le fil qui les a
+         choisies, et lui seul. -->
+    <div class="msg-photos-choisies" data-bind="photos-choisies" hidden></div>
     <div class="msg-saisie" data-bind="saisie" hidden>
       <textarea rows="1" data-bind="texte" data-i18n-attr="placeholder:messages.write;aria-label:messages.write"></textarea>
+      <button type="button" class="btn btn--secondary btn--icon" data-bind="photo" hidden
+        data-i18n-attr="aria-label:messages.photo.choisir;title:messages.photo.choisir">
+        <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-photo"/></svg>
+      </button>
+      <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden data-bind="photo-fichiers">
       <!-- La base de connaissance À CÔTÉ DE LA SAISIE (recette du 7 novembre
            2026, demande de Thierry). Au téléphone, le bouton d'en-tête ne vit
            que sur la LISTE : pour l'atteindre il fallait quitter le fil, et la
@@ -199,6 +208,9 @@ import { paire as paireTraduite, mention as mentionTraduite, installer as instal
 // Les photos d'un message (spec-messages-photos.md §4.3) : rendu et regles de
 // relecture partages, testes sans navigateur.
 import { htmlDesPieces, piecesARelire, poserPieces, ERREUR_EXPIRATION_APRES_MS } from '/shared/messages-pieces.js'
+// L'envoi de photos (spec-messages-photos.md §5) : a qui, combien, a quelle
+// taille — regles partagees, testees sans navigateur.
+import { photoPossible, placeRestante, reduirePhoto, outilsDuNavigateur, MAX_PHOTOS } from '/shared/messages-photos-envoi.js'
 
 initErrorHandler()
 const t = (k, v) => I18n.t(k, v)
@@ -233,7 +245,9 @@ const originauxAffiches = new Set()
 // reponse IA », tests/delai-reponse-ia-messages.test.js).
 function contenuDeBulle (m) {
   // Les photos d'abord, puis le texte (un message sans texte n'a que sa photo).
-  const photos = htmlDesPieces(m && m.pieces, { esc, t })
+  // Une photo que la page vient d'envoyer : son apercu, en attendant sa ligne
+  // du coeur (spec-messages-photos.md §5).
+  const photos = m && m._local && m._apercu ? htmlPhotoEnAttente({ apercu: m._apercu }, true) : htmlDesPieces(m && m.pieces, { esc, t })
   const trad = m && m.traduction && typeof m.traduction.texte === 'string' && m.traduction.texte.trim() ? m.traduction : null
   if (!trad) return photos + esc((m && m.body) || '')
   const cle = cleDeZone(m)
@@ -345,6 +359,9 @@ const etat = {
   // « rien n'est en pause ».
   pausesLues: false,
   envois: new Map(),                   // bookId -> [{ texte, etatEnvoi }] en cours / echoues
+  // Les photos choisies, pas encore parties : bookId -> [{ donnees, apercu }].
+  // ⚠ PAR FIL : une photo choisie pour un voyageur ne part jamais chez un autre.
+  photosChoisies: new Map(),
   enEdition: null,         // { tacheId, bookId } : proposition descendue dans la saisie (etape 3)
   saisieRemplie: null,     // { bookId, textes, vide } : textes posés par « Utiliser », remplis pour CE fil
   modes: null,             // provider_property_id -> 'test' | 'auto' (etape 4) ; null = illisible
@@ -823,9 +840,9 @@ function renderFil () {
     // Les envois en cours ou ECHOUES, toujours en bas du fil : le texte ne se
     // perd jamais (spec §3.4), « Réessayer » rejoue le même envoi.
     + (etat.envois.get(String(c.bookId)) || []).map((e, i) => `
-      <div class="bulle bulle--hote${e.etatEnvoi === 'echec' ? ' bulle--echec' : ''}">${esc(e.texte)}</div>
+      <div class="bulle bulle--hote${e.etatEnvoi === 'echec' ? ' bulle--echec' : ''}">${e.photo ? htmlPhotoEnAttente(e.photo) : esc(e.texte)}</div>
       <span class="bulle-meta">${e.etatEnvoi === 'echec'
-        ? `<span class="msg-echec">${esc(t('messages.not_sent'))}</span> · <button type="button" class="link caption msg-reessayer" data-reessayer="${i}">${esc(t('messages.retry'))}</button>`
+        ? `<span class="msg-echec">${esc(t(e.photo ? (e.incertaine ? 'messages.photo.incertaine' : (e.tropLourde ? 'messages.photo.trop_lourde' : 'messages.photo.not_sent')) : 'messages.not_sent'))}</span> · <button type="button" class="link caption msg-reessayer" data-reessayer="${i}">${esc(t('messages.retry'))}</button>`
         : esc(t('messages.sending'))}</span>`).join('')
   // Le fil vide d'une reservation directe (spec messages-reservation-directe
   // §5.3) : une ligne dit ou partira le message. SANS l'adresse : les
@@ -873,6 +890,7 @@ function renderFil () {
   btnIA.hidden = c.filVide === true && !c.messages.length
   btnIA.disabled = enPause
   btnIA.title = enPause ? t('messages.paused') : t('messages.propose')
+  peindrePhotosChoisies(c)
   peindreSaisieIA()
   // ⚠ ON DESCEND AU DERNIER MESSAGE EN DERNIER (review du lot saisie figee,
   // constat 2) : la saisie, l'etat de l'IA et le champ remesure se montrent
@@ -1004,6 +1022,8 @@ async function lancerEnvoi (c, entree) {
   try {
     const origine = entree.valideTache ? 'ia_modifiee' : 'hote'
     await posterMessage(c, entree.texte, origine)
+    // Parti : les photos du meme geste peuvent suivre (spec-messages-photos §5).
+    entree.partie = true
     // Information manquante : la réponse rédigée depuis la carte est PARTIE, la
     // tâche se clôt (spec §2 A). Seulement l'entrée née de ce geste — jamais le
     // « Réessayer » d'un vieux message du même fil.
@@ -1051,7 +1071,10 @@ async function envoyer () {
   const c = etat.conversations.find(x => String(x.bookId) === String(etat.ouverte))
   const zone = $('[data-bind="texte"]')
   const texte = zone.value.trim()
-  if (!c || !texte) return
+  if (!c) return
+  // Les photos choisies POUR CE FIL ; elles partent apres le texte.
+  const photos = photoPossible(c) && peutEcrireMessages() ? (etat.photosChoisies.get(String(c.bookId)) || []) : []
+  if (!texte) { if (photos.length && !etat.photosEnPreparation) lancerPhotos(c, photos, null); return }
   // ⚠ UN TEXTE POSÉ PAR « UTILISER » NE PART QUE DANS SA CONVERSATION —
   // constat 1 de la review du lot, mesuré : rempli pour Ana (logement P2), il
   // restait dans la saisie PARTAGÉE après un changement de fil, et « Envoyer »
@@ -1092,11 +1115,133 @@ async function envoyer () {
   etat.saisieDouteuse = null
   if (etat.infoNote && String(etat.infoNote.bookId) === String(c.bookId)) etat.infoNote = null
   envoisDe(c.bookId).push(entree)
-  lancerEnvoi(c, entree)
+  const envoiDuTexte = lancerEnvoi(c, entree)
+  // ⚠ LE TEXTE PART D'ABORD, LES PHOTOS ENSUITE (spec §5). `saisieRemplieAilleurs`
+  // a deja rendu plus haut si le texte etait d'un autre fil : les photos de
+  // CE fil, elles, attendent dans leurs vignettes.
+  if (photos.length && !etat.photosEnPreparation) lancerPhotos(c, photos, envoiDuTexte, entree)
 }
 function reessayer (c, index) {
   const entree = (etat.envois.get(String(c.bookId)) || [])[index]
-  if (entree) lancerEnvoi(c, entree)
+  if (!entree || entree.etatEnvoi === 'en_cours') return
+  if (entree.photo) lancerEnvoiPhoto(c, entree)
+  else lancerEnvoi(c, entree)
+}
+
+// ─── Les photos envoyees au voyageur (spec-messages-photos.md §5) ───────────
+// Choisies (1 a 5), reduites sur l'appareil a 1 600 px en JPEG, montrees en
+// vignettes sous le fil ; « Envoyer » les fait partir apres le texte, UNE
+// requete par photo, l'une apres l'autre. Un echec garde la photo dans le fil
+// avec « Non envoyee · Reessayer » : rien n'est perdu.
+// Une adresse d'apercu ne vient que de la reduction : `data:image/jpeg`.
+// Le gabarit d'une bulle tient sur UNE ligne (il se rend en `pre-wrap`).
+// `partie` : la bulle locale d'une photo partie, qui attend sa ligne du coeur.
+const htmlPhotoEnAttente = (p, partie = false) => `<span class="bulle__photos"><span class="bulle__photo ${partie ? 'bulle__photo--partie' : 'bulle__photo--envoi'}"><img src="${esc(apercuSur(p.apercu))}" alt="${esc(t('messages.photo.alt'))}"></span></span>`
+const apercuSur = (u) => (/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(String(u || '')) ? u : '')
+function peindrePhotosChoisies (c) {
+  const btn = $('[data-bind="photo"]')
+  const zone = $('[data-bind="photos-choisies"]')
+  if (!btn || !zone) return
+  const permis = !!c && photoPossible(c) && peutEcrireMessages()
+  const choisies = permis ? (etat.photosChoisies.get(String(c.bookId)) || []) : []
+  btn.hidden = !permis
+  btn.disabled = !!etat.photosEnPreparation || choisies.length >= MAX_PHOTOS
+  zone.hidden = !choisies.length
+  zone.innerHTML = choisies.map((p, i) => `<span class="msg-photos-choisies__photo">
+      <img src="${esc(apercuSur(p.apercu))}" alt="${esc(t('messages.photo.alt'))}">
+      <button type="button" class="msg-photos-choisies__retirer" data-photo-retirer="${i}"
+        aria-label="${esc(t('messages.photo.retirer'))}" title="${esc(t('messages.photo.retirer'))}">${icone('i-close')}</button>
+    </span>`).join('')
+}
+// Le geste du bouton : le choix de l'appareil, puis la reduction de chaque photo.
+// `outils` : ceux du navigateur, doubles en test.
+async function ajouterPhotos (fichiers, outils = outilsDuNavigateur(window)) {
+  const c = etat.conversations.find(x => String(x.bookId) === String(etat.ouverte))
+  if (!c || !photoPossible(c) || !peutEcrireMessages() || etat.photosEnPreparation) return
+  const k = String(c.bookId)
+  const deja = etat.photosChoisies.get(k) || []
+  const { gardes, refuses } = placeRestante(deja.length, fichiers)
+  if (!gardes.length && !refuses) return
+  etat.photosEnPreparation = true
+  peindrePhotosChoisies(c)
+  let illisibles = 0
+  const nouvelles = []
+  try {
+    for (const f of gardes) {
+      try { nouvelles.push(await reduirePhoto(f, outils)) }
+      catch (err) { illisibles++; logger.error('Messages', 'photo illisible', err) }
+    }
+  } finally {
+    etat.photosEnPreparation = false
+  }
+  if (nouvelles.length) etat.photosChoisies.set(k, [...(etat.photosChoisies.get(k) || []), ...nouvelles].slice(0, MAX_PHOTOS))
+  if (refuses) noteReglage(t('messages.photo.max', { n: MAX_PHOTOS }))
+  else if (illisibles) noteReglage(t('messages.photo.illisible'))
+  // Le fil a pu changer pendant la reduction : on repeint celui qui est ouvert.
+  const ouverte = etat.conversations.find(x => String(x.bookId) === String(etat.ouverte))
+  peindrePhotosChoisies(ouverte)
+}
+function retirerPhotoChoisie (index) {
+  const c = etat.conversations.find(x => String(x.bookId) === String(etat.ouverte))
+  if (!c) return
+  const k = String(c.bookId)
+  const liste = (etat.photosChoisies.get(k) || []).filter((_, i) => i !== index)
+  if (liste.length) etat.photosChoisies.set(k, liste)
+  else etat.photosChoisies.delete(k)
+  peindrePhotosChoisies(c)
+}
+// Les photos quittent les vignettes et deviennent des envois du fil, puis
+// partent l'une apres l'autre — apres le texte quand il y en a un (`avant`).
+async function lancerPhotos (c, photos, avant, entreeTexte = null) {
+  const k = String(c.bookId)
+  etat.photosChoisies.delete(k)
+  const entrees = photos.map(p => ({ photo: p, etatEnvoi: 'en_cours' }))
+  envoisDe(c.bookId).push(...entrees)
+  if (String(etat.ouverte) === k) { peindrePhotosChoisies(c); renderFil() }
+  try { await avant } catch (err) { /* l'echec du texte est montre par son entree */ }
+  // ⚠ LE TEXTE N'EST PAS PARTI : LES PHOTOS NE PARTENT PAS AVANT LUI (review 1,
+  // D3). Le voyageur recevrait la photo sans sa legende, puis la legende apres.
+  // Elles restent dans le fil, « Non envoyee · Reessayer » : l'hote renvoie le
+  // texte, puis les photos.
+  if (entreeTexte && !entreeTexte.partie) {
+    for (const e of entrees) e.etatEnvoi = 'echec'
+    if (String(etat.ouverte) === k) renderFil()
+    return
+  }
+  for (const e of entrees) await lancerEnvoiPhoto(c, e)
+}
+async function lancerEnvoiPhoto (c, entree) {
+  entree.etatEnvoi = 'en_cours'
+  entree.incertaine = false
+  const k = String(c.bookId)
+  if (String(etat.ouverte) === k) renderFil()
+  try {
+    await appel('/api/channel-message', { bookingId: c.bookId, propertyId: c.propertyId || null,
+      photo: entree.photo.donnees, origine: 'hote' })
+    const liste = envoisDe(c.bookId)
+    const i = liste.indexOf(entree)
+    if (i >= 0) liste.splice(i, 1)
+    // Partie : une bulle locale la montre tout de suite (review 1, M2) ; la
+    // ligne du coeur la remplacera, avec sa photo deja copiee.
+    const maintenant = new Date().toISOString()
+    c.messages.push({ direction: 'outbound', body: '', sent_at: maintenant, kind: 'message', origine: 'hote', _local: true, _apercu: entree.photo.apercu })
+    c.lastTime = maintenant
+  } catch (err) {
+    logger.error('Messages', 'envoi photo', err)
+    entree.etatEnvoi = 'echec'
+    // ⚠ PEUT-ETRE PARTIE (review 1, M1) : le serveur l'a dit (coupure apres
+    // l'envoi), la plateforme a coupe la fonction (504), ou la reponse s'est
+    // perdue en route (pas de statut). « Reessayer » pourrait l'envoyer deux
+    // fois : la page le dit.
+    // ⚠ HORS RESEAU, RIEN N'EST PARTI (review 2, constat 5) : la requete n'a
+    // pas quitte le telephone, ce n'est pas « peut-etre envoyee ».
+    const horsReseau = err && err.status == null && navigator.onLine === false
+    entree.incertaine = !horsReseau && !!(err && ((err.body && err.body.incertain === true) || err.status === 504 || err.status == null))
+    // Trop lourde pour le canal (413) : le dire, reessayer n'y changera rien.
+    entree.tropLourde = !!(err && err.status === 413)
+  }
+  if (String(etat.ouverte) === k) renderFil()
+  renderListe()
 }
 
 // ─── Information manquante : Oui / Non / Autre, l'IA rédige ─────────────────
@@ -4700,6 +4845,20 @@ async function init () {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); envoyer() }
   })
   $('[data-bind="envoyer"]').addEventListener('click', envoyer)
+  // Les photos (spec-messages-photos.md §5) : le bouton ouvre le choix de
+  // l'appareil ; le champ est vide apres chaque choix, pour qu'on puisse
+  // reprendre la meme photo apres l'avoir retiree.
+  const champPhotos = $('[data-bind="photo-fichiers"]')
+  $('[data-bind="photo"]').addEventListener('click', () => champPhotos.click())
+  champPhotos.addEventListener('change', () => {
+    const fichiers = Array.from(champPhotos.files || [])
+    champPhotos.value = ''
+    ajouterPhotos(fichiers)
+  })
+  $('[data-bind="photos-choisies"]').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-photo-retirer]')
+    if (b) retirerPhotoChoisie(Number(b.dataset.photoRetirer))
+  })
   $('[data-bind="proposer"]').addEventListener('click', proposer)
   // Le bouton « IA » (spec-info-manquante-choix.md §2 B) : visible dès qu'un
   // texte est tapé ; une retouche de la version rédigée retire « Annuler ».

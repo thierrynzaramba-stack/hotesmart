@@ -20,18 +20,38 @@ const { envoyerEmailVoyageur, sujetPour } = require('../lib/email-guestflow')
 // Double ecriture vers la table source de verite `messages` (etape 2 messagerie unifiee).
 const { recordMessage } = require('../lib/record-message')
 const { requirePermission } = require('../lib/require-permission')
+const { typeDeLImage } = require('../lib/messages/pieces')
+const { normaliserOta } = require('../lib/canaux-du-bien')
+
+// ─── La PHOTO (spec-messages-photos.md §5) ───────────────────────────────────
+// La page la reduit a 1 600 px en JPEG avant l'envoi : quelques centaines de
+// Ko. 3 Mo d'octets, soit 4 Mo en base64, restent sous la limite d'une requete
+// Vercel (4,5 Mo) — au-dela, la plateforme refuserait avant nous, sans un mot.
+const PHOTO_MAX_OCTETS = 3 * 1024 * 1024
+const PHOTO_MAX_BASE64 = Math.ceil(PHOTO_MAX_OCTETS / 3) * 4
+const PHOTO_MAX_BOOKING = 1024 * 1024
+// Les canaux dont Channex porte la messagerie (doc Channex, Messages : « only
+// these 3 channels are supported currently »).
+const OTA_PHOTO = new Set(['airbnb', 'booking', 'expedia'])
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Methode non autorisee' })
 
-  const { bookingId, message, propertyId } = req.body || {}
+  const { bookingId, message, propertyId, photo } = req.body || {}
   // Dette 66 : l'origine vient du GESTE a l'ecran — liste fermee, defaut
   // hote. `ia_auto` est reserve au cron : une page ne peut pas le poser.
   const ORIGINES_PAGE = new Set(['ia_validee', 'ia_modifiee', 'hote'])
   const origine = ORIGINES_PAGE.has(req.body && req.body.origine) ? req.body.origine : 'hote'
-  if (!message) return res.status(400).json({ error: 'message requis' })
+  // Une photo part SEULE : Channex ignore la piece d'un message qui porte aussi
+  // un texte. La page envoie le texte d'abord, puis chaque photo.
+  if (photo != null) {
+    if (message) return res.status(400).json({ error: 'Une photo part seule, sans texte' })
+    if (typeof photo !== 'string' || !photo || photo.length > PHOTO_MAX_BASE64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(photo)) {
+      return res.status(400).json({ error: 'Photo invalide', motif: 'photo_invalide' })
+    }
+  } else if (!message) return res.status(400).json({ error: 'message requis' })
 
   // La reservation designe le compte ET le bien : un bookingId d'un autre compte
   // donne 404, une reservation hors perimetre 403 — avant tout envoi.
@@ -41,6 +61,8 @@ module.exports = async function handler(req, res) {
     bien: propertyId || null
   })
   if (!garde.ok) return
+
+  if (photo != null) return envoyerPhoto(res, garde, { bookingId, photo, origine })
 
   try {
     // ⚠ LE SNAPSHOT DE LA GARDE, PAS UNE SECONDE LECTURE. `requirePermission` a
@@ -137,5 +159,81 @@ module.exports = async function handler(req, res) {
   } catch (e) {
     console.error('[channel-message] exception', e.message)
     return res.status(500).json({ success: false, error: e.message })
+  }
+}
+
+// ─── L'envoi d'une photo, APRES la garde de l'envoi d'un texte ─────────────
+// ⚠ LE SERVEUR REFUSE CE QUE LA PAGE MASQUE (regle « un masquage ne suffit
+// jamais ») : le bouton n'apparait que pour une reservation Airbnb, Booking.com
+// ou Expedia d'un logement Channex ; une requete faite a la main ailleurs recoit
+// 422, et rien ne part.
+async function envoyerPhoto (res, garde, { bookingId, photo, origine }) {
+  try {
+    const octets = Buffer.from(photo, 'base64')
+    if (!octets.length || octets.length > PHOTO_MAX_OCTETS) {
+      return res.status(413).json({ success: false, motif: 'trop_lourde', error: 'Photo trop lourde' })
+    }
+    // Le TYPE LU DANS LES OCTETS, jamais un nom de fichier : la page envoie du
+    // JPEG, et c'est ce que l'on depose chez Channex et dans le coeur.
+    const type = typeDeLImage(octets)
+    // Et sa FIN (review 1, M4) : un JPEG se termine par FF D9 — ce que rend
+    // toujours la toile du navigateur. Un contenu qui n'en a que l'en-tete
+    // n'est pas une photo.
+    const finJpeg = octets.length >= 4 && octets[octets.length - 2] === 0xff && octets[octets.length - 1] === 0xd9
+    if (!type || type.mime !== 'image/jpeg' || !finJpeg) {
+      return res.status(415).json({ success: false, motif: 'pas_une_photo', error: 'Format de photo refuse' })
+    }
+    const snap = (garde.booking && garde.booking.snapshot) || {}
+    const decision = canalPour({ id: bookingId, ...snap })
+    const bien = garde.bien
+    // Le bien designe doit etre CELUI de la reservation, et un logement Channex :
+    // la photo part par la messagerie Channex, et par elle seule.
+    const memeBien = bien && garde.booking && [bien.provider_property_id, bien.migration_target_property_id]
+      .some(ref => ref != null && String(ref) === String(garde.booking.property_id))
+    if (!bien || bien.provider !== 'channex' || !memeBien || decision.canal !== CANAL.OTA || !OTA_PHOTO.has(normaliserOta(snap.source))) {
+      return res.status(422).json({ success: false, motif: 'photo_indisponible',
+        error: 'Les photos ne partent que vers un voyageur Airbnb, Booking.com ou Expedia.' })
+    }
+
+    // Booking.com refuse une piece de plus de 1 Mo (doc Booking, Messaging
+    // API) : on le dit a l'hote au lieu de la laisser se perdre chez eux.
+    if (normaliserOta(snap.source) === 'booking' && octets.length > PHOTO_MAX_BOOKING) {
+      return res.status(413).json({ success: false, motif: 'trop_lourde', error: 'Photo trop lourde pour Booking.com' })
+    }
+    const r = await getProvider('channex').sendPhoto({}, {
+      bookingId, photoBase64: octets.toString('base64'), fileName: 'photo.jpg', fileType: 'image/jpeg'
+    })
+    if (!r.success) {
+      console.error('[channel-message] photo non envoyee', bookingId, r.etape, r.status)
+      // `incertain` : la photo a peut-etre ete recue (coupure apres l'envoi).
+      return res.status(502).json({ success: false, etape: r.etape || null, incertain: !!r.incertain,
+        error: 'Envoi de la photo échoué' })
+    }
+    if (!r.messageId) {
+      // Partie, mais sans identifiant : l'ecrire la ferait confondre avec une
+      // autre photo sans texte (`recordMessage`, cas 2). L'import l'apportera.
+      console.warn('[channel-message] photo envoyee sans identifiant de message', bookingId)
+      return res.status(200).json({ success: true, enregistree: false })
+    }
+    const rec = await recordMessage({
+      userId:        garde.accountUserId,
+      provider:      'channex',
+      propertyId:    garde.booking.property_id,
+      bookingId:     bookingId,
+      direction:     'outbound',
+      sender:        'host',
+      body:          '',
+      providerMsgId: r.messageId,
+      threadId:      r.threadId,
+      ota:           null,
+      sentAt:        r.sentAt,
+      kind:          'message',
+      origine,
+      pieceEnvoyee:  { attachmentId: r.attachmentId, octets }
+    })
+    return res.status(200).json({ success: true, enregistree: !!(rec && rec.ok), piece: (rec && rec.piece) || null })
+  } catch (e) {
+    console.error('[channel-message] photo exception', e.message)
+    return res.status(500).json({ success: false, error: 'Erreur interne' })
   }
 }
