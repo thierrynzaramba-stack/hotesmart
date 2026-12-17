@@ -42,7 +42,7 @@ const dateIntl = (d, o) => { try { return langue.date(d, { ...o, timeZone: 'UTC'
 const moisL = m => (langue ? dateIntl(new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 15, 12)), { month: 'long', year: 'numeric' }) || moisFr(m) : moisFr(m))
 // ⚠ UN TITRE DE MOIS PREND UNE SEULE MAJUSCULE, EN TÊTE (dette 207) : le CSS
 // `capitalize` en mettait une à chaque mot, et l'espagnol écrit « diciembre de
-// 2026 ». Au milieu d'une phrase, le mois reste `moisL`, en minuscule.
+// 2026 ». Un mois écrit un jour au milieu d'une phrase passera par `moisL`.
 const titreMois = m => { const s = moisL(m); return s.charAt(0).toLocaleUpperCase((langue && langue.lang) || 'fr') + s.slice(1) }
 const jourL = iso => (langue && /^\d{4}-\d{2}-\d{2}$/.test(String(iso || '')) ? dateIntl(new Date(`${iso}T12:00:00Z`), { day: 'numeric', month: 'long', year: 'numeric' }) || jourFr(iso) : jourFr(iso))
 // Les jours de la semaine, du lundi au dimanche (le 5 janvier 2026 est un lundi).

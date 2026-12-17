@@ -45,16 +45,27 @@ function fichiersDuSite () {
       if (e.isDirectory()) { if (!['node_modules', 'tests', 'docs', '.git', '.vercel'].includes(e.name)) parcourir(rel) } else if (/\.(css|html|js)$/.test(e.name)) out.push(rel)
     }
   }
-  for (const d of ['shared', 'pages', 'apps', 'components', 'public']) if (fs.existsSync(path.join(RACINE, d))) parcourir(d)
+  // Tout ce que le site sert au navigateur : les dossiers de pages et de
+  // modules (`core/` compris, importé par /avis et qui injecte ses styles), et
+  // les pages à la racine (`index.html`). Relecture 1, constat 1.
+  for (const d of ['shared', 'pages', 'apps', 'components', 'public', 'core']) if (fs.existsSync(path.join(RACINE, d))) parcourir(d)
+  for (const f of fs.readdirSync(RACINE)) if (f.endsWith('.html')) out.push(f)
   return out
 }
-// Les commentaires parlent de la règle sans l'appliquer : on les retire.
-const sansCommentaires = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
-const compter = s => (sansCommentaires(s).match(/text-transform\s*:\s*capitalize/g) || []).length
+// Les commentaires parlent de la règle sans l'appliquer : on les retire. ⚠ Les
+// commentaires HTML D'ABORD, puis un `/*` seulement en début de ligne ou après
+// un blanc, `{`, `}` ou `;` : « i18n/*.json » dans un commentaire HTML, ou
+// `accept="image/*"`, ouvraient sinon un « commentaire » qui avalait des
+// milliers de lignes (relecture 1, constat 1).
+const sansCommentaires = s => s.replace(/<!--[\s\S]*?-->/g, '')
+  .replace(/(^|[\s{};])\/\*[\s\S]*?\*\//g, '$1').replace(/(^|\s)\/\/.*$/gm, '$1')
+// La règle CSS, en toute casse, et sa forme JavaScript (constat 2).
+const REGLE = /text-transform\s*:\s*capitalize|textTransform\s*[:=]\s*['"`]capitalize/gi
+const compter = s => (sansCommentaires(s).match(REGLE) || []).length
 
 test('LE TEST QUI COMPTE : aucune règle capitalize hors des trois exemptions prouvées', () => {
   const fichiers = fichiersDuSite()
-  assert.ok(fichiers.includes('shared/ui.css') && fichiers.includes('shared/temperature-calendrier.js'), 'le parcours voit les fichiers du site')
+  for (const f of ['shared/ui.css', 'shared/temperature-calendrier.js', 'index.html', 'core/avis/fenetre-evaluation.js']) assert.ok(fichiers.includes(f), `le parcours voit ${f}`)
   const trouves = Object.fromEntries(fichiers.map(f => [f, compter(lire(f))]).filter(([, n]) => n > 0))
   const attendus = Object.fromEntries(Object.entries(EXEMPTES).map(([f, e]) => [f, e.regles]))
   assert.deepEqual(trouves, attendus,
