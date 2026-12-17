@@ -2523,3 +2523,34 @@ review rougissent (seuil, bornes non strictes, écart rapporté au prix,
 `24bc1ab` les tests des jours hors période et du prix en vente rougissent ;
 horloge décalée J+5, 60, 400 sans rouge sur les deux fichiers de la page ;
 suite complète 11351/11351.
+
+### 20.16 Recette de l'étape 3 sur staging (17 décembre 2026)
+
+Branche mergée dans `staging` par le chef de file
+(`feb5a12998fbb8d83abae147b3b28014523c2eb9`, déploiement à 08:52:39Z). Recette
+faite dans le Chrome de Thierry, à sa demande, logement
+`992d1ebe-c0b4-4c87-bda6-a4d66e5f030c` (5 comparables, relevé du 2026-11-25),
+événement « Vacances de Noël » (du lundi 14 décembre au dimanche 10 janvier) :
+
+- **la ligne C** est sur les 28 cases, dernière de la pile, sous 2025 et 2024
+  (4 lignes par case) : « 134 € · 0 % », « 210 € · 20 % »… ; la lettre « C »
+  sur les quatre lundis seulement ;
+- **les jours hors période** (14, 15 et 16 décembre, avant aujourd'hui) ont
+  leur ligne C vide et muette ; dans chaque semaine, toutes les lignes C sont
+  à la même hauteur — le défaut du constat 1 de §20.15 ne se voit plus ;
+- **le survol et le détail** disent la phrase entière (« Mes 5 comparables ·
+  prix médian affiché 134 € (73 €–225 €) · 0 % indisponibles (…) · vous êtes
+  moins cher · relevé le 25 novembre ») ; **le verdict est juste** : prix de
+  90 à 115 € sous des médianes de 134 à 275 € ;
+- **la pastille** « Mes comparables (5) · relevé le 25 nov. », allumée, à
+  l'encre ; la toucher retire les 28 lignes (les années restent), écrit
+  `{"couches":{"eteintes":["comparables"]}}` (200), et le choix tient au
+  rechargement ; la rallumer les rend (200, `eteintes: []`), et le
+  rechargement la garde allumée — état d'origine rétabli ;
+- **au format téléphone** (390 px, la page servie dans un cadre de cette
+  largeur) : lignes de 134 px, aucun texte coupé, lignes alignées par
+  semaine, le détail au toucher porte la phrase.
+
+**La lettre « C » le lundi seulement est gardée** (Thierry a confié la recette
+sans demander de changement) ; la mettre dans chaque case reste un changement
+d'une ligne si l'usage le demande.

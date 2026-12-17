@@ -1549,6 +1549,7 @@
   "today.send_code": "Send the code",
   "today.title": "Today",
   "today.unavailable": "Could not load, please reload the page",
+  "today.no_access": "You don’t have access to this account’s arrivals and departures",
   "today.view": "View",
   "validate.capped": "{n}+ to review",
   "validate.count_capped": "{n}+",
