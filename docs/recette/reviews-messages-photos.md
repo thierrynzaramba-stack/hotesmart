@@ -159,3 +159,24 @@ nouvelle review.
 | 5 | Hors réseau, « Peut-être envoyée » à tort | Corrigé : `navigator.onLine === false` = rien n'est parti ; test |
 
 Contre-épreuve des deux correctifs de page : chacun rougit quand on le retire.
+
+### Recette sur staging (17 décembre 2026, Thierry sur son téléphone)
+
+Arbre recetté : `staging` à `ea3afd393514b20e9965c8d88078ec2055575d58`, qui
+contient la branche à `448ac167`. La staging parle à `staging.channex.io`,
+sans canal Airbnb ni Booking : **l'interface seule** s'y recette ; la vraie
+photo se recette en production, juste après le merge, Thierry présent.
+
+- **Décor** (14:10, éditeur SQL de staging) : une réservation Airbnb de test
+  `STG-RECETTE-PHOTO-1` sur « Recette — Studio Centre » (arrivée J+3) et un
+  message du voyageur. Rien n'est parti vers personne.
+
+| # | pièce | attendu | constaté |
+|---|---|---|---|
+| 1 | Bouton photo dans le fil | visible pour une réservation Airbnb d'un logement relié | conforme |
+| 2 | Choix de 2 photos dans la galerie | 2 vignettes au-dessus de la saisie, rien ne part | conforme |
+| 3 | « Envoyer » sans texte | les 2 photos dans le fil, chacune « Non envoyée · Réessayer » (pas de vrai canal derrière) | conforme |
+
+- **Décor retiré** (14:16) : réservation, message et état du fil supprimés,
+  chacun compté à 1. Le premier collage de nettoyage n'avait rien supprimé
+  (contrôle à 1) ; refait en commandes uniques qui disent ce qu'elles retirent.
