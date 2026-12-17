@@ -17,7 +17,7 @@ const traductionAvis = require('../lib/avis/traduction')
 const { chargerLiaisons, chargerDisponibilites, chargerRefus,
         deciderParGarde, echeanceOffre, proposeesDe } = require('../lib/cleaning/assign')
 const { notifierProposition } = require('../lib/cleaning/notifier-prestataire')
-const { cachesEnBase, tourAuDessus, annoncerALaPorteuse } = require('../lib/cleaning/cache-a-la-porteuse')
+const { cachesEnBase, tourAuDessus, annoncerALaPorteuse, departImminent } = require('../lib/cleaning/cache-a-la-porteuse')
 const { minuitParis } = require('../lib/cleaning/menage-perdants')
 const abosPresta = require('../lib/push/abonnements-prestataires')
 // Le module des clés, pas celui de l'envoi : celui-ci chargerait `web-push`
@@ -1713,7 +1713,10 @@ async function repondreALOffre (req, res, token, { accepte, propertyId, bookingI
       const liaisons = (await chargerLiaisons(supabase, [{ userId, propertyId }]))
         .get(`${userId}|${String(propertyId)}`) || []
       const tourSuivant = suivante ? suivante.proposees : []
-      if (tourAuDessus(tourLu, menage.provider_id, liaisons) &&
+      // A moins de 48 h du depart, il ne lui etait pas cache : elle l'avait sous
+      // les yeux, avec la mention « propose a quelqu'un ».
+      if (!departImminent(departureDate) &&
+          tourAuDessus(tourLu, menage.provider_id, liaisons) &&
           !tourAuDessus(tourSuivant, menage.provider_id, liaisons)) {
         await annoncerALaPorteuse(supabase, {
           userId, propertyId, bookingId, departureDate, providerId: menage.provider_id,

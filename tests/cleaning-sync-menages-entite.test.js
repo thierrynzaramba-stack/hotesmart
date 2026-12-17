@@ -2485,3 +2485,14 @@ test('... et quand rien ne lui était caché, elle reçoit « annulé » comme a
   await require('../lib/cleaning/sync-menages-entite').synchroniserMenages()
   assert.deepStrictEqual(etat.annulations.map(a => a.providerId).sort(), [NOUVELLE, REGINA].sort())
 })
+
+test('décision de Thierry (48 h) : à moins de 48 h du départ, le tour du dessus qui expire n\'annonce rien — elle le voyait déjà', async () => {
+  // ⚠ APRÈS-DEMAIN, pas demain : à J+1, la garde « relance du passage »
+  // taisait déjà l'avis après 9 h, et le test aurait passé contre l'ancien code
+  // selon l'heure où il tourne (trouvé par la contre-épreuve).
+  const etat = preparer({ expirees: [EXPIREE({ departure_date: jour(2) })],
+    liaisons: [LIEE(NOUVELLE, 1, true), LIEE(REGINA, 2, false)] })
+  const { expirerPropositions } = require('../lib/cleaning/sync-menages-entite')
+  await expirerPropositions()
+  assert.deepStrictEqual(avisAttribution(etat), [])
+})

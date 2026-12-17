@@ -36,10 +36,12 @@ Spec : `docs/specs/spec-menages-rang-et-vu.md`.
    **Corrigé** : relance attendue seulement si le marqueur du jour concerné est
    nul. Test.
 5. **Mineur — un tour échu cachait encore tant que le cron ne l'avait pas
-   effacé.** **Corrigé** : un tour dont l'échéance est passée ne cache plus ;
-   `offer_expires_at` est lu par la relance. Tests (règle, relance). La
-   question produit « ne jamais cacher le jour même du départ ? » est posée à
-   Thierry.
+   effacé.** **Corrigé** : un tour dont l'échéance est passée ne cache plus.
+   Test (règle). La question produit « ne jamais cacher le jour même du
+   départ ? » posée à Thierry : **« ok pour les ménages de moins de 48h »**
+   (R5) — un ménage à moins de 48 heures du départ n'est jamais caché. Les
+   changements de la relance (J0 et J-1, donc toujours à moins de 48 h) sont
+   devenus sans objet et ont été retirés.
 6. **Mineur — la règle 5 cachait à cause de personnes jamais sollicitées
    (jours non réglés).** **Corrigé** par le 1 (le tour que poserait le moteur
    passe par `joursAttitresRegles`). Tests (règle, `/api/garde`).
@@ -48,7 +50,7 @@ Spec : `docs/specs/spec-menages-rang-et-vu.md`.
    rejuge. Coût des gestes corrigé dans la spec (§6.7). La course
    refus/échéance simultanés existait avant le lot ; non traitée.
 8. **Mineur (tests) — les doubles ignoraient les colonnes lues.** **Corrigé** :
-   la liste et la relance assertent leurs colonnes.
+   la liste asserte ses colonnes (la relance n'est plus touchée, voir 5).
 9. **Mineur (tests) — chemins non couverts.** **Corrigé** : règle 5 au niveau
    de `/api/garde` et de la liste, escalade au rang au-dessus après refus,
    geste qui laisse le ménage caché.

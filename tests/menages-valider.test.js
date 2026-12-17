@@ -223,10 +223,7 @@ function preparerRelance ({ menages = [], faits = [], erreurLecture = null,
                             // `null` = aucun lien ; `[]` = tous les biens.
                             jeton = 'tok-regina', perimetre = [], relanceLeve = false,
                             // Ce que l'envoi rend (PWA lot 3 : `push` à côté de sms/email).
-                            bilanEnvoi = { sms: true, email: false },
-                            // Spec menages-rang-et-vu : les liaisons du bien, lues
-                            // pour savoir si le ménage est caché à sa porteuse.
-                            liaisons = [] } = {}) {
+                            bilanEnvoi = { sms: true, email: false } } = {}) {
   const etat = { notifs: [], marqueurs: [], lectures: [], hote: [] }
   const client = {
     from (table) {
@@ -238,10 +235,6 @@ function preparerRelance ({ menages = [], faits = [], erreurLecture = null,
         is (c, v) { a.is[c] = v; return chain },
         not (c, op, v) { a.not[c] = [op, v]; return chain },
         order () { return chain },
-        range (from) {
-          if (table === 'property_cleaning_providers' && from === 0) return Promise.resolve({ data: liaisons, error: null })
-          return Promise.resolve({ data: [], error: null })
-        },
         limit (n) {
           a.limite = n
           if (table === 'menages') {
@@ -577,55 +570,4 @@ test('LE TEST QUI COMPTE (2c-2) : une relance qui lève n\'emporte pas l\'inform
   await require('../lib/cleaning/relance-validation').relancerValidations({}, { maintenant: A_NEUF_HEURES })
   assert.strictEqual(etat.marqueurs.length, 1)
   assert.deepStrictEqual(etat.hote.map(o => o.jour), [DEPART])
-})
-
-// ─── La porteuse en réserve (spec menages-rang-et-vu, 17 décembre 2026) ────
-//
-// ⚠ CE QUI EST EN JEU (R3). Un ménage que celles classées au-dessus d'elle
-// peuvent encore prendre n'est PAS dans son app : « touchez Vu » serait un SMS
-// auquel elle ne peut pas obéir, et « Pas vu » chez l'hôte accuserait quelqu'un
-// qui n'a rien à voir. Et rien n'est MARQUÉ : la relance doit partir au cycle
-// qui suit la fin du tour du dessus, s'il reste à elle.
-
-const AU_DESSUS = [
-  { id: 'l1', user_id: U, property_id: BIEN, provider_id: 'p-tiphaine', rang: 1, weekdays: [0, 1, 2, 3, 4, 5, 6], requires_ack: true, active: true },
-  { id: 'l2', user_id: U, property_id: BIEN, provider_id: REGINA, rang: 2, weekdays: [0, 1, 2, 3, 4, 5, 6], requires_ack: false, active: true }
-]
-
-test('relance : un ménage CACHÉ à sa porteuse ne part pas, ni chez elle ni chez l\'hôte, et n\'est pas marqué', async () => {
-  const etat = preparerRelance({ menages: [DOFFICE({ proposee_a: ['p-tiphaine'], assigned_by: 'auto' })],
-                                 liaisons: AU_DESSUS })
-  const { relancerValidations } = require('../lib/cleaning/relance-validation')
-  const bilan = await relancerValidations({}, { maintenant: A_NEUF_HEURES })
-  assert.deepStrictEqual(etat.notifs, [], 'aucun SMS « touchez Vu »')
-  assert.deepStrictEqual(etat.hote, [], 'aucune alerte « Pas vu » chez l\'hôte')
-  assert.deepStrictEqual(etat.marqueurs, [], 'rien de marqué : la relance repartira à la fin du tour')
-  assert.strictEqual(bilan.caches, 1)
-})
-
-test('relance : la même proposition faite à quelqu\'un classé APRÈS elle ne cache rien (témoin)', async () => {
-  const etat = preparerRelance({ menages: [DOFFICE({ proposee_a: ['p-tiphaine'], assigned_by: 'auto' })],
-                                 liaisons: [{ ...AU_DESSUS[0], rang: 3 }, AU_DESSUS[1]] })
-  const { relancerValidations } = require('../lib/cleaning/relance-validation')
-  await relancerValidations({}, { maintenant: A_NEUF_HEURES })
-  assert.strictEqual(etat.notifs.length, 1, 'la relance part comme avant')
-})
-
-test('review 1, constat 8 : la lecture de la relance demande ce dont la règle a besoin', async () => {
-  const etat = preparerRelance({ menages: [DOFFICE()] })
-  const { relancerValidations } = require('../lib/cleaning/relance-validation')
-  await relancerValidations({}, { maintenant: A_NEUF_HEURES })
-  const lu = etat.lectures[0]
-  for (const c of ['proposee_a', 'offered_to', 'offer_expires_at', 'assigned_by']) {
-    assert.ok(new RegExp(`\\b${c}\\b`).test(lu.colonnes), `${c} absente de : ${lu.colonnes}`)
-  }
-})
-
-test('review 1, constat 5 : un tour du dessus ÉCHU ne retient plus la relance', async () => {
-  const etat = preparerRelance({ menages: [DOFFICE({ proposee_a: ['p-tiphaine'], assigned_by: 'auto',
-                                                     offer_expires_at: '2026-10-14T06:00:00Z' })],
-                                 liaisons: AU_DESSUS })
-  const { relancerValidations } = require('../lib/cleaning/relance-validation')
-  await relancerValidations({}, { maintenant: A_NEUF_HEURES })
-  assert.strictEqual(etat.notifs.length, 1)
 })

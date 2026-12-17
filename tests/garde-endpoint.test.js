@@ -1633,14 +1633,27 @@ test('la fiche ménage passe la langue à /api/garde et rend l’extrait par le 
 // quoi il accuse de « Pas vu » quelqu'un dont l'app ne montre pas le ménage —
 // une alerte qu'elle ne PEUT pas éteindre.
 
+// Une semaine dans quatre jours : à plus de 48 h du départ, et dans la fenêtre.
+const jourDansRV = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10)
+
 test('un ménage proposé à celles classées AU-DESSUS de sa porteuse est servi « caché à la porteuse »', async () => {
   const { handler } = preparer({
     liaisons: [LIAISON({ provider_id: SECONDE, rang: 1, requires_ack: true, weekdays: [0, 1, 2, 3, 4, 5, 6] }),
                LIAISON({ provider_id: REGINA, rang: 2, requires_ack: false })],
-    menages: [MENAGE({ proposee_a: [SECONDE], assigned_by: 'auto', vu_le: null })] })
+    menages: [MENAGE({ departure_date: jourDansRV(4), proposee_a: [SECONDE], assigned_by: 'auto', vu_le: null })] })
   const res = reponse()
-  await handler(get(), res)
+  await handler(get({ du: jourDansRV(1), au: jourDansRV(7) }), res)
   assert.strictEqual(res.body.menages[0].cacheALaPorteuse, true)
+})
+
+test('... mais jamais à moins de 48 h du départ (décision de Thierry)', async () => {
+  const { handler } = preparer({
+    liaisons: [LIAISON({ provider_id: SECONDE, rang: 1, requires_ack: true, weekdays: [0, 1, 2, 3, 4, 5, 6] }),
+               LIAISON({ provider_id: REGINA, rang: 2, requires_ack: false })],
+    menages: [MENAGE({ departure_date: jourDansRV(1), proposee_a: [SECONDE], assigned_by: 'auto', vu_le: null })] })
+  const res = reponse()
+  await handler(get({ du: jourDansRV(0), au: jourDansRV(6) }), res)
+  assert.strictEqual(res.body.menages[0].cacheALaPorteuse, false)
 })
 
 test('... et pas quand la proposition vise quelqu\'un classé APRÈS elle', async () => {
