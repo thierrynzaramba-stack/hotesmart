@@ -168,15 +168,49 @@ test('la page peint les jours et les mois dans la langue de l hôte', async () =
     b.conf.api['/api/disponibilites#GET'] = { ok: true, body: { regles: [], exceptions: [], conges: [], visibilite: null } }
     b.p.editPrestataire('t1')
     for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r))
-    const titre = b.w.document.getElementById('dispo-titre').textContent
+    // le titre porte une majuscule en tête (test suivant) : on compare le MOT
+    const titre = b.w.document.getElementById('dispo-titre').textContent.toLocaleLowerCase(langue)
     const maintenant = new Date()
     const attendu = new Intl.DateTimeFormat(langue, { month: 'long', timeZone: 'UTC' })
       .format(new Date(Date.UTC(maintenant.getUTCFullYear(), maintenant.getUTCMonth(), 15)))
-    assert.ok(titre.includes(attendu), `${langue} : le titre des mois « ${titre} » ne dit pas « ${attendu} »`)
+    assert.ok(titre.includes(attendu.toLocaleLowerCase(langue)), `${langue} : le titre des mois « ${titre} » ne dit pas « ${attendu} »`)
     for (const [autre, f] of fixe) {
       if (autre === langue) continue
       const etranger = f.format(new Date(Date.UTC(maintenant.getUTCFullYear(), maintenant.getUTCMonth(), 15)))
-      if (etranger !== attendu) assert.ok(!titre.includes(etranger), `${langue} : mois écrit en ${autre}`)
+      if (etranger !== attendu) assert.ok(!titre.includes(etranger.toLocaleLowerCase(langue)), `${langue} : mois écrit en ${autre}`)
+    }
+  }
+})
+
+// ⚠ UNE MAJUSCULE PAR TITRE, PAS UNE PAR MOT (recette du lot 2b sur staging,
+// 17 décembre 2026). Le titre des mois était capitalisé par le CSS
+// `text-transform: capitalize`, qui met une majuscule à CHAQUE mot : l'espagnol
+// écrit « diciembre de 2026 », et l'écran affichait « Diciembre De 2026 ». jsdom
+// n'applique pas le CSS, donc la suite ne pouvait pas le voir : on vérifie ici
+// le texte que la page écrit ET l'absence de la règle qui le déformait.
+test('un titre de mois porte une seule majuscule, en tête — « Diciembre de 2026 », jamais « Diciembre De 2026 »', async () => {
+  const style = [...SRC.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n')
+  assert.ok(!/text-transform\s*:\s*capitalize/.test(style),
+    'la page ne doit pas capitaliser par le CSS : capitalize met une majuscule à chaque mot (« Diciembre De 2026 »)')
+  for (const langue of ['fr', 'en', 'es']) {
+    const b = await monter(undefined, langue)
+    b.p.poser({ properties: [{ id: '101', uuid: 'u-101', name: 'Studio' }], liaisons: [], prestataires: [{ id: 't1', token: 'a', label: 'X', property_ids: [] }],
+      profils: [{ id: 'p1', prenom: 'Regina', nom: 'Martin', actif: true, public_token_id: 't1', permissions: { self_availability: 'write' } }] })
+    b.p.renderPropCheckboxes()
+    b.conf.api['/api/disponibilites#GET'] = { ok: true, body: { regles: [], exceptions: [], conges: [], visibilite: null } }
+    b.p.editPrestataire('t1')
+    for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r))
+    const m = new Date()
+    const attendus = [0, 1].map(k => {
+      const s = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + k, 1, 12))
+        .toLocaleDateString(langue, { month: 'long', year: 'numeric', timeZone: 'UTC' })
+      return s.charAt(0).toLocaleUpperCase(langue) + s.slice(1)
+    })
+    const d = b.w.document
+    assert.equal(d.getElementById('dispo-titre').textContent, attendus.join(' — '), `${langue} : titre du calendrier`)
+    assert.deepEqual([...d.querySelectorAll('.dispo-mois h6')].map(h => h.textContent), attendus, `${langue} : titres des deux mois`)
+    if (langue === 'es') {
+      for (const titre of attendus) assert.match(titre, /^\p{Lu}\p{Ll}+ de \d{4}$/u, `es : « ${titre} »`)
     }
   }
 })

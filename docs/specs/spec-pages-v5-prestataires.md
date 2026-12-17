@@ -280,8 +280,8 @@ n'est retiré. Seule la langue suit l'hôte.
 
 **Appels** : aucun ajouté. La page chargeait déjà `fr.json` (le socle V5) ; un
 hôte anglophone ou hispanophone charge aussi sa langue, comme sur toute page
-V5. La mesure réseau AVANT (production) / APRÈS (staging) se fait à la recette,
-comme au lot 2a (§4 point 8).
+V5. La mesure réseau AVANT (production) / APRÈS (staging) a été faite à la
+recette : §9.9.
 
 **Octets**, mesurés sur les fichiers (`main` `d40974f7` → la branche) :
 
@@ -522,3 +522,52 @@ Aucune injection, aucune fuite, aucune garde contournée. Le lot est même un pe
 | 6. Dates en chiffres ambiguës en anglais | **Soumis à Thierry, qui choisit le mois en lettres** (17 décembre 2026) : « Réglé le 20 novembre 2026 », « Set on November 20, 2026 ». Second écart voulu de la parité, tenu par un test. |
 | 7. Nuances de traduction | Appliquées : es « asumidas por », « que han tomado otras », « Ella misma publica », « y » sans virgule ; en « She publishes it herself ». |
 | 8. Mesures | La parité est datée (§9.6). Appels et requêtes : mesurés à la recette, comme annoncé. |
+
+### 9.9 Recette sur staging (17 décembre 2026, avec Thierry)
+
+Branche recettée : `staging` `81e9a8e2` (merge de `c12ba7ad` par le chef de
+file). Page lue dans le navigateur de Thierry, sans aucun enregistrement ; la
+langue du compte a été passée en anglais, puis en espagnol, puis remise en
+français, avec son accord.
+
+**Français, anglais, espagnol : conformes**, sur l'en-tête, la liste, la fiche
+ouverte par « Modifier » (canaux de notification, biens, rangs, jours confiés),
+ses jours de travail, son calendrier, ses congés et la visibilité. Le
+changement de langue recharge la page dans la nouvelle langue.
+
+**Un défaut, en espagnol seulement** : les titres de mois du calendrier
+s'affichaient « Diciembre **De** 2026 ». Cause : le CSS
+`text-transform: capitalize` met une majuscule à chaque mot, et l'espagnol
+écrit « diciembre de 2026 ». Invisible en français et en anglais, et invisible
+de la suite, parce que jsdom n'applique pas le CSS. **Thierry choisit de
+corriger avant la production.** Correctif sur la branche : la règle CSS est
+retirée et le script pose une seule majuscule, en tête du titre
+(`titreMois`) ; au milieu d'une phrase (« réglable jusqu'en décembre 2027 »),
+le mois reste en minuscule. Nouveau test : le texte peint dans les trois
+langues (« Diciembre de 2026 ») ET l'absence de `capitalize` dans les styles
+de la page. Contre-épreuves : rouge contre `c12ba7ad`, rouge si le titre
+repasse par `moisLisible`, rouge si la majuscule n'est plus posée. En
+français, rien ne change à l'écran (le CSS mettait déjà la majuscule) ; le
+texte du nœud, lui, porte maintenant la majuscule que le CSS posait.
+
+⚠ **Même défaut ailleurs, hors de ce lot** : `shared/ui.css` capitalise de la
+même façon `.cal-mois__nav b` (titre du mois de `/calendrier`) et
+`.men-cfg__moisNom` (calendrier de la fenêtre de configuration de `/menages`),
+tous deux écrits par `Intl` dans la langue de l'hôte. Signalé au chef de file
+pour le registre.
+
+**Mesure réseau AVANT / APRÈS** (règle « chargement rapide », point 8), même
+compte, page `/apps/menages/prestataires`, cache navigateur chaud :
+
+| | AVANT (production) | APRÈS (staging) |
+|---|---|---|
+| appels au total | 34 | 34 |
+| séquence données + traductions | 7 : `i18n.js`, `onboarding_state`, `langues.json`, `fr.json`, `/api/menages`, `public_tokens`, `menage_reglages` | les mêmes 7, dans le même ordre |
+| dictionnaire | depuis le cache | depuis le cache (0 octet transféré) |
+| fin du dernier appel | 1 183 ms | 2 574 ms |
+
+L'écart de durée vient des temps de réponse du serveur de staging
+(`/api/menages` 1,4 s contre 0,6 s ; `onboarding_state` 0,64 s contre 0,13 s),
+que le lot ne touche pas. Aucun appel ajouté ni retiré. Un premier relevé sur
+staging portait un appel `/api/membres` et un rafraîchissement de jeton de
+plus : artefact de session, absent au relevé suivant.
