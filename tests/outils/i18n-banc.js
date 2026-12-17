@@ -14,6 +14,10 @@
 // `installerI18nCrochets(w)` : chaque clé s'affiche `[clé]` — un texte visible
 // qui n'est ni une clé ni une donnée est un texte EN DUR. La langue reste
 // l'anglais pour `Intl` (dates, noms des jours), que le test sait reconnaître.
+// ⚠ LA CLÉ GARDE SES VARIABLES : `[prs.vis_voit_aussi] {quoi}` (relecture 1 du
+// lot 2b, constat 2). Un double qui les jetait était plus permissif que le
+// vrai moteur : un « , et » écrit en dur dans un `join` passait par `{quoi}`
+// et disparaissait du rendu examiné.
 const fs = require('fs')
 const path = require('path')
 
@@ -43,8 +47,11 @@ function installerI18n (w, langue = 'fr') {
 
 function installerI18nCrochets (w, langue = 'en') {
   evaluerMoteur(w)
-  const cles = Object.keys(JSON.parse(lire('shared/i18n/fr.json')))
-  const crochets = Object.fromEntries(cles.map(k => [k, `[${k}]`]))
+  const fr = JSON.parse(lire('shared/i18n/fr.json'))
+  const crochets = Object.fromEntries(Object.entries(fr).map(([k, v]) => {
+    const vars = [...new Set([...v.matchAll(/\{(\w+)(?=[},])/g)].map(m => m[1]))]
+    return [k, [`[${k}]`, ...vars.map(x => `{${x}}`)].join(' ')]
+  }))
   return poser(w, langue, crochets, crochets)
 }
 

@@ -18,6 +18,12 @@
        shared/i18n/ — dans le gabarit par `data-i18n`, dans le script par
        `t()` — ou une donnée ; le signe ⚠ est posé par la page, devant le
        texte traduit (les dictionnaires n'ont pas d'emoji, tests/aujourdhui).
+       ⚠ LE GABARIT PORTE AUSSI SON FRANÇAIS, comme texte de REPLI (relecture
+       1 du lot 2b, constat 1) : sans lui, une panne des traductions laissait
+       des boutons et des listes VIDES — dont le délai de retrait, qui
+       s'enregistre au premier changement. `I18n.apply` l'écrase en temps
+       normal ; tests/prestataires-i18n.test.js exige qu'il soit, au
+       caractère, la valeur française de sa clé.
        Le français y est le texte EXACT d'avant, au
        caractère (spec §9.4). tests/prestataires-i18n.test.js refuse une phrase
        en dur. -->
@@ -244,19 +250,19 @@
        — aucun texte neuf dans ce lot. -->
   <a class="prs-retour" href="/menages"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-chevron"/></svg><span data-i18n="nav.cleaning"></span></a>
   <div class="prs-tete">
-    <h1 class="h1" data-i18n="prs.titre"></h1>
-    <p class="muted" data-i18n="prs.sous_titre"></p>
+    <h1 class="h1" data-i18n="prs.titre">Prestataires ménages</h1>
+    <p class="muted" data-i18n="prs.sous_titre">Gérez les accès de vos intervenants</p>
   </div>
 
     <div class="content">
 
       <div class="section-card">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
-          <div class="section-title" style="margin:0" data-i18n="prs.mes_prestataires"></div>
-          <button class="btn btn-primary" id="btn-show-form" data-i18n="prs.btn_nouveau"></button>
+          <div class="section-title" style="margin:0" data-i18n="prs.mes_prestataires">Mes prestataires</div>
+          <button class="btn btn-primary" id="btn-show-form" data-i18n="prs.btn_nouveau">+ Nouveau prestataire</button>
         </div>
         <div id="presta-list">
-          <div class="empty-state" data-i18n="prs.chargement_points"></div>
+          <div class="empty-state" data-i18n="prs.chargement_points">Chargement...</div>
         </div>
       </div>
 
@@ -269,25 +275,25 @@
            La config d'une app vit DANS l'app (docs/kb/coeur-de-donnees.md) :
            ce réglage n'a aucun sens si l'app ménage n'existe pas. -->
       <div class="section-card" id="reglages-compte">
-        <div class="section-title" data-i18n="prs.retrait_titre"></div>
+        <div class="section-title" data-i18n="prs.retrait_titre">Retrait d'un ménage</div>
         <div class="visibility-row">
           <div class="visibility-label">
-            <span data-i18n="prs.retrait_label"></span>
-            <small data-i18n="prs.retrait_aide"></small>
+            <span data-i18n="prs.retrait_label">Jusqu'à quand une prestataire peut se retirer seule</span>
+            <small data-i18n="prs.retrait_aide">Passé ce délai, elle doit vous prévenir directement. Le ménage qu'elle retire repasse « à prendre » pour vos autres prestataires, et vous en êtes informé.</small>
           </div>
           <select class="form-input visibility-select" id="retrait-delai">
-            <option value="0" data-i18n="prs.retrait_0"></option>
-            <option value="12" data-i18n="prs.retrait_h" data-i18n-vars='{"n":12}'></option>
-            <option value="24" selected data-i18n="prs.retrait_h" data-i18n-vars='{"n":24}'></option>
-            <option value="48" data-i18n="prs.retrait_h" data-i18n-vars='{"n":48}'></option>
-            <option value="72" data-i18n="prs.retrait_h" data-i18n-vars='{"n":72}'></option>
+            <option value="0" data-i18n="prs.retrait_0">Jusqu'au dernier moment</option>
+            <option value="12" data-i18n="prs.retrait_h" data-i18n-vars='{"n":12}'>12 h avant</option>
+            <option value="24" selected data-i18n="prs.retrait_h" data-i18n-vars='{"n":24}'>24 h avant</option>
+            <option value="48" data-i18n="prs.retrait_h" data-i18n-vars='{"n":48}'>48 h avant</option>
+            <option value="72" data-i18n="prs.retrait_h" data-i18n-vars='{"n":72}'>72 h avant</option>
           </select>
         </div>
         <div id="retrait-etat" style="font-size:12px;color:var(--text2);margin-top:8px"></div>
       </div>
 
       <div class="section-card" id="form-section" style="display:none">
-        <div class="section-title" id="form-title" data-i18n="prs.form_nouveau"></div>
+        <div class="section-title" id="form-title" data-i18n="prs.form_nouveau">Nouveau prestataire</div>
         <div class="form-section">
           <!-- ⚠ DEUX CHAMPS, ET LE NOM DE FAMILLE EST REQUIS (15 sept. 2026).
                Il n'y avait qu'un champ, envoye en `first_name` a la creation et
@@ -307,8 +313,8 @@
                Ce qu'elles ne peuvent plus, c'est etre enregistrees DEPUIS CET
                ECRAN sans qu'on repare le nom au passage. -->
           <div class="form-row">
-            <input class="form-input" id="presta-prenom" data-i18n-attr="placeholder:prs.ph_prenom">
-            <input class="form-input" id="presta-nom" data-i18n-attr="placeholder:prs.ph_nom">
+            <input class="form-input" id="presta-prenom" data-i18n-attr="placeholder:prs.ph_prenom" placeholder="Prénom * (ex: Marie)">
+            <input class="form-input" id="presta-nom" data-i18n-attr="placeholder:prs.ph_nom" placeholder="Nom * (ex: Dupont)">
           </div>
           <div style="font-size:11px;color:var(--text2);margin:-4px 0 12px" id="aide-nom"></div>
 
@@ -331,11 +337,11 @@
                commit c6d0553, « elle a ete prevenue etait un mensonge ». -->
           <div class="form-row">
             <input class="form-input" id="presta-phone" type="tel"
-                   data-i18n-attr="placeholder:prs.ph_tel">
+                   data-i18n-attr="placeholder:prs.ph_tel" placeholder="Téléphone (optionnel, ex: +33612345678)">
             <input class="form-input" id="presta-email" type="email"
-                   data-i18n-attr="placeholder:prs.ph_email">
+                   data-i18n-attr="placeholder:prs.ph_email" placeholder="Email (optionnel)">
           </div>
-          <div style="font-size:11px;color:var(--text2);margin:-4px 0 10px" id="aide-contact" data-i18n="prs.aide_contact"></div>
+          <div style="font-size:11px;color:var(--text2);margin:-4px 0 10px" id="aide-contact" data-i18n="prs.aide_contact">Sert à la prévenir quand vous lui assignez un ménage en urgence, et quand un ménage lui est proposé — avec son délai de réponse. Sans aucun des deux, elle ne le verra qu'en ouvrant son lien.</div>
 
           <!-- ⚠ DEUX CHOIX, PAS UNE DEDUCTION (15 septembre 2026).
                Jusqu'ici le canal se DEDUISAIT de la coordonnee : renseigner un
@@ -352,18 +358,18 @@
           <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:6px">
             <label class="prop-checkbox">
               <input type="checkbox" id="presta-notif-sms">
-              <span style="font-size:12px" data-i18n="prs.notif_sms"></span>
+              <span style="font-size:12px" data-i18n="prs.notif_sms">La prévenir par SMS</span>
             </label>
             <label class="prop-checkbox">
               <input type="checkbox" id="presta-notif-email">
-              <span style="font-size:12px" data-i18n="prs.notif_email"></span>
+              <span style="font-size:12px" data-i18n="prs.notif_email">La prévenir par e-mail</span>
             </label>
           </div>
           <div style="font-size:11px;margin:0 0 12px" id="avert-canaux"></div>
 
-          <div style="font-size:11px;color:var(--text2);margin-bottom:8px;font-weight:500" data-i18n="prs.biens_accessibles"></div>
+          <div style="font-size:11px;color:var(--text2);margin-bottom:8px;font-weight:500" data-i18n="prs.biens_accessibles">BIENS ACCESSIBLES</div>
           <div class="prop-checkboxes" id="prop-checkboxes">
-            <div style="font-size:12px;color:var(--text2)" data-i18n="prs.chargement_points"></div>
+            <div style="font-size:12px;color:var(--text2)" data-i18n="prs.chargement_points">Chargement...</div>
           </div>
           <div id="avert-rang" class="avert-rang" style="display:none"></div>
 
@@ -376,7 +382,7 @@
                (pas au « Enregistrer » du formulaire), parce qu'ils ne dépendent
                d'aucun autre champ de la fiche. -->
           <div id="dispo-section" style="display:none">
-            <div style="font-size:11px;color:var(--text2);margin:16px 0 8px;font-weight:500" data-i18n="prs.jours_travail"></div>
+            <div style="font-size:11px;color:var(--text2);margin:16px 0 8px;font-weight:500" data-i18n="prs.jours_travail">SES JOURS DE TRAVAIL</div>
             <div class="dispo-bloc">
 
               <!-- ⚠ LE CALENDRIER EST LE FORMULAIRE (maquette v3, validée le
@@ -384,14 +390,14 @@
                    côté et un champ date de l'autre : on coche des jours en tête,
                    on clique ou on glisse dans le calendrier, et l'état se lit
                    d'un coup d'œil. Un réglage qu'on ne voit pas se vérifie mal. -->
-              <div id="dispo-recur" class="dispo-recur"><div class="dispo-vide" data-i18n="prs.chargement"></div></div>
+              <div id="dispo-recur" class="dispo-recur"><div class="dispo-vide" data-i18n="prs.chargement">Chargement…</div></div>
               <p class="dispo-hint" id="dispo-hint"></p>
 
               <div class="dispo-nav">
-                <button type="button" class="dispo-rond" id="dispo-prec" data-i18n-attr="aria-label:prs.mois_prec">‹</button>
+                <button type="button" class="dispo-rond" id="dispo-prec" data-i18n-attr="aria-label:prs.mois_prec" aria-label="Mois précédent">‹</button>
                 <span class="dispo-titre-mois" id="dispo-titre"></span>
-                <button type="button" class="dispo-rond" id="dispo-suiv" data-i18n-attr="aria-label:prs.mois_suiv">›</button>
-                <button type="button" class="btn-mini" id="dispo-auj" data-i18n="prs.aujourdhui"></button>
+                <button type="button" class="dispo-rond" id="dispo-suiv" data-i18n-attr="aria-label:prs.mois_suiv" aria-label="Mois suivant">›</button>
+                <button type="button" class="btn-mini" id="dispo-auj" data-i18n="prs.aujourdhui">Aujourd'hui</button>
                 <span class="dispo-hint" id="dispo-horizon" style="margin-left:auto"></span>
               </div>
 
@@ -403,17 +409,17 @@
                    sont VERROUILLÉS dans le calendrier — gratter un jour au
                    milieu laisserait une plage qui dit une chose et un
                    calendrier qui en montre une autre. -->
-              <div style="font-size:12px;margin:14px 0 6px" data-i18n="prs.ses_conges"></div>
+              <div style="font-size:12px;margin:14px 0 6px" data-i18n="prs.ses_conges">Ses congés</div>
               <div class="dispo-conge-form">
-                <label class="dispo-champ"><span data-i18n="prs.du"></span>
+                <label class="dispo-champ"><span data-i18n="prs.du">Du</span>
                   <input type="date" class="form-input" id="conge-du"></label>
-                <label class="dispo-champ"><span data-i18n="prs.au"></span>
+                <label class="dispo-champ"><span data-i18n="prs.au">Au</span>
                   <input type="date" class="form-input" id="conge-au"></label>
-                <label class="dispo-champ" style="flex:1;min-width:120px"><span data-i18n="prs.motif"></span>
-                  <input type="text" class="form-input" id="conge-motif" data-i18n-attr="placeholder:prs.ph_motif"></label>
-                <button type="button" class="btn-mini" id="btn-conge" data-i18n="prs.poser_conge"></button>
+                <label class="dispo-champ" style="flex:1;min-width:120px"><span data-i18n="prs.motif">Motif (facultatif)</span>
+                  <input type="text" class="form-input" id="conge-motif" data-i18n-attr="placeholder:prs.ph_motif" placeholder="Vacances"></label>
+                <button type="button" class="btn-mini" id="btn-conge" data-i18n="prs.poser_conge">Poser le congé</button>
               </div>
-              <div id="dispo-conges" style="margin-top:8px"><div class="dispo-vide" data-i18n="prs.chargement"></div></div>
+              <div id="dispo-conges" style="margin-top:8px"><div class="dispo-vide" data-i18n="prs.chargement">Chargement…</div></div>
 
               <!-- ⚠ CE QU'ELLE VOIT DES MÉNAGES DES AUTRES (spec visibilite,
                    2 octobre 2026). Par défaut, rien : elle ne voit que les
@@ -421,11 +427,11 @@
                    le reste de ce bloc. Le serveur vérifie le réglage à chaque
                    lecture de sa PWA : l'écran n'est jamais la garde. -->
               <div id="vis-carte">
-                <div style="font-size:12px;margin:16px 0 6px" data-i18n="prs.vis_titre"></div>
+                <div style="font-size:12px;margin:16px 0 6px" data-i18n="prs.vis_titre">Ce qu'elle voit des autres</div>
                 <label class="vis-ligne"><input type="checkbox" id="vis-par-bien">
-                  <span><span data-i18n="prs.vis_par_bien"></span>
+                  <span><span data-i18n="prs.vis_par_bien">Les ménages pris par d'autres sur les biens dont elle reçoit les propositions</span>
                     <span class="dispo-hint" id="vis-biens"></span></span></label>
-                <div class="vis-sous" data-i18n="prs.vis_pris_par"></div>
+                <div class="vis-sous" data-i18n="prs.vis_pris_par">Les ménages pris par :</div>
                 <div class="vis-profils" id="vis-profils"></div>
                 <p class="dispo-hint" id="vis-etat"></p>
               </div>
@@ -436,7 +442,7 @@
                    inatteignable, et le réglage invisible. -->
               <label class="prop-checkbox" style="margin-top:12px">
                 <input type="checkbox" id="presta-self-dispo" checked>
-                <span style="font-size:12px" data-i18n="prs.self_dispo"></span>
+                <span style="font-size:12px" data-i18n="prs.self_dispo">Elle peut déclarer ses absences depuis son application</span>
               </label>
               <div class="jours-aide" id="aide-self-dispo" style="display:none;padding-left:0"></div>
             </div>
@@ -452,16 +458,16 @@
                alors cachée. « Seulement si vous l'y autorisez » (décision du
                2 octobre 2026) : la case naît décochée. -->
           <div id="eval-section" style="display:none">
-            <div style="font-size:11px;color:var(--text2);margin:16px 0 8px;font-weight:500" data-i18n="prs.eval_titre"></div>
+            <div style="font-size:11px;color:var(--text2);margin:16px 0 8px;font-weight:500" data-i18n="prs.eval_titre">ÉVALUATION DES VOYAGEURS</div>
             <div class="dispo-bloc">
               <label class="prop-checkbox">
                 <input type="checkbox" id="eval-participe">
-                <span style="font-size:12px" data-i18n="prs.eval_participe"></span>
+                <span style="font-size:12px" data-i18n="prs.eval_participe">Elle remplit les questions marquées « La prestataire » dans votre grille d’évaluation</span>
               </label>
-              <label class="dispo-champ" style="margin-top:10px;display:block"><span data-i18n="prs.eval_quand"></span>
+              <label class="dispo-champ" style="margin-top:10px;display:block"><span data-i18n="prs.eval_quand">Quand elle a fini sa part</span>
                 <select class="form-input" id="eval-pouvoir">
-                  <option value="soumettre" data-i18n="prs.eval_soumettre"></option>
-                  <option value="valider" data-i18n="prs.eval_valider"></option>
+                  <option value="soumettre" data-i18n="prs.eval_soumettre">Vous relisez et publiez</option>
+                  <option value="valider" data-i18n="prs.eval_valider">Elle publie elle-même — sauf un avis négatif, qui vous revient toujours</option>
                 </select>
               </label>
               <div class="jours-aide" id="eval-etat" aria-live="polite" style="padding-left:0;margin-top:6px"></div>
@@ -471,15 +477,15 @@
           <!-- Visibilité calendrier -->
           <div class="visibility-row">
             <div class="visibility-label">
-              <span data-i18n="prs.visib_titre"></span>
-              <small data-i18n="prs.visib_aide"></small>
+              <span data-i18n="prs.visib_titre">Visibilité du calendrier</span>
+              <small data-i18n="prs.visib_aide">Nombre de jours visibles par la femme de ménage à partir d'aujourd'hui</small>
             </div>
             <select class="form-input visibility-select" id="visibility-days">
-              <option value="7" data-i18n="prs.n_jours" data-i18n-vars='{"n":7}'></option>
-              <option value="14" data-i18n="prs.n_jours" data-i18n-vars='{"n":14}'></option>
-              <option value="30" selected data-i18n="prs.n_jours" data-i18n-vars='{"n":30}'></option>
-              <option value="60" data-i18n="prs.n_jours" data-i18n-vars='{"n":60}'></option>
-              <option value="90" data-i18n="prs.n_jours" data-i18n-vars='{"n":90}'></option>
+              <option value="7" data-i18n="prs.n_jours" data-i18n-vars='{"n":7}'>7 jours</option>
+              <option value="14" data-i18n="prs.n_jours" data-i18n-vars='{"n":14}'>14 jours</option>
+              <option value="30" selected data-i18n="prs.n_jours" data-i18n-vars='{"n":30}'>30 jours</option>
+              <option value="60" data-i18n="prs.n_jours" data-i18n-vars='{"n":60}'>60 jours</option>
+              <option value="90" data-i18n="prs.n_jours" data-i18n-vars='{"n":90}'>90 jours</option>
             </select>
           </div>
 
@@ -487,20 +493,20 @@
                menage vit dans l'app menage (docs/kb/coeur-de-donnees.md). -->
           <div class="visibility-row">
             <div class="visibility-label">
-              <span data-i18n="prs.ratio_titre"></span>
-              <small data-i18n="prs.ratio_aide"></small>
+              <span data-i18n="prs.ratio_titre">Période du ratio affiché</span>
+              <small data-i18n="prs.ratio_aide">Sur quelle période la prestataire voit ses avis de propreté comptés, dans son app</small>
             </div>
             <select class="form-input visibility-select" id="ratio-periode">
-              <option value="15j" data-i18n="prs.n_jours" data-i18n-vars='{"n":15}'></option>
-              <option value="30j" data-i18n="prs.n_jours" data-i18n-vars='{"n":30}'></option>
-              <option value="6mois" data-i18n="prs.n_mois" data-i18n-vars='{"n":6}'></option>
-              <option value="toujours" selected data-i18n="prs.depuis_debut"></option>
+              <option value="15j" data-i18n="prs.n_jours" data-i18n-vars='{"n":15}'>15 jours</option>
+              <option value="30j" data-i18n="prs.n_jours" data-i18n-vars='{"n":30}'>30 jours</option>
+              <option value="6mois" data-i18n="prs.n_mois" data-i18n-vars='{"n":6}'>6 mois</option>
+              <option value="toujours" selected data-i18n="prs.depuis_debut">Depuis le début</option>
             </select>
           </div>
 
           <div style="display:flex;gap:8px">
-            <button class="btn btn-primary" id="btn-create" data-i18n="prs.btn_creer"></button>
-            <button class="btn" id="btn-cancel" data-i18n="prs.annuler"></button>
+            <button class="btn btn-primary" id="btn-create" data-i18n="prs.btn_creer">Créer et générer le lien</button>
+            <button class="btn" id="btn-cancel" data-i18n="prs.annuler">Annuler</button>
           </div>
         </div>
       </div>
@@ -510,7 +516,7 @@
 
 <nav class="bottombar" data-i18n-attr="aria-label:nav.menu"><!-- rempli par nav.js --></nav>
 
-<div class="copy-toast" id="copy-toast" data-i18n="prs.lien_copie"></div>
+<div class="copy-toast" id="copy-toast" data-i18n="prs.lien_copie">✓ Lien copié !</div>
 
 <script src="/shared/i18n/i18n.js"></script>
 <script src="/shared/nav.js"></script>
@@ -529,9 +535,11 @@
 
   initErrorHandler()
 
-  // ⚠ LES TEXTES DE LA PAGE PASSENT TOUS PAR ICI (lot 2b, dette 202). Si les
-  // traductions n'ont pas pu se charger, la page reste utilisable et montre
-  // ses clés plutôt que de tomber : `I18n` absent ne lève pas.
+  // ⚠ LES TEXTES DU SCRIPT PASSENT TOUS PAR ICI (lot 2b, dette 202). Si les
+  // traductions n'ont pas pu se charger, `t` rend la clé au lieu de lever :
+  // les textes composés par le script montrent alors leurs clés, mais les
+  // gestes restent possibles. Le GABARIT, lui, garde son français (voir
+  // l'en-tête du fichier).
   const t = (k, v) => (window.I18n ? I18n.t(k, v) : k)
   const langue = () => (window.I18n && I18n.lang) || 'fr'
   // Un texte traduit qui porte des **gras** : on échappe d'abord, puis on pose
@@ -550,8 +558,9 @@
     // Le menu V5 remplace l'ancien menu latéral (lot 2a) ; depuis le lot 2b,
     // les traductions portent aussi TOUS les textes de la page.
     // ⚠ ELLES NE BLOQUENT JAMAIS LE CHARGEMENT (relecture 1 du lot 2a,
-    // constat 3) : si elles ne répondent pas, on journalise et on charge — la
-    // page montre alors ses clés, mais ses gestes restent possibles.
+    // constat 3) : si elles ne répondent pas, on journalise et on charge. Le
+    // gabarit reste en français (son texte de repli), et le script montre ses
+    // clés (relecture 1 du lot 2b, constat 1).
     try {
       await I18n.init()
       HSNav.renderMenu({
@@ -2112,7 +2121,10 @@
     let etat = parts.length ? t('prs.vis_voit_aussi', { quoi: parts.join(t('prs.et_liste')) })
                             : t('prs.vis_seulement')
     if (v.regle_le) {
-      const date = new Date(v.regle_le).toLocaleDateString(langue())
+      // ⚠ LE MOIS EN LETTRES (décision de Thierry du 17 décembre 2026, relecture 1
+      // du lot 2b, constat 6) : en chiffres, l'anglais écrit « 10/2/2026 » pour
+      // le 2 octobre, et un hôte européen lit « 10 février ».
+      const date = new Date(v.regle_le).toLocaleDateString(langue(), { day: 'numeric', month: 'long', year: 'numeric' })
       etat += ' ' + (v.regle_par ? t('prs.vis_regle_le_par', { date, qui: v.regle_par })
                                  : t('prs.vis_regle_le', { date }))
     }

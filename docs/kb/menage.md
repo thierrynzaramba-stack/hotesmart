@@ -483,9 +483,12 @@ docs/specs/spec-pages-v5-prestataires.md.
 Dette 202 soldée. **Aucun texte en dur** : chaque texte est une clé `prs.*`
 de `shared/i18n/` (fr, en, es) — par `data-i18n` dans le gabarit, par `t()`
 dans le script — et le **français est resté identique au caractère** (parité
-mesurée sur 78 états de la page, spec §9.4 ; un seul écart, voulu :
-« n'auraont » corrigé en « n'auront »). Spec :
-docs/specs/spec-pages-v5-prestataires.md §9.
+mesurée sur 78 états de la page, spec §9.6 ; deux écarts voulus :
+« n'auraont » corrigé en « n'auront », et la date « Réglé le … » de la
+visibilité avec son mois en lettres, décision de Thierry). Le gabarit garde son
+français comme **texte de repli** : si les traductions ne se chargent pas, ses
+boutons et ses listes restent lisibles (le script montre alors ses clés).
+Spec : docs/specs/spec-pages-v5-prestataires.md §9.
 
 - `<html lang>` suit l'hôte, et un changement de langue **recharge la page**,
   comme toutes les pages V5.
@@ -500,8 +503,11 @@ docs/specs/spec-pages-v5-prestataires.md §9.
 - Les tests DOM de la page montent le **vrai moteur** de traduction, en
   français (`tests/outils/i18n-banc.js`). `tests/prestataires-i18n.test.js`
   rend la page dans 78 états (`tests/outils/prestataires-scenarios.js`) et
-  refuse un texte en dur, du français dans le rendu anglais ou espagnol, une
-  clé absente d'une langue, et une clé `prs.*` que la page n'emploie pas.
+  refuse : un texte en dur, y compris passé par une variable ; du français
+  dans le rendu anglais ou espagnol ; une clé absente d'une langue, ou que la
+  page n'emploie pas ; des variables ou un gras qui diffèrent entre langues ;
+  une donnée piégée qui devient du HTML ; un texte de repli qui n'est pas la
+  valeur française de sa clé.
 
 ### Créer un prestataire (lot 2.5)
 
