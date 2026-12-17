@@ -397,8 +397,10 @@ function banc ({ refs = null, domaines = TOUS_DOMAINES, titulaire = false,
 }
 
 // Les filtres `.in` qui bornent un bien, par requete.
+// `provider_property_id` : la cle provider d'un bien dans `properties`, une
+// colonne TEXTE (ajoutee le 17 decembre 2026, lecture des biens des taches).
 const bornes = (r) => r.filtres.filter(f => f[0] === 'in'
-  && ['id', 'property_id', 'property_id_ref'].includes(f[1]))
+  && ['id', 'property_id', 'property_id_ref', 'provider_property_id'].includes(f[1]))
 
 // Ce que la borne d'une colonne DOIT contenir : les UUID seuls sur une colonne
 // `uuid`, les deux formes sur une colonne `text`.
@@ -1528,8 +1530,9 @@ test('LE TEST QUI COMPTE : les trois compteurs de reserve traversent l endpoint 
 // Decision de Thierry : un membre `messages: read` / `menages: none` voit
 // exactement les memes taches « A valider » que le titulaire. Sa page ne lit
 // pas les sejours, donc `tachesOuvertes` ne garde une tache que par sa propre
-// colonne `departure` — et plusieurs writers la laissent vide. L'endpoint la
-// complete depuis le coeur, pour ce membre seul.
+// colonne `departure` — que plusieurs writers laissent vide, et qu'aucun ne
+// remet a jour quand le sejour bouge. L'endpoint la complete depuis le coeur,
+// pour ce membre seul, avec la population exacte de `api/menages.js`.
 const TACHES_OUVERTES = (() => {
   const fs = require('node:fs')
   const path = require('node:path')
@@ -1539,118 +1542,208 @@ const TACHES_OUVERTES = (() => {
     + '\n;module.exports = tachesOuvertes')(mod)
   return mod.exports
 })()
+const { isActiveStatus: SEJOUR_ACTIF } = require('../lib/bookings-snapshot-status')
+
+const AUTRE_COMPTE = 'eeeeeeee-5555-4666-8777-888888888888'
+const CLE_MORTE = '169567'
 
 function fixturesDeparts () {
   const jour = jourDeParis(0)
   const dans = (n) => SHARED_AUJOURDHUI.ajouterJours(jour, n)
-  const sejour = (booking, propriete, depart, status = 'confirmed', extra = {}) => ({
-    booking_id: booking, property_id: propriete,
+  const sejour = (booking, bien, depart, status = 'confirmed', extra = {}) => ({
+    booking_id: booking, property_id: bien,
     snapshot: { arrival: dans(-1), departure: depart, status, provider: 'channex', ...extra }
   })
+  const tache = (id, book, bien, extra = {}) =>
+    ({ id, book_id: book, property_id: bien, status: 'pending', departure: null, arrival: null, ...extra })
   return {
     jour,
     dans,
     lignes: {
       agent_tasks: [
-        // A : code d'acces sans depart, sejour EN COURS -> doit etre gardee.
-        { id: 'A', book_id: 'R1', property_id: BULLE_REF, status: 'pending', departure: null, arrival: null },
-        // B : sejour ANNULE -> le titulaire ne la garde pas, le membre non plus.
-        { id: 'B', book_id: 'R2', property_id: BULLE_REF, status: 'pending', departure: null, arrival: null },
-        // C : sejour PASSE -> hors fenetre, comme chez le titulaire.
-        { id: 'C', book_id: 'R3', property_id: BULLE_REF, status: 'pending', departure: null, arrival: null },
-        // D : porte deja son depart -> intouchee.
-        { id: 'D', book_id: 'R4', property_id: BULLE_REF, status: 'pending_validation', departure: dans(9), arrival: dans(7) },
-        // E : meme sejour que A, mais la tache porte la cle UUID du bien : le
-        // titulaire la garde par la reservation seule (`enCoursSansBien`).
-        { id: 'E', book_id: 'R1', property_id: BULLE_UUID, status: 'pending', departure: null, arrival: null },
-        // F : sejour actif mais au-dela de la fenetre de 400 jours de la page.
-        { id: 'F', book_id: 'R5', property_id: BULLE_REF, status: 'pending', departure: null, arrival: null },
-        // G : une ligne d'AVANT l'unification — statut brut Beds24 « black »
-        // (blocage proprietaire), sans champ `provider`. Seul le provider du
-        // BIEN dit que ce n'est pas un sejour.
-        { id: 'G', book_id: 'R6', property_id: BULLE_REF, status: 'pending', departure: null, arrival: null }
+        tache('A', 'R1', BULLE_REF),                       // sejour en cours
+        tache('B', 'R2', BULLE_REF),                       // sejour ANNULE
+        tache('C', 'R3', BULLE_REF),                       // sejour PASSE
+        // D : son depart a venir est deja porte — le coeur dit autre chose
+        // (R4 part le 12), et la tache n'est pas meme candidate.
+        tache('D', 'R4', BULLE_REF, { status: 'pending_validation', departure: dans(9), arrival: dans(7) }),
+        tache('E', 'R1', BULLE_UUID),                      // cle UUID du bien
+        tache('F', 'R5', BULLE_REF),                       // au-dela de +400 j
+        tache('G', 'R6', BULLE_REF),                       // blocage Beds24, ligne sans provider
+        // S : depart PERIME, le sejour a ete deplace sans que la tache le sache.
+        tache('S', 'R8', BULLE_REF, { departure: dans(-5), arrival: dans(-7) }),
+        tache('J0', 'R10', BULLE_REF), tache('J400', 'R11', BULLE_REF), tache('J401', 'R12', BULLE_REF),
+        tache('X', 'R13', BULLE_UUID),                     // reservation lue sur l'AUTRE bien seulement
+        tache('Y', 'R14', BULLE_REF),                      // reservation d'un AUTRE compte, meme cle
+        tache('V', 'R15', BULLE_REF, { arrival: dans(20) }), // arrivee sans depart
+        tache('O', 'R9', CLE_MORTE)                        // sejour sous une cle sans bien (dette 117)
       ],
       bookings_snapshot: [
         sejour('R1', BULLE_REF, dans(3)),
-        // ⚠ LA MEME RESERVATION SUR UN BIEN HORS PERIMETRE, avec un autre
-        // depart : elle ne doit jamais etre lue pour le membre restreint.
         sejour('R1', AUTRE_REF, dans(30)),
         sejour('R2', BULLE_REF, dans(5), 'cancelled'),
         sejour('R3', BULLE_REF, dans(-2)),
+        sejour('R4', BULLE_REF, dans(12)),
         sejour('R5', BULLE_REF, dans(500)),
-        { booking_id: 'R6', property_id: BULLE_REF, snapshot: { arrival: dans(-1), departure: dans(4), status: 'black' } }
+        { booking_id: 'R6', property_id: BULLE_REF, snapshot: { arrival: dans(-1), departure: dans(4), status: 'black' } },
+        sejour('R8', BULLE_REF, dans(6)),
+        sejour('R10', BULLE_REF, dans(0)),
+        sejour('R11', BULLE_REF, dans(400)),
+        sejour('R12', BULLE_REF, dans(401)),
+        sejour('R13', AUTRE_REF, dans(8)),
+        { ...sejour('R14', BULLE_REF, dans(8)), user_id: AUTRE_COMPTE },
+        sejour('R15', BULLE_REF, dans(10), 'confirmed', { arrival: dans(2) }),
+        { booking_id: 'R9', property_id: CLE_MORTE, snapshot: { arrival: dans(-1), departure: dans(4), status: 'black' } }
       ],
       properties: [
-        { id: BULLE_UUID, provider_property_id: BULLE_REF, provider: 'beds24', name: 'La bulle' }
+        { id: BULLE_UUID, provider_property_id: BULLE_REF, provider: 'beds24', name: 'La bulle' },
+        { id: AUTRE_UUID, provider_property_id: AUTRE_REF, provider: 'channex', name: 'Autre bien' }
       ]
     }
   }
 }
 
 const parId = (taches) => Object.fromEntries((taches || []).map(t => [t.id, t]))
+const lecturesSejoursTaches = (requetes) => requetes.filter(r => r.table === 'bookings_snapshot'
+  && r.filtres.some(f => f[0] === 'in' && f[1] === 'booking_id'))
 
-test('LE TEST QUI COMPTE : sans `menages`, le depart des taches vient du coeur — sejour actif, dans le perimetre', async () => {
+test('LE TEST QUI COMPTE : sans `menages`, le depart des taches vient du coeur — population de /api/menages, perimetre tenu', async () => {
   const refs = [BULLE_UUID, BULLE_REF]
   const { jour, dans, lignes } = fixturesDeparts()
   const { corps, requetes } = await banc({ refs, domaines: ['messages'], lignes })()
   const t = parId(corps.taches)
-  assert.strictEqual(t.A.departure, dans(3), 'la tache du sejour en cours reste sans depart')
-  assert.strictEqual(t.A.arrival, dans(-1), 'l arrivee du sejour n accompagne pas le depart')
-  assert.strictEqual(t.B.departure, null, 'un sejour ANNULE a donne son depart a la tache')
-  assert.strictEqual(t.C.departure, null, 'un sejour PASSE a donne son depart a la tache')
-  assert.strictEqual(t.D.departure, dans(9), 'un depart deja porte a ete reecrit')
-  assert.strictEqual(t.E.departure, dans(3), 'la tache cle en UUID ne retrouve pas son sejour par la reservation')
-  assert.strictEqual(t.F.departure, null, 'un sejour hors de la fenetre de 400 jours a donne son depart')
-  assert.strictEqual(t.G.departure, null, 'un blocage Beds24 sans provider a ete lu comme un sejour')
-  // Et ce que la page en fait, sans les sejours : les taches A et E reviennent.
+  const departs = Object.fromEntries(Object.entries(t).map(([id, x]) => [id, x.departure]))
+  assert.deepEqual(departs, {
+    A: dans(3), B: null, C: null, D: dans(9), E: dans(3), F: null, G: null, S: dans(6),
+    J0: dans(0), J400: dans(400), J401: null, X: null, Y: null, V: dans(10)
+  })
+  // Le coeur fait foi pour l'arrivee aussi, quand il donne le depart.
+  assert.strictEqual(t.S.arrival, dans(-1), 'l arrivee perimee survit au nouveau depart')
+  assert.strictEqual(t.V.arrival, dans(2), 'l arrivee de la tache n a pas ete remplacee par celle du coeur')
+  assert.strictEqual(t.D.arrival, dans(7), 'une tache non candidate a ete touchee')
+  // Ce que la page en fait, sans les sejours.
   const ouvertes = TACHES_OUVERTES(corps.taches, { bookings: [], aujourdHui: jour }).map(x => x.id).sort()
-  assert.deepEqual(ouvertes, ['A', 'D', 'E'])
-  // Les deux lectures ajoutees sont bornees, comme toutes les autres.
-  const lecture = requetes.find(r => r.table === 'bookings_snapshot'
-    && r.filtres.some(f => f[0] === 'in' && f[1] === 'booking_id'))
-  assert.ok(lecture, 'les sejours des taches ne sont pas lus')
-  assert.ok(lecture.filtres.some(f => f[0] === 'eq' && f[1] === 'user_id' && f[2] === TITULAIRE),
-    'les sejours sont lus sans le compte de la garde')
-  assert.deepEqual(bornes(lecture).map(f => f[2]), [borneAttendue('bookings_snapshot', 'property_id', refs)])
-  const biens = requetes.filter(r => r.table === 'properties')
-  assert.ok(biens.length >= 1, 'le provider des biens n est pas lu')
-  for (const r of biens) {
-    assert.deepEqual(bornes(r).map(f => [f[1], f[2]]), [['id', borneAttendue('properties', 'id', refs)]],
-      'la lecture des biens n est pas bornee au perimetre, en UUID')
+  assert.deepEqual(ouvertes, ['A', 'D', 'E', 'J0', 'J400', 'S', 'V'])
+  // Les lectures ajoutees : plafonnees, ordonnees, et bornees comme TOUTES les
+  // autres (le filet generique, rejoue ici pour un membre sans `menages`).
+  const sejours = lecturesSejoursTaches(requetes)
+  assert.strictEqual(sejours.length, 1)
+  assert.strictEqual(sejours[0].limite, 1000, 'la lecture des sejours n est plus plafonnee')
+  assert.ok((sejours[0].ordres || []).some(o => o[0] === 'property_id'), 'la lecture des sejours n est plus ordonnee')
+  const aExaminer = requetes.filter(r => !r.rpc && !TABLES_SANS_COMPTE.has(r.table))
+  for (const r of aExaminer) {
+    assert.ok(r.filtres.some(f => f[0] === 'eq' && f[1] === 'user_id' && f[2] === TITULAIRE),
+      `${r.table} part sans le compte de la garde`)
+    const b = bornes(r)
+    assert.ok(b.length >= 1, `${r.table} part SANS borne de bien`)
+    for (const [, colonne, valeurs] of b) {
+      assert.deepEqual(valeurs, borneAttendue(r.table, colonne, refs), `${r.table}.${colonne} mal bornee`)
+    }
   }
 })
 
 test('LE TEST QUI COMPTE : le membre sans `menages` voit EXACTEMENT les taches du titulaire', async () => {
+  // L'oracle du titulaire suit `api/menages.js` : les biens du compte qui ont
+  // une cle provider, leurs sejours ACTIFS (lecteur canonique, provider du
+  // bien), depart dans [jour, +400 j]. Le statut n'est pas recopie : c'est le
+  // module du depot qui repond.
   const { jour, lignes } = fixturesDeparts()
-  // Le titulaire : sa page lit les sejours actifs (`/api/menages`).
-  const titulaire = await banc({ titulaire: true, lignes })()
   const fin = SHARED_AUJOURDHUI.ajouterJours(jour, 400)
+  const providerDe = new Map(lignes.properties.map(b => [b.provider_property_id, b.provider]))
   const actifs = lignes.bookings_snapshot
-    .filter(r => r.snapshot.status === 'confirmed' && r.property_id === BULLE_REF
-      && r.snapshot.departure >= jour && r.snapshot.departure <= fin)
+    .filter(r => (r.user_id || TITULAIRE) === TITULAIRE && providerDe.has(r.property_id))
+    .filter(r => SEJOUR_ACTIF(r.snapshot, providerDe.get(r.property_id)))
+    .filter(r => r.snapshot.departure >= jour && r.snapshot.departure <= fin)
     .map(r => ({ id: r.booking_id, propId: r.property_id, departure: r.snapshot.departure }))
+  const titulaire = await banc({ titulaire: true, lignes })()
   const vuTitulaire = TACHES_OUVERTES(titulaire.corps.taches, { bookings: actifs, aujourdHui: jour }).map(x => x.id).sort()
-  // Le membre (`messages` seul, tout le compte) : sa page ne lit aucun sejour.
   const membre = await banc({ domaines: ['messages'], lignes })()
   const vuMembre = TACHES_OUVERTES(membre.corps.taches, { bookings: [], aujourdHui: jour }).map(x => x.id).sort()
   assert.deepEqual(vuMembre, vuTitulaire)
+  // Et les cas qui ont fait ecrire ce test sont bien dedans.
+  for (const id of ['S', 'X']) assert.ok(vuMembre.includes(id), `${id} manque`)
+  for (const id of ['O', 'G']) assert.ok(!vuMembre.includes(id), `${id} apparait`)
 })
 
-test('LE TEST QUI COMPTE : le titulaire et le membre AVEC `menages` ne paient aucune lecture de plus', async () => {
+test('LE TEST QUI COMPTE : un perimetre sans cle UUID garde le provider des biens (blocage Beds24)', async () => {
+  const { dans, lignes } = fixturesDeparts()
+  const { corps } = await banc({ refs: [BULLE_REF], domaines: ['messages'], lignes })()
+  const t = parId(corps.taches)
+  assert.strictEqual(t.G.departure, null, 'un blocage Beds24 sans provider est lu comme un sejour')
+  assert.strictEqual(t.A.departure, dans(3))
+  assert.ok(!corps.indisponibles.includes('taches_sejours'))
+})
+
+test('LE TEST QUI COMPTE : la reservation SEULE ne passe qu apres le couple bien + reservation', async () => {
+  const { dans, lignes } = fixturesDeparts()
+  const SECOND_UUID = 'dddddddd-2222-4333-8444-555555555555'
+  const SECOND_REF = '22222'
+  lignes.properties.push({ id: SECOND_UUID, provider_property_id: SECOND_REF, provider: 'channex', name: 'Second' })
+  lignes.agent_tasks.push({ id: 'H', book_id: 'R7', property_id: SECOND_REF, status: 'pending', departure: null, arrival: null })
+  lignes.bookings_snapshot.push(
+    { booking_id: 'R7', property_id: BULLE_REF, snapshot: { arrival: dans(1), departure: dans(6), status: 'confirmed', provider: 'channex' } },
+    { booking_id: 'R7', property_id: SECOND_REF, snapshot: { arrival: dans(2), departure: dans(8), status: 'confirmed', provider: 'channex' } })
+  // ⚠ L'AUTRE BIEN EN PREMIER : le banc rend ses lignes dans l'ordre des
+  // fixtures, et un repli par reservation seule prendrait alors la sienne.
+  const i = lignes.bookings_snapshot.findIndex(r => r.booking_id === 'R1' && r.property_id === AUTRE_REF)
+  lignes.bookings_snapshot.unshift(...lignes.bookings_snapshot.splice(i, 1))
+  const { corps } = await banc({ domaines: ['messages'], lignes })()
+  assert.strictEqual(parId(corps.taches).H.departure, dans(8), 'la tache a pris le sejour d un autre bien')
+  // Une tache cle en UUID retrouve SON bien avant la reservation seule : R1
+  // existe aussi sur l'autre bien (depart +30), lu en premier par l'ordre.
+  assert.strictEqual(parId(corps.taches).E.departure, dans(3), 'la cle UUID n est pas ramenee a la cle provider')
+})
+
+test('LE TEST QUI COMPTE : une EXCEPTION pendant la completion n emporte pas la liste', async () => {
+  const { lignes } = fixturesDeparts()
+  const piege = { id: BULLE_UUID, provider_property_id: BULLE_REF, name: 'La bulle' }
+  Object.defineProperty(piege, 'provider', { enumerable: true, get () { throw new Error('ligne illisible') } })
+  lignes.properties = [piege]
+  const { corps } = await banc({ domaines: ['messages'], lignes })()
+  assert.ok(Array.isArray(corps.taches), 'une exception de la completion a emporte toutes les taches')
+  assert.ok(corps.indisponibles.includes('taches_sejours'), 'l exception est muette')
+})
+
+test('non-regression : le titulaire et le membre AVEC `menages` ne paient aucune lecture de plus', async () => {
+  // ⚠ CE TEST ETAIT VERT CONTRE LE CODE D'AVANT, et c'est voulu (REVIEW.md
+  // regle 19 §2) : il garde le cout. Il rougit si la garde `!droits.menages`
+  // disparait.
   const { lignes } = fixturesDeparts()
   for (const options of [{ titulaire: true }, { domaines: TOUS_DOMAINES }]) {
     const { requetes, corps } = await banc({ ...options, lignes })()
-    assert.ok(!requetes.some(r => r.table === 'bookings_snapshot'
-      && r.filtres.some(f => f[0] === 'in' && f[1] === 'booking_id')),
+    assert.strictEqual(lecturesSejoursTaches(requetes).length, 0,
       `${JSON.stringify(options)} : les sejours des taches sont lus alors que la page les lit deja`)
     assert.strictEqual(parId(corps.taches).A.departure, null, 'la reponse du titulaire a change')
   }
 })
 
-test('LE TEST QUI COMPTE : une lecture des sejours en echec se NOMME, et ne fabrique aucun depart', async () => {
-  const { lignes } = fixturesDeparts()
-  const { corps } = await banc({ domaines: ['messages'], lignes, pannes: ['bookings_snapshot'] })()
-  assert.ok(corps.indisponibles.includes('taches_sejours'), 'la panne est muette')
-  assert.ok(Array.isArray(corps.taches), 'la panne des sejours emporte les taches')
-  assert.strictEqual(parId(corps.taches).A.departure, null)
+test('LE TEST QUI COMPTE : une lecture en echec se NOMME, et ne fabrique aucun depart', async () => {
+  for (const table of ['bookings_snapshot', 'properties']) {
+    const { lignes } = fixturesDeparts()
+    const { corps } = await banc({ domaines: ['messages'], lignes, pannes: [table] })()
+    assert.ok(corps.indisponibles.includes('taches_sejours'), `${table} en panne : la panne est muette`)
+    assert.ok(Array.isArray(corps.taches), `${table} en panne emporte les taches`)
+    assert.strictEqual(parId(corps.taches).A.departure, null, `${table} en panne : un depart a ete fabrique`)
+  }
+})
+
+test('LE TEST QUI COMPTE : une lecture de sejours PLAFONNEE le dit', async () => {
+  const { dans, lignes } = fixturesDeparts()
+  for (let i = 0; i < 1000; i++) lignes.bookings_snapshot.push({ booking_id: 'R1', property_id: BULLE_REF,
+    snapshot: { arrival: dans(-1), departure: dans(3), status: 'confirmed', provider: 'channex' } })
+  const { corps } = await banc({ domaines: ['messages'], lignes })()
+  assert.ok(corps.tronquees.includes('taches_sejours'), 'une lecture au plafond passe pour complete')
+})
+
+test('LE TEST QUI COMPTE : les reservations partent par paquets de 100 (le mur de l URL)', async () => {
+  const { dans, lignes } = fixturesDeparts()
+  lignes.agent_tasks = Array.from({ length: 200 }, (_, i) => ({ id: `T${i}`, book_id: `Q${i}`,
+    property_id: BULLE_REF, status: 'pending', departure: null, arrival: null }))
+  lignes.bookings_snapshot = Array.from({ length: 200 }, (_, i) => ({ booking_id: `Q${i}`, property_id: BULLE_REF,
+    snapshot: { arrival: dans(-1), departure: dans(5), status: 'confirmed', provider: 'channex' } }))
+  const { corps, requetes } = await banc({ domaines: ['messages'], lignes })()
+  const lots = lecturesSejoursTaches(requetes)
+    .map(r => r.filtres.find(f => f[0] === 'in' && f[1] === 'booking_id')[2].length)
+  assert.deepEqual(lots, [100, 100], 'les reservations ne partent pas par paquets de 100')
+  assert.ok(corps.taches.every(x => x.departure === dans(5)), 'un paquet a ete perdu')
 })

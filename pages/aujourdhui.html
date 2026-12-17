@@ -1188,7 +1188,17 @@ function tachesVisibles () {
 // marque comme un minorant.
 function tachesPlafonnees () {
   const tr = etat.ecran && etat.ecran.tronquees
-  return Array.isArray(tr) && tr.includes('taches')
+  return (Array.isArray(tr) && tr.includes('taches')) || sejoursDesTachesIncomplets()
+}
+// ⚠ LES SEJOURS DES TACHES, POUR UN MEMBRE SANS `menages` (17 decembre 2026).
+// L'endpoint complete le depart des taches qui n'en ont pas ; s'il n'a pas pu
+// tout lire (`taches_sejours` en panne ou tronque), des taches ouvertes peuvent
+// manquer. Le compte se dit alors « N+ », et « Rien a valider » — un FAIT —
+// laisse la place a la lecture impossible.
+function sejoursDesTachesIncomplets () {
+  const e = etat.ecran || {}
+  const dit = (l) => Array.isArray(l) && l.includes('taches_sejours')
+  return dit(e.indisponibles) || dit(e.tronquees)
 }
 
 function renderTaches () {
@@ -1211,7 +1221,7 @@ function renderTaches () {
     ? (tachesPlafonnees() ? t('validate.count_capped', { n: visibles.length }) : I18n.num(visibles.length))
     : ''
   if (!visibles.length) {
-    liste.innerHTML = `<p class="muted small">${esc(t('validate.empty'))}</p>`
+    liste.innerHTML = `<p class="muted small">${esc(t(sejoursDesTachesIncomplets() ? 'validate.unavailable' : 'validate.empty'))}</p>`
     mobile.hidden = true
     return
   }

@@ -1554,6 +1554,7 @@
   "validate.capped": "{n}+ to review",
   "validate.count_capped": "{n}+",
   "validate.empty": "Nothing to approve",
+  "validate.unavailable": "Could not load, please reload the page",
   "validate.more": "{n, plural, one {# more in Messages} other {# more in Messages}}",
   "validate.reply_to": "Reply to {name}",
   "validate.settings": "Choose what it handles alone",

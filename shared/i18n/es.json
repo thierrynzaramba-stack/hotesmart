@@ -1554,6 +1554,7 @@
   "validate.capped": "{n}+ por revisar",
   "validate.count_capped": "{n}+",
   "validate.empty": "Nada por validar",
+  "validate.unavailable": "No se pudo cargar, recargue la página",
   "validate.more": "{n, plural, one {# más en Mensajes} other {# más en Mensajes}}",
   "validate.reply_to": "Respuesta a {name}",
   "validate.settings": "Elegir lo que valida solo",

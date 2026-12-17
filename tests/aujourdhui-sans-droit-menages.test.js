@@ -121,3 +121,58 @@ test('le texte existe dans les trois langues, au mot près', () => {
   }
   for (const [l, texte] of Object.entries(attendu)) assert.equal(dico(l)['today.no_access'], texte, l)
 })
+
+// ─── « A valider » : une liste INCOMPLETE ne dit pas « Rien a valider » ──────
+//
+// Pour un membre sans `menages`, l'endpoint d'ecran complete le depart des
+// taches depuis le coeur. S'il n'a pas pu tout lire, il le nomme
+// (`taches_sejours` dans `indisponibles` ou `tronquees`) : le compte se dit
+// alors « N+ », et la liste vide devient une lecture impossible — jamais le
+// fait « Rien a valider ».
+const PLAFONNEES = fonction(/function tachesPlafonnees \(\) \{[\s\S]*?\n\}/, 'tachesPlafonnees')
+const INCOMPLETS = fonction(/function sejoursDesTachesIncomplets \(\) \{[\s\S]*?\n\}/, 'sejoursDesTachesIncomplets')
+const RENDRE_TACHES = fonction(/function renderTaches \(\) \{[\s\S]*?\n\}/, 'renderTaches')
+
+function rendreTaches ({ ecran, visibles }) {
+  const fr = dico('fr')
+  const dom = new JSDOM('<section data-bind="validate-section"></section><a data-bind="validate-mobile"></a>'
+    + '<span data-bind="validate-count"></span><div data-list="pending"></div>')
+  const ctx = {
+    $: s => dom.window.document.querySelector(s),
+    esc: s => String(s == null ? '' : s),
+    t: (k, v = {}) => { assert.ok(fr[k], `clé absente du dictionnaire : ${k}`); return fr[k].replace(/\{(\w+)\}/g, (_, x) => v[x]) },
+    I18n: { num: n => String(n) },
+    tachesVisibles: () => visibles,
+    carteTache: x => ({ titre: x.id, texte: '', href: '#' }),
+    etat: { tachesOk: true, ecran }
+  }
+  vm.createContext(ctx)
+  vm.runInContext(`${PLAFONNEES}\n${INCOMPLETS}\n${RENDRE_TACHES}\nthis.rendre = renderTaches`, ctx)
+  ctx.rendre()
+  const d = dom.window.document
+  return { compte: d.querySelector('[data-bind="validate-count"]').textContent, liste: d.querySelector('[data-list="pending"]').textContent.trim() }
+}
+
+test('« A valider » vide mais INCOMPLET : lecture impossible, pas « Rien à valider »', () => {
+  for (const ecran of [{ indisponibles: ['taches_sejours'], tronquees: [] }, { indisponibles: [], tronquees: ['taches_sejours'] }]) {
+    const r = rendreTaches({ ecran, visibles: [] })
+    assert.equal(r.liste, 'Lecture impossible, rechargez la page', JSON.stringify(ecran))
+  }
+})
+
+test('« A valider » non vide mais INCOMPLET : le compte se dit « N+ »', () => {
+  const r = rendreTaches({ ecran: { indisponibles: ['taches_sejours'], tronquees: [] }, visibles: [{ id: 'A' }, { id: 'B' }] })
+  assert.equal(r.compte, '2+')
+})
+
+test('non-regression : une liste COMPLETE garde « Rien à valider » et son compte exact', () => {
+  assert.equal(rendreTaches({ ecran: { indisponibles: [], tronquees: [] }, visibles: [] }).liste, dico('fr')['validate.empty'])
+  assert.equal(rendreTaches({ ecran: { indisponibles: [], tronquees: [] }, visibles: [{ id: 'A' }, { id: 'B' }] }).compte, '2')
+  // Le plafond de 200 taches garde son « + », sans devenir une lecture impossible.
+  const plafond = rendreTaches({ ecran: { indisponibles: [], tronquees: ['taches'] }, visibles: [] })
+  assert.equal(plafond.liste, dico('fr')['validate.empty'])
+})
+
+test('le texte de la liste incomplète existe dans les trois langues', () => {
+  for (const l of ['fr', 'en', 'es']) assert.equal(dico(l)['validate.unavailable'], dico(l)['today.unavailable'], l)
+})

@@ -390,66 +390,101 @@ module.exports = async (req, res) => {
     // ⚠ SANS LE DROIT `menages`, LA PAGE NE LIT PAS LES SEJOURS, et son repli
     // (`tachesOuvertes`, shared/aujourdhui.js) ne garde une tache que par sa
     // propre colonne `departure`. Or plusieurs writers creent des taches SANS
-    // elle (code d'acces a transmettre, code a valider, alertes) : un membre
-    // `messages: read` / `menages: none` les perdait de « A valider », alors
-    // que le titulaire les voit — par la reservation (decision de Thierry du
-    // 17 decembre 2026 : le membre voit exactement les memes taches).
+    // elle (code d'acces a transmettre, code a valider, alertes), et aucun ne
+    // la remet a jour quand le sejour bouge : un membre `messages: read` /
+    // `menages: none` les perdait de « A valider », alors que le titulaire les
+    // voit — par la reservation (decision de Thierry du 17 decembre 2026 : le
+    // membre voit exactement les memes taches).
     // On complete donc le depart ICI, pour ce membre SEUL : le titulaire lit
     // les sejours, et la lecture de plus ne lui coute rien.
-    if (!droits.menages && taches.some(t => !t.departure && t.book_id != null)) {
-      await completerDeparts(taches)
+    if (!droits.menages && taches.some(aCompleter)) {
+      // ⚠ UNE EXCEPTION NE DOIT PAS EMPORTER LA LISTE. Sous `sur('taches')`,
+      // elle mettrait les taches a `null` ; ici, elle se nomme et la liste
+      // reste celle d'avant.
+      try { await completerDeparts(taches) } catch (e) {
+        console.error('[ecran/aujourdhui]', 'taches_sejours', e && e.message)
+        indisponibles.push('taches_sejours')
+      }
     }
     return taches
   }
 
-  // Le depart d'une tache qui n'en porte pas, pris dans le COEUR — la meme
-  // regle que les sejours que lit la page du titulaire (`api/menages.js`) :
-  // reservation ACTIVE (lecteur canonique, provider du bien en defaut), depart
-  // dans la fenetre [aujourd'hui, +400 j], cle composite bien + reservation,
-  // puis la reservation seule (`enCoursSansBien` de `tachesOuvertes`).
-  // Un depart qui ne se trouve pas laisse la tache telle quelle : c'est l'etat
-  // d'avant, jamais une date inventee. Une lecture en echec se NOMME.
+  // Une tache a completer : elle porte une reservation, et son depart manque
+  // ou est PASSE. Un depart perime n'est pas une preuve — le sejour a pu etre
+  // deplace sans que la tache le sache —, et le titulaire, lui, la garde par
+  // la reservation. Un depart deja a venir est garde de toute facon.
+  const aCompleter = (t) => t.book_id != null
+    && (!t.departure || String(t.departure).slice(0, 10) < jour)
+
+  // Le depart d'une tache, pris dans le COEUR, avec la population exacte que
+  // la page du titulaire lit par `api/menages.js` :
+  //   · les biens du compte qui ont une cle provider, bornes au perimetre ;
+  //   · leurs reservations ACTIVES (lecteur canonique, provider du bien en
+  //     defaut), depart dans [aujourd'hui, +400 j] — le `from`/`to` de la page.
+  // Puis l'appariement de `tachesOuvertes` : couple bien + reservation (la cle
+  // UUID d'une tache est d'abord ramenee a la cle provider), la reservation
+  // seule en dernier. Ce qui ne se trouve pas laisse la tache telle quelle :
+  // jamais une date inventee. Une lecture en echec se NOMME.
+  //
+  // ⚠ PAR PAQUETS DE 100 RESERVATIONS. `.in()` part dans l'URL : 200 cles
+  // Channex (UUID) font ~8 Ko, le mur que le depot a deja mesure
+  // (lib/attribution-prestataire.js, lib/cron-channel-reviews.js).
   const SEJOURS_MAX = 1000
+  const PAQUET_RESAS = 100
   const completerDeparts = async (taches) => {
-    const manquantes = taches.filter(t => !t.departure && t.book_id != null)
-    const ids = [...new Set(manquantes.map(t => String(t.book_id)))]
-    let qSejours = supabase.from('bookings_snapshot')
-      .select('booking_id, property_id, snapshot')
+    const cibles = taches.filter(aCompleter)
+    const ids = [...new Set(cibles.map(t => String(t.book_id)))]
+    const paquets = []
+    for (let i = 0; i < ids.length; i += PAQUET_RESAS) paquets.push(ids.slice(i, i + PAQUET_RESAS))
+    const lireSejours = (paquet) => {
+      let q = supabase.from('bookings_snapshot')
+        .select('booking_id, property_id, snapshot')
+        .eq('user_id', compte)
+        .in('booking_id', paquet)
+        .gte('snapshot->>departure', jour)
+        .lte('snapshot->>departure', finSejours)
+      q = bornerRef(q, 'property_id')
+      return compter(q.order('property_id', { ascending: true }).limit(SEJOURS_MAX))
+    }
+    // Les biens, comme `api/menages.js` : cle provider presente, perimetre par
+    // la cle provider — une colonne TEXTE, donc pas de piege UUID ici.
+    const qBiens = bornerRef(supabase.from('properties')
+      .select('id, provider_property_id, provider')
       .eq('user_id', compte)
-      .in('booking_id', ids)
-      .gte('snapshot->>departure', jour)
-      .lte('snapshot->>departure', finSejours)
-    qSejours = bornerRef(qSejours, 'property_id')
-    // Le provider du bien, defaut du lecteur canonique pour une ligne ecrite
-    // avant l'unification (sans lui, un blocage Beds24 « black » passerait
-    // pour un sejour). Meme borne que `lireBiens`.
-    const qBiens = uuidIntrouvable ? null : bornerUuid(supabase.from('properties')
-      .select('provider_property_id, provider')
-      .eq('user_id', compte), 'id')
-    const [sejours, biens] = await Promise.all([
-      compter(qSejours.limit(SEJOURS_MAX)),
-      qBiens ? compter(qBiens) : { data: [], error: null }
-    ])
-    if (sejours.error || biens.error) {
-      console.error('[ecran/aujourdhui]', 'taches_sejours', (sejours.error || biens.error).message)
+      .not('provider_property_id', 'is', null), 'provider_property_id')
+    const [biens, ...lots] = await Promise.all([compter(qBiens), ...paquets.map(lireSejours)])
+    const panne = [biens, ...lots].find(r => r && r.error)
+    if (panne) {
+      console.error('[ecran/aujourdhui]', 'taches_sejours', panne.error.message)
       indisponibles.push('taches_sejours')
       return
     }
-    if ((sejours.data || []).length >= SEJOURS_MAX) tronquees.push('taches_sejours')
-    const providerDe = new Map((biens.data || []).map(b => [String(b.provider_property_id), b.provider]))
+    if (lots.some(r => (r.data || []).length >= SEJOURS_MAX)) tronquees.push('taches_sejours')
+    const providerDe = new Map()
+    const refDe = new Map()
+    for (const b of biens.data || []) {
+      providerDe.set(String(b.provider_property_id), b.provider)
+      refDe.set(String(b.id), String(b.provider_property_id))
+    }
     const parCouple = new Map()
     const parResa = new Map()
-    for (const r of sejours.data || []) {
+    for (const r of lots.flatMap(l => l.data || [])) {
       const snap = r.snapshot || {}
-      if (!snap.departure || !isActiveStatus(snap, providerDe.get(String(r.property_id)))) continue
-      parCouple.set(`${r.property_id}|${r.booking_id}`, snap)
+      const bien = String(r.property_id)
+      // Un sejour rattache a AUCUN bien du compte (cle morte d'une bascule,
+      // dette 117) n'est pas lu par la page du titulaire : il ne compte pas.
+      if (!providerDe.has(bien)) continue
+      if (!snap.departure || !isActiveStatus(snap, providerDe.get(bien))) continue
+      parCouple.set(`${bien}|${r.booking_id}`, snap)
       if (!parResa.has(String(r.booking_id))) parResa.set(String(r.booking_id), snap)
     }
-    for (const t of manquantes) {
-      const snap = parCouple.get(`${t.property_id}|${t.book_id}`) || parResa.get(String(t.book_id))
+    for (const t of cibles) {
+      const bien = refDe.get(String(t.property_id)) || String(t.property_id)
+      const snap = parCouple.get(`${bien}|${t.book_id}`) || parResa.get(String(t.book_id))
       if (!snap) continue
+      // Le coeur fait foi : un depart perime est remplace, avec son arrivee.
       t.departure = snap.departure
-      if (!t.arrival) t.arrival = snap.arrival || null
+      t.arrival = snap.arrival || null
     }
   }
 
