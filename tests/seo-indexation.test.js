@@ -13,14 +13,19 @@ const path = require('node:path')
 const RACINE = path.join(__dirname, '..')
 const vercel = JSON.parse(fs.readFileSync(path.join(RACINE, 'vercel.json'), 'utf8'))
 
-// Traduction des deux formes de `source` utilisees ici (path-to-regexp v6) :
-// `/:nom(REGEX)` et `/:nom*`. Toute autre forme fait rougir : le test ne
-// devine pas.
+// Traduction des formes de `source` utilisees ici. Toute autre forme fait
+// rougir : le test ne devine pas.
+// ⚠ `/:nom*` NE COUVRE PAS la racine chez Vercel. MESURE sur staging le
+// 17 decembre 2026 : « / » rendu SANS X-Robots-Tag alors que seule une regle
+// `/:chemin*` + missing host devait le couvrir. La premiere version de ce test
+// traduisait `/:nom*` par « zero segment ou plus » et passait au vert sur ce
+// defaut (REVIEW.md regle 17). La racine exige une regle `source: "/"` a elle.
 function versRegExp (source) {
+  if (source === '/') return /^\/$/
   let m = source.match(/^\/:[a-z]+\((.+)\)$/i)
   if (m) return new RegExp('^/(' + m[1] + ')/?$', 'i')
   m = source.match(/^\/:[a-z]+\*$/i)
-  if (m) return /^(?:\/.*)?$/
+  if (m) return /^\/.+$/
   throw new Error('forme de source non traduite : ' + source)
 }
 
@@ -44,6 +49,12 @@ test('LE TEST QUI COMPTE : la racine et /guide sont indexables sur www', () => {
   assert.equal(noindex('/guide', WWW), false)
 })
 
+test('LE TEST QUI COMPTE : une regle `source: "/"` + missing www existe (la racine)', () => {
+  const r = reglesNoindex.filter(x => x.source === '/' &&
+    (x.missing || []).some(c => c.type === 'host' && c.value === WWW))
+  assert.equal(r.length, 1)
+})
+
 test('LE TEST QUI COMPTE : la racine est noindex sur staging et les previews', () => {
   for (const h of AUTRES) {
     assert.equal(noindex('/', h), true, h)
@@ -61,7 +72,7 @@ test("l'appli et les pages de reservation portent noindex sur www", () => {
 test("la valeur d'hote est le texte brut, sans lien Markdown", () => {
   const hotes = reglesNoindex.flatMap(r => [...(r.has || []), ...(r.missing || [])])
     .filter(c => c.type === 'host').map(c => c.value)
-  assert.deepEqual(hotes, [WWW])
+  assert.deepEqual([...new Set(hotes)], [WWW])
 })
 
 test('robots.txt ne bloque que /api/ et annonce le sitemap', () => {
