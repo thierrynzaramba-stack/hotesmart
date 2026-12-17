@@ -96,11 +96,11 @@ test('LE TEST QUI COMPTE : le simulateur utilise GUESTFLOW_MODEL et le dit', () 
   assert.strictEqual(res.corps.modele, 'claude-sonnet-5-5')
 }))
 
-test('sans variable, le simulateur est sur Haiku, comme l\'agent', () => avecVariable(undefined, async () => {
+test('sans variable, le simulateur est sur le modele d\'HoteSmart (Haiku 5.5), comme l\'agent', () => avecVariable(undefined, async () => {
   const { handler, appelsIA } = charger({ sortieIA: { type: 'sympathy', reason: 'x', auto_reply: '😊', sub_tasks: [] } })
   const res = await poster(handler, { message: 'Merci !', propertyId: REF })
-  assert.strictEqual(appelsIA[0].model, 'claude-haiku-4-5-20251001')
-  assert.strictEqual(res.corps.modele, 'claude-haiku-4-5-20251001')
+  assert.strictEqual(appelsIA[0].model, 'claude-haiku-5-5')
+  assert.strictEqual(res.corps.modele, 'claude-haiku-5-5')
 }))
 
 test('la garde emoji de l\'agent s\'applique aussi en simulation', async () => {

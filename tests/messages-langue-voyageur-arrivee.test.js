@@ -89,7 +89,7 @@ const jour = (d) => new Date(Date.now() + d * 86400000).toLocaleDateString('fr-C
 const arrivante = () => ({ id: 'ARRIVANTE', arrival: jour(0), departure: jour(2), status: 'confirmed', provider: 'channex', firstName: 'Ana', lastName: 'Lopez' })
 const BIEN = { id: '0db6b39b', name: 'La bulle', provider: 'channex', address: '4 rue du bourg vieux', zip_code: '65200', city: 'Bagnères-de-Bigorre' }
 const ES = { attributes: { customer: { language: 'es' } } }
-const rep = (text, stop = 'end_turn') => ({ content: [{ text }], stop_reason: stop })
+const rep = (text, stop = 'end_turn') => ({ content: [{ type: 'text', text }], stop_reason: stop })
 
 test('jeu d essai : sans langue connue, le message d avant part, et sans aucun appel a l IA', async () => {
   const { mod, vus } = charger({ ia: rep('jamais') })

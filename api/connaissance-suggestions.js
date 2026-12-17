@@ -144,8 +144,9 @@ module.exports = async (req, res) => {
 
     const balises = Object.keys(BALISES).map(cle => ({ cle, libelle: etiquetteDe(cle) }))
     const prompt = S.promptSuggestions({ conversations: texte, existantes: base.montrees, bienNom: bien.name, balises })
-    const requete = requeteClassification(prompt, modeleConfigure())
-    requete.max_tokens = Math.max(requete.max_tokens || 0, JETONS_REPONSE)
+    // La longueur de la REPONSE passe a la requete : la marge du raisonnement
+    // s'y ajoute (review du lot Haiku 5.5, constat 2).
+    const requete = requeteClassification(prompt, modeleConfigure(), JETONS_REPONSE)
 
     let brut
     try {

@@ -169,7 +169,7 @@ function preparer ({
 
   const absShared = require.resolve(path.join(__dirname, '..', 'lib/cron-shared'))
   const mShared = new Module(absShared)
-  mShared.exports = { supabase: client, anthropic: { messages: { create: async () => ({ content: [{ text: '{}' }] }) } } }
+  mShared.exports = { supabase: client, anthropic: { messages: { create: async () => ({ content: [{ type: 'text', text: '{}' }] }) } } }
   mShared.loaded = true
   const abs = require.resolve(path.join(__dirname, '..', 'node_modules/@supabase/supabase-js'))
   const m = new Module(abs); m.exports = { createClient: () => client }; m.loaded = true

@@ -51,6 +51,21 @@ test('un PDF part en bloc `document`, une image en bloc `image`, avec l’étiqu
   assert.equal(c2.demandes[0].messages[0].content[0].type, 'image')
 })
 
+// ⚠ HAIKU 5.5 (décision de Thierry du 21 novembre 2026) RAISONNE AVANT DE
+// RÉPONDRE, et ce raisonnement se compte dans `max_tokens`. Avec le plafond de
+// Haiku 4.5 (900), une lecture pouvait s'arrêter après la réflexion, avant le
+// JSON : chaque facture serait « illisible ». L'effort reste celui par défaut,
+// celui qui a été mesuré au Labo IA sur les vraies factures.
+test('LE TEST QUI COMPTE : Haiku 5.5, la marge du raisonnement, l’effort par défaut, et le JSON lu après le bloc de réflexion', async () => {
+  const c = client({ model: 'claude-haiku-5-5', content: [{ type: 'thinking', thinking: '', signature: 's' }, { type: 'text', text: '{"montant_ttc": 251.5, "fournisseur_nom": "PALAIS Regina"}' }] })
+  const r = await lireDocument({ octets: JPEG, type: 'image/jpeg', compte: 'u1' }, { client: c })
+  assert.equal(r.ok, true)
+  assert.equal(r.lu.montant_ttc_cents, 25150)
+  assert.equal(c.demandes[0].model, 'claude-haiku-5-5')
+  assert.ok(c.demandes[0].max_tokens >= 900 + 3000, 'le raisonnement ne doit pas couper le JSON')
+  assert.equal(c.demandes[0].output_config, undefined, 'l’effort mesuré au Labo est celui par défaut')
+})
+
 test('la réponse est normalisée : rien d’inventé, une TVA lue à 0 reste 0', async () => {
   const c = client(texte('Voici : {"fournisseur_nom": "Orange", "montant_ht": 50, "montant_tva": 0, "montant_ttc": 50, "date_facture": "2026-13-40", "categorie": "internet_telephone"} fin'))
   const r = await lireDocument({ octets: PDF, type: 'application/pdf', compte: 'u1' }, { client: c })

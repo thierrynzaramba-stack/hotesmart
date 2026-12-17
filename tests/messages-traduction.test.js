@@ -138,8 +138,19 @@ function fauxClient (reponse) {
   }
 }
 
+// ⚠ HAIKU 5.5 RAISONNE : le premier bloc peut etre la reflexion, vide. Lu par
+// position, aucun message ne serait plus traduit dans le fil.
+test('LE TEST QUI COMPTE : traduireLot lit la reponse APRES le bloc de raisonnement ; effort bas, marge de tokens', async () => {
+  const client = fauxClient({ stop_reason: 'end_turn', content: [
+    { type: 'thinking', thinking: '', signature: 's' }, { type: 'text', text: JSON.stringify(bonne) }] })
+  const r = await T.traduireLot(lot2, { anthropic: client, timeoutMs: 20000 })
+  assert.equal(r.ok, true)
+  assert.deepEqual(client.demandes[0].corps.output_config, { effort: 'low' })
+  assert.ok(client.demandes[0].corps.max_tokens >= T.maxTokensPour(lot2) + 3000)
+})
+
 test('traduireLot : un appel, borne dans le cron (delai, aucune relance), au modele Haiku', async () => {
-  const client = fauxClient({ stop_reason: 'end_turn', content: [{ text: JSON.stringify(bonne) }] })
+  const client = fauxClient({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(bonne) }] })
   const r = await T.traduireLot(lot2, { anthropic: client, timeoutMs: 20000 })
   assert.equal(r.ok, true)
   assert.equal(r.appels, 1)
@@ -149,7 +160,7 @@ test('traduireLot : un appel, borne dans le cron (delai, aucune relance), au mod
 })
 
 test('traduireLot : une reponse coupee ou une panne est un echec du lot, sans lever', async () => {
-  const coupee = await T.traduireLot(lot2, { anthropic: fauxClient({ stop_reason: 'max_tokens', content: [{ text: '{"m1":' }] }) })
+  const coupee = await T.traduireLot(lot2, { anthropic: fauxClient({ stop_reason: 'max_tokens', content: [{ type: 'text', text: '{"m1":' }] }) })
   assert.deepEqual(coupee, { ok: false, motif: 'reponse_tronquee', appels: 1 })
   const panne = await T.traduireLot(lot2, { anthropic: fauxClient(new Error('credit epuise')) })
   assert.equal(panne.ok, false)

@@ -45,7 +45,7 @@ function faux (messages) {
 function modele (compteur) {
   return { messages: { create: async () => {
     compteur.appels++
-    return { content: [{ text: '{"signale": false, "extrait": null}' }] }
+    return { content: [{ type: 'text', text: '{"signale": false, "extrait": null}' }] }
   } } }
 }
 

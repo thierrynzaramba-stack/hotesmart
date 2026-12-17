@@ -99,7 +99,7 @@ function preparer ({
     buildKnowledgeText: (k) => { etat.knowledge = k; return k.map(x => `${x.sujet} : ${x.texte}`).join('\n') },
     loadPromptingInstructions: async (u, ref) => { etat.consignesLues = [u, ref]; return { global: 'Signer Thierry', propertyOverride: '' } },
     modeleConfigure: () => 'claude-haiku',
-    requeteClassification: (prompt, modele) => ({ model: modele, max_tokens: 1000, messages: [{ role: 'user', content: prompt }] })
+    requeteClassification: (prompt, modele, sortie = 1000) => ({ model: modele, max_tokens: sortie, messages: [{ role: 'user', content: prompt }] })
   })
   doubler('../lib/balises', { replisDuBien: () => [] })
   return etat

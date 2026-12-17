@@ -933,6 +933,12 @@ chemin qui parle au voyageur. Chiffrage d'une revalidation, sur Sonnet :
 **0,8 à 1,1 ct $** (2 500-4 000 tokens d'entrée, ~300 de sortie — estimation
 par taille de chaînes, **pas** une mesure `count_tokens`).
 
+⚠ **Mise à jour du 17 décembre 2026** : le défaut du code est désormais
+**Haiku 5.5** (décision de Thierry du 21 novembre 2026, `lib/ia/modele.js`),
+mesuré au Labo IA à 98/99 et 6 alertes sur 6. `GUESTFLOW_MODEL` reste sur
+Sonnet 5.5 en production tant que le cas des codes d'accès n'a pas été mesuré
+sur Haiku 5.5 — détail et geste de bascule : docs/kb/modele-ia.md §5.
+
 ### Dettes relevées pendant l'état des lieux, hors périmètre
 
 - `lib/alert-notify.js` — `PROPERTY_NAMES` code en dur `169567` et `209413` :

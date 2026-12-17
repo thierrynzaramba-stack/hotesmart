@@ -22,7 +22,7 @@ const client = (...textes) => {
         vus.push(req.messages[0].content)
         const t = file.length > 1 ? file.shift() : file[0]
         if (t instanceof Error) throw t
-        return { content: [{ text: t }] }
+        return { content: [{ type: 'text', text: t }] }
       },
     },
   }
@@ -103,6 +103,21 @@ test('une formule courte partagee ne declenche pas l’alarme', () => {
 })
 
 // ─── Le parcours complet ────────────────────────────────────────────────────
+// ⚠ HAIKU 5.5 RAISONNE : le premier bloc peut etre la reflexion, vide. Lu par
+// position, chaque redaction serait « ia_illisible » et l'hote ecrirait seul
+// toutes ses evaluations.
+test('LE TEST QUI COMPTE : le texte est lu APRES le bloc de raisonnement ; effort bas, marge de tokens', async () => {
+  const demandes = []
+  const c = { messages: { create: async (req) => { demandes.push(req); return { content: [
+    { type: 'thinking', thinking: '', signature: 's' }, { type: 'text', text: json('Marc a été un voyageur agréable.', 'RAS') }] } } } }
+  const r = await redigerAvis({ reponses: avec({ [PROPRETE]: NIV_BIEN }), prenom: 'Marc' }, { anthropic: c })
+  assert.strictEqual(r.motif, null)
+  assert.match(r.public_text, /Marc/)
+  assert.strictEqual(demandes[0].model, require('../lib/ia/modele').MODELE)
+  assert.deepStrictEqual(demandes[0].output_config, { effort: 'low' })
+  assert.ok(demandes[0].max_tokens >= 700 + 3000)
+})
+
 test('un sejour sans accroc rend le texte du premier coup', async () => {
   const c = client(json('Marc a été un voyageur agréable.', 'RAS'))
   const r = await redigerAvis({ reponses: avec({ [PROPRETE]: NIV_BIEN }), prenom: 'Marc' }, { anthropic: c })
