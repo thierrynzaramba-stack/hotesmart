@@ -118,3 +118,26 @@ Désormais, une plage de review part du **parent** du premier commit relu.
   image de 1000 × 4000).
 - Le lot n'ajoute aucun appel à l'ouverture de Messages ; la photo se charge
   en différé.
+
+## Étape 2 — envoyer des photos
+
+### Review 1 (17 décembre 2026)
+
+**Arbre lu** : `/home/claude/hotesmart-photos-envoi`, branche
+`messages-photos-envoi`, plage
+`d40974f7922cb0119a29bbdba82df3d2c3dfb13f..efbe064920a55dfb19819ba23d8abc7bdae76f68`
+(16 fichiers, tous dans le diff). **Sécurité : 0 constat.**
+
+| # | gravité | constat | suite |
+|---|---|---|---|
+| D1 | défaut | Course 23505 : l'import perdant ajoutait l'adresse Channex à la ligne de l'envoi (deux images) ; l'envoi perdant ne posait pas sa photo sur une ligne d'import encore sans pièce | Corrigé : la ligne gagnante se relit avec ses pièces, même règle que le doublon ; 4 tests |
+| D2 | défaut | Test à délai fixe (60 ms), rouge 2 fois sur 10 | Corrigé : attente d'une condition ; 5 passes vertes |
+| D3 | défaut | Texte en échec, photos parties quand même (photo sans légende, puis légende après) | Corrigé : les photos attendent, « Non envoyée » ; test |
+| M1 | mineur | `incertain` ignoré par la page ; aucun délai sur les appels Channex | Corrigé : « Peut-être envoyée » (incertain, 504, réponse perdue) ; 20 s par appel, délai dépassé = incertain ; tests |
+| M2 | mineur | Photo partie : plus rien dans le fil jusqu'à la relecture | Corrigé : bulle locale avec l'aperçu ; test |
+| M3 | mineur | Le test de course passait pour une autre raison | Corrigé avec D1 : le faux fait naître la ligne à l'insertion |
+| M4 | mineur | Seul l'en-tête JPEG contrôlé ; 1 Mo de Booking.com non tenu | Corrigé : fin `FF D9` exigée ; 413 au-delà de 1 Mo pour Booking.com ; palier 0,4 ; tests |
+
+Contre-épreuve : chaque correctif rougit quand on le retire (9 mutations,
+9 rouges). Les tests neufs rougissent contre `d40974f7` (41 sur 45 ; les
+4 autres sont des gardes de non-régression : « rien n'est déposé »).

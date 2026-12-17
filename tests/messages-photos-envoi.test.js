@@ -152,6 +152,12 @@ async function monter ({ conversations = [conv('B1'), conv('B2', { guestName: 'M
   }
 }
 const attendre = async (n = 10) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)) }
+// Attendre une CONDITION, jamais un delai fixe (review 1, D2 : 60 ms fixes
+// echouaient 2 fois sur 10).
+const jusqua = async (cond, max = 2000) => {
+  const fin = Date.now() + max
+  while (!cond()) { if (Date.now() > fin) throw new Error('condition jamais atteinte'); await new Promise(r => setTimeout(r, 2)) }
+}
 const taper = (v, texte) => { const z = v.doc.querySelector('[data-bind="texte"]'); z.value = texte }
 
 test('le bouton Photo : visible pour une reservation Airbnb ; absent pour une directe, un logement Beds24, ou sans droit d\'ecriture', async () => {
@@ -218,7 +224,7 @@ test('LE TEST QUI COMPTE : « Envoyer » fait partir le TEXTE D\'ABORD, puis cha
   await v.msg.ajouterPhotos(['a', 'b'], outils)
   taper(v, 'Voici le chemin')
   await v.msg.envoyer()
-  await new Promise(r => setTimeout(r, 60))
+  await jusqua(() => ordre.length === 3 && enVol === 0 && v.enAttente().length === 0)
   assert.deepEqual(ordre, ['texte:Voici le chemin', 'photo:' + donneesDe('a'), 'photo:' + donneesDe('b')])
   assert.equal(maxEnVol, 1, 'une requete a la fois')
   const photos = v.envois().filter(e => e.photo)
@@ -273,13 +279,52 @@ test('LE TEST QUI COMPTE : une photo non envoyee reste dans le fil avec « Reess
   v.fermer()
 })
 
-test('un texte qui echoue n\'empeche pas les photos de partir, et chacun garde son « Reessayer »', async () => {
-  const v = await monter({ repondre: (corps) => corps.message ? { __statut: 502, __corps: {} } : { success: true } })
+test('LE TEST QUI COMPTE : le texte echoue, les photos NE PARTENT PAS avant lui ; tout reste a reessayer, dans l\'ordre', async () => {
+  let refuserTexte = true
+  const v = await monter({ repondre: (corps) => corps.message && refuserTexte ? { __statut: 502, __corps: {} } : { success: true } })
   await v.msg.ajouterPhotos(['a'], outils)
   taper(v, 'Bonjour')
   await v.msg.envoyer(); await attendre(20)
-  assert.deepEqual(v.envois().map(e => e.photo || e.message), ['Bonjour', donneesDe('a')])
-  assert.equal(v.doc.querySelectorAll('[data-list="fil"] [data-reessayer]').length, 1, 'le texte seul reste a reessayer')
+  assert.deepEqual(v.envois().map(e => e.photo || e.message), ['Bonjour'], 'la photo ne part pas sans sa legende')
+  assert.equal(v.doc.querySelectorAll('[data-list="fil"] [data-reessayer]').length, 2, 'le texte ET la photo restent a reessayer')
+  assert.equal(v.enAttente().length, 1, 'la photo reste visible')
+  // L'hote renvoie le texte, puis la photo.
+  refuserTexte = false
+  v.doc.querySelector('[data-list="fil"] [data-reessayer="0"]').click(); await attendre(20)
+  v.doc.querySelector('[data-list="fil"] [data-reessayer]').click(); await attendre(20)
+  assert.deepEqual(v.envois().map(e => e.photo || e.message), ['Bonjour', 'Bonjour', donneesDe('a')])
+  v.fermer()
+})
+
+test('LE TEST QUI COMPTE : une photo PEUT-ETRE partie (coupure, 504, reponse perdue) le dit, au lieu de « Non envoyee »', async () => {
+  for (const reponse of [{ __statut: 502, __corps: { success: false, incertain: true } }, { __statut: 504, __corps: {} }]) {
+    const v = await monter({ repondre: () => reponse })
+    await v.msg.ajouterPhotos(['a'], outils)
+    await v.msg.envoyer(); await attendre(20)
+    const fil = v.doc.querySelector('[data-list="fil"]').textContent
+    assert.match(fil, /messages\.photo\.incertaine|Peut-être envoyée/, String(reponse.__statut))
+    assert.doesNotMatch(fil, /messages\.photo\.not_sent|Non envoyée/)
+    v.fermer()
+  }
+  // Un refus sur (le serveur ne dit pas incertain) reste « Non envoyee ».
+  const v = await monter({ repondre: () => ({ __statut: 422, __corps: { motif: 'photo_indisponible' } }) })
+  await v.msg.ajouterPhotos(['a'], outils)
+  await v.msg.envoyer(); await attendre(20)
+  assert.match(v.doc.querySelector('[data-list="fil"]').textContent, /messages\.photo\.not_sent|Non envoyée/)
+  v.fermer()
+})
+
+test('une photo partie reste visible tout de suite (bulle locale), en attendant sa ligne du coeur', async () => {
+  const v = await monter()
+  await v.msg.ajouterPhotos(['a'], outils)
+  await v.msg.envoyer(); await attendre(20)
+  const locales = v.msg.etat.conversations[0].messages.filter(m => m._local)
+  assert.equal(locales.length, 1)
+  assert.equal(locales[0].body, '')
+  assert.equal(v.enAttente().length, 0, 'plus en attente : partie')
+  const imgs = [...v.doc.querySelectorAll('[data-list="fil"] .bulle__photo--partie img')]
+  assert.equal(imgs.length, 1)
+  assert.equal(imgs[0].getAttribute('src'), 'data:image/jpeg;base64,' + donneesDe('a'))
   v.fermer()
 })
 

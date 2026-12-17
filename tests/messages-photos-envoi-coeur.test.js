@@ -240,8 +240,50 @@ test('la ligne d\'un AUTRE compte ne recoit jamais la photo', async () => {
   assert.equal(sb.journal.depots.length, 0)
 })
 
-test('course perdue (23505) : la ligne gagnante est celle d\'un autre passage, la photo envoyee n\'y est pas posee', async () => {
-  const sb = faux([], { insertErreur: { code: '23505', message: 'unique' } })
+// La course (23505) : la ligne existe au moment de l'INSERT, pas au moment de
+// la recherche. Le faux la fait apparaitre a l'insertion.
+function course (gagnante) {
+  const lignes = []
+  const sb = faux(lignes, { insertErreur: { code: '23505', message: 'unique' } })
+  const de = sb.from
+  sb.from = (t) => {
+    const q = de(t)
+    if (t === 'messages') {
+      const ins = q.insert
+      q.insert = (row) => { lignes.push({ _table: 'messages', ...gagnante }); return ins(row) }
+    }
+    return q
+  }
+  return sb
+}
+
+test('LE TEST QUI COMPTE : course perdue par l\'ENVOI contre un import qui a lu la photo : pas de seconde photo', async () => {
+  const sb = course(ligne({ id: MSG, provider_msg_id: 'msg-envoye', pieces: [{ source_url: URL_CHANNEX }] }))
+  const r = await recordMessage({ supabase: sb, ...envoi() })
+  assert.equal(r.reason, 'race_23505')
+  assert.equal(sb.journal.depots.length, 0)
+  assert.equal(piecesInserees(sb).length, 0)
+})
+
+test('LE TEST QUI COMPTE : course perdue par l\'ENVOI contre un import qui a lu le message SANS photo : la photo envoyee s\'y pose (review 1, D1)', async () => {
+  const sb = course(ligne({ id: MSG, provider_msg_id: 'msg-envoye', pieces: [] }))
+  const r = await recordMessage({ supabase: sb, ...envoi() })
+  assert.equal(r.reason, 'race_23505')
+  assert.equal(r.piece, 'copiee')
+  assert.equal(piecesInserees(sb)[0].message_id, MSG)
+})
+
+test('LE TEST QUI COMPTE : course perdue par l\'IMPORT contre la ligne de l\'envoi : l\'adresse Channex n\'y est pas ajoutee (review 1, D1)', async () => {
+  const sb = course(ligne({ id: MSG, provider_msg_id: 'msg-envoye', pieces: [{ source_url: 'envoi:' + DEPOT }] }))
+  const r = await recordMessage({ supabase: sb, userId: USER, provider: 'channex', propertyId: 'bien-1',
+    bookingId: RESA, direction: 'outbound', sender: 'host', body: '', providerMsgId: 'msg-envoye',
+    sentAt: '2026-12-17T10:00:00.000Z', pieces: [URL_CHANNEX] })
+  assert.equal(r.reason, 'race_23505')
+  assert.equal(sb.journal.upserts.length, 0)
+})
+
+test('course perdue, ligne gagnante d\'un AUTRE compte : introuvable dans ce compte, rien n\'est pose', async () => {
+  const sb = course(ligne({ id: MSG, user_id: '11111111-2222-3333-4444-555555555555', provider_msg_id: 'msg-envoye', pieces: [] }))
   const r = await recordMessage({ supabase: sb, ...envoi() })
   assert.equal(r.reason, 'race_23505')
   assert.equal(sb.journal.depots.length, 0)

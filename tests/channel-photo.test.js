@@ -22,7 +22,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const Module = require('node:module')
 
-const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 9)])
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 9), Buffer.from([0xff, 0xd9])])
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200, 1)])
 const B64 = JPEG.toString('base64')
 
@@ -104,6 +104,20 @@ test('un refus en corps (200 + errors) a l\'envoi n\'est pas un succes', async (
   assert.equal(r.success, false)
   assert.equal(r.etape, 'envoi')
   assert.equal(r.incertain, false)
+})
+
+test('les deux appels sont BORNES dans le temps, et un delai depasse a l\'envoi est incertain (review 1, M1)', async () => {
+  const signaux = []
+  partenaire((url, corps) => {
+    if (url.endsWith('/attachments')) return reponse(200, DEPOT_OK)
+    const e = new Error('delai'); e.name = 'TimeoutError'; throw e
+  })
+  const f = global.fetch
+  global.fetch = async (url, opts) => { signaux.push(!!(opts && opts.signal)); return f(url, opts) }
+  const r = await channex.sendPhoto({}, { bookingId: 'resa-1', photoBase64: B64 })
+  assert.deepEqual(signaux, [true, true], 'chaque appel porte un delai')
+  assert.equal(r.etape, 'envoi')
+  assert.equal(r.incertain, true)
 })
 
 test('un depot sans identifiant n\'envoie rien', async () => {
@@ -258,17 +272,33 @@ test('le type est lu dans les OCTETS : un PNG, un texte deguise ou un base64 inv
     assert.equal(res.statut, statut, String(photo).slice(0, 20))
     assert.equal(journal.photos.length, 0)
   }
+  // L'en-tete d'un JPEG ne suffit pas : sans sa fin (FF D9), ce n'est pas une photo (review 1, M4).
+  remise()
+  const tete = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('<script>alert(1)</script> et la suite')])
+  assert.equal((await poster(corpsPhoto({ photo: tete.toString('base64') }))).statut, 415)
+  assert.equal(journal.photos.length, 0)
+})
+
+test('Booking.com : au-dela de 1 Mo, refus clair au lieu d\'une perte chez eux ; Airbnb accepte jusqu\'a 3 Mo', async () => {
+  const lourde = Buffer.concat([JPEG.subarray(0, 4), Buffer.alloc(1024 * 1024 + 10), Buffer.from([0xff, 0xd9])]).toString('base64')
+  remise()
+  garde = gardeOk({ booking: { ...RESA, snapshot: { source: 'BookingCom' } } })
+  const res = await poster(corpsPhoto({ photo: lourde }))
+  assert.equal(res.statut, 413)
+  assert.equal(journal.photos.length, 0)
+  remise()
+  assert.equal((await poster(corpsPhoto({ photo: lourde }))).statut, 200, 'Airbnb')
 })
 
 test('une photo trop lourde est refusee (avant ou apres decodage), rien ne part', async () => {
   remise()
-  const trop = Buffer.concat([JPEG, Buffer.alloc(3 * 1024 * 1024)]).toString('base64')
+  const trop = Buffer.concat([JPEG.subarray(0, 4), Buffer.alloc(3 * 1024 * 1024), Buffer.from([0xff, 0xd9])]).toString('base64')
   const res = await poster(corpsPhoto({ photo: trop }))
   assert.ok([400, 413].includes(res.statut))
   assert.equal(journal.photos.length, 0)
   // Juste sous la limite : elle part.
   remise()
-  const juste = Buffer.concat([JPEG, Buffer.alloc(3 * 1024 * 1024 - JPEG.length - 3)]).toString('base64')
+  const juste = Buffer.concat([JPEG.subarray(0, 4), Buffer.alloc(3 * 1024 * 1024 - 9), Buffer.from([0xff, 0xd9])]).toString('base64')
   assert.equal((await poster(corpsPhoto({ photo: juste }))).statut, 200)
 })
 

@@ -1263,6 +1263,7 @@
   "messages.photo.choisir": "Añadir fotos",
   "messages.photo.retirer": "Quitar esta foto",
   "messages.photo.not_sent": "No enviada",
+  "messages.photo.incertaine": "Quizá enviada: compruebe la conversación antes de reintentar",
   "messages.photo.max": "{n} fotos como máximo por envío: las demás no se han añadido.",
   "messages.photo.illisible": "No se ha podido leer esta foto. Pruebe con una foto en JPEG.",
   "messages.part_bientot": "Sale en cualquier momento",

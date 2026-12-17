@@ -29,6 +29,7 @@ const { normaliserOta } = require('../lib/canaux-du-bien')
 // Vercel (4,5 Mo) — au-dela, la plateforme refuserait avant nous, sans un mot.
 const PHOTO_MAX_OCTETS = 3 * 1024 * 1024
 const PHOTO_MAX_BASE64 = Math.ceil(PHOTO_MAX_OCTETS / 3) * 4
+const PHOTO_MAX_BOOKING = 1024 * 1024
 // Les canaux dont Channex porte la messagerie (doc Channex, Messages : « only
 // these 3 channels are supported currently »).
 const OTA_PHOTO = new Set(['airbnb', 'booking', 'expedia'])
@@ -175,7 +176,11 @@ async function envoyerPhoto (res, garde, { bookingId, photo, origine }) {
     // Le TYPE LU DANS LES OCTETS, jamais un nom de fichier : la page envoie du
     // JPEG, et c'est ce que l'on depose chez Channex et dans le coeur.
     const type = typeDeLImage(octets)
-    if (!type || type.mime !== 'image/jpeg') {
+    // Et sa FIN (review 1, M4) : un JPEG se termine par FF D9 — ce que rend
+    // toujours la toile du navigateur. Un contenu qui n'en a que l'en-tete
+    // n'est pas une photo.
+    const finJpeg = octets.length >= 4 && octets[octets.length - 2] === 0xff && octets[octets.length - 1] === 0xd9
+    if (!type || type.mime !== 'image/jpeg' || !finJpeg) {
       return res.status(415).json({ success: false, motif: 'pas_une_photo', error: 'Format de photo refuse' })
     }
     const snap = (garde.booking && garde.booking.snapshot) || {}
@@ -190,6 +195,11 @@ async function envoyerPhoto (res, garde, { bookingId, photo, origine }) {
         error: 'Les photos ne partent que vers un voyageur Airbnb, Booking.com ou Expedia.' })
     }
 
+    // Booking.com refuse une piece de plus de 1 Mo (doc Booking, Messaging
+    // API) : on le dit a l'hote au lieu de la laisser se perdre chez eux.
+    if (normaliserOta(snap.source) === 'booking' && octets.length > PHOTO_MAX_BOOKING) {
+      return res.status(413).json({ success: false, motif: 'trop_lourde', error: 'Photo trop lourde pour Booking.com' })
+    }
     const r = await getProvider('channex').sendPhoto({}, {
       bookingId, photoBase64: octets.toString('base64'), fileName: 'photo.jpg', fileType: 'image/jpeg'
     })

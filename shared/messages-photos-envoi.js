@@ -15,7 +15,7 @@ export const QUALITE_JPEG = 0.85
 // Une photo tres detaillee peut depasser a 0,85 : on redescend la qualite,
 // par paliers, jusqu'a passer sous ce poids.
 export const OCTETS_VISES = 900 * 1024
-const QUALITES = [QUALITE_JPEG, 0.7, 0.55]
+const QUALITES = [QUALITE_JPEG, 0.7, 0.55, 0.4]
 // Le poids des octets d'un base64 (sans en-tete).
 export const octetsDuBase64 = (b64) => Math.floor(String(b64 || '').replace(/=+$/, '').length * 3 / 4)
 

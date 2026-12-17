@@ -267,12 +267,21 @@ l'étape 1). **Aucune migration** : la table et l'espace de l'étape 1 suffisent
   - les vignettes appartiennent à **leur fil** : changer de voyageur ne les
     emporte pas, et elles attendent au retour ;
   - un échec laisse la photo dans le fil avec « Non envoyée · Réessayer », qui
-    renvoie la même photo ;
+    renvoie la même photo ; si le texte du même envoi échoue, les photos ne
+    partent pas avant lui (elles attendent, « Non envoyée ») ;
+  - une photo **peut-être partie** (coupure après l'envoi, fonction coupée,
+    réponse perdue) le dit : « Peut-être envoyée : vérifiez dans la
+    conversation avant de réessayer » ;
+  - une photo partie reste visible aussitôt (bulle locale), jusqu'à sa ligne
+    du cœur ;
   - une photo illisible (HEIC dans Chrome) est écartée, et la page le dit.
 - **Serveur** (`api/channel-message.js`, même endpoint et même garde que le
   texte) :
   - une requête porte un texte **ou** une photo, jamais les deux ;
-  - la photo est contrôlée par ses octets (JPEG seulement, 3 Mo au plus) ;
+  - la photo est contrôlée par ses octets (JPEG, en-tête et fin ; 3 Mo au
+    plus, 1 Mo pour Booking.com, qui refuse au-delà) ;
+  - chaque appel à Channex est borné à 20 s ; un délai dépassé à l'envoi est
+    incertain ;
   - refus 422 hors Airbnb/Booking.com/Expedia, hors logement Channex, ou quand
     le logement désigné n'est pas celui de la réservation ;
   - envoi chez Channex en deux appels (`lib/channels/channex.js`, `sendPhoto`) :
@@ -300,8 +309,9 @@ l'étape 1). **Aucune migration** : la table et l'espace de l'étape 1 suffisent
   l'import l'apporterait au passage suivant (journal :
   « photo envoyée sans identifiant de message »).
 - **« Réessayer » après une coupure à l'envoi** peut envoyer la photo deux
-  fois, comme pour un texte aujourd'hui.
+  fois. La page le dit (« Peut-être envoyée »), sans l'empêcher.
 - **Taille d'une photo chez Booking.com** : leur API limite une pièce à 1 Mo.
   Une photo réduite à 1 600 px en JPEG 0,85 pèse en général 300 à 700 Ko ;
-  au-delà de 900 Ko, la page redescend la qualité (0,7 puis 0,55). Le poids
-  réel est à regarder à la recette.
+  au-delà de 900 Ko, la page redescend la qualité (0,7, 0,55, puis 0,4), et
+  le serveur refuse au-delà de 1 Mo pour Booking.com. Le poids réel est à
+  regarder à la recette.

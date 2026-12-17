@@ -245,7 +245,9 @@ const originauxAffiches = new Set()
 // reponse IA », tests/delai-reponse-ia-messages.test.js).
 function contenuDeBulle (m) {
   // Les photos d'abord, puis le texte (un message sans texte n'a que sa photo).
-  const photos = htmlDesPieces(m && m.pieces, { esc, t })
+  // Une photo que la page vient d'envoyer : son apercu, en attendant sa ligne
+  // du coeur (spec-messages-photos.md §5).
+  const photos = m && m._local && m._apercu ? htmlPhotoEnAttente({ apercu: m._apercu }, true) : htmlDesPieces(m && m.pieces, { esc, t })
   const trad = m && m.traduction && typeof m.traduction.texte === 'string' && m.traduction.texte.trim() ? m.traduction : null
   if (!trad) return photos + esc((m && m.body) || '')
   const cle = cleDeZone(m)
@@ -840,7 +842,7 @@ function renderFil () {
     + (etat.envois.get(String(c.bookId)) || []).map((e, i) => `
       <div class="bulle bulle--hote${e.etatEnvoi === 'echec' ? ' bulle--echec' : ''}">${e.photo ? htmlPhotoEnAttente(e.photo) : esc(e.texte)}</div>
       <span class="bulle-meta">${e.etatEnvoi === 'echec'
-        ? `<span class="msg-echec">${esc(t(e.photo ? 'messages.photo.not_sent' : 'messages.not_sent'))}</span> · <button type="button" class="link caption msg-reessayer" data-reessayer="${i}">${esc(t('messages.retry'))}</button>`
+        ? `<span class="msg-echec">${esc(t(e.photo ? (e.incertaine ? 'messages.photo.incertaine' : 'messages.photo.not_sent') : 'messages.not_sent'))}</span> · <button type="button" class="link caption msg-reessayer" data-reessayer="${i}">${esc(t('messages.retry'))}</button>`
         : esc(t('messages.sending'))}</span>`).join('')
   // Le fil vide d'une reservation directe (spec messages-reservation-directe
   // §5.3) : une ligne dit ou partira le message. SANS l'adresse : les
@@ -1020,6 +1022,8 @@ async function lancerEnvoi (c, entree) {
   try {
     const origine = entree.valideTache ? 'ia_modifiee' : 'hote'
     await posterMessage(c, entree.texte, origine)
+    // Parti : les photos du meme geste peuvent suivre (spec-messages-photos §5).
+    entree.partie = true
     // Information manquante : la réponse rédigée depuis la carte est PARTIE, la
     // tâche se clôt (spec §2 A). Seulement l'entrée née de ce geste — jamais le
     // « Réessayer » d'un vieux message du même fil.
@@ -1115,7 +1119,7 @@ async function envoyer () {
   // ⚠ LE TEXTE PART D'ABORD, LES PHOTOS ENSUITE (spec §5). `saisieRemplieAilleurs`
   // a deja rendu plus haut si le texte etait d'un autre fil : les photos de
   // CE fil, elles, attendent dans leurs vignettes.
-  if (photos.length && !etat.photosEnPreparation) lancerPhotos(c, photos, envoiDuTexte)
+  if (photos.length && !etat.photosEnPreparation) lancerPhotos(c, photos, envoiDuTexte, entree)
 }
 function reessayer (c, index) {
   const entree = (etat.envois.get(String(c.bookId)) || [])[index]
@@ -1131,7 +1135,8 @@ function reessayer (c, index) {
 // avec « Non envoyee · Reessayer » : rien n'est perdu.
 // Une adresse d'apercu ne vient que de la reduction : `data:image/jpeg`.
 // Le gabarit d'une bulle tient sur UNE ligne (il se rend en `pre-wrap`).
-const htmlPhotoEnAttente = (p) => `<span class="bulle__photos"><span class="bulle__photo bulle__photo--envoi"><img src="${esc(apercuSur(p.apercu))}" alt="${esc(t('messages.photo.alt'))}"></span></span>`
+// `partie` : la bulle locale d'une photo partie, qui attend sa ligne du coeur.
+const htmlPhotoEnAttente = (p, partie = false) => `<span class="bulle__photos"><span class="bulle__photo ${partie ? 'bulle__photo--partie' : 'bulle__photo--envoi'}"><img src="${esc(apercuSur(p.apercu))}" alt="${esc(t('messages.photo.alt'))}"></span></span>`
 const apercuSur = (u) => (/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(String(u || '')) ? u : '')
 function peindrePhotosChoisies (c) {
   const btn = $('[data-bind="photo"]')
@@ -1187,29 +1192,48 @@ function retirerPhotoChoisie (index) {
 }
 // Les photos quittent les vignettes et deviennent des envois du fil, puis
 // partent l'une apres l'autre — apres le texte quand il y en a un (`avant`).
-async function lancerPhotos (c, photos, avant) {
+async function lancerPhotos (c, photos, avant, entreeTexte = null) {
   const k = String(c.bookId)
   etat.photosChoisies.delete(k)
   const entrees = photos.map(p => ({ photo: p, etatEnvoi: 'en_cours' }))
   envoisDe(c.bookId).push(...entrees)
   if (String(etat.ouverte) === k) { peindrePhotosChoisies(c); renderFil() }
-  try { await avant } catch (err) { /* l'echec du texte est deja montre ; les photos partent */ }
+  try { await avant } catch (err) { /* l'echec du texte est montre par son entree */ }
+  // ⚠ LE TEXTE N'EST PAS PARTI : LES PHOTOS NE PARTENT PAS AVANT LUI (review 1,
+  // D3). Le voyageur recevrait la photo sans sa legende, puis la legende apres.
+  // Elles restent dans le fil, « Non envoyee · Reessayer » : l'hote renvoie le
+  // texte, puis les photos.
+  if (entreeTexte && !entreeTexte.partie) {
+    for (const e of entrees) e.etatEnvoi = 'echec'
+    if (String(etat.ouverte) === k) renderFil()
+    return
+  }
   for (const e of entrees) await lancerEnvoiPhoto(c, e)
 }
 async function lancerEnvoiPhoto (c, entree) {
   entree.etatEnvoi = 'en_cours'
+  entree.incertaine = false
   const k = String(c.bookId)
   if (String(etat.ouverte) === k) renderFil()
   try {
     await appel('/api/channel-message', { bookingId: c.bookId, propertyId: c.propertyId || null,
       photo: entree.photo.donnees, origine: 'hote' })
-    // Partie : la bulle definitive viendra du coeur, avec sa photo deja copiee.
     const liste = envoisDe(c.bookId)
     const i = liste.indexOf(entree)
     if (i >= 0) liste.splice(i, 1)
+    // Partie : une bulle locale la montre tout de suite (review 1, M2) ; la
+    // ligne du coeur la remplacera, avec sa photo deja copiee.
+    const maintenant = new Date().toISOString()
+    c.messages.push({ direction: 'outbound', body: '', sent_at: maintenant, kind: 'message', origine: 'hote', _local: true, _apercu: entree.photo.apercu })
+    c.lastTime = maintenant
   } catch (err) {
     logger.error('Messages', 'envoi photo', err)
     entree.etatEnvoi = 'echec'
+    // ⚠ PEUT-ETRE PARTIE (review 1, M1) : le serveur l'a dit (coupure apres
+    // l'envoi), la plateforme a coupe la fonction (504), ou la reponse s'est
+    // perdue en route (pas de statut). « Reessayer » pourrait l'envoyer deux
+    // fois : la page le dit.
+    entree.incertaine = !!(err && ((err.body && err.body.incertain === true) || err.status === 504 || err.status == null))
   }
   if (String(etat.ouverte) === k) renderFil()
   renderListe()
