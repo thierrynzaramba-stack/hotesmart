@@ -2441,3 +2441,85 @@ production sur La bulle : un autre logement, une autre base — les deux mesures
 ne se soustraient pas. Le surcoût se lit donc dans la même réponse, avec et
 sans les champs du lot.
 
+### 20.14 Étape 3, la page : ce qui est livré (17 décembre 2026)
+
+Tout dans `shared/yield-evenements-rendu.js` (module commun ordinateur et
+téléphone), sans un appel de plus :
+- **la ligne « C »** de chaque nuit, **dernière de la pile**, sous les années
+  passées : « 128 € · 63 % » (médiane, part indisponible arrondie) ; « 63 % »
+  seul sans médiane ; vide sur une nuit non couverte. **Grise** (`--surface-2`,
+  lettre sur `--line`), jamais une couleur de niveau ni de séjour — un test le
+  garde. ⚠ **La lettre « C » ne s'écrit que le lundi**, comme l'année des autres
+  lignes (registre §1 : la ligne se lit sur la semaine) — à valider en recette ;
+- **le survol** (`title`) et, au toucher, **le détail de la nuit** (le
+  téléphone n'a pas de survol) disent la phrase entière : « Mes 8 comparables ·
+  prix médian affiché 128 € (95 €–160 €) · 63 % indisponibles (réservées,
+  fermées ou bloquées par un séjour minimum) · vous êtes plus cher · relevé le
+  5 décembre » ; le nom accessible de la case la porte aussi ;
+- **le verdict** (C3) : écart du **prix en vente** à la médiane — le ✎
+  (`nuits[].prix_hote`) s'il existe, sinon le prix du moteur (`nuits[].prix`),
+  décision de Thierry du 17 décembre 2026 (§20.15) —, strictement sous −8 %
+  « moins cher », strictement au-dessus de +8 % « plus cher », sinon « dans le
+  marché » ; **prix inconnu, ou ✎ illisibles (`prix_hote_illisibles`) : pas de
+  verdict** ;
+- **la pastille** « Mes comparables (8) · relevé le 5 déc. » (ou « · pas encore
+  relevé »), clé `comparables`, allumée par défaut, gardée par personne comme
+  celles des années ; sans année passée, elle tient la barre seule ;
+- **les quatre cas de la réponse**, dans l'ordre de §20.5 : panne → une phrase,
+  ni ligne ni pastille ; `comparables_choisis === 0` → ni ligne ni pastille, et
+  « Aucun comparable choisi pour ce logement. Choisir vos comparables » (lien
+  vers `/apps/yield/comparables?bien=…`) ; choisis mais pas encore relevés →
+  pastille « pas encore relevé » et lignes vides ; **champs absents** (écran
+  sans nuits, cache d'une version d'avant) → **rien**, jamais « aucun choisi » ;
+- **relevé de plus de 45 jours** (strictement) : « Vos comparables ont été
+  relevés le 20 septembre, il y a plus de 45 jours : leurs prix ont pu changer
+  depuis. » — l'âge se compte depuis `aujourdhui` de la réponse, pas l'horloge
+  du navigateur ;
+- **depuis le cache** : la ligne C reste (ce ne sont pas des réservations,
+  `pourLeCache` les garde) ; sans les séjours, la pile ne porte qu'elle ;
+- i18n fr, en, es (`yfe.comp_*`, `yfe.couche_comparables*`) ; la légende des
+  pastilles devient « Ce qui s'affiche sous chaque nuit ».
+
+**Performance** : aucun appel ni requête de plus (le test de budget de la page
+reste à 1 appel d'écran) ; les octets sont ceux de l'étape 2 (§20.13).
+
+
+### 20.15 Review de l'étape 3 (17 décembre 2026)
+
+Review de `24bc1ab19b6ca6606a374b06b2935ccb49a9c26f` (la page) — arbre
+`/home/claude/hotesmart-4c3`, branche `yf-evenements-4c-etape3`, plage
+`d40974f7922cb0119a29bbdba82df3d2c3dfb13f..24bc1ab19b6ca6606a374b06b2935ccb49a9c26f`
+(7 fichiers). Tous les fichiers cités par la review figurent dans le diff. **Aucun
+constat de sécurité** : tout ce qui entre dans le HTML passe par `esc` (titre,
+texte de la case, nom accessible, détail) ; le lien est un chemin fixe plus
+`encodeURIComponent(data.bien)`, essayé avec `"><script>` ; les classes et
+`data-couche` sont des constantes ; les comparables et le lien viennent de la
+même réponse que `data.bien`. Vérifié sans défaut : l'ordre des quatre états,
+l'âge du relevé compté depuis `aujourdhui`, la bascule `data-couche="comparables"`
+(acceptée par `COUCHES` côté serveur), `rendreCouches` identique avec des années,
+l'i18n (3133 clés, variables identiques, pluriels ICU). Cinq constats, corrigés
+sans nouvelle review :
+
+| # | constat | correctif |
+|---|---|---|
+| 1 | **défaut réel** : un jour hors période (avant `aujourdhui`, après la fenêtre) gardait les lignes de ses séjours mais pas la ligne C ; la pile étant posée au fond de la case, toutes ses lignes descendaient d'un cran, et une barre de séjour qui le traversait faisait une marche. Un lundi hors période faisait perdre la lettre « C » à la semaine. Cas réel ce jour : Noël commence le samedi 19, sa première semaine part du lundi 14 | la ligne reste, **vide et muette** (`yfe-sejour--comp-hors` : pas de texte, pas de survol, rien dans le nom de la case), avec la lettre le lundi ; éteinte avec la couche |
+| 2 | les tests ne tenaient pas les seuils : seuil à 15 %, bornes non strictes, écart rapporté au prix, 47 jours restaient verts | quatre nuits aux bornes (92 €, 108 €, 91 €, 109 € contre une médiane de 100 €) et un relevé de 46 jours |
+| 3 | « sous les années passées » n'était pas éprouvé : sans séjours, la pile ne portait que cette année | un test sur le banc avec des séjours de trois années : pile `a0, a1, a2, C` sur chaque nuit |
+| 4 | la pastille allumée, remplie de `--line`, se lisait plus éteinte qu'allumée | remplie à l'encre (`--ink`, la maquette) ; l'état éteint, plus spécifique, l'emporte toujours |
+| 5 | « toutes les années sont affichées » devenait inexact (les comparables sont une couche) | « tout est affiché », en fr, en, es ; l'assertion de `tests/yf-ecran-evenements-sejours-page.test.js` suit |
+
+**Question de la review, tranchée par Thierry le 17 décembre 2026** : le
+verdict comparait `nuits[].prix`, le prix du moteur ; sur une nuit au prix posé
+à la main (✎, `prix_hote`), le voyageur voit le ✎ (moteur 140 €, ✎ 180 €,
+médiane 175 € : la page disait « moins cher »). **Le verdict compare le prix en
+vente** : le ✎ s'il existe, sinon le prix du moteur ; ✎ illisibles, pas de
+verdict. ⚠ Limite connue : `prix_hote` n'est servi que sur un bien PILOTÉ
+(dette 22) ; sur un bien non piloté, le prix en vente est celui du calendrier,
+et le verdict compare encore la prédiction du moteur.
+
+Après correctifs : 16 tests dans le fichier neuf ; les six mutations de la
+review rougissent (seuil, bornes non strictes, écart rapporté au prix,
+47 jours, ligne C sous cette année, jour hors période sans ligne) ; contre
+`24bc1ab` les tests des jours hors période et du prix en vente rougissent ;
+horloge décalée J+5, 60, 400 sans rouge sur les deux fichiers de la page ;
+suite complète 11351/11351.
