@@ -974,7 +974,10 @@ function renderGrilleMobile () {
       ? `<p class="muted">${esc(t('cal.all_reduced'))}</p>` : ''
     return
   }
-  const moisTitre = dateIntl(`${etat.annee}-${String(etat.mois + 1).padStart(2, '0')}-01`, langue(), { month: 'long', year: 'numeric' })
+  // ⚠ UNE SEULE MAJUSCULE, EN TÊTE (dette 207) : le CSS `capitalize` en mettait
+  // une à chaque mot, et l'espagnol écrit « diciembre de 2026 ».
+  const moisLong = dateIntl(`${etat.annee}-${String(etat.mois + 1).padStart(2, '0')}-01`, langue(), { month: 'long', year: 'numeric' })
+  const moisTitre = moisLong.charAt(0).toLocaleUpperCase(langue()) + moisLong.slice(1)
   zone.innerHTML = `<div class="cal-mois__tete">
     <div class="cal-mois__nav">
       <button type="button" class="btn btn--secondary btn--icon" data-mois-nav="-1" aria-label="${esc(t('cal.prev'))}">${icone('i-chevron', 'icon cal-chevron-g')}</button>

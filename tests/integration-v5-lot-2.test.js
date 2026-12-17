@@ -327,7 +327,7 @@ test('LE TEST QUI COMPTE : le calendrier commun parle la langue de l hôte, et l
     return { titre: c.querySelector('h3').textContent, entete: [...c.querySelectorAll('.tc-mjsem')].map(x => x.textContent).join(''), legende: c.querySelector('.tc-legende-simple').textContent, cas: c.querySelector('.tc-case').getAttribute('aria-label'), badge: m.badge('pic') }
   }
   const avant = rendre(null)
-  assert.deepEqual(avant, { titre: 'octobre 2026', entete: 'LMMJVSD', legende: 'Creux (marché faible)Modéré (marché normal)Favorable (bon moment)Pic (très forte demande)', cas: '5 octobre 2026 : Pic, Fête', badge: avant.badge })
+  assert.deepEqual(avant, { titre: 'Octobre 2026', entete: 'LMMJVSD', legende: 'Creux (marché faible)Modéré (marché normal)Favorable (bon moment)Pic (très forte demande)', cas: '5 octobre 2026 : Pic, Fête', badge: avant.badge })
   assert.match(avant.badge, />Pic<\/span>$/)
   // En français par le dictionnaire : le même rendu, au caractère.
   assert.deepEqual(rendre('fr'), avant)
@@ -337,7 +337,8 @@ test('LE TEST QUI COMPTE : le calendrier commun parle la langue de l hôte, et l
   assert.equal(en.legende, 'Low (weak market)Moderate (normal market)Favourable (good time)Peak (very strong demand)')
   assert.equal(en.cas, 'October 5, 2026: Peak, Fête', 'la ponctuation de la langue (constat 6 de la review)')
   assert.match(en.badge, />Peak<\/span>$/)
-  assert.match(rendre('es').titre, /octubre/)
+  // Une seule majuscule, en tête (dette 207) : jamais « Octubre De 2026 ».
+  assert.equal(rendre('es').titre, 'Octubre de 2026')
 })
 
 test('LE TEST QUI COMPTE (sécurité, constat 2 de la review) : chaque texte venu du serveur reste du texte — rendu COMPLET des trois écrans, pièges partout', async () => {

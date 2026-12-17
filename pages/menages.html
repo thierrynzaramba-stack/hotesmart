@@ -2245,8 +2245,13 @@ function htmlCalendrier () {
     if (!parMois.has(m)) parMois.set(m, [])
     parMois.get(m).push(j)
   }
-  const nomMois = (m) => new Intl.DateTimeFormat(langue(), { month: 'long', year: 'numeric', timeZone: 'UTC' })
-    .format(new Date(m + '-01T12:00:00Z'))
+  // ⚠ UNE SEULE MAJUSCULE, EN TÊTE (dette 207) : le CSS `capitalize` en mettait
+  // une à chaque mot, et l'espagnol écrit « diciembre de 2026 ».
+  const nomMois = (m) => {
+    const s = new Intl.DateTimeFormat(langue(), { month: 'long', year: 'numeric', timeZone: 'UTC' })
+      .format(new Date(m + '-01T12:00:00Z'))
+    return s.charAt(0).toLocaleUpperCase(langue()) + s.slice(1)
+  }
   const grille = (m, liste) => {
     // Lundi en premier : `getUTCDay()` rend 0 = dimanche.
     const premier = new Date(m + '-01T12:00:00Z').getUTCDay()
