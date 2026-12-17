@@ -53,7 +53,7 @@ const { contexteDEcran } = require('../../lib/require-permission')
 const { refsDuPerimetre, peutLire, estTitulaireDuCompte } = require('../../lib/permissions')
 const { UUID_RE } = require('../../lib/require-permission')
 const { colonneAbsente } = require('../../lib/colonne-absente')
-const { readStatus } = require('../../lib/bookings-snapshot-status')
+const { readStatus, isActiveStatus } = require('../../lib/bookings-snapshot-status')
 const {
   arriveesProches, verdictDuCode, codesParReservation, lireLesCodes
 } = require('../../lib/ecran/etat-du-code')
@@ -231,6 +231,13 @@ module.exports = async (req, res) => {
 
   const jour = jourParis(0)
   const demain = jourParis(1)
+  // La fenetre des sejours de la page d'accueil (`/api/menages?to=+400`),
+  // reprise pour completer le depart des taches (voir `completerDeparts`).
+  // Calculee depuis `jour`, SANS relire l'horloge (meme raison que `demain`).
+  const finSejours = (() => {
+    const [a, m, j] = jour.split('-').map(Number)
+    return new Date(Date.UTC(a, m - 1, j + 400)).toISOString().slice(0, 10)
+  })()
 
   // ⚠ LE MOIS DEMANDE SE VALIDE, IL NE SE PREND PAS TEL QUEL. Le selecteur de
   // l'ecran envoie `?mois=YYYY-MM` ; par defaut, le mois courant A PARIS — le
@@ -379,7 +386,71 @@ module.exports = async (req, res) => {
     // fois. Le plafond reste — l'ecran n'affiche pas 222 cartes — mais il
     // s'annonce, et l'ecran pourra dire « 200+ » plutot qu'un nombre faux.
     if ((data || []).length >= TACHES_MAX) tronquees.push('taches')
-    return data || []
+    const taches = data || []
+    // ⚠ SANS LE DROIT `menages`, LA PAGE NE LIT PAS LES SEJOURS, et son repli
+    // (`tachesOuvertes`, shared/aujourdhui.js) ne garde une tache que par sa
+    // propre colonne `departure`. Or plusieurs writers creent des taches SANS
+    // elle (code d'acces a transmettre, code a valider, alertes) : un membre
+    // `messages: read` / `menages: none` les perdait de « A valider », alors
+    // que le titulaire les voit — par la reservation (decision de Thierry du
+    // 17 decembre 2026 : le membre voit exactement les memes taches).
+    // On complete donc le depart ICI, pour ce membre SEUL : le titulaire lit
+    // les sejours, et la lecture de plus ne lui coute rien.
+    if (!droits.menages && taches.some(t => !t.departure && t.book_id != null)) {
+      await completerDeparts(taches)
+    }
+    return taches
+  }
+
+  // Le depart d'une tache qui n'en porte pas, pris dans le COEUR — la meme
+  // regle que les sejours que lit la page du titulaire (`api/menages.js`) :
+  // reservation ACTIVE (lecteur canonique, provider du bien en defaut), depart
+  // dans la fenetre [aujourd'hui, +400 j], cle composite bien + reservation,
+  // puis la reservation seule (`enCoursSansBien` de `tachesOuvertes`).
+  // Un depart qui ne se trouve pas laisse la tache telle quelle : c'est l'etat
+  // d'avant, jamais une date inventee. Une lecture en echec se NOMME.
+  const SEJOURS_MAX = 1000
+  const completerDeparts = async (taches) => {
+    const manquantes = taches.filter(t => !t.departure && t.book_id != null)
+    const ids = [...new Set(manquantes.map(t => String(t.book_id)))]
+    let qSejours = supabase.from('bookings_snapshot')
+      .select('booking_id, property_id, snapshot')
+      .eq('user_id', compte)
+      .in('booking_id', ids)
+      .gte('snapshot->>departure', jour)
+      .lte('snapshot->>departure', finSejours)
+    qSejours = bornerRef(qSejours, 'property_id')
+    // Le provider du bien, defaut du lecteur canonique pour une ligne ecrite
+    // avant l'unification (sans lui, un blocage Beds24 « black » passerait
+    // pour un sejour). Meme borne que `lireBiens`.
+    const qBiens = uuidIntrouvable ? null : bornerUuid(supabase.from('properties')
+      .select('provider_property_id, provider')
+      .eq('user_id', compte), 'id')
+    const [sejours, biens] = await Promise.all([
+      compter(qSejours.limit(SEJOURS_MAX)),
+      qBiens ? compter(qBiens) : { data: [], error: null }
+    ])
+    if (sejours.error || biens.error) {
+      console.error('[ecran/aujourdhui]', 'taches_sejours', (sejours.error || biens.error).message)
+      indisponibles.push('taches_sejours')
+      return
+    }
+    if ((sejours.data || []).length >= SEJOURS_MAX) tronquees.push('taches_sejours')
+    const providerDe = new Map((biens.data || []).map(b => [String(b.provider_property_id), b.provider]))
+    const parCouple = new Map()
+    const parResa = new Map()
+    for (const r of sejours.data || []) {
+      const snap = r.snapshot || {}
+      if (!snap.departure || !isActiveStatus(snap, providerDe.get(String(r.property_id)))) continue
+      parCouple.set(`${r.property_id}|${r.booking_id}`, snap)
+      if (!parResa.has(String(r.booking_id))) parResa.set(String(r.booking_id), snap)
+    }
+    for (const t of manquantes) {
+      const snap = parCouple.get(`${t.property_id}|${t.book_id}`) || parResa.get(String(t.book_id))
+      if (!snap) continue
+      t.departure = snap.departure
+      if (!t.arrival) t.arrival = snap.arrival || null
+    }
   }
 
   // ─── Les dates d'evenement a preciser (sous-lot 4d, etape 3) ─────────────

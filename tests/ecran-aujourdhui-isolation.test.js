@@ -1522,3 +1522,135 @@ test('LE TEST QUI COMPTE : les trois compteurs de reserve traversent l endpoint 
   assert.strictEqual(corps.revenus.total.refuses.montant, 1,
     'le compte des montants non calculables est perdu : la reserve ne s afficherait pas')
 })
+
+// ─── Le depart des taches pour un membre SANS `menages` (17 decembre 2026) ────
+//
+// Decision de Thierry : un membre `messages: read` / `menages: none` voit
+// exactement les memes taches « A valider » que le titulaire. Sa page ne lit
+// pas les sejours, donc `tachesOuvertes` ne garde une tache que par sa propre
+// colonne `departure` — et plusieurs writers la laissent vide. L'endpoint la
+// complete depuis le coeur, pour ce membre seul.
+const TACHES_OUVERTES = (() => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const src = fs.readFileSync(path.join(__dirname, '..', 'shared/aujourdhui.js'), 'utf8')
+  const mod = { exports: {} }
+  new Function('module', src.replace(/^export (function|const)/gm, '$1')
+    + '\n;module.exports = tachesOuvertes')(mod)
+  return mod.exports
+})()
+
+function fixturesDeparts () {
+  const jour = jourDeParis(0)
+  const dans = (n) => SHARED_AUJOURDHUI.ajouterJours(jour, n)
+  const sejour = (booking, propriete, depart, status = 'confirmed', extra = {}) => ({
+    booking_id: booking, property_id: propriete,
+    snapshot: { arrival: dans(-1), departure: depart, status, provider: 'channex', ...extra }
+  })
+  return {
+    jour,
+    dans,
+    lignes: {
+      agent_tasks: [
+        // A : code d'acces sans depart, sejour EN COURS -> doit etre gardee.
+        { id: 'A', book_id: 'R1', property_id: BULLE_REF, status: 'pending', departure: null, arrival: null },
+        // B : sejour ANNULE -> le titulaire ne la garde pas, le membre non plus.
+        { id: 'B', book_id: 'R2', property_id: BULLE_REF, status: 'pending', departure: null, arrival: null },
+        // C : sejour PASSE -> hors fenetre, comme chez le titulaire.
+        { id: 'C', book_id: 'R3', property_id: BULLE_REF, status: 'pending', departure: null, arrival: null },
+        // D : porte deja son depart -> intouchee.
+        { id: 'D', book_id: 'R4', property_id: BULLE_REF, status: 'pending_validation', departure: dans(9), arrival: dans(7) },
+        // E : meme sejour que A, mais la tache porte la cle UUID du bien : le
+        // titulaire la garde par la reservation seule (`enCoursSansBien`).
+        { id: 'E', book_id: 'R1', property_id: BULLE_UUID, status: 'pending', departure: null, arrival: null },
+        // F : sejour actif mais au-dela de la fenetre de 400 jours de la page.
+        { id: 'F', book_id: 'R5', property_id: BULLE_REF, status: 'pending', departure: null, arrival: null },
+        // G : une ligne d'AVANT l'unification — statut brut Beds24 « black »
+        // (blocage proprietaire), sans champ `provider`. Seul le provider du
+        // BIEN dit que ce n'est pas un sejour.
+        { id: 'G', book_id: 'R6', property_id: BULLE_REF, status: 'pending', departure: null, arrival: null }
+      ],
+      bookings_snapshot: [
+        sejour('R1', BULLE_REF, dans(3)),
+        // ⚠ LA MEME RESERVATION SUR UN BIEN HORS PERIMETRE, avec un autre
+        // depart : elle ne doit jamais etre lue pour le membre restreint.
+        sejour('R1', AUTRE_REF, dans(30)),
+        sejour('R2', BULLE_REF, dans(5), 'cancelled'),
+        sejour('R3', BULLE_REF, dans(-2)),
+        sejour('R5', BULLE_REF, dans(500)),
+        { booking_id: 'R6', property_id: BULLE_REF, snapshot: { arrival: dans(-1), departure: dans(4), status: 'black' } }
+      ],
+      properties: [
+        { id: BULLE_UUID, provider_property_id: BULLE_REF, provider: 'beds24', name: 'La bulle' }
+      ]
+    }
+  }
+}
+
+const parId = (taches) => Object.fromEntries((taches || []).map(t => [t.id, t]))
+
+test('LE TEST QUI COMPTE : sans `menages`, le depart des taches vient du coeur — sejour actif, dans le perimetre', async () => {
+  const refs = [BULLE_UUID, BULLE_REF]
+  const { jour, dans, lignes } = fixturesDeparts()
+  const { corps, requetes } = await banc({ refs, domaines: ['messages'], lignes })()
+  const t = parId(corps.taches)
+  assert.strictEqual(t.A.departure, dans(3), 'la tache du sejour en cours reste sans depart')
+  assert.strictEqual(t.A.arrival, dans(-1), 'l arrivee du sejour n accompagne pas le depart')
+  assert.strictEqual(t.B.departure, null, 'un sejour ANNULE a donne son depart a la tache')
+  assert.strictEqual(t.C.departure, null, 'un sejour PASSE a donne son depart a la tache')
+  assert.strictEqual(t.D.departure, dans(9), 'un depart deja porte a ete reecrit')
+  assert.strictEqual(t.E.departure, dans(3), 'la tache cle en UUID ne retrouve pas son sejour par la reservation')
+  assert.strictEqual(t.F.departure, null, 'un sejour hors de la fenetre de 400 jours a donne son depart')
+  assert.strictEqual(t.G.departure, null, 'un blocage Beds24 sans provider a ete lu comme un sejour')
+  // Et ce que la page en fait, sans les sejours : les taches A et E reviennent.
+  const ouvertes = TACHES_OUVERTES(corps.taches, { bookings: [], aujourdHui: jour }).map(x => x.id).sort()
+  assert.deepEqual(ouvertes, ['A', 'D', 'E'])
+  // Les deux lectures ajoutees sont bornees, comme toutes les autres.
+  const lecture = requetes.find(r => r.table === 'bookings_snapshot'
+    && r.filtres.some(f => f[0] === 'in' && f[1] === 'booking_id'))
+  assert.ok(lecture, 'les sejours des taches ne sont pas lus')
+  assert.ok(lecture.filtres.some(f => f[0] === 'eq' && f[1] === 'user_id' && f[2] === TITULAIRE),
+    'les sejours sont lus sans le compte de la garde')
+  assert.deepEqual(bornes(lecture).map(f => f[2]), [borneAttendue('bookings_snapshot', 'property_id', refs)])
+  const biens = requetes.filter(r => r.table === 'properties')
+  assert.ok(biens.length >= 1, 'le provider des biens n est pas lu')
+  for (const r of biens) {
+    assert.deepEqual(bornes(r).map(f => [f[1], f[2]]), [['id', borneAttendue('properties', 'id', refs)]],
+      'la lecture des biens n est pas bornee au perimetre, en UUID')
+  }
+})
+
+test('LE TEST QUI COMPTE : le membre sans `menages` voit EXACTEMENT les taches du titulaire', async () => {
+  const { jour, lignes } = fixturesDeparts()
+  // Le titulaire : sa page lit les sejours actifs (`/api/menages`).
+  const titulaire = await banc({ titulaire: true, lignes })()
+  const fin = SHARED_AUJOURDHUI.ajouterJours(jour, 400)
+  const actifs = lignes.bookings_snapshot
+    .filter(r => r.snapshot.status === 'confirmed' && r.property_id === BULLE_REF
+      && r.snapshot.departure >= jour && r.snapshot.departure <= fin)
+    .map(r => ({ id: r.booking_id, propId: r.property_id, departure: r.snapshot.departure }))
+  const vuTitulaire = TACHES_OUVERTES(titulaire.corps.taches, { bookings: actifs, aujourdHui: jour }).map(x => x.id).sort()
+  // Le membre (`messages` seul, tout le compte) : sa page ne lit aucun sejour.
+  const membre = await banc({ domaines: ['messages'], lignes })()
+  const vuMembre = TACHES_OUVERTES(membre.corps.taches, { bookings: [], aujourdHui: jour }).map(x => x.id).sort()
+  assert.deepEqual(vuMembre, vuTitulaire)
+})
+
+test('LE TEST QUI COMPTE : le titulaire et le membre AVEC `menages` ne paient aucune lecture de plus', async () => {
+  const { lignes } = fixturesDeparts()
+  for (const options of [{ titulaire: true }, { domaines: TOUS_DOMAINES }]) {
+    const { requetes, corps } = await banc({ ...options, lignes })()
+    assert.ok(!requetes.some(r => r.table === 'bookings_snapshot'
+      && r.filtres.some(f => f[0] === 'in' && f[1] === 'booking_id')),
+      `${JSON.stringify(options)} : les sejours des taches sont lus alors que la page les lit deja`)
+    assert.strictEqual(parId(corps.taches).A.departure, null, 'la reponse du titulaire a change')
+  }
+})
+
+test('LE TEST QUI COMPTE : une lecture des sejours en echec se NOMME, et ne fabrique aucun depart', async () => {
+  const { lignes } = fixturesDeparts()
+  const { corps } = await banc({ domaines: ['messages'], lignes, pannes: ['bookings_snapshot'] })()
+  assert.ok(corps.indisponibles.includes('taches_sejours'), 'la panne est muette')
+  assert.ok(Array.isArray(corps.taches), 'la panne des sejours emporte les taches')
+  assert.strictEqual(parId(corps.taches).A.departure, null)
+})
