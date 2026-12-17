@@ -1549,6 +1549,7 @@
   "today.send_code": "Enviar el código",
   "today.title": "Hoy",
   "today.unavailable": "No se pudo cargar, recargue la página",
+  "today.no_access": "No tiene acceso a las llegadas y salidas de esta cuenta",
   "today.view": "Ver",
   "validate.capped": "{n}+ por revisar",
   "validate.count_capped": "{n}+",

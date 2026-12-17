@@ -492,7 +492,7 @@ const etat = {
   // ceux du compte. Voir le commentaire de `renderAnnee`.
   filtreAnnee: null,
   biens: [], bookings: [], menages: [], prestataires: [],
-  menagesOk: null, etatsArrivee: {}, conversations: new Set(),
+  menagesOk: null, menagesSansDroit: false, etatsArrivee: {}, conversations: new Set(),
   taches: [], tachesOk: null,
   alarmes: [],
   // Sous-lot 4d, étape 3 : les événements dont les dates sont à préciser.
@@ -1071,7 +1071,19 @@ const aPlat = (oui) => {
 }
 function renderEvenements () {
   const zone = $('[data-list="events"]')
-  if (etat.menagesOk === false) { aPlat(true); zone.innerHTML = `<p class="muted">${esc(t('today.unavailable'))}</p>`; return }
+  // ⚠ UN REFUS DE DROIT N'EST PAS UNE PANNE. Un membre sans le droit Ménages
+  // lisait « Lecture impossible, rechargez la page » : recharger n'y changeait
+  // rien, et rien ne lui disait pourquoi (décision de Thierry, 17 décembre
+  // 2026 : un message d'accès, comme Calendrier et Messages).
+  // ⚠ ET LE REFUS SE LIT CHEZ LE SERVEUR, PAS DANS LE NAVIGATEUR — même règle
+  // que les avis (`chargerDerniersAvis`). `peutLire('menages')` répond faux
+  // aussi quand les droits n'ont pas pu être LUS (`chargerPermissions` retombe
+  // sur « aucun droit ») : on aurait dit « pas d'accès » à un membre qui l'a,
+  // pendant une panne. Seuls un 403 de `/api/menages` ou `refuses` de l'appel
+  // d'écran disent le refus ; sinon c'est une panne.
+  const sansDroit = etat.menagesSansDroit
+    || (Array.isArray(etat.ecran && etat.ecran.refuses) && etat.ecran.refuses.includes('menages'))
+  if (etat.menagesOk === false) { aPlat(true); zone.innerHTML = `<p class="muted">${esc(t(sansDroit ? 'today.no_access' : 'today.unavailable'))}</p>`; return }
   const evts = evenements()
   if (!evts.length) { aPlat(true); zone.innerHTML = `<p class="muted">${esc(t('today.empty'))}</p>`; return }
   aPlat(false)
@@ -1123,6 +1135,9 @@ async function chargerReservations () {
   } catch (e) {
     logger.error('Aujourdhui', 'reservations', e)
     etat.menagesOk = false
+    // Le serveur a le dernier mot sur le droit : un 403 est un refus, pas une
+    // panne, même quand les droits lus par la page disaient le contraire.
+    etat.menagesSansDroit = !!(e && e.status === 403)
   }
 }
 
