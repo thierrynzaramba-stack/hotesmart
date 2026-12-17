@@ -1075,7 +1075,15 @@ function renderEvenements () {
   // lisait « Lecture impossible, rechargez la page » : recharger n'y changeait
   // rien, et rien ne lui disait pourquoi (décision de Thierry, 17 décembre
   // 2026 : un message d'accès, comme Calendrier et Messages).
-  if (etat.menagesOk === false) { aPlat(true); zone.innerHTML = `<p class="muted">${esc(t(etat.menagesSansDroit ? 'today.no_access' : 'today.unavailable'))}</p>`; return }
+  // ⚠ ET LE REFUS SE LIT CHEZ LE SERVEUR, PAS DANS LE NAVIGATEUR — même règle
+  // que les avis (`chargerDerniersAvis`). `peutLire('menages')` répond faux
+  // aussi quand les droits n'ont pas pu être LUS (`chargerPermissions` retombe
+  // sur « aucun droit ») : on aurait dit « pas d'accès » à un membre qui l'a,
+  // pendant une panne. Seuls un 403 de `/api/menages` ou `refuses` de l'appel
+  // d'écran disent le refus ; sinon c'est une panne.
+  const sansDroit = etat.menagesSansDroit
+    || (Array.isArray(etat.ecran && etat.ecran.refuses) && etat.ecran.refuses.includes('menages'))
+  if (etat.menagesOk === false) { aPlat(true); zone.innerHTML = `<p class="muted">${esc(t(sansDroit ? 'today.no_access' : 'today.unavailable'))}</p>`; return }
   const evts = evenements()
   if (!evts.length) { aPlat(true); zone.innerHTML = `<p class="muted">${esc(t('today.empty'))}</p>`; return }
   aPlat(false)
@@ -1113,7 +1121,7 @@ function renderEvenements () {
 }
 
 async function chargerReservations () {
-  if (!peutLire('menages')) { etat.menagesOk = false; etat.menagesSansDroit = true; return }
+  if (!peutLire('menages')) { etat.menagesOk = false; return }
   try {
     // Les réservations ACTIVES dont le départ est aujourd'hui ou plus tard :
     // les arrivées et départs du jour, « occupé ce soir » et la prochaine
