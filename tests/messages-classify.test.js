@@ -190,7 +190,7 @@ function fauxClient (opts = {}) {
   }
 }
 
-const IA = (reponse) => ({ messages: { create: async () => ({ content: [{ text: reponse }] }) } })
+const IA = (reponse) => ({ messages: { create: async () => ({ content: [{ type: 'text', text: reponse }] }) } })
 
 test('passage : seuls les messages ENTRANTS sont lus', async () => {
   // Analyser un message sortant produirait des détections sur nos propres mots.
@@ -231,6 +231,25 @@ test('passage : une détection écrit avec la contrainte d\'idempotence', async 
   const ecr = journal.find(a => a.table === 'ota_reviews' && a.op === 'upsert')
   assert.strictEqual(ecr.opts.onConflict, 'user_id,provider,external_review_id')
   assert.strictEqual(ecr.row.statut, 'detecte')
+})
+
+// ⚠ HAIKU 5.5 (decision de Thierry du 21 novembre 2026) RAISONNE : sa reponse
+// peut commencer par un bloc `thinking` vide. Lue par position, chaque
+// detection serait illisible — et aucun signalement de proprete ne sortirait
+// plus des messages, sans autre signe qu'un compteur d'erreurs.
+test('LE TEST QUI COMPTE : la détection est lue APRES le bloc de raisonnement, au modele d\'HoteSmart', async () => {
+  const journal = []
+  const demandes = []
+  const bilan = await classerMessages(null, {
+    supabase: fauxClient({ messages: [MSG], journal }),
+    forcer: true, anthropic: { messages: { create: async (req) => { demandes.push(req); return { content: [
+      { type: 'thinking', thinking: '', signature: 's' },
+      { type: 'text', text: '{"signale":true,"extrait":"la cuvette est sale","gravite":"gene"}' }] } } } }
+  })
+  assert.strictEqual(bilan.detectes, 1)
+  assert.strictEqual(demandes[0].model, require('../lib/ia/modele').MODELE)
+  assert.deepStrictEqual(demandes[0].output_config, { effort: 'low' })
+  assert.ok(demandes[0].max_tokens >= 250 + 3000, 'le raisonnement ne doit pas couper le JSON')
 })
 
 test('passage : un bien introuvable n\'écrit pas la détection', async () => {
@@ -305,7 +324,7 @@ test('passage : un message SORTANT n\'est jamais analysé', async () => {
   await classerMessages(null, {
     supabase: fauxClient({ messages: [{ ...MSG, direction: 'outbound' }], journal }),
     forcer: true,
-    anthropic: { messages: { create: async () => { appels++; return { content: [{ text: '{"signale":false}' }] } } } }
+    anthropic: { messages: { create: async () => { appels++; return { content: [{ type: 'text', text: '{"signale":false}' }] } } } }
   })
   assert.strictEqual(appels, 0)
 })
@@ -368,7 +387,7 @@ test('échec après un succès : le travail déjà fait n\'est pas jeté', async
     forcer: true,
     anthropic: { messages: { create: async () => {
       n++
-      return { content: [{ text: n === 1 ? '{"signale":false}' : 'illisible' }] }
+      return { content: [{ type: 'text', text: n === 1 ? '{"signale":false}' : 'illisible' }] }
     } } }
   })
   const cur = journal.filter(a => a.table === 'cron_logs' && a.op === 'upsert')

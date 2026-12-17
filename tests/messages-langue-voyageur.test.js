@@ -13,6 +13,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const L = require('../lib/messages/langue-voyageur')
+const IA = require('../lib/ia/modele')
 
 // ─── La langue, lue sur la reservation ─────────────────────────────────────
 
@@ -85,7 +86,16 @@ test('LE TEST QUI COMPTE : une panne de lecture de la langue n\'arrete jamais le
 
 // ─── La sortie du modele ───────────────────────────────────────────────────
 
-const rep = (text, stop = 'end_turn') => ({ content: [{ text }], stop_reason: stop })
+const rep = (text, stop = 'end_turn') => ({ content: [{ type: 'text', text }], stop_reason: stop })
+
+// ⚠ HAIKU 5.5 RAISONNE : sa reponse peut commencer par un bloc `thinking`,
+// vide. Lu par position (`content[0].text`), chaque traduction serait « vide »
+// et TOUS les messages partiraient en francais, sans autre signe qu'un log.
+test('LE TEST QUI COMPTE : sortieValable lit le texte APRES le bloc de raisonnement', () => {
+  const src = 'Arrivée à 16h. Wifi : 06 12 34 56 78.'
+  const r = { content: [{ type: 'thinking', thinking: '', signature: 's' }, { type: 'text', text: 'Llegada a las 16h. Wifi: 06 12 34 56 78.' }], stop_reason: 'end_turn' }
+  assert.deepEqual(L.sortieValable(src, r), { ok: true, texte: 'Llegada a las 16h. Wifi: 06 12 34 56 78.' })
+})
 
 test('sortieValable : vide, coupee, ou un chiffre / une adresse / un lien perdu — refusee', () => {
   const src = 'Arrivée à 16h. Wifi : 06 12 34 56 78. Plan : https://ex.fr/plan. Écrivez à a@b.fr.'
@@ -160,13 +170,17 @@ test('LE TEST QUI COMPTE : un voyageur espagnol recoit son message EN ESPAGNOL, 
   assert.equal(appels.length, 1, 'aucun appel de plus que l\'amelioration d\'avant')
   assert.match(appels[0].messages[0].content, /écris-le en espagnol \(code es\)/)
   assert.match(appels[0].messages[0].content, /Garde STRICTEMENT à l'identique/)
-  assert.equal(appels[0].max_tokens, 1000)
+  // La marge d'avant (une traduction est plus longue : 1000 contre 500), plus
+  // celle du raisonnement de Haiku 5.5 ; effort bas, la limite est de 8 s.
+  assert.equal(appels[0].max_tokens, IA.maxTokens(IA.MODELE, 1000))
+  assert.equal(appels[0].model, IA.MODELE)
+  assert.deepEqual(appels[0].output_config, { effort: 'low' })
 })
 
 test('sans langue a ecrire, la consigne et la marge d\'avant (francais) ne bougent pas', async () => {
   const { mod, appels } = charger(rep('Bonjour Ana ! Arrivée dès 16h, appelez le 06 12 34 56 78.'))
   await mod.generateAutoMessage(MODELE, resa, bien, 'Ana', {}, 'u1', null)
-  assert.equal(appels[0].max_tokens, 500)
+  assert.equal(appels[0].max_tokens, IA.maxTokens(IA.MODELE, 500))
   assert.ok(appels[0].messages[0].content.startsWith('Tu es un assistant de conciergerie LCD. Améliore légèrement ce message sans changer son contenu ni ajouter d\'informations. Rends-le naturel et chaleureux.'))
   assert.ok(!/écris-le en/.test(appels[0].messages[0].content))
 })

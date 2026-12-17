@@ -94,7 +94,7 @@ function fauxClient (...reponses) {
         const reponse = reponses[Math.min(appels.length, reponses.length - 1)]
         appels.push(args)
         if (reponse instanceof Error) throw reponse
-        return { content: [{ text: typeof reponse === 'string' ? reponse : JSON.stringify(reponse) }] }
+        return { content: [{ type: 'text', text: typeof reponse === 'string' ? reponse : JSON.stringify(reponse) }] }
       }
     }
   }
@@ -104,6 +104,20 @@ const LIGNE = { id: 'r1', user_id: 'u1', property_id_ref: '209413', booking_uid:
 const EXTRAIT_EN = { extrait: { source: 'en', fr: 'très propre', es: 'muy limpio' } }
 const LIGNE_EXTRAIT = { ...LIGNE, texte_extrait: 'very clean' }
 const promptDe = (demande) => demande.messages[0].content
+
+// ⚠ HAIKU 5.5 RAISONNE : le premier bloc peut etre la reflexion, vide. Lu par
+// position, chaque traduction serait « json_illisible » et la file des avis ne
+// se viderait plus jamais.
+test('LE TEST QUI COMPTE : la traduction est lue APRES le bloc de raisonnement ; effort bas, marge de tokens', async () => {
+  const appels = []
+  const client = { messages: { async create (args) { appels.push(args); return { stop_reason: 'end_turn', content: [
+    { type: 'thinking', thinking: '', signature: 's' }, { type: 'text', text: JSON.stringify(BONNE) }] } } } }
+  const r = await T.traduireLigne(LIGNE, { anthropic: client })
+  assert.equal(r.ok, true)
+  assert.equal(appels[0].model, require('../lib/ia/modele').MODELE)
+  assert.deepEqual(appels[0].output_config, { effort: 'low' })
+  assert.ok(appels[0].max_tokens >= T.maxTokensPour(CHAMPS) + 3000)
+})
 
 test('sans extrait : UN appel, au modèle Haiku, avec les seuls champs non vides', async () => {
   const client = fauxClient(BONNE)
@@ -196,7 +210,7 @@ test('⚠ chaque appel du cron porte sa durée maximale et AUCUNE relance ; le s
 })
 
 test('une réponse coupée au plafond se dit : « reponse_tronquee », pas « json_illisible »', async () => {
-  const client = { messages: { create: async () => ({ stop_reason: 'max_tokens', content: [{ text: '{"public":{"source":"en","fr":"Appart' }] }) } }
+  const client = { messages: { create: async () => ({ stop_reason: 'max_tokens', content: [{ type: 'text', text: '{"public":{"source":"en","fr":"Appart' }] }) } }
   const r = await T.traduireLigne(LIGNE, { anthropic: client })
   assert.equal(r.ok, false)
   assert.equal(r.motif, 'reponse_tronquee')

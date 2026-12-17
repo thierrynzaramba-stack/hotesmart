@@ -14,7 +14,7 @@ function charger (ia) {
   const stub = (m, exports) => { const c = require.resolve(m); require.cache[c] = { id: c, filename: c, loaded: true, exports } }
   stub('../lib/cron-shared', {
     supabase: { from: () => ({}) },
-    anthropic: { messages: { create: async () => { appels.push(1); if (ia instanceof Error) throw ia; return { content: [{ text: ia }] } } } },
+    anthropic: { messages: { create: async () => { appels.push(1); if (ia instanceof Error) throw ia; return { content: [{ type: 'text', text: ia }] } } } },
     getPropertyMode: async () => 'auto', lireReglagesDuBien: async () => ({ mode: 'auto', delais: null }), isAutomationPaused: async () => false,
     formatDate: d => String(d || ''),
   })

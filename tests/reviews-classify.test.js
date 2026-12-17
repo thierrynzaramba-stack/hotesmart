@@ -192,7 +192,7 @@ test('passage : un avis sans tag exploitable part à l\'IA', async () => {
   const bilan = await classerAvis(null, {
     supabase: fauxClient([AVIS_TEXTE]), forcer: true,
     anthropic: { messages: { create: async () => { vus++; return {
-      content: [{ text: '{"verdict":"remarque","extrait":"Draps douteux"}' }] } } } }
+      content: [{ type: 'text', text: '{"verdict":"remarque","extrait":"Draps douteux"}' }] } } } }
   })
   assert.strictEqual(vus, 1)
   assert.strictEqual(bilan.ia, 1)
@@ -220,11 +220,29 @@ test('passage : un échec IA ne pose PAS ai_analyzed_at', async () => {
   assert.ok(!journal.some(a => a.op === 'update'), 'aucune écriture sur échec')
 })
 
+// ⚠ HAIKU 5.5 RAISONNE : le premier bloc peut etre la reflexion, vide. Lu par
+// position, chaque avis envoye a l'IA serait une « reponse inexploitable ».
+test('LE TEST QUI COMPTE : le verdict de l\'IA est lu APRES le bloc de raisonnement, au modele d\'HoteSmart', async () => {
+  const journal = []
+  const demandes = []
+  const bilan = await classerAvis(null, {
+    supabase: fauxClient([AVIS_TEXTE], journal), forcer: true,
+    anthropic: { messages: { create: async (req) => { demandes.push(req); return { content: [
+      { type: 'thinking', thinking: '', signature: 's' },
+      { type: 'text', text: '{"verdict":"rien_signale","extrait":null}' }] } } } }
+  })
+  assert.strictEqual(bilan.erreurs, 0)
+  assert.ok(journal.some(a => a.op === 'update'), 'l\'avis est classe')
+  assert.strictEqual(demandes[0].model, require('../lib/ia/modele').MODELE)
+  assert.deepStrictEqual(demandes[0].output_config, { effort: 'low' })
+  assert.ok(demandes[0].max_tokens >= 200 + 3000)
+})
+
 test('passage : une réponse inexploitable du modèle ne pose pas ai_analyzed_at', async () => {
   const journal = []
   const bilan = await classerAvis(null, {
     supabase: fauxClient([AVIS_TEXTE], journal), forcer: true,
-    anthropic: { messages: { create: async () => ({ content: [{ text: 'bonjour' }] }) } }
+    anthropic: { messages: { create: async () => ({ content: [{ type: 'text', text: 'bonjour' }] }) } }
   })
   assert.strictEqual(bilan.erreurs, 1)
   assert.ok(!journal.some(a => a.op === 'update'))

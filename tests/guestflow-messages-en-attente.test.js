@@ -439,17 +439,31 @@ function avecVariable (valeur, fn) {
 const unFil = [{ bookingId: B, sender: 'guest', message: 'Bien arrivés !', time: t(1) }]
 const sympathie = json({ type: 'sympathy', reason: 'x', auto_reply: '😊', sub_tasks: [] })
 
-test('LE TEST QUI COMPTE : sans variable, l\'appel est celui d\'avant — Haiku, 1000 tokens, aucun effort', () => avecVariable(undefined, async () => {
+// ⚠ DECISION DE THIERRY DU 21 NOVEMBRE 2026 : le modele d'HoteSmart est
+// Haiku 5.5 (lib/ia/modele.js). Il raisonne : marge de tokens, texte lu APRES
+// le bloc thinking ; et l'effort reste celui par DEFAUT, celui mesure au Labo
+// IA (98/99, 6 alertes sur 6) — un effort bas serait un autre modele.
+test('LE TEST QUI COMPTE : sans variable, le modele d\'HoteSmart — Haiku 5.5, marge de raisonnement, effort par defaut, texte lu apres le thinking', () => avecVariable(undefined, async () => {
+  const tables = tablesVides()
+  const { mod, appelsIA } = charger({ tables, messagesChannex: unFil, contenuIA: [{ type: 'thinking', thinking: '', signature: 's' }, ...sympathie] })
+  await mod.processChannelPropertyMessages(U, bien, nouveauBilan())
+  assert.strictEqual(appelsIA[0].model, 'claude-haiku-5-5')
+  assert.ok(appelsIA[0].max_tokens >= 4000, 'le raisonnement ne doit pas couper le JSON')
+  assert.strictEqual(appelsIA[0].output_config, undefined, 'l\'effort mesure au Labo est celui par defaut')
+  assert.strictEqual(tables.agent_tasks[0].suggested_reply, '😊')
+}))
+
+test('retour arriere : GUESTFLOW_MODEL=claude-haiku-4-5-20251001 → 1000 tokens et aucun effort (Haiku 4.5 rend 400 sur effort)', () => avecVariable('claude-haiku-4-5-20251001', async () => {
   const { mod, appelsIA } = charger({ tables: tablesVides(), messagesChannex: unFil, contenuIA: sympathie })
   await mod.processChannelPropertyMessages(U, bien, nouveauBilan())
   assert.strictEqual(appelsIA[0].model, 'claude-haiku-4-5-20251001')
   assert.strictEqual(appelsIA[0].max_tokens, 1000)
-  assert.strictEqual(appelsIA[0].output_config, undefined, 'Haiku 4.5 rend 400 sur effort')
+  assert.strictEqual(appelsIA[0].output_config, undefined)
 }))
 
 test('une variable vide vaut absence', () => avecVariable('  ', async () => {
   const { mod } = charger({ tables: {}, messagesChannex: [], contenuIA: [] })
-  assert.strictEqual(mod.requeteClassification('p').model, 'claude-haiku-4-5-20251001')
+  assert.strictEqual(mod.requeteClassification('p').model, 'claude-haiku-5-5')
 }))
 
 test('LE TEST QUI COMPTE : GUESTFLOW_MODEL=claude-sonnet-5-5 → Sonnet, effort low, marge de tokens, et le texte lu apres le thinking', () => avecVariable('claude-sonnet-5-5', async () => {
@@ -465,12 +479,12 @@ test('LE TEST QUI COMPTE : GUESTFLOW_MODEL=claude-sonnet-5-5 → Sonnet, effort 
 test('LE TEST QUI COMPTE : un modele refuse (faute de frappe) → repli Haiku pour l\'appel, et le cycle le dit', () => avecVariable('claude-sonet-5-5', async () => {
   const tables = tablesVides()
   const { mod, appelsIA } = charger({ tables, messagesChannex: unFil, creer: (req) => {
-    if (req.model !== 'claude-haiku-4-5-20251001') { const e = new Error('model: not found'); e.status = 404; throw e }
+    if (req.model !== 'claude-haiku-5-5') { const e = new Error('model: not found'); e.status = 404; throw e }
     return { content: sympathie }
   } })
   const bilan = nouveauBilan()
   await mod.processChannelPropertyMessages(U, bien, bilan)
-  assert.deepStrictEqual(appelsIA.map(r => r.model), ['claude-sonet-5-5', 'claude-haiku-4-5-20251001'])
+  assert.deepStrictEqual(appelsIA.map(r => r.model), ['claude-sonet-5-5', 'claude-haiku-5-5'])
   assert.strictEqual(appelsIA[1].output_config, undefined, 'le repli porte les parametres de Haiku')
   assert.ok(bilan.errors.some(e => e.context === 'guestflow_model_refuse'))
   assert.strictEqual(tables.agent_tasks.length, 1, 'le voyageur est traite quand meme')
@@ -626,12 +640,12 @@ test('un modele refuse n\'est re-tente qu\'une fois par invocation', () => avecV
     { bookingId: 'b2', sender: 'guest', message: 'Merci !', time: t(1) }
   ]
   const { mod, appelsIA } = charger({ tables: tablesVides(), messagesChannex: fils, creer: (req) => {
-    if (req.model !== 'claude-haiku-4-5-20251001') { const e = new Error('not found'); e.status = 404; throw e }
+    if (req.model !== 'claude-haiku-5-5') { const e = new Error('not found'); e.status = 404; throw e }
     return { content: sympathie }
   } })
   const bilan = nouveauBilan()
   await mod.processChannelPropertyMessages(U, bien, bilan)
-  assert.deepStrictEqual(appelsIA.map(r => r.model), ['claude-inconnu-9', 'claude-haiku-4-5-20251001', 'claude-haiku-4-5-20251001'])
+  assert.deepStrictEqual(appelsIA.map(r => r.model), ['claude-inconnu-9', 'claude-haiku-5-5', 'claude-haiku-5-5'])
   assert.strictEqual(bilan.errors.filter(e => e.context === 'guestflow_model_refuse').length, 1)
 }))
 
@@ -652,11 +666,11 @@ test('un refus de modele ne survit pas au cycle : le cycle suivant re-tente le m
   let refuser = true
   const fil = [{ bookingId: 'b1', sender: 'guest', message: 'Merci !', time: t(1) }]
   const { mod, appelsIA } = charger({ tables: tablesVides(), messagesChannex: fil, creer: (req) => {
-    if (refuser && req.model !== 'claude-haiku-4-5-20251001') { const e = new Error('invalid character'); e.status = 400; throw e }
+    if (refuser && req.model !== 'claude-haiku-5-5') { const e = new Error('invalid character'); e.status = 400; throw e }
     return { content: sympathie }
   } })
   await mod.processChannelPropertyMessages(U, bien, nouveauBilan())
-  assert.deepStrictEqual(appelsIA.map(r => r.model), ['claude-sonnet-5-5', 'claude-haiku-4-5-20251001'])
+  assert.deepStrictEqual(appelsIA.map(r => r.model), ['claude-sonnet-5-5', 'claude-haiku-5-5'])
   refuser = false
   fil.push({ bookingId: 'b2', sender: 'guest', message: 'Merci beaucoup !', time: t(2) })
   appelsIA.length = 0
