@@ -40,6 +40,10 @@ const nomNiveau = n => tr(`tc.niv_${n}`, NIVEAUX[n])
 const descNiveau = n => tr(`tc.desc_${n}`, DESCRIPTION[n])
 const dateIntl = (d, o) => { try { return langue.date(d, { ...o, timeZone: 'UTC' }) } catch { return '' } }
 const moisL = m => (langue ? dateIntl(new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 15, 12)), { month: 'long', year: 'numeric' }) || moisFr(m) : moisFr(m))
+// ⚠ UN TITRE DE MOIS PREND UNE SEULE MAJUSCULE, EN TÊTE (dette 207) : le CSS
+// `capitalize` en mettait une à chaque mot, et l'espagnol écrit « diciembre de
+// 2026 ». Un mois écrit un jour au milieu d'une phrase passera par `moisL`.
+const titreMois = m => { const s = moisL(m); return s.charAt(0).toLocaleUpperCase((langue && langue.lang) || 'fr') + s.slice(1) }
 const jourL = iso => (langue && /^\d{4}-\d{2}-\d{2}$/.test(String(iso || '')) ? dateIntl(new Date(`${iso}T12:00:00Z`), { day: 'numeric', month: 'long', year: 'numeric' }) || jourFr(iso) : jourFr(iso))
 // Les jours de la semaine, du lundi au dimanche (le 5 janvier 2026 est un lundi).
 const lundiPlus = k => new Date(Date.UTC(2026, 0, 5 + k, 12))
@@ -151,7 +155,7 @@ const STYLES = `
   .tc-nav button { font: inherit; border: 0.5px solid var(--border2); background: var(--bg); color: var(--text);
                    border-radius: 8px; padding: 6px 12px; cursor: pointer; min-width: 44px; min-height: 44px; }
   .tc-nav button:disabled { opacity: .4; cursor: default; }
-  .tc-nav h3 { margin: 0; font-size: 16px; text-transform: capitalize; }
+  .tc-nav h3 { margin: 0; font-size: 16px; }
   .tc-grille { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; max-width: 560px; }
   .tc-jsem { font-size: 11px; color: var(--text2); text-align: center; padding-bottom: 2px; }
   .tc-jour { aspect-ratio: 1; border: 1px solid var(--tc-bord, transparent); box-shadow: var(--tc-repere, none); border-radius: 8px; font: inherit; font-size: 13px; cursor: pointer;
@@ -168,7 +172,7 @@ const STYLES = `
   .tc-legende-simple { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--text2); margin: 8px 0 2px; }
   .tc-legende-simple i { display: inline-block; width: 18px; height: 10px; vertical-align: -1px; margin-right: 6px; border-radius: 2px; border: 0.5px solid var(--border); }
   .tc-annee { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px 18px; margin-top: 10px; }
-  .tc-mois h3 { font-size: 13px; font-weight: 600; margin: 0 0 6px; text-transform: capitalize; }
+  .tc-mois h3 { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
   .tc-mini { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
   .tc-mjsem { font-size: 10.5px; color: var(--text2); text-align: center; }
   .tc-case { font: inherit; font-size: 11px; line-height: normal; text-align: center; padding: 4px 0; border: 1px solid var(--tc-bord, transparent); box-shadow: var(--tc-repere, none); border-radius: 3px; cursor: pointer; }
@@ -245,7 +249,7 @@ export function monterCalendrierTemperature (conteneur, jours) {
     const legende = Object.keys(NIVEAUX).map(n => `<span class="tc-niv"><span class="tc-pastille" style="background:var(--tc-${n});--tc-bord:var(--tc-${n}-bord);--tc-repere:var(--tc-${n}-repere, none)"></span><b>${ech(nomNiveau(n))}</b> ${ech(descNiveau(n))}</span>`).join('')
     conteneur.innerHTML = `<div class="tc-legende">${legende}</div>`
       + `<div class="tc-nav"><button type="button" data-tc="prec" aria-label="${ech(tr('tc.mois_prec', 'Mois précédent'))}"${moisCourant === 0 ? ' disabled' : ''}>‹</button>`
-      + `<h3>${ech(moisL(m))}</h3>`
+      + `<h3>${ech(titreMois(m))}</h3>`
       + `<button type="button" data-tc="suiv" aria-label="${ech(tr('tc.mois_suiv', 'Mois suivant'))}"${moisCourant === mois.length - 1 ? ' disabled' : ''}>›</button></div>`
       + `<div class="tc-grille">${cases}</div>`
       + `<div class="tc-detail" aria-live="polite">${detail()}</div>`
@@ -332,7 +336,7 @@ export function monterAnneeTemperature (conteneur, jours, { premierMois = null, 
         : `<span class="tc-vide">${d}</span>`
     }
     const absent = presents.has(m) ? '' : `<p class="non-calc" style="font-size:11.5px;margin:4px 0 0">${ech(tr('tc.non_couvert', 'Non couvert par le modèle AirROI.'))}</p>`
-    return `<div class="tc-mois"><h3>${ech(moisL(m))}</h3><div class="tc-mini">${entete}${cases}</div>${absent}</div>`
+    return `<div class="tc-mois"><h3>${ech(titreMois(m))}</h3><div class="tc-mini">${entete}${cases}</div>${absent}</div>`
   }).join('')
   conteneur.innerHTML = `${legende}<div class="tc-annee">${blocs}</div>`
   conteneur.querySelectorAll('.tc-case').forEach(b => b.addEventListener('click', () => {

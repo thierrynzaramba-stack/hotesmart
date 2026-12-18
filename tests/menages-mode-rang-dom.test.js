@@ -431,3 +431,26 @@ test('PASSÉ : « Retirer la proposition » reste offert sur un ménage passé q
   assert.ok(div.querySelector('[data-retirer-offre]'))
   assert.equal(div.querySelectorAll('[data-mode="proposer"]').length, 0)
 })
+
+// ─── Dette 207 : le titre des mois du calendrier de la fenêtre ───────────────
+// Le CSS `text-transform: capitalize` mettait une majuscule à CHAQUE mot :
+// l'espagnol écrit « diciembre de 2026 », et l'écran affichait « Diciembre De
+// 2026 ». jsdom n'applique pas le CSS : on lit le texte que la page écrit, et
+// tests/titres-de-mois.test.js refuse la règle dans les feuilles.
+test('DETTE 207 : le titre d un mois prend une seule majuscule, en tête — « Diciembre de 2026 », jamais « Diciembre De 2026 »', async () => {
+  const joursDe = (m, nb) => Array.from({ length: nb }, (_, i) =>
+    ({ date: `${m}-${String(i + 1).padStart(2, '0')}`, dispo: i % 2 === 0, conge: null, exception: false }))
+  for (const [langue, attendus] of [['fr', ['Décembre 2026', 'Janvier 2027']], ['en', ['December 2026', 'January 2027']],
+    ['es', ['Diciembre de 2026', 'Enero de 2027']]]) {
+    const ctx = monter()
+    const fetchPage = ctx.w.fetch
+    ctx.w.fetch = async (url, opts) => String(url).startsWith('/api/disponibilites?')
+      ? { ok: true, status: 200, json: async () => ({ regles: [], exceptions: [], conges: [], visibilite: null,
+          jours: [...joursDe('2026-12', 31), ...joursDe('2027-01', 31)] }) }
+      : fetchPage(url, opts)
+    ctx.w.I18n.lang = langue
+    await ouvrir(ctx)
+    const titres = [...ctx.w.document.querySelectorAll('.men-cfg__moisNom')].map(e => e.textContent)
+    assert.deepEqual(titres, attendus, langue)
+  }
+})

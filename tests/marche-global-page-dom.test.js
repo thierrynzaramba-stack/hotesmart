@@ -203,8 +203,8 @@ test('LE TEST QUI COMPTE : section 4 — les 12 mois d un coup, a partir du mois
   const zone = doc.getElementById('mg-airroi-zone')
   const mois = [...zone.querySelectorAll('.tc-mois h3')].map(h => h.textContent)
   assert.equal(mois.length, 12)
-  assert.equal(mois[0], 'octobre 2026')
-  assert.equal(mois[11], 'septembre 2027')
+  assert.equal(mois[0], 'Octobre 2026')
+  assert.equal(mois[11], 'Septembre 2027')
   assert.equal(zone.querySelectorAll('[data-tc="prec"], [data-tc="suiv"]').length, 0, 'aucune navigation')
   const legende = zone.querySelector('.tc-legende-simple').textContent
   for (const n of ['Creux (marché faible)', 'Modéré (marché normal)', 'Favorable (bon moment)', 'Pic (très forte demande)']) assert.ok(legende.includes(n), n)
@@ -267,8 +267,8 @@ test('le calendrier AirROI part du mois en cours (heure de Paris), pas du premie
   delete sansResume.resume
   const { doc } = await monter({ ...OK, '/api/marche-temperature': () => reponse(sansResume) }, Date.parse('2026-12-31T23:30:00Z'))
   const mois = [...doc.querySelectorAll('#mg-airroi-zone .tc-mois h3')].map(h => h.textContent)
-  assert.equal(mois[0], 'janvier 2027')
-  assert.equal(mois[11], 'décembre 2027')
+  assert.equal(mois[0], 'Janvier 2027')
+  assert.equal(mois[11], 'Décembre 2027')
 })
 
 // ─── Constats de la review de 39d9d81 ───────────────────────────────────────
@@ -319,8 +319,8 @@ test('REVIEW : 12 mois CALENDAIRES — un mois absent de la capture se dit, sans
   const { doc } = await monter({ ...OK, '/api/marche-temperature': () => reponse(sansDecembre) })
   const mois = [...doc.querySelectorAll('#mg-airroi-zone .tc-mois')]
   assert.equal(mois.length, 12)
-  assert.equal(mois[11].querySelector('h3').textContent, 'septembre 2027')
-  assert.match(mois[2].textContent, /décembre 2026.*Non couvert par le modèle AirROI/)
+  assert.equal(mois[11].querySelector('h3').textContent, 'Septembre 2027')
+  assert.match(mois[2].textContent, /Décembre 2026.*Non couvert par le modèle AirROI/)
 })
 
 test('REVIEW : une reponse AirROI 200 tardive du logement precedent n ecrit rien', async () => {
@@ -496,7 +496,7 @@ test('REVIEW : le calendrier part du MEME mois que le resume calcule par l API',
   // Navigateur au 4 octobre 2026, resume de l'API calcule a partir de novembre.
   const r = t.pourLEcran({ capture_le: '2026-09-30', jours: lignes }, '2026-11')
   const { doc } = await monter({ ...OK, '/api/marche-temperature': () => reponse({ source: 'airroi', etat: 'calcule', marche: MARCHE, ...r }) })
-  assert.equal(doc.querySelector('#mg-airroi-zone .tc-mois h3').textContent, 'novembre 2026')
+  assert.equal(doc.querySelector('#mg-airroi-zone .tc-mois h3').textContent, 'Novembre 2026')
 })
 
 test('REVIEW : une capture partielle se dit dans le resume', async () => {

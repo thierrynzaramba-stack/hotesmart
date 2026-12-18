@@ -44,8 +44,8 @@ test('LE TEST QUI COMPTE : deux calendriers dans la meme page restent independan
   tc.monterCalendrierTemperature(doc.getElementById('b'), jours())
   const a = doc.getElementById('a'), b = doc.getElementById('b')
   a.querySelector('[data-tc="suiv"]').click()
-  assert.match(a.querySelector('.tc-nav h3').textContent, /novembre 2026/)
-  assert.match(b.querySelector('.tc-nav h3').textContent, /octobre 2026/, 'le second n a pas bouge')
+  assert.match(a.querySelector('.tc-nav h3').textContent, /Novembre 2026/)
+  assert.match(b.querySelector('.tc-nav h3').textContent, /Octobre 2026/, 'le second n a pas bouge')
   b.querySelector('[data-jour="2026-10-05"]').click()
   assert.match(b.querySelector('.tc-detail').textContent, /5 octobre 2026/)
   assert.match(a.querySelector('.tc-detail').textContent, /Touchez un jour/, 'le detail du premier n a pas bouge')
@@ -133,7 +133,7 @@ test('REVIEW : jours dans le desordre et jour sans date — les mois sont tries,
   const { tc, doc } = monter()
   const a = doc.getElementById('a')
   tc.monterCalendrierTemperature(a, [...jours()].reverse().concat([{ niveau: 'pic' }, null]))
-  assert.match(a.querySelector('.tc-nav h3').textContent, /octobre 2026/)
+  assert.match(a.querySelector('.tc-nav h3').textContent, /Octobre 2026/)
 })
 
 // ─── La vue « 12 mois d'un coup » et sa fenetre de detail (§17.1) ───────────
@@ -141,10 +141,10 @@ test('vue 12 mois : part du premier mois demande, en montre au plus nbMois, sans
   const { tc, doc } = monter()
   const a = doc.getElementById('a')
   tc.monterAnneeTemperature(a, jours(), { premierMois: '2026-11', nbMois: 3 })
-  assert.deepEqual([...a.querySelectorAll('.tc-mois h3')].map(h => h.textContent), ['novembre 2026', 'décembre 2026', 'janvier 2027'])
+  assert.deepEqual([...a.querySelectorAll('.tc-mois h3')].map(h => h.textContent), ['Novembre 2026', 'Décembre 2026', 'Janvier 2027'])
   assert.equal(a.querySelectorAll('.tc-mois')[1].querySelectorAll('.tc-case').length, 0, 'un mois hors capture n a aucune case')
   tc.monterAnneeTemperature(a, jours(), { premierMois: 'n-importe-quoi', nbMois: 1 })
-  assert.deepEqual([...a.querySelectorAll('.tc-mois h3')].map(h => h.textContent), ['octobre 2026'], 'un mois illisible ne filtre rien')
+  assert.deepEqual([...a.querySelectorAll('.tc-mois h3')].map(h => h.textContent), ['Octobre 2026'], 'un mois illisible ne filtre rien')
   assert.equal(a.querySelectorAll('[data-tc]').length, 0)
 })
 
