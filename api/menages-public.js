@@ -17,6 +17,7 @@ const traductionAvis = require('../lib/avis/traduction')
 const { chargerLiaisons, chargerDisponibilites, chargerRefus,
         deciderParGarde, echeanceOffre, proposeesDe } = require('../lib/cleaning/assign')
 const { notifierProposition } = require('../lib/cleaning/notifier-prestataire')
+const { cachesEnBase, tourAuDessus, annoncerALaPorteuse, departImminent } = require('../lib/cleaning/cache-a-la-porteuse')
 const { minuitParis } = require('../lib/cleaning/menage-perdants')
 const abosPresta = require('../lib/push/abonnements-prestataires')
 // Le module des clés, pas celui de l'envoi : celui-ci chargerait `web-push`
@@ -831,7 +832,11 @@ module.exports = async function handler(req, res) {
     // GET rend 503 — la page de CHAQUE prestataire affiche « service
     // indisponible », pour un bouton de confort. On relit donc sans elle, et
     // le bouton « Vu » disparait le temps que la colonne arrive.
-    const COLONNES_MENAGE = 'booking_id, property_id, departure_date, status, provider_id, offered_to, proposee_a, offer_expires_at'
+    // `id`, `assigned_by`, `assignment_mode` : la regle « cache a la porteuse »
+    // (spec menages-rang-et-vu §2) ne cache jamais un menage que l'hote lui a
+    // confie a la main, et lit la memoire des refus par `id`. Aucun des trois
+    // ne sort dans la reponse (la projection plus bas est explicite).
+    const COLONNES_MENAGE = 'id, booking_id, property_id, departure_date, status, provider_id, offered_to, proposee_a, offer_expires_at, assigned_by, assignment_mode'
     const COLONNES_VALIDATION = 'vu_le, vu_par'
     const requeteMenages = (colonnes) => supabase.from('menages')
       .select(colonnes)
@@ -870,6 +875,27 @@ module.exports = async function handler(req, res) {
     if (errMen) {
       console.error('[menages-public] lecture des menages echec:', errMen.message)
       return res.status(503).json({ error: 'Service temporairement indisponible' })
+    }
+    // ⚠ CE QU'ELLE PORTE MAIS QUE CELLES CLASSEES AU-DESSUS D'ELLE PEUVENT
+    // ENCORE PRENDRE SORT DE SA LISTE (decisions de Thierry du 17 decembre 2026,
+    // docs/specs/spec-menages-rang-et-vu.md) : « elle le voit quand il n'est pas
+    // pris par les personnes du rang au-dessus d'elle ». Vecu le jour meme :
+    // Sophia voyait le menage du 18 avec « propose a quelqu'un » ET « il reste
+    // le votre », et personne ne comprenait si elle l'avait. Retire ICI, avant
+    // la jointure : il quitte donc aussi son calendrier, sa liste des 30 jours
+    // et ses pastilles. Ce qu'on lui PROPOSE n'est pas touche.
+    // ⚠ UNE PANNE NE CACHE RIEN (`cachesEnBase` rend un ensemble vide) : elle
+    // retrouve l'affichage d'avant ce lot, jamais un menage perdu.
+    if (Array.isArray(mn) && mn.length) {
+      const siensPortes = mn.filter(m => String(m.provider_id || '') === String(profilPresta.id))
+        .map(m => ({ ...m, user_id: userId, _ligne: m }))
+      if (siensPortes.length) {
+        const caches = await cachesEnBase(supabase, siensPortes)
+        if (caches.size) {
+          const retires = new Set([...caches].map(m => m._ligne))
+          mn = mn.filter(m => !retires.has(m))
+        }
+      }
     }
     // ⚠ TOUJOURS UN TABLEAU depuis la fermeture du pont de convergence : il n'y a
     // plus de porteur non identifie, donc plus de `null` a distinguer d'« aucun
@@ -1675,6 +1701,30 @@ async function repondreALOffre (req, res, token, { accepte, propertyId, bookingI
         })
       } catch (e) { console.error('[menages-public] notification escalade echec:', e.message) }
     }
+  }
+  // ⚠ LE TOUR DU DESSUS EST FINI SANS PRENEUSE : LA PORTEUSE EN RESERVE LE
+  // DECOUVRE MAINTENANT (decisions de Thierry du 17 decembre 2026, R2 ;
+  // docs/specs/spec-menages-rang-et-vu.md §3). Le menage lui etait cache tant
+  // que celles classees au-dessus d'elle pouvaient le prendre ; la derniere
+  // vient de refuser, et aucun autre rang au-dessus ne suit. Sans cet avis, il
+  // apparaissait dans son app sans un mot. APRES l'ecriture et best-effort.
+  if (porte) {
+    try {
+      const liaisons = (await chargerLiaisons(supabase, [{ userId, propertyId }]))
+        .get(`${userId}|${String(propertyId)}`) || []
+      const tourSuivant = suivante ? suivante.proposees : []
+      // A moins de 48 h du depart, il ne lui etait pas cache : elle l'avait sous
+      // les yeux, avec la mention « propose a quelqu'un ».
+      if (!departImminent(departureDate) &&
+          tourAuDessus(tourLu, menage.provider_id, liaisons) &&
+          !tourAuDessus(tourSuivant, menage.provider_id, liaisons)) {
+        await annoncerALaPorteuse(supabase, {
+          userId, propertyId, bookingId, departureDate, providerId: menage.provider_id,
+          propertyName: await nomDuBien(userId, propertyId),
+          lien: `${adressePublique()}/apps/menages/public`
+        })
+      }
+    } catch (e) { console.error('[menages-public] avis a la porteuse en reserve echec:', e.message) }
   }
   // ⚠ ALERTE SEULEMENT SI PLUS PERSONNE NE PORTE CE MENAGE.
   // Alerter sur un refus dont la referente garde la charge serait du bruit :

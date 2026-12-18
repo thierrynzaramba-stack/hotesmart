@@ -36,8 +36,10 @@ const { createClient } = require('@supabase/supabase-js')
 const { requirePermission, verifierSession } = require('../lib/require-permission')
 const { refsDuPerimetre, filtrePerimetreSql, peutLire } = require('../lib/permissions')
 const { planningDeGarde } = require('../lib/cleaning/garde')
-const { chargerLiaisons, chargerDisponibilites,
+const { chargerLiaisons, chargerDisponibilites, chargerRefus,
         dansLaFenetreDeProposition, proposeesDe } = require('../lib/cleaning/assign')
+const { cacheALaPorteuse, aBesoinDuMoteur, quelquUnAuDessusAValider,
+        tourQuePoseraitLeMoteur } = require('../lib/cleaning/cache-a-la-porteuse')
 const { extraitVerifie } = require('../lib/extrait-verifie')
 const { colonneAbsente } = require('../lib/colonne-absente')
 const menageHote = require('../lib/cleaning/menage-hote')
@@ -265,7 +267,8 @@ module.exports = async function handler (req, res) {
     // ⚠ ET LE REPLI SE TAIT PROPREMENT : sans `vuLe`, `nonVuPar` rend `null`
     // pour la porteuse (c'est exactement a cela que sert son `undefined`), donc
     // l'alerte « Non valide » disparait au lieu d'accuser tout le monde.
-    const COLONNES_MENAGE = 'id, property_id, booking_id, departure_date, status, provider_id, offered_to, proposee_a, offer_expires_at, assignment_reason, offered_at, accepted_at'
+    // `assigned_by` : la regle « cache a la porteuse » (spec menages-rang-et-vu §2).
+    const COLONNES_MENAGE = 'id, property_id, booking_id, departure_date, status, provider_id, offered_to, proposee_a, offer_expires_at, assignment_reason, offered_at, accepted_at, assigned_by, assignment_mode'
     const lireMenages = (colonnes) => supabase.from('menages')
       .select(colonnes)
       .eq('user_id', userId)
@@ -589,6 +592,30 @@ module.exports = async function handler (req, res) {
       }
     }
 
+    // La regle « cache a la porteuse », menage par menage. Liaisons et
+    // disponibilites sont deja la ; le moteur n'est consulte qu'avant la
+    // fenetre de proposition, et seulement sur un bien ou quelqu'un classe
+    // au-dessus de la porteuse doit valider — avec la memoire des refus, lue
+    // UNE fois pour ces menages-la (review 1 du lot, constat 1).
+    // ⚠ Refus illisibles : ces menages restent visibles (la regle sans `choix`).
+    const liaisonsDuMenage = (m) => liaisonsParBien.get(`${userId}|${String(m.property_id)}`) || []
+    const aJugerParLeMoteur = (menagesRows || []).filter(m => m.provider_id &&
+      aBesoinDuMoteur(m) && quelquUnAuDessusAValider(m.provider_id, liaisonsDuMenage(m)))
+    let refusDuMoteur = null
+    if (aJugerParLeMoteur.length) {
+      try { refusDuMoteur = await chargerRefus(supabase, aJugerParLeMoteur.map(m => m.id)) }
+      catch (e) { console.error('[garde] memoire des refus illisible', e.message) }
+    }
+    const porteuseEnReserve = (m) => {
+      if (!m.provider_id) return false
+      const liaisons = liaisonsDuMenage(m)
+      const choix = (refusDuMoteur && aJugerParLeMoteur.includes(m))
+        ? tourQuePoseraitLeMoteur({ userId, propertyId: String(m.property_id), liaisons,
+                                    regles: dispos.regles, exceptions: dispos.exceptions, conges: dispos.conges },
+                                  m.departure_date, { exclus: refusDuMoteur.get(String(m.id)) || null })
+        : null
+      return cacheALaPorteuse(m, { liaisons, choix })
+    }
     const menages = (menagesRows || []).map(m => ({
       propertyId: String(m.property_id),
       bookingId: String(m.booking_id),
@@ -631,6 +658,12 @@ module.exports = async function handler (req, res) {
       // revue de 20fb83d) : apres une reassignation, celle qui porte le menage
       // maintenant n'a rien lu, et c'est exactement ce que l'hote doit voir.
       ...('vu_le' in m ? { vuLe: valideParLaPorteuse(m) } : {}),
+      // ⚠ CACHE A SA PORTEUSE (decisions de Thierry du 17 decembre 2026,
+      // docs/specs/spec-menages-rang-et-vu.md) : celles classees au-dessus d'elle
+      // peuvent encore le prendre, donc il n'est pas dans son app. L'ecran ne
+      // l'accuse alors pas de « Pas vu », et l'infobulle dit pourquoi. La regle
+      // vient du module partage, jamais recopiee ici.
+      cacheALaPorteuse: porteuseEnReserve(m),
       // ⚠ LE TOUR ENTIER (spec proposition-par-rang) : `proposeesA` nomme
       // toutes les personnes sollicitees en meme temps ; `proposeA` reste la
       // premiere, pour les ecrans qui n'affichent qu'un nom.

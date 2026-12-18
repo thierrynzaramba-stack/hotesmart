@@ -5563,3 +5563,38 @@ comptait tous par une période ouverte « sans fin ».
   (`rattacher_avis_au_menage()`) remet chaque jour CHAQUE lien d'accord avec elle — un ménage
   n'est jamais supprimé, la sync l'annule : sans cette reprise, l'avis restait compté à la
   personne d'un ménage annulé. La carte lit `preparateurs_des_sejours`.
+
+## La porteuse en réserve ne voit pas le ménage ; la coche « Vu » au planning (17 décembre 2026)
+
+Spec : `docs/specs/spec-menages-rang-et-vu.md`. Vécu en production : Sophia porte d'office
+(rang 2) le ménage d'Ofuro Futari du 18, proposé le matin même à Tiphaine et Lena (rang 1,
+avec validation). Son app montrait « proposé à quelqu'un », la coche « Vu » et « il reste le
+vôtre tant que personne ne l'a accepté ». Thierry : « on ne comprend pas si elle a le ménage
+ou pas ».
+
+- **La règle** (Thierry : « elle le voit quand il n'est pas pris par les personnes du rang
+  au-dessus d'elle ») : `lib/cleaning/cache-a-la-porteuse.js`, `cacheALaPorteuse`. Caché si
+  le tour en cours vise UNIQUEMENT des personnes classées au-dessus d'elle ; et, avant la
+  fenêtre de proposition, si le moteur (`deciderParGarde`) la désigne et dit `differee`
+  (ménage `auto` seulement). Dans la fenêtre sans tour en base : visible. Sans liaisons lues :
+  visible — une panne ne cache jamais rien.
+- **Où** : sa liste (`api/menages-public.js`, avant la jointure : calendrier, 30 jours et
+  pastilles suivent) ; `/api/garde` sert `cacheALaPorteuse` ; `nonVuPar` ne la dit pas
+  « Pas vu ».
+- **Elle l'apprend** (`annoncerALaPorteuse`, même avis qu'« Assigner ») à la fin du tour du
+  dessus sans preneuse : échéance (cron, si plus aucun rang au-dessus d'elle ne suit), refus de
+  la dernière sollicitée, « Retirer la proposition » par l'hôte. Pas d'avis quand la relance
+  « Vu » du même passage s'en charge (départ aujourd'hui ou demain, après 9 h, pas encore vu).
+- **Elle ne reçoit pas** « ne vous est plus confié » (« Personne », « Assigner » à une autre)
+  ni « de nouveau prévu » (réactivation) pour un ménage qui lui était caché.
+- **Lecture retenue avant J-7** (question posée deux fois, non comprise) : caché tant que des
+  personnes au-dessus seront sollicitées — il apparaît une seule fois, sans clignoter. À
+  vérifier en recette.
+- **Jamais à moins de 48 h** (Thierry, après la review 1 : « ok pour les ménages de moins de
+  48h ») : une proposition peut courir jusqu'à minuit le jour du départ. Borne de l'alerte
+  « Pas vu » : aujourd'hui, demain, après-demain. Conséquence : la relance de 9 h (J0, J-1)
+  n'est pas touchée.
+- **Planning de l'hôte** : petite coche verte sur la pastille d'un ménage à faire, à venir, vu
+  par sa porteuse (à la place du pouce, qui ne vit que sur un ménage fait), légende au survol ;
+  l'infobulle de la case dit « vu par … le … », « pas encore vu par … » ou « pas encore montré
+  à … ».

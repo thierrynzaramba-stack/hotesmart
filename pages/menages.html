@@ -461,7 +461,37 @@ function infobulle (m) {
   // Un ménage de l'hôte dit ce qu'il est : sans réservation, rien d'autre ne
   // le distingue d'un ménage de départ dans la case.
   const nature = m.hote && m.type ? t('menages.nature_' + m.type) + ' · ' : ''
-  return `${nature}${t(cle)} · ${nomOu(qui, 'menages.sans_presta')} · ${dateLongue(m.date)}${retour}`
+  const vu = etatVu(m)
+  return `${nature}${t(cle)} · ${nomOu(qui, 'menages.sans_presta')} · ${dateLongue(m.date)}${retour}${vu ? ' · ' + vu : ''}`
+}
+
+// ─── « Vu » sur le planning (décision de Thierry du 17 décembre 2026 :
+// « une petite encoche comme celle qui est utilisée pour Vu, avec la légende
+// au survol » ; docs/specs/spec-menages-rang-et-vu.md §4). Seulement pour un
+// ménage À FAIRE, qui a une porteuse, départ aujourd'hui ou plus tard : c'est
+// la question que pose l'alerte « Pas vu », et la même borne.
+// ⚠ LE JOUR DE PARIS RELU À CHAQUE RENDU, comme les gestes d'assignation :
+// une page restée ouverte après minuit cocherait sinon le ménage de la veille.
+function questionDuVu (m) {
+  return etatPastille(m) === 'afaire' && !!m.porteur && !!m.date &&
+    String(m.date) >= jourDeParisCourant()
+}
+// La légende, en mots : la couleur ne parle jamais seule (theme.css).
+// `undefined` (colonnes absentes côté serveur) = on ne dit rien, plutôt
+// qu'un « pas vu » inventé.
+function etatVu (m) {
+  if (!questionDuVu(m)) return ''
+  const prenom = nomOu(m.porteur, 'menages.quelquun')
+  // Caché à sa porteuse : celles classées au-dessus d'elle peuvent encore le
+  // prendre, il n'est pas dans son app (même spec, §2).
+  if (m.cacheALaPorteuse === true) return t('menages.vu_cache', { prenom })
+  if (m.vuLe) return t('menages.vu_par_le', { prenom, quand: heureIntl(m.vuLe) })
+  if (m.vuLe === null) return t('menages.vu_pas_encore', { prenom })
+  return ''
+}
+function coucheVu (m) {
+  if (!questionDuVu(m) || m.cacheALaPorteuse === true || !m.vuLe) return ''
+  return `<span class="men-mk__vu" title="${esc(etatVu(m))}">${icone('i-check')}</span>`
 }
 
 // ─── Construction des lignes d'un bien ──────────────────────────────────────
@@ -691,13 +721,16 @@ function renderLignes (bien, g, menagesDuBien, trous) {
       const retour = (e === 'fait' && m.retour)
         ? `<span class="men-mk__retour${m.retour.verdict === 'remarque' ? ' men-mk__retour--mauvais' : ''}" title="${esc(t(m.retour.verdict === 'remarque' ? 'menages.retour_mauvais' : 'menages.retour_bon'))}">${icone(m.retour.verdict === 'remarque' ? 'i-thumb-down' : 'i-thumb-up')}</span>` : ''
       const n = ms.length > 1 ? `<span class="men-mk__n">${ms.length}</span>` : ''
+      // La coche « Vu » prend la place du pouce : l'un est sur un ménage fait,
+      // l'autre sur un ménage à faire — jamais les deux sur la même pastille.
+      const vu = coucheVu(m)
       const titres = ms.map(infobulle).join('\n—\n')
       // ⚠ TOUS LES MENAGES DE LA CASE sont atteignables : la pastille affiche
       // le plus grave, mais s'il y en a deux, le second doit aussi avoir sa
       // fiche — l'ancien écran, que ce lot remplace, les listait tous les deux.
       return `<button type="button" class="men-case" style="grid-column: ${i + 1}" title="${esc(titres)}"
         data-fiche="${esc(ms.map(x => x.bookingId).join('~'))}" data-fiche-bien="${esc(bien.id)}" data-fiche-date="${esc(iso)}">
-        <span class="men-mk ${CLASSE_MK[e]}">${icone(ICONE_MK[e])}${retour}${n}</span>
+        <span class="men-mk ${CLASSE_MK[e]}">${icone(ICONE_MK[e])}${retour}${vu}${n}</span>
       </button>`
     }).join('')
     return `<div class="men-ligne">

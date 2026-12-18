@@ -90,6 +90,18 @@ function preparer ({ snaps = [], menages = [], liaisons = [], erreurSnaps = null
         // ⚠ Les disponibilités et le journal se lisent PAGINÉS (`.range()`) :
         // seule la première page porte des lignes, la suivante clôt la boucle.
         range (from) { return Promise.resolve(from === 0 ? rep() : { data: [], error: null }) },
+        // Spec menages-rang-et-vu : l'avis de fin de tour RELIT la ligne. Le
+        // double rend la ligne connue (proposition échue ou ménage existant)
+        // telle que les mises à jour du cycle l'ont laissée.
+        maybeSingle () {
+          if (table !== 'menages') return Promise.resolve({ data: null, error: null })
+          const base = [...(expirees || []), ...menages].find(x =>
+            String(x.booking_id) === String(a.f.booking_id) && String(x.departure_date) === String(a.f.departure_date))
+          if (!base) return Promise.resolve({ data: null, error: null })
+          const apres = etat.majs.filter(q => q.table === 'menages' && (q.ids || []).includes(base.id))
+            .reduce((o, q) => ({ ...o, ...q.row }), { status: 'accepted', ...base })
+          return Promise.resolve({ data: apres, error: null })
+        },
         // ⚠ LE DOUBLE PROJETTE SUR LES COLONNES DEMANDÉES (review de Q52,
         // constat 6) : retirer `offer_expires_at` du select doit faire rougir.
         upsert (rows) { a.rows = rows; return { select: (cols) => Promise.resolve(repUpsert(rows, cols)) } },
@@ -2369,4 +2381,118 @@ test('MÉNAGE DE L\'HÔTE : la reprise des propositions d\'avant la bascule ne l
   const n = await rattraperBascule(Date.now())
   assert.strictEqual(n, 1, 'le témoin est repris')
   assert.deepStrictEqual(etat.majs.map(m => m.ids[0]), ['mr'])
+})
+
+// ─── La porteuse en réserve (spec menages-rang-et-vu, 17 décembre 2026) ────
+//
+// ⚠ CE QUI EST EN JEU (R2). Le ménage était CACHÉ à Régina (rang inférieur,
+// d'office) tant que celles classées au-dessus d'elle pouvaient le prendre.
+// Leur tour expire : si plus personne au-dessus d'elle ne sera sollicité, elle
+// le découvre maintenant, et l'apprend — sinon il apparaissait sans un mot.
+
+const TJ = [0, 1, 2, 3, 4, 5, 6]
+const LIEE = (provider, rang, ack) => ({ id: 'l-' + provider, user_id: U, property_id: '209413', provider_id: provider,
+                                         rang, weekdays: TJ, requires_ack: ack, active: true })
+const EXPIREE = (o = {}) => ({ id: 'm1', user_id: U, property_id: '209413', booking_id: 'b1', departure_date: jour(5),
+                               provider_id: REGINA, proposee_a: [NOUVELLE], offered_to: null,
+                               assigned_by: 'auto', assignment_mode: 'garde', ...o })
+const avisAttribution = (etat) => etat.notifs.filter(n => n.assignation).map(n => n.providerId)
+
+test('tour du dessus EXPIRÉ, plus personne au-dessus : la porteuse en réserve est prévenue', async () => {
+  const etat = preparer({ expirees: [EXPIREE()], liaisons: [LIEE(NOUVELLE, 1, true), LIEE(REGINA, 2, false)] })
+  const { expirerPropositions } = require('../lib/cleaning/sync-menages-entite')
+  const bilan = await expirerPropositions()
+  assert.deepStrictEqual(avisAttribution(etat), [REGINA])
+  assert.strictEqual(bilan.porteuses_prevenues, 1)
+})
+
+test('tour du dessus expiré, mais un AUTRE rang au-dessus d\'elle reste à solliciter : toujours caché, rien ne part', async () => {
+  const etat = preparer({ expirees: [EXPIREE()],
+    liaisons: [LIEE(NOUVELLE, 1, true), LIEE('p-autre', 2, true), LIEE(REGINA, 3, false)] })
+  const { expirerPropositions } = require('../lib/cleaning/sync-menages-entite')
+  await expirerPropositions()
+  assert.deepStrictEqual(avisAttribution(etat), [])
+})
+
+test('tour classé APRÈS la porteuse qui expire : rien ne lui était caché, rien ne part (témoin)', async () => {
+  const etat = preparer({ expirees: [EXPIREE()], liaisons: [LIEE(REGINA, 1, false), LIEE(NOUVELLE, 2, true)] })
+  const { expirerPropositions } = require('../lib/cleaning/sync-menages-entite')
+  await expirerPropositions()
+  assert.deepStrictEqual(avisAttribution(etat), [])
+})
+
+test('un ménage annulé qui REVIENT avec un tour au-dessus de sa porteuse : pas de « de nouveau prévu » pour elle', async () => {
+  // ⚠ Q47 tient toujours (le test qui compte, plus haut, en est le témoin) —
+  // mais le ménage revenu est proposé à celle classée au-dessus d'elle, donc
+  // CACHÉ dans son app : l'avis lui annoncerait un ménage introuvable. Elle le
+  // saura à la fin du tour du dessus, s'il reste à elle.
+  const etat = preparer({
+    biens: BIENS_NOMMES,
+    snaps: [SNAP({ departure: jour(3) })],
+    menages: [ANNULE_VU()],
+    liaisons: [LIEE(NOUVELLE, 1, true), LIEE(REGINA, 2, false)]
+  })
+  const bilan = await require('../lib/cleaning/sync-menages-entite').synchroniserMenages()
+  assert.strictEqual(bilan.ressuscites, 1)
+  const maj = etat.majs.find(m => m.ids[0] === 'm1')
+  assert.strictEqual(maj.row.provider_id, REGINA)
+  assert.deepStrictEqual(maj.row.proposee_a, [NOUVELLE], 'le tour du dessus est reposé')
+  assert.deepStrictEqual(etat.retours, [], 'pas de « de nouveau prévu »')
+  assert.deepStrictEqual(avisAttribution(etat), [], 'ni de « nouveau ménage »')
+})
+
+// ─── Review 1 du lot menages-rang-et-vu ────────────────────────────────────
+
+test('review 1, constat 3 : un ménage CONFIÉ À LA MAIN dont le tour du dessus expire est annoncé — la pose différée ne lui posera rien', async () => {
+  const etat = preparer({ expirees: [EXPIREE({ assigned_by: 'manual' })],
+    liaisons: [LIEE(NOUVELLE, 1, true), LIEE('p-autre', 2, true), LIEE(REGINA, 3, false)] })
+  const { expirerPropositions } = require('../lib/cleaning/sync-menages-entite')
+  await expirerPropositions()
+  assert.deepStrictEqual(avisAttribution(etat), [REGINA])
+})
+
+test('review 1, constat 1 : AVANT la fenêtre, un tour expiré dont le moteur reposera un rang au-dessus à J-7 n\'annonce RIEN', async () => {
+  // L'hôte a proposé à Nouvelle bien avant le départ ; elle n'a pas répondu.
+  // « p-autre » (rang 1 aussi) sera sollicitée à J-7 : le ménage reste caché
+  // à Régina, et l'avis « attribué » lui annoncerait un ménage introuvable.
+  const etat = preparer({ expirees: [EXPIREE({ departure_date: jour(25) })],
+    liaisons: [LIEE(NOUVELLE, 1, true), LIEE('p-autre', 1, true), LIEE(REGINA, 2, false)] })
+  const { expirerPropositions } = require('../lib/cleaning/sync-menages-entite')
+  await expirerPropositions()
+  assert.deepStrictEqual(avisAttribution(etat), [])
+})
+
+test('review 1, constat 2 : un ménage CACHÉ à sa porteuse est annulé — pas de « annulé » pour elle', async () => {
+  const etat = preparer({
+    snaps: [{ ...SNAP(), snapshot: { status: 'cancelled', departure: jour(3) } }],
+    menages: [{ id: 'm1', user_id: U, property_id: '209413', booking_id: 'b1', departure_date: jour(3),
+                status: 'accepted', provider_id: REGINA, proposee_a: [NOUVELLE], offered_to: null,
+                offer_expires_at: new Date(Date.now() + 86400000).toISOString(), assigned_by: 'auto' }],
+    liaisons: [LIEE(NOUVELLE, 1, true), LIEE(REGINA, 2, false)]
+  })
+  await require('../lib/cleaning/sync-menages-entite').synchroniserMenages()
+  assert.deepStrictEqual(etat.annulations.map(a => a.providerId), [NOUVELLE], 'la sollicitée seule')
+})
+
+test('... et quand rien ne lui était caché, elle reçoit « annulé » comme avant (témoin)', async () => {
+  const etat = preparer({
+    snaps: [{ ...SNAP(), snapshot: { status: 'cancelled', departure: jour(3) } }],
+    menages: [{ id: 'm1', user_id: U, property_id: '209413', booking_id: 'b1', departure_date: jour(3),
+                status: 'accepted', provider_id: REGINA, proposee_a: [NOUVELLE], offered_to: null,
+                offer_expires_at: new Date(Date.now() + 86400000).toISOString(), assigned_by: 'auto' }],
+    liaisons: [LIEE(REGINA, 1, false), LIEE(NOUVELLE, 2, true)]
+  })
+  await require('../lib/cleaning/sync-menages-entite').synchroniserMenages()
+  assert.deepStrictEqual(etat.annulations.map(a => a.providerId).sort(), [NOUVELLE, REGINA].sort())
+})
+
+test('décision de Thierry (48 h) : à moins de 48 h du départ, le tour du dessus qui expire n\'annonce rien — elle le voyait déjà', async () => {
+  // ⚠ APRÈS-DEMAIN, pas demain : à J+1, la garde « relance du passage »
+  // taisait déjà l'avis après 9 h, et le test aurait passé contre l'ancien code
+  // selon l'heure où il tourne (trouvé par la contre-épreuve).
+  const etat = preparer({ expirees: [EXPIREE({ departure_date: jour(2) })],
+    liaisons: [LIEE(NOUVELLE, 1, true), LIEE(REGINA, 2, false)] })
+  const { expirerPropositions } = require('../lib/cleaning/sync-menages-entite')
+  await expirerPropositions()
+  assert.deepStrictEqual(avisAttribution(etat), [])
 })

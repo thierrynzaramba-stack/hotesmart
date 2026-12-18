@@ -29,6 +29,7 @@ const { echeanceOffre, chargerLiaisons, chargerDisponibilites,
         deciderParGarde, lireTout } = require('../lib/cleaning/assign')
 const { notifierAssignation, notifierProposition, notifierRetrait } = require('../lib/cleaning/notifier-prestataire')
 const { aEtePrevenue } = require('../lib/cleaning/bilan-notification')
+const { cachesEnBase, annoncerALaPorteuse } = require('../lib/cleaning/cache-a-la-porteuse')
 const { perdants, aVenir } = require('../lib/cleaning/menage-perdants')
 const menageHote = require('../lib/cleaning/menage-hote')
 const { colonneAbsente } = require('../lib/colonne-absente')
@@ -1629,7 +1630,7 @@ async function reassigner (req, res) {
   }
 
   const { data: avant, error: errLire } = await supabase.from('menages')
-    .select('id, provider_id, status, offered_to, proposee_a')
+    .select('id, provider_id, status, offered_to, proposee_a, offer_expires_at, assigned_by, assignment_mode')
     .eq('user_id', userId).eq('property_id', String(property_id))
     .eq('booking_id', String(booking_id)).eq('departure_date', departure_date)
     .maybeSingle()
@@ -1741,6 +1742,21 @@ async function reassigner (req, res) {
     }
   }
 
+  // ⚠ LA PORTEUSE EN RESERVE (decisions de Thierry du 17 decembre 2026 ;
+  // docs/specs/spec-menages-rang-et-vu.md §3). Le menage lui etait-il cache
+  // AVANT le geste (celles classees au-dessus d'elle pouvaient encore le
+  // prendre) ? Lu avant l'ecriture : apres, la ligne ne dit plus ce qu'elle
+  // voyait. Une panne de lecture vaut « visible » — les avis d'avant ce lot.
+  // Ce qu'elle voit APRES, c'est `annoncerALaPorteuse` qui le rejuge sur la
+  // ligne relue (review 1, constat 1) : on ne previent que d'un menage visible.
+  const etatAvant = { id: avant.id, user_id: userId, property_id: String(property_id),
+                      booking_id: String(booking_id), departure_date,
+                      provider_id: avant.provider_id, proposee_a: avant.proposee_a,
+                      offered_to: avant.offered_to, offer_expires_at: avant.offer_expires_at,
+                      assigned_by: avant.assigned_by, assignment_mode: avant.assignment_mode }
+  const cacheAvant = avant.provider_id ? (await cachesEnBase(supabase, [etatAvant])).has(etatAvant) : false
+  const porteuseApres = 'provider_id' in maj ? maj.provider_id : avant.provider_id
+
   const { error: errMaj } = await supabase.from('menages').update(maj).eq('id', avant.id)
   if (errMaj) {
     console.error('[menages] reassignation echec', errMaj.message)
@@ -1777,7 +1793,11 @@ async function reassigner (req, res) {
     proposee_a: 'proposee_a' in maj ? maj.proposee_a : avant.proposee_a,
     offered_to: 'offered_to' in maj ? maj.offered_to : avant.offered_to
   }
-  const aPrevenir = aVenir(departure_date) ? perdants(avant, apres) : []
+  // ⚠ SAUF LA PORTEUSE A QUI LE MENAGE ETAIT CACHE (spec menages-rang-et-vu §3) :
+  // elle ne l'a jamais vu dans son app, « ne vous est plus confie » lui
+  // parlerait d'un menage qu'elle ne connait pas.
+  const aPrevenir = (aVenir(departure_date) ? perdants(avant, apres) : [])
+    .filter(qui => !(cacheAvant && String(qui) === String(avant.provider_id)))
   // ⚠ CELLE A QUI L'HOTE PROPOSE EST PREVENUE (Q48 de Thierry, 19 novembre
   // 2026) : « Menage a confirmer », avec son echeance. Ce silence datait d'avant
   // les notifications, quand chaque avis coutait un SMS ; il laissait aussi
@@ -1786,8 +1806,15 @@ async function reassigner (req, res) {
   const aProposer = !!(choisi && Array.isArray(maj.proposee_a) && maj.proposee_a.length &&
                        !reponse.retiree && !reponse.assignee && aVenir(departure_date))
 
+  // ⚠ ET ELLE APPREND QU'IL EST A ELLE QUAND LE GESTE LE LUI MONTRE : la
+  // proposition du dessus vient d'etre retiree, et plus personne au-dessus
+  // d'elle ne peut le prendre (R2). Meme avis qu'un « Assigner » — et
+  // `annoncerALaPorteuse` se tait s'il lui est encore cache.
+  const devoilee = cacheAvant && !!porteuseApres &&
+                   String(porteuseApres) === String(avant.provider_id) && aVenir(departure_date)
+
   let bien = null
-  if ((reponse.assignee && choisi) || aProposer || aPrevenir.length) {
+  if ((reponse.assignee && choisi) || aProposer || aPrevenir.length || devoilee) {
     // ⚠ L'erreur est LUE : `provider_property_id` n'a pas de contrainte d'unicite,
     // et `maybeSingle` rend une erreur sur deux lignes. Ignoree, le SMS partait
     // sans nom de bien, en silence.
@@ -1815,6 +1842,13 @@ async function reassigner (req, res) {
         lien: `${base}/apps/menages/public`
       })
     } catch (e) { console.error('[menages] notification proposition echec', e.message) }
+  }
+  if (devoilee) {
+    await annoncerALaPorteuse(supabase, {
+      userId, propertyId: property_id, bookingId: booking_id, departureDate: departure_date,
+      providerId: avant.provider_id, propertyName: bien && bien.name,
+      lien: `${base}/apps/menages/public`
+    })
   }
   let retraitsPrevenus = 0
   for (const qui of aPrevenir) {
