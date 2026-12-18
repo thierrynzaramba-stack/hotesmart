@@ -30,7 +30,7 @@ function doubler (relatif, exports) {
 }
 
 const ES = { attributes: { customer: { language: 'es' } } }
-const rep = (text, stop = 'end_turn') => ({ content: [{ text }], stop_reason: stop })
+const rep = (text, stop = 'end_turn') => ({ content: [{ type: 'text', text }], stop_reason: stop })
 
 function charger ({ mode = 'test', raw = ES, ia = null, modeles = [] } = {}) {
   const vus = { taches: [], envois: [], ia: [], lectures: 0, journaux: [] }

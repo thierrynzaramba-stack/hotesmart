@@ -134,7 +134,7 @@ function preparer ({ appelant = TITULAIRE, messages = MESSAGES, base = BASE, app
   })
   doubler('../lib/cron-classify', {
     modeleConfigure: () => 'claude-haiku',
-    requeteClassification: (prompt, modele) => ({ model: modele, max_tokens: 1000, messages: [{ role: 'user', content: prompt }] })
+    requeteClassification: (prompt, modele, sortie = 1000) => ({ model: modele, max_tokens: sortie, messages: [{ role: 'user', content: prompt }] })
   })
   return etat
 }

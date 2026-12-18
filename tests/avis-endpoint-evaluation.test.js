@@ -205,7 +205,7 @@ function preparer ({
         create: async (r) => {
           etat.ia.appels.push(r.messages[0].content)
           if (texteIA instanceof Error) throw texteIA
-          return { content: [{ text: texteIA }] }
+          return { content: [{ type: 'text', text: texteIA }] }
         },
       },
     },

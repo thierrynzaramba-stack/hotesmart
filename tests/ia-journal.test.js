@@ -76,11 +76,27 @@ test('les contextes s emboitent : une valeur absente n efface pas celle du paren
   assert.deepEqual(require('../lib/ia/journal').contexteIA(), {})
 })
 
-test('le cout : Haiku 4.5 et Sonnet 5.5 au tarif du 9 octobre 2026, cache compris ; un modele non tarife n a pas de cout (null, jamais 0)', () => {
+test('le cout : Haiku 4.5 et Sonnet 5.5 au tarif releve le 17 decembre 2026, cache compris ; un modele non tarife n a pas de cout (null, jamais 0)', () => {
   assert.equal(coutUsd('claude-haiku-4-5-20251001', { input_tokens: 1e6, output_tokens: 1e6 }), 6)
-  assert.equal(coutUsd('claude-sonnet-5-5', { input_tokens: 1e6, output_tokens: 1e6, cache_read_input_tokens: 1e6, cache_creation_input_tokens: 1e6 }), 2 + 10 + 0.2 + 2.5)
+  // La lecture du cache de Sonnet 5.5 est a 0,05 x l'entree : 0,10 $, pas 0,20 $.
+  assert.equal(coutUsd('claude-sonnet-5-5', { input_tokens: 1e6, output_tokens: 1e6, cache_read_input_tokens: 1e6, cache_creation_input_tokens: 1e6 }), 2 + 10 + 0.1 + 2.5)
   assert.equal(coutUsd('claude-opus-5-5', { input_tokens: 10 }), null)
   assert.equal(ligneDAppel({ reponse: { model: 'claude-opus-5-5', usage: { input_tokens: 10 } } }).cout_usd, null)
+})
+
+// ⚠ Haiku 5.5, le modele d'HoteSmart depuis le 21 novembre 2026 : absent de la
+// grille, chaque appel aurait un cout `null` — tout le journal deviendrait muet.
+// Et il a DEUX grilles : au-dela de 100 000 tokens de prompt (entree + cache),
+// toute la requete passe au tarif long.
+test('le cout : Haiku 5.5 a sa grille courte, et au-dela de 100 000 tokens de prompt toute la requete passe a la grille longue', () => {
+  assert.equal(coutUsd('claude-haiku-5-5', { input_tokens: 1000, output_tokens: 1000 }), (1000 * 0.10 + 1000 * 0.50) / 1e6)
+  assert.equal(coutUsd('claude-haiku-5-5', { input_tokens: 10000, output_tokens: 0, cache_read_input_tokens: 10000, cache_creation_input_tokens: 10000 }),
+    Math.round((10000 * 0.10 + 10000 * 0.01 + 10000 * 0.125)) / 1e6)
+  // 100 000 pile : encore la grille courte ; un de plus, la longue — cache lu compris.
+  assert.equal(coutUsd('claude-haiku-5-5', { input_tokens: 100000, output_tokens: 1000 }), (100000 * 0.10 + 1000 * 0.50) / 1e6)
+  assert.equal(coutUsd('claude-haiku-5-5', { input_tokens: 60000, cache_read_input_tokens: 40001, output_tokens: 1000 }),
+    Math.round(60000 * 0.50 + 40001 * 0.05 + 1000 * 2.50) / 1e6)
+  assert.equal(ligneDAppel({ reponse: { model: 'claude-haiku-5-5', usage: { input_tokens: 2000, output_tokens: 300 } } }).cout_usd, (2000 * 0.10 + 300 * 0.50) / 1e6)
 })
 
 test('une erreur est tronquee a 300 caracteres, et une cle n y passe jamais (revue de 3a9c75d)', () => {

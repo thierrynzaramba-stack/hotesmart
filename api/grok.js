@@ -10,6 +10,7 @@
 
 const { verifierSession, compteDemande } = require('../lib/require-permission')
 const { avecContexteIA } = require('../lib/ia/journal')
+const { MODELE, maxTokens, effortBas, texteDe } = require('../lib/ia/modele')
 
 // ⚠ LE CLIENT PARTAGE (spec-journal-ia, 9 octobre 2026) : chaque appel ecrit sa
 // ligne dans `ia_appels`, et une panne de FACTURATION y est signalee
@@ -56,15 +57,19 @@ module.exports = async function handler(req, res) {
     // n'ouvre aucun acces.
     const cible = await compteDemande(req, appelant)
     const compte = cible && cible.compte ? cible.compte : appelant
+    // Le modele d'HoteSmart (lib/ia/modele.js) : il raisonne avant de repondre,
+    // donc le texte se lit par TYPE de bloc et le plafond garde la marge du
+    // raisonnement. Effort bas : un assistant de saisie, pas une analyse.
     const response = await avecContexteIA({ fonction: 'assistant', userId: compte }, () => client().messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 1024,
+      model: MODELE,
+      max_tokens: maxTokens(MODELE, 1024),
+      ...effortBas(MODELE),
       system: systemPrompt,
       messages: messages
     }))
 
     return res.json({
-      reply: response.content[0].text
+      reply: texteDe(response)
     })
 
   } catch (err) {
