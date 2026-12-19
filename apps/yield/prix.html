@@ -20,6 +20,16 @@
      shared/theme.css (spec §4 et §7). -->
   <style>
     [hidden] { display: none !important; }
+    /* ⚠ L'ANCIENNE FEUILLE REMETTAIT À ZÉRO LES MARGES ET RETRAITS DE TOUT
+       ÉLÉMENT (`* { margin: 0; padding: 0 }`), et chaque règle de cet écran
+       est écrite par-dessus. Le socle V5 ne le fait que pour h1-h3 et p : sans
+       cette règle, une liste gagnait 40 px de retrait et les boutons de la
+       page leur rembourrage de navigateur (review du lot 3a, constat 8). Même
+       remise à zéro, limitée au contenu de l'écran et SANS spécificité
+       (`:where`) : toute règle de la page ou du socle la surclasse, comme
+       avant. */
+    :where(.yp-barre, #yp-confirm, #yp-contenu, #yp-pilote),
+    :where(.yp-barre, #yp-confirm, #yp-contenu, #yp-pilote) :where(*) { margin: 0; padding: 0; }
     .yp-barre { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
     /* Le sélecteur de logement : le champ du socle V5, à sa largeur. */
     .yp-barre .out-saisie { width: auto; min-width: 200px; max-width: 100%; }
@@ -133,7 +143,7 @@
     .yp-al { position: absolute; top: 4px; right: 5px; width: 6px; height: 6px;
              border-radius: 50%; }
     .yp-al.rouge { background: var(--danger-ink); }
-    .yp-al.ambre { background: var(--amber); }
+    .yp-al.ambre { background: var(--warn); }
     .yp-al.gris { background: var(--muted-2); }
     /* ⚠ TROIS ÉTATS SANS ACTION, ET ILS NE SE VALENT PAS.
        « Fermé à la vente » est un manque à gagner : il porte la couleur d'une
@@ -145,9 +155,9 @@
     .yp-rm.e-retard { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger-ink) 30%, var(--danger-soft)); }
     .yp-rm.e-retard .pourquoi { color: var(--danger-ink); font-weight: 600; }
     .yp-rm.e-retard:hover { background: color-mix(in srgb, var(--danger-ink) 8%, var(--danger-soft)); }
-    .yp-rm.e-ferme { background: var(--warn-soft); border-color: color-mix(in srgb, var(--amber) 35%, var(--warn-soft)); }
+    .yp-rm.e-ferme { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 35%, var(--warn-soft)); }
     .yp-rm.e-ferme .pourquoi { color: var(--warn); font-weight: 600; }
-    .yp-rm.e-ferme:hover { background: color-mix(in srgb, var(--amber) 12%, var(--warn-soft)); }
+    .yp-rm.e-ferme:hover { background: color-mix(in srgb, var(--warn) 12%, var(--warn-soft)); }
     .yp-rm.e-incertain .pourquoi { color: var(--warn); }
     .yp-rm.e-inconnu .pourquoi { color: var(--muted-2); }
     .yp-rm.e-rien .pourquoi { color: var(--muted-2); }
@@ -205,7 +215,7 @@
        restent sur les lignes. Ne pas la remettre sans sa décision
        (docs/specs/spec-dettes-159-160.md §8). */
     .yp-table tr.e-vendue  { background: var(--ok-soft); box-shadow: inset 3px 0 0 var(--ok); }
-    .yp-table tr.e-fermee  { background: var(--warn-soft); box-shadow: inset 3px 0 0 var(--amber); }
+    .yp-table tr.e-fermee  { background: var(--warn-soft); box-shadow: inset 3px 0 0 var(--warn); }
     .yp-table tr.e-inconnue{ background: var(--bg); box-shadow: inset 3px 0 0 var(--border); }
     /* ⚠ « PAS ENCORE OUVERTE » A SA MARQUE (lot 4.6.0) : ni l'ambre de
        « fermée » (l'hôte n'a rien fermé), ni le gris CLAIR à tirets de « non
@@ -232,13 +242,13 @@
     /* ⚠ UNE SÉPARATION VISIBLE ENTRE LES DEUX MOITIÉS — demande de Thierry.
        À gauche ce qui se décide, à droite ce sur quoi on s'appuie. Sans trait,
        l'œil lisait une seule table de six colonnes et mélangeait les deux. */
-    .yp-table .sep-g { border-left: 1.5px solid var(--border2); }
+    .yp-table .sep-g { border-left: 1.5px solid var(--yp-separateur); }
     .yp-table tr.yp-moities th { padding: 5px 10px 3px; font-size: 9px;
                                  letter-spacing: .06em; border-bottom: none; }
     .yp-table tr.yp-moities .m-pilotage { color: var(--text2);
-                                          border-left: 1.5px solid var(--border2); }
+                                          border-left: 1.5px solid var(--yp-separateur); }
     .yp-table tr.yp-moities .m-passe { color: var(--muted-2);
-                                       border-left: 1.5px solid var(--border2); }
+                                       border-left: 1.5px solid var(--yp-separateur); }
     /* §22.13 : le PRIX DE DEPART, a titre de comparaison — n'agit sur aucun prix. */
     .yp-table tr.yp-moities .m-depart { color: var(--text2); }
     .yp-table td.yp-depart { font-size: 12px; line-height: 1.35; white-space: nowrap; cursor: help; }
@@ -299,7 +309,7 @@
 
     .yp-table tr.cliquable { cursor: pointer; }
     .yp-table tr.cliquable:hover td { filter: brightness(0.975); }
-    .yp-table tr.ouverte-d td { box-shadow: inset 0 -1px 0 var(--border2); }
+    .yp-table tr.ouverte-d td { box-shadow: inset 0 -1px 0 var(--yp-separateur); }
     .yp-chev { color: var(--muted-2); font-size: 9px; margin-left: 6px; }
     .yp-table tr.yp-detail-l td { padding: 0 12px 10px; border-bottom: none; white-space: normal; }
     .yp-jour { font-variant-numeric: tabular-nums; font-weight: 600; }
@@ -308,7 +318,7 @@
        groupe : c'est la nuit qui prend le plus de valeur de l'année, et elle
        doit se voir en balayant le mois. La couleur reste celle du niveau. */
     .yp-pont { font-size: 9px; text-transform: uppercase; letter-spacing: .04em;
-               background: var(--amber-soft); color: var(--warn); border-radius: 3px;
+               background: var(--yp-pont-fond); color: var(--yp-pont-encre); border-radius: 3px;
                padding: 1px 4px; margin-left: 5px; cursor: help; font-weight: 600; }
     .yp-fleche { color: var(--muted-2); margin: 0 5px; }
     .yp-jour small { font-weight: 400; color: var(--muted-2); margin-left: 5px; font-size: 10px; }
@@ -603,6 +613,15 @@
   let departJours = new Map()
   let departMotif = null
   const el = id => document.getElementById(id)
+  // ⚠ UNE ÉCRITURE PARTIE NE SE COUPE PAS EN SILENCE (lot 3a, review constat
+  // 2). Recharger la page pour la langue pendant qu'un enregistrement court
+  // ferait perdre son bilan ou son refus — et le navigateur peut interrompre
+  // la requête. Les CINQ écritures de l'écran (bascule du pilote, fenêtre,
+  // grille, ✎ d'une nuit, retrait du ✎) passent par ce compteur ; la garde de
+  // langue le lit (init). Rien d'autre ne change : la promesse est rendue
+  // telle quelle.
+  let ecrituresEnVol = 0
+  const enVol = async promesse => { ecrituresEnVol++; try { return await promesse } finally { ecrituresEnVol-- } }
   // JJ/MM/AAAA depuis un jour ISO, sans passer par Date : un jour ISO reste
   // un jour ISO, aucun fuseau n'entre en jeu.
   const dateFr = iso => /^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))
@@ -664,7 +683,12 @@
       location.replace(adresseEvenements(q.get('bien')))
       return
     }
-    await I18n.init()
+    // ⚠ SANS DICTIONNAIRES, L'ÉCRAN TRAVAILLE QUAND MÊME (review du lot 3a,
+    // constat 7). Avant ce lot, la page ne dépendait pas de l'i18n : un
+    // dictionnaire injoignable ne doit pas laisser blanc un écran qui lit et
+    // écrit des prix. La coquille affiche alors ses clés ; la page, son
+    // français.
+    try { await I18n.init() } catch (e) { console.error('[yield-prix] i18n', e) }
     session = await requireAuth()
     if (!session) return
     activerDemande = new URLSearchParams(location.search).get('activer') === '1'
@@ -677,7 +701,14 @@
     // recharge, mais n'efface pas EN SILENCE une saisie ou une confirmation
     // ouverte (même garde que « Tarification dynamique » et « Choisir vos
     // comparables »).
-    const saisieEnCours = () => !!document.querySelector('.yp-saisie') || !!el('yp-retrait')
+    // La fenêtre d'ouverture se modifie dans ses champs AVANT le clic : une
+    // valeur qui n'est plus celle rendue est une saisie (review, constat 1).
+    const fenetreModifiee = () => {
+      const v = el('yp-fen-valeur'), t = el('yp-fen-type')
+      return !!((v && v.value !== v.defaultValue) || (t && [...t.options].some(o => o.selected !== o.defaultSelected)))
+    }
+    const saisieEnCours = () => ecrituresEnVol > 0 || fenetreModifiee()
+      || !!document.querySelector('.yp-saisie') || !!el('yp-retrait')
       || !el('yp-confirm').hidden || !!(el('yp-grille-geste') && !el('yp-grille-geste').hidden)
     document.addEventListener('i18n:changed', () => {
       if (saisieEnCours() && !confirm(tCoquille('yp.langue_perte'))) return
@@ -946,11 +977,11 @@
     btn.disabled = true
     etat.textContent = retraitConfirme ? `Retrait de ${retraitConfirme.nuits} nuit${retraitConfirme.nuits > 1 ? 's' : ''} de la vente…` : 'Enregistrement…'
     try {
-      const r = await fetch('/api/yield-pilote', {
+      const r = await enVol(fetch('/api/yield-pilote', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}`, ...enteteCompte() },
         body: JSON.stringify({ bien, fenetre, ...(retraitConfirme ? { retrait_confirme: retraitConfirme } : {}) })
-      })
+      }))
       const d = await r.json()
       // Le compte a change entre l'annonce et le clic : on redemande.
       if (r.status === 409 && d && d.code === 'retrait_a_confirmer' && d.retrait) { confirmerRetrait(fenetre, d.retrait); btn.disabled = false; return }
@@ -1070,12 +1101,12 @@
     for (const i of document.querySelectorAll('#yp-confirm input, #yp-confirm button, #yp-pilote input, #yp-pilote button')) i.disabled = true
     el('yp-etat').disabled = true
     try {
-      const r = await fetch('/api/yield-pilote', {
+      const r = await enVol(fetch('/api/yield-pilote', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`, ...enteteCompte() },
         body: JSON.stringify(fenetre ? { bien, pilote: voulu, fenetre } : { bien, pilote: voulu })
-      })
+      }))
       const d = await r.json()
       // ⚠ LE REFUS DU SERVEUR S'AFFICHE TEL QUEL. C'est lui qui porte la regle
       // et le message en francais ; le reecrire ici ferait deux verites.
@@ -1500,9 +1531,9 @@
     const bien = el('yp-bien').value
     let r, d
     try {
-      r = await fetch('/api/yield-grille', { method: 'POST',
+      r = await enVol(fetch('/api/yield-grille', { method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}`, ...enteteCompte() },
-        body: JSON.stringify({ bien, ...geste, retirer: !!geste.retirer, confirme: { nuits } }) })
+        body: JSON.stringify({ bien, ...geste, retirer: !!geste.retirer, confirme: { nuits } }) }))
       d = await r.json()
     } catch (e) { if (et) et.textContent = 'Erreur réseau : réessayez.'; if (b) b.disabled = false; return }
     // Le compte a change entre l'annonce et le clic : on redemande.
@@ -2038,7 +2069,7 @@
       cellule.innerHTML = '<span class="yp-attente">Enregistrement…</span>'
       try {
         const bien = el('yp-bien').value
-        await apiClient.calendar.save(bien, [{ date_from: date, date_to: date, rate: v }], { prix_hote: true })
+        await enVol(apiClient.calendar.save(bien, [{ date_from: date, date_to: date, rate: v }], { prix_hote: true }))
       } catch (e) {
         cellule.innerHTML = `<span class="yp-rien">${ech(e.message || 'Refusé.')}</span>`
         return
@@ -2051,7 +2082,7 @@
   }
   async function retirerPrix (date) {
     if (!window.confirm(`Retirer votre prix du ${dateFr(date)} ? YieldFlow reprendra cette nuit à son prochain passage.`)) return
-    try { await apiClient.calendar.retirerPrixHote(el('yp-bien').value, [date]) }
+    try { await enVol(apiClient.calendar.retirerPrixHote(el('yp-bien').value, [date])) }
     catch (e) { window.alert(e.message || 'Refusé.'); return }
     charger()
   }

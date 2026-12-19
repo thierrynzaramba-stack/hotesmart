@@ -3331,5 +3331,5 @@
   "prs.conge_echec": "Le congé n'a pas pu être enregistré.",
   "prs.conge_pose": "✓ Congé posé",
   "prs.conge_retrait_echec": "Le congé n'a pas pu être retiré.",
-  "yp.langue_perte": "Une saisie est en cours sur cette page. Recharger la page dans la nouvelle langue l’effacera. Recharger quand même ?"
+  "yp.langue_perte": "Une saisie ou un enregistrement est en cours sur cette page. Recharger la page dans la nouvelle langue l’interrompra. Recharger quand même ?"
 }

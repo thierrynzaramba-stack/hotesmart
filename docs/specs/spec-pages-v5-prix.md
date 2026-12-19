@@ -35,14 +35,23 @@ coordination : la vérification après le merge se fait avec Thierry.
   plus aucun hexa dans la page.
 - **Le texte de la page ne bouge pas** (lot 3b). Seuls la coquille et l'onglet
   du navigateur parlent la langue de l'hôte, comme sur Prestataires au lot 2a.
+- **Changer de langue recharge la page**, comme sur les autres écrans V5. Cet
+  écran écrit des prix : s'il y a une saisie ouverte (✎ d'une nuit ou d'un
+  niveau, confirmation de bascule, retrait de fenêtre, fenêtre modifiée et pas
+  enregistrée) ou un enregistrement parti (les cinq écritures passent par un
+  compteur `enVol`), la page demande avant de recharger (`yp.langue_perte`).
+- **Sans dictionnaires, l'écran marche quand même** : `I18n.init()` en échec
+  est journalisé, la coquille affiche ses clés, la page lit et écrit ses prix
+  comme avant le lot (qui ne dépendait pas de l'i18n).
 - **Délégable, comme avant** (`tests/pages-non-delegables.test.js`).
 - **Hors du lot** : aucun fichier `api/`, `lib/`, `core/`, `migrations/`, ni
   `vercel.json`. Les chemins d'écriture sont identiques (§3).
 
 ## 3. Inventaire — conservé, déplacé, retiré (AVEC raison)
 
-« Retiré » : aucune ligne. Chaque écriture garde son endpoint, son corps, son
-en-tête de compte, sa confirmation et son ordre.
+« Retiré » : une seule ligne, le bandeau de l'ancienne barre latérale, déjà
+décidé. Chaque écriture garde son endpoint, son corps, son en-tête de compte,
+sa confirmation et son ordre.
 
 | Fonction / information | Sort |
 |---|---|
@@ -60,14 +69,18 @@ en-tête de compte, sa confirmation et son ordre.
 | Pied du mois (totaux) ; grille du marché repliée (`/api/yield-marche`, lue à l'ouverture) | conservés |
 | États de page : liste des logements illisible, aucun logement, lecture du mois impossible | conservés |
 | Barre latérale et son sous-menu YieldFlow | **déplacés** : menu V5 et rangée d'onglets YieldFlow, comme les quatre autres écrans |
+| Bandeau d'incitation de l'ancienne barre latérale (onboarding, abonnement, `components/sidebar.js`) | **retiré**, avec la barre : décision de Thierry du 15 décembre 2026 pour les écrans YieldFlow (`spec-integration-v5-lot-2.md`, ligne du bandeau) |
 
 ## 4. Forme
 
 ### 4.1 Les variables de l'ancienne feuille
 
 `public/style.css` n'est plus chargée. Le pont `.out-pont` de `shared/ui.css`
-fournit déjà `--bg`, `--text`, `--text2`, `--border2`. Les autres sont
-réécrites dans la page sur les jetons de la charte :
+fournit déjà `--bg`, `--text`, `--text2`. Il fournit aussi `--border2`, mais
+égal à `--border` : la séparation des deux moitiés du tableau (demande de
+Thierry) se confondait alors avec le bord ordinaire. Elle lit `--yp-separateur`
+(l'ancien noir à 20 %, pris sur l'encre). Les autres sont réécrites dans la
+page sur les jetons de la charte :
 
 | ancien | valeur ancienne | jeton V5 | valeur |
 |---|---|---|---|
@@ -77,16 +90,29 @@ réécrites dans la page sur les jetons de la charte :
 | `--border` | `rgba(0,0,0,.1)` | `--border` (charte) | `#DDDDDD` |
 | `--radius` | `8px` | `--radius-tile` | `12px` |
 | `--radius-lg` | `12px` | `--radius-card` | `16px` |
+| `--border2` | `rgba(0,0,0,.2)` | `--yp-separateur` | 20 % de `--ink` |
+
+**La remise à zéro.** L'ancienne feuille remettait à zéro marges et retraits de
+tout élément (`* { margin: 0; padding: 0 }`) ; le socle ne le fait que pour
+`h1`-`h3` et `p`. La page garde donc la même remise à zéro, limitée à son
+contenu (`.yp-barre`, `#yp-confirm`, `#yp-contenu`, `#yp-pilote`) et sans
+spécificité (`:where`), pour que toute règle de la page ou du socle la
+surclasse comme avant. Le corps passe de 14px/1,5 à la taille du socle
+(15px/1,4) ; presque toutes les règles de la page fixent leur taille.
 
 ### 4.2 Les couleurs en dur
 
 Les couleurs qui disent un **sens** passent sur les jetons d'état de la
 charte, comme « Tarification dynamique » au lot 2c : vert = hausse, activé,
-vendu ; rouge = baisse, alerte, retard ; ambre = réserve, fermé à la vente.
-Les couleurs **décidées par Thierry pour cet écran** et qui ne sont pas un
-état (séjours gris, prix de l'hôte, pont) passent telles quelles dans
-`shared/theme.css` en jetons `--yp-*`, sans changer de valeur. Table complète
-au §7 (rempli au code).
+vendu ; rouge = baisse, alerte, retard ; la famille `--warn` = réserve, fermé
+à la vente. L'accent `--amber` n'est pris pour aucun état : la charte le
+réserve à « un seul moment par écran ».
+Les marques **propres à cet écran** et qui ne sont pas un état (prix de
+l'hôte, prime N-1, marque « pont », séparateur des deux moitiés) passent dans
+`shared/theme.css` en jetons `--yp-*`, à leur valeur d'avant. Les trois gris
+des séjours, eux, passent sur les trois gris de la charte (`--border`,
+`--muted-2`, `--line`) : des valeurs voisines, neutres et distinctes, comme
+le demande la décision du 30 novembre 2026. Table complète au §7.
 
 ## 5. Case performance (huit points)
 
@@ -123,11 +149,12 @@ ligne. Règles existantes à 640 px conservées.
 | baisse, alerte, retard, refus, chevauchement de séjours, × au survol | `#B02A37`, `#B23A2A`, `#96302B` | `--danger-ink` |
 | × d'un niveau fixé (repli) | `var(--niv-encre, #B02A37)` | `var(--niv-encre, var(--danger-ink))` |
 | tuile en retard | fond `#FDECEA`, bord `#F0C2BC`, survol `#FBE1DD` | `--danger-soft` ; bord et survol par `color-mix` de `--danger-ink` |
-| tuile fermée à la vente, ligne fermée | `#FBF1DA`, bord `#E6D3A8`, survol `#F7E9C9`, liseré `#B8860B` | `--warn-soft`, `color-mix` de `--amber`, liseré `--amber` |
+| tuile fermée à la vente, ligne fermée | `#FBF1DA`, bord `#E6D3A8`, survol `#F7E9C9`, liseré `#B8860B` | `--warn-soft`, bord et survol par `color-mix` de `--warn`, liseré `--warn` |
 | textes de réserve (incertain, non calculable, indicateur de grille, avertissement du marché) | `#8A6D3B` | `--warn` |
 | fond de l'indicateur « grille mince », bord | `#FFF8E6`, `#F0DFB0` | `--amber-soft`, `color-mix` de `--amber` |
-| marque « pont » | `#F3E8D0` / `#7A5B1E` | `--amber-soft` / `--warn` |
-| point d'alerte ambre | `#B8860B` | `--amber` |
+| **marque « pont »** | `#F3E8D0` / `#7A5B1E` | **`--yp-pont-fond` / `--yp-pont-encre`** (nouveaux jetons, mêmes valeurs ; distincte de l'avertissement « grille mince ») |
+| point d'alerte ambre | `#B8860B` | `--warn` |
+| séparation des deux moitiés du tableau | `--border2` (`rgba(0,0,0,.2)`) | **`--yp-separateur`** : 20 % de `--ink` |
 | point gris, pastille d'état éteint | `#C9C9C9` | `--muted-2` |
 | ligne vendue | `#E8F2EC`, liseré `#2E7D52` | `--ok-soft`, liseré `--ok` |
 | ligne vendue passée | `#EFF5F1`, liseré `#9DC4AE` | `color-mix` de `--ok-soft` et de `--ok` dans `--surface` |
@@ -152,3 +179,115 @@ l'ancienne feuille le stylait par son identifiant.
 ## 8. Mesures
 
 (Rempli à la recette.)
+
+## 9. Revue (19 décembre 2026)
+
+Une revue par un agent distinct, sur l'arbre `/home/claude/hotesmart-prix-v5`,
+branche `pages-v5-prix`, plage
+`9b8f12fb14d69956e22666be5d1e275cd250dc96..ca346460e896bfe8dad56c6444db1fd75f1b9189`.
+**Aucun constat de sécurité** : les correctifs se font sans nouvelle revue
+(CLAUDE.md, « une review par commit »).
+
+### 9.1 Ce qui a été corrigé
+
+| constat | correctif | test |
+|---|---|---|
+| 1 — fenêtre modifiée, pas enregistrée | la garde compare les champs à leur valeur rendue (`defaultValue`, `defaultSelected`) | « logement piloté, rien d'ouvert… » |
+| 2 — écriture partie | compteur `enVol` sur les cinq écritures ; la garde le lit | ✎ d'une nuit, retrait du ✎, fenêtre en vol ; inventaire des cinq ; « une écriture terminée ne laisse pas de question » |
+| 3 — faux positif temporaire | **gardé** : après une erreur réseau du ✎ de grille, et pendant les 5 s du message « passage quotidien », la zone est ouverte et la question est posée. Ce sont deux états de la page d'avant, sans bouton « Fermer » pour le premier ; le corriger toucherait au fond. | — |
+| 4 — « fermée » sur l'accent ambre | famille d'état `--warn` (liseré, bord, survol, point d'alerte) | « l'état fermée … ne prennent pas l'accent ambre » |
+| 5 — séparation des moitiés éteinte | `--yp-separateur` (20 % de l'encre, l'ancien `--border2`) | « la séparation des deux moitiés reste plus forte » |
+| 6 — §4.2 faux, pont = avertissement | §4.2 réécrit ; pont sur `--yp-pont-fond` / `--yp-pont-encre`, valeurs d'avant | « la marque pont et l'avertissement… » |
+| 7 — écran blanc sans dictionnaires | `I18n.init()` en échec est journalisé, la page continue | « dictionnaires injoignables… » |
+| 8 — remise à zéro perdue | même remise à zéro, limitée au contenu, sans spécificité (§4.1) | « le contenu de l'écran garde la remise à zéro… » |
+| 9 — test de la garde trop étroit | les tests ci-dessus | contre-épreuves : chaque test neuf rougit contre `ca346460` (10 sur 20) ; mutations une à une (compteur retiré d'une écriture, jamais redescendu, garde de fenêtre retirée, unité non surveillée, filet i18n retiré) : chacune rougit son test |
+| 10 — bandeau absent de l'inventaire | ligne ajoutée au §3 | — |
+
+La question posée devient « Une saisie ou un enregistrement est en cours sur
+cette page. Recharger la page dans la nouvelle langue l'interrompra.
+Recharger quand même ? » (fr, en, es).
+
+### 9.2 Le rapport, tel quel
+
+Revue terminée : **0 constat de sécurité, 2 défauts, 7 mineurs**. Le fond n'a pas bougé. Le premier défaut est dans la garde de rechargement, le second dans le choix de couleur de l'état « fermée ».
+
+**Arbre lu :** `/home/claude/hotesmart-prix-v5`, branche `pages-v5-prix`, HEAD `ca346460e896bfe8dad56c6444db1fd75f1b9189`, plage `9b8f12fb14d69956e22666be5d1e275cd250dc96..ca346460e896bfe8dad56c6444db1fd75f1b9189`.
+**Fichiers du diff :** `apps/yield/prix.html`, `docs/specs/spec-pages-v5-prix.md`, `shared/i18n/en.json`, `shared/i18n/es.json`, `shared/i18n/fr.json`, `shared/theme.css`, `tests/budget-ecran.test.js`, `tests/pages-v5-prix.test.js`, `tests/palette-bleue-prediction.test.js`, `tests/prix-hote.test.js`.
+Lecture seule : `git status --short` ne montre que `node_modules`, déjà présent. Mes essais sont hors de l'arbre, dans `/tmp/rv-scratch/` ; l'ancien arbre est extrait par `git archive` dans `/tmp/rv-prix-avant/`.
+
+## Constats
+
+**1. `apps/yield/prix.html:680-681` — DÉFAUT.** La garde `saisieEnCours` ne voit pas une fenêtre d'ouverture modifiée mais pas encore enregistrée.
+- **Scénario :** l'hôte (pilote activé) tape 45 dans « ouvrir … jours », puis change de langue avant de cliquer « Modifier ». La page se recharge sans question et la valeur est perdue.
+- **Mesuré** (`/tmp/rv-scratch/garde.test.js`, banc réel) : valeur 120 → 45, `i18n:changed` → `confirmations []`, `navigations 1`.
+- **Correction possible :** comparer `value` à `defaultValue` pour `yp-fen-valeur`, et l'option choisie à l'option initiale pour `yp-fen-type`.
+
+**2. Même garde — MINEUR.** Les écritures déjà parties ne sont pas couvertes : la fenêtre sans retrait (« Enregistrement… »), le ✎ d'une nuit après OK (l.2035), et `retirerPrixHote`. La requête est partie, mais l'hôte perd le bilan ou le refus du serveur.
+- **Mesuré pour la fenêtre** (`/tmp/rv-scratch/vol.test.js`) : POST envoyé, état « Enregistrement… », `i18n:changed` → `confirmations []`, rechargement.
+- Le ✎ d'une nuit a seulement été lu, pas mesuré.
+
+**3. Même garde — MINEUR, faux positif temporaire (lu, pas mesuré).**
+- Après une erreur réseau de `verifierGeste` (l.1472), la zone reste ouverte sans bouton « Fermer » : la question est posée jusqu'au prochain rendu.
+- Même effet pendant les 5 s du message « Enregistré… passage quotidien ».
+- Sinon, aucun faux positif permanent : `#yp-confirm` et `#yp-grille-geste` sont masqués par défaut. Tous les identifiants lus par la garde existent.
+
+**4. `apps/yield/prix.html:136, 148, 208` — DÉFAUT (forme, règle de charte).** L'état « fermée à la vente » (liseré de ligne, bord de tuile) et le point d'alerte ambre passent sur `--amber`.
+- La charte (`docs/specs/spec-refonte-ui-v5.md` §2) réserve `--amber` à « un seul moment par écran : ce qu'HôteSmart a fait ou attend ». Ici, un état prend une couleur réservée, sur jusqu'à 31 lignes et 12 tuiles.
+- **Contraste mesuré :**
+
+| Élément | Avant | Après |
+|---|---|---|
+| Point d'alerte (sur blanc) | #B8860B, 3,25:1 | #F5A524, **2,04:1** (sous le 3:1 d'un repère non textuel) |
+| Liseré de ligne fermée | 2,90:1 | 1,87:1 |
+
+- La table §7 le déclare bien : c'est le choix qui pose problème, pas la table. `--warn` (5,43:1) ou `--amber-text` (3,76:1) conviendraient.
+
+**5. `apps/yield/prix.html:235, 239, 241, 302` — MINEUR.** La « séparation visible entre les deux moitiés » (demande de Thierry) lit `--border2`. Le pont `.out-pont` le pose égal à `--border`.
+- **Mesuré :** contraste séparateur / bord ordinaire 1,29 → **1,00** (même #DDDDDD) ; séparateur sur blanc 1,61 → 1,36. Seule l'épaisseur distingue encore les deux traits.
+- Ce changement n'est dit ni au §4.1 ni au §7.
+
+**6. `docs/specs/spec-pages-v5-prix.md:83-89` contre `:129` et `:136` — MINEUR (spec).**
+- Le §4.2 dit que le pont et les séjours gris « passent tels quels en jetons `--yp-*`, sans changer de valeur ».
+- Le §7 et le code les mettent sur des jetons de la charte, avec d'autres valeurs. Une des deux lignes est fausse.
+- **Effet visible :** la marque « pont » (l.310) a désormais les couleurs exactes de l'avertissement « grille mince » `.yp-indic` (l.366), `--warn` sur `--amber-soft`. Une nuit de valeur se lit comme une mise en garde.
+
+**7. `apps/yield/prix.html:667` — MINEUR.** `await I18n.init()` passe avant `requireAuth` : si les dictionnaires ne chargent pas, l'écran reste blanc.
+- **Mesuré** (`/tmp/rv-scratch/i18n-panne.test.js`) : nouvel arbre → `requireAuth` jamais appelé, 0 appel `/api`, contenu vide. Ancien arbre → 4 lectures, mois affiché.
+- C'est le choix du socle V5 (`apps/yield/index.html:294` fait pareil) : à trancher, pas à corriger d'office.
+
+**8. MINEUR, supposé (non vu en navigateur).** L'ancienne feuille remettait à zéro les marges et retraits de tous les éléments (`* { margin:0; padding:0 }`) ; le socle V5 ne le fait pas, et le §4.1 ne le dit pas.
+- Prennent les valeurs par défaut du navigateur : `.yp-hote-x` (l.457), `.yp-nav button`, et `<ul class="dit">` du bloc marché (l.1976), qui gagne un retrait de 40 px.
+- Le corps passe aussi de 14px/1.5 à 15px/1.4. La plupart des règles fixent leur taille.
+- À vérifier en recette.
+
+**9. `tests/pages-v5-prix.test.js:144-155` — MINEUR (test).** Le test de la garde ne couvre que la confirmation d'activation. Ni le ✎ d'une nuit, ni le ✎ de la grille, ni le retrait, ni la fenêtre : c'est pourquoi le constat 1 passe au vert.
+- **Contre-épreuve sur l'ancien arbre :**
+
+| Test | Rouges contre l'ancien code |
+|---|---|
+| `pages-v5-prix` | 7 / 9 |
+| `palette-bleue-prediction` | 1 / 4 |
+| `prix-hote` | 1 / 13 |
+| `budget-ecran` | 0 / 14 |
+
+- Ce qui reste vert sur l'ancien code est de la non-régression, et c'est normal : les tests 3 et 4 de `pages-v5-prix` (« le fond ne bouge pas », X-Compte), 3 des 4 tests de palette, 12 des 13 de `prix-hote`, et `budget-ecran` (son en-tête le dit, et ça confirme que les comptes sont bien ceux d'avant).
+
+**10. MINEUR (spec, inventaire).** Le bandeau d'incitation (onboarding et abonnement) que l'ancienne barre latérale affichait (`components/sidebar.js:143`) disparaît. Le §3 ne le nomme pas.
+- La décision de Thierry du 15 décembre le retire des écrans YieldFlow (`spec-integration-v5-lot-2.md:125`) ; il manque seulement la ligne dans l'inventaire.
+
+## Ce qui a été vérifié sans constat
+
+- **Fond :**
+  - Hors du `<script type="module">`, seule la coquille V5 change (styles, en-tête, scripts) ; dans le module, seuls les imports et `init` (l.667-686).
+  - Ordre d'init : `?evenements=1` → `I18n.init` → `requireAuth` → lecture puis effacement de `?activer=1` → coquille → `chargerBiens` (`?bien=`).
+  - Les identifiants du HTML sont identiques, sauf `#sidebar`. Chaque `el('…')` lu par le JS existe dans la page.
+  - `apiClient.calendar.save`, `retirerPrixHote`, les confirmations et les en-têtes X-Compte ne changent pas.
+  - Le contexte de compte est chargé par `requireAuth` (`components/auth-guard.js:250`), pas par l'ancienne barre latérale.
+- **Variables CSS :** les 28 variables lues par la page sont définies dans `theme.css` ou `ui.css`. Les 38 couleurs retirées figurent toutes au §7, et ses lignes correspondent au code.
+- **Couleurs d'état :** aucune règle d'état ou de séjour n'emploie `--niveau-*`, `--info` ni `--blue` (test de palette avec alias résolus : vert).
+- **`hidden` :** `node --test tests/masquage-hidden.test.js` → 8/8.
+- **Mobile :** le bloc 640 px est inchangé (aucun bloc de différence dans cette zone). `.yp-wrap` et `.yp-radar` gardent leur défilement horizontal ; la rangée d'onglets défile par `.out-yf` (`ui.css`). Rien de vu en navigateur réel.
+- **Suites :** suite complète 11 583 / 11 583, 0 rouge. Tests du lot à horloge décalée J+30 et J+200 : 26/26. `i18n-check` OK (3 333 clés par langue). Autour : `page-outil` 8/8, `integration-v5-lot-2` 33/33, `pages-non-delegables` 33/33, `v2-marche-aucune-ecriture-calendrier` 12/12. Les 28 fichiers de tests qui citent `yield/prix` sont tous verts.
+- **Sécurité :** aucune écriture, aucun endpoint, aucune garde ajoutés. `nav.js` ne fait aucun appel réseau. Le sélecteur de compte et la déconnexion existaient déjà dans l'ancienne barre latérale.
+
+Constats de sécurité : 0

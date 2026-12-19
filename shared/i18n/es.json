@@ -3331,5 +3331,5 @@
   "prs.conge_echec": "No se pudieron guardar las vacaciones.",
   "prs.conge_pose": "✓ Vacaciones puestas",
   "prs.conge_retrait_echec": "No se pudieron quitar las vacaciones.",
-  "yp.langue_perte": "Hay datos a medio introducir en esta página. Recargar la página en el nuevo idioma los borrará. ¿Recargar de todos modos?"
+  "yp.langue_perte": "Se está introduciendo o guardando algo en esta página. Recargar la página en el nuevo idioma lo interrumpirá. ¿Recargar de todos modos?"
 }
