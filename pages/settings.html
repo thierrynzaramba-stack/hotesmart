@@ -385,6 +385,11 @@
         <div class="card rgl-danger-carte">
           <div class="rgl-titre-carte" data-i18n="reglages.supp_titre"></div>
           <p class="rgl-sous" id="supp-sous"></p>
+          <!-- Lien vers la politique de confidentialité : exigé DANS l'application
+               par le Play Store (règle « User Data »), à côté de la suppression
+               du compte (docs/kb/confidentialite.md §4). Hors de del-step1 et
+               del-step2, que le geste de suppression masque tour à tour. -->
+          <p class="rgl-sous"><a href="/confidentialite" data-i18n="reglages.confidentialite"></a></p>
           <div id="del-step1" class="rgl-gestes">
             <button type="button" class="btn btn--secondary rgl-danger" id="btn-show-delete" data-i18n="reglages.supp_ouvrir"></button>
           </div>
