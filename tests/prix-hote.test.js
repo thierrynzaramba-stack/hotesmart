@@ -223,7 +223,7 @@ test('chaque tuile du radar porte le CA vendu a ce jour et le N-1 au meme delai 
 
 test('l ecran s appelle « Prédiction de prix », l etat est un bouton activé / désactivé a cote du logement, et changer d etat se confirme dans les deux sens', () => {
   const brut = lire('apps/yield/prix.html')
-  assert.ok(brut.includes('<h1>Prédiction de prix</h1>') && brut.includes('<title>HôteSmart — Prédiction de prix</title>'))
+  assert.ok(brut.includes('<h1 class="h1">Prédiction de prix</h1>') && brut.includes('<title>HôteSmart — Prédiction de prix</title>'))
   assert.ok(!brut.includes('Ce qu’il y a à changer aujourd’hui'), 'le sous-titre est parti')
   assert.ok(brut.includes('<button id="yp-etat" class="yp-etat" hidden></button>'), 'le bouton d etat, dans la barre')
   assert.ok(!/name="yp-pilote-choix"/.test(brut), 'les deux cartes radio n existent plus')
@@ -232,7 +232,11 @@ test('l ecran s appelle « Prédiction de prix », l etat est un bouton activé 
   assert.ok(PAGE.includes("L’IA de prédiction des prix va modifier vos tarifs.") && PAGE.includes('avant d’enclencher'), 'activer : l avertissement demande')
   assert.ok(PAGE.includes('Désactiver la prédiction de prix ?') && PAGE.includes("el('yp-des-valider').addEventListener('click', () => basculerPilote('calendrier'))"), 'desactiver : confirme aussi')
   assert.ok(PAGE.includes("etat.disabled = bloque"), 'un logement qui ne peut pas activer a un bouton inerte, et la raison au survol')
-  assert.ok(lire('components/sidebar.js').includes('Prédiction de prix'), 'la sidebar suit')
+  // Pages V5, lot 3a : la barre latérale est remplacée par la rangée d'onglets
+  // YieldFlow, qui porte le même nom et marque cet écran comme courant.
+  assert.ok(lire('shared/yieldflow-onglets.js').includes("{ id: 'prix', href: '/apps/yield/prix', cle: 'yfnav.prediction' }")
+    && JSON.parse(lire('shared/i18n/fr.json'))['yfnav.prediction'] === 'Prédiction de prix', 'l onglet suit')
+  assert.ok(PAGE.includes("monterOngletsYieldFlow(document.querySelector('[data-yf-onglets]'), 'prix', tCoquille)"), 'cet écran est l onglet courant')
   // Le refus du serveur se lit dans le panneau, qui reste en place (relecture :
   // le bloc est cache en mode calendrier, une raison ajoutee apres etait invisible).
   assert.ok(PAGE.includes("const zone = el('yp-act-etat') || el('yp-des-etat')") && PAGE.includes('zone.textContent = message'), 'le refus s affiche la ou l hote regarde')

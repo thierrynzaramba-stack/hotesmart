@@ -190,6 +190,13 @@
   --yf-carte-non: #5F6368;
   --yf-carte-hote: #E8A33D;
   --yf-carte-equipements: #7B3FA0;
+  /*  · « Prédiction de prix » (pages V5, lot 3a, docs/specs/spec-pages-v5-prix.md
+       §7) : les deux marques propres à cet écran, qui ne sont pas un état et
+       n'ont pas d'équivalent dans la charte — le prix posé par l'hôte (violet,
+       liseré et mot « votre prix ») et la prime prouvée par N-1 (le « + »).
+       Valeurs d'avant, au caractère. */
+  --yp-hote: #5A3E8A;
+  --yp-prime: #3A4A8A;
 
   /* Ombres */
   --shadow-hover: 0 6px 20px rgba(0, 0, 0, .12);
