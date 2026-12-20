@@ -39,13 +39,23 @@ Affiché à la place des onglets et des formulaires :
 - texte : « Un e-mail de confirmation a été envoyé à {email}. Cliquez sur le
   lien qu'il contient pour activer votre compte, puis connectez-vous. » ;
 - aide : « Pas reçu ? Regardez dans vos courriers indésirables. » ;
+- compte existant : « Vous avez déjà un compte avec cette adresse ?
+  Connectez-vous, ou utilisez « Mot de passe oublié ». » (accord de Thierry
+  du 20 décembre 2026, review §7 constat 4) ;
+- bouton « Renvoyer l'e-mail » (accord de Thierry du 20 décembre 2026,
+  review §7 constat 11) : renvoie à l'adresse inscrite
+  (`supabase.auth.resend`, type `signup`), dit « Un nouvel e-mail a été
+  envoyé à {email}. », puis reste figé **une minute** — Supabase refuse un
+  second e-mail vers la même adresse avant ce délai ; un refus ou un échec
+  s'affiche et rétablit le bouton ;
 - bouton « Retour à la connexion » : rouvre l'onglet Connexion, l'e-mail déjà
   saisi.
 
 ⚠ Supabase ne dit pas si l'adresse avait déjà un compte (protection contre
 l'énumération) : le message est le même dans ce cas. **Et dans ce cas, aucun
-e-mail ne part** (review §7, constat 4) : la phrase à ajouter pour ne pas
-laisser l'hôte dans une impasse est **soumise à Thierry** (§8).
+e-mail ne part** (review §7, constat 4) : d'où la phrase du compte existant.
+Le renvoi garde le même anonymat : Supabase répond pareil pour une adresse
+inconnue ou déjà validée.
 
 ## 4. Case performance
 
@@ -212,12 +222,12 @@ REVIEW PAR COMMIT »). Texte rendu par la review, sans retouche :
 | 2a — dictionnaire après les imports | **corrigé** : `I18n.init()` part d'un script classique (`window.hsI18nPret`) |
 | 2b — échec du dictionnaire | **corrigé** pour l'échec partiel (`apply()` dans le `catch`, le français s'affiche) ; absence totale du moteur **documentée** au §4.7 |
 | 3 — `validation_failed` | **corrigé** : e-mail et mot de passe vides contrôlés par la page (`connexion.err_champs`), `validation_failed` → message générique |
-| 4 — compte existant, aucun e-mail | **soumis à Thierry** (texte à ajouter sur l'écran de confirmation) |
+| 4 — compte existant, aucun e-mail | **corrigé** sur accord de Thierry : phrase `connexion.envoye_compte_existant` sur l'écran de confirmation (§3) |
 | 5 — focus des cases | **corrigé** : la règle de focus ne vise que les champs texte (`.cnx-saisie`), contour visible au clavier sur les cases |
 | 6 — bouton réactivé pendant la navigation ; appel qui lève | **corrigé** : bouton figé quand la page part ; `catch` avec message (`connexion.err_connexion`, `connexion.err_inscription`) |
 | 7 — `user_already_exists` ; mot de passe faible | **corrigé** : `connexion.err_compte_existe` ; message « pas accepté : plus long et plus varié ». La longueur minimale n'est pas écrite : c'est un réglage du projet Supabase, qui peut changer |
 | 8 — accessibilité | **corrigé** : `aria-controls` / `tabpanel`, onglet inactif en `--ink`, `fieldset` / `legend`, plus de `role=status` sur le bloc qui reçoit le focus, `h1` sur la marque (le titre de confirmation devient `h2`), lignes de cases à 44 px. **Non fait** : navigation aux flèches entre les deux onglets (mineur) |
 | 9 — `autocomplete`, zoom iPhone | **corrigé** : `username` sur l'e-mail d'inscription, champs en 16 px |
 | 10 — Google Fonts, titre de l'onglet | **documenté** au §4.7 ; titre traduit (`connexion.titre_onglet`) |
-| 11 — traductions | **corrigé** : `nombre@ejemplo.com`, « connectez-vous » / « log in » / « inicie sesión », champ « Autre » nommé par `aria-labelledby`. **Renvoi du lien de confirmation** : soumis à Thierry |
+| 11 — traductions | **corrigé** : `nombre@ejemplo.com`, « connectez-vous » / « log in » / « inicie sesión », champ « Autre » nommé par `aria-labelledby`. **Renvoi du lien de confirmation** : ajouté sur accord de Thierry (§3), commit à part, relu par sa propre review (§9) |
 | 12 — tests | **corrigé** : `tests/login-inscription-v5.test.js`, 14 tests. Contre-épreuve hors de l'arbre (`git archive`) : sur `d2cc723f` (avant la review) 7 rouges, exactement les tests des constats 1, 3, 6, 7 ; sur `d6cb4148` (avant le lot) 13 rouges sur 14 |

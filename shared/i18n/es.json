@@ -3745,5 +3745,9 @@
   "connexion.titre_onglet": "HôteSmart — Iniciar sesión",
   "connexion.err_champs": "Indique su correo electrónico y su contraseña.",
   "connexion.err_connexion": "No se ha podido iniciar sesión. Vuelva a intentarlo en un momento.",
-  "connexion.err_compte_existe": "Ya existe una cuenta con esta dirección. Inicie sesión o use «¿Ha olvidado su contraseña?»."
+  "connexion.err_compte_existe": "Ya existe una cuenta con esta dirección. Inicie sesión o use «¿Ha olvidado su contraseña?».",
+  "connexion.envoye_compte_existant": "¿Ya tiene una cuenta con esta dirección? Inicie sesión o use «¿Ha olvidado su contraseña?».",
+  "connexion.renvoyer": "Reenviar el correo",
+  "connexion.renvoye": "Se ha enviado un nuevo correo a {email}.",
+  "connexion.err_renvoi": "No se ha podido enviar. Vuelva a intentarlo en un momento."
 }

@@ -53,6 +53,8 @@
   .cnx-envoye__titre { margin: 0; font-size: var(--fs-h2); font-weight: var(--fw-bold); }
   .cnx-envoye__texte { line-height: 1.5; }
   .cnx-envoye__aide { color: var(--muted); font-size: var(--fs-small); }
+  .cnx-renvoi { width: 100%; display: flex; flex-direction: column; gap: 10px; }
+  .cnx-info { border-radius: var(--radius-card); padding: 10px 14px; font-size: var(--fs-small); line-height: 1.5; background: var(--ok-soft); color: var(--ok-ink); }
   .cnx-legal { text-align: center; font-size: var(--fs-caption); color: var(--muted); }
   .cnx-legal a:hover { text-decoration: underline; }
   @media (max-width: 480px) {
@@ -144,6 +146,14 @@
     <h2 class="cnx-envoye__titre" id="envoye-titre" data-i18n="connexion.envoye_titre"></h2>
     <p class="cnx-envoye__texte" id="envoye-texte"></p>
     <p class="cnx-envoye__aide" data-i18n="connexion.envoye_aide"></p>
+    <!-- Supabase n'envoie AUCUN e-mail quand l'adresse a déjà un compte, et il
+         ne le dit pas (protection contre l'énumération) : cette phrase évite
+         l'impasse (review du 20 décembre 2026, constat 4 ; accord de Thierry). -->
+    <p class="cnx-envoye__aide" data-i18n="connexion.envoye_compte_existant"></p>
+    <div class="cnx-renvoi">
+      <button type="button" class="btn btn--secondary btn--block" id="btn-renvoyer" data-i18n="connexion.renvoyer"></button>
+      <div id="renvoi-etat" role="status" hidden></div>
+    </div>
     <button type="button" class="btn btn--secondary btn--block" id="btn-retour-connexion" data-i18n="connexion.retour_connexion"></button>
   </section>
 
@@ -254,11 +264,26 @@
     return 'connexion.err_inscription'
   }
 
+  // L'adresse qui attend sa validation : « Renvoyer l'e-mail » la réutilise.
+  let adresseEnAttente = ''
+  // ⚠ UNE MINUTE ENTRE DEUX RENVOIS : Supabase refuse un second e-mail vers la
+  // même adresse avant ce délai, et le refus se lirait comme une panne.
+  const DELAI_RENVOI_MS = 60 * 1000
+
+  async function montrerEtat (el, classe, cle, vars) {
+    await i18nPret
+    el.className = classe
+    el.textContent = t(cle, vars)
+    el.hidden = false
+  }
+
   // L'inscription a réussi, mais l'adresse reste à valider : on le DIT.
   // Jusqu'ici la page renvoyait vers l'accueil sans session, donc l'hôte
   // retombait ici sans un mot (décision de Thierry du 20 décembre 2026).
   async function afficherConfirmation (email) {
     await i18nPret
+    adresseEnAttente = email
+    document.getElementById('renvoi-etat').hidden = true
     document.getElementById('onglets').hidden = true
     document.getElementById('form-login').style.display = 'none'
     document.getElementById('form-register').style.display = 'none'
@@ -308,6 +333,34 @@
 
   document.getElementById('reg-exp-autre').addEventListener('change', function() {
     document.getElementById('reg-expectations-other').hidden = !this.checked
+  })
+
+  // « Renvoyer l'e-mail » (accord de Thierry du 20 décembre 2026) : le lien a
+  // pu expirer, ou l'e-mail se perdre. Même anonymat que l'inscription :
+  // Supabase répond pareil pour une adresse inconnue ou déjà validée.
+  document.getElementById('btn-renvoyer').addEventListener('click', async () => {
+    const btn = document.getElementById('btn-renvoyer')
+    const etat = document.getElementById('renvoi-etat')
+    if (!adresseEnAttente) return
+    btn.disabled = true
+    etat.hidden = true
+    let envoye = false
+    try {
+      const { error } = await supabase.auth.resend({ type: 'signup', email: adresseEnAttente })
+      if (error) {
+        await montrerEtat(etat, 'cnx-msg', (error.status === 429 || /rate_limit/.test(error.code || ''))
+          ? 'connexion.err_trop_tentatives'
+          : 'connexion.err_renvoi')
+      } else {
+        envoye = true
+        await montrerEtat(etat, 'cnx-info', 'connexion.renvoye', { email: adresseEnAttente })
+      }
+    } catch (_) {
+      await montrerEtat(etat, 'cnx-msg', 'connexion.err_renvoi')
+    } finally {
+      if (envoye) setTimeout(() => { btn.disabled = false }, DELAI_RENVOI_MS)
+      else btn.disabled = false
+    }
   })
 
   document.getElementById('btn-retour-connexion').addEventListener('click', () => {

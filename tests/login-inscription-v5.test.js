@@ -35,7 +35,7 @@ async function laisserFiler () { for (let i = 0; i < 5; i++) await attendre() }
 // `await getSession()`, qu'un test peut laisser pendant pour toujours.
 function ouvrir ({ recherche = '', getSession = async () => null, auth = {}, i18n = true } = {}) {
   const navigations = []
-  const appels = { signUp: [], signIn: [] }
+  const appels = { signUp: [], signIn: [], resend: [] }
   const vc = new VirtualConsole()
   vc.on('jsdomError', e => { if (/navigation/i.test(String(e && e.message))) navigations.push(e.message) })
   const dom = new JSDOM(page.replace(/<script[\s\S]*?<\/script>/g, ''), {
@@ -52,7 +52,8 @@ function ouvrir ({ recherche = '', getSession = async () => null, auth = {}, i18
   }
   const supabase = { auth: {
     signInWithPassword: async (a) => { appels.signIn.push(a); return auth.signIn ? auth.signIn(a) : { error: null } },
-    signUp: async (a) => { appels.signUp.push(a); return auth.signUp ? auth.signUp(a) : { data: { user: {}, session: null }, error: null } }
+    signUp: async (a) => { appels.signUp.push(a); return auth.signUp ? auth.signUp(a) : { data: { user: {}, session: null }, error: null } },
+    resend: async (a) => { appels.resend.push(a); return auth.resend ? auth.resend(a) : { data: {}, error: null } }
   } }
   const executer = w.eval(`(async (supabase, getSession) => {\n${moduleDeLaPage()}\n})`)
   const fini = executer(supabase, getSession).catch(e => e)
@@ -275,4 +276,52 @@ test('sans moteur de traduction, les gestes marchent encore (clés affichées)',
   envoyer(r, 'form-register')
   await laisserFiler()
   assert.equal(r.d.getElementById('inscription-envoyee').hidden, false)
+})
+
+async function jusquaLaConfirmation (options) {
+  const r = ouvrir(options)
+  await laisserFiler()
+  remplirInscription(r.d)
+  envoyer(r, 'form-register')
+  await laisserFiler()
+  assert.equal(r.d.getElementById('inscription-envoyee').hidden, false, 'pas d écran de confirmation : on ne mesure rien')
+  return r
+}
+
+test('l écran de confirmation porte la phrase pour un compte déjà existant (constat 4)', async () => {
+  const r = await jusquaLaConfirmation()
+  const p = r.d.querySelector('#inscription-envoyee [data-i18n="connexion.envoye_compte_existant"]')
+  assert.ok(p, 'la phrase du compte existant manque')
+  assert.equal(p.closest('[hidden]'), null, 'la phrase est masquée alors que l écran est affiché')
+})
+
+test('LE TEST QUI COMPTE : « Renvoyer l e-mail » renvoie à l adresse inscrite, puis se fige', async () => {
+  const r = await jusquaLaConfirmation()
+  r.d.getElementById('btn-renvoyer').click()
+  await laisserFiler()
+  assert.deepEqual(JSON.parse(JSON.stringify(r.appels.resend)), [{ type: 'signup', email: 'camille@exemple.fr' }])
+  const etat = r.d.getElementById('renvoi-etat')
+  assert.equal(etat.hidden, false)
+  assert.equal(etat.className, 'cnx-info')
+  assert.equal(etat.textContent, 'connexion.renvoye|{"email":"camille@exemple.fr"}')
+  assert.equal(r.d.getElementById('btn-renvoyer').disabled, true, 'une minute entre deux renvois')
+  r.w.close()
+})
+
+test('renvoi refusé ou en échec : message, bouton rétabli', async () => {
+  const cas = [
+    [async () => ({ data: {}, error: { code: 'over_email_send_rate_limit', status: 429 } }), 'connexion.err_trop_tentatives'],
+    [async () => ({ data: {}, error: { code: 'unexpected_failure', status: 500 } }), 'connexion.err_renvoi'],
+    [async () => { throw new Error('réseau') }, 'connexion.err_renvoi']
+  ]
+  for (const [resend, cle] of cas) {
+    const r = await jusquaLaConfirmation({ auth: { resend } })
+    r.d.getElementById('btn-renvoyer').click()
+    await laisserFiler()
+    const etat = r.d.getElementById('renvoi-etat')
+    assert.equal(etat.textContent, cle)
+    assert.equal(etat.className, 'cnx-msg')
+    assert.equal(r.d.getElementById('btn-renvoyer').disabled, false, cle)
+    r.w.close()
+  }
 })

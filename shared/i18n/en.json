@@ -3745,5 +3745,9 @@
   "connexion.titre_onglet": "HôteSmart — Log in",
   "connexion.err_champs": "Enter your email and password.",
   "connexion.err_connexion": "Log-in did not go through. Try again in a moment.",
-  "connexion.err_compte_existe": "An account already exists with this address. Log in, or use “Forgot your password?”."
+  "connexion.err_compte_existe": "An account already exists with this address. Log in, or use “Forgot your password?”.",
+  "connexion.envoye_compte_existant": "Already have an account with this address? Log in, or use “Forgot your password?”.",
+  "connexion.renvoyer": "Resend the email",
+  "connexion.renvoye": "A new email has been sent to {email}.",
+  "connexion.err_renvoi": "Sending failed. Try again in a moment."
 }
