@@ -3784,7 +3784,7 @@
   "ymt.valeur_non_calculable": "Cannot be calculated this year",
   "ymq.valeur_non_calculable": "This year’s indicator cannot be calculated: so neither can the comparison.",
   "ymt.portefeuille_n1_reconstruit": "Y-1 reconstructed",
-  "ymq.portefeuille_n1_reconstruit": "Last year’s bookings were not observed on this date: they are rebuilt from today’s state. Bookings cancelled since then have disappeared, so Y-1 is underestimated and the progress shown is flattering.",
+  "ymq.portefeuille_n1_reconstruit": "Last year’s bookings were not observed on this date: they are rebuilt from today’s state. Bookings cancelled since then have disappeared, so Y-1 is underestimated and the progress shown is overstated.",
   "ymt.aveugle_avant_bascule": "History not visible",
   "ymq.aveugle_avant_bascule": "Nothing can be read before this date last year — history not carried over during a migration, or unusable sale dates. Zero means “we don’t know”, not “nothing sold”.",
   "ymt.periode_fermee_a_la_vente": "Closed to sale",
@@ -3834,7 +3834,7 @@
   "ymt.extrapolation_au_dela_de_la_capacite": "Capped at capacity",
   "ymq.extrapolation_au_dela_de_la_capacite": "At the observed pace, the projection would exceed the number of open nights — which is impossible. The figure is brought back to the maximum that can be sold, and the pace clearly does not apply to this period.",
   "ymt.intervalle_trop_large": "Range too wide",
-  "ymq.intervalle_trop_large": "At this lead time, the historical booking pace is too scattered to narrow the forecast: the range goes from one to double, it does not help decide.",
+  "ymq.intervalle_trop_large": "At this lead time, the historical booking pace is too scattered to narrow the forecast: the range spans a factor of two, it does not help decide.",
   "ymt.date_fermee_a_la_vente": "Closed to sale",
   "ymq.date_fermee_a_la_vente": "No price can sell on this night while it is closed. Open it in the calendar and the suggestion will appear.",
   "ymt.ouverture_de_la_date_inconnue": "Date never filled in",
@@ -3971,5 +3971,7 @@
   "yp.dr_majore_plafonne": "raised by {ecart} ({haut} → {tres_haut} gap), capped at the top of the market",
   "yp.dr_aucune_majoration": "no increase: {haut} and {tres_haut} at the same price, or market ceiling reached",
   "yp.dm_aucune_saison": "no season measured that day (too few comparables that change their prices have a price, or a day outside the market seasons)",
-  "yp.dm_case_non_calculee": "cell not calculated"
+  "yp.dm_case_non_calculee": "cell not calculated",
+  "ymv.debut_des_vacances_d_ete": "Start of the summer holidays",
+  "ymvc.debut_des_vacances_d_ete": "Start of the summer holidays"
 }

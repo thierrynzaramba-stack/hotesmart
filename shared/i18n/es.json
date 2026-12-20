@@ -3784,7 +3784,7 @@
   "ymt.valeur_non_calculable": "No calculable este año",
   "ymq.valeur_non_calculable": "El indicador del año en curso no se puede calcular: por tanto, la comparación tampoco.",
   "ymt.portefeuille_n1_reconstruit": "N-1 reconstruido",
-  "ymq.portefeuille_n1_reconstruit": "La cartera del año pasado no se observó en esta fecha: se reconstruye a partir del estado de hoy. Las reservas canceladas desde entonces han desaparecido, así que el N-1 está subestimado y la progresión mostrada es favorable de más.",
+  "ymq.portefeuille_n1_reconstruit": "La cartera del año pasado no se observó en esta fecha: se reconstruye a partir del estado de hoy. Las reservas canceladas desde entonces han desaparecido, así que el N-1 está subestimado y la progresión mostrada está inflada.",
   "ymt.aveugle_avant_bascule": "Historial no visible",
   "ymq.aveugle_avant_bascule": "No se puede leer nada antes de esta fecha el año pasado — historial no recuperado durante una migración, o fechas de venta inutilizables. El cero significa «no se sabe», no «nada vendido».",
   "ymt.periode_fermee_a_la_vente": "Cerrado a la venta",
@@ -3971,5 +3971,7 @@
   "yp.dr_majore_plafonne": "aumentado en {ecart} (diferencia {haut} → {tres_haut}), limitado al máximo del mercado",
   "yp.dr_aucune_majoration": "sin aumento: {haut} y {tres_haut} al mismo precio, o tope del mercado alcanzado",
   "yp.dm_aucune_saison": "ninguna temporada medida ese día (demasiado pocos comparables que cambian sus precios tienen un precio, o día fuera de las temporadas del mercado)",
-  "yp.dm_case_non_calculee": "casilla no calculada"
+  "yp.dm_case_non_calculee": "casilla no calculada",
+  "ymv.debut_des_vacances_d_ete": "Inicio de las vacaciones de verano",
+  "ymvc.debut_des_vacances_d_ete": "Inicio de las vacaciones de verano"
 }

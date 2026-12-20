@@ -3952,7 +3952,7 @@
   "ymv.printemps": "Vacances de Printemps",
   "ymvc.printemps": "Printemps",
   "ymv.pont_de_l_ascension": "Pont de l'Ascension",
-  "ymvc.pont_de_l_ascension": "Pont de l'Ascension",
+  "ymvc.pont_de_l_ascension": "Pont de l'ascension",
   "ymv.ete": "Vacances d'Été",
   "ymvc.ete": "Été",
   "ymc.saint_valentin": "Saint-Valentin",
@@ -3971,5 +3971,7 @@
   "yp.dr_majore_plafonne": "majoré de {ecart} (écart {haut} → {tres_haut}), plafonné au haut du marché",
   "yp.dr_aucune_majoration": "aucune majoration : {haut} et {tres_haut} au même prix, ou plafond du marché atteint",
   "yp.dm_aucune_saison": "aucune saison mesurée ce jour-là (trop peu de comparables qui changent leurs prix ont un prix, ou jour hors des saisons du marché)",
-  "yp.dm_case_non_calculee": "case non calculée"
+  "yp.dm_case_non_calculee": "case non calculée",
+  "ymv.debut_des_vacances_d_ete": "Début des Vacances d'Été",
+  "ymvc.debut_des_vacances_d_ete": "Début des vacances d'été"
 }

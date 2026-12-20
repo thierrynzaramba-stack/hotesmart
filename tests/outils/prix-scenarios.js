@@ -313,7 +313,10 @@ async function scenarios (o = {}) {
   const evenements = [
     { debut: jour(m0, 4), fin: jour(m0, 5), nom: 'Vacances de Noël — votre zone', origine: 'officiel', segment: 'vacances_zone_du_bien' },
     { debut: jour(m0, 5), fin: jour(m0, 5), nom: 'pont Ascension', origine: 'officiel', segment: 'pont' },
-    { debut: jour(m0, 4), fin: jour(m0, 4), nom: 'Saint-Valentin', origine: 'calendrier', segment: 'commercial:saint_valentin' }
+    { debut: jour(m0, 4), fin: jour(m0, 4), nom: 'Saint-Valentin', origine: 'calendrier', segment: 'commercial:saint_valentin' },
+    // Un événement DÉCLARÉ : le jour passe Exceptionnel, et la raison « majoré
+    // de … » entre dans les photos (revue du lot 3c, constat 5).
+    { debut: jour(m0, 4), fin: jour(m0, 4), nom: 'Qfestival', origine: 'declare', segment: 'evenement:qfestival' }
   ]
   await avec('piloté', { depart: 'calcule', evenements }, async (p, cliche) => {
     await deplierTout(p)

@@ -533,6 +533,13 @@ export function nomSegment (code, t = null) {
   if (!detail) return nom
   const propre = detail.replace(/_/g, ' ')
   const brut = `${propre.charAt(0).toUpperCase()}${propre.slice(1)}`
+  // ⚠ UN ÉVÉNEMENT DE L'HÔTE OU UNE DATE COMMERCIALE : LE NOM SEUL (décision de
+  // Thierry du 20 décembre 2026, revue du lot 3c, constat 2). Avant, la page
+  // écrivait le code brut — « evenement — Festival jazz », « commercial —
+  // Saint valentin » —, en français aussi. Le nom d'un événement de l'hôte ne
+  // se traduit pas ; une date commerciale, si (`ymc.<clé>`).
+  if (base === 'evenement') return brut
+  if (base === 'commercial') return traduit(t, `ymc.${detail}`, brut)
   return `${nom} — ${traduit(t, `ymvc.${cleCourte(detail)}`, brut)}`
 }
 

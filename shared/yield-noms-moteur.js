@@ -26,14 +26,19 @@ import { cleCourte } from './yield-motifs.js'
 // Les vacances du calendrier scolaire officiel (import `vacances_scolaires`),
 // par leur nom court — celui de `nomCourt` dans lib/yield/reference.js, mis en
 // clé par `cleCourte`. `nom` : le nom officiel, tel que le moteur l'envoie ;
-// `court` : ce que la frise d'Événements écrit (« Noël »).
+// `court` : le nom court, tel que `nomSegment` l'écrivait avant le lot 3c
+// (« Noël », « Pont de l'ascension ») — le français ne bouge pas.
+// ⚠ « Début des Vacances d'Été » est un MARQUEUR d'un jour, présent en
+// production (dette 33) : il n'a pas le préfixe « Vacances de », donc sa clé
+// garde « debut_des ». Relevé en revue du lot 3c, constat 1.
 export const VACANCES = {
   toussaint: { nom: 'Vacances de la Toussaint', court: 'Toussaint' },
   noel: { nom: 'Vacances de Noël', court: 'Noël' },
   hiver: { nom: 'Vacances d\'Hiver', court: 'Hiver' },
   printemps: { nom: 'Vacances de Printemps', court: 'Printemps' },
-  pont_de_l_ascension: { nom: 'Pont de l\'Ascension', court: 'Pont de l\'Ascension' },
-  ete: { nom: 'Vacances d\'Été', court: 'Été' }
+  pont_de_l_ascension: { nom: 'Pont de l\'Ascension', court: 'Pont de l\'ascension' },
+  ete: { nom: 'Vacances d\'Été', court: 'Été' },
+  debut_des_vacances_d_ete: { nom: 'Début des Vacances d\'Été', court: 'Début des vacances d\'été' }
 }
 
 // Les dates commerciales (lib/yield/dates-commerciales.js), par leur clé de

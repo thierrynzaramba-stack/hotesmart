@@ -83,10 +83,11 @@ test('LE TEST QUI COMPTE : chaque férié du moteur a sa clé, et ses noms dans 
 })
 
 test('chaque date commerciale du moteur a son nom, le même en français', () => {
+  // ⚠ LA LISTE DU MOTEUR ELLE-MÊME (revue du lot 3c, constat 4 : la première
+  // version lisait le fichier par une expression régulière, et sa dernière
+  // assertion appelait une fonction qui n'existe pas).
   const DC = require('../lib/yield/dates-commerciales')
-  const occ = DC.occurrencesEntre ? DC.occurrencesEntre('2026-01-01', '2027-12-31') : null
-  const source = lire('lib/yield/dates-commerciales.js')
-  const cles = [...source.matchAll(/cle: '([a-z_]+)',\s*\n\s*nom: '([^']+)'/g)].map(m => [m[1], m[2]])
+  const cles = DC.DATES.map(d => [d.cle, d.nom])
   assert.ok(cles.length >= 3, `${cles.length} dates relevées`)
   assert.deepEqual(Object.keys(N.COMMERCIALES).sort(), cles.map(c => c[0]).sort())
   for (const [cle, nom] of cles) {
@@ -94,11 +95,18 @@ test('chaque date commerciale du moteur a son nom, le même en français', () =>
     assert.equal(N.nomCommercial(`commercial:${cle}`, nom, T.fr), nom)
     for (const l of ['en', 'es']) assert.notEqual(N.nomCommercial(`commercial:${cle}`, nom, T[l]), nom, `${cle} en ${l}`)
   }
-  if (occ) assert.ok(occ.every(o => N.COMMERCIALES[String(o.segment).split(':')[1]]))
+  // Le segment que le moteur pose sur une occurrence mène à la même clé.
+  for (const d of DC.DATES) {
+    const occ = DC.occurrences(d, '2026-01-01', '2027-12-31')
+    assert.ok(occ.length >= 2, d.cle)
+    for (const o of occ) assert.equal(N.nomCommercial(o.segment, o.nom, T.en), DICO.en[`ymc.${d.cle}`], o.segment)
+  }
 })
 
 test('chaque nom de vacances officiel se reconnaît, et sa clé est celle du nom court du moteur', () => {
-  const officiels = ['Vacances de la Toussaint', 'Vacances de Noël', 'Vacances d\'Hiver', 'Vacances de Printemps', 'Vacances d\'Été', 'Pont de l\'Ascension']
+  // « Début des Vacances d'Été » : un marqueur d'un jour, présent en production
+  // (dette 33 ; revue du lot 3c, constat 1).
+  const officiels = ['Vacances de la Toussaint', 'Vacances de Noël', 'Vacances d\'Hiver', 'Vacances de Printemps', 'Vacances d\'Été', 'Pont de l\'Ascension', 'Début des Vacances d\'Été']
   for (const nom of officiels) {
     const cle = N.cleVacances(nom)
     assert.ok(N.VACANCES[cle], `${nom} → ${cle}`)
@@ -109,8 +117,24 @@ test('chaque nom de vacances officiel se reconnaît, et sa clé est celle du nom
   // Le détail d'un segment de vacances (`nomCourt` du moteur) mène à la même clé.
   const nomCourt = s => String(s || '').replace(/^Vacances\s+(de\s+la\s+|de\s+|d'|du\s+)?/i, '').trim().toLowerCase().replace(/\s+/g, '_')
   assert.ok(lire('lib/yield/reference.js').includes(".replace(/^Vacances\\s+(de\\s+la\\s+|de\\s+|d'|du\\s+)?/i, '')"), 'le nom court du moteur est celui recopié ici')
-  for (const nom of officiels.slice(0, 5)) assert.ok(N.VACANCES[M.cleCourte(nomCourt(nom))], nom)
+  // Et le nom court s'écrit en français comme `nomSegment` l'écrivait avant.
+  const avant = d => { const p = d.replace(/_/g, ' '); return p.charAt(0).toUpperCase() + p.slice(1) }
+  for (const nom of officiels) {
+    const detail = nomCourt(nom)
+    assert.ok(N.VACANCES[M.cleCourte(detail)], nom)
+    assert.equal(N.VACANCES[M.cleCourte(detail)].court, avant(detail), nom)
+    assert.equal(M.nomSegment(`vacances_zone_du_bien:${detail}`, T.fr), M.nomSegment(`vacances_zone_du_bien:${detail}`), nom)
+  }
   assert.equal(M.nomSegment('vacances_zone_du_bien:noël', T.en), 'School holidays in your zone — Christmas'.replace('School holidays in your zone', DICO.en['yms.vacances_zone_du_bien']))
+})
+
+test('un segment d’événement de l’hôte ou de date commerciale s’écrit par son nom seul (revue du lot 3c, constat 2)', () => {
+  for (const l of ['fr', 'en', 'es']) {
+    assert.equal(M.nomSegment('evenement:festival_jazz', T[l]), 'Festival jazz', l)
+    assert.equal(M.nomSegment('commercial:saint_valentin', T[l]), DICO[l]['ymc.saint_valentin'], l)
+  }
+  assert.equal(M.nomSegment('evenement:festival_jazz'), 'Festival jazz')
+  assert.doesNotMatch(M.nomSegment('commercial:saint_valentin'), /commercial/)
 })
 
 // ─── 4. Sans `t`, le rendu d'avant ──────────────────────────────────────────
@@ -136,13 +160,17 @@ test('sans `t`, chaque fonction rend le français des tables ; une clé absente 
 })
 
 // ─── 5. Les raisons du prix de départ ───────────────────────────────────────
-function langue (l) {
-  const t = T[l]
+// ⚠ `euros` PAR Intl, COMME LA PAGE (revue du lot 3c, constat 5) : en
+// français, « 30 € » y porte une espace insécable là où la phrase d'avant
+// portait une espace simple. Les comparaisons réduisent donc les blancs.
+const LOCALE = { fr: 'fr-FR', en: 'en-US', es: 'es-ES' }
+const blancs = s => String(s).replace(/[\s\u00a0\u202f]+/g, ' ')
+function langue (l, t = T[l]) {
   const N1 = { Base: 1, Moyen: 2, Haut: 3, 'Très haut': 4, Exceptionnel: 5 }
   return {
     t,
     nomTranche: n => (N1[n] ? t(`yfe.niveau_${N1[n]}`) : n),
-    euros: v => `${v} €`,
+    euros: v => new Intl.NumberFormat(LOCALE[l], { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(v),
     eurosSigne: v => `${v > 0 ? '+' : ''}${v} €`,
     pctSigne: v => `${v > 0 ? '+' : ''}${v} %`,
     nomEvenement: e => N.nomDuMoteur(e, t)
@@ -200,7 +228,7 @@ test('LE TEST QUI COMPTE : rendues en français par le dictionnaire, les raisons
   let vus = 0
   for (const j of jours) {
     const avant = D.detailDepart({ ...j, raisons_l: undefined, motif_cle: undefined }, L)
-    assert.equal(D.detailDepart(j, L), aligne(avant), j.date)
+    assert.equal(blancs(D.detailDepart(j, L)), blancs(aligne(avant)), j.date)
     if (j.statut === 'calcule') { assert.equal(j.raisons.length, j.raisons_l.length, j.date); vus += j.raisons.length }
   }
   assert.ok(vus >= 12, `${vus} raisons`)
@@ -211,6 +239,18 @@ test('LE TEST QUI COMPTE : rendues en français par le dictionnaire, les raisons
   // Un motif de jour non calculé : par sa clé, en français au caractère.
   const sans = jours.find(j => j.motif_cle === 'aucune_saison')
   assert.equal(D.detailDepart(sans, L), D.detailDepart({ ...sans, motif_cle: undefined }, L))
+})
+
+test('une clé de raison absente du dictionnaire retombe sur la phrase française, jamais sur la clé (revue du lot 3c, constat 3)', () => {
+  const sansRaisons = Object.fromEntries(Object.entries(DICO.en).filter(([k]) => !/^yp\.(dr|dm)_/.test(k)))
+  const L = langue('en', tDe(sansRaisons))
+  for (const j of joursDeDepart().values()) {
+    const x = D.detailDepart(j, L)
+    assert.doesNotMatch(x, /yp\.d[rm]_/, `${j.date} : ${x}`)
+    // La saison, première raison de tout jour calculé : sa phrase française.
+    if (j.statut === 'calcule') assert.ok(x.includes(j.raisons[0]), `${j.date} : « ${j.raisons[0]} » dans ${x}`)
+    else if (j.motif_cle) assert.ok(x.endsWith(j.motif), `${j.date} : ${x}`)
+  }
 })
 
 test('en anglais et en espagnol, aucune raison du prix de départ ne garde un mot français', () => {

@@ -170,7 +170,7 @@ export function detailDepart (jour, L = null) {
   if (!jour) return ''
   if (jour.statut !== 'calcule') {
     if (!L) return `Prix de départ non calculé : ${jour.motif}`
-    const motif = MOTIFS_DEPART[jour.motif_cle] ? L.t(MOTIFS_DEPART[jour.motif_cle]) : jour.motif
+    const motif = MOTIFS_DEPART[jour.motif_cle] ? traduit(L, MOTIFS_DEPART[jour.motif_cle], null, jour.motif) : jour.motif
     return L.t('yp.depart_non_calcule', { motif })
   }
   const ecart = jour.ecart_eur == null ? null
@@ -178,7 +178,7 @@ export function detailDepart (jour, L = null) {
       : `écart avec votre prix : ${signe(jour.ecart_eur)} € (${signe(jour.ecart_pct)} %)`
   const tete = L ? L.t('yp.depart_detail', { prix: L.euros(jour.prix), tranche: L.nomTranche(jour.tranche) })
     : `Prix de départ ${jour.prix} € · ${jour.tranche}`
-  const raisons = L && Array.isArray(jour.raisons_l) ? jour.raisons_l.map(r => raisonEcrite(r, L)) : jour.raisons
+  const raisons = L && Array.isArray(jour.raisons_l) ? jour.raisons_l.map((r, i) => raisonEcrite(r, L, (jour.raisons || [])[i])) : jour.raisons
   return [tete, ...raisons, ecart].filter(Boolean).join(' · ')
 }
 
@@ -188,24 +188,32 @@ export function detailDepart (jour, L = null) {
 const SOURCES = { mesure: 'yp.dr_source_mesure', estime: 'yp.dr_source_estime', marche: 'yp.dr_source_marche' }
 const EFFETS = { au_plus_haut: 'yp.dr_ev_au_plus_haut', declare: 'yp.dr_ev_declare', plus_un: 'yp.dr_ev_plus_un' }
 const MOTIFS_DEPART = { aucune_saison: 'yp.dm_aucune_saison', case_non_calculee: 'yp.dm_case_non_calculee' }
-function raisonEcrite (r, L) {
+// ⚠ UNE CLÉ ABSENTE RETOMBE SUR LE FRANÇAIS, JAMAIS SUR LA CLÉ (revue du lot
+// 3c, constat 3) : même règle que `shared/yield-motifs.js`. Le repli d'une
+// raison est sa phrase française d'avant (`raisons`, même rang).
+function traduit (L, cle, vars, francais) {
+  const v = L.t(cle, vars || undefined)
+  return typeof v === 'string' && v && v !== cle ? v : francais
+}
+function raisonEcrite (r, L, francais = '') {
   const tranche = n => L.nomTranche(TRANCHE[n] || n)
   if (r.k === 'saison') {
-    return L.t('yp.dr_saison', { tranche: tranche(r.niveau), source: SOURCES[r.source] ? L.t(SOURCES[r.source]) : r.source })
+    const source = SOURCES[r.source] ? traduit(L, SOURCES[r.source], null, NOM_SOURCE[r.source]) : r.source
+    return traduit(L, 'yp.dr_saison', { tranche: tranche(r.niveau), source }, francais)
   }
-  if (r.k === 'week_end') return L.t('yp.dr_week_end')
+  if (r.k === 'week_end') return traduit(L, 'yp.dr_week_end', null, francais)
   if (r.k === 'evenement') {
     const nom = (typeof L.nomEvenement === 'function' && L.nomEvenement({ segment: r.segment, nom: r.nom })) || r.nom
-    return EFFETS[r.effet] ? L.t(EFFETS[r.effet], { nom }) : nom
+    return EFFETS[r.effet] ? traduit(L, EFFETS[r.effet], { nom }, francais) : nom
   }
   const haut = tranche('favorable')
   const tresHaut = tranche('pic')
-  if (r.k === 'non_mesurable') return L.t('yp.dr_non_mesurable', { haut, tres_haut: tresHaut })
+  if (r.k === 'non_mesurable') return traduit(L, 'yp.dr_non_mesurable', { haut, tres_haut: tresHaut }, francais)
   if (r.k === 'majore') {
-    return L.t(r.plafonne ? 'yp.dr_majore_plafonne' : 'yp.dr_majore', { ecart: L.euros(r.ecart), haut, tres_haut: tresHaut })
+    return traduit(L, r.plafonne ? 'yp.dr_majore_plafonne' : 'yp.dr_majore', { ecart: L.euros(r.ecart), haut, tres_haut: tresHaut }, francais)
   }
-  if (r.k === 'aucune_majoration') return L.t('yp.dr_aucune_majoration', { haut, tres_haut: tresHaut })
-  return ''
+  if (r.k === 'aucune_majoration') return traduit(L, 'yp.dr_aucune_majoration', { haut, tres_haut: tresHaut }, francais)
+  return francais
 }
 
 // La cellule de la colonne « Prix de départ », ALLEGEE (recette de Thierry) : le
