@@ -79,7 +79,7 @@
 
   <div class="wrap">
     <h1>Guide HôteSmart</h1>
-    <p class="lead">Comment piloter vos tarifs, vos disponibilités et les avis de vos voyageurs.</p>
+    <p class="lead">Comment piloter vos logements : tarifs, réservations, messages, ménages, avis et réglages.</p>
 
     <div class="toc">
       <h2>Sommaire</h2>
@@ -116,6 +116,44 @@
       <ul>
         <li><a href="#charges">15. Le compte de charges</a></li>
         <li><a href="#codes-acces">16. Les codes d’accès de vos serrures</a></li>
+      </ul>
+      <p class="toc-part">Logements et plateformes</p>
+      <ul>
+        <li><a href="#logement">17. Ajouter un logement et régler sa fiche</a></li>
+        <li><a href="#plateformes">18. Relier Airbnb et Booking.com</a></li>
+        <li><a href="#archiver">19. Archiver ou supprimer un logement</a></li>
+      </ul>
+      <p class="toc-part">Réservations</p>
+      <ul>
+        <li><a href="#reservation-manuelle">20. Ajouter une réservation ou bloquer des dates</a></li>
+        <li><a href="#surreservation">21. L’alerte de surréservation</a></li>
+        <li><a href="#reservation-directe">22. Vendre en direct sur votre site</a></li>
+        <li><a href="#annuler-rembourser">23. Annuler et rembourser une vente directe</a></li>
+        <li><a href="#cartes-cadeaux">24. Les cartes cadeaux</a></li>
+        <li><a href="#facture-voyageur">25. La facture du voyageur</a></li>
+      </ul>
+      <p class="toc-part">Messages</p>
+      <ul>
+        <li><a href="#messages">26. La page Messages</a></li>
+        <li><a href="#reponses-ia">27. Les réponses de l’IA</a></li>
+        <li><a href="#messages-programmes">28. Les messages programmés</a></li>
+        <li><a href="#base-connaissance">29. La base de connaissance</a></li>
+      </ul>
+      <p class="toc-part">Évaluer vos voyageurs</p>
+      <ul>
+        <li><a href="#evaluation-voyageur">30. Évaluer un voyageur et publier automatiquement</a></li>
+      </ul>
+      <p class="toc-part">Prix automatiques</p>
+      <ul>
+        <li><a href="#yieldflow">31. YieldFlow : le pilote automatique des prix</a></li>
+        <li><a href="#comparables">32. Les comparables et le marché</a></li>
+      </ul>
+      <p class="toc-part">Compte et réglages</p>
+      <ul>
+        <li><a href="#entites">33. Les entités juridiques</a></li>
+        <li><a href="#equipe">34. Votre équipe et ses droits</a></li>
+        <li><a href="#connexions">35. Les connexions : SMS, e-mails, serrures, paiements</a></li>
+        <li><a href="#abonnement">36. Votre abonnement</a></li>
       </ul>
     </div>
 
@@ -417,7 +455,9 @@
       <p>L'app <strong>Tarification dynamique</strong> lit votre historique de réservations
       et vous dit trois choses : ce qui s'est vendu, où vous en êtes par rapport à l'an
       dernier <em>au même moment</em>, et ce qui est « normal » pour votre logement.
-      Elle ne publie aucun prix : elle affiche, vous décidez.</p>
+      Cet écran ne publie aucun prix : il affiche, vous décidez. Les prix
+      automatiques, eux, se règlent avec le pilote
+      (voir <a href="#yieldflow">YieldFlow</a>).</p>
 
       <h3>« Non calculable » n'est pas une panne</h3>
       <p>Vous verrez souvent des étiquettes orange à la place d'un chiffre. C'est voulu.
@@ -570,6 +610,331 @@
         <li><strong>Qui peut le faire</strong> : vous, et les membres de votre équipe qui peuvent modifier les réservations de ce logement. Une serrure partagée avec un autre logement (une porte d’immeuble, par exemple) n’est ouverte qu’aux membres qui ont accès aux deux logements.</li>
         <li><strong>La clé Seam</strong> se règle dans <strong>Réglages → Connexions</strong> (titulaire du compte).</li>
       </ul>
+    </section>
+
+    <hr class="part-sep">
+    <p class="part-label">Logements et plateformes</p>
+
+    <section id="logement">
+      <h2>17. Ajouter un logement et régler sa fiche</h2>
+      <p>Dans <strong>Logements</strong>, le bouton <strong>« Ajouter un logement »</strong> demande un nom (visible de vous seul), le pays et la devise, la capacité, le prix de base par nuit, et les heures d’arrivée et de départ. La devise ne se change pas après la création. Seul le titulaire du compte peut ajouter un logement.</p>
+      <p>Touchez ensuite le logement pour ouvrir sa <strong>fiche</strong>. Elle rassemble :</p>
+      <ul>
+        <li><strong>Le logement</strong> : nom, adresse, capacité. Un champ modifié s’enregistre tout seul, sauf la capacité, qui part avec le bouton. La photo se change en haut de la fiche.</li>
+        <li><strong>Accueil du voyageur</strong> : les heures d’arrivée et de départ, le téléphone, le wifi… C’est ce que vos voyageurs reçoivent dans vos messages, et ce que l’IA sait du logement.</li>
+        <li><strong>Prix</strong> : prix de base, voyageurs inclus, supplément par voyageur, prix plancher, et qui envoie vos prix (voir <a href="#yieldflow">YieldFlow</a>).</li>
+        <li><strong>Où il est en vente</strong> : les plateformes reliées, et le bouton pour en relier une.</li>
+        <li><strong>Ménage</strong>, <strong>Avis des voyageurs</strong>, <strong>Réglages</strong> (serrure, codes d’accès, taxe de séjour) et <strong>Facturation</strong> (l’entité qui émet les factures).</li>
+      </ul>
+      <div class="callout">Airbnb demande une heure d’arrivée au plus tard à 16:00. Si l’heure manque sur la fiche, le voyageur reçoit une heure par défaut : la fiche vous l’indique par la mention « À compléter ».</div>
+      <h3>Mettre l’assistant en pause sur un logement</h3>
+      <p>En haut de la fiche, l’interrupteur <strong>« Assistant HôteSmart »</strong> met l’assistant en pause après confirmation : plus aucun message ni code d’accès ne part pour ce logement. La lecture et la synchronisation continuent. Le logement porte alors la mention « Assistant en pause » dans la liste.</p>
+    </section>
+
+    <section id="plateformes">
+      <h2>18. Relier Airbnb et Booking.com</h2>
+      <p>Sur la fiche du logement, bloc <strong>« Où il est en vente »</strong>, touchez <strong>« Connecter mes plateformes »</strong> (ou « Gérer mes connexions » si une plateforme est déjà reliée). Un assistant vous guide, plateforme par plateforme.</p>
+      <h3>Airbnb</h3>
+      <ol>
+        <li>Vérifiez que votre annonce est complète et publiée, et qu’aucun autre logiciel de synchronisation n’y est relié.</li>
+        <li>Connectez-vous au compte Airbnb qui possède l’annonce et autorisez HôteSmart dans la fenêtre Airbnb.</li>
+        <li>Choisissez l’annonce à relier à ce logement.</li>
+      </ol>
+      <p>Si vous avez déjà relié un compte Airbnb, vous pouvez le réutiliser pour y ajouter ce logement.</p>
+      <h3>Booking.com</h3>
+      <ol>
+        <li>Munissez-vous de votre <strong>ID d’établissement</strong> : un numéro à 7 ou 8 chiffres, en haut de votre extranet, sous le nom de l’établissement.</li>
+        <li>Dans votre extranet Booking.com, rubrique <strong>Compte → Fournisseur de connectivité</strong>, recherchez le partenaire technique que l’assistant vous indique et acceptez la demande. Booking n’autorise qu’une seule connexion à la fois.</li>
+        <li>Revenez dans l’assistant : HôteSmart vérifie l’établissement et vous montre ce qui sera synchronisé.</li>
+      </ol>
+      <p>Au lancement de la connexion, Booking.com ferme temporairement vos dates à la réservation ; HôteSmart les rouvre dès l’activation, en respectant vos réservations en cours. Choisissez un moment calme.</p>
+      <div class="callout">Déconnecter une plateforme ne retire pas votre annonce : elle reste en ligne, mais HôteSmart ne la met plus à jour automatiquement. Vos réservations déjà reçues sont conservées.</div>
+      <p>Un logement géré depuis un compte <strong>Beds24</strong> se relie autrement : collez votre code d’invitation Beds24 dans <strong>Réglages → Connexions</strong>. Ses prix se règlent alors dans Beds24.</p>
+    </section>
+
+    <section id="archiver">
+      <h2>19. Archiver ou supprimer un logement</h2>
+      <p>En bas de la fiche du logement, deux gestes différents :</p>
+      <div class="opt">
+        <div class="name">Archiver ce logement</div>
+        <p>Le logement quitte l’accueil, le calendrier et les ménages. Les synchronisations et les messages s’arrêtent, la tarification automatique est désactivée, et sa facturation s’arrête le jour même. <span class="when">Tout l’historique est conservé (réservations, messages, ménages, revenus) et vous pouvez le réactiver quand vous voulez.</span></p>
+      </div>
+      <div class="opt">
+        <div class="name">Supprimer ce logement</div>
+        <p>Suppression définitive du logement et de ses données. <span class="when">Vous confirmez en tapant son nom. Il faut d’abord déconnecter ses plateformes.</span></p>
+      </div>
+      <div class="callout">Avant d’archiver, la fenêtre vous dit combien de séjours sont à venir : leurs codes d’accès continuent de fonctionner. Si votre annonce est encore en ligne sur une plateforme, pensez à la retirer de la vente : l’archivage ne le fait pas à votre place.</div>
+    </section>
+
+    <hr class="part-sep">
+    <p class="part-label">Réservations</p>
+
+    <section id="reservation-manuelle">
+      <h2>20. Ajouter une réservation ou bloquer des dates</h2>
+      <p>Dans le <strong>Calendrier</strong>, sélectionnez des nuits libres. Deux gestes sont proposés :</p>
+      <div class="opt">
+        <div class="name">Réservation</div>
+        <p>Pour un voyageur venu en direct (téléphone, habitué, bouche-à-oreille). Saisissez son prénom et son nom, le nombre de voyageurs, et si possible son e-mail et son téléphone. Les nuits se ferment sur toutes vos plateformes. <span class="when">Sans e-mail, aucun message ne peut lui être envoyé.</span></p>
+      </div>
+      <div class="opt">
+        <div class="name">Bloquer les dates</div>
+        <p>Pour un usage personnel ou des travaux. Indiquez la raison : c’est ce que le calendrier affichera. <span class="when">Seul vous pouvez modifier ou supprimer un blocage ; aucun automatisme n’y touche. Le supprimer rouvre la période à la vente.</span></p>
+      </div>
+      <p>Touchez une réservation pour ouvrir sa <strong>fiche</strong> : dates, canal, montant, détail du prix, taxe de séjour, conversation. Une réservation que vous avez saisie vous-même se modifie (dates, voyageurs, prix par nuit) et s’annule depuis sa fiche. Une vente de votre page de réservation, payée en ligne, ne se modifie pas : elle s’annule avec son remboursement (voir <a href="#annuler-rembourser">Annuler et rembourser</a>). Une réservation Airbnb ou Booking se consulte seulement : elle se modifie sur la plateforme.</p>
+      <div class="callout">La réservation demande un logement relié à vos plateformes par HôteSmart ; sur un logement non relié, seul le blocage est proposé. Un logement géré dans Beds24 n’apparaît pas dans ce calendrier : il se pilote dans Beds24.</div>
+    </section>
+
+    <section id="surreservation">
+      <h2>21. L’alerte de surréservation</h2>
+      <p>Si deux séjours se retrouvent sur la même nuit dans le même logement, HôteSmart affiche une alerte <strong>« Surréservation »</strong> et vous prévient par notification, e-mail et SMS selon vos réglages.</p>
+      <p>Cette alerte <strong>se répète jusqu’à ce que vous touchiez « J’ai vu, arrêter l’alerte »</strong>. Tant que le conflit existe, elle ne s’arrête que sur votre geste ; elle s’éteint seule si le conflit disparaît (une annulation, par exemple). Si le conflit change (une autre réservation, d’autres nuits), elle repart.</p>
+      <div class="callout">C’est la seule alerte qui ne se rattrape pas : deux voyageurs devant la même porte. Gardez-lui au moins un canal dans <strong>Réglages → Notifications</strong>.</div>
+    </section>
+
+    <section id="reservation-directe">
+      <h2>22. Vendre en direct sur votre site</h2>
+      <p>HôteSmart vous donne une page de réservation à votre nom, sans la marque HôteSmart, en français, anglais et espagnol. Le voyageur y choisit ses dates et paie en ligne. L’argent arrive <strong>directement sur votre compte Stripe</strong> : HôteSmart ne l’encaisse jamais à votre place.</p>
+      <div class="tuto">
+        <div class="tuto-title">Ouvrir un logement à la réservation directe</div>
+        <ol>
+          <li>Dans <strong>Réglages → Connexions</strong>, reliez votre compte <strong>Stripe</strong> en suivant les étapes affichées (une clé restreinte, qui commence par <code>rk_</code>).</li>
+          <li>Ouvrez <strong>Réservation directe</strong> dans le menu ≡.</li>
+          <li>Sur le logement, choisissez les <strong>conditions d’annulation</strong> : non remboursable, remboursable jusqu’à 14 jours avant l’arrivée, jusqu’à 7 jours, ou flexible jusqu’à 2 jours.</li>
+          <li>Touchez <strong>« Créer un lien »</strong>, nommez le site, puis copiez l’adresse et collez-la sur votre site (bouton « Réserver »).</li>
+        </ol>
+      </div>
+      <ul>
+        <li><strong>Un lien par site.</strong> Le <strong>coefficient de prix</strong> majore ou minore le prix pour ce site seulement : 110 % vend 10 % plus cher, 90 % vend 10 % moins cher. Il ne touche jamais vos tarifs.</li>
+        <li><strong>Les conditions d’annulation</strong> sont affichées au voyageur avant le paiement et reprises dans son e-mail. Elles sont figées sur chaque réservation au moment de la vente : les changer n’affecte que les ventes suivantes.</li>
+        <li><strong>« Révoquer »</strong> coupe un lien tout de suite, même s’il est encore collé sur votre site.</li>
+        <li>Une réservation payée apparaît dans le calendrier comme les autres, et ses nuits se ferment sur vos plateformes.</li>
+      </ul>
+      <p>Cette page est réservée au titulaire du compte.</p>
+    </section>
+
+    <section id="annuler-rembourser">
+      <h2>23. Annuler et rembourser une vente directe</h2>
+      <p>Sur la fiche d’une réservation vendue par votre page de réservation, le bouton <strong>« Annuler et rembourser »</strong> fait les deux en un geste.</p>
+      <ol>
+        <li>La fenêtre rappelle la condition d’annulation de cette vente, et si vous êtes <strong>dans le délai</strong> ou <strong>hors délai</strong>.</li>
+        <li>Elle affiche ce que le voyageur a payé, et propose un montant à rembourser sur sa carte bancaire. Vous pouvez le modifier, entre le minimum et le maximum indiqués.</li>
+        <li>Confirmez : la réservation est annulée, les nuits se libèrent, le remboursement part chez Stripe, et le voyageur est prévenu par e-mail.</li>
+      </ol>
+      <ul>
+        <li>Une part payée par <strong>carte cadeau</strong> est recréditée sur la carte automatiquement si l’annulation est dans le délai ; hors délai, elle ne l’est pas.</li>
+        <li>Si le remboursement ne part pas, la réservation reste annulée et un bouton <strong>« Réessayer le remboursement »</strong> apparaît.</li>
+        <li>Une réservation ne s’annule plus quand l’arrivée date de plus d’un jour.</li>
+      </ul>
+    </section>
+
+    <section id="cartes-cadeaux">
+      <h2>24. Les cartes cadeaux</h2>
+      <p>Un visiteur peut offrir un séjour chez vous : il achète une <strong>carte cadeau</strong> du montant de son choix sur votre page d’offre, la paie sur votre compte Stripe, et reçoit par e-mail une carte à imprimer, avec un QR code vers la réservation.</p>
+      <ul>
+        <li>Le bénéficiaire réserve sur votre page de réservation et saisit son code dans la case <strong>« carte cadeau »</strong>. Si la carte ne couvre pas tout le séjour, le reste se paie par carte bancaire.</li>
+        <li>Vous recevez un e-mail à chaque achat.</li>
+        <li>Sur la fiche de la réservation, vous lisez ce qui a été payé par carte cadeau et ce qui l’a été par carte bancaire.</li>
+        <li>En cas d’annulation dans le délai, la carte est recréditée toute seule.</li>
+      </ul>
+      <p>La création d’une offre de carte cadeau n’est pas encore accessible depuis vos écrans : écrivez-nous, nous la mettons en place avec vous.</p>
+    </section>
+
+    <section id="facture-voyageur">
+      <h2>25. La facture du voyageur</h2>
+      <p>Un voyageur vous demande une facture ? Ouvrez la fiche de sa réservation, bloc <strong>« Facture du voyageur »</strong>.</p>
+      <ul>
+        <li data-repere="calendrier.facture-envoyer"><strong>« Envoyer le lien de facture »</strong> : après votre confirmation, le voyageur reçoit, dans la conversation, un lien vers un formulaire où il saisit ses coordonnées de facturation (particulier ou société). Si le message n’a pas pu partir, la fiche le dit et affiche le lien, à transmettre vous-même. Le bouton devient ensuite « Renvoyer le lien ».</li>
+        <li data-repere="calendrier.facture-copier"><strong>« Copier un lien »</strong> : un lien neuf, sans aucun message, pour le transmettre vous-même — par exemple si la réservation n’a pas d’adresse e-mail. Si la copie automatique échoue, sélectionnez le lien affiché sous les boutons.</li>
+        <li data-repere="calendrier.facture-remplir"><strong>« Remplir à sa place »</strong> : vous saisissez vous-même ses coordonnées. Une fois remplies, ce lien devient « Modifier les coordonnées ».</li>
+      </ul>
+      <p>La fiche indique où en est la demande : en attente des coordonnées, coordonnées reçues, facture à confirmer après le séjour, facture émise. Une fois la facture émise, ses coordonnées ne changent plus.</p>
+      <div class="callout">La facture est émise au nom de l’entité juridique du logement (voir <a href="#entites">Les entités juridiques</a>). Un logement sans entité ne peut pas facturer. Une réservation annulée ne se facture pas. Les réservations d’un logement relié par Beds24 n’ont pas encore de fiche dans le calendrier : leur facture n’est pas encore possible depuis HôteSmart.</div>
+    </section>
+
+    <hr class="part-sep">
+    <p class="part-label">Messages</p>
+
+    <section id="messages">
+      <h2>26. La page Messages</h2>
+      <p><strong>Messages</strong> rassemble toutes vos conversations, quelle que soit la plateforme. Les voyageurs qui arrivent aujourd’hui ou demain remontent en haut de la liste, juste après les conversations à valider, avec leur téléphone, l’état de leur code d’accès et celui du ménage.</p>
+      <ul>
+        <li><strong>Filtres</strong> : Tous, Non lus, À valider. La recherche trouve un voyageur ou un logement.</li>
+        <li><strong>Écrire</strong> : tapez votre message et envoyez. Il part par la plateforme de la réservation (Airbnb, Booking), ou par e-mail pour une réservation directe.</li>
+        <li><strong>« IA »</strong> ou <strong>« Proposer une réponse »</strong> : l’assistant rédige, vous relisez, puis vous envoyez.</li>
+        <li><strong>Une proposition de l’assistant</strong> s’affiche dans le fil avec trois gestes : Envoyer, Modifier, Rejeter.</li>
+        <li><strong>Épingler</strong> ou <strong>Archiver</strong> une conversation : menu ⋯ du fil.</li>
+        <li>Un message qui n’est pas parti porte la mention <strong>« Non envoyé »</strong> avec « Réessayer ». Votre texte n’est jamais perdu.</li>
+      </ul>
+      <h3>Écrire à un voyageur venu en direct</h3>
+      <p>Pour une réservation directe sans message, le fil propose « écrire au voyageur » : votre message part par e-mail, et ses réponses arrivent dans Messages. Il faut une adresse e-mail sur la réservation, et une clé Brevo avec un expéditeur vérifié (<strong>Réglages → Connexions</strong>).</p>
+      <h3>Photos</h3>
+      <p>Les photos envoyées par un voyageur s’affichent dans le fil ; touchez-en une pour la voir en grand. Vous pouvez aussi en joindre à votre message avec <strong>« Ajouter des photos »</strong>. Le nombre de photos par envoi est limité, et une photo trop lourde pour la plateforme n’est pas envoyée : le fil vous le dit.</p>
+      <h3>Traduction</h3>
+      <p>Un message écrit dans une autre langue s’affiche traduit dans la langue de votre HôteSmart, avec <strong>« Voir l’original »</strong>. La traduction peut apparaître jusqu’à 5 minutes après le message. Vos messages programmés partent dans la langue du voyageur ; si elle n’est pas connue, ils partent en français.</p>
+    </section>
+
+    <section id="reponses-ia">
+      <h2>27. Les réponses de l’IA</h2>
+      <p>Dans Messages, ouvrez une conversation puis le bouton <strong>« Réponses de l’IA »</strong> de l’en-tête. Le panneau règle l’assistant <strong>pour le logement de cette conversation</strong>. Il est réservé au titulaire du compte.</p>
+      <div class="opt">
+        <div class="name">La réponse part…</div>
+        <p><strong>« Je valide chaque réponse »</strong> : l’assistant prépare, rien ne part sans votre clic. Ou bien <strong>tout de suite</strong>, ou après un délai en minutes ou en heures : la réponse part alors seule si vous n’avez pas réagi. <span class="when">Commencez par la validation ; passez à l’envoi automatique quand les réponses vous conviennent.</span></p>
+      </div>
+      <div class="opt">
+        <div class="name">Automatisation en pause</div>
+        <p>Arrête les envois automatiques de ce logement. <span class="when">Les propositions déjà en attente ne partent plus que sur votre clic.</span></p>
+      </div>
+      <div class="opt">
+        <div class="name">Sourdine de nuit</div>
+        <p>Entre l’heure de début et l’heure de fin, un brouillon que vous avez modifié attend le matin. <span class="when">Une réponse que vous n’avez pas touchée part la nuit comme le jour, et les alertes ne sont pas retardées.</span></p>
+      </div>
+      <div class="opt">
+        <div class="name">Consignes de l’IA</div>
+        <p>Vos instructions de ton et de contenu : des consignes générales pour tous les logements, et des consignes propres à ce logement, qui priment en cas de conflit.</p>
+      </div>
+      <h3>Information manquante</h3>
+      <p>Quand un voyageur demande ce que votre base ne dit pas, l’assistant ne devine pas : la conversation passe dans « À valider » avec la mention <strong>« Information manquante »</strong>. Répondez à la question posée, laissez l’assistant rédiger, relisez, envoyez. Il vous propose ensuite d’enregistrer la réponse pour savoir répondre seul la prochaine fois.</p>
+      <h3>Urgences</h3>
+      <p>Une demande que l’assistant ne sait pas traiter (« Intervention requise ») vous est signalée tout de suite. Qui est prévenu, et par quel canal, se règle dans <strong>Réglages → Notifications</strong>.</p>
+      <div class="callout">Une protection automatique limite l’assistant à 6 réponses générées par conversation sur 24 heures. Il n’y a rien à régler.</div>
+    </section>
+
+    <section id="messages-programmes">
+      <h2>28. Les messages programmés</h2>
+      <p>Dans Messages, le bouton <strong>« Messages programmés »</strong> de l’en-tête liste les messages envoyés automatiquement pour le logement : confirmation, bienvenue, consignes d’arrivée, message de départ…</p>
+      <div class="tuto">
+        <div class="tuto-title">Créer un message programmé</div>
+        <ol>
+          <li>Touchez <strong>« Nouveau message programmé »</strong>.</li>
+          <li>Choisissez l’<strong>événement</strong> : réservation validée, arrivée, départ, ou ménage terminé.</li>
+          <li>Réglez le moment : immédiatement, ou avec un délai (jour, heure), et si besoin « Pas avant ».</li>
+          <li>Rédigez le message avec les variables <code>{prenom}</code>, <code>{arrivee}</code>, <code>{depart}</code>, <code>{checkin}</code>, <code>{checkout}</code>, <code>{logement}</code> et <code>{code_acces}</code>.</li>
+          <li>Enregistrez. L’interrupteur <strong>Actif / Inactif</strong> le met en service ou en sommeil.</li>
+        </ol>
+      </div>
+      <p><strong>Code d’accès :</strong> choisissez une serrure dans le message pour qu’un code soit généré pour la durée du séjour et inséré à la place de <code>{code_acces}</code>. Si le ménage du logement est suivi dans HôteSmart, le code d’un voyageur n’est envoyé qu’une fois le ménage précédent fait. Ce volet est réservé au titulaire du compte.</p>
+    </section>
+
+    <section id="base-connaissance">
+      <h2>29. La base de connaissance</h2>
+      <p>La base de connaissance contient vos <strong>réponses prêtes</strong>, logement par logement : parking, poubelles, linge, animaux… L’assistant s’en sert pour répondre, et vous aussi. Elle s’ouvre par le bouton <strong>« Base de connaissance »</strong> de l’en-tête de Messages, et elle est réservée au titulaire du compte.</p>
+      <ul>
+        <li>Chaque réponse a un <strong>sujet</strong> et un <strong>message</strong>. Cochez <strong>« L’IA peut s’en servir »</strong> ; sinon, vous seul l’utilisez (« Hors IA »).</li>
+        <li><strong>« Utiliser »</strong>, depuis une conversation, place la réponse dans la saisie, adaptée au voyageur. S’il manque une information, l’écran vous dit laquelle.</li>
+        <li><strong>« Suggérer depuis mes conversations »</strong> : l’assistant lit vos conversations des 12 derniers mois, montre les sujets les plus fréquents et propose des réponses. Cochez celles à ajouter ; vous pouvez les corriger avant.</li>
+        <li>Les mentions <strong>« À remplir »</strong> et <strong>« À revoir »</strong> signalent les réponses à compléter ou à vérifier.</li>
+      </ul>
+      <p>Le téléphone, le wifi et les horaires ne se saisissent pas ici : ils sont sur la fiche du logement, bloc « Accueil du voyageur ».</p>
+    </section>
+
+    <hr class="part-sep">
+    <p class="part-label">Évaluer vos voyageurs</p>
+
+    <section id="evaluation-voyageur">
+      <h2>30. Évaluer un voyageur et publier automatiquement</h2>
+      <p>Après un départ Airbnb, la plateforme attend votre évaluation du voyageur. Dans <strong>Avis</strong>, chaque séjour récent a sa carte : « Son avis » et « Notre avis », avec l’état de l’évaluation (à remplir, à valider, publiée, expirée) et les jours restants.</p>
+      <ul>
+        <li><strong>« Évaluer »</strong> ouvre quelques questions à niveaux. L’IA rédige le commentaire, vous relisez et publiez.</li>
+        <li>Si vous l’y autorisez, votre <strong>prestataire de ménage</strong> remplit sa part depuis son application : c’est elle qui a vu le logement.</li>
+        <li>Tant que vous n’avez pas évalué, Airbnb masque l’avis du voyageur : la carte l’indique.</li>
+      </ul>
+      <h3>La publication automatique</h3>
+      <p>Dans <strong>Avis → Réglages</strong>, vous pouvez choisir, logement par logement, de valider automatiquement après un nombre d’heures sans réaction de votre part. Le délai court dès que votre prestataire a rempli sa part ou, si vous ne lui demandez pas d’évaluer, à partir du départ du voyageur. Passé ce délai, l’évaluation part seule : les questions restées sans réponse prennent le meilleur niveau, et le commentaire de l’IA est conservé. Le haut de la page Avis rappelle sur combien de logements elle est active.</p>
+      <div class="callout">Un avis négatif n’est jamais publié automatiquement : il vous attend, toujours. Vous êtes prévenu avant chaque publication automatique, et toute réaction de votre part l’arrête. Une évaluation publiée ainsi porte la mention « rédigé par l’IA, publié automatiquement ».</div>
+    </section>
+
+    <hr class="part-sep">
+    <p class="part-label">Prix automatiques</p>
+
+    <section id="yieldflow">
+      <h2>31. YieldFlow : le pilote automatique des prix</h2>
+      <p>YieldFlow ajuste vos prix nuit par nuit à partir de vos propres ventes, des vacances scolaires, des jours fériés et de vos événements. Il s’ouvre depuis le <strong>Calendrier</strong>, par le lien <strong>YieldFlow</strong> du logement.</p>
+      <div class="tuto">
+        <div class="tuto-title">Mettre le pilote en route</div>
+        <ol>
+          <li>Sur la fiche du logement, bloc <strong>Prix</strong>, réglez « Qui envoie vos prix » sur <strong>« HôteSmart envoie mes prix »</strong>. Vous ne les modifiez alors plus sur vos annonces.</li>
+          <li>Vérifiez le <strong>prix plancher</strong> : une nuit dont le prix tomberait en dessous est fermée à la vente plutôt que vendue.</li>
+          <li>Dans le volet YieldFlow, regardez la <strong>Prédiction des prix</strong>, puis touchez <strong>« Activer le pilote automatique »</strong>. La confirmation vous dit combien de nuits ont déjà un prix au calendrier : ces prix seront remplacés par ceux du pilote.</li>
+        </ol>
+      </div>
+      <ul>
+        <li><strong>Vos prix à la main sont respectés.</strong> Un prix que vous fixez vous-même sur une nuit, depuis la Prédiction des prix, n’est jamais modifié par le pilote.</li>
+        <li><strong>Vos fermetures aussi.</strong> Une nuit que vous avez fermée n’est jamais rouverte par YieldFlow : seul vous la rouvrez.</li>
+        <li><strong>La fenêtre de vente</strong> (Réglages du pilote) dit jusqu’à quand vos nuits sont ouvertes. Elle avance d’une nuit par jour. La réduire retire de la vente les nuits qui en sortent, après vous l’avoir annoncé.</li>
+        <li><strong>La grille de prix</strong> : vous pouvez fixer vous-même le prix d’un niveau ; les autres restent calculés.</li>
+        <li><strong>« Quand vos prix bougent »</strong> : les événements, vacances et jours fériés qui font monter ou baisser vos prix. Vous pouvez y ajouter les vôtres.</li>
+      </ul>
+      <p>Quand le pilote est actif, le calendrier l’indique (« Pilote auto ») et les prix se règlent dans YieldFlow ; la disponibilité et les fermetures se règlent toujours dans le calendrier. Un logement géré dans Beds24 ne peut pas être piloté.</p>
+    </section>
+
+    <section id="comparables">
+      <h2>32. Les comparables et le marché</h2>
+      <p>Les <strong>comparables</strong> sont des logements du marché qui ressemblent au vôtre. Vous les choisissez, et pouvez les modifier, dans YieldFlow → <strong>Comparables</strong> : décrivez votre logement (adresse, voyageurs, chambres, salles de bain), puis désignez sur la carte au moins trois biens.</p>
+      <ul>
+        <li>Sur la page <strong>Aujourd’hui</strong>, bloc Revenus, vue Année, une fois un logement choisi, une <strong>zone grise</strong> va du plus bas au plus haut revenu de vos comparables. En foncé, les mois passés (revenu estimé) ; en clair, les mois à venir (nuits déjà prises chez eux).</li>
+        <li>Le bouton <strong>« Afficher »</strong> montre <strong>chaque comparable, mois par mois</strong>, sur les 12 derniers mois et les 3 prochains.</li>
+        <li>Un comparable fermé un mois n’est pas compté ce mois-là.</li>
+      </ul>
+      <div class="callout">Ce sont des estimations du marché, pas des prix conseillés. Les pages « Le marché » et « La température du marché » décrivent quand votre commune se remplit ; elles ne modifient aucun de vos prix.</div>
+    </section>
+
+    <hr class="part-sep">
+    <p class="part-label">Compte et réglages</p>
+
+    <section id="entites">
+      <h2>33. Les entités juridiques</h2>
+      <p>Une entité juridique est <strong>celle qui émet vos factures et porte vos charges</strong> : vous en nom propre, une SCI ou une société. Elle se crée depuis la fiche d’un logement, bloc <strong>Facturation</strong>, par <strong>« Choisir l’entité »</strong> puis <strong>« Nouvelle entité »</strong>.</p>
+      <ul>
+        <li>Renseignez le nom ou la raison sociale, l’adresse, le SIRET, et le régime de TVA (exonéré, franchise en base, ou assujetti avec son taux).</li>
+        <li><strong>Début de l’exercice comptable</strong> (facultatif) : il sert à présenter vos charges par exercice.</li>
+        <li><strong>Numérotation des factures</strong> : automatique (HôteSmart enchaîne les numéros) ou manuelle (si vous facturez aussi ailleurs). Elle se règle tant qu’aucune facture de l’année n’est partie.</li>
+        <li>Une même entité peut servir à plusieurs logements : sur chaque fiche, « Choisir pour ce logement ».</li>
+      </ul>
+    </section>
+
+    <section id="equipe">
+      <h2>34. Votre équipe et ses droits</h2>
+      <p>Dans <strong>Réglages</strong>, la rubrique <strong>Équipe et droits</strong> liste les profils : les personnes qui se connectent à votre compte, et ce qu’elles peuvent y faire.</p>
+      <ol>
+        <li>Touchez <strong>« Ajouter »</strong> : prénom, nom, e-mail.</li>
+        <li>Choisissez son <strong>périmètre</strong> : tous les logements (y compris ceux ajoutés plus tard), ou une sélection.</li>
+        <li>Pour chaque domaine (Réservations, Ménages, Prestataires, Messagerie, Avis, Réglages), choisissez : rien, voir, ou modifier.</li>
+        <li>Enregistrez, puis copiez le <strong>lien d’invitation</strong> et transmettez-le vous-même. Il est valable 7 jours, et la personne doit accepter explicitement de rejoindre votre compte.</li>
+      </ol>
+      <ul>
+        <li>Un membre ne voit dans son menu que ce que ses droits couvrent. En lecture seule, les boutons d’action n’apparaissent pas.</li>
+        <li><strong>Facturation</strong> et <strong>Équipe</strong> engagent le compte : elles ne se délèguent jamais en écriture.</li>
+        <li><strong>« Désactiver »</strong> coupe l’accès immédiatement. Les données restent, et le profil peut être réactivé.</li>
+        <li>Une personne invitée sur plusieurs comptes choisit le compte sur lequel elle travaille dans le menu ≡.</li>
+      </ul>
+      <p>Les prestataires de ménage n’ont pas de profil ici : ils n’ont pas accès à HôteSmart et se gèrent depuis leur propre page (lien « Gérer les prestataires »).</p>
+    </section>
+
+    <section id="connexions">
+      <h2>35. Les connexions : SMS, e-mails, serrures, paiements</h2>
+      <p><strong>Réglages → Connexions</strong> rassemble les services que vous reliez à HôteSmart avec vos propres comptes. Chaque carte affiche ses étapes.</p>
+      <div class="opt">
+        <div class="name">Brevo : SMS et e-mails</div>
+        <p>Une seule clé, deux usages. Les SMS sont facultatifs et facturés sur votre propre compte Brevo, pas par HôteSmart. Les e-mails aux voyageurs de vos réservations directes partent aussi de votre compte, sous votre nom : choisissez une <strong>adresse d’expédition vérifiée</strong> chez Brevo, sans quoi aucun e-mail ne part. La carte liste aussi vos derniers SMS envoyés.</p>
+      </div>
+      <div class="opt">
+        <div class="name">Seam : serrures connectées</div>
+        <p>La clé qui permet de créer les codes d’accès (voir <a href="#codes-acces">Les codes d’accès</a>).</p>
+      </div>
+      <div class="opt">
+        <div class="name">Stripe : paiements des réservations directes</div>
+        <p>Une clé <strong>restreinte</strong> (<code>rk_</code>), avec quatre droits seulement ; une clé secrète (<code>sk_</code>) est refusée. Commencez en mode test, puis passez en mode réel.</p>
+      </div>
+      <div class="opt">
+        <div class="name">Beds24</div>
+        <p>Pour les logements gérés depuis un compte Beds24 : collez votre code d’invitation, HôteSmart renouvelle ensuite le jeton tout seul.</p>
+      </div>
+    </section>
+
+    <section id="abonnement">
+      <h2>36. Votre abonnement</h2>
+      <p><strong>Réglages → Abonnement</strong> affiche l’état de votre abonnement et permet de le gérer : démarrer un essai, mettre à jour votre moyen de paiement, annuler. Une annulation garde l’accès jusqu’à la fin de la période en cours.</p>
+      <p>Tant que votre compte est en bêta, aucun paiement n’est demandé et toutes les fonctionnalités sont accessibles. L’abonnement se gère depuis un navigateur, pas depuis l’application installée.</p>
     </section>
 
     <footer>

@@ -2320,9 +2320,9 @@ function ouvrirFicheResa (bienId, resaId) {
         ${dest ? `<p class="caption" data-fac-dest style="margin: 4px 0 0; overflow-wrap: anywhere">${esc(lignesDest)}${p.saisiPar ? ' — ' + esc(t(p.saisiPar === 'hote' ? 'cal.fac_saisi_hote' : 'cal.fac_saisi_voyageur')) : ''}</p>` : ''}
         ${p.note ? `<p class="caption muted" data-fac-note style="margin: 4px 0 0">${esc(t(p.note))}</p>` : ''}
         ${p.boutons.envoyer || p.boutons.copier || p.boutons.saisir ? `<div class="row" style="gap: 8px; flex-wrap: wrap; margin-top: 8px">
-          ${p.boutons.envoyer ? `<button type="button" class="btn btn--secondary" data-fac-envoyer>${esc(t(p.boutons.envoyer))}</button>` : ''}
-          ${p.boutons.copier ? `<button type="button" class="btn btn--secondary" data-fac-copier>${esc(t('cal.fac_copier'))}</button>` : ''}
-          ${p.boutons.saisir ? `<button type="button" class="link" data-fac-saisir>${esc(t(p.boutons.saisir))}</button>` : ''}
+          ${p.boutons.envoyer ? `<button type="button" class="btn btn--secondary" data-fac-envoyer data-aide="calendrier.facture-envoyer">${esc(t(p.boutons.envoyer))}</button>` : ''}
+          ${p.boutons.copier ? `<button type="button" class="btn btn--secondary" data-fac-copier data-aide="calendrier.facture-copier">${esc(t('cal.fac_copier'))}</button>` : ''}
+          ${p.boutons.saisir ? `<button type="button" class="link" data-fac-saisir data-aide="calendrier.facture-remplir">${esc(t(p.boutons.saisir))}</button>` : ''}
         </div>` : ''}
         <div data-fac-lien hidden style="margin-top: 8px">
           <label class="caption muted" for="fac-lien-texte">${esc(t('cal.fac_lien_label'))}</label>
