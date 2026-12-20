@@ -470,19 +470,26 @@ toucher**. Le lot « aide » ne construit que le moteur ; **chaque fil prépare 
    la remise n'est pas conforme et le chef de file ne merge pas
    (COORDINATION DES SESSIONS, règle 1).
 
-Le test de cohérence (`tests/aide-reperes.test.js` : chaque repère du catalogue
-existe dans le source de son écran, chaque `data-aide` du source est au
-catalogue, aucune `data-aide-cle` ne porte autre chose qu'une clé technique)
-arrive avec le lot aide. **D'ici là, les fils posent repères et catalogue, et
-rien ne les vérifie** — c'est le chef de file qui regarde le diff.
+Le test de cohérence est **`tests/aide-reperes.test.js`**, livré avec le lot
+aide 1 (règles dans `lib/aide/reperes.js`, format du catalogue dans
+`shared/aide/reperes/README.md`) : chaque repère du catalogue est posé sur un
+élément, chaque `data-aide` posé est au catalogue et écrit en toutes lettres,
+aucune `data-aide-cle` ne porte autre chose qu'une clé technique, l'espace
+`data-aide-*` est réservé aux repères, et chaque section du guide porte
+`data-ecrans` (les écrans de `lib/aide/ecrans.js`, ou `general`). **Un repère
+incohérent est un rouge**, comme le reste de la suite.
 
-⚠ **COLLISION DÉJÀ PRÉSENTE, mesurée le 20 décembre 2026 sur `main`
-`0ab4c3ad`** : `pages/settings.html` emploie DÉJÀ `data-aide` pour autre chose —
-le TEXTE d'une infobulle, lu par la feuille (`content: attr(data-aide)`, l. 106)
-et posé en l. 1183 et 1208. Ces valeurs sont des phrases, pas des repères. Le
-jour où le test arrive, elles le feront rougir, et le moteur les prendrait pour
-des repères. À renommer (`data-infobulle`, par exemple) avant ou avec le test du
-lot aide, et à ne pas imiter ailleurs.
+✓ **COLLISION SOLDÉE PAR LE LOT AIDE 1** (décision de Thierry du 20 décembre
+2026). Elle avait été mesurée le même jour sur `main` `0ab4c3ad` : trois
+endroits employaient `data-aide` pour autre chose qu'un repère —
+`pages/settings.html` pour le TEXTE de ses infobulles (feuille
+`content: attr(data-aide)`, attributs posés par deux gabarits), tenu par
+`tests/reglages-v5.test.js` et `tests/pages-ids.test.js`, et
+`shared/logement-fiche.js`, un `data-aide` sans valeur qu'aucun script ne
+lisait. Les infobulles lisent désormais **`data-infobulle`**, l'attribut de la
+fiche est retiré, et le test refuse tout `data-aide` absent du catalogue : la
+collision ne peut pas revenir. **Ne pas réutiliser `data-aide-*` pour autre
+chose qu'un repère.**
 
 ## ARCHITECTURE — CONFIG D'APP vs CONFIG GÉNÉRALE
 - **La configuration d'une APP vit DANS l'app.** Prestataires de ménage et leurs

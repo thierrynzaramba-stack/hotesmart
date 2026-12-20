@@ -11,17 +11,26 @@
 // qui sonde l'adresse qu'elle existe. Le nom du fichier porte un suffixe
 // aleatoire pour la meme raison ; il n'est cite par AUCUNE page de l'appli.
 //
-// ⚠ RIEN N'EST ECRIT. La page est en lecture seule (D2). `voir` ne fait que
-// CONFIRMER qu'un compte existe ; la lecture du compte d'un hote passe ensuite
-// par les endpoints ordinaires, en lecture admin (lib/require-permission.js,
-// `profilLectureAdmin`), qui refusent toute ecriture.
+// ⚠ RIEN N'EST ECRIT SUR LES DONNEES DES HOTES. La page est en lecture seule
+// (D2). `voir` ne fait que CONFIRMER qu'un compte existe ; la lecture du compte
+// d'un hote passe ensuite par les endpoints ordinaires, en lecture admin
+// (lib/require-permission.js, `profilLectureAdmin`), qui refusent toute
+// ecriture.
+// ⚠ LA SEULE ECRITURE EST CELLE DE LA CONSOLE D'AIDE (aide HoteSmart, lot 1) :
+// repondre a un ticket et le marquer regle, sur les tables de l'aide seulement,
+// par leur writer unique (lib/aide/ecriture.js, via lib/admin-aide.js).
 //
 // GET                              -> { jour, annee, lu_le, comptes: [...], indisponibles }
+// GET  ?vue=aide                   -> { lu_le, tickets, compteurs, depense_mois_eur, ... }
+// GET  ?ticket=<uuid>              -> { fiche: { ticket, conversation, messages, auteur_email } }
 // POST { action: 'voir', compte }  -> { ok, compte, nom, email } | { ok, propre: true }
+// POST { action: 'aide_repondre', ticket, texte } -> { ok, email: 'envoye'|'echec'|'sans_adresse' }
+// POST { action: 'aide_regler', ticket }          -> { ok }
 
 const { createClient } = require('@supabase/supabase-js')
 const { posterEnTetesPrives, requirePermission, UUID_RE } = require('../lib/require-permission')
 const A = require('../lib/admin-comptes')
+const AIDE = require('../lib/admin-aide')
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 
@@ -77,9 +86,13 @@ module.exports = async function handler (req, res) {
     if (!fondateur) return introuvable(res)
     if (req.method === 'POST') {
       const action = String(((req.body || {}).action) || '')
-      if (action !== 'voir') return res.status(400).json({ error: 'Action inconnue' })
-      return await voir(req, res, fondateur)
+      if (action === 'voir') return await voir(req, res, fondateur)
+      if (action === 'aide_repondre' || action === 'aide_regler') return await actionAide(req, res, action)
+      return res.status(400).json({ error: 'Action inconnue' })
     }
+    const q = req.query || {}
+    if (q.ticket) return await ficheAide(res, String(q.ticket))
+    if (q.vue === 'aide') return await fileAide(res)
     return await liste(res, t0)
   } catch (e) {
     console.error('[admin] exception:', e && e.message)
@@ -147,6 +160,34 @@ async function liste (res, t0) {
   return res.status(200).json({
     jour, annee, lu_le: new Date().toISOString(), comptes, indisponibles
   })
+}
+
+// ─── La console « Demandes d'aide » ─────────────────────────────────────────
+
+async function fileAide (res) {
+  const r = await AIDE.lireFile(supabase)
+  if (!r.ok) return res.status(503).json({ error: 'Demandes d’aide indisponibles' })
+  const { ok, ...corps } = r
+  return res.status(200).json(corps)
+}
+
+async function ficheAide (res, id) {
+  if (!UUID_RE.test(id)) return res.status(400).json({ error: 'Ticket invalide' })
+  const r = await AIDE.lireFiche(supabase, id)
+  if (!r.ok) return res.status(503).json({ error: 'Ticket illisible' })
+  if (!r.fiche) return res.status(404).json({ error: 'Ticket introuvable' })
+  return res.status(200).json({ fiche: r.fiche })
+}
+
+async function actionAide (req, res, action) {
+  const corps = req.body || {}
+  const id = String(corps.ticket || '')
+  if (!UUID_RE.test(id)) return res.status(400).json({ error: 'Ticket invalide' })
+  const r = action === 'aide_repondre'
+    ? await AIDE.repondre(supabase, { id, texte: corps.texte })
+    : await AIDE.regler(supabase, { id })
+  if (!r.ok) return res.status(r.statut || 503).json({ error: r.erreur || 'Action impossible' })
+  return res.status(200).json(r)
 }
 
 // ─── « Voir » : le compte existe-t-il ? ─────────────────────────────────────

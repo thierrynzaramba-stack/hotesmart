@@ -27,24 +27,25 @@ const CLES = [...new Set(STATIQUES)].sort()
 // reecriture de nav.js rendrait une liste VIDE, et un test vert sur rien.
 // 15 depuis le 9 decembre 2026 (Reglages V5, etape 3) : la section « Outils »
 // part avec ses deux libelles (`nav.tools`, `nav.account_menu`), et
-// « Reservation directe » entre avec `nav.direct`.
-test('LE TEST QUI COMPTE : shared/nav.js porte 15 cles, et les voici', () => {
-  assert.equal(CLES.length, 15, `cles lues : ${CLES.join(', ')}`)
+// « Reservation directe » entre avec `nav.direct`. 16 depuis le 20 decembre
+// 2026 : le bouton « Aide » de l'en-tete (aide HoteSmart, lot 1), `aide.bouton`.
+test('LE TEST QUI COMPTE : shared/nav.js porte 16 cles, et les voici', () => {
+  assert.equal(CLES.length, 16, `cles lues : ${CLES.join(', ')}`)
   assert.deepEqual(CLES, [
-    'nav.account', 'nav.account_mine', 'nav.account_shared',
+    'aide.bouton', 'nav.account', 'nav.account_mine', 'nav.account_shared',
     'nav.calendar', 'nav.charges', 'nav.cleaning', 'nav.direct', 'nav.help', 'nav.language', 'nav.logout',
     'nav.messages', 'nav.properties', 'nav.reviews', 'nav.settings', 'nav.today'
   ])
 })
 
-test('LE TEST QUI COMPTE : les 15 cles existent dans les TROIS langues', () => {
+test('LE TEST QUI COMPTE : les 16 cles existent dans les TROIS langues', () => {
   for (const code of LANGUES) {
     const manquantes = CLES.filter(k => !(k in TRADS[code]))
     assert.deepEqual(manquantes, [], `${code}.json`)
   }
 })
 
-test('aucune des 15 n est traduite par une chaine vide', () => {
+test('aucune des 16 n est traduite par une chaine vide', () => {
   for (const code of LANGUES) {
     for (const k of CLES) {
       assert.ok(String(TRADS[code][k]).trim().length > 0, `${code}.json : ${k} est vide`)
@@ -79,13 +80,14 @@ test('LE TEST QUI COMPTE : tout `data-i18n` tombe dans un des deux comptes', () 
     `${poses} data-i18n poses, ${statiques} statiques + ${DYNAMIQUES.length} interpoles comptes : une forme MIXTE echappe aux deux`)
   // 13 depuis le 10 novembre 2026 : l'entree « Charges » du menu (compte de
   // charges, lot 3). 11 depuis le 9 decembre 2026 : la section « Outils » part
-  // avec ses trois `data-i18n`, « Reservation directe » en apporte un.
-  assert.equal(poses, 11)
-  assert.equal((NAV.match(/data-i18n-attr/g) || []).length, 2)
+  // avec ses trois `data-i18n`, « Reservation directe » en apporte un. 12 depuis
+  // le 20 decembre 2026 : le libelle du bouton « Aide », et son aria-label.
+  assert.equal(poses, 12)
+  assert.equal((NAV.match(/data-i18n-attr/g) || []).length, 3)
 })
 
-// et aucune des 15 ne doit porter la trace d'une interpolation
-test('les 15 cles ont la forme d une cle, pas d un gabarit', () => {
+// et aucune des 16 ne doit porter la trace d'une interpolation
+test('les 16 cles ont la forme d une cle, pas d un gabarit', () => {
   for (const k of CLES) assert.match(k, /^[\w.]+$/, `cle suspecte : ${k}`)
 })
 

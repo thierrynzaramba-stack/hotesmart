@@ -358,7 +358,7 @@ test('Équipe : la fenêtre d\'un profil — quatre blocs, trois choix, Facturat
   for (const l of lignes) {
     assert.deepEqual([...l.querySelectorAll('.seg__btn')].map(texte), ['Rien', 'Voir', 'Modifier'])
     const info = l.querySelector('.info')
-    assert.ok(info.getAttribute('title') && info.getAttribute('title') === info.getAttribute('data-aide'), 'l\'aide est au doigt (title) et au survol')
+    assert.ok(info.getAttribute('title') && info.getAttribute('title') === info.getAttribute('data-infobulle'), 'l\'aide est au doigt (title) et au survol')
   }
   const ecriture = (nom) => lignes.find(l => texte(l.querySelector('.dom-name')) === nom).querySelectorAll('.seg__btn')[2]
   assert.equal(ecriture('Facturation').disabled, true)

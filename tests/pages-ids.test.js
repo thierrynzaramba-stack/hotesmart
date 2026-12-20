@@ -139,7 +139,7 @@ test('settings : les huit domaines, et une seule phrase visible', () => {
 
 test('settings : chaque domaine porte une infobulle, aucun sous-texte', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'pages/settings.html'), 'utf8')
-  assert.ok(html.includes('data-aide='), 'les explications passent par des infobulles')
+  assert.ok(html.includes('data-infobulle='), 'les explications passent par des infobulles')
   assert.ok(!html.includes('dom-hint'),
     'plus de sous-texte sous chaque domaine : huit paragraphes noyaient la regle')
 })

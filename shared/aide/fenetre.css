@@ -1,0 +1,68 @@
+/* shared/aide/fenetre.css — la fenêtre d'aide HôteSmart (lot 1).
+   Chargée par shared/aide/fenetre.js au premier clic sur « Aide », jamais au
+   chargement d'une page. Aucun hexa : les jetons de shared/theme.css.
+   Ordinateur : panneau à droite, la page reste utilisable.
+   Téléphone : feuille qui monte du bas ; le guidage la réduit en barre. */
+
+[hidden] { display: none !important; }
+
+.aide {
+  position: fixed; inset-block: 0; inset-inline-end: 0; z-index: 45;
+  width: min(400px, 100vw); display: flex; flex-direction: column;
+  background: var(--surface); color: var(--ink);
+  border-inline-start: 1px solid var(--line); box-shadow: var(--shadow-hover);
+  font-family: var(--font);
+}
+.aide__tete { display: flex; align-items: center; gap: var(--gap-xs); padding: var(--gap-m); border-bottom: 1px solid var(--line); }
+.aide__titres { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.aide__btn-icone {
+  width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); color: var(--ink); cursor: pointer;
+}
+.aide__btn-icone:hover { background: var(--surface-2); }
+.aide__fil { flex: 1 1 auto; overflow-y: auto; padding: var(--gap-m); display: flex; flex-direction: column; gap: var(--gap-s); }
+.aide__accueil { color: var(--muted); font-size: var(--fs-small); margin: 0; }
+.aide__msg { max-width: 92%; padding: 10px 12px; border-radius: var(--radius-card); font-size: var(--fs-small); white-space: pre-line; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: var(--gap-xs); }
+.aide__msg--hote { align-self: flex-end; background: var(--ink); color: var(--on-ink); }
+.aide__msg--ia { align-self: flex-start; background: var(--surface-2); }
+.aide__msg--fondateur { align-self: flex-start; background: var(--ok-soft); border: 1px solid var(--line); }
+.aide__etapes { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 6px; white-space: normal; }
+.aide__lien, .aide-barre__aller { color: var(--info); font-weight: var(--fw-semibold); text-decoration: underline; }
+.aide__guider { align-self: flex-start; }
+.aide__avis { display: flex; align-items: center; gap: var(--gap-xs); flex-wrap: wrap; white-space: normal; }
+.aide__puce { border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); color: var(--ink); padding: 4px 12px; font-size: var(--fs-caption); cursor: pointer; }
+.aide__puce:hover { background: var(--surface-2); }
+.aide__attente { margin: 0; }
+.aide__ticket { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--radius-card); border: 1px solid var(--border); background: var(--warn-soft); font-size: var(--fs-small); }
+.aide__alerte { margin: 0 var(--gap-m); padding: 8px 12px; border-radius: var(--radius-card); background: var(--warn-soft); font-size: var(--fs-small); }
+.aide__saisie { display: flex; flex-direction: column; gap: var(--gap-xs); padding: var(--gap-s) var(--gap-m); border-top: 1px solid var(--line); }
+.aide__saisie textarea {
+  width: 100%; resize: none; min-height: 52px; max-height: 160px; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); color: var(--ink);
+  font: inherit; font-size: var(--fs-small);
+}
+.aide__saisie-actions { display: flex; justify-content: flex-end; gap: var(--gap-xs); }
+.aide__pied { display: flex; flex-direction: column; gap: 4px; padding: var(--gap-s) var(--gap-m) var(--gap-m); }
+.aide__lien-btn { align-self: flex-start; border: 0; background: none; padding: 0; color: var(--info); font: inherit; font-size: var(--fs-small); font-weight: var(--fw-semibold); text-decoration: underline; cursor: pointer; }
+
+/* La barre de guidage : une étape à la fois, la page reste visible. */
+.aide-barre {
+  position: fixed; inset-inline-end: 24px; bottom: 24px; z-index: 45;
+  width: min(420px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: var(--gap-s);
+  padding: var(--gap-m); border-radius: var(--radius-card);
+  background: var(--ink); color: var(--on-ink); box-shadow: var(--shadow-sheet); font-size: var(--fs-small);
+}
+.aide-barre__texte { display: flex; flex-direction: column; gap: 4px; }
+.aide-barre__texte .caption { color: var(--on-ink-muted); }
+.aide-barre__aller { color: var(--on-ink); }
+.aide-barre__actions { display: flex; gap: var(--gap-xs); flex-wrap: wrap; }
+
+@media (max-width: 720px) {
+  .aide {
+    inset-block: auto 0; inset-inline: 0; width: auto; height: min(85vh, 680px);
+    border-inline-start: 0; border-radius: var(--radius-card) var(--radius-card) 0 0; box-shadow: var(--shadow-sheet);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  /* Au-dessus de la barre de navigation du bas. */
+  .aide-barre { inset-inline: 12px; width: auto; bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
