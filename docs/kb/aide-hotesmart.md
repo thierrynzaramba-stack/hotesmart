@@ -116,7 +116,7 @@ Déclaré au chef de file sans rien défaire. **Décision de Thierry (20 décemb
 l'aide.** Effet sur la production : aucun — tables fermées au navigateur, et
 aucun code de `main` ne les lit.
 
-Staging a reçu la migration ensuite, à **16:27** (même SQL, éditeur vérifié
+Staging a reçu la migration ensuite, vers **16:27** (même SQL, éditeur vérifié
 sur `ortyofzzdsthlhqmzsnq` par l'adresse et l'en-tête « hotesmart-staging »
 avant le collage) : contrôle **7 lignes sur 7 `ok = true`**. L'alerte
 « Potential issue detected » de l'éditeur (tables créées sans RLS) est un faux
