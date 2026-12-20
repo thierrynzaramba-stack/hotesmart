@@ -170,6 +170,55 @@
 })();
 
 /* ============================================================
+   LE BOUTON « AIDE » (aide HôteSmart, lot 1 — spec-aide-hotesmart.md)
+
+   ⚠ POURQUOI ICI. nav.js est l'en-tête commun de fait des écrans de l'hôte
+   (voir le bloc PWA plus bas) : le bouton est donc posé UNE fois, sur toutes
+   les pages qui le chargent, à gauche du menu ≡.
+
+   ⚠ LA FENÊTRE SE CHARGE AU CLIC (shared/aide/fenetre.js et sa feuille) :
+   une page où l'hôte n'ouvre pas l'aide ne paie ni script ni requête. Seule
+   exception, et elle est voulue (D1, « une fenêtre qui reste ouverte quand on
+   change de page ») : l'aide était ouverte, ou en guidage, sur la page
+   d'avant — le stockage de session le dit, sans aucun contenu.
+   ============================================================ */
+(() => {
+  const CLE = 'hs.aide';
+  let chargement = null;
+  const charger = () => chargement || (chargement = import('/shared/aide/fenetre.js'));
+  const enCours = () => {
+    try {
+      const e = JSON.parse(sessionStorage.getItem(CLE) || 'null');
+      return !!(e && (e.mode === 'ouverte' || e.mode === 'guidage'));
+    } catch (_) { return false; }
+  };
+  function monter() {
+    const actions = document.querySelector('.topbar__actions');
+    if (!actions || actions.querySelector('[data-aid-ouvrir]')) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn btn--secondary topbar__aide';
+    b.setAttribute('data-aid-ouvrir', '');
+    b.setAttribute('data-i18n-attr', 'aria-label:aide.bouton');
+    b.innerHTML = '<svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-help"/></svg><span data-i18n="aide.bouton"></span>';
+    actions.insertBefore(b, actions.firstChild);
+    // ⚠ TRADUIT SEULEMENT SI LES DICTIONNAIRES SONT LÀ. Le bouton se monte au
+    // DOMContentLoaded, souvent AVANT `I18n.init()` : traduit à ce moment, il
+    // affichait la clé brute « aide.bouton » (et deux avertissements « clé
+    // manquante ») jusqu'à ce que l'init retraduise la page (recette du
+    // 20 décembre 2026). Avant l'init, la liste des langues est vide, et c'est
+    // l'init elle-même qui traduira le bouton, déjà dans la page.
+    if (window.I18n && I18n.langues && I18n.langues.length) I18n.apply(b);
+    b.addEventListener('click', () => {
+      charger().then(m => m.ouvrir()).catch(err => console.warn('Aide : fenêtre indisponible', err));
+    });
+    if (enCours()) charger().then(m => m.reprendre()).catch(() => {});
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', monter, { once: true });
+  else monter();
+})();
+
+/* ============================================================
    L'APPLICATION ANDROID SE RECONNAÎT AU DÉMARRAGE (PWA lot 5, « consultation
    seule ») — règle et raisons : shared/app-android.js.
 

@@ -65,7 +65,40 @@
   .adm-carte__infos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; margin: 0; font-size: var(--fs-small); }
   .adm-carte__infos dt { color: var(--muted); font-size: var(--fs-caption); }
   .adm-carte__infos dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+  /* Console « Demandes d'aide » (aide HôteSmart, lot 1). */
+  .adm-onglets { display: flex; gap: var(--gap-xs); flex-wrap: wrap; }
+  .adm-onglets button[aria-selected="true"] { background: var(--ink); color: var(--on-ink); }
+  .aid-compteurs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--gap-s); margin: 0; }
+  .aid-compteurs div { border: 1px solid var(--border); border-radius: var(--radius-card); padding: 10px 12px; background: var(--surface); }
+  .aid-compteurs dt { color: var(--muted); font-size: var(--fs-caption); }
+  .aid-compteurs dd { margin: 2px 0 0; font-weight: var(--fw-bold); font-size: var(--fs-h2); }
+  .aid-corps { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: var(--gap-m); align-items: start; }
+  .aid-liste { display: flex; flex-direction: column; gap: var(--gap-xs); }
+  .aid-ligne { display: flex; flex-direction: column; gap: 4px; text-align: left; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); padding: 12px; cursor: pointer; font: inherit; color: var(--ink); }
+  .aid-ligne:hover, .aid-ligne[aria-current="true"] { background: var(--surface-2); }
+  .aid-ligne--regle { opacity: .6; }
+  .aid-ligne__tete { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .aid-ligne__resume { font-size: var(--fs-small); overflow-wrap: anywhere; }
+  .aid-ligne__pied { font-size: var(--fs-caption); color: var(--muted); overflow-wrap: anywhere; }
+  .aid-pastille { padding: 2px 8px; border-radius: var(--radius-pill); border: 1px solid var(--border); font-size: var(--fs-caption); font-weight: var(--fw-semibold); }
+  .aid-pastille--urgent { background: var(--danger-soft); }
+  .aid-pastille--etat { background: var(--surface-2); }
+  .aid-fiche { border: 1px solid var(--border); border-radius: var(--radius-card); padding: var(--gap-m); background: var(--surface); display: flex; flex-direction: column; gap: var(--gap-s); }
+  .aid-fiche__tete { display: flex; justify-content: space-between; align-items: center; gap: var(--gap-s); }
+  .aid-fiche__infos { margin: 0; color: var(--muted); font-size: var(--fs-small); overflow-wrap: anywhere; }
+  .aid-fiche__resume { margin: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+  .aid-erreurs { font-size: var(--fs-small); }
+  .aid-conversation { display: flex; flex-direction: column; gap: var(--gap-xs); max-height: 520px; overflow-y: auto; }
+  .aid-msg { border-radius: var(--radius-card); padding: 8px 12px; font-size: var(--fs-small); background: var(--surface-2); overflow-wrap: anywhere; }
+  .aid-msg--hote { background: var(--surface); border: 1px solid var(--border); }
+  .aid-msg--fondateur { background: var(--ok-soft); }
+  .aid-msg__qui { display: block; color: var(--muted); font-size: var(--fs-caption); }
+  .aid-msg__texte { white-space: pre-line; }
+  .aid-reponse { display: flex; flex-direction: column; gap: var(--gap-xs); }
+  .aid-reponse textarea { width: 100%; border: 1px solid var(--border); border-radius: var(--radius-card); padding: 10px 12px; font: inherit; background: var(--surface); color: var(--ink); }
+  .aid-reponse__actions { display: flex; gap: var(--gap-xs); flex-wrap: wrap; }
   @media (max-width: 1199px) {
+    .aid-corps { grid-template-columns: minmax(0, 1fr); }
     .adm-table-wrap { display: none; }
     .adm-cartes { display: flex; }
     .adm-outils, .adm-outils label, .adm-outils input[type="search"] { width: 100%; min-width: 0; }
@@ -88,6 +121,20 @@
     </div>
   </div>
 
+  <div class="adm-onglets" role="tablist" aria-label="Vues">
+    <button type="button" class="btn btn--secondary" role="tab" aria-selected="true" data-onglet="comptes">Comptes</button>
+    <button type="button" class="btn btn--secondary" role="tab" aria-selected="false" data-onglet="aide">Demandes d’aide <span data-bind="aid-nb"></span></button>
+  </div>
+  <section data-bind="aide" hidden>
+    <p class="adm-alerte adm-alerte--ko" data-bind="aid-refus" hidden></p>
+    <p class="adm-alerte" data-bind="aid-manques" hidden></p>
+    <div data-bind="aid-entete"></div>
+    <div class="aid-corps">
+      <div class="aid-liste" data-bind="aid-liste"></div>
+      <div data-bind="aid-fiche" hidden></div>
+    </div>
+  </section>
+  <div data-bind="comptes">
   <p class="adm-alerte adm-alerte--ko" data-bind="refus" hidden></p>
   <p class="adm-alerte" data-bind="manques" hidden></p>
 
@@ -118,6 +165,7 @@
   </div>
   </div>
   <p class="adm-sous" data-bind="legende" hidden>CA : séjours de l’année civile, tous canaux, reçus et à venir (même calcul que la vue Année des Revenus de l’hôte). * : partiel, des séjours n’ont pas de montant net. « Voir » ouvre l’appli de l’hôte en lecture seule : le serveur refuse toute modification.</p>
+  </div>
 </main>
 
 <script type="module">
@@ -133,15 +181,16 @@
   import { requireAuth } from '/components/auth-guard.js'
   import { supabase } from '/shared/supabase.js'
   import { ligneTableau, carte, piedTableau, resumeCartes } from '/shared/admin-comptes-vue.js'
+  import * as AIDE from '/shared/admin-aide-vue.js'
 
   const session = await requireAuth()
   if (!session) throw new Error('non connecté')
 
   const ADRESSE_API = '/api/admin-rur5dlryc0'
   const $ = (sel) => document.querySelector(`[data-bind="${sel}"]`)
-  async function appel (methode, corps = null) {
+  async function appel (methode, corps = null, requete = '') {
     const { data: { session: s } } = await supabase.auth.getSession()
-    const res = await fetch(ADRESSE_API, {
+    const res = await fetch(ADRESSE_API + requete, {
       method: methode,
       headers: { 'Content-Type': 'application/json', ...(s ? { Authorization: `Bearer ${s.access_token}` } : {}) },
       body: corps ? JSON.stringify(corps) : undefined
@@ -230,7 +279,96 @@
     window.location.href = '/pages/aujourdhui'
   })
 
+  // ─── Console « Demandes d'aide » (aide HôteSmart, lot 1) ──────────────────
+  // ⚠ LA SEULE ÉCRITURE DE CETTE PAGE : répondre à un ticket et le marquer
+  // réglé, sur les tables de l'aide (le serveur le garde comme le reste).
+  let fileAide = null
+  let ficheAide = null
+  function onglet (nom) {
+    document.querySelectorAll('[data-onglet]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.onglet === nom)))
+    $('aide').hidden = nom !== 'aide'
+    $('comptes').hidden = nom !== 'comptes'
+    document.querySelector('.adm-outils label').hidden = nom !== 'comptes'
+  }
+  document.querySelectorAll('[data-onglet]').forEach(b => b.addEventListener('click', () => onglet(b.dataset.onglet)))
+  function peindreAide () {
+    if (!fileAide) return
+    const n = (fileAide.compteurs && fileAide.compteurs.a_traiter) || 0
+    $('aid-nb').textContent = n ? `(${n})` : ''
+    $('aid-entete').innerHTML = AIDE.enTete(fileAide)
+    $('aid-liste').innerHTML = AIDE.liste(fileAide, comptes)
+    if (ficheAide) {
+      const b = $('aid-liste').querySelector(`[data-ticket="${ficheAide.ticket.id}"]`)
+      if (b) b.setAttribute('aria-current', 'true')
+    }
+    const manques = []
+    if ((fileAide.indisponibles || []).includes('file_tronquee')) manques.push('la file dépasse 500 demandes ouvertes : seules les plus récentes sont listées')
+    if ((fileAide.indisponibles || []).includes('depense')) manques.push('la dépense du mois est illisible')
+    if ((fileAide.indisponibles || []).includes('semaine')) manques.push('les compteurs de la semaine sont illisibles')
+    $('aid-manques').textContent = manques.length ? `Lecture incomplète : ${manques.join(' ; ')}.` : ''
+    $('aid-manques').hidden = !manques.length
+  }
+  async function chargerAide () {
+    const { statut, json } = await appel('GET', null, '?vue=aide')
+    if (statut !== 200) {
+      $('aid-refus').textContent = json.error || 'Demandes d’aide illisibles.'
+      $('aid-refus').hidden = false
+      return
+    }
+    $('aid-refus').hidden = true
+    fileAide = json
+    peindreAide()
+  }
+  async function ouvrirFiche (id) {
+    const { statut, json } = await appel('GET', null, `?ticket=${encodeURIComponent(id)}`)
+    if (statut !== 200) {
+      $('aid-refus').textContent = json.error || 'Ticket illisible.'
+      $('aid-refus').hidden = false
+      return
+    }
+    ficheAide = json.fiche
+    $('aid-fiche').innerHTML = AIDE.fiche(ficheAide, comptes)
+    $('aid-fiche').hidden = false
+    peindreAide()
+  }
+  $('aid-liste').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ticket]')
+    if (b) ouvrirFiche(b.dataset.ticket)
+  })
+  $('aid-fiche').addEventListener('click', async (e) => {
+    if (e.target.closest('[data-aid-fermer]')) { ficheAide = null; $('aid-fiche').hidden = true; peindreAide(); return }
+    const retour = $('aid-fiche').querySelector('[data-aid-retour]')
+    if (e.target.closest('[data-aid-brief]')) {
+      try { await navigator.clipboard.writeText(AIDE.brief(ficheAide, comptes)); retour.textContent = 'Brief copié.' }
+      catch { retour.textContent = 'Copie refusée par le navigateur.' }
+      return
+    }
+    const r = e.target.closest('[data-aid-regler]')
+    if (r) {
+      r.disabled = true
+      const { statut, json } = await appel('POST', { action: 'aide_regler', ticket: ficheAide.ticket.id })
+      if (statut !== 200) { r.disabled = false; retour.textContent = json.error || 'Impossible de marquer réglé.'; return }
+      await Promise.all([chargerAide(), ouvrirFiche(ficheAide.ticket.id)])
+    }
+  })
+  $('aid-fiche').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const zone = $('aid-fiche').querySelector('[data-aid-texte]')
+    const retour = $('aid-fiche').querySelector('[data-aid-retour]')
+    const texte = String(zone.value || '').trim()
+    if (!texte) { retour.textContent = 'Écrivez votre réponse.'; return }
+    const bouton = e.target.querySelector('[type="submit"]')
+    bouton.disabled = true
+    const { statut, json } = await appel('POST', { action: 'aide_repondre', ticket: ficheAide.ticket.id, texte })
+    bouton.disabled = false
+    if (statut !== 200) { retour.textContent = json.error || 'Réponse impossible.'; return }
+    const email = { envoye: 'E-mail envoyé.', echec: 'E-mail NON parti : l’hôte lira la réponse dans son aide.', sans_adresse: 'Pas d’adresse e-mail : l’hôte lira la réponse dans son aide.' }[json.email] || ''
+    await Promise.all([chargerAide(), ouvrirFiche(ficheAide.ticket.id)])
+    const nouveau = $('aid-fiche').querySelector('[data-aid-retour]')
+    if (nouveau) nouveau.textContent = `Réponse enregistrée. ${email}`
+  })
   await charger()
+  await chargerAide()
 </script>
 </body>
 </html>

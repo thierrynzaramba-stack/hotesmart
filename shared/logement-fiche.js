@@ -810,7 +810,7 @@ export function logementHtml (fiche, outils, { peutModifier = false } = {}) {
       // disait « il s'enregistre tout seul » puis montrait un bouton
       // « Enregistrer » juste en dessous — parce que la capacité, elle, part chez
       // les plateformes et attend le bouton. L'aide le dit maintenant.
-      + `<p class="fic-aide caption" data-aide>${esc(t(
+      + `<p class="fic-aide caption">${esc(t(
         champsDuBloc('logement').some(c => c.grille) ? 'fiche.modifier_aide_grille' : 'fiche.modifier_aide'))}</p>`
       + envoiHtml('logement', fiche, outils) + `</div>`
   }

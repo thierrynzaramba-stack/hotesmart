@@ -620,6 +620,10 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---------- Menu ≡ (spec §3) ---------- */
 .topbar__actions { position: relative; }
+/* Le bouton « Aide » (shared/nav.js) : libellé à l'ordinateur, icône seule au
+   téléphone — la barre du haut y porte déjà la marque et le menu ≡. */
+.topbar__aide { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 720px) { .topbar__aide span { display: none; } .topbar__aide { padding-inline: 10px; } }
 .menu {
   position: absolute; top: calc(100% + 8px); inset-inline-end: 0; z-index: 20;
   min-width: 260px; padding: var(--gap-s);
