@@ -35,17 +35,17 @@
     },
     {
       "id": "prestataires.bouton-creer",
-      "libelle": "le bouton « Créer et générer le lien », en bas du formulaire"
+      "libelle": "le bouton « Créer et générer le lien » (« Sauvegarder les modifications » quand vous modifiez un prestataire), en bas du formulaire"
     },
     {
       "id": "prestataires.fiche-modifier",
       "libelle": "le bouton « Modifier » sur la fiche d'un prestataire",
-      "cle": "prestataire"
+      "cle": "lien"
     },
     {
       "id": "prestataires.fiche-copier-lien",
       "libelle": "le bouton « Copier » du lien d'un prestataire, sur sa fiche",
-      "cle": "prestataire"
+      "cle": "lien"
     },
     {
       "id": "prestataires.poser-conge",

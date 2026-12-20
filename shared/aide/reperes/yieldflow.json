@@ -19,11 +19,11 @@
     },
     {
       "id": "yieldflow.date-debut",
-      "libelle": "le champ « Du » de l'onglet « Exploration »"
+      "libelle": "le champ « Du », en haut de l'onglet « Exploration », à côté du logement"
     },
     {
       "id": "yieldflow.date-fin",
-      "libelle": "le champ « Au » de l'onglet « Exploration »"
+      "libelle": "le champ « Au », en haut de l'onglet « Exploration », à côté du logement"
     },
     {
       "id": "yieldflow.detail",

@@ -58,7 +58,7 @@
     },
     {
       "id": "prix.grille-appliquer",
-      "libelle": "le bouton « Appliquer », qui enregistre le prix du niveau"
+      "libelle": "le bouton « Appliquer », qui enregistre le prix du niveau (ou le rend au calcul, après la croix ×)"
     },
     {
       "id": "prix.ligne-nuit",

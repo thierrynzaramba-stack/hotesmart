@@ -229,7 +229,9 @@ test('l ecran s appelle « Prédiction de prix », l etat est un bouton activé 
   const brut = lire('apps/yield/prix.html')
   assert.ok(brut.includes('<h1 class="h1" data-i18n="yfnav.prediction">Prédiction de prix</h1>') && brut.includes('<title>HôteSmart — Prédiction de prix</title>'))
   assert.ok(!brut.includes('Ce qu’il y a à changer aujourd’hui'), 'le sous-titre est parti')
-  assert.ok(brut.includes('<button id="yp-etat" class="yp-etat" hidden></button>'), 'le bouton d etat, dans la barre')
+  // (Le repère d'aide `prix.bouton-etat` est posé sur ce bouton : CLAUDE.md
+  // « AIDE HÔTESMART », docs/specs/spec-reperes-aide-fil-logements.md.)
+  assert.ok(brut.includes('<button id="yp-etat" class="yp-etat" data-aide="prix.bouton-etat" hidden></button>'), 'le bouton d etat, dans la barre')
   assert.ok(!/name="yp-pilote-choix"/.test(brut), 'les deux cartes radio n existent plus')
   assert.ok(PAGE.includes("etat.textContent = yf ? t('yp.etat_on«activé»') : t('yp.etat_off«désactivé»')"), 'le mot vient de l etat serveur')
   assert.ok(PAGE.includes("etat.onclick = () => confirmerBascule(yf ? 'calendrier' : 'yieldflow')"), 'le clic ouvre une confirmation, jamais la bascule')

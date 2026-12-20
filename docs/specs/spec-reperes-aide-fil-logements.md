@@ -18,13 +18,15 @@ Thierry du 20 décembre 2026) ; convention : `docs/specs/spec-aide-hotesmart.md`
 
 ## 2. Ce qui change
 
-- `data-aide="<ecran>.<element>"` sur **54 éléments** de cinq pages, écrit en
-  toutes lettres, jamais calculé.
+- `data-aide="<ecran>.<element>"` sur **54 repères** de cinq écrans (sept
+  pages : l'écran « Le marché » en a trois), écrit en toutes lettres, jamais
+  calculé.
 - `data-aide-cle` sur les éléments répétés, **juste après** leur `data-aide`,
   et seulement ces expressions : `${n.date}` (une nuit), `${ech(m.periode)}`
   (un mois), `${i + 1}` (le rang d'un niveau de la grille, 1 à 5 — jamais le
-  nom du niveau, qui est un texte), `${p.id}` (l'identifiant d'un logement ou
-  d'un prestataire). Ni nom, ni montant, ni lien, ni code.
+  nom du niveau, qui est un texte), `${p.id}` (l'identifiant d'un logement,
+  ou celui du lien d'un prestataire — la ligne de `public_tokens`, jamais son
+  jeton). Ni nom, ni montant, ni adresse de page, ni code.
 - Cinq catalogues : `shared/aide/reperes/{prix,yieldflow,marche,comparables,prestataires}.json`.
   Les identifiants d'écran sont ceux de `lib/aide/ecrans.js` (lot aide).
 - Le guide, `pages/guide.html` : `data-repere` sur cinq passages, **aucun mot
@@ -69,13 +71,16 @@ onglets), `.choix-logement` (`#yf-bien`), `.date-debut` et `.date-fin`
 `.bouton-afficher` (`#yf-charger`), `.periode-declarer` (`#yf-exc-ajouter`,
 « Déclarer » des « Périodes hors référence »).
 
-### 3.3 Le marché — `apps/yield/marche.html` (1)
+### 3.3 Le marché — trois pages (1 repère)
 
-`marche.choix-logement` (`#mc-bien`). L'écran est en lecture seule : choisir
-le logement est sa seule action. Les pages « Le marché global » et « La
-température du marché » sont rattachées au même écran par `lib/aide/ecrans.js`
-(chemins), mais l'écran ne lit que `apps/yield/marche.html` : elles ne portent
-pas de repère.
+`marche.choix-logement`, sur le choix du logement des **trois** pages que
+`lib/aide/ecrans.js` rattache à l'écran `marche` : `apps/yield/marche.html`
+(`#mc-bien`), `apps/yield/marche-global.html` (`#mg-bien`) et
+`apps/yield/marche-temperature.html` (`#mt-bien`). Les écrans sont en lecture
+seule : choisir le logement est leur seule action. ⚠ C'est « Le marché
+global » que le menu YieldFlow ouvre, pas `marche.html` (revue, constat 6) ;
+le lien de l'écran dans `lib/aide/ecrans.js` (`/apps/yield/marche`) est au lot
+aide.
 
 ### 3.4 Comparables — `apps/yield/comparables.html` (15)
 
@@ -95,12 +100,16 @@ du lot.
 
 ### 3.5 Prestataires — `apps/menages/prestataires.html` (11)
 
-`prestataires.bouton-nouveau`, `.prenom`, `.nom`, `.bouton-creer`,
+`prestataires.bouton-nouveau`, `.prenom`, `.nom`, `.bouton-creer` (« Créer
+et générer le lien », « Sauvegarder les modifications » en modification),
 `.poser-conge` ; par logement du formulaire (clé : bien) `.logement-confie`,
 `.mode-logement`, `.rang-logement`, `.jours-confies` ; sur la fiche d'un
-prestataire (clé : prestataire) `.fiche-modifier`, `.fiche-copier-lien`.
-⚠ Le bouton « Copier » porte aussi `data-url` (le lien de la prestataire,
-existant) : la clé du repère est l'identifiant du prestataire, jamais l'URL.
+prestataire (clé : **lien**) `.fiche-modifier`, `.fiche-copier-lien`.
+⚠ La fiche est une ligne de `public_tokens` : sa clé est l'`id` de cette ligne,
+nommée `lien` et non `prestataire`, parce que sur Ménages la clé `prestataire`
+porte l'identifiant du PROFIL (revue, constat 5) — un profil qui n'est pas
+toujours rattaché au lien. Le bouton « Copier » porte aussi `data-url` (le lien,
+existant) : la clé du repère n'est jamais l'URL ni le jeton.
 
 ### 3.6 Ce qui n'est pas repéré, et pourquoi
 
@@ -147,16 +156,28 @@ mesuré au §6.
   (`data-ecrans` absent de toutes les sections, `data-aide` de
   `pages/settings.html` et de `shared/logement-fiche.js`).
 - **Fusion d'essai** avec `support-aide-lot1` : voir §6.1.
-- `tests/aide-reperes-fil-logements.test.js` : 4/4.
+- `tests/aide-reperes-fil-logements.test.js` : 4/4. Il garde **plus** que le
+  test du lot aide (revue, constat 7) : l'écran de pose, une clé seulement sur
+  un repère répété, et une liste fermée d'expressions de clé. Il reste donc
+  quand le lot aide arrive.
   - contre `main` `7dc9e4fb` (catalogues seuls copiés, pages d'avant) : 2 rouges
     sur 4 — aucun repère posé, guide sans renvoi ; les deux autres (clé
     technique, libellés) sont de la non-régression ;
   - mutations : `data-aide-cle="${p.label}"` sur la fiche d'un prestataire →
-    rouge ; un repère retiré d'une nuit → rouge.
+    rouge ; un repère retiré d'une nuit → rouge ; le repère du marché
+    seulement dans un commentaire HTML, sur ses trois pages → rouge.
+- Les tests de source de `prix.html` qui lisent des balises au caractère près
+  (`tests/prix-hote.test.js`, `tests/yf-evenements-lien.test.js`) : le repère
+  du lien « Quand vos prix bougent » est posé APRÈS `href`, et l'attendu du
+  bouton d'état porte son repère (revue, constat 1).
 
 ### 6.1 Fusion d'essai avec le lot aide
 
-(Rempli avant la remise.)
+`support-aide-lot1` (`5a732a9d`) fusionné avec ce lot (`8a23261a`), dans un
+worktree jetable : **aucun conflit** ; `tests/aide-reperes.test.js` (le
+contrôle officiel, avec ses `data-ecrans` posés) et le test de ce lot :
+**14/14**. Mesuré aussi par la revue : `tests/aide*.test.js` à 94/94 sur
+l'arbre fusionné. À refaire sur la tête du lot au moment de la remise.
 
 ## 7. Performance (case obligatoire)
 
@@ -172,7 +193,8 @@ mesuré au §6.
    touché) ; octets des pages : `prix.html` 140 086 → 140 854 (+768),
    `index.html` 64 200 → 64 549 (+349), `marche.html` 22 445 → 22 479 (+34),
    `comparables.html` 66 867 → 67 418 (+551), `prestataires.html`
-   152 599 → 153 160 (+561). À remesurer à la recette.
+   152 599 → 153 160 (+561), `marche-global.html` et
+   `marche-temperature.html` +34 chacune. À remesurer à la recette.
 
 ## 8. Mobile
 
@@ -184,3 +206,120 @@ reporter.
 Sur staging, en lecture : chaque écran s'ouvre, rien n'a bougé à l'œil, et la
 console du navigateur liste les repères posés
 (`document.querySelectorAll('[data-aide]')`). Aucun geste d'écriture.
+
+## 10. Revue (20 décembre 2026)
+
+Un agent distinct, sur `/home/claude/hotesmart-reperes`, branche
+`reperes-aide-ecrans-fil-logements`, plage
+`7dc9e4fb50de82195ad36ea2a07e9c69a0cca4d1..8a23261ad1e391dc1d4607bdc24a3fd4f3927152`.
+Les constats sont tous ancrés sur des fichiers du diff (les deux tests rouges
+du constat 1 sont cités comme conséquence). **Aucun constat de sécurité** :
+correctifs sans nouvelle revue.
+
+| constat | correctif |
+|---|---|
+| 1 — trois tests de source rouges | repère du lien posé après `href` ; attendu du bouton d'état mis à jour (`tests/prix-hote.test.js`) ; suite complète relancée (§6) |
+| 2 — « Créer et générer le lien » faux en modification | libellé : « … (« Sauvegarder les modifications » quand vous modifiez un prestataire) » |
+| 3 — « Du » / « Au » ambigus | « en haut de l'onglet « Exploration », à côté du logement » |
+| 4 — « Appliquer » trop étroit | « … (ou le rend au calcul, après la croix ×) » |
+| 5 — clé `prestataire` de sens différent selon l'écran | renommée `lien` (§3.5) |
+| 6 — le marché : la page repérée n'est ouverte par aucun menu | repère posé aussi sur « Le marché global » et « La température du marché » (§3.3) |
+| 7 — le test « ne garde rien de plus » : faux | en-tête réécrit, le test reste ; commentaires HTML ignorés ; à signaler au fil aide : `label` manque à la liste d'interdits de `lib/aide/reperes.js` |
+| 8 — §6.1 vide | rempli (§6.1) |
+
+Rapport archivé tel quel : `/home/claude/revues/revue-reperes-aide-fil-logements-8a23261a.md`.
+
+### 10.1 Le rapport, tel quel
+
+**Revue du lot « repères d'aide », fil logements : le lot n'est pas mergeable en l'état. Trois tests existants sont rouges à cause de deux attributs mal placés dans `apps/yield/prix.html`.** Sinon, le comportement des pages ne change pas, il n'y a aucune fuite de données et aucun problème de sécurité.
+
+**Ce que j'ai lu**
+- Arbre : `/home/claude/hotesmart-reperes`, branche `reperes-aide-ecrans-fil-logements`.
+- Plage : `7dc9e4fb50de82195ad36ea2a07e9c69a0cca4d1..8a23261ad1e391dc1d4607bdc24a3fd4f3927152` (un seul commit, 8a23261a).
+- J'ai tout lu au SHA (`git archive` / `git show`), jamais dans la copie de travail.
+- Pendant la revue, des modifications non commitées sont apparues dans l'arbre, sur `apps/yield/prix.html` et `tests/prix-hote.test.js`. Elles ne viennent pas de moi, je ne les ai pas relues.
+- Seule écriture de ma part dans le dépôt : `git fetch origin support-aide-lot1` a mis à jour `FETCH_HEAD` dans le `.git` partagé.
+- Lot aide lu au SHA `5a732a9d` (origin/support-aide-lot1).
+
+**Fichiers du diff :** apps/menages/prestataires.html, apps/yield/comparables.html, apps/yield/index.html, apps/yield/marche.html, apps/yield/prix.html, docs/specs/spec-reperes-aide-fil-logements.md, pages/guide.html, shared/aide/reperes/{comparables,marche,prestataires,prix,yieldflow}.json, tests/aide-reperes-fil-logements.test.js.
+
+## Constats
+
+1. **DÉFAUT — `apps/yield/prix.html:542` et `:552` : trois tests existants rougissent.**
+   - Ces tests lisent le source de la page au caractère près. Le lot a inséré `data-aide` au milieu de balises qu'ils attendent telles quelles.
+   - Tests rouges :
+     - `tests/prix-hote.test.js:127` : le lien « Quand vos prix bougent » n'est plus reconnu, parce que `data-aide` est passé entre `id` et `href`.
+     - `tests/prix-hote.test.js:228` : le bouton d'état `#yp-etat` n'est plus reconnu.
+     - `tests/yf-evenements-lien.test.js:99` : même cause que le premier.
+   - Mesure : ces fichiers sont verts sur main 7dc9e4fb (36/36) et ont 3 rouges sur 8a23261a, mesuré dans un clone git.
+   - La spec annonce « 4/4 », mais elle ne compte que le test neuf, pas la suite.
+   - Le travail non commité apparu dans l'arbre semble viser exactement ces trois rouges. Il faudra un nouveau SHA, à relire.
+
+2. **DÉFAUT — `shared/aide/reperes/prestataires.json:38` (repère posé en `prestataires.html:508`) : libellé faux en modification.**
+   - Le libellé dit « le bouton « Créer et générer le lien » ».
+   - Quand on modifie une prestataire, ce même bouton affiche « Sauvegarder les modifications » (`prestataires.html:1448`). Mesuré dans le DOM monté après `editPrestataire('t1')`.
+   - Conséquence : l'aide donnerait une fausse étape dans le parcours même où servent les repères par logement (rang, mode, jours).
+   - Pour comparaison, `prix.fenetre-modifier` prévoit bien ses deux textes (« Modifier » / « Régler »).
+
+3. **MINEUR — `shared/aide/reperes/yieldflow.json:22` et `:26` (posés en `index.html:143` et `:147`) : libellés ambigus.**
+   - Ils disent « le champ « Du » / « Au » de l'onglet « Exploration » ».
+   - Or dans cet onglet, il y a deux champs « Du » visibles : celui du haut et celui du formulaire « Périodes hors référence » (`index.html:1046` et `:1050`). Mesuré : 2 libellés « Du » visibles.
+   - Il faudrait préciser « en haut, à côté du logement ».
+
+4. **MINEUR — `shared/aide/reperes/prix.json:61` (posé en `prix.html:1632`) : libellé trop étroit.**
+   - Il dit « Appliquer, qui enregistre le prix du niveau ».
+   - Après un clic sur ×, ce même bouton répond à « Remettre Haut au calcul ? » : il n'enregistre pas un prix, il le retire. Mesuré dans le DOM.
+
+5. **MINEUR — `shared/aide/reperes/prestataires.json:43` et `:48` (posés en `prestataires.html:742` et `:754`) : la clé `prestataire` ne désigne pas la même chose selon l'écran.**
+   - Sur cet écran, sa valeur est l'identifiant du lien de la prestataire (`public_tokens.id`).
+   - Dans `menages.json`, la même clé `prestataire` porte l'identifiant de son profil (vérifié dans `api/garde.js:391`).
+   - Le futur moteur de surlignage ne pourra donc pas utiliser une même valeur sur les deux écrans.
+
+6. **MINEUR — `shared/aide/reperes/marche.json:5` (posé en `marche.html:104`) : le repère est sur une page qu'aucun menu n'ouvre.**
+   - Aucune navigation ne mène à `apps/yield/marche.html` : le menu YieldFlow et la barre latérale ouvrent `/apps/yield/marche-global`.
+   - `lib/aide/ecrans.js` rattache pourtant marche-global et marche-temperature à l'écran `marche`. Ces deux pages ont leur choix de logement (`#mg-bien`, `#mt-bien`), sans repère.
+   - La spec §3.3 l'assume. Une partie de la cause est côté lot aide (le lien de l'écran pointe vers `/apps/yield/marche`).
+
+7. **MINEUR — `tests/aide-reperes-fil-logements.test.js:10-11` et `:35` : l'affirmation « il ne garde rien que celui-là ne garde » est fausse, mesurée.**
+   - Ce que le test du lot attrape et que le contrôle officiel laisse passer :
+     - mutation `data-aide-cle="${p.label}"` (le nom de la prestataire) : rouge ici, mais acceptée par `verifier()`, dont la liste d'interdits ne contient pas `label` ;
+     - le contrôle officiel ne vérifie pas non plus l'écran de pose, ni une clé posée sur un repère non répété.
+   - À l'inverse, ce que le test du lot laisse passer : un repère présent seulement dans un commentaire HTML passe (ligne 35, le motif lit les commentaires) ; le contrôle officiel le refuse.
+   - Ce qu'aucun des deux n'attrape :
+     - retirer un des deux ✎ de nuit (`prix.nuit-fixer`) ;
+     - mettre une clé de la mauvaise sorte (`${n.date}` sur une tuile de mois).
+   - Il ne faut donc pas retirer ce test à l'arrivée du lot aide. Et `label` devrait entrer dans la liste d'interdits du lot aide.
+
+8. **MINEUR — `docs/specs/spec-reperes-aide-fil-logements.md:139`, `:150`, `:157-159` : mesures annoncées mais absentes.**
+   - La spec renvoie au §6 pour l'affirmation « Les deux passent dans n'importe quel ordre », mais le §6.1 contient seulement « (Rempli avant la remise.) ».
+   - Je l'ai mesuré : fusion de 5a732a9d et 8a23261a sans conflit, et `tests/aide*.test.js` à 94/94 sur l'arbre fusionné (dont `aide-reperes.test.js` vert).
+
+## Points sans constat
+
+- **Aucun changement de comportement.**
+  - Les 6 fichiers HTML, une fois les attributs ajoutés retirés, sont identiques au source de main. Le texte du guide est inchangé.
+  - Le DOM rendu (scripts et repères retirés) est identique à main : `prix.html` dans 4 états (piloté, geste de grille vérifié, désactivation, activation) et `prestataires.html` (liste et formulaire).
+  - Aucun script ni aucune feuille de ces pages ne lit `data-aide`. Le seul lecteur est `pages/settings.html`, hors lot.
+  - Les sélecteurs `[data-bien]`, `[data-id]`, `[data-url]` et `.rang-select` comptent le même nombre d'éléments. `i18n-check` passe.
+- **Repères dans le DOM final :** les 54 repères sont rendus.
+  - Les clés valent exactement data-mois (15 tuiles), data-jour (18 lignes), data-editer (7 ✎) et data-retirer (2 ×) ; elles sont égales à ces attributs existants (mesuré).
+  - Grille : clés 1 à 5, cohérentes avec la numérotation de l'écran, car le moteur rend toujours 5 niveaux dans l'ordre.
+  - Les fiches et les logements du formulaire sont rendus avec leur clé.
+- **Données personnelles :** aucune clé ne porte de nom, montant, URL ou jeton.
+  - Côté formulaire, `p` est un logement : la clé est sa référence chez le canal (côté fiche, voir constat 5).
+  - Côté fiche, `p` est la ligne du lien (`public_tokens`) : la clé est son `id`, distinct de `token`. Sur le bouton « Copier », la clé ne contient jamais le jeton ; l'URL reste dans `data-url`, qui existait déjà.
+- **Contrôle officiel :** `verifier()` sur l'arbre ne signale aucun problème propre aux cinq écrans. Les seuls problèmes sont ceux qui existent déjà sur main (settings.html ×2, logement-fiche.js, `data-ecrans` des sections du guide). Lancé catalogue par catalogue contre la page désignée par `lib/aide/ecrans.js` : 0 problème.
+- **Libellés :** tous les autres correspondent aux textes affichés (`shared/i18n/fr.json`).
+- **Guide :** les 5 renvois `data-repere` désignent le bon élément. « Réglages du pilote » mène bien à `/apps/yield/prix`, et `prix.fenetre-duree` tombe juste.
+- **Test neuf, contre-épreuve sur main :**
+  - test seul : 4 rouges sur 4 ;
+  - avec les catalogues copiés : 2 rouges (repères non posés, guide), 2 verts (non-régression) ;
+  - mutations rouges : `${p.label}`, `${n.prix_hote}`, repère posé sur le mauvais écran ;
+  - mutations vertes : voir constat 7.
+- **Sécurité :** le lot ne touche ni `api/` ni `lib/`. `${n.date}` et `${p.id}` ne sont pas échappés, mais exactement comme les attributs voisins qui existaient déjà (`data-editer`, `data-jour`, `data-id`) : aucune surface nouvelle.
+- **Suite complète** (copie `git archive` de 8a23261a) : **11 690 tests, 11 683 verts, 7 rouges.**
+  - 3 rouges viennent du lot (constat 1).
+  - 3 viennent de l'absence de `.git` dans la copie (`reponse-partenaire-execution` ×2, `v2-marche-aucune-ecriture-calendrier`) : verts dans un clone git.
+  - 1 rouge apparaît seulement dans la suite complète (`facture-voyageur-fiche.test.js:79`), sur un fichier que le lot ne touche pas : il passe 3 fois sur 3 lancé seul. Cause probable : « 422 » qui tombe dans les millisecondes d'un horodatage.
+
+Constats de sécurité : 0
