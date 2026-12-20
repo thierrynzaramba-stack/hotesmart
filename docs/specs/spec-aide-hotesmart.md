@@ -136,11 +136,13 @@ au fil de ses lots ; le lot « aide » ne construit que le moteur qui surligne.
 8. **Collision sur main, à solder par le lot aide 1** (décision de Thierry,
    20 décembre 2026), dans le même commit que `tests/aide-reperes.test.js` :
    - `pages/settings.html` emploie `data-aide` pour le TEXTE de ses infobulles
-     (CSS `attr(data-aide)` l. 106, rendu l. 1183 et 1208) → renommé
+     (CSS `attr(data-aide)` l. 106, commentaire l. 1180, rendu l. 1183 et 1208) → renommé
      `data-infobulle`, avec `tests/reglages-v5.test.js` (l. 361) et
      `tests/pages-ids.test.js` (l. 142) ;
    - `shared/logement-fiche.js` l. 813 porte un `data-aide` sans valeur, lu
      par aucun script → retiré.
+   - CLAUDE.md, section AIDE HÔTESMART : le paragraphe « COLLISION DÉJÀ
+     PRÉSENTE » est réécrit comme soldé (demande du chef de file).
    Aucune branche ouverte ne touchait ces fichiers le 20 décembre ; à
    re-mesurer au moment du lot. Le test refuse ensuite tout `data-aide` absent
    du catalogue : la collision ne peut pas revenir.
