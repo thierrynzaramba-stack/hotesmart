@@ -36,6 +36,33 @@ const tsl = (h) => {
 }
 const bleute = (h) => { const { t, s } = tsl(h); return s > 0.08 && t >= 190 && t <= 230 }
 
+// ⚠ LA VALEUR SE LIT AU BOUT DES ALIAS. Depuis le lot 3a des pages V5
+// (19 décembre 2026), la Prédiction de prix ne porte plus d'hexa : ses
+// couleurs sont des `var(--…)` vers la charte (shared/theme.css) ou le pont
+// `.out-pont` (shared/ui.css). Ne lire que les hexas écrits dans la page
+// rendrait les tests de teinte vides ; on remonte chaque alias jusqu'à sa
+// valeur, comme pour « Le marché global » plus bas.
+const SOURCES_JETONS = ['shared/theme.css', 'shared/ui.css', 'public/style.css']
+  .map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''))
+const definitionJeton = (nom) => {
+  for (const src of SOURCES_JETONS) {
+    const m = new RegExp(`(?:^|[\\s;{])${nom}\\s*:\\s*([^;]+);`).exec(src)
+    if (m) return m[1].trim()
+  }
+  return null
+}
+const resoudreJetons = (valeur, vus = new Set()) => {
+  const hexas = valeur.match(/#[0-9A-Fa-f]{6}\b/g) || []
+  const noms = [...valeur.matchAll(/var\((--[\w-]+)/g)].map(m => m[1])
+  for (const n of [...noms]) {
+    if (vus.has(n)) continue
+    vus.add(n)
+    const def = definitionJeton(n)
+    if (def) { const r = resoudreJetons(def, vus); hexas.push(...r.hexas); noms.push(...r.noms) }
+  }
+  return { hexas, noms }
+}
+
 test('LE TEST QUI COMPTE : aucun séjour, aucun état de nuit dans la bande bleue des niveaux', () => {
   const regles = [
     ...(sansCommentaires.match(/\.yp-seg[^{]*\{[^}]*\}/g) || []),
@@ -49,13 +76,16 @@ test('LE TEST QUI COMPTE : aucun séjour, aucun état de nuit dans la bande bleu
   // docs/specs/spec-dettes-159-160.md §8 : seules les regles de la page restent.)
   const fautifs = []
   for (const bloc of regles) {
-    for (const h of bloc.match(/#[0-9A-Fa-f]{6}\b/g) || []) {
+    const { hexas, noms } = resoudreJetons(bloc)
+    for (const h of hexas) {
       if (bleute(h)) fautifs.push(`${h} dans « ${bloc.replace(/\s+/g, ' ').slice(0, 60)} »`)
     }
-    if (/var\(--niveau-[1-5]\)/.test(bloc)) fautifs.push(`un jeton de niveau dans « ${bloc.replace(/\s+/g, ' ').slice(0, 60)} »`)
+    const inconnus = noms.filter(n => definitionJeton(n) === null && !/^--(?:niveau-fond|niv-encre|niveau-lisere)$/.test(n))
+    if (inconnus.length) fautifs.push(`un jeton sans définition (${inconnus.join(', ')}) dans « ${bloc.replace(/\s+/g, ' ').slice(0, 60)} »`)
+    if (noms.some(n => /^--niveau-[1-5]$/.test(n))) fautifs.push(`un jeton de niveau dans « ${bloc.replace(/\s+/g, ' ').slice(0, 60)} »`)
     // Ni le bleu des actions, ni une couleur ecrite autrement qu'en hexa :
     // review du 30 novembre 2026, un var(--blue) ou un rgb() passait.
-    if (/var\(--(?:blue|info)\b/.test(bloc)) fautifs.push(`le bleu des actions dans « ${bloc.replace(/\s+/g, ' ').slice(0, 60)} »`)
+    if (noms.some(n => /^--(?:blue|info)$/.test(n))) fautifs.push(`le bleu des actions dans « ${bloc.replace(/\s+/g, ' ').slice(0, 60)} »`)
     if (/\b(?:rgb|hsl)a?\(/.test(bloc)) fautifs.push(`une couleur hors hexa dans « ${bloc.replace(/\s+/g, ' ').slice(0, 60)} »`)
   }
   assert.deepEqual(fautifs, [],
@@ -66,14 +96,23 @@ test('LE TEST QUI COMPTE : aucun séjour, aucun état de nuit dans la bande bleu
 test('le séjour de cette année est à l’encre, et les séjours non confirmés et N-1 ont chacun leur règle', () => {
   assert.match(sansCommentaires, /\.yp-seg \{[^}]*background: var\(--text\)/)
   // (La legende qui les reprenait a ete supprimee le 2 decembre 2026.)
-  for (const re of [/\.yp-seg\.grise \{ background: (#[0-9A-F]{6}); \}/i, /\.yp-seg\.n1 \{ background: (#[0-9A-F]{6}); \}/i, /\.yp-seg\.n1\.grise \{ background: (#[0-9A-F]{6}); \}/i]) {
-    assert.ok(re.exec(sansCommentaires), `règle introuvable : ${re}`)
+  // Depuis le lot 3a : un jeton de la charte, résolu jusqu'à un gris neutre.
+  const couleurs = []
+  for (const re of [/\.yp-seg\.grise \{ background: ([^;]+); \}/, /\.yp-seg\.n1 \{ background: ([^;]+); \}/, /\.yp-seg\.n1\.grise \{ background: ([^;]+); \}/]) {
+    const m = re.exec(sansCommentaires)
+    assert.ok(m, `règle introuvable : ${re}`)
+    const { hexas } = resoudreJetons(m[1])
+    assert.equal(hexas.length, 1, `${m[1]} se résout en un seul hexa`)
+    assert.ok(tsl(hexas[0]).s < 0.08, `${m[1]} (${hexas[0]}) n'est pas un gris neutre`)
+    couleurs.push(hexas[0].toUpperCase())
   }
+  assert.equal(new Set(couleurs).size, 3, 'les trois séjours restent distincts : ' + couleurs.join(', '))
 })
 
 test('« pas encore ouverte » : gris pointillé, distinct de « non renseignée »', () => {
   const attente = (sansCommentaires.match(/\.yp-table tr\.e-attente td:first-child \{[^}]*\}/) || [])[0]
-  assert.match(attente, /dotted var\(--text3\)/)
+  // --text3 (#9b9b9b) est devenu --muted-2 (#9B9B9B) au lot 3a des pages V5.
+  assert.match(attente, /dotted var\(--muted-2\)/)
   const inconnue = (sansCommentaires.match(/\.yp-table tr\.e-inconnue td:first-child \{[^}]*\}/) || [])[0]
   assert.match(inconnue, /dashed/, '« non renseignée » garde ses tirets : les deux états restent distincts')
   // Et par la COULEUR aussi (review du 30 novembre 2026 : seuls les tirets
@@ -83,8 +122,10 @@ test('« pas encore ouverte » : gris pointillé, distinct de « non renseignée
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
   }
   const rapport = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
-  const text3 = (/--text3:\s*(#[0-9A-Fa-f]{6})/.exec(fs.readFileSync(path.join(__dirname, '..', 'public/style.css'), 'utf8')) || [])[1]
-  for (const h of inconnue.match(/#[0-9A-Fa-f]{6}/g) || []) {
+  const text3 = resoudreJetons('var(--muted-2)').hexas[0]
+  const couleursInconnue = resoudreJetons(inconnue).hexas
+  assert.ok(text3 && couleursInconnue.length, 'les deux gris se résolvent')
+  for (const h of couleursInconnue) {
     assert.ok(rapport(text3, h) >= 1.3, `« pas encore ouverte » (${text3}) et « non renseignée » (${h}) se confondent`)
   }
   // (La bande « automatique » de la pop-up « Quand vos prix bougent » vivait

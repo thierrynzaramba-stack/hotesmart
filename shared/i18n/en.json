@@ -3331,5 +3331,6 @@
   "prs.conge_dates": "Choose a start date and an end date.",
   "prs.conge_echec": "The time off could not be saved.",
   "prs.conge_pose": "✓ Time off set",
-  "prs.conge_retrait_echec": "The time off could not be removed."
+  "prs.conge_retrait_echec": "The time off could not be removed.",
+  "yp.langue_perte": "Something is being entered or saved on this page. Reloading the page in the new language will interrupt it. Reload anyway?"
 }
