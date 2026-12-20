@@ -91,6 +91,17 @@ elle-même s'appellent `data-aid-*` (sans e). La collision du 20 décembre 2026
   « Mes biens » n'existe plus depuis le lot Logements). Non vérifié écran par
   écran par ce lot : à reprendre par le fil calendrier. L'aide répondant
   depuis le guide, une section périmée lui fait donner de fausses étapes.
+- **Dette 209 — une liste de mots refusés ne ferme pas les clés de repère
+  détournées** (review du lot `aide-reperes-cle-interdits`, 20 décembre
+  2026). `lib/aide/reperes.js` refuse une `data-aide-cle` qui LIT un nom, un
+  texte, un montant… mais trois formes passent en silence : un alias local
+  (`const k = p.label` puis `data-aide-cle="${k}"`, la forme même de
+  `${cle}`, `${o}`, `${v}` aujourd'hui), des guillemets doubles imbriqués
+  (`"${p["label"]}"`, lu `${p[`), et un attribut sans guillemets
+  (`data-aide-cle=${p.label}`, que `valeurs()` ne lit pas). Aucune
+  occurrence fautive aujourd'hui. Seule une LISTE BLANCHE par écran ferme ces
+  cas, comme `tests/aide-reperes-menages.test.js` le fait pour Ménages ; à
+  généraliser avant que le surlignage (lot 4) ne LISE ces clés.
 - Relevés à la recette du 20 décembre 2026 (mineurs, non bloquants) :
   après « Non », la fenêtre propose « Transmettre » alors que la demande est
   déjà transmise juste en dessous ; la fiche de l'espace fondateur affiche

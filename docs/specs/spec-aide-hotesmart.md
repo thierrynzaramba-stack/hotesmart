@@ -230,3 +230,27 @@ et reprise).**
   0,001344 $ (environ 0,0013 €)**, au tarif de `lib/ia/journal.js` —
   11 819 tokens lus, 325 écrits, 1,7 s de modèle (`ia_appels`, fonction
   `aide_n1`, staging).
+
+**Lot `aide-reperes-cle-interdits` (constat 7 de la revue du fil logements,
+20 décembre 2026) — sa review.** `data-aide-cle="${p.label}"` (le nom d'une
+prestataire) passait le contrôle, car `label` manquait à `INTERDITS_CLE`.
+Arbre relu : `/home/claude/hotesmart` (clone de la session « fil espace
+fondateur »), branche `aide-reperes-cle-interdits`, partie de main
+`d6cb4148edc342bc682883c1e3def058b50fc191`. Review par sous-agent, arbre,
+branche et plage nommés dans le brief, plage
+`d6cb4148edc342bc682883c1e3def058b50fc191..d82d503486e52e5ea420b20132060ac3060db977`
+(un commit ; fichiers du diff : `lib/aide/reperes.js`,
+`tests/aide-reperes.test.js`, les seuls qu'elle cite comme constats). Aucun
+constat de sécurité ni de défaut ; quatre mineurs, corrigés sans seconde
+review par `ccbeece5a2f8848c665699792204e12d854e7399` :
+
+| constat | fichiers | correctif |
+|---|---|---|
+| mineur 1 — des champs d'affichage du même genre restaient permis : montants en centimes (`total_cents`), textes (`message`, `description`, `note`, `commentaire`, `body`), ville (`city`, `ville`) | `lib/aide/reperes.js` | ajoutés à `INTERDITS_CLE`, avec un cas de test chacun |
+| mineur 2 — faux positifs possibles : `text` refusait `context` | `lib/aide/reperes.js` | `\btext` : « context » est permis, un cas de test le tient |
+| mineur 3 — le test annonçait « les formes posées sur main et staging » sans les lister toutes | `tests/aide-reperes.test.js` | les 18 formes réelles (main `d6cb4148` et staging) y sont toutes |
+| mineur 4 — `INTERDITS_MORCEAU` redondant ; message de refus et README muets sur libellé, titre, adresse | `lib/aide/reperes.js` | constante retirée, message aligné ; `shared/aide/reperes/README.md` aligné |
+
+Le reste noté par la review, antérieur au lot et hors de son périmètre (un
+alias local, des guillemets imbriqués, un attribut sans guillemets) est la
+dette 209 (KB `docs/kb/aide-hotesmart.md` §4).
