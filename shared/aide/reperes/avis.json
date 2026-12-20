@@ -1,0 +1,10 @@
+{
+  "ecran": "avis",
+  "reperes": [
+    {
+      "id": "avis.classement-proprete",
+      "libelle": "la pastille propreté de l'avis (un menu pour la corriger, si vous en avez le droit)",
+      "cle": "avis"
+    }
+  ]
+}

@@ -1175,3 +1175,39 @@ faut savoir pour y toucher :
 - **Reste du lot** : l'étape 2 met les trois chiffres en résumé
   (`resume_bien_avis`, décision de Thierry du 8 novembre 2026), avec l'heure du
   calcul à l'écran. La fenêtre d'évaluation est restylée dans un lot à part.
+
+## 17. Les étoiles de propreté d'Airbnb comptent — 20 décembre 2026
+
+Décisions de Thierry, spec `docs/specs/spec-avis-proprete-etoiles.md`. La
+catégorie `clean` d'Airbnb (`score_clean`, sur 10 : une étoile vaut 2) ne
+servait qu'au seuil bas ; un avis à 5 étoiles en propreté sans un mot sur le
+ménage restait « rien signalé ».
+
+- **La règle** : 5 étoiles = positif (même sans texte), 4 = neutre (« un défaut
+  relevé », même avec un compliment), 3 ou moins = remarque ; un reproche — une
+  mention négative cochée, ou le texte lu par l'IA — l'emporte toujours.
+  Airbnb seulement : Booking n'a pas d'étoiles et garde son traitement (§ du
+  seuil de note, `echelleFiable`).
+- **Un seul module** : `lib/avis/etoiles-proprete.js`. La classification
+  l'applique EN DERNIER (`combinerAvecEtoiles` dans `classerUnAvis`) : l'ordre
+  des étages ne bouge pas. ⚠ Une mention POSITIVE n'évite plus l'IA sur un avis
+  à 4 ou 5 étoiles qui a un texte : c'est elle qui voit le reproche (un appel
+  de plus par avis de ce type). À 3 étoiles ou moins, rien à lire.
+- **Une note nulle n'est ni une étoile ni une note basse** (`note_basse` exige
+  `score_clean > 0`).
+- **Une note nulle n'est pas une étoile** : l'avis masqué arrive sans note,
+  l'objet révélé vide à 0. Les deux restent hors de la règle.
+- **L'historique** (`migrations/2026-12-20-avis-proprete-etoiles.sql`, contrôle
+  à côté, À COLLER APRÈS LE DÉPLOIEMENT) : le verdict se dérive du verdict
+  stocké et des étoiles, sans IA ; puis les avis qu'une mention positive
+  tranchait sans lecture (330) et 2 remarques sans extrait ni mention négative
+  sont remis en file, relus par le cron à 20 par heure. Jamais un verdict
+  humain. Mesure de production du 20 décembre 2026 : positif 379 → 538,
+  remarque 25 → 26, rien signalé (visibles) 224 → 64, avant relecture.
+- **Limite** : le trigger de réanalyse ne réagit qu'au texte ; une note ou des
+  mentions qui changeraient seules ne reclassent pas l'avis (non observé).
+- **L'affichage** : « Propreté n/5 » sur la carte de l'avis, sur la fiche du
+  ménage (un neutre noté y apparaît désormais, sans pouce) et dans l'app de la
+  prestataire (idem). ⚠ Cela amende `spec-prestataires-menage.md` §6, qui ne
+  montrait à la prestataire que l'extrait : elle voit maintenant aussi les
+  étoiles de propreté — jamais la note globale, jamais le nom du voyageur.

@@ -11,6 +11,7 @@ const { extraitVerifie } = require('../lib/extrait-verifie')
 const { colonneAbsente } = require('../lib/colonne-absente')
 const menageHote = require('../lib/cleaning/menage-hote')
 const traductionAvis = require('../lib/avis/traduction')
+const { etoilesProprete } = require('../lib/avis/etoiles-proprete')
 // Le moteur de garde (lot 3.3) : c'est LUI qui dit qui remplace, jamais un
 // « rang 2 » lu en dur — un rang 2 en conge ou non attitre ce jour-la n'est pas
 // la remplacante de ce jour.
@@ -2019,7 +2020,9 @@ async function avisDeLaPrestataire (req, res, token) {
         // Seul l'extrait sort, avec de quoi le dater et savoir s'il est prive.
         // `content_public` sert UNIQUEMENT a decider de l'etiquette, cote
         // serveur ; il ne part jamais au front.
-        .select('id, ai_clean_verdict, ai_clean_excerpt, content_private, content_public, received_at, stay_start, stay_end, property_id_ref')
+        // `ota`, `score_clean` et `is_hidden` servent les ETOILES DE PROPRETE
+        // (spec-avis-proprete-etoiles.md) : seul le nombre d'etoiles sort.
+        .select('id, ai_clean_verdict, ai_clean_excerpt, content_private, content_public, received_at, stay_start, stay_end, property_id_ref, ota, score_clean, is_hidden')
         .eq('user_id', userId).eq('statut', 'confirme')
         // Meme borne que l'attribution : au-dela, l'URL PostgREST casse.
         .in('id', att.ids.slice(0, MAX_IDS))
@@ -2036,6 +2039,10 @@ async function avisDeLaPrestataire (req, res, token) {
       avis = (data || []).map(a => ({
         id: a.id,
         verdict: a.ai_clean_verdict,
+        // Les etoiles de proprete d'Airbnb (1 a 5), ou null. Affichees dans tous
+        // les cas, y compris sur un avis neutre (decision de Thierry du
+        // 20 decembre 2026) : 4 etoiles, c'est un defaut releve.
+        etoiles: etoilesProprete(a),
         // L'extrait, et rien d'autre du texte.
         extrait: a.ai_clean_excerpt || null,
         // ⚠ On ne renvoie PAS content_private : on dit seulement si l'extrait en

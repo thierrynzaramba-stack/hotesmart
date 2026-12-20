@@ -735,7 +735,11 @@ async function cartesLister (req, res, garde) {
         // l'avis dans la carte de son sejour.
         // ⚠ `content_private` est lu ICI SEULEMENT (voir CHAMPS) : chaque avis
         // passe ensuite par `avisPourCarte`, qui ne montre rien d'un avis masque.
-        .select(`${CHAMPS}, content_private, booking_uid, ${voitSejours ? 'stay_start, stay_end, guest_name, ' : ''}cache:raw->attributes->is_hidden${traduite ? ', traduction:avis_traductions(empreinte, textes)' : ''}`)
+        // `score_clean` aussi, et pour la meme raison : la carte en tire les
+        // etoiles de proprete (spec-avis-proprete-etoiles.md), rien pour un
+        // avis masque. `lister` ne l'affiche pas, donc ne le lit pas (regle de
+        // CHAMPS).
+        .select(`${CHAMPS}, content_private, booking_uid, score_clean, ${voitSejours ? 'stay_start, stay_end, guest_name, ' : ''}cache:raw->attributes->is_hidden${traduite ? ', traduction:avis_traductions(empreinte, textes)' : ''}`)
         .eq('user_id', userId).neq('statut', 'ignore')
       if (bienDemande) q = q.eq('property_id_ref', bienDemande)
       else if (filtre) q = q.or(filtre)

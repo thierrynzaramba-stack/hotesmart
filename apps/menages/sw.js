@@ -25,7 +25,10 @@
 // c'est de l'oublier avant la mise en production.
 // ⚠ REBUMPE LE 18 NOVEMBRE 2026 (PWA lot 3, notifications) : `public.html`
 // porte le bloc « Notifications », et ce service worker les affiche.
-const CACHE_VERSION = 'hotesmart-clean-v7-notifications';
+// ⚠ REBUMPE LE 20 DECEMBRE 2026 (étoiles de propreté dans l'onglet Avis,
+// spec-avis-proprete-etoiles.md) : `public.html` a changé, et plusieurs lots
+// l'avaient modifiée depuis le 18 novembre sans bump — celui-ci les couvre.
+const CACHE_VERSION = 'hotesmart-clean-v8-etoiles';
 // ⚠ LES DEUX FEUILLES DE STYLE SONT DANS LA COQUILLE DEPUIS LA CHARTE V5
 // (constat de la revue de 41d4afe). `public.html` remappe les seize variables
 // de `public/style.css` SUR les tokens de `theme.css` : sans `theme.css`, les
