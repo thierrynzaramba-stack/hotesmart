@@ -571,8 +571,10 @@ test('un neutre noté ne masque JAMAIS un vrai retour du même séjour — dans 
   }
 })
 
-test('pas d\'étoiles sur un avis masqué, ni hors Airbnb : le neutre reste sans retour', async () => {
-  for (const o of [{ is_hidden: true, score_clean: 10 }, { ota: 'booking', score_clean: 10 }, { score_clean: 0 }]) {
+test('pas d\'étoiles sur un avis masqué, ni hors Airbnb, ni avant classement : le neutre reste sans retour', async () => {
+  for (const o of [{ is_hidden: true, score_clean: 10 }, { ota: 'booking', score_clean: 10 }, { score_clean: 0 },
+                   // Noté mais PAS ENCORE CLASSÉ : il attend le cron, ce n'est pas un neutre.
+                   { score_clean: 10, ai_clean_verdict: null }]) {
     const { handler } = preparer({ liaisons: [LIAISON()], menages: [MENAGE({ departure_date: HIER })],
       avis: [AVIS_ETOILES({ ai_clean_verdict: 'rien_signale', ...o })] })
     const res = reponse()

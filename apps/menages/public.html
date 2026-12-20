@@ -5859,7 +5859,11 @@ if ("serviceWorker" in navigator && !APERCU) {
     // ⚠ UN AVIS NEUTRE QUI PORTE DES ETOILES DE PROPRETE LUI PARLE AUSSI : ses
     // etoiles s'affichent dans tous les cas (decision de Thierry du 20 decembre
     // 2026) — 4 etoiles, c'est un defaut releve, qu'elle doit pouvoir situer.
-    const parlants = avis.filter(a => a.verdict === 'positif' || a.verdict === 'remarque' || etoilesDe(a))
+    // ⚠ UN NEUTRE CLASSE, PAS UN AVIS EN ATTENTE : un avis pas encore lu
+    // (`verdict` null, le temps d'un passage du cron) peut devenir une remarque
+    // une heure plus tard — l'afficher neutre d'ici la serait faux.
+    const parlants = avis.filter(a => a.verdict === 'positif' || a.verdict === 'remarque' ||
+                                      (a.verdict === 'rien_signale' && etoilesDe(a)))
 
     document.getElementById('avis-etat').style.display = 'none'
     const ratio = document.getElementById('avis-ratio')
@@ -6002,7 +6006,7 @@ if ("serviceWorker" in navigator && !APERCU) {
       : `<span class="avis-sans-detail">${neg
           ? 'Propreté signalée, sans détail rapporté par le voyageur.'
           : neutre
-          ? 'Sans commentaire sur le ménage.'
+          ? 'Note de propreté seule.'
           : 'Propreté saluée, sans commentaire détaillé.'}</span>`
     return `<div class="avis-card ${sens}">
       <div class="avis-meta">

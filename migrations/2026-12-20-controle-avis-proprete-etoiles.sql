@@ -4,7 +4,10 @@
 -- Spec : docs/specs/spec-avis-proprete-etoiles.md
 -- A coller AVANT (apercu : `a_changer` dit combien
 -- d'avis la migration va reclasser) et APRES
--- (`a_changer` doit valoir 0).
+-- (`a_changer` doit valoir 0). `en_file` compte les
+-- avis Airbnb que le cron doit (re)lire : il monte
+-- apres la migration (remise en file, son 2.), puis
+-- redescend de 20 par heure.
 -- Aucune ecriture.
 --
 -- `lignes` porte, pour chaque avis Airbnb, ce que
@@ -54,6 +57,9 @@ select json_build_object(
           group by 1) y),
   'humains', (select count(*) from attendu
               where source = 'humain'),
+  'en_file', (select count(*) from attendu
+              where not classe and source <> 'humain'
+                and not coalesce(is_hidden, false)),
   'lignes', (select json_agg(json_build_object(
       'id', id, 'h', is_hidden, 's', score_clean,
       'v', verdict, 'x', extrait, 'c', classe,

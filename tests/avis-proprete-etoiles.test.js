@@ -220,6 +220,58 @@ test('R3 : 3 étoiles avec une mention positive — remarque', async () => {
   assert.strictEqual(r.verdict, 'remarque')
 })
 
+test('R4 : 5 étoiles ET mention positive, mais reproche dans le retour privé — l\'IA lit, remarque', async () => {
+  // Revue du lot, constat 1 : la mention positive tranchait sans lire le texte,
+  // et le reproche écrit n'était jamais vu (330 avis à relire en production).
+  const texte = 'il y avait de la poussière partout'
+  const { r, appelsIA, maj } = await classer({ ota: 'airbnb', score_clean: 10, tags: [TAG_POS], content_private: texte },
+    { verdict: 'remarque', extrait: 'il y avait de la poussière partout' })
+  assert.strictEqual(appelsIA, 1, 'le texte est lu malgré la mention positive')
+  assert.strictEqual(r.verdict, 'remarque')
+  assert.strictEqual(maj.row.ai_clean_excerpt, 'il y avait de la poussière partout')
+})
+
+test('R1 : 5 étoiles ET mention positive, texte élogieux — positif avec sa citation ; texte muet — positif sans', async () => {
+  const eloge = await classer({ ota: 'airbnb', score_clean: 10, tags: [TAG_POS], content_public: 'Logement très propre' },
+    { verdict: 'positif', extrait: 'Logement très propre' })
+  assert.strictEqual(eloge.r.verdict, 'positif')
+  assert.strictEqual(eloge.maj.row.ai_clean_excerpt, 'Logement très propre')
+  const muet = await classer({ ota: 'airbnb', score_clean: 10, tags: [TAG_POS], content_public: 'Super séjour' })
+  assert.strictEqual(muet.r.verdict, 'positif')
+  assert.strictEqual(muet.maj.row.ai_clean_excerpt, null)
+})
+
+test('R2 : 4 étoiles ET mention positive avec un texte — lu, et neutre faute de reproche', async () => {
+  const { r, appelsIA } = await classer({ ota: 'airbnb', score_clean: 8, tags: [TAG_POS], content_public: 'Très propre' },
+    { verdict: 'positif', extrait: 'Très propre' })
+  assert.strictEqual(appelsIA, 1)
+  assert.strictEqual(r.verdict, 'rien_signale')
+})
+
+test('mention positive : pas de lecture à 3 étoiles (remarque acquise) ni sans étoiles (inchangé)', async () => {
+  const trois = await classer({ ota: 'airbnb', score_clean: 6, tags: [TAG_POS], content_public: 'Très propre' })
+  assert.strictEqual(trois.appelsIA, 0)
+  assert.strictEqual(trois.r.verdict, 'remarque')
+  const sans = await classer({ ota: 'airbnb', score_clean: null, tags: [TAG_POS], content_public: 'Très propre' })
+  assert.strictEqual(sans.appelsIA, 0)
+  assert.strictEqual(sans.r.verdict, 'positif')
+})
+
+test('mention positive à 5 étoiles : un échec de l\'IA n\'écrit RIEN (l\'avis repassera)', async () => {
+  const { sb, journal } = base()
+  const r = await classerUnAvis(sb, { id: 'av1', user_id: 'u1', provider: 'channex', ota: 'airbnb', score_clean: 10,
+    tags: [TAG_POS], content_public: 'Bien' },
+    { anthropic: { messages: { create: async () => ({ content: [{ type: 'text', text: 'pas du JSON' }] }) } } })
+  assert.strictEqual(r, null)
+  assert.ok(!journal.some(a => a.row), 'aucune écriture : ai_analyzed_at reste nul')
+})
+
+test('une note de propreté NULLE n\'est pas une note basse (objet révélé vide)', () => {
+  const { classerParRegle } = require('../lib/cron-reviews-classify')
+  assert.strictEqual(classerParRegle({ ota: 'airbnb', provider: 'channex', score_clean: 0, tags: [] }), null)
+  assert.strictEqual(classerParRegle({ provider: 'beds24', ota: 'booking', score_clean: 0, tags: [] }), null)
+})
+
 test('masqué (sans note, sans texte) — inchangé : rien signalé (61 avis en production)', async () => {
   const { r } = await classer({ ota: 'airbnb', score_clean: null, is_hidden: true })
   assert.strictEqual(r.verdict, 'rien_signale')
@@ -276,8 +328,9 @@ test('migration : jamais un verdict humain, jamais un avis masqué ou non class�
   assert.ok(/is_hidden\s*=\s*false/.test(sql))
   assert.ok(/score_clean\s*>\s*0/.test(sql))
   assert.ok(/ai_analyzed_at\s+is\s+not\s+null/.test(sql))
-  // La garde humaine dans la sous-requête ET dans l'UPDATE lui-même.
-  assert.strictEqual((sql.match(/coalesce\(\s*(r\.)?verdict_source,\s*'auto'\s*\)\s*<>\s*'humain'/g) || []).length, 2)
+  // La garde humaine dans la sous-requête et dans l'UPDATE du verdict, puis
+  // dans la remise en file.
+  assert.strictEqual((sql.match(/coalesce\(\s*(r\.)?verdict_source,\s*'auto'\s*\)\s*<>\s*'humain'/g) || []).length, 3)
   // Le trigger de réanalyse ne se déclenche que sur un texte : la migration
   // n'en écrit aucun.
   for (const col of ['content', 'content_public', 'content_private', 'ai_analyzed_at']) {
@@ -300,6 +353,26 @@ test('migration : la table SQL est celle du module (5 positif, 4 neutre, sinon r
   // les lignes qui changent : il l'efface donc toujours.
   assert.ok(/ai_clean_excerpt = null/.test(sql))
   assert.ok(/n\.verdict <> r\.ai_clean_verdict/.test(sql))
+})
+
+test('migration, remise en file : les MÊMES motifs que la classification, et rien d\'autre n\'est écrit', () => {
+  const sql = lire('migrations/2026-12-20-avis-proprete-etoiles.sql').replace(/--[^\n]*/g, '')
+  const file = sql.slice(sql.indexOf('set ai_analyzed_at = null'))
+  assert.ok(file.length > 30, 'la remise en file existe')
+  // Seul `ai_analyzed_at` est écrit : le verdict reste affiché jusqu'à la relecture.
+  assert.strictEqual(file.slice(0, file.indexOf('where')).trim(), 'set ai_analyzed_at = null')
+  // Le motif du sujet, recollé, est EXACTEMENT celui du module.
+  const sujet = file.slice(file.indexOf("t ~* ('"), file.indexOf("')", file.indexOf("t ~* ('")) + 1)
+  const recolle = [...sujet.matchAll(/'([^']*)'/g)].map(m => m[1]).join('')
+  const src = lire('lib/cron-reviews-classify.js')
+  const js = src.match(/const SUJET_PROPRETE = \/(.+)\/i\n/)[1]
+  assert.strictEqual(recolle, js, 'le sujet « propreté » a divergé entre le SQL et le module')
+  assert.ok(/t ~\* '_positive_'/.test(file) && /t ~\* '_negative_'/.test(file), 'la polarité se lit dans la mention')
+  assert.ok(/const POLARITE_POSITIVE = \/_positive_\/i/.test(src) && /const POLARITE_NEGATIVE = \/_negative_\/i/.test(src))
+  // Les gardes : Airbnb, visible, noté 4 ou 5, classé, jamais humain, un texte à lire.
+  for (const g of [/ota = 'airbnb'/, /is_hidden = false/, /score_clean > 0/, /\)\)\) >= 4/,
+                   /ai_analyzed_at is not null/, /~ '\\S'/]) assert.ok(g.test(file), String(g))
+  assert.strictEqual(sujet.split('\n').length > 1, true, 'motif coupé en lignes courtes (collage manuel)')
 })
 
 test('contrôle : lecture seule', () => {
@@ -413,4 +486,20 @@ test('case du planning : l\'infobulle dit les étoiles ; le pouce n\'apparaît q
   assert.strictEqual(p.retourParle({ verdict: 'rien_signale', etoiles: 4 }), false)
   // La pastille de la case passe par `retourParle` : un neutre n'a pas de pouce.
   assert.ok(PAGE.includes("const retour = (e === 'fait' && retourParle(m.retour))"))
+})
+
+test('carte d\'avis (page) : un neutre noté se dit « Neutre », pas « Propreté non évoquée » — pastille et menu', async () => {
+  const { JSDOM } = require('jsdom')
+  const { rendre } = await import('../core/avis/cartes.js')
+  const carte = (avis) => ({ cle: 'sejour:u1', section: 'recents', bien: 'La bulle', plateforme: { cle: 'airbnb' },
+    voyageur: null, avis: [{ id: 'a1', masque: false, note_sur_5: 4.6, texte: 'Bien', extrait: null,
+      verdict: 'rien_signale', verdict_source: 'auto', analyse: true, detecte: false, ...avis }], evaluation: null })
+  const page = (avis, peutEcrire) => new JSDOM(`<div>${rendre({ cartes: { attente: [], recents: [carte(avis)], anciens: null }, anciens_total: 0 },
+    { peutEcrire })}</div>`).window.document
+  assert.strictEqual(page({ etoiles_proprete: 4 }, false).querySelector('span.avp-prop').textContent, 'Neutre')
+  assert.strictEqual(page({ etoiles_proprete: null }, false).querySelector('span.avp-prop').textContent, 'Propreté non évoquée')
+  const menu = page({ etoiles_proprete: 4 }, true).querySelector('select[data-requalif] option[value="rien_signale"]')
+  assert.strictEqual(menu.textContent, 'Neutre')
+  // Un positif noté garde son libellé.
+  assert.strictEqual(page({ etoiles_proprete: 5, verdict: 'positif' }, false).querySelector('span.avp-prop').textContent, 'Propreté saluée')
 })

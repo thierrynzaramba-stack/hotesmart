@@ -67,40 +67,61 @@ sans note exploitable (masqué, note absente ou nulle) suit l'ancienne règle.
   signalé » n'a jamais d'extrait (même règle que `lireReponse`).
 
 **La classification (`lib/cron-reviews-classify.js`) ne change pas d'ordre** :
-mention négative → remarque ; mention positive → positif (sans lire le texte,
-comme aujourd'hui) ; 3 étoiles ou moins → remarque ; sinon le texte, lu par
-l'IA ; sans texte → rien signalé. **Puis**, une seule ligne de plus dans
-`classerUnAvis` : `combinerAvecEtoiles`. C'est ce qui garantit R4 sans rien
-réordonner : l'IA reste appelée sur les avis à 4 et 5 étoiles qui ont un texte,
-puisque c'est elle qui voit un reproche. Coût en appels IA : inchangé.
+mention négative → remarque ; mention positive → positif ; 3 étoiles ou moins →
+remarque ; sinon le texte, lu par l'IA ; sans texte → rien signalé. **Puis**,
+une ligne de plus dans `classerUnAvis` : `combinerAvecEtoiles`.
 
-⚠ **Une mention positive cochée n'appelle toujours pas l'IA** : un voyageur qui
-coche « impeccable » et met 5 étoiles est positif sans lecture du texte, comme
-aujourd'hui. Lire le texte dans ce cas serait un changement de plus, que la
-décision R4 ne demande pas (elle vise le reproche, et le voyageur vient de dire
-le contraire).
+⚠ **Une mention positive ne dispense plus de lire le texte** quand l'avis a
+4 ou 5 étoiles et un texte (revue du lot, constat 1) : R4 dit « le voyageur
+écrit un reproche → remarque », sans exception, et c'est le cas exact de la
+seule remarque des 70 premiers avis — un retour privé sur un avis élogieux noté
+10/10. L'IA lit ; un reproche donne une remarque, sinon la mention tient
+(avec sa citation si le texte saluait aussi la propreté), puis les étoiles
+finissent (4 → neutre). À 3 étoiles ou moins, rien à lire : la remarque est
+acquise. Coût : un appel IA de plus par avis Airbnb à mention positive et
+texte.
 
-**L'historique (R6) se reclasse sans IA**, par
-`migrations/2026-12-20-avis-proprete-etoiles.sql`. Le verdict stocké est
-exactement ce que la classification conclut AVANT `combinerAvecEtoiles` — la
-règle est seulement ajoutée après — donc le nouveau verdict se DÉRIVE du verdict
-stocké et des étoiles, par la même table que le module. Le fichier porte un
-aperçu (SELECT, aucune écriture), la mise à jour, et le contrôle d'après. Il
-n'écrit que des avis Airbnb, classés (`ai_analyzed_at` non nul), visibles, à
-note positive, et jamais un verdict humain. La parité SQL ↔ module se prouve
-sur les vraies lignes : l'aperçu de staging est rejoué par le module, et les
-deux doivent coïncider ligne à ligne (§7).
+⚠ **Une note nulle n'est pas une note basse** : la règle `note_basse` exige
+désormais `score_clean > 0` (l'objet révélé vide arrive à 0).
 
-Effet attendu sur la production d'après la mesure du §1 : positif 379 → 538,
-remarque 25 → 26, rien signalé (visibles) 224 → 64. Soit 197 avis à 5 étoiles
-qui deviennent positifs, 38 avis à 4 étoiles qui redeviennent neutres, et un
-avis à 3 étoiles qui devient une remarque.
+**L'historique (R6) se reclasse en deux temps**, par
+`migrations/2026-12-20-avis-proprete-etoiles.sql` :
+
+1. **Le verdict, sans IA.** Hors les avis à mention positive, le verdict stocké
+   est exactement ce que la classification conclut AVANT `combinerAvecEtoiles`,
+   donc le nouveau se DÉRIVE du verdict stocké et des étoiles, par la même
+   table que le module.
+2. **La remise en file de ce que l'IA doit lire** (`ai_analyzed_at = null`) :
+   les avis à 4 ou 5 étoiles dont une mention positive tranchait sans lire le
+   texte (330 en production le 20 décembre 2026), et les remarques sans extrait
+   ni mention négative, d'origine invisible (2). Le cron les relit avec la règle
+   neuve, 20 par heure — **environ 17 heures** — et leur verdict du 1. reste
+   affiché d'ici là. Mêmes motifs de mention que le module, comparés par un
+   test.
+
+Les deux n'écrivent que des avis Airbnb, classés, visibles, à note positive,
+jamais un verdict humain. Le contrôle (`2026-12-20-controle-avis-proprete-
+etoiles.sql`, lecture seule) donne l'aperçu avant (`a_changer`), le zéro après,
+la file qui se vide (`en_file`), et les lignes que la recette rejoue dans le
+module (parité ligne à ligne, §7).
+
+**Ordre de mise en production** : le code d'abord, la migration ensuite (un
+avis classé entre les deux par l'ancien cron garderait l'ancienne règle, et
+l'ancien code ne relirait pas la file). Les trois chiffres de la page Avis
+(`resume_bien_avis`) suivent au calcul suivant du cron, à 6 h ou 18 h.
+
+Effet attendu sur la production d'après la mesure du §1, avant la relecture :
+positif 379 → 538, remarque 25 → 26, rien signalé (visibles) 224 → 64. Soit
+197 avis à 5 étoiles qui deviennent positifs, 38 avis à 4 étoiles qui
+redeviennent neutres, et un avis à 3 étoiles qui devient une remarque. La
+relecture des 332 peut ensuite transformer quelques positifs en remarques : ce
+sont les reproches écrits que la mention cachait.
 
 ## 4. L'affichage des étoiles (R5) — inventaire
 
 | où | aujourd'hui | après |
 |---|---|---|
-| Carte de l'avis, « Son avis » (`core/avis/cartes.js`, via `lib/avis/cartes.js`) | note globale /5, pastille propreté | + « Propreté 4/5 » avec l'étoile, à côté de la pastille. Rien pour un avis masqué. |
+| Carte de l'avis, « Son avis » (`core/avis/cartes.js`, via `lib/avis/cartes.js`) | note globale /5, pastille propreté | + « Propreté 4/5 » avec l'étoile, à côté de la pastille ; un neutre noté se dit « Neutre » au lieu de « Propreté non évoquée » (choix de Thierry, review 1). Rien pour un avis masqué. |
 | Fiche du ménage (`pages/menages.html`, via `api/garde.js` `retour`) | pouce + phrase, seulement si positif ou remarque | + « Propreté notée 4/5 par le voyageur ». Un ménage dont l'avis est neutre mais noté affiche désormais cette ligne seule, sans pouce. |
 | Case du planning (`.men-mk__retour`) | pouce sur positif / remarque | inchangé : jamais de pouce pour un neutre. La ligne du survol suit. |
 | App de la prestataire, onglet Avis (`apps/menages/public.html`, via `api/menages-public.js?action=avis`) | seuls les avis positifs et les remarques sont listés | + les étoiles sur chaque carte ; un avis neutre **noté** est listé aussi, sans pouce, avec « Propreté notée 4/5, sans commentaire sur le ménage ». Les compteurs ne changent pas de forme. |
@@ -148,6 +169,30 @@ responsives, app prestataire mobile). Rien à reporter.
   la mesure du §1), et la table de l'historique.
 - Affichage : carte d'avis, retour de la fiche ménage (neutre noté servi, sans
   pouce), liste de la prestataire (neutre noté listé), colonnes lues.
-- Contre-épreuve : les tests neufs rougissent contre `main`.
+- Contre-épreuve : les tests neufs rougissent contre `main`, sauf les gardes
+  négatives (masqué, hors Airbnb, étoiles hors bornes), vraies avant comme après.
+
+## 8. Limite connue
+
+Le trigger de réanalyse (`ota_reviews_touch`) ne remet un avis en file que si
+son TEXTE change. Une note de propreté ou des mentions qui changeraient seules
+ne reclassent pas l'avis. Cas non observé : Airbnb révèle la note avec le texte
+(l'avis masqué n'a ni l'un ni l'autre). À reprendre si une mesure le montre.
+
+## 9. Review 1 (sur `45d0aa36`) — aucun constat de sécurité
+
+Corrigés sans nouvelle review (règle « une review par commit ») :
+1. mention positive à 4-5 étoiles : le texte est lu (R4), et l'historique remis
+   en file ;
+2. un avis noté non encore classé n'est plus affiché neutre (prestataire,
+   fiche) ; phrase « Note de propreté seule. » ;
+3. note nulle ≠ note basse ;
+4. ordre de mise en production et calcul des trois chiffres écrits ci-dessus ;
+5. les 2 remarques sans extrait ni mention négative sont remises en file ;
+6. libellé « Propreté non évoquée » à côté des étoiles : Thierry a choisi
+   « Neutre » quand l'avis a des étoiles (pastille et menu de correction) ;
+7. trigger : limite notée (§8) ;
+8. phrase de contre-épreuve corrigée ;
+9. renvoi ajouté dans `spec-prestataires-menage.md` §6.
 - Recette sur staging : aperçu SQL rejoué par le module (parité ligne à ligne),
   puis UPDATE, puis les trois écrans.

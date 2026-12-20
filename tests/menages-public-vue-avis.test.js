@@ -222,9 +222,20 @@ test('un avis NEUTRE NOTE est liste : ses etoiles, sans pouce ni couleur', async
   assert.strictEqual((html.match(/avis-card/g) || []).length, 1, 'le neutre note est liste')
   assert.ok(html.includes('avis-card neutre'))
   assert.ok(html.includes('Propreté 4/5'))
-  assert.ok(html.includes('Sans commentaire sur le ménage.'))
+  assert.ok(html.includes('Note de propreté seule.'))
   assert.ok(!html.includes('class="pos"') && !html.includes('class="neg"'), 'aucun pouce')
   assert.ok(!/Aucune mention/.test(html))
+})
+
+test('un avis NOTE mais PAS ENCORE CLASSE n\'est pas liste comme neutre', async () => {
+  // Il attend le passage du cron : il peut devenir une remarque une heure plus
+  // tard (revue du lot avis-proprete-etoiles, constat 2).
+  const { ctx, get } = contexte()
+  ctx.renderAvis({
+    autorise: true, ratio: RATIO_OK,
+    avis: [{ id: '1', verdict: null, etoiles: 5, extrait: null, bien: 'COL', bienNom: 'Colomiers' }]
+  })
+  assert.strictEqual((get('avis-liste').innerHTML.match(/avis-card/g) || []).length, 0)
 })
 
 test('un avis positif note : le pouce ET les etoiles', async () => {

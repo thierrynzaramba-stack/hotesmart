@@ -1190,15 +1190,22 @@ ménage restait « rien signalé ».
   seuil de note, `echelleFiable`).
 - **Un seul module** : `lib/avis/etoiles-proprete.js`. La classification
   l'applique EN DERNIER (`combinerAvecEtoiles` dans `classerUnAvis`) : l'ordre
-  des étages ne bouge pas, l'IA lit toujours le texte des avis à 4 et 5 étoiles
-  (c'est elle qui voit le reproche), et le coût en appels IA est inchangé.
+  des étages ne bouge pas. ⚠ Une mention POSITIVE n'évite plus l'IA sur un avis
+  à 4 ou 5 étoiles qui a un texte : c'est elle qui voit le reproche (un appel
+  de plus par avis de ce type). À 3 étoiles ou moins, rien à lire.
+- **Une note nulle n'est ni une étoile ni une note basse** (`note_basse` exige
+  `score_clean > 0`).
 - **Une note nulle n'est pas une étoile** : l'avis masqué arrive sans note,
   l'objet révélé vide à 0. Les deux restent hors de la règle.
-- **L'historique se reclasse sans IA** : le verdict stocké est exactement ce que
-  la classification conclut avant la règle, donc le nouveau s'en dérive
-  (`migrations/2026-12-20-avis-proprete-etoiles.sql`, contrôle à côté). Jamais
-  un verdict humain. Mesure de production du 20 décembre 2026 : positif
-  379 → 538, remarque 25 → 26, rien signalé (visibles) 224 → 64.
+- **L'historique** (`migrations/2026-12-20-avis-proprete-etoiles.sql`, contrôle
+  à côté, À COLLER APRÈS LE DÉPLOIEMENT) : le verdict se dérive du verdict
+  stocké et des étoiles, sans IA ; puis les avis qu'une mention positive
+  tranchait sans lecture (330) et 2 remarques sans extrait ni mention négative
+  sont remis en file, relus par le cron à 20 par heure. Jamais un verdict
+  humain. Mesure de production du 20 décembre 2026 : positif 379 → 538,
+  remarque 25 → 26, rien signalé (visibles) 224 → 64, avant relecture.
+- **Limite** : le trigger de réanalyse ne réagit qu'au texte ; une note ou des
+  mentions qui changeraient seules ne reclassent pas l'avis (non observé).
 - **L'affichage** : « Propreté n/5 » sur la carte de l'avis, sur la fiche du
   ménage (un neutre noté y apparaît désormais, sans pouce) et dans l'app de la
   prestataire (idem). ⚠ Cela amende `spec-prestataires-menage.md` §6, qui ne

@@ -507,7 +507,9 @@ module.exports = async function handler (req, res) {
         // la fiche, sans pouce : ce n'est ni un compliment ni un reproche.
         const etoiles = etoilesProprete(a)
         const parlant = a.ai_clean_verdict === 'positif' || a.ai_clean_verdict === 'remarque'
-        if (!parlant && etoiles === null) continue
+        // ⚠ Un avis PAS ENCORE CLASSE (verdict null) n'est pas un neutre : il
+        // attend le cron, et peut devenir une remarque.
+        if (!parlant && (etoiles === null || a.ai_clean_verdict !== 'rien_signale')) continue
         const cle = String(a.menage_id)
         if (!parlant) {
           // Un neutre n'ecrase RIEN : il apporte seulement ses etoiles a un

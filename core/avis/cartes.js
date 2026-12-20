@@ -58,6 +58,7 @@ export const TEXTES_FR = {
   'avis.v_positif': 'Propreté saluée',
   'avis.v_remarque': 'Remarque propreté',
   'avis.v_rien_signale': 'Propreté non évoquée',
+  'avis.v_neutre': 'Neutre',
   'avis.sans_texte': 'Sans commentaire écrit.',
   'avis.pas_recu': 'Pas encore reçu.',
   'avis.voir_tout': 'Voir tout',
@@ -248,12 +249,17 @@ function proprete (a, ctx) {
   const { T } = ctx
   if (a.masque) return ''
   if (!a.analyse) return `<span class="avp-prop avp-prop--attente">${ECHAPPER(T('avis.analyse'))}</span>`
+  // ⚠ « NEUTRE », PAS « PROPRETÉ NON ÉVOQUÉE », QUAND L'AVIS A DES ÉTOILES : un
+  // 4/5 en propreté est évoqué, et la pastille contredirait les étoiles posées
+  // à côté (décision de Thierry du 20 décembre 2026).
+  const etoiles = Number.isInteger(a.etoiles_proprete) && a.etoiles_proprete >= 1 && a.etoiles_proprete <= 5
+  const libelle = (v) => T(v === 'rien_signale' && etoiles ? 'avis.v_neutre' : 'avis.v_' + v)
   const badge = (v) => v && VERDICTS.includes(v)
-    ? `<span class="avp-prop avp-prop--${v}">${ICONE(ICONE_VERDICT[v])}${ECHAPPER(T('avis.v_' + v))}</span>` : ''
+    ? `<span class="avp-prop avp-prop--${v}">${ICONE(ICONE_VERDICT[v])}${ECHAPPER(libelle(v))}</span>` : ''
   if (a.detecte) return badge(a.verdict)
   const corrige = a.verdict_source === 'humain' ? `<span class="avp-corrige">${ECHAPPER(T('avis.corrige'))}</span>` : ''
   if (!ctx.peutEcrire) return badge(a.verdict) + corrige
-  const opts = VERDICTS.map(v => `<option value="${v}"${a.verdict === v ? ' selected' : ''}>${ECHAPPER(T('avis.v_' + v))}</option>`).join('')
+  const opts = VERDICTS.map(v => `<option value="${v}"${a.verdict === v ? ' selected' : ''}>${ECHAPPER(libelle(v))}</option>`).join('')
   return `<select class="avp-prop avp-prop--${ECHAPPER(a.verdict || 'attente')}" data-requalif="${ECHAPPER(a.id)}" title="${ECHAPPER(T('avis.corriger'))}" aria-label="${ECHAPPER(T('avis.proprete_aria'))}">${opts}</select>${corrige}`
 }
 
