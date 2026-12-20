@@ -259,7 +259,7 @@
       <div class="section-card">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
           <div class="section-title" style="margin:0" data-i18n="prs.mes_prestataires">Mes prestataires</div>
-          <button class="btn btn-primary" id="btn-show-form" data-i18n="prs.btn_nouveau">+ Nouveau prestataire</button>
+          <button class="btn btn-primary" id="btn-show-form" data-aide="prestataires.bouton-nouveau" data-i18n="prs.btn_nouveau">+ Nouveau prestataire</button>
         </div>
         <div id="presta-list">
           <div class="empty-state" data-i18n="prs.chargement_points">Chargement...</div>
@@ -313,8 +313,8 @@
                Ce qu'elles ne peuvent plus, c'est etre enregistrees DEPUIS CET
                ECRAN sans qu'on repare le nom au passage. -->
           <div class="form-row">
-            <input class="form-input" id="presta-prenom" data-i18n-attr="placeholder:prs.ph_prenom" placeholder="Prénom * (ex: Marie)">
-            <input class="form-input" id="presta-nom" data-i18n-attr="placeholder:prs.ph_nom" placeholder="Nom * (ex: Dupont)">
+            <input class="form-input" id="presta-prenom" data-aide="prestataires.prenom" data-i18n-attr="placeholder:prs.ph_prenom" placeholder="Prénom * (ex: Marie)">
+            <input class="form-input" id="presta-nom" data-aide="prestataires.nom" data-i18n-attr="placeholder:prs.ph_nom" placeholder="Nom * (ex: Dupont)">
           </div>
           <div style="font-size:11px;color:var(--text2);margin:-4px 0 12px" id="aide-nom"></div>
 
@@ -417,7 +417,7 @@
                   <input type="date" class="form-input" id="conge-au"></label>
                 <label class="dispo-champ" style="flex:1;min-width:120px"><span data-i18n="prs.motif">Motif (facultatif)</span>
                   <input type="text" class="form-input" id="conge-motif" data-i18n-attr="placeholder:prs.ph_motif" placeholder="Vacances"></label>
-                <button type="button" class="btn-mini" id="btn-conge" data-i18n="prs.poser_conge">Poser le congé</button>
+                <button type="button" class="btn-mini" id="btn-conge" data-aide="prestataires.poser-conge" data-i18n="prs.poser_conge">Poser le congé</button>
               </div>
               <div id="dispo-conges" style="margin-top:8px"><div class="dispo-vide" data-i18n="prs.chargement">Chargement…</div></div>
 
@@ -505,7 +505,7 @@
           </div>
 
           <div style="display:flex;gap:8px">
-            <button class="btn btn-primary" id="btn-create" data-i18n="prs.btn_creer">Créer et générer le lien</button>
+            <button class="btn btn-primary" id="btn-create" data-aide="prestataires.bouton-creer" data-i18n="prs.btn_creer">Créer et générer le lien</button>
             <button class="btn" id="btn-cancel" data-i18n="prs.annuler">Annuler</button>
           </div>
         </div>
@@ -739,7 +739,7 @@
             <div class="presta-name">${echapper(p.label || t('prs.sans_nom'))}</div>
             <div class="presta-actions">
               <a class="btn" href="${url}" target="_blank">${echapper(t('prs.voir'))}</a>
-              <button class="btn btn-edit" data-id="${p.id}">${echapper(t('prs.modifier'))}</button>
+              <button class="btn btn-edit" data-id="${p.id}" data-aide="prestataires.fiche-modifier" data-aide-cle="${p.id}">${echapper(t('prs.modifier'))}</button>
               <button class="btn btn-danger btn-delete" data-id="${p.id}">${echapper(t('prs.supprimer'))}</button>
             </div>
           </div>
@@ -751,7 +751,7 @@
           </div>
           <div class="presta-link">
             <span>${url}</span>
-            <button class="btn-copy" data-url="${url}" title="${echapper(t('prs.copier_lien_titre'))}">${echapper(t('prs.copier'))}</button>
+            <button class="btn-copy" data-url="${url}" data-aide="prestataires.fiche-copier-lien" data-aide-cle="${p.id}" title="${echapper(t('prs.copier_lien_titre'))}">${echapper(t('prs.copier'))}</button>
           </div>
           <div style="font-size:11px;color:var(--text2);margin-bottom:6px;font-weight:500">${
             echapper(t((p.property_ids || []).length ? 'prs.biens_assignes' : 'prs.tous_les_biens'))}</div>
@@ -817,21 +817,21 @@
       <div class="prop-bloc" id="bloc-${p.id}">
         <div class="prop-checkbox prop-ligne">
           <div class="prop-ligne-nom">
-            <input type="checkbox" id="prop-${p.id}" value="${p.id}" checked>
+            <input type="checkbox" id="prop-${p.id}" value="${p.id}" data-aide="prestataires.logement-confie" data-aide-cle="${p.id}" checked>
             <label for="prop-${p.id}">${echapper(p.name)}</label>
           </div>
-          <select class="form-input rang-select" id="ack-${p.id}" data-bien="${p.id}">
+          <select class="form-input rang-select" id="ack-${p.id}" data-bien="${p.id}" data-aide="prestataires.mode-logement" data-aide-cle="${p.id}">
             <option value="1" selected>${echapper(t('prs.elle_confirme'))}</option>
             <option value="0">${echapper(t('prs.office_option'))}</option>
           </select>
-          <select class="form-input rang-num" id="rang-${p.id}" data-bien="${p.id}"
+          <select class="form-input rang-num" id="rang-${p.id}" data-bien="${p.id}" data-aide="prestataires.rang-logement" data-aide-cle="${p.id}"
                   aria-label="${echapper(t('prs.rang_aria'))}" title="${echapper(t('prs.rang_titre'))}">
             <option value="1" selected>${echapper(t('prs.rang_n', { n: 1 }))}</option>
             <option value="2">${echapper(t('prs.rang_n', { n: 2 }))}</option>
             <option value="3">${echapper(t('prs.rang_n', { n: 3 }))}</option>
           </select>
         </div>
-        <div class="jours-ligne" id="jours-${p.id}">
+        <div class="jours-ligne" id="jours-${p.id}" data-aide="prestataires.jours-confies" data-aide-cle="${p.id}">
           <span class="jours-titre">${echapper(t('prs.jours_confies'))}</span>
           ${JOURS.map(j => `
             <label class="jour-case">

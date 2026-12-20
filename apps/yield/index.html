@@ -128,27 +128,27 @@
        Au 20 decembre, l'annee en cours n'interesse plus le pilotage : les
        decisions portent sur les mois qui sont devant. -->
   <div class="seg out-onglets yf-onglets" role="tablist" data-i18n-attr="aria-label:yfs.vues">
-    <button type="button" class="seg__btn is-on yf-onglet actif" id="yf-vue-pilotage" role="tab" data-vue="pilotage" data-i18n="yfs.vue_pilotage"></button>
-    <button type="button" class="seg__btn yf-onglet" id="yf-vue-bilan" role="tab" data-vue="bilan" data-i18n="yfs.vue_bilan"></button>
-    <button type="button" class="seg__btn yf-onglet" id="yf-vue-exploration" role="tab" data-vue="exploration" data-i18n="yfs.vue_exploration"></button>
+    <button type="button" class="seg__btn is-on yf-onglet actif" id="yf-vue-pilotage" data-aide="yieldflow.onglet-pilotage" role="tab" data-vue="pilotage" data-i18n="yfs.vue_pilotage"></button>
+    <button type="button" class="seg__btn yf-onglet" id="yf-vue-bilan" data-aide="yieldflow.onglet-bilan" role="tab" data-vue="bilan" data-i18n="yfs.vue_bilan"></button>
+    <button type="button" class="seg__btn yf-onglet" id="yf-vue-exploration" data-aide="yieldflow.onglet-exploration" role="tab" data-vue="exploration" data-i18n="yfs.vue_exploration"></button>
   </div>
 
   <div class="yf-barre">
     <div class="yf-champ">
       <label for="yf-bien" data-i18n="yfm.logement"></label>
-      <select id="yf-bien" class="out-saisie"></select>
+      <select id="yf-bien" class="out-saisie" data-aide="yieldflow.choix-logement"></select>
     </div>
     <div class="yf-champ yf-si-exploration">
       <label for="yf-debut" data-i18n="yfs.du"></label>
-      <input type="date" id="yf-debut" class="out-saisie">
+      <input type="date" id="yf-debut" class="out-saisie" data-aide="yieldflow.date-debut">
     </div>
     <div class="yf-champ yf-si-exploration">
       <label for="yf-fin" data-i18n="yfs.au"></label>
-      <input type="date" id="yf-fin" class="out-saisie">
+      <input type="date" id="yf-fin" class="out-saisie" data-aide="yieldflow.date-fin">
     </div>
     <div class="yf-champ yf-si-exploration">
       <label for="yf-granularite" data-i18n="yfs.detail"></label>
-      <select id="yf-granularite" class="out-saisie">
+      <select id="yf-granularite" class="out-saisie" data-aide="yieldflow.detail">
         <option value="mois" selected data-i18n="yfs.par_mois"></option>
         <option value="annee" data-i18n="yfs.par_annee"></option>
         <option value="jour" data-i18n="yfs.par_jour"></option>
@@ -156,9 +156,9 @@
     </div>
     <div class="yf-champ yf-si-bilan">
       <label for="yf-annee" data-i18n="yfs.annee"></label>
-      <select id="yf-annee" class="out-saisie"></select>
+      <select id="yf-annee" class="out-saisie" data-aide="yieldflow.annee"></select>
     </div>
-    <button type="button" class="btn btn--primary" id="yf-charger" data-i18n="yfs.afficher"></button>
+    <button type="button" class="btn btn--primary" id="yf-charger" data-aide="yieldflow.bouton-afficher" data-i18n="yfs.afficher"></button>
   </div>
 
   <div id="yf-contenu"></div>
@@ -1054,7 +1054,7 @@
             <input type="text" class="out-saisie" id="yf-exc-motif" maxlength="500" required
                    placeholder="${th('yfs.motif_exemple')}">
           </div>
-          <button class="btn btn--primary" type="submit" id="yf-exc-ajouter">${th('yfs.declarer')}</button>
+          <button class="btn btn--primary" type="submit" id="yf-exc-ajouter" data-aide="yieldflow.periode-declarer">${th('yfs.declarer')}</button>
         </form>
         <div id="yf-exc-retour"></div>`
       : `<p class="yf-pied">${th('yfs.exc_lecture_seule')}</p>`

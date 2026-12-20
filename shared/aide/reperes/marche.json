@@ -1,0 +1,9 @@
+{
+  "ecran": "marche",
+  "reperes": [
+    {
+      "id": "marche.choix-logement",
+      "libelle": "le choix du logement, en haut de la page du marché"
+    }
+  ]
+}
