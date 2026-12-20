@@ -13,7 +13,11 @@
 //
 // ⚠ AUCUN TEXTE EN DUR : tout passe par les clés `aide.*` de shared/i18n.
 
-import { apiCall } from '/shared/api-client.js'
+// ⚠ `api.aide`, et pas `apiCall` : shared/api-client.js n'exporte que `api`.
+// L'import d'un nom absent fait échouer le module entier au chargement — la
+// fenêtre ne s'ouvrait pas du tout (recette du 20 décembre 2026, staging), et
+// tests/aide-imports.test.js vérifie désormais chaque import de l'aide.
+import { api } from '/shared/api-client.js'
 import { logger } from '/shared/logger.js'
 
 const CLE = 'hs.aide'
@@ -68,7 +72,7 @@ async function relire () {
   // même refusée (review 2).
   else if (typeof e.nouvelle === 'string') params.set('apres', e.nouvelle)
   try {
-    const r = await apiCall(`aide?${params}`, 'GET', null, { refusGeres: REFUS_GERES })
+    const r = await api.aide.lire(params, { refusGeres: REFUS_GERES })
     donnees.ecran = r.ecran_courant || null
     donnees.conversation = r.conversation ? r.conversation.id : null
     donnees.messages = Array.isArray(r.messages) ? r.messages : []
@@ -243,7 +247,7 @@ async function envoyer () {
   zone.value = ''
   peindre()
   try {
-    const r = await apiCall('aide', 'POST', {
+    const r = await api.aide.envoyer({
       action: 'demander', conversation: donnees.conversation, texte,
       chemin: location.pathname, appareil: appareil(), langue: langue()
     }, { refusGeres: REFUS_GERES })
@@ -290,7 +294,7 @@ async function transmettre (texte) {
   alerte = null
   peindre()
   try {
-    const r = await apiCall('aide', 'POST', {
+    const r = await api.aide.envoyer({
       action: 'transmettre', conversation: donnees.conversation, texte: texte || null,
       chemin: location.pathname, appareil: appareil(), langue: langue(), erreurs: erreursDeLaPage()
     }, { refusGeres: REFUS_GERES })
@@ -315,7 +319,7 @@ async function noterAvis (message, utile) {
   proposerTransmission = !utile
   peindre()
   try {
-    await apiCall('aide', 'POST', { action: 'avis', conversation: donnees.conversation, message, utile }, { refusGeres: REFUS_GERES })
+    await api.aide.envoyer({ action: 'avis', conversation: donnees.conversation, message, utile }, { refusGeres: REFUS_GERES })
   } catch { /* l'avis est un confort : son échec ne gêne pas l'hôte */ }
 }
 

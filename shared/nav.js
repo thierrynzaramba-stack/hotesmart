@@ -202,7 +202,13 @@
     b.setAttribute('data-i18n-attr', 'aria-label:aide.bouton');
     b.innerHTML = '<svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-help"/></svg><span data-i18n="aide.bouton"></span>';
     actions.insertBefore(b, actions.firstChild);
-    window.I18n?.apply(actions);
+    // ⚠ TRADUIT SEULEMENT SI LES DICTIONNAIRES SONT LÀ. Le bouton se monte au
+    // DOMContentLoaded, souvent AVANT `I18n.init()` : traduit à ce moment, il
+    // affichait la clé brute « aide.bouton » (et deux avertissements « clé
+    // manquante ») jusqu'à ce que l'init retraduise la page (recette du
+    // 20 décembre 2026). Avant l'init, la liste des langues est vide, et c'est
+    // l'init elle-même qui traduira le bouton, déjà dans la page.
+    if (window.I18n && I18n.langues && I18n.langues.length) I18n.apply(b);
     b.addEventListener('click', () => {
       charger().then(m => m.ouvrir()).catch(err => console.warn('Aide : fenêtre indisponible', err));
     });
