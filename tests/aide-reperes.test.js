@@ -156,3 +156,17 @@ test('le HTML d\'un gabarit imbriqué dans une expression reste lu : ses repère
   const p = verifier({ catalogues: [CAT([{ id: 'calendrier.a', libelle: 'a' }, { id: 'calendrier.b', libelle: 'b', cle: 'bien' }])], sources: [SRC(source)] })
   assert.deepEqual(p, [])
 })
+
+test('une clé qui lit un texte affiché ou une personne est refusée (label, titre, adresse, voyageur…)', () => {
+  // Constat 7 de la revue du fil logements (20 décembre 2026) : `${p.label}`
+  // portait le nom d'une prestataire et passait le contrôle.
+  const avec = (expr) => verifier({ catalogues: [CAT([{ id: 'calendrier.a', libelle: 'a' }])], sources: [SRC(`<b data-aide="calendrier.a" data-aide-cle="${expr}">`)] })
+  for (const expr of ['${p.label}', '${esc(p.label)}', '${echapper(p.label || t(\'prs.sans_nom\'))}', '${b.libelle}', '${r.titre}', '${o.title}', '${m.texte}', '${el.textContent}', '${l.adresse}', '${b.address}', '${p.city}', '${p.ville}', '${r.voyageur}', '${r.guestId}', '${c.client}', '${T.total_cents}', '${b.message}', '${b.description}', '${n.note}', '${a.commentaire}', '${m.body}']) {
+    assert.ok(avec(expr).some(x => /clé TECHNIQUE/.test(x)), expr)
+  }
+  // TOUTES les formes posées sur main d6cb4148 et staging le 20 décembre 2026
+  // restent permises (mesuré par git grep), et « context » n'est pas un texte.
+  for (const expr of ['${ECHAPPER(a.id)}', '${cle}', '${ech(m.periode)}', '${esc(String(l.bienId))}|${esc(String(l.date))}', '${esc(b.id)}', '${esc(b.id)}|${j.n}', '${esc(bien.id)}|${esc(iso)}', '${esc(p.id)}', '${i + 1}', '${n.date}', '${o}', '${p.id}', '${ref}|${jour}', '${v}', '1', '3', '6', '12', '${l.context}']) {
+    assert.deepEqual(avec(expr), [], expr)
+  }
+})
