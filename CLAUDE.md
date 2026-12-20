@@ -44,7 +44,7 @@ mergent jamais elles-mêmes, ni dans `staging`, ni dans `main`.
 ELLE SEULE MERGE DANS `staging` ET DANS `main`** — `main` uniquement sur un go
 qu'il ouvre LUI-MÊME. **Toutes les autres sessions lui remettent leurs branches
 et ne mergent RIEN**, ni dans `staging`, ni dans `main` : elles poussent, elles
-annoncent par `SendMessage` avec les cinq éléments de la règle 1, et elles ne
+annoncent par `SendMessage` avec les six éléments de la règle 1, et elles ne
 relaient pas un go prod.
 
 ⚠ **ON NE LA NOMME PLUS PAR SON NOM DE SESSION, ET C'EST UNE DÉCISION DE
@@ -158,14 +158,30 @@ faiblesse de position, et aucune discipline ne la compense.
 ⚠ **CE QUI NE CHANGE PAS : un lot reçu d'une autre session se merge avec TOUS les
 contrôles** — règle 3 sur la base de merge, règle 9 au blob sur la liste COMPLÈTE
 des fichiers, la suite sur l'arbre FUSIONNÉ, et le go prod qui vient de Thierry.
-Le chef de file ne re-review pas ce qu'on lui remet : il vérifie les cinq
+Le chef de file ne re-review pas ce qu'on lui remet : il vérifie les six
 éléments de la règle 1, et il MESURE au lieu de croire l'annonce.
 
 1. **Une seule session merge.** Les autres lui envoient « branche X prête », avec
-   les cinq choses sans lesquelles il ne peut pas décider : elle est **poussée**,
+   les six choses sans lesquelles il ne peut pas décider : elle est **poussée**,
    la **review** est passée, les **tests sont verts** (le compte attendu est
-   zéro), les **fichiers touchés**, et ses **dépendances** — de quelle branche
-   elle part, et laquelle doit passer avant elle.
+   zéro), les **fichiers touchés**, ses **dépendances** — de quelle branche
+   elle part, et laquelle doit passer avant elle —, et le **guide et les
+   repères**.
+   ⚠ **LE SIXIÈME ÉLÉMENT, LE GUIDE ET LES REPÈRES** (décisions de Thierry,
+   20 décembre 2026). Toute remise qui change ce que l'hôte voit ou fait porte
+   soit **« guide et repères mis à jour »** (`pages/guide.html`, section de
+   l'écran concerné ; `data-aide` et catalogue de l'écran — section « AIDE
+   HÔTESMART » plus bas), soit **« guide et repères : sans objet »** avec la
+   raison. **Sans ce sixième élément, la remise n'est pas conforme, et le chef
+   de file ne merge pas** — ni dans `staging`, ni dans `main`. Il le mesure
+   comme le reste : « mis à jour » veut dire que `pages/guide.html` et
+   `shared/aide/reperes/<ecran>.json` sont dans le diff du lot, et que l'écran
+   porte ses `data-aide` ; « sans objet » veut dire que la raison tient devant
+   les fichiers touchés.
+   **Pourquoi.** L'aide HôteSmart va répondre à partir du guide, et guider
+   l'hôte écran par écran. Un guide en retard sur l'appli fait donner de
+   fausses étapes aux hôtes — et une étape fausse dite par l'aide se lit avec
+   l'aplomb d'une vraie.
    ⚠ **Un lot qui touche l'ENVOI AU VOYAGEUR a droit à une review de plus**,
    limitée au diff des correctifs, et c'est la dernière (exception décidée par
    Thierry le 27 octobre 2026 ; motif et portée dans « UNE REVIEW PAR COMMIT »).
@@ -259,10 +275,10 @@ Le chef de file ne re-review pas ce qu'on lui remet : il vérifie les cinq
     dette 78 le **20 octobre**. Trois jours sur un disque, pour un correctif
     déjà tranché. C'est ce jour-là qu'il a posé la règle.
     ⚠ **ET LA POUSSÉE NE VAUT PAS « PRÊT » :** une branche poussée en WIP n'est
-    pas une remise au chef de file. La remise, c'est les cinq éléments de la
+    pas une remise au chef de file. La remise, c'est les six éléments de la
     règle 1 — poussée, review passée, tests verts, fichiers touchés,
-    dépendances. Pousser met le travail à l'abri ; ce sont les cinq éléments qui
-    le mettent dans la file.
+    dépendances, guide et repères. Pousser met le travail à l'abri ; ce sont
+    les six éléments qui le mettent dans la file.
 
 **Pourquoi cette section existe.** Le 18 septembre 2026, deux sessions ont
 travaillé dans le même clone et l'une a emporté 220 lignes de correctifs de
@@ -426,6 +442,47 @@ coûte le moins : avant d'écrire la première ligne.
   le badge « Arrive aujourd'hui / demain », le téléphone du voyageur en lien
   d'appel et l'état du ménage — des affichages que l'ancienne page portait
   pour les arrivées du jour, repérés par Thierry en recette, pas par la spec.
+
+## RÈGLE — AIDE HÔTESMART : CHAQUE FIL TIENT LE GUIDE ET LES REPÈRES DE SES ÉCRANS
+
+Décision de Thierry du 20 décembre 2026. L'aide HôteSmart répond à partir du
+guide, guide l'hôte écran par écran et, plus tard, **surligne l'élément à
+toucher**. Le lot « aide » ne construit que le moteur ; **chaque fil prépare SES
+écrans**, au fil de ses lots. Spec complète : `docs/specs/spec-aide-hotesmart.md`
+§10 (branche `support-aide-lot1`).
+
+1. **Repère** : `data-aide="<ecran>.<element>"` sur les actions principales de
+   l'écran — bouton, onglet, champ, case, ligne ; ce qu'un hôte vient y faire,
+   pas chaque élément. Minuscules et tirets : `calendrier.case-jour`. **Stable** :
+   jamais renommé sans mettre à jour le catalogue et le guide.
+2. **Élément répété** (une case par jour, une ligne par bien) : le même
+   `data-aide`, plus `data-aide-cle` avec une clé **TECHNIQUE seulement** (réf du
+   bien, date : `209413|2026-12-24`). **Jamais** de nom de voyageur, téléphone,
+   montant, code d'accès ni clé de connexion dans un repère.
+3. **Catalogue, un fichier par écran** : `shared/aide/reperes/<ecran>.json` —
+   `{ "ecran": "...", "reperes": [ { "id": "...", "libelle": "la case d'un
+   jour", "cle": "bien|date" } ] }`. **Le libellé est ce que l'IA dira à
+   l'hôte.** Un fichier par écran : deux fils ne se marchent pas dessus.
+4. **Guide** : `pages/guide.html`, section de l'écran ; chaque étape qui désigne
+   un élément porte `data-repere="<id du repère>"`.
+5. **Remise** : le sixième élément est « guide et repères mis à jour », ou
+   « sans objet » avec la raison, pour tout lot qui change un écran. Sans lui,
+   la remise n'est pas conforme et le chef de file ne merge pas
+   (COORDINATION DES SESSIONS, règle 1).
+
+Le test de cohérence (`tests/aide-reperes.test.js` : chaque repère du catalogue
+existe dans le source de son écran, chaque `data-aide` du source est au
+catalogue, aucune `data-aide-cle` ne porte autre chose qu'une clé technique)
+arrive avec le lot aide. **D'ici là, les fils posent repères et catalogue, et
+rien ne les vérifie** — c'est le chef de file qui regarde le diff.
+
+⚠ **COLLISION DÉJÀ PRÉSENTE, mesurée le 20 décembre 2026 sur `main`
+`0ab4c3ad`** : `pages/settings.html` emploie DÉJÀ `data-aide` pour autre chose —
+le TEXTE d'une infobulle, lu par la feuille (`content: attr(data-aide)`, l. 106)
+et posé en l. 1183 et 1208. Ces valeurs sont des phrases, pas des repères. Le
+jour où le test arrive, elles le feront rougir, et le moteur les prendrait pour
+des repères. À renommer (`data-infobulle`, par exemple) avant ou avec le test du
+lot aide, et à ne pas imiter ailleurs.
 
 ## ARCHITECTURE — CONFIG D'APP vs CONFIG GÉNÉRALE
 - **La configuration d'une APP vit DANS l'app.** Prestataires de ménage et leurs
@@ -1123,7 +1180,7 @@ voyageur, étiqueté « retour privé » quand il en vient, et coupé par
 `self_view_reviews`.
 
 ## DOC REPO — LIRE AVANT DE CODER
-- docs/CALENDRIER_TECH.md (calendrier) | docs/CHANNEL_TECH.md (Channex) | pages/guide.html (guide user, alimenter à chaque feature).
+- docs/CALENDRIER_TECH.md (calendrier) | docs/CHANNEL_TECH.md (Channex) | pages/guide.html (guide user, alimenter à chaque feature ; source de l'aide HôteSmart ; avec les repères `data-aide`, sixième élément de toute remise — COORDINATION DES SESSIONS, règle 1, et « AIDE HÔTESMART »).
 - docs/kb/aujourdhui.md (accueil V5 : source de chaque chiffre, ce qui n'est PAS affiché et pourquoi ; socle UI V5 dans shared/theme.css, ui.css, icons.svg, nav.js, i18n/ — aucun hexa, aucun texte en dur, aucun emoji, `node scripts/i18n-check.js` avant commit).
 - docs/kb/coeur-de-donnees.md (règle d'architecture : provider → cœur → apps ; config d'app vs config générale).
 - docs/kb/cout-du-cron.md (le COUT du cron par tache et par passage : compteur pose sur `fetch` — une exception mesuree, le SDK Anthropic ; `ms` contre `ms_seul` ; table `cron_stats` purgee a 30 jours ; carte 20 du diagnostic et `scripts/classement-cron.js`).
