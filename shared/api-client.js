@@ -358,5 +358,11 @@ export const api = {
     mesComptes: ()    => apiCall('membres', 'POST', { action: 'mes_comptes' }),
     apercu:     (t)   => apiCall('membres', 'POST', { action: 'preview', token: t }),
     accepter:   (t)   => apiCall('membres', 'POST', { action: 'accept', token: t })
+  },
+  // Aide HôteSmart (lot 1) : la fenêtre d'aide, shared/aide/fenetre.js.
+  // `options.refusGeres` : les refus que la fenêtre affiche elle-même.
+  aide: {
+    lire:    (params, options) => apiCall(`aide?${params}`, 'GET', null, options),
+    envoyer: (corps, options)  => apiCall('aide', 'POST', corps, options)
   }
 }

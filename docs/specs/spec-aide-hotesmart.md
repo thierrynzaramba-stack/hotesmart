@@ -211,3 +211,22 @@ et reprise).**
   données personnelles. Corrigé sans nouvelle review : ce n'est pas un
   constat de sécurité, et le contrôle reste au moins aussi strict sur les
   données personnelles (même liste interdite, voyageur refusé).
+
+**Recette du 20 décembre 2026 sur staging (`f4060e5e`), avec Thierry.**
+- **Bloquant** : le bouton « Aide » n'ouvrait rien. `shared/aide/fenetre.js`
+  importait `apiCall` de `shared/api-client.js`, qui n'exporte que `api` : le
+  navigateur refusait le module entier (« does not provide an export named
+  'apiCall' »). Le banc DOM retirait les `import` avant d'évaluer la fenêtre,
+  donc il ne pouvait pas le voir. Correctif sur la branche du lot : groupe
+  `api.aide` (`lire`, `envoyer`) dans `shared/api-client.js`, fenêtre branchée
+  dessus, et `tests/aide-imports.test.js`, qui vérifie que chaque nom importé
+  par les modules de l'aide est bien exporté, et que les méthodes de
+  `api.aide` appelées par la fenêtre existent.
+- Mineur : le bouton affichait « aide.bouton » au chargement, traduit avant
+  `I18n.init()`. `shared/nav.js` ne le traduit plus que si les dictionnaires
+  sont chargés ; sinon l'init le traduit.
+- Le serveur, appelé directement avec la session de Thierry : réponse en
+  3,3 s, trois étapes, `private, no-store`. **Coût mesuré d'une question :
+  0,001344 $ (environ 0,0013 €)**, au tarif de `lib/ia/journal.js` —
+  11 819 tokens lus, 325 écrits, 1,7 s de modèle (`ia_appels`, fonction
+  `aide_n1`, staging).

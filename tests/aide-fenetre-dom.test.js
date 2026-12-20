@@ -44,13 +44,21 @@ function fenetre ({ chemin = '/calendrier', reponses = {}, etat = null, logs = [
     // doivent pas être modifiées par la fenêtre d'un test à l'autre.
     return JSON.parse(JSON.stringify(r || {}))
   }
+  // Le module reçoit `api` comme shared/api-client.js le lui donne : `api.aide`
+  // (tests/aide-imports.test.js vérifie que l'import et ces deux méthodes
+  // existent vraiment — c'est ce que ce banc, qui retire les `import`, ne
+  // pouvait pas voir : recette du 20 décembre 2026).
+  w.__api = { aide: {
+    lire: (params, options) => w.__apiCall(`aide?${params}`, 'GET', null, options),
+    envoyer: (corps, options) => w.__apiCall('aide', 'POST', corps, options)
+  } }
   w.__logger = { getLogs: () => logs }
   // La feuille ne se charge pas dans jsdom : on la dit chargée.
   const corps = FENETRE
     .replace(/^import .*$/gm, '')
     .replace(/^export (async function|function|const)/gm, '$1')
     .replace("l.onload = resolve", "l.onload = resolve; setTimeout(resolve, 0)")
-  const api = w.eval(`(function (apiCall, logger) { ${corps}\n; return { ouvrir, fermer, reprendre, lireEtat, _interne } })(window.__apiCall, window.__logger)`)
+  const api = w.eval(`(function (api, logger) { ${corps}\n; return { ouvrir, fermer, reprendre, lireEtat, _interne } })(window.__api, window.__logger)`)
   const $ = (s) => w.document.querySelector(s)
   const visibles = (racine) => [...racine.querySelectorAll('*')].filter(e => !e.children.length && e.textContent.trim()).map(e => e.textContent.trim())
   return { w, api, appels, $, visibles }
@@ -97,6 +105,24 @@ test('LE TEST QUI COMPTE : le bouton est posé à gauche du menu, et RIEN ne se 
   b.click()
   await attendre()
   assert.deepEqual(gestes, ['charge', 'ouvrir', 'ouvrir'], 'le module n’est chargé qu’une fois')
+})
+
+test('le bouton n’affiche jamais la clé brute : avant les dictionnaires, il attend l’init ; après, il se traduit', async () => {
+  // Recette du 20 décembre 2026 : « aide.bouton » s'affichait au chargement,
+  // le bouton étant traduit avant I18n.init().
+  for (const [langues, attendu] of [[[], 0], [undefined, 0], [[{ code: 'fr' }], 1]]) {
+    const dom = new JSDOM(PAGE, { url: 'https://hotesmart.vercel.app/calendrier', runScripts: 'outside-only' })
+    const w = dom.window
+    const traduits = []
+    w.I18n = { langues, t: (k) => k, apply (racine) { traduits.push(racine); racine.querySelectorAll('[data-i18n]').forEach(e => { e.textContent = 'Aide' }) } }
+    w.__chargerAide = () => Promise.resolve({ ouvrir () {}, reprendre () {} })
+    w.eval(NAV.replace("import('/shared/aide/fenetre.js')", 'window.__chargerAide()'))
+    await attendre()
+    const b = w.document.querySelector('[data-aid-ouvrir]')
+    assert.equal(traduits.length, attendu, JSON.stringify(langues))
+    assert.ok(!/aide\.bouton/.test(b.textContent), 'jamais la clé brute à l’écran')
+    if (attendu) assert.equal(traduits[0], b, 'seul le bouton est traduit')
+  }
 })
 
 test('l’aide ouverte sur la page d’avant se rouvre ; fermée, elle ne charge rien', async () => {
