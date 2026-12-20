@@ -9,6 +9,7 @@
 //   4. l'ecran dit QUAND, pas seulement quoi.
 
 const test = require('node:test')
+const { sourceTraduite } = require('./outils/source-traduite')
 const assert = require('node:assert')
 const fs = require('fs')
 const path = require('path')
@@ -223,14 +224,15 @@ test('l endpoint LIT detail_hors_fenetre, il ne recalcule pas la fenetre par nui
 })
 
 test('LE TEST QUI COMPTE : l ecran dit « pas encore ouverte », jamais « fermee » ni « non renseignee »', () => {
-  const src = lire('apps/yield/prix.html')
+  // Pages V5, lot 3b : la source TRADUITE (la phrase française à côté de sa clé).
+  const src = sourceTraduite('apps/yield/prix.html')
   // L'etat est teste AVANT « inconnue » : les deux ont ouverte == null.
   const iAttente = src.indexOf("else if (n.hors_fenetre) etat = 'e-attente'")
   const iInconnue = src.indexOf("else if (n.ouverte == null) etat = 'e-inconnue'")
   assert.ok(iAttente > 0 && iInconnue > 0 && iAttente < iInconnue,
     'hors fenetre se decide avant « inconnue », sinon elle serait « non renseignee »')
   // Le libelle porte la DATE.
-  assert.ok(/s’ouvrira le \$\{q\}/.test(src), 'le libelle dit quand')
+  assert.ok(/t\('yp\.ouvrira_le«s’ouvrira le \{date\}»', \{ date: q \}\)/.test(src), 'le libelle dit quand')
   assert.ok(/pas encore ouverte/.test(src))
   // Le resume du mois (compteurs) a ete supprime le 22 septembre 2026 : le
   // compte a part vit dans l'API (radar), teste plus bas. La page ne recompte
@@ -275,7 +277,7 @@ test('LE TEST QUI COMPTE : le RADAR compte « pas encore ouvertes » a part, lui
   // Et « non renseignees » les EXCLUT, dans les DEUX resumes.
   assert.equal((api.match(/n\.ouverte == null && !n\.vendue && !n\.hors_fenetre/g) || []).length, 1,
     'le resume du radar exclut les hors fenetre')
-  const page = lire('apps/yield/prix.html')
+  const page = sourceTraduite('apps/yield/prix.html')
   // Le resume du mois affiche (compteurs « a monter / fermees / non
   // renseignees ») a ete supprime par Thierry le 22 septembre 2026 : seul le
   // radar compte encore, et il est calcule par l'API. Aucune recopie du compte
@@ -287,7 +289,7 @@ test('LE TEST QUI COMPTE : le RADAR compte « pas encore ouvertes » a part, lui
   const iInconnu = page.indexOf("a.non_renseignees > 0 ? 'inconnu'")
   assert.ok(iAttente > 0 && iInconnu > 0 && iAttente < iInconnu,
     'un mois hors fenetre n est pas « non renseigne »')
-  assert.ok(/attente: \{\s*court: `\$\{a\.pas_encore_ouvertes\} pas encore ouverte/.test(page),
+  assert.ok(/attente: \{\s*court: t\('yp\.pq_attente_court«\{n, plural, one \{# pas encore ouverte\}/.test(page),
     'la tuile dit pourquoi elle n agit pas')
   // Et ce n'est PAS une alerte : aucun point ne s'allume pour une nuit qui
   // s'ouvrira seule.

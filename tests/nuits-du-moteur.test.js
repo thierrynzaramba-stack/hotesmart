@@ -26,6 +26,7 @@ const { calculerPrix } = require('../lib/moteur-prix')
 
 const lire = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')
 const sansCommentaires = s => s.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n')
+const { sourceTraduite } = require('./outils/source-traduite')
 const ouverte = (date, rate) => ({ date, rate, avail: 1, stop_sell: false })
 
 // Une semaine d'octobre, un cas par nuit. Dates figees : l'horloge est injectee.
@@ -94,11 +95,16 @@ test('l endpoint ne compte que SUR DEMANDE, pour la fenetre saisie, validee par 
 })
 
 test('l ecran : « N nuits ont deja un prix au calendrier… Continuer ? », « M nuits gardent votre prix YieldFlow », et un compte illisible ne se lit jamais 0', () => {
-  const page = sansCommentaires(lire('apps/yield/prix.html'))
-  assert.ok(page.includes("const phrasePrixCalendrier = n => `${n} nuit${n > 1 ? 's ont' : ' a'} déjà un prix au calendrier`"), 'A1 : pas « que vous avez definis »')
-  assert.ok(page.includes("const phrasePrixHote = n => `${n} nuit${n > 1 ? 's' : ''} garde${n > 1 ? 'nt' : ''} votre prix YieldFlow`"))
+  // Pages V5, lot 3b : la page porte des clés ; la source TRADUITE écrit la
+  // phrase française à côté de chacune (tests/outils/source-traduite.js), et
+  // les pluriels sont ceux du dictionnaire.
+  const page = sansCommentaires(sourceTraduite('apps/yield/prix.html'))
+  const fr = JSON.parse(lire('shared/i18n/fr.json'))
+  assert.equal(fr['yp.compte_n'].split(' YieldFlow va ')[0], '{n, plural, one {**# nuit a déjà un prix au calendrier.**', 'A1 : pas « que vous avez definis »')
+  assert.ok(fr['yp.compte_n'].includes('# nuits ont déjà un prix au calendrier.'))
+  assert.ok(fr['yp.act_prix_hote'].includes('# nuits gardent votre prix YieldFlow') && fr['yp.des_prix_hote'].includes('# nuit garde votre prix YieldFlow'))
   const cpt = page.slice(page.indexOf('async function compterPrixCalendrier'), page.indexOf('async function basculerPilote'))
-  assert.ok(cpt.includes('YieldFlow va ${n > 1 ? \'les\' : \'le\'} remplacer par ses prédictions ; une nuit qu’il ne sait pas encore prédire garde son prix. Continuer ?'), 'la question, exacte quand la regle ne sait pas')
+  assert.ok(cpt.includes("th('yp.compte_n«") && fr['yp.compte_n'].includes('YieldFlow va les remplacer par ses prédictions ;}} une nuit qu’il ne sait pas encore prédire garde son prix. Continuer ?'), 'la question, exacte quand la regle ne sait pas')
   assert.ok(cpt.includes("if (jeton !== enCoursCompte || !el('yp-act-compte')) return"), 'le compte d une autre fenetre ne s affiche pas')
   const att = page.slice(page.indexOf('function attendreCompte ()'), page.indexOf('async function compterPrixCalendrier'))
   assert.ok(att.includes('++enCoursCompte') && att.includes('valider.disabled = true'), 'le jeton avance et Activer attend')

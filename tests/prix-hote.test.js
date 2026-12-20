@@ -80,7 +80,11 @@ test('la purge ne touche que le PASSE du bien', async () => {
 })
 
 // ─── L'ECRAN ────────────────────────────────────────────────────────────────
-const PAGE = lire('apps/yield/prix.html').replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n')
+// ⚠ LA SOURCE TRADUITE (pages V5, lot 3b) : la page porte des CLÉS, la phrase
+// française vit dans shared/i18n/fr.json ; l'outil l'écrit à côté de chaque
+// clé, et un garde-fou qui cherche une phrase la trouve au même endroit.
+const { sourceTraduite } = require('./outils/source-traduite')
+const PAGE = sourceTraduite('apps/yield/prix.html').replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n')
 const FEUILLE = lire('public/style.css')
 
 test('LE TEST QUI COMPTE : la couleur du niveau est une BULLE sur le badge, jamais sur toute la ligne', () => {
@@ -111,11 +115,11 @@ test('LE TEST QUI COMPTE : la couleur du niveau est une BULLE sur le badge, jama
 
 test('LE TEST QUI COMPTE : sur un bien pilote, le prix se modifie sur la ligne, le conseil YieldFlow reste a cote, et la main part avec `prix_hote: true`', () => {
   const editer = PAGE.slice(PAGE.indexOf('function editerPrix (date, bouton)'), PAGE.indexOf('async function retirerPrix'))
-  assert.ok(editer.includes('YieldFlow : ${conseil}'), 'le conseil reste affiche a cote de la saisie')
+  assert.ok(editer.includes("t('yp.conseil«YieldFlow : {montant}»', { montant: conseil })"), 'le conseil reste affiche a cote de la saisie')
   assert.ok(editer.includes("apiClient.calendar.save(bien, [{ date_from: date, date_to: date, rate: v }], { prix_hote: true })"), 'la porte du calendrier, avec le drapeau explicite')
   const ligne = PAGE.slice(PAGE.indexOf('function ligne (n, barA, barN1)'), PAGE.indexOf('function pourquoi (n)'))
   assert.ok(ligne.includes("pilote && n.ouverte === true ? `<button class=\"yp-editer\" data-editer="), 'le bouton n existe que sur un bien pilote, nuit ouverte')
-  assert.ok(ligne.includes('votre prix') && ligne.includes('YieldFlow : ${euros(n.suggestion)}'), 'votre prix, et ce que YieldFlow proposait')
+  assert.ok(ligne.includes("t('yp.hote«votre prix»')") && ligne.includes("t('yp.conseil«YieldFlow : {montant}»', { montant: euros(n.suggestion) })"), 'votre prix, et ce que YieldFlow proposait')
   assert.ok(ligne.includes('data-retirer='), 'et un geste pour revenir au prix YieldFlow')
   assert.match(PAGE, /retirerPrixHote: \(propertyId, dates\)/.test(lire('shared/api-client.js')) ? /apiClient\.calendar\.retirerPrixHote/ : /jamais/, 'le retrait passe par le client API')
 })
@@ -175,8 +179,8 @@ test('une nuit NON OUVERTE montre les memes informations qu une nuit ouverte : l
   const ligne = PAGE.slice(PAGE.indexOf('function ligne (n, barA, barN1)'), PAGE.indexOf('function pourquoi (n)'))
   assert.ok(ligne.includes('} else if (!passe && n.projection && n.suggestion != null) {'), 'la ligne montre la projection')
   assert.ok(ligne.includes('s’ouvrira') && ligne.includes('TEXTES_PROJECTION[n.projection_motif]'), 'et dit quand, ou a quelle condition (table des textes)')
-  assert.ok(PAGE.includes("ligne: 'fermée · si vous l’ouvrez'") && PAGE.includes("ligne: 'indisponible · si vous la libérez'"), 'fermee et indisponible disent chacune leur condition')
-  assert.ok(ligne.includes("${n.ouverte === false ? '<span class=\"yp-attente\""), 'une nuit fermee qui porte votre prix le dit')
+  assert.ok(PAGE.includes("ligne: 'yp.proj_fermee_ligne«fermée · si vous l’ouvrez»'") && PAGE.includes("ligne: 'yp.proj_fermeture_ligne«indisponible · si vous la libérez»'"), 'fermee et indisponible disent chacune leur condition')
+  assert.ok(ligne.includes("${n.ouverte === false ? `<span class=\"yp-attente\""), 'une nuit fermee qui porte votre prix le dit')
   // La projection se DIT partout ou elle s'affiche : la ligne et le depliant.
   assert.ok(PAGE.includes("const proj = n.projection && n.ouverte !== true"), 'le depliant « pourquoi » la dit')
   // ⚠ LA TROISIEME PLACE A DISPARU LE 28 OCTOBRE 2026, ET LE FOND NE SE PERD
@@ -218,16 +222,16 @@ test('chaque tuile du radar porte le CA vendu a ce jour et le N-1 au meme delai 
   assert.ok(rad.includes('<span class="ca"><b>${euros(ca.a_date)}</b>'), 'le montant sur la tuile')
   assert.ok(rad.includes('CA du mois') && rad.includes('CA vendu à ce jour'), 'mois passe / mois a venir se disent differemment')
   assert.ok(/\.yp-rm \.ca \{/.test(PAGE), 'et la classe a un style')
-  assert.ok(rad.includes("ca && ca.fiable === false ? ' — sur les ventes datées seulement"), 'un CA sous-compte le dit au survol')
+  assert.ok(rad.includes("ca && ca.fiable === false ? ` — ${t('yp.ca_reserve«sur les ventes datées seulement"), 'un CA sous-compte le dit au survol')
 })
 
 test('l ecran s appelle « Prédiction de prix », l etat est un bouton activé / désactivé a cote du logement, et changer d etat se confirme dans les deux sens', () => {
   const brut = lire('apps/yield/prix.html')
-  assert.ok(brut.includes('<h1 class="h1">Prédiction de prix</h1>') && brut.includes('<title>HôteSmart — Prédiction de prix</title>'))
+  assert.ok(brut.includes('<h1 class="h1" data-i18n="yfnav.prediction">Prédiction de prix</h1>') && brut.includes('<title>HôteSmart — Prédiction de prix</title>'))
   assert.ok(!brut.includes('Ce qu’il y a à changer aujourd’hui'), 'le sous-titre est parti')
   assert.ok(brut.includes('<button id="yp-etat" class="yp-etat" hidden></button>'), 'le bouton d etat, dans la barre')
   assert.ok(!/name="yp-pilote-choix"/.test(brut), 'les deux cartes radio n existent plus')
-  assert.ok(PAGE.includes("etat.textContent = yf ? 'activé' : 'désactivé'"), 'le mot vient de l etat serveur')
+  assert.ok(PAGE.includes("etat.textContent = yf ? t('yp.etat_on«activé»') : t('yp.etat_off«désactivé»')"), 'le mot vient de l etat serveur')
   assert.ok(PAGE.includes("etat.onclick = () => confirmerBascule(yf ? 'calendrier' : 'yieldflow')"), 'le clic ouvre une confirmation, jamais la bascule')
   assert.ok(PAGE.includes("L’IA de prédiction des prix va modifier vos tarifs.") && PAGE.includes('avant d’enclencher'), 'activer : l avertissement demande')
   assert.ok(PAGE.includes('Désactiver la prédiction de prix ?') && PAGE.includes("el('yp-des-valider').addEventListener('click', () => basculerPilote('calendrier'))"), 'desactiver : confirme aussi')
@@ -236,7 +240,7 @@ test('l ecran s appelle « Prédiction de prix », l etat est un bouton activé 
   // YieldFlow, qui porte le même nom et marque cet écran comme courant.
   assert.ok(lire('shared/yieldflow-onglets.js').includes("{ id: 'prix', href: '/apps/yield/prix', cle: 'yfnav.prediction' }")
     && JSON.parse(lire('shared/i18n/fr.json'))['yfnav.prediction'] === 'Prédiction de prix', 'l onglet suit')
-  assert.ok(PAGE.includes("monterOngletsYieldFlow(document.querySelector('[data-yf-onglets]'), 'prix', tCoquille)"), 'cet écran est l onglet courant')
+  assert.ok(PAGE.includes("monterOngletsYieldFlow(document.querySelector('[data-yf-onglets]'), 'prix', t)"), 'cet écran est l onglet courant')
   // Le refus du serveur se lit dans le panneau, qui reste en place (relecture :
   // le bloc est cache en mode calendrier, une raison ajoutee apres etait invisible).
   assert.ok(PAGE.includes("const zone = el('yp-act-etat') || el('yp-des-etat')") && PAGE.includes('zone.textContent = message'), 'le refus s affiche la ou l hote regarde')
