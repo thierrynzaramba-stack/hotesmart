@@ -91,3 +91,47 @@ elle-même s'appellent `data-aid-*` (sans e). La collision du 20 décembre 2026
   « Mes biens » n'existe plus depuis le lot Logements). Non vérifié écran par
   écran par ce lot : à reprendre par le fil calendrier. L'aide répondant
   depuis le guide, une section périmée lui fait donner de fausses étapes.
+
+## 5. La migration est en production avant le code (20 décembre 2026)
+
+**Ce qui s'est passé.** Le 20 décembre 2026 vers **16:20**, la migration
+`migrations/2026-12-20-aide.sql` a été exécutée dans l'éditeur SQL de
+**PRODUCTION** (`cjmrizpdyhrcurmgyrhs`) au lieu de staging : erreur d'onglet
+au collage, pendant la préparation de la recette du lot 1. Le SQL passé est
+celui du fichier **sans ses lignes de commentaire** (158 lignes, comparé ligne à
+ligne au fichier par `diff`, identique). Rien d'autre : ni le contrôle (lancé
+ensuite sur staging, où il a rendu 0 table), ni le code du lot, qui n'était
+pas mergé.
+
+**Mesuré à 16:25, en lecture seule** :
+- production : `aide_conversations`, `aide_messages`, `aide_tickets`, leurs
+  index (dont `aide_tickets_ouvert_idx`) et la fonction `aide_depenses` sont
+  là ; le contrôle `migrations/2026-12-20-controle-aide.sql` rend **7 lignes
+  sur 7 `ok = true`** (RLS active, aucune policy, aucun droit pour `anon` ni
+  `authenticated`, fonction au `service_role` seul) ;
+- staging (`ortyofzzdsthlhqmzsnq`) : **0** table `aide_*`.
+
+Déclaré au chef de file sans rien défaire. **Décision de Thierry (20 décembre
+2026) : les tables `aide_*` sont GARDÉES en production jusqu'au go prod de
+l'aide.** Effet sur la production : aucun — tables fermées au navigateur, et
+aucun code de `main` ne les lit.
+
+Staging a reçu la migration ensuite, à **16:27** (même SQL, éditeur vérifié
+sur `ortyofzzdsthlhqmzsnq` par l'adresse et l'en-tête « hotesmart-staging »
+avant le collage) : contrôle **7 lignes sur 7 `ok = true`**. L'alerte
+« Potential issue detected » de l'éditeur (tables créées sans RLS) est un faux
+positif : le script active la RLS plus bas, et la ligne 2 du contrôle le
+vérifie.
+
+⚠ **CE QU'IL FAUT TENIR JUSQU'AU GO PROD** (consigne du chef de file) : la
+migration est en `create table if not exists`, donc **un changement de son
+schéma d'ici le go prod (review, recette) ne passerait PAS en production** —
+le `create` modifié serait sauté, sans erreur. Tout changement de schéma
+s'écrit en **`alter` dans une migration distincte**, et le contrôle du go prod
+vérifie les colonnes, index, RLS et droits RÉELS contre ceux attendus, pas
+seulement l'existence des tables.
+
+**La leçon de geste.** Avant de coller du SQL qui écrit, lire le code du projet
+dans l'adresse (`/project/<code>/sql`) ET le nom du projet dans l'en-tête de
+l'éditeur. Les deux éditeurs de Supabase se ressemblent au pixel près, et la
+production s'y appelle « thierrynzaramba-stack's Project ».
