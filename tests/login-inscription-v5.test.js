@@ -44,6 +44,15 @@ function ouvrir ({ recherche = '', getSession = async () => null, auth = {}, i18
     virtualConsole: vc
   })
   const w = dom.window
+  // ⚠ HORLOGE ET MINUTEURS DE LA FENÊTRE DOUBLÉS, POUR TOUS LES TESTS : l'écran
+  // de confirmation arme un compte à rebours, et un vrai `setInterval` de la
+  // fenêtre garderait le processus en vie. `avancer(ms)` fait passer le temps.
+  const horloge = { maintenant: 1000000, intervalles: [] }
+  w.Date.now = () => horloge.maintenant
+  w.setInterval = (fn, ms) => { horloge.intervalles.push({ fn, ms, actif: true }); return horloge.intervalles.length }
+  w.clearInterval = (id) => { if (id && horloge.intervalles[id - 1]) horloge.intervalles[id - 1].actif = false }
+  horloge.actifs = () => horloge.intervalles.filter(i => i.actif)
+  horloge.avancer = (ms) => { horloge.maintenant += ms; for (const i of horloge.actifs()) i.fn() }
   if (i18n) {
     // `init` et `apply` : la version d'avant la review les appelait depuis le
     // module ; sans eux, la contre-épreuve rougissait pour une autre raison.
@@ -58,7 +67,7 @@ function ouvrir ({ recherche = '', getSession = async () => null, auth = {}, i18
   const executer = w.eval(`(async (supabase, getSession) => {\n${moduleDeLaPage()}\n})`)
   const fini = executer(supabase, getSession).catch(e => e)
   const d = w.document
-  return { w, d, navigations, appels, fini }
+  return { w, d, navigations, appels, fini, horloge }
 }
 
 function envoyer (r, id) {
@@ -295,33 +304,87 @@ test('l écran de confirmation porte la phrase pour un compte déjà existant (c
   assert.equal(p.closest('[hidden]'), null, 'la phrase est masquée alors que l écran est affiché')
 })
 
-test('LE TEST QUI COMPTE : « Renvoyer l e-mail » renvoie à l adresse inscrite, puis se fige', async () => {
+const fige = (r) => r.d.getElementById('btn-renvoyer').getAttribute('aria-disabled') === 'true'
+
+test('LE TEST QUI COMPTE : le renvoi est figé une minute dès l écran affiché, compte à rebours (§9, constat 1)', async () => {
   const r = await jusquaLaConfirmation()
-  r.d.getElementById('btn-renvoyer').click()
+  const btn = r.d.getElementById('btn-renvoyer')
+  assert.equal(fige(r), true, 'cliquable tout de suite, le premier clic tombe sur la limite de Supabase')
+  assert.equal(btn.textContent, 'connexion.renvoyer_dans|{"s":60}')
+  assert.equal(r.horloge.actifs().length, 1)
+  assert.equal(r.horloge.actifs()[0].ms, 1000)
+  btn.click()
   await laisserFiler()
-  assert.deepEqual(JSON.parse(JSON.stringify(r.appels.resend)), [{ type: 'signup', email: 'camille@exemple.fr' }])
-  const etat = r.d.getElementById('renvoi-etat')
-  assert.equal(etat.hidden, false)
-  assert.equal(etat.className, 'cnx-info')
-  assert.equal(etat.textContent, 'connexion.renvoye|{"email":"camille@exemple.fr"}')
-  assert.equal(r.d.getElementById('btn-renvoyer').disabled, true, 'une minute entre deux renvois')
-  r.w.close()
+  assert.equal(r.appels.resend.length, 0, 'un clic pendant la minute ne doit rien envoyer')
+  r.horloge.avancer(30000)
+  assert.equal(btn.textContent, 'connexion.renvoyer_dans|{"s":30}')
+  assert.equal(fige(r), true)
+  r.horloge.avancer(30000)
+  assert.equal(fige(r), false, 'la minute passée, le bouton redevient cliquable')
+  assert.equal(btn.textContent, 'connexion.renvoyer')
+  assert.equal(r.horloge.actifs().length, 0, 'le minuteur s arrête')
 })
 
-test('renvoi refusé ou en échec : message, bouton rétabli', async () => {
+test('LE TEST QUI COMPTE : après la minute, un renvoi à l adresse inscrite, un seul, puis de nouveau une minute', async () => {
+  const r = await jusquaLaConfirmation()
+  r.horloge.avancer(60000)
+  // L'adresse est celle de l'inscription, jamais relue dans le formulaire.
+  r.d.getElementById('reg-email').value = 'autre@exemple.fr'
+  const btn = r.d.getElementById('btn-renvoyer')
+  btn.click()
+  btn.click()
+  await laisserFiler()
+  assert.deepEqual(JSON.parse(JSON.stringify(r.appels.resend)), [{ type: 'signup', email: 'camille@exemple.fr' }],
+    'un double clic doit n envoyer qu une fois, à l adresse inscrite')
+  const etat = r.d.getElementById('renvoi-etat')
+  assert.equal(etat.className, 'cnx-info')
+  assert.equal(etat.textContent, 'connexion.renvoye|{"email":"camille@exemple.fr"}')
+  assert.equal(fige(r), true)
+  assert.equal(btn.textContent, 'connexion.renvoyer_dans|{"s":60}')
+  assert.equal(r.horloge.actifs().length, 1, 'un seul minuteur à la fois')
+})
+
+test('refus pour excès : figé une minute ; autre échec : rétabli tout de suite (§9, constat 2)', async () => {
   const cas = [
-    [async () => ({ data: {}, error: { code: 'over_email_send_rate_limit', status: 429 } }), 'connexion.err_trop_tentatives'],
-    [async () => ({ data: {}, error: { code: 'unexpected_failure', status: 500 } }), 'connexion.err_renvoi'],
-    [async () => { throw new Error('réseau') }, 'connexion.err_renvoi']
+    [async () => ({ data: {}, error: { code: 'over_email_send_rate_limit', status: 429 } }), 'connexion.err_trop_tentatives', true],
+    [async () => ({ data: {}, error: { code: 'unexpected_failure', status: 500 } }), 'connexion.err_renvoi', false],
+    [async () => { throw new Error('réseau') }, 'connexion.err_renvoi', false]
   ]
-  for (const [resend, cle] of cas) {
+  for (const [resend, cle, figeApres] of cas) {
     const r = await jusquaLaConfirmation({ auth: { resend } })
+    r.horloge.avancer(60000)
     r.d.getElementById('btn-renvoyer').click()
     await laisserFiler()
     const etat = r.d.getElementById('renvoi-etat')
     assert.equal(etat.textContent, cle)
     assert.equal(etat.className, 'cnx-msg')
-    assert.equal(r.d.getElementById('btn-renvoyer').disabled, false, cle)
-    r.w.close()
+    assert.equal(fige(r), figeApres, cle)
   }
+})
+
+test('une seconde inscription réarme le minuteur, elle n hérite pas du premier (§9, constat 3)', async () => {
+  const r = await jusquaLaConfirmation()
+  r.horloge.avancer(40000)
+  r.d.getElementById('btn-retour-connexion').click()
+  r.d.querySelector('.tab[data-tab="signup"]').click()
+  remplirInscription(r.d, { 'reg-email': 'second@exemple.fr' })
+  envoyer(r, 'form-register')
+  await laisserFiler()
+  assert.equal(r.d.getElementById('btn-renvoyer').textContent, 'connexion.renvoyer_dans|{"s":60}')
+  assert.equal(r.horloge.actifs().length, 1, 'l ancien minuteur doit être arrêté')
+  r.horloge.avancer(20000)
+  assert.equal(fige(r), true, 'à T+60 de la première inscription, la seconde n a que 20 s')
+})
+
+test('la zone d état du renvoi ne se masque jamais, elle se vide (§9, constat 5)', async () => {
+  const r = await jusquaLaConfirmation()
+  const etat = r.d.getElementById('renvoi-etat')
+  assert.equal(etat.hidden, false)
+  assert.equal(etat.getAttribute('role'), 'status')
+  assert.equal(etat.textContent, '')
+  r.horloge.avancer(60000)
+  r.d.getElementById('btn-renvoyer').click()
+  await laisserFiler()
+  assert.equal(etat.hidden, false)
+  assert.notEqual(etat.textContent, '')
 })

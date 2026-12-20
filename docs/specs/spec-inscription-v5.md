@@ -44,18 +44,23 @@ Affiché à la place des onglets et des formulaires :
   du 20 décembre 2026, review §7 constat 4) ;
 - bouton « Renvoyer l'e-mail » (accord de Thierry du 20 décembre 2026,
   review §7 constat 11) : renvoie à l'adresse inscrite
-  (`supabase.auth.resend`, type `signup`), dit « Un nouvel e-mail a été
-  envoyé à {email}. », puis reste figé **une minute** — Supabase refuse un
-  second e-mail vers la même adresse avant ce délai ; un refus ou un échec
-  s'affiche et rétablit le bouton ;
+  (`supabase.auth.resend`, type `signup`) et dit « Si cette adresse attend
+  sa validation, un nouvel e-mail vient de partir à {email}. ». Il est
+  **figé une minute dès l'écran affiché**, avec un compte à rebours
+  (« Renvoyer l'e-mail (dans 45 s) »), puis une minute après chaque renvoi
+  ou refus pour excès — Supabase refuse un second e-mail vers la même
+  adresse avant ce délai. Un autre échec s'affiche et rétablit le bouton
+  (review §9) ;
 - bouton « Retour à la connexion » : rouvre l'onglet Connexion, l'e-mail déjà
   saisi.
 
 ⚠ Supabase ne dit pas si l'adresse avait déjà un compte (protection contre
 l'énumération) : le message est le même dans ce cas. **Et dans ce cas, aucun
 e-mail ne part** (review §7, constat 4) : d'où la phrase du compte existant.
-Le renvoi garde le même anonymat : Supabase répond pareil pour une adresse
-inconnue ou déjà validée.
+Le renvoi n'est possible qu'une minute après l'inscription : avant, Supabase
+refusait une adresse neuve et acceptait une adresse déjà validée, donc
+l'écran les distinguait ; après, il répond pareil aux deux, et le message
+reste au conditionnel (review §9, constats 1 et 4).
 
 ## 4. Case performance
 
@@ -231,3 +236,116 @@ REVIEW PAR COMMIT »). Texte rendu par la review, sans retouche :
 | 10 — Google Fonts, titre de l'onglet | **documenté** au §4.7 ; titre traduit (`connexion.titre_onglet`) |
 | 11 — traductions | **corrigé** : `nombre@ejemplo.com`, « connectez-vous » / « log in » / « inicie sesión », champ « Autre » nommé par `aria-labelledby`. **Renvoi du lien de confirmation** : ajouté sur accord de Thierry (§3), commit à part, relu par sa propre review (§9) |
 | 12 — tests | **corrigé** : `tests/login-inscription-v5.test.js`, 14 tests. Contre-épreuve hors de l'arbre (`git archive`) : sur `d2cc723f` (avant la review) 7 rouges, exactement les tests des constats 1, 3, 6, 7 ; sur `d6cb4148` (avant le lot) 13 rouges sur 14 |
+
+## 9. Review du renvoi, 20 décembre 2026 (sous-agent, texte intégral)
+
+Plage relue : `9484cb94199ba255141dd1d06365333c5f05bfbd..41f6f75821a95a2d955700642372a064cc930e87`,
+arbre `/home/claude/hs-inscr`, branche `inscription-v5`. Aucun constat de
+sécurité : les correctifs passent sans nouvelle review. Texte rendu par la
+review, sans retouche :
+
+> Arbre lu : `/home/claude/hs-inscr`, branche `inscription-v5`, HEAD `41f6f75821a95a2d955700642372a064cc930e87`. Plage relue : `9484cb94199ba255141dd1d06365333c5f05bfbd..41f6f75821a95a2d955700642372a064cc930e87` (un commit, 6 fichiers). Je n'ai rien modifié dans l'arbre : `git status` ne montre que `node_modules`, non suivi et déjà présent.
+>
+> **Aucun constat de SÉCURITÉ.**
+>
+> Ce que j'ai lancé :
+> - `tests/login-inscription-v5.test.js` : 17 verts sur 17.
+> - `aide-reperes`, `masquage-hidden`, `pages-ids`, `login-mode-signup` et `i18n-*` : 76 verts sur 76.
+> - `scripts/i18n-check.js` : 3751 clés en fr, en et es.
+> - Contre-épreuves : j'ai modifié `pages/login.html` sur une copie `git archive` dans `/tmp`, puis supprimé la copie.
+>
+> ## Constats
+>
+> **1. Défaut**
+> - **Où :** `pages/login.html:283-295` et `:341-364`, `docs/specs/spec-inscription-v5.md:57-58`.
+> - **Problème :** le bouton ne se fige qu'après un renvoi réussi. Or l'inscription a déjà envoyé le premier e-mail. Supabase impose 60 s entre deux e-mails de confirmation pour un même utilisateur ([doc Supabase, limites d'envoi](https://supabase.com/docs/guides/auth/rate-limits)). Ce que fait `resend`, d'après le code source de Supabase Auth (`internal/api/resend.go`, lu de mémoire, non vérifié sur notre projet) :
+>   - compte pas encore validé, dans la minute : refus 429 `over_email_send_rate_limit` ;
+>   - compte déjà validé : réponse 200, mais aucun e-mail ne part ;
+>   - adresse inconnue : réponse 200.
+> - **Scénario A :** l'hôte s'inscrit. L'e-mail met 30 s à arriver, il clique « Renvoyer » au bout de 15 s. Il lit « Trop de tentatives. Réessayez dans quelques minutes. » dès son premier clic. C'est le cas d'usage le plus probable du bouton.
+> - **Scénario B (énumération) :** dans cette même minute, une adresse neuve affiche « Trop de tentatives », une adresse déjà validée affiche « Un nouvel e-mail a été envoyé ». L'écran révèle donc si une adresse a déjà un compte validé. La spec dit le contraire (« Le renvoi garde le même anonymat »).
+> - **Pourquoi pas SÉCURITÉ :** la page ne crée pas ce signal. N'importe qui peut déjà l'obtenir avec la clé publique, en appelant deux fois de suite l'API d'inscription. En revanche, la phrase de la spec est fausse.
+> - **Correction :**
+>   - figer le bouton dès `afficherConfirmation`, avec un minuteur de `DELAI_RENVOI_MS` ;
+>   - n'utiliser qu'un seul minuteur (`let minuteurRenvoi`), annulé par `clearTimeout` avant chaque nouvel armement ;
+>   - corriger la phrase de la spec au §3.
+>   
+>   Passé la minute, les deux cas répondent 200 et affichent le même message.
+>
+> **2. Mineur**
+> - **Où :** `pages/login.html:351-353` et `:360-363`.
+> - **Problème :** après un refus 429, le bouton redevient cliquable tout de suite, alors que le message dit « réessayez dans quelques minutes ».
+> - **Scénario :** l'hôte clique dix fois et envoie dix requêtes `/resend`, toutes refusées. Aucun e-mail ne part, mais chacune compte dans la limite par adresse IP que Supabase applique (30 requêtes par 5 min par défaut, d'après la même doc).
+> - **Correction :** sur un 429, figer le bouton comme après un succès.
+>
+> **3. Mineur**
+> - **Où :** `pages/login.html:361` et `:285`.
+> - **Problème :** le minuteur n'est jamais annulé ni relancé.
+> - **Scénario :** renvoi réussi pour l'adresse A à T. L'hôte revient à la connexion et inscrit l'adresse B à T+40 s. Le bouton reste figé par le minuteur de A, puis redevient cliquable à T+60 s, soit 20 s seulement après l'envoi à B. Un clic donne alors un 429.
+> - **Correction :** le minuteur unique du constat 1 règle ce cas.
+>
+> **4. Mineur — décision de Thierry**
+> - **Où :** `shared/i18n/fr.json:3751`, et la même ligne dans `en.json` et `es.json`.
+> - **Problème :** « Un nouvel e-mail a été envoyé à {email}. » est faux pour une adresse déjà validée : la réponse est 200 et rien ne part. L'hôte attend un e-mail qui ne viendra jamais, alors que la phrase juste au-dessus évoque un compte existant.
+> - **Proposition :** « Si cette adresse attend sa validation, un nouvel e-mail vient de partir à {email}. »
+>
+> **5. Mineur — accessibilité**
+> - **Où :** `pages/login.html:155` et `:273-278`.
+> - **Problème 1 :** `#renvoi-etat` (`role="status"`) apparaît, texte compris, au moment même où son attribut `hidden` est retiré. Les lecteurs d'écran n'annoncent pas toujours une zone qui apparaît ainsi.
+> - **Problème 2 :** le bouton qui a le focus devient `disabled`, donc le focus retombe sur la page.
+> - **Scénario :** une personne avec lecteur d'écran clique et n'entend rien.
+> - **Correction :** laisser la zone toujours présente. Pour la « masquer », la vider (`textContent = ''`, `className = ''`) au lieu d'utiliser `hidden`.
+>
+> **6. Mineur — spec**
+> - `docs/specs/spec-inscription-v5.md:232` renvoie à un « §9 » qui n'existe pas : la spec s'arrête au §8.
+> - `:50` (« un refus … rétablit le bouton ») est à ajuster si le constat 2 est retenu.
+>
+> **7. Défaut — tests**
+> - **Où :** `tests/login-inscription-v5.test.js:298-326`.
+> - **Mesuré par contre-épreuve :**
+>
+> | Modification de `pages/login.html` | Résultat de la suite |
+> |---|---|
+> | Bouton jamais rétabli après un succès (minuteur supprimé) | 17 verts sur 17 |
+> | `btn.disabled = true` placé après `await resend` (un double clic envoie deux fois) | 17 verts sur 17 |
+> | Adresse relue dans `#reg-email` au moment du clic | 17 verts sur 17 |
+> | Délai ramené à 5 ms | 1 rouge (détecté) |
+>
+> - **Problème :** ni « le bouton reste figé une minute » ni « pas d'envoi en double » ne sont réellement vérifiés. Le test intitulé « …puis se fige » ne regarde le bouton qu'au moment qui suit le clic.
+> - **Correction :**
+>   - Remplacer `w.setTimeout` avant de lancer le module. Le module utilise le minuteur de la fenêtre jsdom, et `laisserFiler` celui de Node, donc le remplacement est sans risque. Vérifier `ms === 60000`, appeler la fonction capturée, puis vérifier que le bouton est rétabli.
+>   - Deux `click()` synchrones : `appels.resend.length === 1`.
+>   - Changer `#reg-email` avant le clic : l'appel doit garder l'adresse inscrite.
+>   - Mettre `r.w.close()` dans un `finally` : si une assertion échoue, le minuteur de 60 s reste armé.
+>   - Si le constat 1 est retenu : ajouter « clic dans la minute qui suit l'inscription → aucun appel ».
+>
+> ## Points vérifiés sans constat
+>
+> - **Sécurité, injection HTML :** rien. Tout passe par `textContent`, et l'interpolation de `{email}` (`shared/i18n/i18n.modele.js:82`) remplace en une seule passe, sans réinterpréter le contenu.
+> - **Sécurité, adresse renvoyée :** rien. Elle est fixée à l'affichage de l'écran, dans une variable du module, et n'est jamais relue dans la page.
+> - **Sécurité, rafale d'envois :** rien. Le bouton est figé avant l'`await`, ce qui empêche le double clic. Les refus répétés sont traités au constat 2.
+> - **Justesse de l'appel :** rien. `resend({ type: 'signup', email })` est conforme à supabase-js v2 : les erreurs réseau et API sont rendues dans `error`, sans exception. Ni `signUp` ni `resend` ne passent d'adresse de retour, ils restent donc cohérents. Le client n'utilise pas PKCE.
+> - **Ordre des écouteurs :** rien. Celui du bouton (l. 341) est posé avant `await getSession()` (l. 431).
+> - **Règles du dépôt :** rien.
+>   - Aucun hexa : les couleurs `--ok-soft` et `--ok-ink` sont des variables déjà utilisées.
+>   - Aucun texte en dur.
+>   - `[hidden]` est bien appliqué (`masquage-hidden` vert).
+>   - Les 4 nouvelles clés sont présentes en fr, en et es.
+>   - `aide-reperes` est vert, et le « sans objet » du §6 reste valable : la page s'affiche avant la connexion.
+> - **Test de la phrase « compte existant » :** il mesure bien ce qu'il annonce.
+
+## 10. Suite donnée à la review du renvoi
+
+| Constat | Suite |
+|---|---|
+| 1 — bouton cliquable dans la minute de l'inscription | **corrigé** : figé dès l'écran affiché, compte à rebours sur l'horloge (`connexion.renvoyer_dans`), un seul minuteur ; §3 corrigé |
+| 2 — refus pour excès suivi d'un bouton cliquable | **corrigé** : un refus pour excès fige une minute ; les autres échecs rétablissent le bouton |
+| 3 — minuteur hérité d'une première inscription | **corrigé** : minuteur unique, réarmé à chaque écran de confirmation |
+| 4 — « un nouvel e-mail a été envoyé » faux pour une adresse déjà validée | **corrigé** avec le texte proposé par la review, au conditionnel (fr, en, es) ; **à valider par Thierry** à la recette |
+| 5 — zone d'état et focus | **corrigé** : zone toujours présente, vidée au lieu d'être masquée ; `aria-disabled` au lieu de `disabled`, le focus reste sur le bouton |
+| 6 — spec | **corrigé** : ce §9 et ce §10 existent ; §3 réécrit |
+| 7 — tests | **corrigé** : horloge et minuteurs de la fenêtre doublés pour tous les tests ; 5 tests du renvoi. Contre-épreuve par mutations de la page (copies `git archive` hors de l'arbre) : sans gel initial → 2 rouges ; jamais rétabli → 4 ; gel posé après l'appel (double envoi) → 1 ; adresse relue dans le formulaire → 1 ; sur `41f6f758` → 5 |
+
+Typographie : espaces insécables dans « Mot de passe oublié » et devant
+« ? » pour les deux phrases neuves en français (le « » restait seul en bout
+de ligne au téléphone).

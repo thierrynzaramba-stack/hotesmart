@@ -53,7 +53,10 @@
   .cnx-envoye__titre { margin: 0; font-size: var(--fs-h2); font-weight: var(--fw-bold); }
   .cnx-envoye__texte { line-height: 1.5; }
   .cnx-envoye__aide { color: var(--muted); font-size: var(--fs-small); }
-  .cnx-renvoi { width: 100%; display: flex; flex-direction: column; gap: 10px; }
+  .cnx-renvoi { width: 100%; }
+  /* Zone d'état toujours présente, vide quand rien n'est à dire : un lecteur
+     d'écran n'annonce pas toujours une zone qui APPARAÎT (review §9, constat 5). */
+  #renvoi-etat:not(:empty) { margin-top: 10px; }
   .cnx-info { border-radius: var(--radius-card); padding: 10px 14px; font-size: var(--fs-small); line-height: 1.5; background: var(--ok-soft); color: var(--ok-ink); }
   .cnx-legal { text-align: center; font-size: var(--fs-caption); color: var(--muted); }
   .cnx-legal a:hover { text-decoration: underline; }
@@ -152,7 +155,7 @@
     <p class="cnx-envoye__aide" data-i18n="connexion.envoye_compte_existant"></p>
     <div class="cnx-renvoi">
       <button type="button" class="btn btn--secondary btn--block" id="btn-renvoyer" data-i18n="connexion.renvoyer"></button>
-      <div id="renvoi-etat" role="status" hidden></div>
+      <div id="renvoi-etat" role="status"></div>
     </div>
     <button type="button" class="btn btn--secondary btn--block" id="btn-retour-connexion" data-i18n="connexion.retour_connexion"></button>
   </section>
@@ -266,15 +269,43 @@
 
   // L'adresse qui attend sa validation : « Renvoyer l'e-mail » la réutilise.
   let adresseEnAttente = ''
-  // ⚠ UNE MINUTE ENTRE DEUX RENVOIS : Supabase refuse un second e-mail vers la
-  // même adresse avant ce délai, et le refus se lirait comme une panne.
+  // ⚠ UNE MINUTE ENTRE DEUX E-MAILS, ET ELLE COURT DÈS L'INSCRIPTION (review du
+  // 20 décembre 2026, §9 constats 1 à 3). Supabase refuse un second e-mail vers
+  // la même adresse avant ce délai : cliquable tout de suite, le bouton
+  // répondait « trop de tentatives » au premier clic — et, dans cette minute,
+  // une adresse neuve (refusée) ne répondait pas comme une adresse déjà validée
+  // (acceptée sans envoi). Passé la minute, les deux répondent pareil.
+  // UN SEUL minuteur, réarmé à chaque fois : une seconde inscription ne doit
+  // pas hériter de celui de la première.
   const DELAI_RENVOI_MS = 60 * 1000
+  let minuteurRenvoi = null
+
+  // ⚠ `aria-disabled`, PAS `disabled` (§9, constat 5) : un bouton `disabled`
+  // perd le focus, et le lecteur d'écran n'annonce plus rien. Le clic est
+  // refusé par l'écouteur ; `ui.css` grise le bouton.
+  function figerRenvoi () {
+    const btn = document.getElementById('btn-renvoyer')
+    clearInterval(minuteurRenvoi)
+    const fin = Date.now() + DELAI_RENVOI_MS
+    btn.setAttribute('aria-disabled', 'true')
+    // Compté sur l'HORLOGE, pas en secondes écoulées : l'hôte part lire ses
+    // e-mails, l'onglet passe en arrière-plan et ses minuteurs ralentissent.
+    const tic = () => {
+      const reste = Math.ceil((fin - Date.now()) / 1000)
+      if (reste > 0) { btn.textContent = t('connexion.renvoyer_dans', { s: reste }); return }
+      clearInterval(minuteurRenvoi)
+      minuteurRenvoi = null
+      btn.removeAttribute('aria-disabled')
+      btn.textContent = t('connexion.renvoyer')
+    }
+    tic()
+    minuteurRenvoi = setInterval(tic, 1000)
+  }
 
   async function montrerEtat (el, classe, cle, vars) {
     await i18nPret
     el.className = classe
     el.textContent = t(cle, vars)
-    el.hidden = false
   }
 
   // L'inscription a réussi, mais l'adresse reste à valider : on le DIT.
@@ -283,7 +314,10 @@
   async function afficherConfirmation (email) {
     await i18nPret
     adresseEnAttente = email
-    document.getElementById('renvoi-etat').hidden = true
+    const etat = document.getElementById('renvoi-etat')
+    etat.className = ''
+    etat.textContent = ''
+    figerRenvoi()
     document.getElementById('onglets').hidden = true
     document.getElementById('form-login').style.display = 'none'
     document.getElementById('form-register').style.display = 'none'
@@ -336,30 +370,34 @@
   })
 
   // « Renvoyer l'e-mail » (accord de Thierry du 20 décembre 2026) : le lien a
-  // pu expirer, ou l'e-mail se perdre. Même anonymat que l'inscription :
-  // Supabase répond pareil pour une adresse inconnue ou déjà validée.
+  // pu expirer, ou l'e-mail se perdre. L'adresse est celle de l'inscription,
+  // jamais relue dans le formulaire. Le message reste au conditionnel :
+  // Supabase répond « envoyé » pour une adresse déjà validée sans rien envoyer.
   document.getElementById('btn-renvoyer').addEventListener('click', async () => {
     const btn = document.getElementById('btn-renvoyer')
     const etat = document.getElementById('renvoi-etat')
-    if (!adresseEnAttente) return
-    btn.disabled = true
-    etat.hidden = true
-    let envoye = false
+    // Figé AVANT l'appel : un double clic n'envoie qu'une fois.
+    if (!adresseEnAttente || btn.getAttribute('aria-disabled') === 'true') return
+    btn.setAttribute('aria-disabled', 'true')
+    etat.className = ''
+    etat.textContent = ''
+    let figer = false
     try {
       const { error } = await supabase.auth.resend({ type: 'signup', email: adresseEnAttente })
       if (error) {
-        await montrerEtat(etat, 'cnx-msg', (error.status === 429 || /rate_limit/.test(error.code || ''))
-          ? 'connexion.err_trop_tentatives'
-          : 'connexion.err_renvoi')
+        // Un refus pour excès fige aussi : recliquer ne ferait qu'user la
+        // limite par adresse IP, sans qu'aucun e-mail ne parte (§9, constat 2).
+        figer = error.status === 429 || /rate_limit/.test(error.code || '')
+        await montrerEtat(etat, 'cnx-msg', figer ? 'connexion.err_trop_tentatives' : 'connexion.err_renvoi')
       } else {
-        envoye = true
+        figer = true
         await montrerEtat(etat, 'cnx-info', 'connexion.renvoye', { email: adresseEnAttente })
       }
     } catch (_) {
       await montrerEtat(etat, 'cnx-msg', 'connexion.err_renvoi')
     } finally {
-      if (envoye) setTimeout(() => { btn.disabled = false }, DELAI_RENVOI_MS)
-      else btn.disabled = false
+      if (figer) figerRenvoi()
+      else btn.removeAttribute('aria-disabled')
     }
   })
 

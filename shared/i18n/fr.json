@@ -3745,9 +3745,10 @@
   "connexion.titre_onglet": "HôteSmart — Connexion",
   "connexion.err_champs": "Indiquez votre e-mail et votre mot de passe.",
   "connexion.err_connexion": "La connexion n’a pas abouti. Réessayez dans un instant.",
-  "connexion.err_compte_existe": "Un compte existe déjà avec cette adresse. Connectez-vous, ou utilisez « Mot de passe oublié ».",
-  "connexion.envoye_compte_existant": "Vous avez déjà un compte avec cette adresse ? Connectez-vous, ou utilisez « Mot de passe oublié ».",
+  "connexion.err_compte_existe": "Un compte existe déjà avec cette adresse. Connectez-vous, ou utilisez « Mot de passe oublié ».",
+  "connexion.envoye_compte_existant": "Vous avez déjà un compte avec cette adresse ? Connectez-vous, ou utilisez « Mot de passe oublié ».",
   "connexion.renvoyer": "Renvoyer l’e-mail",
-  "connexion.renvoye": "Un nouvel e-mail a été envoyé à {email}.",
-  "connexion.err_renvoi": "L’envoi n’a pas abouti. Réessayez dans un instant."
+  "connexion.renvoye": "Si cette adresse attend sa validation, un nouvel e-mail vient de partir à {email}.",
+  "connexion.err_renvoi": "L’envoi n’a pas abouti. Réessayez dans un instant.",
+  "connexion.renvoyer_dans": "Renvoyer l’e-mail (dans {s} s)"
 }

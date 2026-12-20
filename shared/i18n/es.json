@@ -3748,6 +3748,7 @@
   "connexion.err_compte_existe": "Ya existe una cuenta con esta dirección. Inicie sesión o use «¿Ha olvidado su contraseña?».",
   "connexion.envoye_compte_existant": "¿Ya tiene una cuenta con esta dirección? Inicie sesión o use «¿Ha olvidado su contraseña?».",
   "connexion.renvoyer": "Reenviar el correo",
-  "connexion.renvoye": "Se ha enviado un nuevo correo a {email}.",
-  "connexion.err_renvoi": "No se ha podido enviar. Vuelva a intentarlo en un momento."
+  "connexion.renvoye": "Si esta dirección está pendiente de validación, se acaba de enviar un nuevo correo a {email}.",
+  "connexion.err_renvoi": "No se ha podido enviar. Vuelva a intentarlo en un momento.",
+  "connexion.renvoyer_dans": "Reenviar el correo (en {s} s)"
 }
