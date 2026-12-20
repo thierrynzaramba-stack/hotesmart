@@ -349,6 +349,24 @@ Même méthode que Prestataires au lot 2b (`spec-pages-v5-prestataires.md` §9).
 | 8 dates en chiffres (« le 20/12/2026 ») | **Mois en lettres partout** : « 20 déc. 2026 », « Dec 20, 2026 », « 20 dic 2026 » — comme la décision du 17 décembre sur Prestataires |
 | Ce que le moteur écrit (segments, motifs, tendance, messages du serveur) | **Reste en français**, comme sur Synthèse et Événements ; sa traduction est un lot de contenu à part, pour les trois écrans |
 
+**Plus tard le même jour, deux précisions de Thierry** (relayées par le chef de
+file, puis tranchées par Thierry dans cette fenêtre) :
+
+- Les textes des modules partagés du moteur — `yield-motifs`,
+  `prix-depart-jours` (raisons et motifs), `yield-libelles-feries`,
+  `yield-niveau-periode` — **seront traduits en anglais et en espagnol, dans
+  un lot 3c séparé** : le 3b part en recette tel quel. Le 3c couvre tous les
+  écrans YieldFlow qui les affichent (Prédiction de prix, Événements,
+  Comparables, Synthèse), et vient après le lot du fil intégration qui crée
+  `yield-niveau-periode`. Avec lui, le moteur cessera d'être marqué dans
+  `tests/prix-i18n.test.js` : la page entière, en anglais et en espagnol, ne
+  montrera plus aucune phrase française.
+- **Guide et repères d'aide** (sixième élément de la remise, CLAUDE.md
+  « AIDE HÔTESMART ») : **sans objet pour le 3b** — aucune action, aucun
+  élément ni aucune étape du guide (section 31) ne change, seule la langue.
+  Les repères de « Prédiction de prix » et des autres écrans de ce fil
+  viennent dans un **lot dédié, juste après**.
+
 ### 10.2 Ce qui change
 
 | | avant (lot 3a) | après |
