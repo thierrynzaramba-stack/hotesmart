@@ -9,6 +9,10 @@
 // existant (/api/yield-prix). Aucune ecriture au calendrier, aucune poussee de
 // prix (tests/v2-marche-aucune-ecriture-calendrier.test.js).
 // ⚠ Fonctions PURES ; tout texte qui sort en HTML passe par ech().
+// ⚠ AUCUN `import` ICI : le module est chargé tel quel par trois bancs de test
+// (copie en .mjs hors du dépôt, `Function`, évaluation sans imports). Le nom
+// d'un événement dans la langue de l'hôte vient donc de la page, par
+// `L.nomEvenement` (shared/yield-noms-moteur.js, lot 3c).
 
 // ⚠ UN SEUL VOCABULAIRE A L'ECRAN (recette de Thierry, 6 octobre 2026) : les 5
 // tranches de YieldFlow. Le calcul garde ses noms (creux…pic) ; l'ecran ne
@@ -93,10 +97,13 @@ export function composerJours ({ prix, calendrier = [], existants = new Map() })
   for (const j of prix.jours) {
     const evs = evenementsDu(calendrier, j.date)
     const base = { date: j.date, type: j.type, niveau_base: j.niveau, source: j.source }
-    if (!j.niveau) { out.set(j.date, { ...base, statut: 'non_calcule', motif: 'aucune saison mesurée ce jour-là (trop peu de comparables qui changent leurs prix ont un prix, ou jour hors des saisons du marché)' }); continue }
+    // `motif_cle` : le même motif, pour l'écrire dans la langue de l'hôte
+    // (lot 3c). Un motif venu du SERVEUR (`c.motif`) n'en a pas : il reste dans
+    // la langue du serveur.
+    if (!j.niveau) { out.set(j.date, { ...base, statut: 'non_calcule', motif: 'aucune saison mesurée ce jour-là (trop peu de comparables qui changent leurs prix ont un prix, ou jour hors des saisons du marché)', motif_cle: 'aucune_saison' }); continue }
     const niveau = niveauAvecEvenements(j.niveau, evs)
     const c = caseDe(niveau, j.type)
-    if (!c || c.statut !== 'calcule') { out.set(j.date, { ...base, niveau, statut: 'non_calcule', motif: c && c.motif ? c.motif : 'case non calculée' }); continue }
+    if (!c || c.statut !== 'calcule') { out.set(j.date, { ...base, niveau, statut: 'non_calcule', motif: c && c.motif ? c.motif : 'case non calculée', motif_cle: c && c.motif ? null : 'case_non_calculee' }); continue }
     const exceptionnel = evs.some(e => { const f = effetEvenement(e); return f && f.exceptionnel })
     let p = c.strategies[prix.strategie]
     let surcroit = null
@@ -114,8 +121,13 @@ export function composerJours ({ prix, calendrier = [], existants = new Map() })
     }
     const tranche = exceptionnel ? EXCEPTIONNEL : trancheDuPrix(p, prix.cases, prix.strategie, niveau)
     // La SAISON de base (avant tout relevement) ; chaque evenement dit son effet.
+    // ⚠ DEUX FORMES DES MÊMES RAISONS (lot 3c). `raisons` : les phrases
+    // françaises d'avant, au caractère. `raisons_l` : les mêmes, en données —
+    // ce que `detailDepart` écrit dans la langue de l'hôte. Un test les tient
+    // ensemble : la forme française rendue depuis `raisons_l` est `raisons`.
     const raisons = [`saison ${TRANCHE[j.niveau] || j.niveau} (${NOM_SOURCE[j.source] || j.source})`]
-    if (j.type === 'weekend') raisons.push('week-end')
+    const raisonsL = [{ k: 'saison', niveau: j.niveau, source: j.source }]
+    if (j.type === 'weekend') { raisons.push('week-end'); raisonsL.push({ k: 'week_end' }) }
     for (const e of evs) {
       const f = effetEvenement(e)
       // Un jour Exceptionnel : un « +1 tranche » n'y fait plus rien, il ne se dit pas.
@@ -123,15 +135,20 @@ export function composerJours ({ prix, calendrier = [], existants = new Map() })
       // Un « +1 tranche » sur une saison deja au plus haut ne change rien : on le dit.
       const auPlusHaut = !exceptionnel && f && f.plus && j.niveau === 'pic'
       raisons.push(auPlusHaut ? `${e.nom} (déjà au plus haut)` : f && f.texte && !sansEffet ? `${e.nom} (${f.texte})` : e.nom)
+      const effet = auPlusHaut ? 'au_plus_haut' : f && f.texte && !sansEffet ? (f.exceptionnel ? 'declare' : 'plus_un') : null
+      raisonsL.push({ k: 'evenement', nom: e.nom, segment: e.segment || null, effet })
     }
     if (surcroit) {
       raisons.push(surcroit.ecart === null ? 'écart Haut → Très haut non mesurable : prix Très haut'
         : surcroit.ecart > 0 ? `majoré de ${surcroit.ecart} € (écart Haut → Très haut)${surcroit.plafonne ? ', plafonné au haut du marché' : ''}`
           : 'aucune majoration : Haut et Très haut au même prix, ou plafond du marché atteint')
+      raisonsL.push(surcroit.ecart === null ? { k: 'non_mesurable' }
+        : surcroit.ecart > 0 ? { k: 'majore', ecart: surcroit.ecart, plafonne: !!surcroit.plafonne }
+          : { k: 'aucune_majoration' })
     }
     const ex = existants.get(j.date)
     const ecart = Number.isFinite(ex) && ex > 0 ? { ecart_eur: Math.round(p - ex), ecart_pct: Math.round((p / ex - 1) * 100) } : { ecart_eur: null, ecart_pct: null }
-    out.set(j.date, { ...base, niveau, tranche, prix: p, raisons, ...ecart, statut: 'calcule' })
+    out.set(j.date, { ...base, niveau, tranche, prix: p, raisons, raisons_l: raisonsL, ...ecart, statut: 'calcule' })
   }
   return out
 }
@@ -151,13 +168,44 @@ const signe = v => (v > 0 ? `+${v}` : `${v}`)
 // dans l'info-bulle (survol) et dans le panneau de la ligne (toucher).
 export function detailDepart (jour, L = null) {
   if (!jour) return ''
-  if (jour.statut !== 'calcule') return L ? L.t('yp.depart_non_calcule', { motif: jour.motif }) : `Prix de départ non calculé : ${jour.motif}`
+  if (jour.statut !== 'calcule') {
+    if (!L) return `Prix de départ non calculé : ${jour.motif}`
+    const motif = MOTIFS_DEPART[jour.motif_cle] ? L.t(MOTIFS_DEPART[jour.motif_cle]) : jour.motif
+    return L.t('yp.depart_non_calcule', { motif })
+  }
   const ecart = jour.ecart_eur == null ? null
     : L ? L.t('yp.depart_ecart', { eur: L.eurosSigne(jour.ecart_eur), pct: L.pctSigne(jour.ecart_pct) })
       : `écart avec votre prix : ${signe(jour.ecart_eur)} € (${signe(jour.ecart_pct)} %)`
   const tete = L ? L.t('yp.depart_detail', { prix: L.euros(jour.prix), tranche: L.nomTranche(jour.tranche) })
     : `Prix de départ ${jour.prix} € · ${jour.tranche}`
-  return [tete, ...jour.raisons, ecart].filter(Boolean).join(' · ')
+  const raisons = L && Array.isArray(jour.raisons_l) ? jour.raisons_l.map(r => raisonEcrite(r, L)) : jour.raisons
+  return [tete, ...raisons, ecart].filter(Boolean).join(' · ')
+}
+
+// Une raison, dans la langue de l'écran (lot 3c). Les clés `yp.dr_*` portent,
+// en français, les phrases de `composerJours` au caractère.
+// Les clés en toutes lettres : un test vérifie que chaque clé yp.* sert.
+const SOURCES = { mesure: 'yp.dr_source_mesure', estime: 'yp.dr_source_estime', marche: 'yp.dr_source_marche' }
+const EFFETS = { au_plus_haut: 'yp.dr_ev_au_plus_haut', declare: 'yp.dr_ev_declare', plus_un: 'yp.dr_ev_plus_un' }
+const MOTIFS_DEPART = { aucune_saison: 'yp.dm_aucune_saison', case_non_calculee: 'yp.dm_case_non_calculee' }
+function raisonEcrite (r, L) {
+  const tranche = n => L.nomTranche(TRANCHE[n] || n)
+  if (r.k === 'saison') {
+    return L.t('yp.dr_saison', { tranche: tranche(r.niveau), source: SOURCES[r.source] ? L.t(SOURCES[r.source]) : r.source })
+  }
+  if (r.k === 'week_end') return L.t('yp.dr_week_end')
+  if (r.k === 'evenement') {
+    const nom = (typeof L.nomEvenement === 'function' && L.nomEvenement({ segment: r.segment, nom: r.nom })) || r.nom
+    return EFFETS[r.effet] ? L.t(EFFETS[r.effet], { nom }) : nom
+  }
+  const haut = tranche('favorable')
+  const tresHaut = tranche('pic')
+  if (r.k === 'non_mesurable') return L.t('yp.dr_non_mesurable', { haut, tres_haut: tresHaut })
+  if (r.k === 'majore') {
+    return L.t(r.plafonne ? 'yp.dr_majore_plafonne' : 'yp.dr_majore', { ecart: L.euros(r.ecart), haut, tres_haut: tresHaut })
+  }
+  if (r.k === 'aucune_majoration') return L.t('yp.dr_aucune_majoration', { haut, tres_haut: tresHaut })
+  return ''
 }
 
 // La cellule de la colonne « Prix de départ », ALLEGEE (recette de Thierry) : le

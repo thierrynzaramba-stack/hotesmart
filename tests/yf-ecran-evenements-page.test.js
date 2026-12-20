@@ -463,8 +463,21 @@ test('la table des fériés nomme les fériés en français ; l’égalité des 
   assert.equal(r.nomEvenement({ type: 'ferie', nom: 'Armistice 1918', cle: 'ferie:armistice_1918' }, fr.t, true), '11 novembre')
   assert.equal(r.nomEvenement({ type: 'pont', nom: 'Ascension', cle: 'pont:pont_ascension' }, fr.t, true), 'Pont de l’Ascension')
   assert.equal(r.nomEvenement({ type: 'week_end_prolonge', nom: 'Lundi de Pâques', cle: 'week_end_prolonge:lundi_de_paques' }, fr.t, true), 'Week-end de Pâques')
-  // Hors du français, la composition i18n.
-  assert.equal(r.nomEvenement({ type: 'pont', nom: 'Ascension', cle: 'pont:pont_ascension' }, fr.t, false), 'yfe.nom_pont{"nom":"Ascension"}')
+  // Hors du français, la MÊME table par le dictionnaire (lot 3c, décision de
+  // Thierry du 20 décembre 2026 « avec les noms ») ; un férié que la table ne
+  // connaît pas garde la composition i18n d'avant.
+  const fs = require('node:fs')
+  const dico = l => JSON.parse(fs.readFileSync(path.join(__dirname, '..', `shared/i18n/${l}.json`), 'utf8'))
+  const vraiT = d => (k, v = {}) => (k in d ? d[k].replace(/\{(\w+)\}/g, (x, n) => (n in v ? v[n] : x)) : k)
+  const en = vraiT(dico('en'))
+  const es = vraiT(dico('es'))
+  assert.equal(r.nomEvenement({ type: 'pont', nom: 'Ascension', cle: 'pont:pont_ascension' }, en, false), 'Ascension bridge day')
+  assert.equal(r.nomEvenement({ type: 'pont', nom: 'Ascension', cle: 'pont:pont_ascension' }, es, false), 'Puente de la Ascensión')
+  assert.equal(r.nomEvenement({ type: 'week_end_prolonge', nom: 'Lundi de Pâques', cle: 'week_end_prolonge:lundi_de_paques' }, en, false), 'Easter weekend')
+  assert.equal(r.nomEvenement({ type: 'ferie', nom: 'Armistice 1918', cle: 'ferie:armistice_1918' }, es, false), '11 de noviembre')
+  assert.equal(r.nomEvenement({ type: 'vacances_zone', nom: 'Vacances de Noël', cle: 'vacances_zone_du_bien:noel' }, en, false), 'Christmas holidays — your zone')
+  assert.equal(r.nomEvenement({ type: 'commercial', nom: 'Saint-Valentin', cle: 'commercial:saint_valentin' }, es, false), 'San Valentín')
+  assert.equal(r.nomEvenement({ type: 'pont', nom: 'Fête inconnue', cle: 'pont:pont_fete_inconnue' }, fr.t, false), 'yfe.nom_pont{"nom":"Fête inconnue"}')
 })
 
 test('LE TEST QUI COMPTE (règles V5) : aucun hexa dans la page, le rendu et la feuille ; chaque clé yfe existe en fr, en et es', () => {

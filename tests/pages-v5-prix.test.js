@@ -12,7 +12,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { monterPage, evaluerModule } = require('./outils/banc-page.js')
+const { monterPage, evaluerModule, modulesDuMoteur } = require('./outils/banc-page.js')
 
 const RACINE = path.join(__dirname, '..')
 const lire = (p) => fs.readFileSync(path.join(RACINE, p), 'utf8')
@@ -42,7 +42,7 @@ function injecteur ({ compte = null, journalCalendrier = [], calendrier = null, 
       ...mod('shared/page-outil.js'),
       ...mod('shared/yieldflow-onglets.js'),
       ...mod('shared/biens-vivants.js'),
-      ...mod('shared/yield-motifs.js'),
+      ...modulesDuMoteur(w),
       ...mod('shared/prix-depart-jours.js'),
       supabase,
       requireAuth: async () => { journal.auth.push('requireAuth'); return SESSION },

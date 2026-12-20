@@ -188,7 +188,8 @@
   import { initErrorHandler } from '/shared/error-handler.js'
   import { monterCoquille, tHtml, brut, jourIso, moisIso } from '/shared/page-outil.js'
   import { monterOngletsYieldFlow } from '/shared/yieldflow-onglets.js'
-  import { motif, nomSegment, refus, MOTIFS, DRAPEAUX_ECRAN, NIVEAUX_REFERENCE } from '/shared/yield-motifs.js'
+  import { motif, nomSegment, refus, drapeau, niveauReference } from '/shared/yield-motifs.js'
+  import { nomDuMoteur } from '/shared/yield-noms-moteur.js'
 
   initErrorHandler()
 
@@ -224,7 +225,7 @@
   // ⚠ LE COEUR DE L'ECRAN. Une valeur absente ne rend JAMAIS une chaine vide :
   // elle rend le motif, lisible, avec son explication en infobulle.
   function badgeMotif (code, classe = '') {
-    const m = motif(code)
+    const m = motif(code, t)
     if (!m) return ''
     const cl = m.inconnu ? 'inconnu' : classe
     return `<span class="yf-motif ${cl}" title="${ech(m.quoi)}">${ech(m.titre)}</span>`
@@ -238,7 +239,7 @@
   // donc pas dans `MOTIFS` — le test des traductions orphelines a raison de
   // les y refuser — mais ils s'affichent exactement pareil.
   function badgeEcran (code) {
-    const d = DRAPEAUX_ECRAN[code]
+    const d = drapeau(code, t)
     if (!d) return ''
     return `<span class="yf-motif estime" title="${ech(d.quoi)}">${ech(d.titre)}</span>`
   }
@@ -594,7 +595,7 @@
         body: JSON.stringify({ property_id: bienAffiche, debut, fin, motif })
       })
       const data = await r.json()
-      if (!r.ok) { retourExc(refus(data?.error), true); return }
+      if (!r.ok) { retourExc(refus(data?.error, t), true); return }
       // Le rechargement complet EST la preuve : les chiffres changent.
       const rendu = await charger()
       retourExc(t(rendu ? 'yfs.exc_declaree' : 'yfs.exc_declaree_sans_rafraichir'), !rendu)
@@ -622,7 +623,7 @@
         headers: { Authorization: `Bearer ${session.access_token}`, ...enteteCompte() }
       })
       const data = await r.json()
-      if (!r.ok) { retourExc(refus(data?.error), true); return }
+      if (!r.ok) { retourExc(refus(data?.error, t), true); return }
       const rendu = await charger()
       retourExc(t(rendu ? 'yfs.exc_supprimee' : 'yfs.exc_supprimee_sans_rafraichir'), !rendu)
     } catch (e) {
@@ -860,7 +861,7 @@
         // des deux seuils dans la page : si la règle change côté moteur,
         // l'écran diverge en silence — l'esprit exact de la règle 13.
         return `<tr>
-          <td>${ech(nomSegment(code))}</td>
+          <td>${ech(nomSegment(code, t))}</td>
           <td>${cell(eurosPrecis(v.valeur),
             v.non_calculable ? [v.non_calculable] : null)}</td>
           <td>${v.min == null ? '<span class="yf-inconnu">—</span>'
@@ -899,7 +900,7 @@
     const lignes = segs
       .sort((a, b) => b[1].nuits_datees - a[1].nuits_datees)
       .map(([code, v]) => `<tr>
-        <td>${ech(nomSegment(code))}</td>
+        <td>${ech(nomSegment(code, t))}</td>
         ${paliers.map(j => {
           const p = v.courbe.find(x => x.jours_avant === j)
           return `<td>${v.fiable && p && p.part_vendue != null
@@ -940,7 +941,7 @@
       // ⚠ LE NIVEAU DE REPLI SE NOMME, il ne se compte pas seulement — c'est
       // l'un des drapeaux demandés. `NIVEAUX_REFERENCE` était traduit, testé,
       // et jamais importé : seul un compteur nu survivait.
-      const niv = NIVEAUX_REFERENCE.segment_x_jour
+      const niv = niveauReference('segment_x_jour', t)
       const replis = p.jours_replies
         ? `<div class="yf-pied" title="${ech(niv.quoi)}">${th('yfs.jours_replies', { n: p.jours_replies, sur: p.jours_projetes, niveau: niv.titre.toLowerCase() })}</div>` : ''
       return `<tr>
@@ -1006,8 +1007,8 @@
     const lignes = ev.map(e => `<tr>
       <td>${ech(nomPeriode(e.debut))}${e.fin !== e.debut ? ` → ${ech(nomPeriode(e.fin))}` : ''}</td>
       <td>${e.jours}</td>
-      <td>${ech(e.libelle || nomSegment(e.detail))}</td>
-      <td>${ech(nomSegment(e.segment))}</td>
+      <td>${ech(nomDuMoteur({ segment: e.detail || e.segment, nom: e.libelle }, t) || nomSegment(e.detail, t))}</td>
+      <td>${ech(nomSegment(e.segment, t))}</td>
       <td>${e.zones_en_vacances ? ech(e.zones_en_vacances.join(', ')) : ''}</td>
     </tr>`).join('')
     return bloc(th('yfs.evenements'), th('yfs.evenements_sous'),

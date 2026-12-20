@@ -148,6 +148,12 @@ function injecter (w, journal, supabase) {
     const fichier = require('path').join(RACINE, m)
     if (require('fs').existsSync(fichier)) Object.assign(yieldFlow, evaluerExige(w, m, {}))
   }
+  // Les noms du moteur (lot 3c) importent la table des fériés et `cleCourte` :
+  // leurs dépendances, passées à la main.
+  if (require('fs').existsSync(require('path').join(RACINE, 'shared/yield-noms-moteur.js'))) {
+    const { titreFerie, titrePont, titreWeekEnd, cleCourte } = yieldFlow
+    Object.assign(yieldFlow, { nomDuMoteur: evaluerExige(w, 'shared/yield-noms-moteur.js', { titreFerie, titrePont, titreWeekEnd, cleCourte }).nomDuMoteur })
+  }
   delete yieldFlow.default
   const { renderSidebar } = evaluerExige(w, 'components/sidebar.js', {
     getUser, signOut, supabase, CONFIG, sansArchives, renderOnboardingBanner, ...cc

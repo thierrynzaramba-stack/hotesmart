@@ -390,6 +390,9 @@ vouvoiement (*usted*). L'« étage » de l'appariement N-1 devient *tier* /
 
 ### 10.3 Hors champ, et dit
 
+- ⚠ **Levé par le lot 3c (§11)** pour les motifs, les segments, les noms des
+  périodes et les raisons du prix de départ. Ce qui suit reste vrai pour les
+  phrases écrites par le SERVEUR.
 - **Ce que le moteur écrit reste en français** (décision du 20 décembre) :
   titres et explications des motifs (`shared/yield-motifs.js`), noms des
   segments (`nomSegment`, `n.libelle`), résumés et détails des couches, résumés
@@ -695,3 +698,136 @@ Mes essais sont dans `/tmp/rv-prix/` : extraction de main et de la branche par `
 - Le lot n'ajoute aucune écriture, aucun endpoint, aucune garde contournée, et ne touche ni `api/` ni `lib/`.
 
 Constats de sécurité : 0
+
+## 11. Lot 3c : ce que le moteur écrit, dans la langue de l'hôte
+
+Branche `yieldflow-moteur-i18n`, partie de `main` `5fd45f79`. Fil logements.
+
+### 11.1 Les décisions de Thierry (20 décembre 2026)
+
+1. **Traduire les textes du moteur** qui s'affichent dans les écrans : motifs
+   (`shared/yield-motifs.js`), noms des fériés (`shared/yield-libelles-feries.js`),
+   raisons du prix de départ (`shared/prix-depart-jours.js`). « Fait le » :
+   les trois modules disponibles maintenant ; `yield-niveau-periode` plus tard,
+   quand le lot intégration du fil YieldFlow l'aura créé.
+2. **« Oui, avec les noms »** : les noms que le moteur envoie (vacances, dates
+   commerciales, fériés, ponts, week-ends prolongés) sont traduits aussi.
+3. **« Oui, comme Événements »** : en français, la Prédiction de prix écrit les
+   noms comme Événements (« Pont de l’Ascension », « Week-end de Pâques »),
+   plus les noms bruts (« pont Ascension », « week-end prolongé (Lundi de
+   Pâques) »).
+4. **« Oui, aligner aussi »** : même alignement sur Tarification dynamique.
+
+### 11.2 Ce qui change
+
+- **Le français des modules reste la SOURCE.** Chaque fonction accepte un `t`
+  facultatif ; sans lui, le rendu d'avant au caractère. Une clé absente d'un
+  dictionnaire retombe sur le français, jamais sur la clé. `fr.json` porte la
+  copie exacte, tenue par `tests/yield-moteur-i18n.test.js`.
+- **271 clés par langue** : `ymt`/`ymq` (titre, explication des motifs et des
+  drapeaux d'écran), `ymnt`/`ymnq` (niveaux de référence), `ymr` (refus),
+  `yms` (segments), `ym.*` (repli), `ymf`/`ymfa` (fériés : nom, forme
+  après « Week-end »/« Pont », compositions), `ymv`/`ymvc` (vacances : nom
+  entier, nom court), `ymc` (dates commerciales), `yp.dr_*`/`yp.dm_*`
+  (raisons et motifs du prix de départ).
+- **Nouveau module `shared/yield-noms-moteur.js`** : `nomDuMoteur({ segment,
+  nom }, t)` écrit un nom posé par le moteur (`libelle` d'une nuit, `nom`
+  d'une entrée du calendrier) selon son segment. Un événement de l'hôte
+  (`evenement:…`) garde le nom tapé ; un nom inconnu reste tel quel.
+- **Prix de départ** : `composerJours` garde ses phrases françaises
+  (`raisons`) et y ajoute les mêmes en données (`raisons_l`, `motif_cle`) ;
+  `detailDepart` les écrit dans la langue de l'écran. Le module reste sans
+  `import` (trois bancs de test le chargent tel quel) : le nom d'un événement
+  lui vient de la page (`L.nomEvenement`).
+- **Prédiction de prix** : motifs, segments, refus et noms par le
+  dictionnaire ; en-tête de groupe et infobulle du pont par `nomDuMoteur`.
+- **Tarification dynamique** : motifs, drapeaux, niveau de référence, refus,
+  segments et la colonne des périodes, idem.
+- **Ce qui fait bouger vos prix** : les motifs s'affichent dans les trois
+  langues (avant : en français seulement, rien ailleurs) ; hors du français,
+  les noms passent par la même table via le dictionnaire. **En français,
+  rien ne bouge** : la table seule, sans dictionnaire, comme avant.
+
+### 11.3 Hors champ, et dit
+
+- **Les phrases écrites par le SERVEUR restent en français** : résumés et
+  détails des couches, résumés des preuves (`p.resume`), position empruntée,
+  message et motif du prix de départ venus de l'API (« données
+  insuffisantes »), messages d'erreur (`d.error`, `d.raison`, `d.message`),
+  avertissements du marché (`a.phrase`). **Dette à numéroter par le chef de
+  file.**
+- **`shared/yield-niveau-periode.js`** : absent de `main`, il viendra avec le
+  lot intégration du fil YieldFlow ; sa traduction suivra (décision 1).
+
+### 11.4 Inventaire
+
+Tout est conservé. Changent seulement, en français : les noms des ponts,
+fériés et week-ends prolongés sur la Prédiction de prix et Tarification
+dynamique (décisions 3 et 4), et le détail d'un segment de vacances
+« Pont de l'ascension » qui prend sa majuscule (« Pont de l'Ascension »).
+
+### 11.5 Case performance
+
+1. Un écran = un endpoint : **sans objet**, aucun appel réseau ajouté.
+2. à 4. et 6. : sans objet (aucun endpoint, aucun cache, aucune lecture).
+5. Fichiers statiques, `main` `5fd45f79` → la branche (octets ; gzip -9) :
+
+   | | avant | après | écart | gzip avant → après |
+   |---|---|---|---|---|
+   | `fr.json` | 265 656 | 292 385 | +26 729 | 71 172 → 77 803 (+6 631) |
+   | `en.json` | 246 971 | 271 781 | +24 810 | 67 872 → 74 179 (+6 307) |
+   | `es.json` | 261 607 | 287 647 | +26 040 | 71 053 → 77 629 (+6 576) |
+   | `yield-noms-moteur.js` (nouveau) | — | 5 548 | +5 548 | — → 2 308 |
+   | `yield-motifs.js` | 28 552 | 31 964 | +3 412 | 8 955 → 10 125 |
+   | `yield-libelles-feries.js` | 5 539 | 8 149 | +2 610 | 2 484 → 3 473 |
+   | `prix-depart-jours.js` | 11 837 | 15 009 | +3 172 | 4 813 → 5 822 |
+   | `yield-evenements-rendu.js` | 99 837 | 100 614 | +777 | 30 234 → 30 646 |
+   | `prix.html` | 140 854 | 141 394 | +540 | 43 370 → 43 584 |
+   | `index.html` | 64 549 | 64 671 | +122 | 19 927 → 19 966 |
+   | `evenements.html` | 71 172 | 71 266 | +94 | 20 964 → 21 015 |
+
+   Un module statique de plus sur les trois écrans (`yield-noms-moteur.js`,
+   2,3 Ko compressés), servi comme les autres modules `shared/`.
+7. Budget : `tests/budget-ecran.test.js` inchangé (mêmes appels d'API).
+8. Mesure AVANT / APRÈS : à la recette, production contre staging.
+
+### 11.6 La parité du français
+
+Mesurée sur les 153 photos des scénarios de la Prédiction de prix, arbre
+`main` `5fd45f79` contre la branche (mêmes scénarios, qui portent désormais
+des noms réels du moteur) : **3 écarts distincts, tous voulus** (décision 3) —
+« pont Ascension » → « Pont de l’Ascension » dans l'en-tête de groupe (105
+photos), dans l'infobulle du jour de pont (105) et dans les raisons du prix
+de départ (6). Les raisons du prix de départ, rendues en français par le
+dictionnaire, sont au caractère les phrases d'avant (test dédié).
+
+### 11.7 Preuves
+
+- `tests/yield-moteur-i18n.test.js` (13 tests) : copie exacte du français,
+  trois langues et mêmes variables, aucune clé orpheline, couverture des 11
+  fériés du moteur, des 3 dates commerciales et des 6 noms de vacances
+  officiels, rendu sans `t`, toutes les formes de raison du prix de départ,
+  noms du moteur dans les trois langues, et l'écran Événements monté en fr,
+  en et es.
+- `tests/prix-i18n.test.js` : le moteur n'est plus marqué ; le test des
+  crochets juge aussi ses textes, et l'anglais et l'espagnol jugent le détail
+  du prix de départ entier.
+- `tests/integration-v5-lot-2.test.js` : Tarification dynamique montée dans
+  les trois langues avec des noms réels du moteur.
+- `tests/yf-ecran-evenements-page.test.js` : l'assertion « hors du français,
+  la composition i18n » devient la traduction décidée.
+- **Contre-épreuve** (arbre `main` extrait par `git archive`) : les 18 tests
+  neufs ou changés rougissent ; les tests montés rougissent pour leur cause
+  (« fr : « Pont de l’Ascension » », « en : « Christmas holidays » » avec les
+  dictionnaires de la branche et le code de `main`).
+- Suite complète : **11 805 / 11 805** à l'heure réelle.
+
+### 11.8 Mobile
+
+Sans objet : ces trois écrans n'ont pas de version mobile distincte.
+
+### 11.9 Guide et repères
+
+Sans objet : aucun élément d'écran ajouté, retiré ou renommé ; seuls des
+textes changent de langue.
+

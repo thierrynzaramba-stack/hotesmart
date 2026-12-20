@@ -167,9 +167,11 @@ const fmt = {
   t,
   money: (n) => I18n.money(n, 'EUR'),
   date: (d, o) => I18n.date(d, o),
-  // La table des fériés et celle des motifs du moteur n'existent qu'en français.
+  // En français, la table des fériés seule, sans dictionnaire ; ailleurs, la
+  // même table par le dictionnaire (lot 3c). Les motifs du moteur passent par
+  // le dictionnaire dans les trois langues.
   get francais () { return I18n.lang === 'fr' },
-  motif: (code) => (I18n.lang === 'fr' ? motif(code) : null)
+  motif: (code) => motif(code, t)
 }
 const jourLong = jourLongPar(fmt.date)
 const dateLocale = (iso) => { const [a, m, j] = String(iso).split('-').map(Number); return new Date(a, m - 1, j) }
