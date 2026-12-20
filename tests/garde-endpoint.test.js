@@ -526,6 +526,70 @@ test('« rien_signalé » n\'est pas un retour à montrer', async () => {
   assert.strictEqual(res.body.menages[0].retour, null)
 })
 
+// ─── Les étoiles de propreté (spec-avis-proprete-etoiles.md) ──────────────
+
+const AVIS_ETOILES = (o = {}) => ({ menage_id: 'men-1', booking_uid: 'b1', property_id_ref: BIEN,
+  ai_clean_excerpt: null, content_public: 'très bon séjour', content_private: null,
+  verdict_source: 'auto', ota: 'airbnb', is_hidden: false, ...o })
+
+test('un avis NEUTRE NOTÉ est servi : ses étoiles, sans verdict qui parle', async () => {
+  // 4 étoiles, c'est « un défaut relevé » (décision de Thierry du 20 décembre
+  // 2026) : les étoiles s'affichent dans tous les cas.
+  const { handler } = preparer({ liaisons: [LIAISON()], menages: [MENAGE({ departure_date: HIER })],
+    avis: [AVIS_ETOILES({ ai_clean_verdict: 'rien_signale', score_clean: 8 })] })
+  const res = reponse()
+  await handler(get(PASSE), res)
+  const r = res.body.menages[0].retour
+  assert.strictEqual(r.verdict, 'rien_signale')
+  assert.strictEqual(r.etoiles, 4)
+  assert.strictEqual(r.extrait, null)
+})
+
+test('un retour qui parle porte aussi ses étoiles', async () => {
+  const { handler } = preparer({ liaisons: [LIAISON()], menages: [MENAGE({ departure_date: HIER })],
+    avis: [AVIS_ETOILES({ ai_clean_verdict: 'positif', score_clean: 10, ai_clean_excerpt: 'impeccable', content_public: 'impeccable' })] })
+  const res = reponse()
+  await handler(get(PASSE), res)
+  assert.strictEqual(res.body.menages[0].retour.verdict, 'positif')
+  assert.strictEqual(res.body.menages[0].retour.etoiles, 5)
+})
+
+test('un neutre noté ne masque JAMAIS un vrai retour du même séjour — dans les deux ordres', async () => {
+  // Un avis OTA neutre (4 étoiles) et une détection confirmée dans les messages :
+  // la remarque se voit, et garde les étoiles de l'avis OTA.
+  const neutre = AVIS_ETOILES({ ai_clean_verdict: 'rien_signale', score_clean: 8 })
+  const detection = { menage_id: 'men-1', booking_uid: 'b1', property_id_ref: BIEN, ai_clean_verdict: 'remarque',
+                      ai_clean_excerpt: 'la douche', content_public: 'la douche', content_private: null, verdict_source: 'auto' }
+  for (const avis of [[neutre, detection], [detection, neutre]]) {
+    const { handler } = preparer({ liaisons: [LIAISON()], menages: [MENAGE({ departure_date: HIER })], avis })
+    const res = reponse()
+    await handler(get(PASSE), res)
+    const r = res.body.menages[0].retour
+    assert.strictEqual(r.verdict, 'remarque')
+    assert.strictEqual(r.extrait, 'la douche')
+    assert.strictEqual(r.etoiles, 4, 'les étoiles de l\'avis OTA restent')
+  }
+})
+
+test('pas d\'étoiles sur un avis masqué, ni hors Airbnb : le neutre reste sans retour', async () => {
+  for (const o of [{ is_hidden: true, score_clean: 10 }, { ota: 'booking', score_clean: 10 }, { score_clean: 0 }]) {
+    const { handler } = preparer({ liaisons: [LIAISON()], menages: [MENAGE({ departure_date: HIER })],
+      avis: [AVIS_ETOILES({ ai_clean_verdict: 'rien_signale', ...o })] })
+    const res = reponse()
+    await handler(get(PASSE), res)
+    assert.strictEqual(res.body.menages[0].retour, null, JSON.stringify(o))
+  }
+})
+
+test('la lecture des avis demande la note, l\'OTA et le masquage', async () => {
+  const { handler, etat } = preparer({ liaisons: [LIAISON()], menages: [MENAGE({ departure_date: HIER })],
+    avis: [AVIS_ETOILES({ ai_clean_verdict: 'rien_signale', score_clean: 8 })] })
+  await handler(get(PASSE), reponse())
+  const lecture = etat.lectures.find(a => a.table === 'ota_reviews')
+  const cols = String(lecture.cols).split(',').map(c => c.trim())
+  for (const col of ['score_clean', 'ota', 'is_hidden']) assert.ok(cols.includes(col), col)
+})
+
 test('un extrait venu du PRIVÉ est étiqueté « retour privé »', async () => {
   // ⚠ La règle est « privé dès qu'il n'est pas certainement public » : un extrait
   // à cheval sortait sinon comme public, et l'hôte lisait sur son planning une
@@ -931,7 +995,7 @@ test('la grille reste DENSE : le retour de propreté n\'y est pas en pavé', asy
   // Transposé sur la page V5 (étape 4).
   const front = require('node:fs').readFileSync(require('node:path')
     .join(__dirname, '..', 'pages/menages.html'), 'utf8')
-  const i = front.indexOf('const retour = (e === \'fait\' && m.retour)')
+  const i = front.indexOf('const retour = (e === \'fait\' && retourParle(m.retour))')
   assert.ok(i > 0, 'la case sait montrer un retour')
   const grille = front.slice(i, i + 600)
   assert.ok(!grille.includes('extrait'), 'pas d\'extrait dans la case')

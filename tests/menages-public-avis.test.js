@@ -189,7 +189,7 @@ test('la réponse contient bien ce qu\'elle DOIT contenir', async () => {
   assert.strictEqual(res.body.autorise, true)
   assert.strictEqual(res.body.avis.length, 1)
   assert.deepStrictEqual(Object.keys(res.body.avis[0]).sort(),
-    ['bien', 'bienNom', 'extrait', 'id', 'prive', 'recuLe', 'sejourDebut', 'sejourFin', 'verdict'])
+    ['bien', 'bienNom', 'etoiles', 'extrait', 'id', 'prive', 'recuLe', 'sejourDebut', 'sejourFin', 'verdict'])
   assert.strictEqual(res.body.avis[0].extrait, 'la bouilloire n\'était pas propre')
   assert.strictEqual(res.body.avis[0].bienNom, 'Colomiers')
   assert.ok(res.body.ratio, 'le ratio doit être présent')
@@ -235,6 +235,37 @@ test('la requête ne SÉLECTIONNE pas les colonnes interdites', async () => {
   // `content_public` EST sélectionné — il sert à décider de l'étiquette côté
   // serveur — mais il ne sort pas (test précédent).
   assert.ok(lecture.colonnes.includes('content_public'))
+})
+
+// ─── Les étoiles de propreté (spec-avis-proprete-etoiles.md) ───────────────
+
+test('les étoiles de propreté d\'un avis Airbnb sortent — le nombre seul, jamais la note brute', async () => {
+  preparer({ avis: [{ ...AVIS_BASE, ota: 'airbnb', score_clean: 8, is_hidden: false, ai_clean_verdict: 'rien_signale', ai_clean_excerpt: null }] })
+  const handler = require('../api/menages-public')
+  const res = reponse()
+  await handler(req({ detail: '1' }), res)
+  assert.strictEqual(res.body.avis[0].etoiles, 4)
+  assert.strictEqual(res.body.avis[0].verdict, 'rien_signale')
+  assert.ok(!JSON.stringify(res.body).includes('score_clean'))
+})
+
+test('pas d\'étoiles hors Airbnb, ni sur un avis masqué', async () => {
+  for (const extra of [{ ota: 'booking', score_clean: 10 }, { ota: 'airbnb', score_clean: 10, is_hidden: true },
+                       { ota: 'airbnb', score_clean: null }]) {
+    preparer({ avis: [{ ...AVIS_BASE, ...extra }] })
+    const handler = require('../api/menages-public')
+    const res = reponse()
+    await handler(req({ detail: '1' }), res)
+    assert.strictEqual(res.body.avis[0].etoiles, null, JSON.stringify(extra))
+  }
+})
+
+test('la liste lit la note de propreté, l\'OTA et le masquage', async () => {
+  const journal = preparer({})
+  const handler = require('../api/menages-public')
+  await handler(req({ detail: '1' }), reponse())
+  const lecture = journal.filter(j => j.table === 'ota_reviews' && j.colonnes && !j.head && j.colonnes.includes('ai_clean_excerpt')).pop()
+  for (const col of ['score_clean', 'ota', 'is_hidden']) assert.ok(lecture.colonnes.includes(col), col)
 })
 
 // ─── L'étiquette « retour privé », les trois cas ───────────────────────────

@@ -46,6 +46,7 @@ const menageHote = require('../lib/cleaning/menage-hote')
 const { archivesEpuisees } = require('../lib/biens-vivants')
 const { isActiveStatus } = require('../lib/bookings-snapshot-status')
 const traductionAvis = require('../lib/avis/traduction')
+const { etoilesProprete } = require('../lib/avis/etoiles-proprete')
 let repliTraductionDit = false
 
 // ⚠ UNE VALIDATION NE VAUT QUE POUR QUI L'A POSEE. Un menage change de main —
@@ -470,7 +471,9 @@ module.exports = async function handler (req, res) {
         // ne partent jamais au front. C'est la meme regle que la PWA prestataire.
         // ⚠ LA TRADUCTION EST EMBARQUEE DANS LA MEME LECTURE (aucune requete de
         // plus) ; avant la migration du 11 novembre 2026, on relit sans.
-        .select('menage_id, ai_clean_verdict, ai_clean_excerpt, content_private, content_public, verdict_source'
+        // `ota`, `score_clean` et `is_hidden` : les ETOILES DE PROPRETE d'Airbnb
+        // (spec-avis-proprete-etoiles.md), servies seules, jamais la note brute.
+        .select('menage_id, ai_clean_verdict, ai_clean_excerpt, content_private, content_public, verdict_source, ota, score_clean, is_hidden'
           + (traduite ? ', content, traduction:avis_traductions(empreinte, textes)' : ''))
         .eq('user_id', userId)
         // ⚠ `statut = 'confirme'` : c'est la VALIDATION HUMAINE. Une detection en
@@ -498,8 +501,24 @@ module.exports = async function handler (req, res) {
         // ⚠ « rien_signale » et un verdict absent ne s'affichent PAS : un menage
         // sans retour n'affiche rien du tout — pas de « pas encore d'avis », qui
         // remplirait l'ecran de vide et ferait douter d'un travail correct.
-        if (a.ai_clean_verdict !== 'positif' && a.ai_clean_verdict !== 'remarque') continue
+        // ⚠ SAUF UN AVIS NEUTRE QUI PORTE DES ETOILES DE PROPRETE : elles
+        // s'affichent dans tous les cas (decision de Thierry du 20 decembre
+        // 2026). 4 etoiles, c'est « un defaut releve » — l'hote doit le voir sur
+        // la fiche, sans pouce : ce n'est ni un compliment ni un reproche.
+        const etoiles = etoilesProprete(a)
+        const parlant = a.ai_clean_verdict === 'positif' || a.ai_clean_verdict === 'remarque'
+        if (!parlant && etoiles === null) continue
         const cle = String(a.menage_id)
+        if (!parlant) {
+          // Un neutre n'ecrase RIEN : il apporte seulement ses etoiles a un
+          // retour deja la, ou devient le retour s'il est seul.
+          const deja = avisParMenage[cle]
+          if (deja) { if (deja.etoiles == null) deja.etoiles = etoiles; continue }
+          avisParMenage[cle] = { verdict: 'rien_signale', extrait: null, extrait_traduit: null,
+                                 extrait_langue: null, prive: false,
+                                 humain: a.verdict_source === 'humain', etoiles }
+          continue
+        }
         // ⚠ DEUX AVIS PEUVENT PORTER SUR LE MEME SEJOUR : un avis OTA et une
         // detection dans les messages entrants, tous deux confirmes. Ecraser sans
         // arbitrage laissait l'ordre de PostgREST decider — une « remarque »
@@ -508,11 +527,16 @@ module.exports = async function handler (req, res) {
         // defaut la REMARQUE prime sur le compliment — on ne masque pas un
         // reproche par un eloge.
         const dejaLa = avisParMenage[cle]
-        if (dejaLa) {
+        // Un neutre deja pose ne fait jamais obstacle : un vrai retour le remplace
+        // (ses etoiles, elles, sont gardees plus bas).
+        if (dejaLa && dejaLa.verdict !== 'rien_signale') {
           const prime = (a.verdict_source === 'humain' && !dejaLa.humain) ||
                         (a.ai_clean_verdict === 'remarque' && dejaLa.verdict !== 'remarque' &&
                          !dejaLa.humain)
-          if (!prime) continue
+          if (!prime) {
+            if (dejaLa.etoiles == null && etoiles !== null) dejaLa.etoiles = etoiles
+            continue
+          }
         }
         // L'extrait dans la langue de l'hote, s'il est ecrit dans une autre :
         // la traduction toute faite, verifiee a l'empreinte (jamais perimee).
@@ -531,7 +555,11 @@ module.exports = async function handler (req, res) {
           prive: extraitEstPrive(a),
           // Une requalification humaine se voit : l'hote doit savoir qu'il lit sa
           // propre correction, pas le verdict de la machine.
-          humain: a.verdict_source === 'humain'
+          humain: a.verdict_source === 'humain',
+          // Les etoiles de CET avis, sinon celles d'un avis du meme sejour deja lu
+          // (un avis OTA et une detection dans les messages peuvent coexister :
+          // seule la premiere porte une note).
+          etoiles: etoiles !== null ? etoiles : ((dejaLa && dejaLa.etoiles) ?? null)
         }
       }
     }

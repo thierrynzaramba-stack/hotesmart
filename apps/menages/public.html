@@ -763,6 +763,8 @@
                  border-radius: var(--radius-card); padding: 14px 16px; margin-bottom: 10px; }
     .avis-card.neg { border-left: 4px solid var(--danger); }
     .avis-card.pos { border-left: 4px solid var(--ok); }
+    .avis-card.neutre { border-left: 4px solid var(--line); }
+    .avis-etoiles { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; color: var(--text); }
     .avis-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
     .avis-meta svg { width: 13px; height: 13px; }
     .avis-meta .pos { color: var(--ok); }
@@ -3647,6 +3649,9 @@ if ("serviceWorker" in navigator && !APERCU) {
   // complet d'un avis — le serveur ne les envoie pas, et rien ici ne les demande.
   const POUCE_HAUT = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 21h4V9H2v12zM23 10a2 2 0 0 0-2-2h-6.3l1-4.6v-.3a1.5 1.5 0 0 0-.4-1L14 1 7.6 7.4A2 2 0 0 0 7 8.8V19a2 2 0 0 0 2 2h9a2 2 0 0 0 1.8-1.2l3-7.1c.1-.2.2-.5.2-.7v-2z"/></svg>'
   const POUCE_BAS  = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M22 3h-4v12h4V3zM1 14a2 2 0 0 0 2 2h6.3l-1 4.6v.3a1.5 1.5 0 0 0 .4 1L10 23l6.4-6.4a2 2 0 0 0 .6-1.4V5a2 2 0 0 0-2-2H6a2 2 0 0 0-1.8 1.2l-3 7.1c-.1.2-.2.5-.2.7v2z"/></svg>'
+  // L'etoile des notes de proprete (meme dessin que i-review de shared/icons.svg,
+  // en ligne : cette page doit tenir hors ligne).
+  const ETOILE = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9Z"/></svg>'
 
   let avisCharge = false          // la liste a deja ete chargee une fois
   // ⚠ DEUX ECRANS, PLUS TROIS ONGLETS. Le calendrier est la page ; les avis sont
@@ -5851,7 +5856,10 @@ if ("serviceWorker" in navigator && !APERCU) {
     // ne lui apprend rien et noierait les autres. Le ratio, lui, garde le total
     // reel — et le libelle dit lequel est lequel, pour qu'aucun des deux
     // chiffres ne se lise a la place de l'autre.
-    const parlants = avis.filter(a => a.verdict === 'positif' || a.verdict === 'remarque')
+    // ⚠ UN AVIS NEUTRE QUI PORTE DES ETOILES DE PROPRETE LUI PARLE AUSSI : ses
+    // etoiles s'affichent dans tous les cas (decision de Thierry du 20 decembre
+    // 2026) — 4 etoiles, c'est un defaut releve, qu'elle doit pouvoir situer.
+    const parlants = avis.filter(a => a.verdict === 'positif' || a.verdict === 'remarque' || etoilesDe(a))
 
     document.getElementById('avis-etat').style.display = 'none'
     const ratio = document.getElementById('avis-ratio')
@@ -5957,8 +5965,18 @@ if ("serviceWorker" in navigator && !APERCU) {
     })
   }
 
+  // Les etoiles de proprete servies par le serveur (1 a 5), sinon null.
+  function etoilesDe (a) {
+    return Number.isInteger(a && a.etoiles) && a.etoiles >= 1 && a.etoiles <= 5 ? a.etoiles : null
+  }
+
   function ligneAvis (a) {
     const neg = a.verdict === 'remarque'
+    // ⚠ NI POUCE NI COULEUR POUR UN NEUTRE : ses etoiles disent tout, et un
+    // pouce vert sur « 4 etoiles, un defaut releve » mentirait.
+    const neutre = !neg && a.verdict !== 'positif'
+    const etoiles = etoilesDe(a)
+    const sens = neg ? 'neg' : neutre ? 'neutre' : 'pos'
     const dateTxt = libelleDate(a)
     // Le nom du bien s'il est connu, sinon rien : l'identifiant provider brut
     // (« 287031 ») ne dit rien a personne.
@@ -5983,10 +6001,13 @@ if ("serviceWorker" in navigator && !APERCU) {
       ? echapper(a.extrait)
       : `<span class="avis-sans-detail">${neg
           ? 'Propreté signalée, sans détail rapporté par le voyageur.'
+          : neutre
+          ? 'Sans commentaire sur le ménage.'
           : 'Propreté saluée, sans commentaire détaillé.'}</span>`
-    return `<div class="avis-card ${neg ? 'neg' : 'pos'}">
+    return `<div class="avis-card ${sens}">
       <div class="avis-meta">
-        <span class="${neg ? 'neg' : 'pos'}">${neg ? POUCE_BAS : POUCE_HAUT}</span>
+        ${neutre ? '' : `<span class="${sens}">${neg ? POUCE_BAS : POUCE_HAUT}</span>`}
+        ${etoiles ? `<span class="avis-etoiles">${ETOILE}Propreté ${etoiles}/5</span>` : ''}
         ${dateTxt ? `<span>${echapper(dateTxt)}</span>` : ''}
         ${bien ? `<span>· ${echapper(bien)}</span>` : ''}
         ${a.prive ? '<span class="badge-prive">retour privé</span>' : ''}

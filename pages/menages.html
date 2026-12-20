@@ -450,14 +450,29 @@ function nomOu (p, defaut) {
 // « proposé, en attente » et « personne » dans le même rouge ; l'infobulle,
 // elle, les distingue — sinon elle annonçait « Personne pour le faire ·
 // Marie », deux affirmations contradictoires (revue de 742fa7f).
+// Un retour qui PARLE de propreté (pouce) — un neutre noté n'en a pas : il ne
+// porte que ses étoiles (spec-avis-proprete-etoiles.md).
+function retourParle (r) {
+  return !!r && (r.verdict === 'positif' || r.verdict === 'remarque')
+}
+function etoilesDuRetour (r) {
+  return r && Number.isInteger(r.etoiles) && r.etoiles >= 1 && r.etoiles <= 5 ? r.etoiles : null
+}
+// Le retour en mots, pour l'infobulle de la case : le pouce s'il parle, et les
+// étoiles dans tous les cas.
+function texteDuRetour (r) {
+  const etoiles = etoilesDuRetour(r)
+  return (retourParle(r) ? ' · ' + t(r.verdict === 'remarque' ? 'menages.retour_mauvais' : 'menages.retour_bon') : '')
+    + (etoiles ? ' · ' + t('menages.retour_etoiles', { n: etoiles }) : '')
+}
+
 function infobulle (m) {
   const qui = m.porteur || (m.proposeesA || [])[0] || null
   const e = etatPastille(m)
   const cle = (e === 'alerte' && (m.proposeesA || []).length) ? 'menages.tt_propose' : 'menages.tt_' + e
   // Un retour de propreté ne vit pas QUE dans la couleur du badge
   // (theme.css : « jamais la couleur seule »).
-  const retour = m.retour
-    ? ' · ' + t(m.retour.verdict === 'remarque' ? 'menages.retour_mauvais' : 'menages.retour_bon') : ''
+  const retour = texteDuRetour(m.retour)
   // Un ménage de l'hôte dit ce qu'il est : sans réservation, rien d'autre ne
   // le distingue d'un ménage de départ dans la case.
   const nature = m.hote && m.type ? t('menages.nature_' + m.type) + ' · ' : ''
@@ -718,7 +733,7 @@ function renderLignes (bien, g, menagesDuBien, trous) {
       // Même règle que l'ancien Planning de garde (GRAVITE, A.2).
       const m = ms.reduce((pire, x) => GRAVITE[etatPastille(x)] > GRAVITE[etatPastille(pire)] ? x : pire, ms[0])
       const e = etatPastille(m)
-      const retour = (e === 'fait' && m.retour)
+      const retour = (e === 'fait' && retourParle(m.retour))
         ? `<span class="men-mk__retour${m.retour.verdict === 'remarque' ? ' men-mk__retour--mauvais' : ''}" title="${esc(t(m.retour.verdict === 'remarque' ? 'menages.retour_mauvais' : 'menages.retour_bon'))}">${icone(m.retour.verdict === 'remarque' ? 'i-thumb-down' : 'i-thumb-up')}</span>` : ''
       const n = ms.length > 1 ? `<span class="men-mk__n">${ms.length}</span>` : ''
       // La coche « Vu » prend la place du pouce : l'un est sur un ménage fait,
@@ -806,6 +821,23 @@ function extraitDuRetour (r) {
     + '</div>'
 }
 
+// Le retour de propreté du séjour, dans la fiche du ménage.
+// Les étoiles de propreté s'affichent DANS TOUS LES CAS (décision de Thierry
+// du 20 décembre 2026) : sous le pouce quand l'avis parle de propreté, seules
+// quand il est neutre — jamais de pouce pour un neutre.
+function blocRetourFiche (r) {
+  const etoiles = etoilesDuRetour(r)
+  const ligneEtoiles = etoiles
+    ? `<p class="men-fiche__retour men-fiche__retour--etoiles">${icone('i-review')}<span>${esc(t('menages.retour_etoiles', { n: etoiles }))}</span></p>`
+    : ''
+  if (!retourParle(r)) return ligneEtoiles
+  return `<p class="men-fiche__retour${r.verdict === 'remarque' ? ' men-fiche__retour--mauvais' : ''}">
+         ${icone(r.verdict === 'remarque' ? 'i-thumb-down' : 'i-thumb-up')}
+         <span>${esc(t(r.verdict === 'remarque' ? 'menages.retour_mauvais' : 'menages.retour_bon'))}${
+           r.prive ? ' · ' + esc(t('menages.retour_prive')) : ''}</span>
+       </p>${ligneEtoiles}${r.extrait ? extraitDuRetour(r) : ''}`
+}
+
 function renderFiche () {
   const m = etat.fiche
   if (!m) return
@@ -813,13 +845,7 @@ function renderFiche () {
   const corps = $('[data-bind="fiche-corps"]')
   const qui = m.porteur ? nomOu(m.porteur, 'menages.sans_presta') : null
   const tour = (m.proposeesA || []).filter(Boolean)
-  const retour = m.retour
-    ? `<p class="men-fiche__retour${m.retour.verdict === 'remarque' ? ' men-fiche__retour--mauvais' : ''}">
-         ${icone(m.retour.verdict === 'remarque' ? 'i-thumb-down' : 'i-thumb-up')}
-         <span>${esc(t(m.retour.verdict === 'remarque' ? 'menages.retour_mauvais' : 'menages.retour_bon'))}${
-           m.retour.prive ? ' · ' + esc(t('menages.retour_prive')) : ''}</span>
-       </p>${m.retour.extrait ? extraitDuRetour(m.retour) : ''}`
-    : ''
+  const retour = blocRetourFiche(m.retour)
 
   // Deux ménages le même jour : on passe de l'un à l'autre.
   const v = etat.ficheVoisins

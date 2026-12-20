@@ -53,6 +53,8 @@ export const TEXTES_FR = {
   'avis.corrige': 'corrigé',
   'avis.corriger': 'Corriger ce classement',
   'avis.proprete_aria': 'Classement propreté',
+  'avis.proprete_etoiles': 'Propreté {n}/5',
+  'avis.proprete_etoiles_titre': 'Note de propreté donnée par le voyageur',
   'avis.v_positif': 'Propreté saluée',
   'avis.v_remarque': 'Remarque propreté',
   'avis.v_rien_signale': 'Propreté non évoquée',
@@ -260,6 +262,17 @@ function note (a, ctx) {
   return `<span class="avp-note">${ICONE('i-review', 'icon--fill')}${ECHAPPER(uneDecimale(a.note_sur_5, ctx.langue))}<span class="avp-note__sur"> / 5</span></span>`
 }
 
+// Les ETOILES DE PROPRETE d'Airbnb, a cote du classement, dans tous les cas —
+// y compris un avis neutre (decision de Thierry du 20 decembre 2026,
+// docs/specs/spec-avis-proprete-etoiles.md). Le serveur ne les rend que pour
+// un avis Airbnb visible et note : rien a deviner ici.
+function etoilesProprete (a, ctx) {
+  const n = a.etoiles_proprete
+  if (a.masque || !Number.isInteger(n) || n < 1 || n > 5) return ''
+  const { T } = ctx
+  return `<span class="avp-etoiles" title="${ECHAPPER(T('avis.proprete_etoiles_titre'))}">${ICONE('i-review', 'icon--fill')}${ECHAPPER(T('avis.proprete_etoiles', { n }))}</span>`
+}
+
 // Un texte long se replie a deux lignes, « Voir tout » le deplie.
 function texteRepliable (texte, cle, ctx) {
   const long = texte.length > 220
@@ -282,7 +295,7 @@ function blocSonAvis (a, ctx, cle) {
   const texte = a.texte || ''
   const tr = a.traduction || {}
   return `<div class="avp-son" data-trad-zone="${ECHAPPER(cle)}">`
-    + `<div class="avp-ligne"><span class="sr-only">${ECHAPPER(T('avis.son_avis'))}</span>${note(a, ctx)}${proprete(a, ctx)}</div>`
+    + `<div class="avp-ligne"><span class="sr-only">${ECHAPPER(T('avis.son_avis'))}</span>${note(a, ctx)}${proprete(a, ctx)}${etoilesProprete(a, ctx)}</div>`
     + mention(a.traduction, cle, T, ctx.langue)
     + (a.extrait ? paire(a.extrait, tr.extrait, (t) => `<p class="avp-extrait">« ${ECHAPPER(t)} »</p>`) : '')
     + (texte ? paire(texte, tr.public, (t, s) => texteRepliable(t, cle + s, ctx)) : `<p class="avp-gris">${ECHAPPER(T('avis.sans_texte'))}</p>`)
