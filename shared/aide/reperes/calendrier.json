@@ -1,0 +1,17 @@
+{
+  "ecran": "calendrier",
+  "reperes": [
+    {
+      "id": "calendrier.facture-envoyer",
+      "libelle": "le bouton « Envoyer le lien de facture » (« Renvoyer le lien » s'il est déjà parti), dans le bloc « Facture du voyageur » de la fiche de la réservation"
+    },
+    {
+      "id": "calendrier.facture-copier",
+      "libelle": "le bouton « Copier un lien », dans le bloc « Facture du voyageur » de la fiche de la réservation"
+    },
+    {
+      "id": "calendrier.facture-remplir",
+      "libelle": "le lien « Remplir à sa place » (« Modifier les coordonnées » une fois remplies), dans le bloc « Facture du voyageur » de la fiche de la réservation"
+    }
+  ]
+}

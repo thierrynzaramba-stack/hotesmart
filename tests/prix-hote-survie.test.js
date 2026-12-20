@@ -190,12 +190,16 @@ test('le compte des nuits a venir : table absente = 0, panne = null (« je ne sa
 })
 
 test('l ecran annonce « N nuits gardent votre prix » dans les deux confirmations, et l API ne montre la main que sur un bien pilote', () => {
+  // Pages V5, lot 3b : la phrase vit dans le dictionnaire, au pluriel ICU ;
+  // les deux confirmations l'emploient par sa clé.
   const page = sansCommentaires(lire('apps/yield/prix.html'))
-  assert.ok(page.includes("const phrasePrixHote = n => `${n} nuit${n > 1 ? 's' : ''} garde${n > 1 ? 'nt' : ''} votre prix YieldFlow`"), 'la phrase de la decision (a)')
+  const fr = JSON.parse(lire('shared/i18n/fr.json'))
+  assert.ok(fr['yp.des_prix_hote'].startsWith('{n, plural, one {# nuit garde votre prix YieldFlow') && fr['yp.des_prix_hote'].includes('other {# nuits gardent votre prix YieldFlow'), 'la phrase de la decision (a)')
+  assert.ok(fr['yp.act_prix_hote'].includes('{**# nuit garde votre prix YieldFlow.**') && fr['yp.act_prix_hote'].includes('{**# nuits gardent votre prix YieldFlow.**'))
   const conf = page.slice(page.indexOf('function confirmerBascule'), page.indexOf('const libelleFenetre'))
   const dem = page.slice(page.indexOf('function demanderFenetre'), page.indexOf('async function basculerPilote'))
-  assert.ok(conf.includes('phrasePrixHote(nuitsPrixHote)'), 'desactiver le dit')
-  assert.ok(dem.includes('phrasePrixHote(nuitsPrixHote)'), 'reactiver le dit')
+  assert.ok(conf.includes("t('yp.des_prix_hote', { n: nuitsPrixHote })"), 'desactiver le dit')
+  assert.ok(dem.includes("th('yp.act_prix_hote', { n: nuitsPrixHote })"), 'reactiver le dit')
   const charger = page.slice(page.indexOf('async function chargerPilote'), page.indexOf('function confirmerBascule'))
   assert.ok(charger.indexOf('nuitsPrixHote = null') < charger.indexOf('await fetch'), 'jamais le compte du logement precedent')
   assert.match(sansCommentaires(lire('api/yield-pilote.js')), /prix_hote: \{ nuits: nuitsPrixHote \}/, 'le GET porte le compte')
