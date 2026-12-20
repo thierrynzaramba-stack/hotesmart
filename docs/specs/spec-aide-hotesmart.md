@@ -24,9 +24,11 @@ circuit qui **reçoit** les questions, pannes et demandes d'évolution,
 | D6 | **Le guide est tenu à jour à chaque remise** : règle de remise transmise au chef de file (sixième élément « guide mis à jour » ou « guide : sans objet »). |
 | D7 | Découpage **par thème** : une seule IA par niveau, avec ses **outils** (N2) et ses **dossiers** (N3) rangés par thème. |
 | D8 | Retenu après l'avis du fil : en lot 1, **étapes écrites avec lien vers le bon écran** — pas de surlignage sur la page ; sur téléphone, la fenêtre se **réduit en barre** pendant le guidage ; boutons **« Ça vous a aidé ? Oui / Non »** et **« Écrire au fondateur »** ; l'IA dit **ce qu'elle a constaté dans HôteSmart**, jamais « j'ai vérifié » chez un canal qu'elle ne voit pas. |
+| D9 | **Hôtes et membres** seulement. Prestataires de ménage et voyageurs **plus tard** (confirme H1). |
+| D10 | **Pas d'e-mail de support.** Le ticket se crée **dans la fenêtre d'aide**, quand l'IA ne sait pas répondre (ou sur « Écrire au fondateur »). |
+| D11 | **Aucun délai de réponse annoncé.** La carte de ticket dit « Transmis, vous serez prévenu », sans date ni durée. |
 
-**Hypothèses (Thierry n'a pas tranché — à confirmer) :**
-- H1 — Qui écrit : **hôtes et membres** seulement. Prestataires de ménage et voyageurs plus tard.
+**Hypothèse (Thierry n'a pas tranché — à confirmer) :**
 - H2 — Découpage des lots du §6.
 
 ## 3. Les trois niveaux
@@ -99,10 +101,7 @@ Lecture des tickets : **fondateur seul**, par la même garde que l'espace fondat
 
 ## 9. Questions ouvertes pour Thierry
 
-- H1 : prestataires de ménage et voyageurs — quand ?
-- Les plafonds de coût (par compte et par jour, et par mois).
-- Le délai de réponse annoncé quand un ticket part au fondateur.
-- Un e-mail de support entrant (réutiliser le circuit e-mail entrant existant) — oui ou non.
+- Le plafond de coût : Thierry a dit « 1 euro » (20 décembre) — par compte et par jour, par compte et par mois, ou global par mois ?
 
 ## 10. Les repères de surlignage — convention commune à tous les fils
 
