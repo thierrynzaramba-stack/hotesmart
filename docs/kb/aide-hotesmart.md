@@ -91,6 +91,13 @@ elle-même s'appellent `data-aid-*` (sans e). La collision du 20 décembre 2026
   « Mes biens » n'existe plus depuis le lot Logements). Non vérifié écran par
   écran par ce lot : à reprendre par le fil calendrier. L'aide répondant
   depuis le guide, une section périmée lui fait donner de fausses étapes.
+- Relevés à la recette du 20 décembre 2026 (mineurs, non bloquants) :
+  après « Non », la fenêtre propose « Transmettre » alors que la demande est
+  déjà transmise juste en dessous ; la fiche de l'espace fondateur affiche
+  l'adresse deux fois quand le compte et l'auteur sont la même personne ; le
+  titre reste « Comptes hôtes » sur l'onglet Demandes d'aide.
+- L'e-mail de réponse n'a pas pu être vu en recette (staging n'envoie pas
+  d'e-mail) : à vérifier à la première réponse réelle en production.
 
 ## 5. La migration est en production avant le code (20 décembre 2026)
 
@@ -135,3 +142,23 @@ seulement l'existence des tables.
 dans l'adresse (`/project/<code>/sql`) ET le nom du projet dans l'en-tête de
 l'éditeur. Les deux éditeurs de Supabase se ressemblent au pixel près, et la
 production s'y appelle « thierrynzaramba-stack's Project ».
+
+## 6. Recette du lot 1 (20 décembre 2026, staging `f30125ec`)
+
+Avec Thierry, dans son Chrome, compte hôte de staging, page Calendrier :
+- le bouton « Aide » ouvre la fenêtre, qui reprend la conversation du jour ;
+  plus de clé brute au chargement (correctif `335852ad`, après une première
+  passe où la fenêtre ne s'ouvrait pas) ;
+- question connue (« Comment je bloque une nuit… ») : trois étapes justes,
+  « Bloquer les dates » existe dans le guide et dans le calendrier ;
+- question inconnue (export Excel des réservations) : l'IA le dit et transmet
+  d'elle-même, demande **E-0001**, idée d'évolution ;
+- « Non » puis « Transmettre » : la même demande est mise à jour, pas de
+  doublon ;
+- espace fondateur, « Demandes d'aide (1) » : file, compteurs, fiche avec la
+  conversation entière et le coût de chaque question (0,0013 $) ;
+- réponse envoyée depuis la fiche : demande « Répondu », la console dit
+  « E-mail NON parti » (staging n'envoie pas d'e-mail), et l'hôte lit la
+  « Réponse du fondateur » dans sa fenêtre, avec « Le fondateur vous a
+  répondu ».
+Coût mesuré d'une question : 0,001344 $ (11 819 tokens lus, 325 écrits).
