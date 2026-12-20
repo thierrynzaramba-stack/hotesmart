@@ -103,7 +103,7 @@
   .info:hover, .info:focus { color: var(--ink); outline: none; }
   /* L'infobulle s'ouvre au survol ET au focus : accessible au clavier. */
   .info:hover::after, .info:focus::after {
-    content: attr(data-aide); position: absolute; left: 50%; bottom: 130%;
+    content: attr(data-infobulle); position: absolute; left: 50%; bottom: 130%;
     transform: translateX(-50%); width: 230px; max-width: calc(100vw - 48px);
     box-sizing: border-box; padding: 8px 10px;
     background: var(--ink); color: var(--on-ink); border-radius: var(--radius-card);
@@ -1177,10 +1177,10 @@ function rendrePanneau () {
     const bloc = document.createElement('div'); bloc.className = 'dom'
     const g = document.createElement('div'); g.className = 'dom-name'
     const aide = t('reglages.dom_' + cle + '_aide')
-    // ⚠ `title` EN PLUS de `data-aide` : l'infobulle CSS est un confort de
+    // ⚠ `title` EN PLUS de `data-infobulle` : l'infobulle CSS est un confort de
     // survol, `title` est ce qui reste au doigt et au lecteur d'ecran. Pas de
     // `role="button"` : il annonçait huit boutons sans action.
-    g.innerHTML = `${esc(t('reglages.dom_' + cle))} <span class="info" role="note" title="${esc(aide)}" data-aide="${esc(aide)}"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-help"/></svg></span>`
+    g.innerHTML = `${esc(t('reglages.dom_' + cle))} <span class="info" role="note" title="${esc(aide)}" data-infobulle="${esc(aide)}"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-help"/></svg></span>`
     bloc.appendChild(g)
     bloc.appendChild(segment(brouillon[cle] || 'none',
       v => { brouillon[cle] = v; rendrePanneau() },
@@ -1205,7 +1205,7 @@ function rendreAcces () {
   // « Renouveler » est ICI, avec le lien : c'est la meme action vue par l'hote.
   const aideAcces = esc(t(edite.access_mode === 'lien' ? 'reglages.aide_acces_lien' : 'reglages.aide_acces_compte'))
   bloc.innerHTML = `<div class="bloc-titre">${esc(t('reglages.bloc_acces'))}
-      <span class="info" role="note" title="${aideAcces}" data-aide="${aideAcces}"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-help"/></svg></span>
+      <span class="info" role="note" title="${aideAcces}" data-infobulle="${aideAcces}"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-help"/></svg></span>
     </div>
     <div class="lien-box">
       <input class="f" id="f-lien" readonly value="${esc(lienAffiche)}" placeholder="${esc(t('reglages.lien_placeholder'))}">

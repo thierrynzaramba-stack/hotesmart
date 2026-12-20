@@ -1,0 +1,121 @@
+// tests/aide-reperes.test.js — LA COHÉRENCE DES REPÈRES D'AIDE.
+// Règle : CLAUDE.md « AIDE HÔTESMART » (décision de Thierry du 20 décembre
+// 2026). Spec : docs/specs/spec-aide-hotesmart.md §10. Règles :
+// lib/aide/reperes.js.
+//
+// ⚠ CE QUE CES TESTS GARDENT :
+//  1. chaque repère d'un catalogue est posé sur un élément de son écran, et
+//     chaque `data-aide` posé est au catalogue — le moteur ne surlignera jamais
+//     un élément qu'il ne connaît pas, ni un libellé sans élément ;
+//  2. `data-aide-cle` ne porte qu'une clé TECHNIQUE : jamais un nom, un
+//     montant, un code d'accès ni une clé de connexion ;
+//  3. l'espace `data-aide-*` est réservé : la collision du 20 décembre 2026
+//     (le TEXTE des infobulles de pages/settings.html dans `data-aide`) ne peut
+//     pas revenir ;
+//  4. chaque section du guide dit de quels écrans elle parle (`data-ecrans`) :
+//     c'est ce qui permet à l'aide de n'envoyer au modèle que les sections
+//     utiles.
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { verifier } = require('../lib/aide/reperes')
+const { lireSections } = require('../lib/aide/guide')
+
+const racine = path.join(__dirname, '..')
+const DOSSIERS = ['pages', 'apps', 'shared', 'components', 'core']
+
+function fichiers (dossier) {
+  const out = []
+  const abs = path.join(racine, dossier)
+  if (!fs.existsSync(abs)) return out
+  for (const e of fs.readdirSync(abs, { withFileTypes: true })) {
+    const rel = path.join(dossier, e.name)
+    if (e.isDirectory()) { if (e.name !== 'node_modules') out.push(...fichiers(rel)) } else out.push(rel)
+  }
+  return out
+}
+
+function depot () {
+  const tous = DOSSIERS.flatMap(fichiers).concat('index.html')
+  const sources = tous.filter(f => /\.(html|js)$/.test(f))
+    .map(f => ({ fichier: f, texte: fs.readFileSync(path.join(racine, f), 'utf8') }))
+  const catalogues = tous.filter(f => f.startsWith(path.join('shared', 'aide', 'reperes')) && f.endsWith('.json'))
+    .map(f => ({ fichier: f, texte: fs.readFileSync(path.join(racine, f), 'utf8') }))
+  const guide = fs.readFileSync(path.join(racine, 'pages/guide.html'), 'utf8')
+  return { sources, catalogues, guide, sections: lireSections(guide) }
+}
+
+test('LE DÉPÔT : catalogues, repères posés et guide sont cohérents', () => {
+  const d = depot()
+  assert.ok(d.sources.length > 100, 'le balayage voit bien le front')
+  assert.deepEqual(verifier(d), [])
+})
+
+test('le guide : chaque section porte data-ecrans (36 sections au 20 décembre 2026, au moins)', () => {
+  const { sections } = depot()
+  assert.ok(sections.length >= 36)
+  for (const s of sections) assert.ok(s.ecrans.length, `${s.id} sans data-ecrans`)
+})
+
+test('la collision du 20 décembre 2026 est soldée : les infobulles de Réglages lisent data-infobulle', () => {
+  const html = fs.readFileSync(path.join(racine, 'pages/settings.html'), 'utf8')
+  assert.ok(/content:\s*attr\(data-infobulle\)/.test(html), 'la feuille lit data-infobulle')
+  assert.equal((html.match(/data-infobulle="\$\{/g) || []).length, 2, 'les deux infobulles posent data-infobulle')
+  assert.ok(!/data-aide/.test(html), 'plus aucun data-aide dans Réglages')
+  const fiche = fs.readFileSync(path.join(racine, 'shared/logement-fiche.js'), 'utf8')
+  assert.ok(!/data-aide/.test(fiche), 'le data-aide sans valeur de la fiche logement est retiré')
+})
+
+// ─── Les règles, une par une, sur des fixtures ──────────────────────────────
+
+const CAT = (reperes, ecran = 'calendrier') => ({ fichier: `shared/aide/reperes/${ecran}.json`, texte: JSON.stringify({ ecran, reperes }) })
+const SRC = (texte, fichier = 'pages/calendrier.html') => ({ fichier, texte })
+const SECTION = { id: 'x', titre: 'X', ecrans: ['calendrier'], texte: '' }
+
+test('règles : un repère cohérent passe', () => {
+  const p = verifier({
+    catalogues: [CAT([{ id: 'calendrier.case-jour', libelle: 'la case d’un jour', cle: 'bien|date' }])],
+    sources: [SRC('<div class="c" data-aide="calendrier.case-jour" data-aide-cle="${b.ref}|${jour}">')],
+    guide: '<li data-repere="calendrier.case-jour">Touchez la case</li>',
+    sections: [SECTION]
+  })
+  assert.deepEqual(p, [])
+})
+
+test('règles : chaque défaut est nommé', () => {
+  const cas = [
+    [{ catalogues: [CAT([{ id: 'calendrier.a', libelle: 'a' }])], sources: [] }, /posé sur aucun élément/],
+    [{ catalogues: [], sources: [SRC('<b data-aide="calendrier.a">')] }, /absent des catalogues/],
+    [{ catalogues: [CAT([{ id: 'calendrier.a', libelle: 'a' }])], sources: [SRC('<b data-aide="${id}">'), SRC('<b data-aide="calendrier.a">')] }, /en toutes lettres/],
+    [{ catalogues: [CAT([{ id: 'menages.a', libelle: 'a' }])], sources: [] }, /forme attendue "calendrier\.<element>"/],
+    [{ catalogues: [CAT([{ id: 'calendrier.a', libelle: '' }])], sources: [SRC('<b data-aide="calendrier.a">')] }, /sans libellé/],
+    [{ catalogues: [CAT([{ id: 'calendrier.a', libelle: 'a', cle: 'bien|voyageur' }])], sources: [SRC('<b data-aide="calendrier.a">')] }, /clé "bien\|voyageur"/],
+    [{ catalogues: [CAT([{ id: 'calendrier.a', libelle: 'a' }])], sources: [SRC('<b data-aide="calendrier.a" data-aide-cle="${r.guestName}">')] }, /clé TECHNIQUE/],
+    [{ catalogues: [CAT([{ id: 'calendrier.a', libelle: 'a' }])], sources: [SRC('<b data-aide="calendrier.a" data-aide-cle="${montant}">')] }, /clé TECHNIQUE/],
+    [{ catalogues: [], sources: [SRC('<b data-aide-cle="209413">')] }, /sans data-aide sur la même balise/],
+    // La collision du 20 décembre 2026, telle qu'elle était dans Réglages.
+    [{ catalogues: [], sources: [SRC('<span class="info" title="${esc(aide)}" data-aide="${esc(aide)}">', 'pages/settings.html')] }, /en toutes lettres/],
+    [{ catalogues: [], sources: [SRC('<p class="fic-aide caption" data-aide>', 'shared/logement-fiche.js')] }, /data-aide sans valeur/],
+    [{ catalogues: [], sources: [SRC('<button data-aide-ouvrir>')] }, /réservé aux repères/],
+    [{ catalogues: [{ fichier: 'shared/aide/reperes/calendrier.json', texte: '{"ecran":"menages","reperes":[]}' }] }, /doit valoir "calendrier"/],
+    [{ catalogues: [CAT([], 'inconnu')] }, /inconnu de lib\/aide\/ecrans\.js/],
+    [{ catalogues: [{ fichier: 'shared/aide/reperes/calendrier.json', texte: '{' }] }, /JSON illisible/],
+    [{ guide: '<li data-repere="calendrier.zzz">' }, /data-repere="calendrier\.zzz" absent/],
+    [{ sections: [{ id: 's', titre: 'S', ecrans: [], texte: '' }] }, /section "s"/],
+    [{ sections: [{ id: 's', titre: 'S', ecrans: ['planete'], texte: '' }] }, /section "s"/]
+  ]
+  for (const [entree, attendu] of cas) {
+    const p = verifier({ catalogues: [], sources: [], guide: '', sections: [], ...entree })
+    assert.ok(p.some(x => attendu.test(x)), `${attendu} attendu dans ${JSON.stringify(p)}`)
+  }
+})
+
+test('règles : un même repère déclaré dans deux catalogues est refusé', () => {
+  const p = verifier({
+    catalogues: [CAT([{ id: 'calendrier.a', libelle: 'a' }]), { fichier: 'shared/aide/reperes/calendrier.json', texte: JSON.stringify({ ecran: 'calendrier', reperes: [{ id: 'calendrier.a', libelle: 'b' }] }) }],
+    sources: [SRC('<b data-aide="calendrier.a">')]
+  })
+  assert.ok(p.some(x => /déjà déclaré/.test(x)))
+})

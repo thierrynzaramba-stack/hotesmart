@@ -1,0 +1,74 @@
+# Aide HôteSmart — KB
+
+Spec : `docs/specs/spec-aide-hotesmart.md` (décisions D1 à D13 de Thierry,
+20 décembre 2026). Maquette : artefact « Aide HôteSmart — maquette ».
+
+## 1. Ce qui est livré au lot 1
+
+| pièce | fichier | rôle |
+|---|---|---|
+| bouton « Aide » | `shared/nav.js` (bloc AIDE) | posé à gauche du menu ≡ sur toutes les pages qui chargent nav.js ; charge la fenêtre au clic |
+| fenêtre | `shared/aide/fenetre.js`, `shared/aide/fenetre.css` | panneau à droite (ordinateur), feuille du bas (téléphone), barre de guidage |
+| endpoint | `api/aide.js` | `GET` la conversation, `POST demander / avis / transmettre` |
+| règles pures | `lib/aide/regles.js` | plafonds, prompt, lecture de la réponse, ticket, e-mail |
+| écrans | `lib/aide/ecrans.js` | chemin → écran, droit requis, lien |
+| guide | `lib/aide/guide.js` | lit `pages/guide.html`, choisit les sections |
+| writer unique | `lib/aide/ecriture.js` | `aide_conversations`, `aide_messages`, `aide_tickets` |
+| console | `lib/admin-aide.js`, `shared/admin-aide-vue.js`, onglet de la page fondateur | file, fiche, répondre, régler, brief |
+| repères | `lib/aide/reperes.js`, `tests/aide-reperes.test.js`, `shared/aide/reperes/` | cohérence `data-aide` ↔ catalogue ↔ guide |
+| base | `migrations/2026-12-20-aide.sql` (+ contrôle) | trois tables fermées au navigateur, fonction `aide_depenses` |
+
+## 2. Règles gravées
+
+- **Le niveau 1 ne lit AUCUNE donnée du compte.** Le modèle reçoit : la
+  question, l'historique de la conversation (12 derniers messages), l'écran
+  courant, les droits de l'utilisateur (des niveaux), les sections utiles du
+  guide et le titre des autres. `tests/aide-api.test.js` refuse toute lecture
+  d'une table hors des trois tables de l'aide.
+- **Un lien d'étape ne vient jamais du modèle** : il donne un identifiant
+  d'écran, le serveur le transforme en adresse (`lib/aide/ecrans.js`), et
+  seulement vers un écran que l'utilisateur peut ouvrir.
+- **Chacun lit SES conversations** : lecture par auteur ET par compte.
+- **Plafonds avant l'appel** (D12, D13) : 1 € par compte et par jour, 150 € par
+  mois tous comptes, en jours et mois de Paris. Le coût (USD, tarif du journal
+  `ia_appels`) est converti au taux figé de `regles.js` (1 € = 1,0711 $, BCE
+  du 17 décembre 2026). **Une dépense illisible n'est pas une dépense nulle** :
+  503, pas d'appel. Le coût d'une réponse inutilisable compte quand même.
+- **La question n'est jamais perdue** : gardée même quand l'IA ne répond pas
+  (plafond, panne), pour « Écrire au fondateur ».
+- **Ticket** (D10) : ouvert par l'IA quand elle ne sait pas répondre ou pour une
+  évolution ; par l'hôte via « Non » puis « Transmettre », ou « Écrire au
+  fondateur ». Un seul ticket ouvert par conversation (index unique) ; une
+  relance le remet « à traiter », un dépannage ne redevient pas une question.
+- **Aucun contenu dans le navigateur** : `sessionStorage['hs.aide']` ne garde
+  que l'identifiant de la conversation et l'état de la fenêtre.
+- **Chargée au clic** : une page où l'aide reste fermée ne paie ni script ni
+  requête. Seule exception voulue (D1) : l'aide ouverte ou en guidage sur la
+  page d'avant se rouvre.
+- **Réponse du fondateur** : message dans la conversation + e-mail (Brevo
+  plateforme) dans la langue de la conversation. E-mail raté = réponse gardée,
+  la console le dit.
+- **Le journal `ia_appels`** porte chaque appel sous la fonction `aide_n1`,
+  compte = le compte de l'utilisateur.
+
+## 3. Les repères (pour tous les fils)
+
+Règle : CLAUDE.md « AIDE HÔTESMART ». Format : `shared/aide/reperes/README.md`.
+L'espace `data-aide-*` est réservé aux repères : les crochets de la fenêtre
+elle-même s'appellent `data-aid-*` (sans e). La collision du 20 décembre 2026
+(`data-aide` portant le texte des infobulles de Réglages) est soldée :
+`data-infobulle`.
+
+## 4. Ce qui reste (lots suivants)
+
+- Lot 2 : lecture des données avec accord (carte Oui / Non), outils par
+  thème, `aide_lectures`, pages sensibles, mention sur `/confidentialite`.
+- Lot 3 : diagnostic du code en différé, brief dans le ticket.
+- Lot 4 : regroupement des demandes, notification d'une panne urgente sur le
+  téléphone du fondateur, avertissement quand la correction passe en prod,
+  surlignage sur la page.
+- ⚠ **Les sections 1 à 6 du guide semblent décrire l'ancien calendrier**
+  (« rendez-vous dans Mes biens, puis cliquez sur Calendrier » ; l'entrée
+  « Mes biens » n'existe plus depuis le lot Logements). Non vérifié écran par
+  écran par ce lot : à reprendre par le fil calendrier. L'aide répondant
+  depuis le guide, une section périmée lui fait donner de fausses étapes.

@@ -70,9 +70,11 @@ Tables neuves, RLS active, **un writer par table** (`lib/aide/…`) :
 - `aide_conversations` — compte, utilisateur, page d'ouverture, accord de lecture (portée : thèmes, expiration = fin de conversation).
 - `aide_messages` — rôle (utilisateur / IA / fondateur), texte, niveau qui a répondu, coût en jetons.
 - `aide_tickets` — type, thème, urgence, résumé, état, regroupement (lot 4), diagnostic N3.
-- `aide_lectures` — journal des lectures N2 (outil, domaine, période, nombre de lignes) — jamais les données elles-mêmes.
+- `aide_lectures` — journal des lectures N2 (outil, domaine, période, nombre de lignes) — jamais les données elles-mêmes. **Créée au lot 2** : au lot 1 l'aide ne lit aucune donnée (migration `2026-12-20-aide` : trois tables seulement, plus la fonction `aide_depenses` qui somme les coûts pour les plafonds).
 
-Lecture des tickets : **fondateur seul**, par la même garde que l'espace fondateur (404 pour tout autre). L'utilisateur relit **ses** conversations.
+Lecture des tickets : **fondateur seul**, par la même garde que l'espace fondateur (404 pour tout autre). L'utilisateur relit **ses** conversations (lecture par auteur ET par compte : un titulaire ne lit pas l'aide de son membre).
+
+**Réponse du fondateur (lot 1)** : elle entre dans la conversation de l'hôte (il la lit en rouvrant l'aide, qui reprend la dernière conversation de moins de 7 jours) et un **e-mail** le prévient, dans la langue de sa conversation (D11 : « vous serez prévenu », sans délai). Un e-mail raté ne défait pas la réponse ; la console le dit.
 
 ## 6. Lots
 
@@ -100,7 +102,11 @@ Lecture des tickets : **fondateur seul**, par la même garde que l'espace fondat
 5. Le script de la fenêtre se charge **au clic** sur « Aide », jamais au chargement de la page : coût nul sur les écrans existants.
 6. Lectures N2 bornées et paginées par curseur.
 7. Budget : premier affichage de la fenêtre < 300 ms ; réponse N1 annoncée par un indicateur, pas de blocage de la page.
-8. Mesure avant / après : à prendre au lot 1 sur Aujourd'hui (appels, requêtes, octets) — la page ne doit pas bouger.
+8. Mesure avant / après (lot 1, mesurée sur l'arbre le 20 décembre 2026) :
+   - **Chargement d'une page, aide fermée : 0 appel, 0 requête de plus.** Seuls changent `shared/nav.js` (15 354 → 17 487 octets ; 6 121 → 6 779 compressés) et `shared/ui.css` (203 613 → 203 956 octets). Tenu par `tests/aide-fenetre-dom.test.js` (« RIEN ne se charge sans clic »).
+   - **Au clic sur « Aide »** : `shared/aide/fenetre.js` (18 899 octets ; 5 527 compressés), `shared/aide/fenetre.css` (4 968 ; 1 447), et un `GET /api/aide` à **3 requêtes** (conversation, puis messages et ticket en parallèle).
+   - **Une question** : `POST /api/aide` à **4 requêtes** (conversation neuve) ou **5** (conversation reprise), **+2** quand un ticket s'ouvre ; un appel au modèle. `Server-Timing` porte le nombre de requêtes.
+   - **Aide ouverte, changement de page** : la fenêtre se rouvre, donc les deux fichiers et un `GET` de 3 requêtes — le prix voulu de D1.
 
 ## 9. Questions ouvertes pour Thierry
 

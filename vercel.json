@@ -40,6 +40,10 @@
     },
     "api/i18n.js": {
       "includeFiles": "shared/i18n/*.{json,js}"
+    },
+    "api/aide.js": {
+      "maxDuration": 60,
+      "includeFiles": "pages/guide.html"
     }
   },
   "crons": [
