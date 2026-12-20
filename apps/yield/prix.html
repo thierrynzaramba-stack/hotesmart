@@ -38,8 +38,10 @@
                      border-radius: var(--radius-tile); width: 30px; height: 30px; cursor: pointer;
                      font-size: 14px; color: var(--text2); font-family: inherit; }
     .yp-nav button:hover { background: var(--surface-2); color: var(--text); }
-    #yp-mois { font-size: 15px; font-weight: 600; min-width: 132px; text-align: center;
-               text-transform: capitalize; }
+    /* La majuscule du titre du mois est posée par le JS (titreMois), une seule,
+       en tête : `capitalize` mettait une majuscule à chaque mot (« Diciembre De
+       2026 », dette 207). */
+    #yp-mois { font-size: 15px; font-weight: 600; min-width: 132px; text-align: center; }
     /* LE CA DANS LE BANDEAU — demande de Thierry (22 septembre 2026) : le
        chiffre d'affaires du mois affiche, et celui de l'an dernier au meme
        delai s'il existe. Ce sont les nombres du pied de mois, sans requete de
@@ -452,6 +454,8 @@
                     border-radius: var(--radius-card); background: var(--bg);
                     color: var(--text2); font-size: 13px; }
     .yp-etat-page.erreur { border-color: color-mix(in srgb, var(--danger-ink) 30%, var(--danger-soft)); background: var(--danger-soft); color: var(--danger-ink); }
+    .yp-sans-textes { margin: 0 0 12px; padding: 10px 14px; border-radius: var(--radius-card);
+                      background: var(--warn-soft); color: var(--warn); font-size: 13px; }
 
     /* ─── LA MAIN DE L'HOTE SUR UNE NUIT (arbitrage A bis, 22 sept. 2026) ──
        Sur un bien pilote, le prix se modifie SUR LA LIGNE : le conseil YieldFlow
@@ -523,7 +527,7 @@
 <main class="page out">
   <div class="out-tete">
     <div class="out-tete__titre">
-      <h1 class="h1">Prédiction de prix</h1>
+      <h1 class="h1" data-i18n="yfnav.prediction">Prédiction de prix</h1>
     </div>
   </div>
   <!-- Le sous-menu YieldFlow de l'ancienne barre latérale, en rangée
@@ -531,22 +535,29 @@
   <nav class="seg out-yf" data-yf-onglets data-i18n-attr="aria-label:yfnav.aria"></nav>
 
   <div class="yp-barre">
-    <select id="yp-bien" class="out-saisie" aria-label="Logement"></select>
+    <select id="yp-bien" class="out-saisie" aria-label="Logement" data-i18n-attr="aria-label:yfm.logement"></select>
     <!-- ACTIVÉ / DÉSACTIVÉ, à côté du logement (demande de Thierry, 22 septembre
          2026) : l'état vient du serveur, le bouton est rendu par le JS. Le clic
          ne bascule jamais directement : il ouvre une confirmation. -->
     <button id="yp-etat" class="yp-etat" hidden></button>
     <div class="yp-nav">
-      <button id="yp-prec" aria-label="Mois précédent">‹</button>
+      <button id="yp-prec" aria-label="Mois précédent" data-i18n-attr="aria-label:yp.mois_prec">‹</button>
       <span id="yp-mois"></span>
-      <button id="yp-suiv" aria-label="Mois suivant">›</button>
+      <button id="yp-suiv" aria-label="Mois suivant" data-i18n-attr="aria-label:yp.mois_suiv">›</button>
     </div>
     <span id="yp-ca"></span>
     <!-- Sous-lot 4d, étape 4 (spec §19.13) : l'ancienne pop-up redirige vers la
          page des événements, qui porte tout son inventaire. Le lien suit le
          logement choisi (`lienEvenements`). -->
-    <a class="yp-btn-ev" id="yp-ouvrir-ev" href="/apps/yield/evenements" title="L’année qui vient : quand vos prix montent ou baissent, et pourquoi — vacances, jours fériés, fêtes du calendrier, vos propres périodes.">Quand vos prix bougent</a>
+    <a class="yp-btn-ev" id="yp-ouvrir-ev" href="/apps/yield/evenements" title="L’année qui vient : quand vos prix montent ou baissent, et pourquoi — vacances, jours fériés, fêtes du calendrier, vos propres périodes." data-i18n="yp.ev_lien" data-i18n-attr="title:yp.ev_lien_titre">Quand vos prix bougent</a>
   </div>
+
+  <!-- SANS TEXTES, AUCUNE MODIFICATION (décision de Thierry, 20 décembre 2026 ;
+       revue du lot 3b, constat 1). Un dictionnaire injoignable laisse les
+       avertissements en clés brutes : l'hôte ne lirait plus ce qu'il confirme.
+       Il consulte, il ne modifie pas. Le français est celui du gabarit : sans
+       dictionnaire, rien ne le remplace. -->
+  <p class="yp-sans-textes" id="yp-sans-textes" role="alert" tabindex="-1" hidden data-i18n="yp.sans_textes">Les textes de cette page n’ont pas pu se charger. Vous pouvez consulter vos prix, mais pas les modifier : rechargez la page.</p>
 
   <!-- LA CONFIRMATION D'UN CHANGEMENT D'ETAT s'ouvre ICI, sous le bouton que
        l'hote vient de cliquer — jamais en bas de page. -->
@@ -592,7 +603,7 @@
   import { compteCourant, enteteCompte, peutLire, estTitulaire, comptes, basculerVers } from '/shared/compte-courant.js'
   import { sansArchives } from '/shared/biens-vivants.js'
   import { supabase, signOut } from '/shared/supabase.js'
-  import { monterCoquille } from '/shared/page-outil.js'
+  import { monterCoquille, tHtml, brut, formaterDate, moisIso, listeLocale } from '/shared/page-outil.js'
   import { monterOngletsYieldFlow } from '/shared/yieldflow-onglets.js'
   import { initErrorHandler } from '/shared/error-handler.js'
   import { motif, nomSegment, refus } from '/shared/yield-motifs.js'
@@ -622,21 +633,89 @@
   // telle quelle.
   let ecrituresEnVol = 0
   const enVol = async promesse => { ecrituresEnVol++; try { return await promesse } finally { ecrituresEnVol-- } }
-  // JJ/MM/AAAA depuis un jour ISO, sans passer par Date : un jour ISO reste
-  // un jour ISO, aucun fuseau n'entre en jeu.
-  const dateFr = iso => /^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))
-    ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : ''
+  // ⚠ SANS TEXTES, AUCUNE ÉCRITURE (décision de Thierry, 20 décembre 2026 ;
+  // revue du lot 3b, constat 1). Sans dictionnaire, les avertissements de
+  // l'activation, de la fenêtre, de la grille et du ✎ s'afficheraient en clés
+  // brutes : l'hôte confirmerait sans lire. Chaque geste d'écriture passe par
+  // cette garde DEUX fois — à l'ouverture de son panneau, et juste avant
+  // l'appel réseau —, pour qu'aucun chemin (lien `?activer=1`, panneau déjà
+  // ouvert) n'y échappe. La consultation reste entière.
+  let ecrituresBloquees = false
+  const ecritureRefusee = () => {
+    if (!ecrituresBloquees) return false
+    const b = el('yp-sans-textes')
+    if (b) { b.hidden = false; try { b.focus() } catch { /* sans focus */ } }
+    return true
+  }
+  // ─── LA LANGUE DE L'HÔTE (lot 3b, spec §10) ──────────────────────────────
+  // Tout texte de la page passe par une clé `yp.*` ; tout nombre et toute date,
+  // par `Intl` dans la langue de l'hôte. En français, le rendu d'avant — à
+  // trois écarts près, décidés par Thierry le 20 décembre 2026 : les vrais
+  // pluriels (« 1 nuit », plus « nuit(s) »), les dates en lettres (« 20 déc.
+  // 2026 », plus « 20/12/2026 »), et ce qu'`Intl` écrit lui-même (l'espace des
+  // milliers). ⚠ CE QUE LE MOTEUR ÉCRIT RESTE EN FRANÇAIS (même décision) :
+  // titres et explications des motifs, noms des segments, résumés et détails
+  // des couches, preuves, raisons du prix de départ, messages du serveur. On
+  // traduit en SORTIE ce qui est un NOM (niveau, jour de la semaine) ; jamais
+  // une phrase du moteur.
+  const t = (k, v) => I18n.t(k, v)
+  // Une traduction posée en HTML : le texte et chaque valeur échappés, sauf
+  // `brut()` ; `**…**` du dictionnaire devient <b>.
+  const th = (k, v) => tHtml(t, k, v)
   const ech = s => String(s ?? '').replace(/[&<>"']/g, c =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-  const euros = v => v == null ? null :
-    new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR',
-      maximumFractionDigits: 0 }).format(v)
-  const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet',
-    'août', 'septembre', 'octobre', 'novembre', 'décembre']
-  const JOURS = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam']
-  const JOURS_LONGS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi',
-    'vendredi', 'samedi']
-  const nomMois = c => `${MOIS[Number(c.slice(5)) - 1]} ${c.slice(0, 4)}`
+  const ARGENT = { style: 'currency', currency: 'EUR' }
+  const euros = v => v == null ? null : I18n.num(v, { ...ARGENT, maximumFractionDigits: 0 })
+  // Un montant reçu tel quel (prix mesuré, borne de fourchette) : avec ses
+  // décimales s'il en a, sans « ,00 » s'il n'en a pas.
+  const eurosExacts = v => v == null ? null : I18n.num(v, { ...ARGENT, minimumFractionDigits: 0, maximumFractionDigits: 2 })
+  // « +12 € », « −5 € », « +0 € » : le signe toujours, comme avant.
+  const eurosSigne = v => I18n.num(v, { ...ARGENT, maximumFractionDigits: 0, signDisplay: 'always' })
+  // « +12 % » pour un pourcentage déjà en points (12, pas 0,12).
+  const pctSigne = (v, decimales = 0) => I18n.num(v / 100, { style: 'percent', maximumFractionDigits: decimales, signDisplay: 'always' })
+  const pct = (v, decimales = 0) => I18n.num(v / 100, { style: 'percent', maximumFractionDigits: decimales })
+  // Une fourchette de prix : « 170–260 € », « €170–€260 », « 170-260 € » —
+  // écrite par Intl (formatRange), qui sait où va le symbole dans chaque
+  // langue. `enHtml` met la borne haute (et ce qui la suit) dans `.haut`.
+  const PLAGE = { ...ARGENT, minimumFractionDigits: 0, maximumFractionDigits: 2 }
+  const plageEuros = (bas, haut) => {
+    try { return new Intl.NumberFormat(I18n.lang || 'fr', PLAGE).formatRange(bas, haut) } catch { return `${I18n.num(bas)}–${eurosExacts(haut)}` }
+  }
+  const plageHtml = (bas, haut) => {
+    try {
+      const parts = new Intl.NumberFormat(I18n.lang || 'fr', PLAGE).formatRangeToParts(bas, haut)
+      const fin = parts.map(x => x.source).lastIndexOf('endRange')
+      const debut = parts.findIndex(x => x.source === 'endRange')
+      if (debut < 0) throw new Error('plage')
+      const txt = xs => ech(xs.map(x => x.value).join(''))
+      return `${txt(parts.slice(0, debut))}<span class="haut">${txt(parts.slice(debut, fin + 1))}${txt(parts.slice(fin + 1))}</span>`
+    } catch { return `${ech(I18n.num(bas))}–<span class="haut">${ech(eurosExacts(haut))}</span>` }
+  }
+  // « 1er mars », pas « 1 mars » — en français seulement, comme l'ancien
+  // jourFrLong.
+  const premier = s => I18n.lang === 'fr' ? s.replace(/^1 /, '1er ') : s
+  // Un jour ISO, lu en UTC (un fuseau à l'ouest de Greenwich reculerait le jour).
+  const surJour = (iso, options) => /^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))
+    ? premier(formaterDate(I18n, `${iso}T12:00:00Z`, { ...options, timeZone: 'UTC' })) : ''
+  // « 20 déc. 2026 » (décision du 20 décembre 2026 : plus de chiffres seuls,
+  // « 12/20/2026 » se lisait mal en anglais).
+  const jourCourt = iso => surJour(iso, { day: 'numeric', month: 'short', year: 'numeric' })
+  // « 1er mars 2027 »
+  const jourLong = iso => surJour(iso, { day: 'numeric', month: 'long', year: 'numeric' })
+  // « 3 avr. » (une barre de séjour)
+  const jourMois = iso => surJour(iso, { day: 'numeric', month: 'short' })
+  // « Décembre 2026 » : UNE majuscule, en tête — dans la langue de l'hôte.
+  const titreMois = c => { const s = moisIso(I18n, c); return s.charAt(0).toLocaleUpperCase(I18n.lang || 'fr') + s.slice(1) }
+  // Le nom d'un jour de la semaine (0 = dimanche), écrit par Intl. Le 4 janvier
+  // 2026 est un dimanche.
+  const nomJour = (j, format) => formaterDate(I18n, new Date(Date.UTC(2026, 0, 4 + j, 12)), { weekday: format, timeZone: 'UTC' })
+  // « lun » sur la ligne, sans le point d'abréviation (« lun. ») : le rendu
+  // d'avant.
+  const jourAbrege = j => nomJour(j, 'short').replace(/\.$/, '')
+  // ⚠ LE MOTEUR NOMME LES JOURS EN FRANÇAIS (lib/yield/reference.js,
+  // `JOURS_SEMAINE`) : on les traduit à l'AFFICHAGE, par leur rang.
+  const JOURS_MOTEUR = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
+  const jourDuMoteur = nom => { const j = JOURS_MOTEUR.indexOf(nom); return j < 0 ? nom : nomJour(j, 'long') }
   const decalerMois = (c, n) => {
     const d = new Date(Date.UTC(Number(c.slice(0, 4)), Number(c.slice(5)) - 1 + n, 1))
     return d.toISOString().slice(0, 7)
@@ -684,19 +763,21 @@
       return
     }
     // ⚠ SANS DICTIONNAIRES, L'ÉCRAN TRAVAILLE QUAND MÊME (review du lot 3a,
-    // constat 7). Avant ce lot, la page ne dépendait pas de l'i18n : un
-    // dictionnaire injoignable ne doit pas laisser blanc un écran qui lit et
-    // écrit des prix. La coquille affiche alors ses clés ; la page, son
-    // français.
-    try { await I18n.init() } catch (e) { console.error('[yield-prix] i18n', e) }
+    // constat 7) : un dictionnaire injoignable ne doit pas laisser blanc un
+    // écran qui lit et écrit des prix. Comme Prestataires (lot 2b, relecture 1,
+    // constat 1) : la coquille n'est pas montée — `I18n.apply` écraserait le
+    // français du gabarit par des clés —, le gabarit garde son français, et le
+    // script montre ses clés.
+    let traductions = true
+    try { await I18n.init() } catch (e) { traductions = false; console.error('[yield-prix] i18n', e) }
+    if (!traductions) { ecrituresBloquees = true; el('yp-sans-textes').hidden = false }
     session = await requireAuth()
     if (!session) return
     activerDemande = new URLSearchParams(location.search).get('activer') === '1'
     oublierActiverDansLAdresse()
     // ⚠ LA COQUILLE V5 (lot 3a, spec §2) : barre du haut, menu ≡, barre du bas,
-    // et la rangée d'onglets YieldFlow. Elle parle la langue de l'hôte ; le
-    // texte de la page reste en français jusqu'au lot 3b.
-    const tCoquille = (k, v) => I18n.t(k, v)
+    // et la rangée d'onglets YieldFlow — et, depuis le lot 3b, toute la page —
+    // dans la langue de l'hôte.
     // ⚠ CETTE PAGE ÉCRIT (pilote, fenêtre, grille, ✎) : un changement de langue
     // recharge, mais n'efface pas EN SILENCE une saisie ou une confirmation
     // ouverte (même garde que « Tarification dynamique » et « Choisir vos
@@ -704,22 +785,24 @@
     // La fenêtre d'ouverture se modifie dans ses champs AVANT le clic : une
     // valeur qui n'est plus celle rendue est une saisie (review, constat 1).
     const fenetreModifiee = () => {
-      const v = el('yp-fen-valeur'), t = el('yp-fen-type')
-      return !!((v && v.value !== v.defaultValue) || (t && [...t.options].some(o => o.selected !== o.defaultSelected)))
+      const v = el('yp-fen-valeur'), ty = el('yp-fen-type')
+      return !!((v && v.value !== v.defaultValue) || (ty && [...ty.options].some(o => o.selected !== o.defaultSelected)))
     }
     const saisieEnCours = () => ecrituresEnVol > 0 || fenetreModifiee()
       || !!document.querySelector('.yp-saisie') || !!el('yp-retrait')
       || !el('yp-confirm').hidden || !!(el('yp-grille-geste') && !el('yp-grille-geste').hidden)
     document.addEventListener('i18n:changed', () => {
-      if (saisieEnCours() && !confirm(tCoquille('yp.langue_perte'))) return
+      if (saisieEnCours() && !confirm(t('yp.langue_perte'))) return
       location.reload()
     })
-    monterCoquille({
-      HSNav, I18n, session, titre: tCoquille('yfnav.prediction'),
-      compte: { comptes, compteCourant, basculerVers, estTitulaire, peutLire },
-      deconnexion: () => signOut()
-    })
-    monterOngletsYieldFlow(document.querySelector('[data-yf-onglets]'), 'prix', tCoquille)
+    if (traductions) {
+      monterCoquille({
+        HSNav, I18n, session, titre: t('yfnav.prediction'),
+        compte: { comptes, compteCourant, basculerVers, estTitulaire, peutLire },
+        deconnexion: () => signOut()
+      })
+      monterOngletsYieldFlow(document.querySelector('[data-yf-onglets]'), 'prix', t)
+    }
     mois = new Date().toISOString().slice(0, 7)
     const ok = await chargerBiens()
     el('yp-bien').addEventListener('change', () => { lienEvenements(); chargerPilote(); charger() })
@@ -739,9 +822,9 @@
     let q = sansArchives(supabase.from('properties').select('id, name')).order('name')
     if (compte) q = q.eq('user_id', compte)
     const { data, error } = await q
-    if (error) { etat('Impossible de lire la liste des logements.', true); return false }
+    if (error) { etat(t('yfm.biens_illisibles'), true); return false }
     if (!data || !data.length) {
-      etat('Aucun logement accessible sur ce compte.')
+      etat(t('yfm.aucun_bien'))
       return false
     }
     el('yp-bien').innerHTML = data
@@ -766,11 +849,9 @@
   // « 3 nuits gardent votre prix YieldFlow » — la phrase de la decision (a),
   // une fois. « YieldFlow » : ce sont les prix poses par le ✎ de cette page,
   // pas ceux du calendrier (changement de dessin du 23 septembre 2026).
-  const phrasePrixHote = n => `${n} nuit${n > 1 ? 's' : ''} garde${n > 1 ? 'nt' : ''} votre prix YieldFlow`
   // « 12 nuits ont déjà un prix au calendrier » — decision A1 : la base ne sait
   // pas QUI a pose un prix du calendrier, on ne dit donc pas « que vous avez
   // definis ».
-  const phrasePrixCalendrier = n => `${n} nuit${n > 1 ? 's ont' : ' a'} déjà un prix au calendrier`
   async function chargerPilote () {
     // ⚠ LE MEME JETON QUE `charger()` — releve en review. Sans lui, deux
     // changements de logement rapides peuvent peindre le pilote du bien A
@@ -817,9 +898,9 @@
       // Le montrer dans un etat invente ferait croire a l'hote qu'il sait ou
       // il en est, et un clic ecrirait par-dessus une valeur jamais lue.
       etat.hidden = false; etat.disabled = true; etat.className = 'yp-etat'
-      etat.textContent = 'réglage illisible'
+      etat.textContent = t('yp.etat_illisible')
       etat.removeAttribute('aria-pressed'); etat.onclick = null
-      etat.title = 'Réglage illisible pour le moment. Rechargez la page.'
+      etat.title = t('yp.etat_illisible_titre')
       bloc.hidden = true
       return
     }
@@ -835,13 +916,12 @@
     etat.hidden = false
     etat.disabled = bloque
     etat.className = `yp-etat ${yf ? 'on' : ''}`
-    etat.textContent = yf ? 'activé' : 'désactivé'
+    etat.textContent = yf ? t('yp.etat_on') : t('yp.etat_off')
     etat.setAttribute('aria-pressed', yf ? 'true' : 'false')
+    // La raison d'un refus vient du serveur, dans sa langue.
     etat.title = bloque
-      ? (d.raison || 'Activation impossible pour ce logement.')
-      : (yf
-        ? 'Prédiction de prix activée : YieldFlow ouvre les dates de la fenêtre et entretient leurs prix chaque jour. Vos indisponibilités ne sont jamais touchées. Cliquez pour désactiver.'
-        : 'Prédiction de prix désactivée : vous saisissez vos prix à la main dans le calendrier. Cliquez pour activer.')
+      ? (d.raison || t('yp.activation_impossible'))
+      : (yf ? t('yp.etat_on_titre') : t('yp.etat_off_titre'))
     etat.onclick = () => confirmerBascule(yf ? 'calendrier' : 'yieldflow')
     // ⚠ LA DEMANDE SE CONSOMME DES QUE L'ETAT EST LU, dans tous les cas. Sans
     // cela, elle resterait armee et s'ouvrirait plus tard sur un AUTRE bien,
@@ -872,9 +952,7 @@
     bloc.hidden = false
     // ⚠ CE QUE LE MODE N'EMPORTE PAS SE DIT AUSSI. Sans cette phrase, l'hote
     // qui active croit son calendrier mort et n'ose plus fermer une nuit.
-    bloc.innerHTML = '<p class="dit">Les prix de ce logement sont tenus par YieldFlow : ils ne se '
-      + 'saisissent plus dans le calendrier. La disponibilité et la fermeture à la vente, elles, '
-      + 'se règlent toujours dans le calendrier.</p>'
+    bloc.innerHTML = `<p class="dit">${ech(t('yp.pilote_dit'))}</p>`
       // LA FENETRE D'OUVERTURE (lot 4.6.3) : la fenetre reglee, la derniere
       // ouverture du moteur, et le moyen de la changer. Le moteur tourne par le
       // cron (toutes les 5 minutes) ; cet ecran ne l'appelle pas.
@@ -887,17 +965,17 @@
   // d'abord la configuration et les prix proposes. Desactiver : YieldFlow
   // s'arrete, les prix en place restent, l'hote reprend la main.
   function confirmerBascule (voulu) {
+    if (ecritureRefusee()) return
     if (voulu === 'yieldflow') { demanderFenetre(); return }
     const bloc = el('yp-confirm')
     bloc.hidden = false
     bloc.innerHTML = '<div class="yp-fenetre" id="yp-desactivation">'
-      + '<p class="avertir"><b>Désactiver la prédiction de prix ?</b> YieldFlow n’ouvrira plus de dates et ne modifiera plus vos tarifs. '
-      + 'Les prix en place restent au calendrier ; vous les saisissez à nouveau vous-même.</p>'
+      + `<p class="avertir">${th('yp.des_avertir')}</p>`
       // ⚠ DESACTIVER N'EFFACE PAS LA MAIN DE L'HOTE (dette 22) : on le dit,
       // pour que l'hote sache ce qu'il retrouvera en reactivant.
-      + (nuitsPrixHote ? `<p class="dit">${phrasePrixHote(nuitsPrixHote)} : à la réactivation, YieldFlow ne ${nuitsPrixHote > 1 ? 'les' : 'la'} modifiera pas. C’est le prix affiché au calendrier à ce moment-là qui sera retenu.</p>` : '')
-      + '<button type="button" id="yp-des-valider">Désactiver</button>'
-      + '<button type="button" class="secondaire" id="yp-des-annuler">Annuler</button>'
+      + (nuitsPrixHote ? `<p class="dit">${ech(t('yp.des_prix_hote', { n: nuitsPrixHote }))}</p>` : '')
+      + `<button type="button" id="yp-des-valider">${ech(t('yp.desactiver'))}</button>`
+      + `<button type="button" class="secondaire" id="yp-des-annuler">${ech(t('yp.annuler'))}</button>`
       + '<span class="etat" id="yp-des-etat"></span>'
       + '</div>'
     el('yp-des-annuler').addEventListener('click', () => chargerPilote())
@@ -905,30 +983,39 @@
   }
 
   // ─── LA FENETRE D'OUVERTURE ────────────────────────────────────────────
-  const libelleFenetre = f => f ? `${f.valeur} ${f.type === 'mois' ? 'mois' : 'jour' + (f.valeur > 1 ? 's' : '')} glissants` : null
-  const dateFrCourte = iso => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) }
+  const libelleFenetre = f => f ? t(f.type === 'mois' ? 'yp.fen_mois_glissants' : 'yp.fen_jours_glissants', { n: Number(f.valeur) }) : null
+  // « 20 décembre à 14:05 » : un instant, lu dans le fuseau du navigateur.
+  const dateCourte = iso => iso ? formaterDate(I18n, iso, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : ''
   function fenetreHtml (d) {
     const f = d.fenetre
     // Le bilan du dernier passage voyage avec le marqueur : « 0 ouverte, 24
     // sans prix » ne doit pas se lire « YieldFlow est passe ».
     const b = d.ouverture && d.ouverture.bilan
     const c = b && b.comptes ? b.comptes : null
-    let derniere = 'YieldFlow n’a pas encore ouvert de dates : il passe dans les 5 minutes qui suivent l’activation, puis chaque jour.'
+    // Texte BRUT, échappé une fois à l'insertion.
+    let derniere = t('yp.fen_jamais')
     if (d.ouverture && d.ouverture.derniere) {
       const px = b && b.prix ? b.prix : null
-      derniere = `Dernier passage de YieldFlow : ${ech(dateFrCourte(d.ouverture.derniere))}` + (b ? ` — ${b.ouvertes} nuit${b.ouvertes > 1 ? 's' : ''} ouverte${b.ouvertes > 1 ? 's' : ''}` : '')
-        + (px ? `, ${px.changees} prix modifié${px.changees > 1 ? 's' : ''}` + (px.comptes && px.comptes.non_calculables ? ` (${px.comptes.non_calculables} nuit${px.comptes.non_calculables > 1 ? 's' : ''} non calculable${px.comptes.non_calculables > 1 ? 's' : ''} : prix en place conservé)` : '') : '') + '.'
-      if (c && c.sans_prix) derniere += ` ⚠ ${c.sans_prix} nuit${c.sans_prix > 1 ? 's' : ''} sans prix : renseignez un prix de base pour ce logement.`
-      if (c && c.sous_plancher) derniere += ` ⚠ ${c.sous_plancher} nuit${c.sous_plancher > 1 ? 's' : ''} sous le prix plancher, laissée${c.sous_plancher > 1 ? 's' : ''} fermée${c.sous_plancher > 1 ? 's' : ''}.`
+      derniere = t('yp.fen_dernier', { quand: dateCourte(d.ouverture.derniere) })
+        + (b ? ` — ${t('yp.fen_ouvertes', { n: b.ouvertes })}` : '')
+        + (px ? `, ${t('yp.fen_prix_modifies', { n: px.changees })}` + (px.comptes && px.comptes.non_calculables ? ` (${t('yp.fen_non_calculables', { n: px.comptes.non_calculables })})` : '') : '') + '.'
+      if (c && c.sans_prix) derniere += ` ⚠ ${t('yp.fen_sans_prix', { n: c.sans_prix })}`
+      if (c && c.sous_plancher) derniere += ` ⚠ ${t('yp.fen_sous_plancher', { n: c.sous_plancher })}`
     }
     return '<div class="yp-fenetre" id="yp-fenetre">'
-      + `<span><b>Fenêtre d’ouverture :</b> ${f ? ech(libelleFenetre(f)) : '<span class="raison">non réglée</span>'}</span>`
-      + '<label>ouvrir <input type="number" id="yp-fen-valeur" min="1" max="500" value="' + (f ? f.valeur : 120) + '"></label>'
-      + '<select id="yp-fen-type"><option value="jours"' + (!f || f.type === 'jours' ? ' selected' : '') + '>jours</option><option value="mois"' + (f && f.type === 'mois' ? ' selected' : '') + '>mois</option></select>'
-      + ' <span>à l’avance</span>'
-      + '<button type="button" id="yp-fen-enregistrer">' + (f ? 'Modifier' : 'Régler') + '</button>'
-      + `<span class="etat" id="yp-fen-etat">${derniere} Les dates de la fenêtre s’ouvrent à la vente avec leur prix ; une indisponibilité que vous avez posée n’est jamais touchée.</span>`
+      + `<span><b>${ech(t('yp.fen_titre'))}</b> ${f ? ech(libelleFenetre(f)) : `<span class="raison">${ech(t('yp.fen_non_reglee'))}</span>`}</span>`
+      + champsFenetre('yp-fen', f)
+      + `<button type="button" id="yp-fen-enregistrer">${ech(t(f ? 'yp.modifier' : 'yp.regler'))}</button>`
+      + `<span class="etat" id="yp-fen-etat">${ech(derniere)} ${ech(t('yp.fen_regle'))}</span>`
       + '</div>'
+  }
+  // « ouvrir [120] [jours] à l’avance » : les mêmes champs au réglage de la
+  // fenêtre et à l'activation (deux copies au caractère avant le lot 3b).
+  function champsFenetre (prefixe, f) {
+    const mois = !!(f && f.type === 'mois')
+    return `<label>${ech(t('yp.fen_ouvrir'))} <input type="number" id="${prefixe}-valeur" min="1" max="500" value="${f ? ech(f.valeur) : 120}"></label>`
+      + `<select id="${prefixe}-type"><option value="jours"${mois ? '' : ' selected'}>${ech(t('yp.unite_jours'))}</option><option value="mois"${mois ? ' selected' : ''}>${ech(t('yp.unite_mois'))}</option></select>`
+      + ` <span>${ech(t('yp.fen_avance'))}</span>`
   }
   function brancherFenetre (d) {
     const btn = el('yp-fen-enregistrer'); if (!btn) return
@@ -940,42 +1027,40 @@
   // serveur applique la regle, lib/retrait-fenetre.js) ; s'il y en a, on le
   // DIT et on demande confirmation ; le serveur exige le meme nombre.
   // « 1er mars », pas « 1 mars ».
-  const jourFrLong = iso => { const d = new Date(`${iso}T00:00:00Z`); return isNaN(d) ? '' : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).replace(/^1 /, '1er ') }
   async function enregistrerFenetre () {
+    if (ecritureRefusee()) return
     const bien = el('yp-bien').value
     const type = el('yp-fen-type').value, valeur = el('yp-fen-valeur').value
     const etat = el('yp-fen-etat'); const btn = el('yp-fen-enregistrer')
-    btn.disabled = true; etat.textContent = 'Lecture des nuits en vente au-delà de la fenêtre…'
+    btn.disabled = true; etat.textContent = t('yp.fen_lecture')
     let d
     try {
       const r = await fetch(`/api/yield-pilote?bien=${encodeURIComponent(bien)}&fenetre_type=${encodeURIComponent(type)}&fenetre_valeur=${encodeURIComponent(valeur)}`, {
         headers: { Authorization: `Bearer ${session.access_token}`, ...enteteCompte() } })
       d = await r.json()
-      if (!r.ok) { etat.textContent = d && d.error ? d.error : 'Réglage refusé.'; btn.disabled = false; return }
-    } catch (e) { etat.textContent = 'Erreur réseau : réessayez.'; btn.disabled = false; return }
+      if (!r.ok) { etat.textContent = d && d.error ? d.error : t('yp.reglage_refuse'); btn.disabled = false; return }
+    } catch (e) { etat.textContent = t('yp.erreur_reseau'); btn.disabled = false; return }
     // Illisible : on ne dit jamais « rien a retirer » par defaut.
-    if (d.retrait === null) { etat.textContent = 'Les nuits en vente au-delà de la fenêtre n’ont pas pu être lues : rien n’a changé. Réessayez.'; btn.disabled = false; return }
+    if (d.retrait === null) { etat.textContent = t('yp.fen_illisible'); btn.disabled = false; return }
     if (d.retrait && d.retrait.nuits > 0) { confirmerRetrait({ type, valeur }, d.retrait); btn.disabled = false; return }
     await poserFenetre({ type, valeur }, null)
   }
   function confirmerRetrait (fenetre, rt) {
     const zone = el('yp-fen-etat')
-    const pl = rt.nuits > 1
-    zone.innerHTML = `<span class="avertir" id="yp-retrait"><b>${rt.nuits} nuit${pl ? 's' : ''} en vente sorte${pl ? 'nt' : ''} de la fenêtre</b>, `
-      + `du ${ech(jourFrLong(rt.du))} au ${ech(jourFrLong(rt.au))}. `
-      + `${pl ? 'Elles seront retirées' : 'Elle sera retirée'} de la vente jusqu’à ce que la fenêtre ${pl ? 'les' : 'la'} rattrape ; YieldFlow ${pl ? 'les' : 'la'} rouvrira alors avec ${pl ? 'leur' : 'son'} prix (un prix que vous avez fixé est conservé).`
-      + (rt.vendues ? ` ${rt.vendues} nuit${rt.vendues > 1 ? 's' : ''} déjà vendue${rt.vendues > 1 ? 's' : ''} au-delà ${rt.vendues > 1 ? 'restent' : 'reste'} en place.` : '')
-      + '</span> <button type="button" id="yp-retrait-valider">Retirer et enregistrer</button>'
-      + ' <button type="button" class="secondaire" id="yp-retrait-annuler">Annuler</button>'
+    zone.innerHTML = `<span class="avertir" id="yp-retrait">${th('yp.retrait', { n: rt.nuits, du: jourLong(rt.du), au: jourLong(rt.au) })}`
+      + (rt.vendues ? ` ${ech(t('yp.retrait_vendues', { n: rt.vendues }))}` : '')
+      + `</span> <button type="button" id="yp-retrait-valider">${ech(t('yp.retirer_enregistrer'))}</button>`
+      + ` <button type="button" class="secondaire" id="yp-retrait-annuler">${ech(t('yp.annuler'))}</button>`
     el('yp-retrait-annuler').addEventListener('click', () => chargerPilote())
     el('yp-retrait-valider').addEventListener('click', () => poserFenetre(fenetre, { nuits: rt.nuits, du: rt.du, au: rt.au }))
   }
   async function poserFenetre (fenetre, retraitConfirme) {
+    if (ecritureRefusee()) return
     const bien = el('yp-bien').value
     const etat = el('yp-fen-etat'); const btn = el('yp-fen-enregistrer')
     const v = el('yp-retrait-valider'); if (v) v.disabled = true
     btn.disabled = true
-    etat.textContent = retraitConfirme ? `Retrait de ${retraitConfirme.nuits} nuit${retraitConfirme.nuits > 1 ? 's' : ''} de la vente…` : 'Enregistrement…'
+    etat.textContent = retraitConfirme ? t('yp.retrait_en_cours', { n: retraitConfirme.nuits }) : t('yp.enregistrement')
     try {
       const r = await enVol(fetch('/api/yield-pilote', {
         method: 'POST',
@@ -990,7 +1075,7 @@
       // ⚠ APRES UN ECHEC, L'ECRAN RELIT LA FENETRE DU SERVEUR (review) : il a pu
       // la retablir ; les champs ne doivent pas montrer celle qui n'a pas tenu.
       if (!r.ok) {
-        const msg = d && d.error ? d.error : 'Réglage refusé.'
+        const msg = d && d.error ? d.error : t('yp.reglage_refuse')
         await chargerPilote()
         const zone = el('yp-fen-etat'); if (zone) zone.textContent = msg
         return
@@ -998,12 +1083,10 @@
       // Ce qui a ete fait, dit tel quel : un logement sans plan tarifaire n'a
       // rien envoye aux plateformes (meme phrase que le writer).
       if (d && d.retirees != null) {
-        const n = d.retirees, pl = n > 1
-        bilanRetrait = d.retrait_local
-          ? `${n} nuit${pl ? 's' : ''} retirée${pl ? 's' : ''} du calendrier HôteSmart. Ce logement n’est relié à aucun plan tarifaire du canal : rien n’est envoyé aux plateformes.`
-          : `${n} nuit${pl ? 's' : ''} retirée${pl ? 's' : ''} de la vente ; YieldFlow ${pl ? 'les' : 'la'} rouvrira quand la fenêtre ${pl ? 'les' : 'la'} rattrapera.`
+        const n = d.retirees
+        bilanRetrait = d.retrait_local ? t('yp.retrait_local', { n }) : t('yp.retrait_fait', { n })
       }
-    } catch (e) { etat.textContent = 'Erreur réseau : réessayez.'; btn.disabled = false; return }
+    } catch (e) { etat.textContent = t('yp.erreur_reseau'); btn.disabled = false; return }
     await chargerPilote()
     if (bilanRetrait) { const zone = el('yp-fen-etat'); if (zone) zone.textContent = bilanRetrait; bilanRetrait = null }
     charger()
@@ -1014,27 +1097,25 @@
   // le mode ET jusqu'ou il ouvre. On la demande AVANT d'ecrire, dans le bloc
   // meme ; le serveur la valide (validerFenetre) et refuse sans elle.
   function demanderFenetre () {
+    if (ecritureRefusee()) return
     const bloc = el('yp-confirm')
     if (el('yp-fenetre-activation')) return
     bloc.hidden = false
     bloc.innerHTML = ''
     bloc.insertAdjacentHTML('beforeend', '<div class="yp-fenetre" id="yp-fenetre-activation">'
-      + '<p class="avertir"><b>L’IA de prédiction des prix va modifier vos tarifs.</b> '
-      + 'Vérifiez la configuration et les tarifs proposés sur cette page avant d’enclencher.</p>'
+      + `<p class="avertir">${th('yp.act_avertir')}</p>`
       // ⚠ LA DECISION (a) SE DIT A LA REACTIVATION (dette 22) : les nuits dont
       // l'hote a fixe le prix restent a lui, au prix affiche au calendrier.
       // DEUX ORIGINES, DEUX TRAITEMENTS (23 septembre 2026) : les prix du
       // calendrier de la fenetre seront REMPLACES (le compte vient du serveur,
       // pour la fenetre saisie) ; les prix YieldFlow (✎) sont GARDES.
-      + '<p class="dit" id="yp-act-compte">Comptage des prix du calendrier…</p>'
-      + (nuitsPrixHote ? `<p class="dit"><b>${phrasePrixHote(nuitsPrixHote)}.</b> YieldFlow ne ${nuitsPrixHote > 1 ? 'les' : 'la'} modifiera pas : c’est le prix affiché au calendrier qui est retenu. Pour ${nuitsPrixHote > 1 ? 'les' : 'la'} lui confier, retirez votre prix sur ${nuitsPrixHote > 1 ? 'leur' : 'sa'} ligne.</p>` : '')
-      + '<span><b>Jusqu’où YieldFlow ouvre-t-il vos dates ?</b></span>'
-      + '<label>ouvrir <input type="number" id="yp-act-valeur" min="1" max="500" value="120"></label>'
-      + '<select id="yp-act-type"><option value="jours" selected>jours</option><option value="mois">mois</option></select>'
-      + ' <span>à l’avance</span>'
-      + '<button type="button" id="yp-act-valider">Activer</button>'
-      + '<button type="button" class="secondaire" id="yp-act-annuler">Annuler</button>'
-      + '<span class="etat" id="yp-act-etat">Les dates de cette fenêtre s’ouvriront à la vente dans les 5 minutes, au prix prédit par YieldFlow (à défaut, à leur prix actuel ou au prix de base). Vos indisponibilités ne sont jamais touchées. La fenêtre glisse ensuite chaque jour.</span>'
+      + `<p class="dit" id="yp-act-compte">${ech(t('yp.act_comptage'))}</p>`
+      + (nuitsPrixHote ? `<p class="dit">${th('yp.act_prix_hote', { n: nuitsPrixHote })}</p>` : '')
+      + `<span><b>${ech(t('yp.act_jusquou'))}</b></span>`
+      + champsFenetre('yp-act', null)
+      + `<button type="button" id="yp-act-valider">${ech(t('yp.activer'))}</button>`
+      + `<button type="button" class="secondaire" id="yp-act-annuler">${ech(t('yp.annuler'))}</button>`
+      + `<span class="etat" id="yp-act-etat">${ech(t('yp.act_regle'))}</span>`
       + '</div>')
     el('yp-act-annuler').addEventListener('click', () => chargerPilote())
     el('yp-act-valider').addEventListener('click', () => basculerPilote('yieldflow', { type: el('yp-act-type').value, valeur: el('yp-act-valeur').value }))
@@ -1058,7 +1139,7 @@
   let enCoursCompte = 0
   function attendreCompte () {
     ++enCoursCompte
-    const zone = el('yp-act-compte'); if (zone) zone.textContent = 'Comptage des prix du calendrier…'
+    const zone = el('yp-act-compte'); if (zone) zone.textContent = t('yp.act_comptage')
     const valider = el('yp-act-valider'); if (valider) valider.disabled = true
   }
   async function compterPrixCalendrier () {
@@ -1076,7 +1157,7 @@
       d = await r.json()
       if (jeton !== enCoursCompte || !el('yp-act-compte')) return
       // Une fenetre invalide : le serveur dit pourquoi, le bouton le redira.
-      if (!r.ok) { zone.textContent = d && d.error ? d.error : 'Fenêtre invalide.'; liberer(); return }
+      if (!r.ok) { zone.textContent = d && d.error ? d.error : t('yp.fenetre_invalide'); liberer(); return }
     } catch (e) {
       if (jeton !== enCoursCompte || !el('yp-act-compte')) return
       d = null
@@ -1087,14 +1168,13 @@
     // une nuit non calculable ou sous le plancher garde son prix, et un bien a
     // l'historique mince peut n'en calculer aucune. La phrase le dit.
     zone.innerHTML = n == null
-      ? 'Impossible de compter vos prix du calendrier pour le moment : YieldFlow recalculera ceux de cette fenêtre qu’il sait prédire.'
-      : n === 0
-        ? 'Aucune nuit de cette fenêtre n’a de prix au calendrier à remplacer.'
-        : `<b>${phrasePrixCalendrier(n)}.</b> YieldFlow va ${n > 1 ? 'les' : 'le'} remplacer par ses prédictions ; une nuit qu’il ne sait pas encore prédire garde son prix. Continuer ?`
+      ? ech(t('yp.compte_illisible'))
+      : n === 0 ? ech(t('yp.compte_zero')) : th('yp.compte_n', { n })
     liberer()
   }
 
   async function basculerPilote (voulu, fenetre) {
+    if (ecritureRefusee()) return
     const bien = el('yp-bien').value
     const bloc = el('yp-confirm')
     if (voulu === 'yieldflow' && !fenetre) { demanderFenetre(); return }
@@ -1116,7 +1196,7 @@
         // bloc, donc une raison ajoutee apres etait invisible et l'hote ne
         // savait jamais pourquoi l'activation avait ete refusee.
         const zone = el('yp-act-etat') || el('yp-des-etat')
-        const message = d && d.error ? d.error : 'Changement refusé.'
+        const message = d && d.error ? d.error : t('yp.changement_refuse')
         if (zone) {
           zone.textContent = message
           zone.classList.add('raison')
@@ -1142,9 +1222,9 @@
 
   async function charger () {
     const jeton = ++enCours
-    el('yp-mois').textContent = nomMois(mois)
+    el('yp-mois').textContent = titreMois(mois)
     el('yp-ca').innerHTML = ''
-    etat('Lecture du cœur de données…')
+    etat(t('yp.lecture_coeur'))
     const p = new URLSearchParams({ property_id: el('yp-bien').value, mois })
     let r, data
     const depart = chargerDepart(el('yp-bien').value)
@@ -1154,7 +1234,7 @@
       })
       data = await r.json()
     } catch (e) {
-      if (jeton === enCours) etat(`Lecture impossible : ${e.message}`, true)
+      if (jeton === enCours) etat(t('yp.lecture_impossible', { message: e.message }), true)
       return
     }
     if (jeton !== enCours) return
@@ -1188,9 +1268,9 @@
       // relevements sans le dire.
       if (!c || !ev || !Array.isArray(ev.calendrier)) throw new Error('lecture')
       const pd = c.prix_depart
-      res = { pd, calendrier: ev.calendrier, motif: motifNonCalcule(pd) }
+      res = { pd, calendrier: ev.calendrier, motif: motifNonCalcule(pd, t) }
     } catch (e) {
-      res = { pd: null, calendrier: [], motif: 'prix de départ non calculé : lecture impossible pour le moment' }
+      res = { pd: null, calendrier: [], motif: t('yp.depart_lecture_impossible') }
     }
     if (!res.motif) departParBien.set(bien, res)
     return res
@@ -1209,17 +1289,17 @@
     // commence, donc il ne distingue pas « en cours » de « termine ».
     const moisParis = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()).slice(0, 7)
     const periode = p.periode || mois
-    const quand = periode < moisParis ? 'mois terminé'
-      : (periode === moisParis ? 'mois en cours'
-        : (p.delai_jours != null ? `${p.delai_jours} jour(s) avant le début du mois` : 'mois à venir'))
+    const quand = periode < moisParis ? t('yp.quand_termine')
+      : (periode === moisParis ? t('yp.quand_en_cours')
+        : (p.delai_jours != null ? t('yp.quand_delai', { n: p.delai_jours }) : t('yp.quand_a_venir')))
     let n1 = ''
     const cmp = p.vs_n1 && p.vs_n1.ca ? p.vs_n1.ca : null
     if (p.a_date_n1 && p.a_date_n1.ca != null && !(cmp && cmp.non_calculable)) {
       const v = cmp && cmp.variation != null ? Math.round(cmp.variation * 100) : null
       const sens = v == null ? '' : (v >= 0 ? 'hausse' : 'baisse')
-      n1 = `<span class="n1 ${sens}" title="${ech(`L’an dernier, au même délai (${quand}) : ${euros(p.a_date_n1.ca)} vendus sur ce mois.`)}">N-1 <b>${euros(p.a_date_n1.ca)}</b>${v != null ? ` (${v >= 0 ? '+' : ''}${v} %)` : ''}</span>`
+      n1 = `<span class="n1 ${sens}" title="${ech(t('yp.ca_n1_titre', { quand, montant: euros(p.a_date_n1.ca) }))}">${th('yp.ca_n1', { montant: euros(p.a_date_n1.ca) })}${v != null ? ` (${ech(pctSigne(v))})` : ''}</span>`
     }
-    return `<span title="${ech(`Chiffre d’affaires vendu à ce jour sur ${nomMois(p.periode || mois)} (${quand}).`)}">CA <b>${euros(ad.ca)}</b></span>${n1}`
+    return `<span title="${ech(t('yp.ca_titre', { mois: moisIso(I18n, p.periode || mois), quand }))}">${th('yp.ca', { montant: euros(ad.ca) })}</span>${n1}`
   }
 
   // ─── La vue : action, tableau, pied ───────────────────────────────────────
@@ -1227,8 +1307,6 @@
     return radar(d) + tendanceDuMois(d) + grilleDuBien(d) + tableau(d) + pied(d) + blocMarche()
   }
 
-  const ABREV = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.',
-    'août', 'sept.', 'oct.', 'nov.', 'déc.']
 
   // ⚠ LA BANDE VIENT AVEC LE MOIS, SANS UNE REQUETE DE PLUS — contrainte de
   // Thierry. Elle est calculée par le même endpoint, avec la MÊME fonction que
@@ -1240,18 +1318,21 @@
   function radar (d) {
     if (!d.radar || !d.radar.length) return ''
     return `<div class="yp-radar">${d.radar.map(m => {
-      const nom = `${ABREV[Number(m.periode.slice(5)) - 1]} ${m.periode.slice(2, 4)}`
+      // « déc. 26 » : le mois abrégé par Intl, l'année sur deux chiffres.
+      // « déc. 26 », « Dec ’26 » : en anglais, « Dec 26 » se lit 26 décembre
+      // (revue du lot 3b, constat 3). La forme vit dans la traduction.
+      const nom = t('yp.radar_mois', { mois: moisIso(I18n, m.periode, { month: 'short' }), an: m.periode.slice(2, 4) })
       const a = m.alertes || {}
       // ⚠ UNE SEULE ALERTE, LA PLUS GRAVE : deux points sur une tuile de 62 px
       // ne se distinguent pas, et l'hôte n'agirait sur aucun des deux.
       const alerte = a.en_retard > 0
-        ? { c: 'rouge', t: `${a.en_retard} nuit(s) en retard sur leur rythme : à ce délai, l’an dernier, la nuit comparable était déjà vendue.` }
+        ? { c: 'rouge', t: t('yp.al_retard', { n: a.en_retard }) }
         : (a.segments_incertains > 0
-          ? { c: 'ambre', t: `${a.segments_incertains} nuit(s) hors de la couverture du calendrier scolaire : leurs segments sont incertains.` }
+          ? { c: 'ambre', t: t('yp.al_incertain', { n: a.segments_incertains }) }
           : (a.fermees > 0
-            ? { c: 'ambre', t: `${a.fermees} nuit(s) fermée(s) à la vente — aucun prix ne s’y vend.` }
+            ? { c: 'ambre', t: t('yp.al_fermees', { n: a.fermees }) }
             : (a.non_renseignees > 0
-              ? { c: 'gris', t: `${a.non_renseignees} nuit(s) non renseignée(s) : votre calendrier ne va pas jusque-là.` }
+              ? { c: 'gris', t: t('yp.al_inconnues', { n: a.non_renseignees }) }
               : null)))
       // ⚠ UNE TUILE SANS ACTION DOIT DIRE POURQUOI — demande de Thierry.
       // « — » était ambigu : janvier à mai 2027 sont FERMÉS À LA VENTE, ce qui
@@ -1274,26 +1355,28 @@
                 : (a.non_renseignees > 0 ? 'inconnu' : 'rien')))))
       const POURQUOI = {
         retard: {
-          court: `${a.en_retard} en retard`,
-          long: `${a.en_retard} nuit(s) en retard sur leur rythme : à ce délai, l’an dernier, la nuit comparable était déjà vendue. Les prix en place sont ceux que le moteur suggère — c’est donc le rythme de vente qu’il faut regarder, pas le tarif.`
+          court: t('yp.pq_retard_court', { n: a.en_retard }),
+          long: `${t('yp.al_retard', { n: a.en_retard })} ${t('yp.pq_retard_suite')}`
         },
         ferme: {
-          court: `${a.fermees} fermée${a.fermees > 1 ? 's' : ''}`,
-          long: `${a.fermees} nuit(s) fermée(s) à la vente : aucun prix ne peut s’y vendre. C’est un manque à gagner, pas un mois calme. Leur prix prévu, quand il est calculable, est affiché dans le mois — ouvrez-les au calendrier (ou libérez l’indisponibilité) pour les vendre.`
+          court: t('yp.pq_ferme_court', { n: a.fermees }),
+          long: t('yp.pq_ferme_long', { n: a.fermees })
         },
         incertain: {
-          court: 'incertain',
-          long: `${a.segments_incertains} nuit(s) hors de la couverture du calendrier scolaire : leurs segments sont incertains, donc aucune suggestion n’est proposée.`
+          court: t('yp.pq_incertain_court'),
+          long: t('yp.pq_incertain_long', { n: a.segments_incertains })
         },
         attente: {
-          court: `${a.pas_encore_ouvertes} pas encore ouverte${a.pas_encore_ouvertes > 1 ? 's' : ''}`,
-          long: `${a.pas_encore_ouvertes} nuit(s) au-delà de la fenêtre de vente pilotée par YieldFlow. Ce n’est pas une fermeture : la fenêtre glisse chaque jour et elles s’ouvriront seules${a.premiere_ouverture ? `, la première le ${dateFr(a.premiere_ouverture)}` : ''}, avec leur prix déjà prêt.`
+          court: t('yp.pq_attente_court', { n: a.pas_encore_ouvertes }),
+          long: t('yp.pq_attente_long', { n: a.pas_encore_ouvertes })
+            + (a.premiere_ouverture ? t(a.pas_encore_ouvertes > 1 ? 'yp.pq_attente_premiere' : 'yp.pq_attente_le', { date: jourCourt(a.premiere_ouverture) }) : '')
+            + t('yp.pq_attente_fin', { n: a.pas_encore_ouvertes })
         },
         inconnu: {
-          court: 'non renseigné',
-          long: `${a.non_renseignees} nuit(s) non renseignée(s) : votre calendrier ne va pas jusque-là, personne n’a encore dit si elles étaient ouvertes.`
+          court: t('yp.pq_inconnu_court'),
+          long: t('yp.pq_inconnu_long', { n: a.non_renseignees })
         },
-        rien: { court: '—', long: 'Rien à changer : les prix en place sont ceux que le moteur suggère.' }
+        rien: { court: '—', long: t('yp.pq_rien') }
       }
       // Le CA de la tuile : vendu a ce jour, contre l'an dernier au meme delai
       // (mois passe : mois entier contre mois entier). Sans N-1 exploitable,
@@ -1304,18 +1387,18 @@
       // ⚠ « MOIS ENTIER » N'EST PROMIS QUE SUR LES VENTES DATEES : une
       // reservation importee sans date de vente fiable n'entre pas dans ce
       // chiffre (releve en relecture). Quand le mois en porte, le survol le dit.
-      const caReserve = ca && ca.fiable === false ? ' — sur les ventes datées seulement, les réservations importées sans date de vente n’y sont pas' : ''
+      const caReserve = ca && ca.fiable === false ? ` — ${t('yp.ca_reserve')}` : ''
       const caTitre = ca
-        ? (m.passe
-          ? `CA du mois ${euros(ca.a_date)}${caN1 != null ? ` contre ${euros(caN1)} l’an dernier${caV != null ? ` (${caV >= 0 ? '+' : ''}${caV} %)` : ''}` : ''}${caReserve}`
-          : `CA vendu à ce jour ${euros(ca.a_date)}${caN1 != null ? ` contre ${euros(caN1)} l’an dernier au même délai${caV != null ? ` (${caV >= 0 ? '+' : ''}${caV} %)` : ''}` : ''}${caReserve}`)
+        ? t(m.passe ? 'yp.rm_ca_mois' : 'yp.rm_ca_a_date', { montant: euros(ca.a_date) })
+          + (caN1 != null ? ` ${t(m.passe ? 'yp.rm_contre_n1' : 'yp.rm_contre_n1_delai', { montant: euros(caN1) })}${caV != null ? ` (${pctSigne(caV)})` : ''}` : '')
+          + caReserve
         : null
       const titre = [
-        `${nom} — ${m.nuits} nuit(s)`,
+        `${nom} — ${t('yp.nuits', { n: m.nuits })}`,
         caTitre,
-        agit ? `${m.a_monter} à monter, ${m.a_baisser} à baisser` : null,
-        agit ? `${m.gain >= 0 ? '+' : ''}${m.gain} € si tout appliqué` : null,
-        m.vendues ? `${m.vendues} vendue(s)` : null,
+        agit ? t('yp.rm_monter_baisser', { monter: m.a_monter, baisser: m.a_baisser }) : null,
+        agit ? t('yp.rm_gain', { gain: eurosSigne(m.gain) }) : null,
+        m.vendues ? t('yp.rm_vendues', { n: m.vendues }) : null,
         agit ? (alerte ? alerte.t : null) : POURQUOI[etat].long
       ].filter(Boolean).join(' · ')
       return `<button class="yp-rm e-${etat} ${m.passe ? 'passe' : ''}" data-mois="${ech(m.periode)}"
@@ -1323,11 +1406,11 @@
         ${alerte ? `<span class="yp-al ${alerte.c}"></span>` : ''}
         <span class="m">${ech(nom)}</span>
         ${agit
-          ? `<span class="g ${m.gain > 0 ? 'hausse' : (m.gain < 0 ? 'baisse' : '')}">${m.gain >= 0 ? '+' : ''}${m.gain}&nbsp;€</span>
+          ? `<span class="g ${m.gain > 0 ? 'hausse' : (m.gain < 0 ? 'baisse' : '')}">${ech(eurosSigne(m.gain))}</span>
              <span class="a">${m.a_monter ? `<b class="up">↑${m.a_monter}</b>` : ''}${m.a_monter && m.a_baisser ? ' ' : ''}${m.a_baisser ? `<b class="dn">↓${m.a_baisser}</b>` : ''}</span>`
           : `<span class="pourquoi">${ech(POURQUOI[etat].court)}</span>`}
         ${ca ? `<span class="ca"><b>${euros(ca.a_date)}</b>${caN1 != null
-          ? `<span class="n1 ${caV == null ? '' : (caV >= 0 ? 'up' : 'dn')}">vs ${euros(caN1)}</span>` : ''}</span>` : ''}
+          ? `<span class="n1 ${caV == null ? '' : (caV >= 0 ? 'up' : 'dn')}">${ech(t('yp.rm_vs', { montant: euros(caN1) }))}</span>` : ''}</span>` : ''}
       </button>`
     }).join('')}</div>`
   }
@@ -1355,8 +1438,9 @@
     if (!exemple) return ''
     const couche = exemple.couches.find(c => c.nom === 'pression')
     const sens = couche.deplacement > 0 ? 'hausse' : 'baisse'
-    return `<div class="yp-tete"><p class="yp-mois-dit"><strong class="${sens}">Ce mois-ci</strong> —
-      ${ech(couche.resume)}. Cela vaut pour toutes les nuits du mois.</p></div>`
+    // Le résumé est écrit par le moteur : il reste en français (spec §10).
+    return `<div class="yp-tete"><p class="yp-mois-dit"><strong class="${sens}">${ech(t('yp.ce_mois'))}</strong> —
+      ${ech(couche.resume)}. ${ech(t('yp.ce_mois_suite'))}</p></div>`
   }
 
   // ÉTAGE 1 — une ligne par jour, précédée de LA GRILLE de son segment.
@@ -1376,17 +1460,17 @@
       <thead>
         <tr class="yp-moities">
           <th></th>
-          <th class="m-pilotage">Ce que je pilote</th>
-          <th class="m-depart" title="À titre de comparaison : ce prix n’est ni écrit au calendrier ni envoyé aux plateformes.">Pour comparer</th>
-          <th class="m-passe" colspan="4">Ce sur quoi je m’appuie</th>
+          <th class="m-pilotage">${ech(t('yp.col_pilote'))}</th>
+          <th class="m-depart" title="${ech(t('yp.col_comparer_titre'))}">${ech(t('yp.col_comparer'))}</th>
+          <th class="m-passe" colspan="4">${ech(t('yp.col_appui'))}</th>
         </tr>
         <tr>
-          <th>Jour</th>
-          <th class="sep-g">Prix&nbsp;→&nbsp;suggestion</th>
-          <th class="sep-g" title="Le prix de départ issu de vos comparables, selon votre stratégie, et sa tranche. Le détail (mesuré ou estimé, raison, écart avec votre prix) : au survol, ou en touchant la ligne. N’agit pas sur vos prix.">Prix de départ</th>
-          <th class="sep-g">Réalisé</th>
-          <th>L’an dernier</th>
-          <th colspan="2" title="À gauche vos séjours, à droite ceux de l’an dernier ramenés sur les mêmes jours de semaine (décalage continu de 52 semaines).">Séjours</th>
+          <th>${ech(t('yp.col_jour'))}</th>
+          <th class="sep-g">${ech(t('yp.col_prix'))}</th>
+          <th class="sep-g" title="${ech(t('yp.col_depart_titre'))}">${ech(t('yp.col_depart'))}</th>
+          <th class="sep-g">${ech(t('yp.col_realise'))}</th>
+          <th>${ech(t('yp.col_n1'))}</th>
+          <th colspan="2" title="${ech(t('yp.col_sejours_titre'))}">${ech(t('yp.col_sejours'))}</th>
         </tr>
       </thead>
       <tbody>${lignes.join('')}</tbody>
@@ -1407,11 +1491,24 @@
   // Meme regle que la table des libelles de feries : on traduit en sortie,
   // jamais dans le moteur.
   const NUMERO = { Base: 1, Moyen: 2, Haut: 3, 'Très haut': 4, Exceptionnel: 5 }
-  const avecChiffre = (niveau, texte) => {
-    const n = NUMERO[niveau]
-    const t = texte == null || texte === '' ? niveau : texte
-    return n ? `${n} · ${t}` : t
+  // ⚠ ET LE NOM EST TRADUIT À L'AFFICHAGE, PAR SON RANG (lot 3b) : les mêmes
+  // libellés que l'écran Événements (`yfe.niveau_1` … `_5`). Un nom inconnu
+  // s'affiche tel quel.
+  const nomNiveau = niveau => NUMERO[niveau] ? t(`yfe.niveau_${NUMERO[niveau]}`) : niveau
+  // L'étiquette du moteur : « Très haut » ou « Très haut · samedi » — un niveau,
+  // puis le jour qui se positionne ailleurs que sa période. Deux noms, traduits
+  // chacun ; le moteur ne change pas.
+  const traduireEtiquette = e => {
+    const [niv, jour] = String(e).split(' · ')
+    return jour == null ? nomNiveau(niv) : `${nomNiveau(niv)} · ${jourDuMoteur(jour)}`
   }
+  const avecChiffre = (niveau, etiquette) => {
+    const n = NUMERO[niveau]
+    const x = etiquette == null || etiquette === '' ? nomNiveau(niveau) : traduireEtiquette(etiquette)
+    return n ? `${n} · ${x}` : x
+  }
+  // « les samedis » : le jour du moteur au pluriel, dans la langue de l'hôte.
+  const jourPluriel = nom => { const j = JOURS_MOTEUR.indexOf(nom); return j < 0 ? nom : t(`yp.jours_pl_${j}`) }
 
   const CLASSES = {
     Base: 'n-base', Moyen: 'n-moyen', Haut: 'n-haut',
@@ -1422,43 +1519,49 @@
   // Cinq cartes de prix différentes obligeaient l'hôte à retenir quelle grille
   // s'appliquait à quelle ligne. Il n'y en a plus qu'une : c'est SA grille, et
   // chaque période s'y positionne.
+  // Le survol d'un niveau : fixé par l'hôte, décalé pour l'ordre, étiré ou
+  // mesuré — et ce qui s'y ajoute (confusion avec un autre niveau, fourchette).
+  function titreNiveau (b, n, f) {
+    const v = { nom: nomNiveau(n.nom), prix: eurosExacts(n.prix), calcul: eurosExacts(n.prix_calcule), mesure: eurosExacts(n.prix_mesure) }
+    const base = n.fixe_par_hote ? t('yp.niv_fixe', v)
+      : n.ajuste_pour_ordre ? t('yp.niv_ajuste', v)
+        : t(n.etire ? 'yp.niv_etire' : 'yp.niv_mesure', v)
+    if (n.fixe_par_hote || n.ajuste_pour_ordre) return base
+    return base + (n.confondu_avec ? ` ${t('yp.niv_confondu', { nom: nomNiveau(n.confondu_avec) })}` : '') + (f ? ` ${phraseFourchette(b)}` : '')
+  }
   function grilleDuBien (d) {
     const b = d.grille.base
     if (!b || !b.fiable) {
       return `<div class="yp-grille"><div class="yp-carte-avert">
-        Pas encore de grille — trop peu d’historique sur ce logement
-        (${b ? b.echantillon : 0} nuit(s)).</div></div>`
+        ${ech(t('yp.grille_absente', { n: b ? b.echantillon : 0 }))}</div></div>`
     }
     return `<div class="yp-grille">
-      <div class="yp-grille-tete">Votre grille
-        <span class="yp-grille-n" title="${ech(`Construite sur ${b.echantillon} nuits vendues et ${b.reservations} réservations, entre ${euros(b.min)} et ${euros(b.max)}.`)}">${b.echantillon} nuits</span></div>
+      <div class="yp-grille-tete">${ech(t('yp.grille_votre'))}
+        <span class="yp-grille-n" title="${ech(t('yp.grille_construite', { nuits: b.echantillon, resas: b.reservations, min: euros(b.min), max: euros(b.max) }))}">${ech(t('yp.nuits', { n: b.echantillon }))}</span></div>
       <div class="yp-niveaux">
         ${b.niveaux.map((n, i) => {
           const f = fourchette(b, i)
           return `<div class="yp-niv ${CLASSES[n.nom] || ''} ${i === 1 ? 'socle' : ''}"
-          title="${ech(n.fixe_par_hote ? `${n.nom} — fixé par vous à ${n.prix} € ; le calcul donnerait ${n.prix_calcule} €. Les ajustements (jour de semaine, événements, plancher, primes) s’appliquent par-dessus.` : n.ajuste_pour_ordre ? `${n.nom} — calculé à ${n.prix_calcule} €, décalé à ${n.prix} € pour rester dans l’ordre de vos niveaux fixés.` : `${n.nom} — ${n.etire
-            ? `mesuré à ${n.prix_mesure} €, étiré à ${n.prix} € pour garder au moins 5 % d’écart avec le niveau précédent (deux niveaux trop proches ne sont pas deux niveaux).`
-            : `mesuré à ${n.prix_mesure} €, arrondi à ${n.prix} €.`}${
-            n.confondu_avec ? ` Se confond avec ${n.confondu_avec} : au-delà, ce serait un prix jamais obtenu.` : ''}${
-            f ? ` ${phraseFourchette(b)}` : ''}`)}">
+          title="${ech(titreNiveau(b, n, f))}">
           <div class="n">${ech(avecChiffre(n.nom))}${n.etire ? '<sup>*</sup>' : ''}</div>
-          <div class="p">${f ? `${n.prix}–<span class="haut">${euros(b.plafond)}</span>` : euros(n.prix)}${n.fixe_par_hote
+          <div class="p">${f ? plageHtml(n.prix, b.plafond) : euros(n.prix)}${n.fixe_par_hote
             // Le × a cote de VOTRE montant : il le supprime (retour au calcul).
-            ? ` <button type="button" class="yp-niv-x" data-niveau="${ech(n.nom)}" title="Supprimer votre montant : ${ech(n.nom)} revient au calcul (${euros(n.prix_calcule)})">×</button>` : ''}</div>
+            // `data-niveau` garde le NOM DU MOTEUR : c'est lui que l'API attend.
+            ? ` <button type="button" class="yp-niv-x" data-niveau="${ech(n.nom)}" title="${ech(t('yp.niv_x_titre', { nom: nomNiveau(n.nom), montant: euros(n.prix_calcule) }))}">×</button>` : ''}</div>
           ${n.fixe_par_hote
-            ? `<div class="yp-niv-fixe">fixé · calcul ${euros(n.prix_calcule)}</div>`
-            : (n.ajuste_pour_ordre ? `<div class="yp-niv-fixe">ajusté · calcul ${euros(n.prix_calcule)}</div>` : '')}
-          <button type="button" class="yp-niv-edit" data-niveau="${ech(n.nom)}" data-prix="${n.prix}" title="Fixer vous-même le montant de ${ech(n.nom)}">✎</button>
+            ? `<div class="yp-niv-fixe">${ech(t('yp.niv_fixe_court', { montant: euros(n.prix_calcule) }))}</div>`
+            : (n.ajuste_pour_ordre ? `<div class="yp-niv-fixe">${ech(t('yp.niv_ajuste_court', { montant: euros(n.prix_calcule) }))}</div>` : '')}
+          <button type="button" class="yp-niv-edit" data-niveau="${ech(n.nom)}" data-prix="${n.prix}" title="${ech(t('yp.niv_edit_titre', { nom: nomNiveau(n.nom) }))}">✎</button>
         </div>`
         }).join('')}
       </div>
-      ${Array.isArray(b.ordre_rompu) && b.ordre_rompu.length ? `<div class="yp-grille-note avertir">⚠ Vos niveaux fixés ne sont plus dans l’ordre (${ech(b.ordre_rompu.join(', '))}) : corrigez l’un d’eux.</div>` : ''}
+      ${Array.isArray(b.ordre_rompu) && b.ordre_rompu.length ? `<div class="yp-grille-note avertir">⚠ ${ech(t('yp.grille_ordre_rompu', { niveaux: b.ordre_rompu.map(nomNiveau).join(', ') }))}</div>` : ''}
       <div class="yp-grille-geste" id="yp-grille-geste" hidden></div>
       ${b.niveaux.some(n => n.etire)
-        ? '<div class="yp-grille-note"><sup>*</sup> niveau étiré pour garder 5 % d’écart — il reste dans vos prix pratiqués.</div>'
+        ? `<div class="yp-grille-note"><sup>*</sup> ${ech(t('yp.grille_etire_note'))}</div>`
         : ''}
       ${b.plafond != null
-        ? `<div class="yp-grille-note">Exceptionnel : ${euros(b.niveaux[b.niveaux.length - 1].prix)} sans preuve. Une nuit ne monte au-delà que si sa nuit comparable de l’an dernier s’est vendue plus cher — et jamais au-dessus du <b>plafond de ${euros(b.plafond)}</b>, le prix le plus élevé atteint par au moins deux réservations : une borne, pas un prix visé. Il monte seul dès qu’une deuxième réservation atteint un prix plus haut ; au-delà, c’est vous qui posez le prix (✎). Les autres niveaux peuvent aussi monter, jusqu’à ce plafond, quand la nuit comparable de l’an dernier s’est vendue plus cher : la nuit affiche alors son prix et « prouvé le … ».${!(Number(d.bien && d.bien.inventory_units) > 1) ? ' Un seul logement : chaque nuit de l’an dernier est une vente unique, donc toute prime repose sur une seule vente (référence amincie).' : ''}</div>`
+        ? `<div class="yp-grille-note">${th('yp.grille_plafond', { prix: euros(b.niveaux[b.niveaux.length - 1].prix), plafond: euros(b.plafond) })}${!(Number(d.bien && d.bien.inventory_units) > 1) ? ` ${ech(t('yp.grille_un_logement'))}` : ''}</div>`
         : ''}
     </div>`
   }
@@ -1476,11 +1579,12 @@
   })
   function zoneGeste () { const z = el('yp-grille-geste'); if (z) z.hidden = false; return z }
   function ouvrirGeste (niveau, prix) {
+    if (ecritureRefusee()) return
     const z = zoneGeste(); if (!z) return
-    z.innerHTML = `<b>${ech(niveau)}</b> : fixer à <input type="number" id="yp-geste-prix" min="1" step="1" value="${Number.isFinite(prix) ? prix : ''}"> €
-      <button type="button" id="yp-geste-verifier">Vérifier</button>
-      <button type="button" class="secondaire" id="yp-geste-annuler">Annuler</button>
-      <span class="etat" id="yp-geste-etat">Les ajustements (jour de semaine, événements, plancher, primes) continueront de s’appliquer par-dessus.</span>`
+    z.innerHTML = `${th('yp.geste_fixer', { nom: nomNiveau(niveau) })} ${th('yp.champ_euros', { champ: brut(`<input type="number" id="yp-geste-prix" min="1" step="1" value="${Number.isFinite(prix) ? prix : ''}">`) })}
+      <button type="button" id="yp-geste-verifier">${ech(t('yp.verifier'))}</button>
+      <button type="button" class="secondaire" id="yp-geste-annuler">${ech(t('yp.annuler'))}</button>
+      <span class="etat" id="yp-geste-etat">${ech(t('yp.geste_ajustements'))}</span>`
     el('yp-geste-annuler').addEventListener('click', fermerGeste)
     el('yp-geste-verifier').addEventListener('click', () => {
       const v = Math.round(Number(el('yp-geste-prix').value) * 100)
@@ -1490,44 +1594,50 @@
   function fermerGeste () { const z = el('yp-grille-geste'); if (z) { z.hidden = true; z.innerHTML = '' } }
   const qs = o => Object.entries(o).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
   async function verifierGeste (niveau, cents) {
+    if (ecritureRefusee()) return
     const z = zoneGeste(); if (!z) return
-    if (Number.isNaN(cents)) { const et = el('yp-geste-etat'); if (et) et.textContent = 'Montant invalide.'; return }
+    if (Number.isNaN(cents)) { const et = el('yp-geste-etat'); if (et) et.textContent = t('yp.montant_invalide'); return }
     const bien = el('yp-bien').value
     const geste = cents == null ? { niveau, retirer: 1 } : { niveau, prix_centimes: cents }
-    z.innerHTML = 'Calcul de ce qui changerait…'
+    z.textContent = t('yp.geste_calcul')
     let d
     try {
       const r = await fetch(`/api/yield-grille?${qs({ bien, ...geste })}`, { headers: { Authorization: `Bearer ${session.access_token}`, ...enteteCompte() } })
       d = await r.json()
-      if (!r.ok) { z.innerHTML = `<span class="avertir">${ech(d && d.error ? d.error : 'Calcul impossible.')}</span> <button type="button" class="secondaire" id="yp-geste-annuler">Fermer</button>`; el('yp-geste-annuler').addEventListener('click', fermerGeste); return }
-    } catch (e) { z.textContent = 'Erreur réseau : réessayez.'; return }
+      if (!r.ok) { z.innerHTML = `<span class="avertir">${ech(d && d.error ? d.error : t('yp.calcul_impossible'))}</span> <button type="button" class="secondaire" id="yp-geste-annuler">${ech(t('yp.fermer'))}</button>`; el('yp-geste-annuler').addEventListener('click', fermerGeste); return }
+    } catch (e) { z.textContent = t('yp.erreur_reseau'); return }
     confirmerGeste(geste, d)
   }
   function confirmerGeste (geste, d) {
     const z = zoneGeste(); if (!z) return
-    const quoi = geste.retirer ? `Remettre <b>${ech(geste.niveau)}</b> au calcul` : `Fixer <b>${ech(geste.niveau)}</b> à <b>${euros(geste.prix_centimes / 100)}</b>`
+    const nom = nomNiveau(geste.niveau)
+    const quoi = geste.retirer ? th('yp.geste_remettre', { nom }) : th('yp.geste_fixer_montant', { nom, montant: euros(geste.prix_centimes / 100) })
     if (!d.valide) {
-      z.innerHTML = `${quoi} : <span class="avertir">${ech(d.message || 'Grille refusée.')}</span> <button type="button" class="secondaire" id="yp-geste-annuler">Fermer</button>`
+      // Le refus vient du serveur, dans sa langue.
+      z.innerHTML = `${th('yp.geste_refus', { quoi: brut(quoi), message: brut(`<span class="avertir">${ech(d.message || t('yp.grille_refusee'))}</span>`) })} <button type="button" class="secondaire" id="yp-geste-annuler">${ech(t('yp.fermer'))}</button>`
       el('yp-geste-annuler').addEventListener('click', fermerGeste); return
     }
     const c = d.confirmation || {}
     const effet = !c.pilote
-      ? 'Ce logement n’est pas piloté : aucun prix du calendrier ne change, seules les suggestions de cette page suivent la grille.'
+      ? ech(t('yp.geste_non_pilote'))
       : c.ouverture_inconnue
-      ? 'L’ouverture de votre calendrier n’est pas lisible aujourd’hui : YieldFlow ne modifiera aucun prix tant qu’elle ne l’est pas.'
+      ? ech(t('yp.geste_ouverture_inconnue'))
       : (c.nuits
-        ? `<b>${c.nuits} nuit${c.nuits > 1 ? 's' : ''} ${c.nuits > 1 ? 'vont' : 'va'} changer de prix</b>, du ${ech(dateFr(c.du))} au ${ech(dateFr(c.au))} (${c.min === c.max ? `${c.nuits > 1 ? 'toutes' : ''} à ${euros(c.min)}`.trim() : `de ${euros(c.min)} à ${euros(c.max)}`}). YieldFlow les enverra aux plateformes dans les 5 minutes.`
-        : 'Aucune nuit ouverte ne change de prix.')
-    z.innerHTML = `${quoi} ? ${effet}
-      <button type="button" id="yp-geste-appliquer">Appliquer</button>
-      <button type="button" class="secondaire" id="yp-geste-annuler">Annuler</button>
+        ? `${th('yp.geste_nuits', { n: c.nuits, du: jourCourt(c.du), au: jourCourt(c.au) })} (${ech(c.min === c.max
+          ? t(c.nuits > 1 ? 'yp.geste_toutes_a' : 'yp.geste_a', { montant: euros(c.min) })
+          : t('yp.geste_de_a', { min: euros(c.min), max: euros(c.max) }))}). ${ech(t('yp.geste_envoi', { n: c.nuits }))}`
+        : ech(t('yp.geste_aucune')))
+    z.innerHTML = `${th('yp.geste_question', { quoi: brut(quoi), effet: brut(effet) })}
+      <button type="button" id="yp-geste-appliquer">${ech(t('yp.appliquer'))}</button>
+      <button type="button" class="secondaire" id="yp-geste-annuler">${ech(t('yp.annuler'))}</button>
       <span class="etat" id="yp-geste-etat"></span>`
     el('yp-geste-annuler').addEventListener('click', fermerGeste)
     el('yp-geste-appliquer').addEventListener('click', () => appliquerGeste(geste, c.nuits))
   }
   async function appliquerGeste (geste, nuits) {
+    if (ecritureRefusee()) return
     const b = el('yp-geste-appliquer'); if (b) b.disabled = true
-    const et = el('yp-geste-etat'); if (et) et.textContent = 'Enregistrement…'
+    const et = el('yp-geste-etat'); if (et) et.textContent = t('yp.enregistrement')
     const bien = el('yp-bien').value
     let r, d
     try {
@@ -1535,13 +1645,13 @@
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}`, ...enteteCompte() },
         body: JSON.stringify({ bien, ...geste, retirer: !!geste.retirer, confirme: { nuits } }) }))
       d = await r.json()
-    } catch (e) { if (et) et.textContent = 'Erreur réseau : réessayez.'; if (b) b.disabled = false; return }
+    } catch (e) { if (et) et.textContent = t('yp.erreur_reseau'); if (b) b.disabled = false; return }
     // Le compte a change entre l'annonce et le clic : on redemande.
     if (r.status === 409 && d && d.confirmation) { confirmerGeste(geste, { valide: true, confirmation: d.confirmation }); return }
-    if (!r.ok) { if (et) et.textContent = d && d.error ? d.error : 'Enregistrement refusé.'; if (b) b.disabled = false; return }
+    if (!r.ok) { if (et) et.textContent = d && d.error ? d.error : t('yp.enregistrement_refuse'); if (b) b.disabled = false; return }
     // Le repere du moteur n'a pas pu etre efface : on ne promet pas 5 minutes.
     if (d && d.envoi === 'passage_quotidien') {
-      const z = zoneGeste(); if (z) z.textContent = 'Enregistré. Les nouveaux prix partiront au prochain passage quotidien de YieldFlow, pas dans les 5 minutes.'
+      const z = zoneGeste(); if (z) z.textContent = t('yp.geste_passage_quotidien')
       setTimeout(() => { fermerGeste(); charger() }, 5000)
       return
     }
@@ -1552,7 +1662,7 @@
   // ⚠ LA FOURCHETTE EXCEPTIONNEL (lot V2.0.7) : seulement le dernier niveau, et
   // seulement quand le plafond depasse son prix (le moteur rend `null` sinon).
   const fourchette = (b, i) => !!(b && b.plafond != null && i === b.niveaux.length - 1)
-  const phraseFourchette = b => `Fourchette ${b.niveaux[b.niveaux.length - 1].prix}–${b.plafond} € : sans preuve, la nuit reste à ${b.niveaux[b.niveaux.length - 1].prix} € ; elle ne monte que si sa nuit comparable de l’an dernier s’est vendue plus cher. Plafond ${b.plafond} € : le prix le plus élevé atteint par au moins deux réservations — une borne, pas un objectif ; au-delà, c’est vous qui posez le prix (✎).`
+  const phraseFourchette = b => { const bas = b.niveaux[b.niveaux.length - 1].prix; return t('yp.fourchette', { plage: plageEuros(bas, b.plafond), prix: eurosExacts(bas), plafond: eurosExacts(b.plafond) }) }
   // La preuve (ou le retrait de la prime) SUR LA LIGNE : une nuit posee dans la
   // fourchette affiche SON prix et d'ou il vient ; une prime retiree se dit —
   // jamais un prix qui chute sans phrase. Les autres absences de prime se
@@ -1562,19 +1672,26 @@
     const p = n.prime_exceptionnel || n.releve_n1
     if (!p) return ''
     if (p.prix != null) {
-      return `<span class="yp-preuve" title="${ech(p.resume + (n.fourchette_exceptionnel && !p.plafonne ? ` Fourchette ${n.fourchette_exceptionnel.bas}–${n.fourchette_exceptionnel.plafond} € ; le plafond est le prix atteint par au moins deux réservations.` : ''))}">prouvé le ${p.preuve_autre_jour ? `${ech(p.preuve_autre_jour.jour_preuve)} ` : ''}<b>${ech(dateFr(p.preuve_date))}</b>${p.preuve_autre_jour && p.preuve_autre_jour.prudent ? ' · minimum prudent' : ''}${p.reference_amincie && !p.amincie_systematique ? ' · 1 vente' : ''}${p.plafonne ? ' · <b>plafonné</b>' : ''}</span>`
+      // Le résumé est écrit par le moteur (français) ; ce que la page y ajoute
+      // est traduit.
+      const fourchetteDite = n.fourchette_exceptionnel && !p.plafonne
+        ? ` ${t('yp.preuve_fourchette', { plage: plageEuros(n.fourchette_exceptionnel.bas, n.fourchette_exceptionnel.plafond) })}` : ''
+      const autre = p.preuve_autre_jour
+      return `<span class="yp-preuve" title="${ech(p.resume + fourchetteDite)}">${autre
+        ? th('yp.preuve_le_jour', { jour: jourDuMoteur(autre.jour_preuve), date: jourCourt(p.preuve_date) })
+        : th('yp.preuve_le', { date: jourCourt(p.preuve_date) })}${autre && autre.prudent ? ` · ${ech(t('yp.preuve_prudent'))}` : ''}${p.reference_amincie && !p.amincie_systematique ? ` · ${ech(t('yp.preuve_une_vente'))}` : ''}${p.plafonne ? ` · <b>${ech(t('yp.preuve_plafonne'))}</b>` : ''}</span>`
     }
-    const quoi = p === n.releve_n1 ? 'relèvement retiré' : 'prime retirée'
+    const quoi = ech(t(p === n.releve_n1 ? 'yp.releve_retire' : 'yp.prime_retiree'))
     if (p.motif_sans_prime === 'prime_retiree_par_la_pression') {
-      return `<span class="yp-rien" title="${ech(p.resume)}">${quoi}${p.ecart_pression != null ? ` −${Math.abs(Math.round(p.ecart_pression * 100))} %` : ''}</span>`
+      return `<span class="yp-rien" title="${ech(p.resume)}">${quoi}${p.ecart_pression != null ? ` −${ech(pct(Math.abs(Math.round(p.ecart_pression * 100))))}` : ''}</span>`
     }
     // Le delai et le reglage de l'hote retirent aussi : la ligne le dit, le
     // survol et le detail disent pourquoi (arbitrages de Thierry).
     if (p.motif_sans_prime === 'releve_retire_par_le_delai') {
-      return `<span class="yp-rien" title="${ech(p.resume)}">${quoi} · la nuit approche</span>`
+      return `<span class="yp-rien" title="${ech(p.resume)}">${quoi} · ${ech(t('yp.preuve_approche'))}</span>`
     }
     if (p.motif_sans_prime === 'releve_non_repris_reglage_de_l_hote') {
-      return `<span class="yp-preuve" title="${ech(p.resume)}">N-1 non repris · votre réglage</span>`
+      return `<span class="yp-preuve" title="${ech(p.resume)}">${ech(t('yp.preuve_non_repris'))}</span>`
     }
     return ''
   }
@@ -1588,7 +1705,7 @@
     const nom = n.libelle || nomSegment(seg)
     if (!p || !p.fiable) {
       return `<div class="yp-groupe"><div class="yp-groupe-nom">${ech(nom)}</div>
-        <div class="yp-carte-avert">Pas assez d’historique pour situer cette période sur votre grille.</div>
+        <div class="yp-carte-avert">${ech(t('yp.groupe_sans_historique'))}</div>
       </div>`
     }
     // Les jours de la période qui se positionnent AILLEURS qu'elle.
@@ -1612,20 +1729,18 @@
         ? ` title="${ech(phraseFourchette(b))}"` : ''}>${ech(avecChiffre(niv))}</span>`
     // ⚠ LE PLURIEL PORTE SUR CHAQUE JOUR, pas sur le dernier : « les samedi et
     // vendredis » se lisait comme une faute, et une faute dans l'interface use
-    // la confiance aussi surement qu'un chiffre faux.
-    const etFr = l => {
-      const p = l.map(x => `${x}s`)
-      return p.length > 1 ? `${p.slice(0, -1).join(', ')} et ${p[p.length - 1]}` : p[0]
-    }
+    // la confiance aussi surement qu'un chiffre faux. « A, B et C » par Intl,
+    // dans la langue de l'hôte.
+    const lesJours = l => listeLocale(I18n.lang, l.map(jourPluriel))
     return `<div class="yp-groupe">
-      <div class="yp-groupe-nom">${ech(nom)} :</div>
+      <div class="yp-groupe-nom">${ech(t('yp.groupe_nom', { nom }))}</div>
       ${pastille(p.niveau)}
       ${p.reference_empruntee
-        ? `<span class="yp-indic" title="${ech(`Vous n’avez que ${p.echantillon_propre ?? 0} nuit(s) d’historique sur ce type de période — trop peu pour la situer. Le moteur reprend la position de « ${p.reference_empruntee} », le comportement le plus proche. Sans cet emprunt, il n’y aurait aucune suggestion ici.`)}">position empruntée</span>`
+        ? `<span class="yp-indic" title="${ech(t('yp.groupe_emprunt_titre', { n: p.echantillon_propre ?? 0, ref: p.reference_empruntee }))}">${ech(t('yp.groupe_emprunt'))}</span>`
         : ''}
       ${parNiveau.size
-        ? `<span class="yp-groupe-sauf">sauf ${[...parNiveau].map(([niv, jours]) =>
-            `les ${ech(etFr(jours))} ${pastille(niv)}`).join(' · ')}</span>`
+        ? `<span class="yp-groupe-sauf">${th('yp.groupe_sauf', { liste: brut([...parNiveau].map(([niv, jours]) =>
+            th('yp.groupe_les', { jours: lesJours(jours), pastille: brut(pastille(niv)) })).join(' · ')) })}</span>`
         : ''}
     </div>`
   }
@@ -1634,21 +1749,14 @@
   // le depliant et la pop-up. Une indisponibilite de l'hote ne se « rouvre »
   // pas au calendrier (refuse) : elle se leve dans l'indisponibilite elle-meme
   // (review du 23 septembre 2026). Rien n'est jamais envoye.
+  // Des CLÉS : la ligne, le survol, le détail (lot 3b). La quatrième entrée
+  // d'avant, `case`, n'était lue nulle part : elle n'a pas été traduite.
   const TEXTES_PROJECTION = {
-    fenetre: { ligne: 's’ouvrira seule', case: 'pas encore en vente : prix prévu',
-      survol: '', detail: 'Cette nuit n’est pas encore en vente : voici le prix auquel YieldFlow l’ouvrira.' },
-    fermee: { ligne: 'fermée · si vous l’ouvrez', case: 'fermée : prix prévu si vous l’ouvrez',
-      survol: 'Cette nuit est fermée à la vente. Voici le prix que YieldFlow proposerait si vous l’ouvriez au calendrier — rien n’est envoyé, et YieldFlow ne rouvre jamais une nuit que vous avez fermée.',
-      detail: 'Cette nuit est fermée à la vente : voici ce que YieldFlow proposerait si vous l’ouvriez. Rien n’est envoyé.' },
-    fermeture: { ligne: 'indisponible · si vous la libérez', case: 'indisponible : prix prévu si vous la libérez',
-      survol: 'Cette nuit est couverte par une indisponibilité que vous avez posée. Voici le prix que YieldFlow proposerait si vous la libériez — en modifiant ou en supprimant l’indisponibilité dans le calendrier. Rien n’est envoyé.',
-      detail: 'Cette nuit est couverte par une indisponibilité que vous avez posée : voici ce que YieldFlow proposerait si vous la libériez (dans l’indisponibilité elle-même). Rien n’est envoyé.' },
-    fermee_inconnu: { ligne: 'fermée · prix prévu', case: 'fermée : prix prévu',
-      survol: 'Cette nuit n’est pas en vente. Voici le prix que YieldFlow proposerait si elle l’était — rien n’est envoyé.',
-      detail: 'Cette nuit n’est pas en vente : voici ce que YieldFlow proposerait si elle l’était. Rien n’est envoyé.' },
-    non_renseignee: { ligne: 'non renseignée · si vous l’ouvrez', case: 'non renseignée : prix prévu si vous l’ouvrez',
-      survol: 'Votre calendrier ne va pas jusqu’à cette nuit. Si vous l’ouvrez, voici ce que YieldFlow proposerait.',
-      detail: 'Cette nuit n’est pas au calendrier : voici ce que YieldFlow proposerait si vous l’ouvriez.' }
+    fenetre: { ligne: 'yp.proj_fenetre_ligne', survol: null, detail: 'yp.proj_fenetre_detail' },
+    fermee: { ligne: 'yp.proj_fermee_ligne', survol: 'yp.proj_fermee_survol', detail: 'yp.proj_fermee_detail' },
+    fermeture: { ligne: 'yp.proj_fermeture_ligne', survol: 'yp.proj_fermeture_survol', detail: 'yp.proj_fermeture_detail' },
+    fermee_inconnu: { ligne: 'yp.proj_fermee_inconnu_ligne', survol: 'yp.proj_fermee_inconnu_survol', detail: 'yp.proj_fermee_inconnu_detail' },
+    non_renseignee: { ligne: 'yp.proj_non_renseignee_ligne', survol: 'yp.proj_non_renseignee_survol', detail: 'yp.proj_non_renseignee_detail' }
   }
 
   // ─── L'APPARIEMENT N-1, EN CLAIR ──────────────────────────────────────────
@@ -1658,30 +1766,33 @@
   // ⚠ CE BLOC A ÉTÉ PERDU puis rétabli en réécrivant la carte des prix : c'est
   // le rendu sur données réelles qui l'a signalé, pas une relecture. Règle 14
   // du dépôt, payée une fois de plus.
-  const ordinal = n => n === 1 ? '1<sup>re</sup>' : `${n}<sup>e</sup>`
+  // « 1re », « 2e » ; « 1st », « 2nd » ; « 1ª » : la forme de l'ordinal suit
+  // les règles de la langue (Intl.PluralRules, type ordinal), le suffixe vient
+  // du dictionnaire.
+  const ordinal = n => {
+    let cat = 'other'
+    try { cat = new Intl.PluralRules(I18n.lang || 'fr', { type: 'ordinal' }).select(n) } catch { /* repli : other */ }
+    return `${ech(I18n.num(n))}<sup>${ech(t(`yp.ordinal_${['one', 'two', 'few'].includes(cat) ? cat : 'other'}`))}</sup>`
+  }
   const ETAGE_NOM = {
-    'a-bis': 'étage a-bis — votre propre événement',
-    a: 'étage a — date fixe',
-    b: 'étage b — position dans l’événement',
-    c: 'étage c — rang dans le mois',
-    d: 'étage d — aucun comparable'
+    'a-bis': 'yp.etage_a_bis', a: 'yp.etage_a', b: 'yp.etage_b', c: 'yp.etage_c', d: 'yp.etage_d'
   }
   function appariement (n1) {
     if (!n1) return ''
     const m = motif(n1.alignement)
     if (!n1.date) {
       const r = motif(n1.raison)
-      return `<strong>Pas de comparable</strong> — ${ech(r ? r.quoi : (m ? m.quoi : ''))}`
+      return `<strong>${ech(t('yp.pas_de_comparable'))}</strong> — ${ech(r ? r.quoi : (m ? m.quoi : ''))}`
     }
-    const d = new Date(`${n1.date}T00:00:00Z`)
-    const lisible = `${JOURS_LONGS[d.getUTCDay()]} ${d.getUTCDate()} ${MOIS[d.getUTCMonth()]} ${d.getUTCFullYear()}`
-    return `Comparé au <strong>${ech(lisible)}</strong>
-      ${n1.rang ? `— ${n1.rang_n1 === n1.rang ? ordinal(n1.rang) : `${ordinal(n1.rang_n1)} (et non ${ordinal(n1.rang)})`} de sa période ` : ''}
-      <span class="yp-vide" title="${ech(m ? m.quoi : '')}">(${ech(ETAGE_NOM[n1.etage] || '')})</span>.
+    // « samedi 3 janvier 2026 » : écrit par Intl, en lettres.
+    const lisible = formaterDate(I18n, `${n1.date}T12:00:00Z`, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+    return `${th('yp.compare_au', { date: lisible })}
+      ${n1.rang ? `— ${th('yp.rang', { rang: brut(n1.rang_n1 === n1.rang ? ordinal(n1.rang) : th('yp.rang_autre', { n1: brut(ordinal(n1.rang_n1)), n: brut(ordinal(n1.rang)) })) })} ` : ''}
+      <span class="yp-vide" title="${ech(m ? m.quoi : '')}">(${ech(ETAGE_NOM[n1.etage] ? t(ETAGE_NOM[n1.etage]) : '')})</span>.
       ${n1.etage === 'b' && n1.ecart_jours
-        ? `L’événement a glissé de ${Math.abs(n1.ecart_jours)} jour${Math.abs(n1.ecart_jours) > 1 ? 's' : ''} d’une année sur l’autre.` : ''}
+        ? ech(t('yp.evenement_glisse', { n: Math.abs(n1.ecart_jours) })) : ''}
       ${!n1.meme_segment && n1.segment
-        ? `Attention : cette nuit-là était <strong>${ech(nomSegment(n1.segment))}</strong>.` : ''}`
+        ? th('yp.attention_segment', { segment: nomSegment(n1.segment) }) : ''}`
   }
 
   // ⚠ UN SEGMENT DE BARRE, PAS UN `rowspan`. Une barre posée en `rowspan`
@@ -1690,28 +1801,31 @@
   // continue sans jamais dépendre du nombre de lignes.
   function segment (x, n1 = false) {
     if (!x) return ''
-    const t = [
-      `${x.nuits} nuit${x.nuits > 1 ? 's' : ''}`,
-      `${frDate(x.arrivee)} → ${frDate(x.depart)}`,
-      x.canal ? `canal ${x.canal}` : null,
-      x.prix_total != null ? `séjour ${euros(x.prix_total)} hors taxe de séjour` : null,
-      !x.confirme ? `réservation non confirmée (${x.statut || '?'})` : null,
-      n1 && x.vendu_a_ce_delai === true ? 'déjà vendu à ce délai l’an dernier' : null,
-      n1 && x.vendu_a_ce_delai === false ? 'vendu plus tard que le délai actuel' : null,
-      n1 && x.vendu_a_ce_delai == null ? 'date de vente non exploitable' : null,
-      x.chevauchement ? '⚠ deux séjours se chevauchent sur cette nuit' : null
+    const titre = [
+      t('yp.nuits', { n: x.nuits }),
+      `${jourMois(x.arrivee)} → ${jourMois(x.depart)}`,
+      x.canal ? t('yp.seg_canal', { canal: x.canal }) : null,
+      x.prix_total != null ? t('yp.seg_sejour', { montant: euros(x.prix_total) }) : null,
+      !x.confirme ? t('yp.seg_non_confirmee', { statut: x.statut || '?' }) : null,
+      n1 && x.vendu_a_ce_delai === true ? t('yp.seg_vendu_a_ce_delai') : null,
+      n1 && x.vendu_a_ce_delai === false ? t('yp.seg_vendu_plus_tard') : null,
+      n1 && x.vendu_a_ce_delai == null ? t('yp.seg_date_vente_inconnue') : null,
+      x.chevauchement ? `⚠ ${t('yp.seg_chevauchement')}` : null
     ].filter(Boolean).join(' · ')
     return `<span class="yp-seg ${n1 ? 'n1' : ''} ${x.plein ? '' : 'grise'}
       ${x.debut ? 'debut' : ''} ${x.fin ? 'fin' : ''}
-      ${x.chevauchement ? 'chevauche' : ''}" title="${ech(t)}"></span>`
+      ${x.chevauchement ? 'chevauche' : ''}" title="${ech(titre)}"></span>`
   }
 
-  const frDate = iso => {
-    if (!iso) return ''
-    const d = new Date(`${iso}T00:00:00Z`)
-    return `${d.getUTCDate()} ${MOIS[d.getUTCMonth()].slice(0, 4)}`
+  // Le prix de départ parle la langue de l'écran ; ses RAISONS viennent du
+  // calcul (`shared/prix-depart-jours.js`) et restent en français.
+  // ⚠ L'écart s'y écrit SANS signe pour zéro (« 0 € », pas « +0 € ») : le
+  // rendu d'avant de ce module.
+  const LANGUE_DEPART = {
+    t, nomTranche: nom => nomNiveau(nom), euros,
+    eurosSigne: v => I18n.num(v, { ...ARGENT, maximumFractionDigits: 0, signDisplay: 'exceptZero' }),
+    pctSigne: v => I18n.num(v / 100, { style: 'percent', maximumFractionDigits: 0, signDisplay: 'exceptZero' })
   }
-
   function ligne (n, barA, barN1) {
     const j = new Date(`${n.date}T00:00:00Z`).getUTCDay()
     const we = j === 0 || j === 6
@@ -1743,28 +1857,26 @@
       // la ligne montrait un tiret sur la seule nuit dont le prix est certain.
       const p = n.prix_vendu != null ? n.prix_vendu : n.prix_actuel
       prix = p != null
-        ? `<span class="yp-prix" title="${ech(n.prix_vendu != null
-            ? 'Part de cette nuit dans le prix payé par le voyageur (répartition uniforme sur les nuits du séjour).'
-            : 'Prix affiché au calendrier pour cette nuit.')}">${euros(p)}</span>`
-        : `<span class="yp-vide" title="Cette nuit est vendue, mais son prix n’est pas exploitable — souvent une réservation recréée lors d’une migration de canal.">—</span>`
+        ? `<span class="yp-prix" title="${ech(t(n.prix_vendu != null ? 'yp.vendue_part' : 'yp.vendue_affiche'))}">${euros(p)}</span>`
+        : `<span class="yp-vide" title="${ech(t('yp.vendue_sans_prix'))}">—</span>`
     } else if (!passe && n.projection && n.suggestion != null) {
       // ⚠ UNE NUIT NON OUVERTE MONTRE LES MEMES INFORMATIONS QU'UNE NUIT
       // OUVERTE — demande de Thierry (22 septembre 2026) : le prix auquel elle
       // s'ouvrira (ou que YieldFlow proposerait), son niveau, et QUAND. La
       // ligne garde la couleur de son etat : on anticipe, on ne confond pas.
-      const q = n.ouverture_prevue ? dateFr(n.ouverture_prevue) : null
+      const q = n.ouverture_prevue ? jourCourt(n.ouverture_prevue) : null
       const P = TEXTES_PROJECTION[n.projection_motif] || TEXTES_PROJECTION.non_renseignee
-      const quand = n.projection_motif === 'fenetre' ? `s’ouvrira${q ? ` le ${q}` : ' seule'}` : P.ligne
+      const quand = n.projection_motif === 'fenetre' && q ? t('yp.ouvrira_le', { date: q }) : t(P.ligne)
       prix = `<span class="yp-prix">${euros(n.suggestion)}</span>
-        <span class="yp-niveau yp-niv-badge ${CLASSES[n.niveau] || ''}" title="${ech(`Niveau ${n.niveau} de votre grille.`)}">${ech(avecChiffre(n.niveau, n.etiquette))}</span>
+        <span class="yp-niveau yp-niv-badge ${CLASSES[n.niveau] || ''}" title="${ech(t('yp.niveau_titre', { niveau: nomNiveau(n.niveau) }))}">${ech(avecChiffre(n.niveau, n.etiquette))}</span>
         ${preuveLigne(n)}
         <span class="yp-attente" title="${ech(n.projection_motif === 'fenetre'
-          ? `Cette nuit est au-delà de la fenêtre de vente pilotée par YieldFlow. Ce n’est pas une fermeture : la fenêtre glisse chaque jour, et cette nuit s’ouvrira seule${q ? ` le ${q}` : ''}, à ce prix.`
-          : P.survol)}">${quand}</span>`
+          ? (q ? t('yp.fenetre_titre_le', { date: q }) : t('yp.fenetre_titre'))
+          : t(P.survol))}">${ech(quand)}</span>`
     } else if (!passe && n.hors_fenetre) {
       // Sans projection calculable (grille non fiable) : au moins la date.
-      const q = n.ouverture_prevue ? dateFr(n.ouverture_prevue) : null
-      prix = `<span class="yp-attente" title="${ech(`Cette nuit est au-delà de la fenêtre de vente de ce logement, pilotée par YieldFlow. Ce n’est pas une fermeture : la fenêtre glisse chaque jour, et cette nuit s’ouvrira seule${q ? ` le ${q}` : ''}, avec son prix déjà prêt.`)}">pas encore ouverte${q ? ` · s’ouvrira le ${q}` : ''}</span>`
+      const q = n.ouverture_prevue ? jourCourt(n.ouverture_prevue) : null
+      prix = `<span class="yp-attente" title="${ech(q ? t('yp.hors_fenetre_titre_le', { date: q }) : t('yp.hors_fenetre_titre'))}">${ech(t('yp.pas_encore_ouverte'))}${q ? ` · ${ech(t('yp.ouvrira_le', { date: q }))}` : ''}</span>`
     } else if (n.prix_hote != null && pilote) {
       // ⚠ LA MAIN DE L'HOTE : son prix est le prix retenu, le conseil de
       // YieldFlow reste a cote, et un geste le retire (le moteur reprend la
@@ -1773,11 +1885,11 @@
       // la main : si les deux divergent (poussee refusee, course avec le moteur),
       // l'ecart se voit — releve en review.
       const ecart = n.prix_actuel != null && Math.round(n.prix_actuel * 100) !== Math.round(n.prix_hote * 100)
-      prix = `<span class="yp-prix">${euros(n.prix_actuel != null ? n.prix_actuel : n.prix_hote)}</span><span class="yp-hote" title="Ce prix est le vôtre : YieldFlow ne le modifie pas. Il tient jusqu’à la nuit, ou jusqu’à ce que vous le retiriez.">votre prix</span>${n.ouverte === false ? '<span class="yp-attente" title="Cette nuit est fermée à la vente : votre prix sera celui retenu quand elle rouvrira.">fermée</span>' : ''}
-        ${ecart ? `<span class="yp-rien" title="Vous aviez fixé ${euros(n.prix_hote)}, mais le calendrier affiche ${euros(n.prix_actuel)} : la dernière écriture n’a pas abouti. Ressaisissez votre prix, ou retirez-le.">⚠ fixé à ${euros(n.prix_hote)}</span>` : ''}
-        ${n.suggestion != null ? `<span class="yp-hote-conseil" title="Ce que YieldFlow proposerait pour cette nuit.">YieldFlow : ${euros(n.suggestion)}</span>` : ''}
-        <button class="yp-editer" data-editer="${n.date}" title="Modifier votre prix">✎</button>
-        <button class="yp-hote-x" data-retirer="${n.date}" title="Retirer votre prix : YieldFlow reprend cette nuit à son prochain passage.">×</button>`
+      prix = `<span class="yp-prix">${euros(n.prix_actuel != null ? n.prix_actuel : n.prix_hote)}</span><span class="yp-hote" title="${ech(t('yp.hote_titre'))}">${ech(t('yp.hote'))}</span>${n.ouverte === false ? `<span class="yp-attente" title="${ech(t('yp.hote_fermee_titre'))}">${ech(t('yp.hote_fermee'))}</span>` : ''}
+        ${ecart ? `<span class="yp-rien" title="${ech(t('yp.hote_ecart_titre', { hote: euros(n.prix_hote), actuel: euros(n.prix_actuel) }))}">⚠ ${ech(t('yp.hote_ecart', { montant: euros(n.prix_hote) }))}</span>` : ''}
+        ${n.suggestion != null ? `<span class="yp-hote-conseil" title="${ech(t('yp.conseil_titre'))}">${ech(t('yp.conseil', { montant: euros(n.suggestion) }))}</span>` : ''}
+        <button class="yp-editer" data-editer="${n.date}" title="${ech(t('yp.editer_titre'))}">✎</button>
+        <button class="yp-hote-x" data-retirer="${n.date}" title="${ech(t('yp.retirer_titre'))}">×</button>`
     } else if (n.suggestion != null) {
       const sens = n.prix_actuel == null ? ''
         : (n.suggestion > n.prix_actuel ? 'hausse' : (n.suggestion < n.prix_actuel ? 'baisse' : ''))
@@ -1785,11 +1897,11 @@
         ? `<span class="yp-affiche">${euros(n.prix_actuel)}</span><span class="yp-fleche">→</span>` : ''}
         <span class="yp-prix ${sens}">${euros(n.suggestion)}</span>
         <span class="yp-niveau yp-niv-badge ${CLASSES[n.niveau] || ''} ${sens}" title="${ech(n.etiquette_corrigee
-          ? `Niveau ${n.niveau} de votre grille, corrigé parce que les ${n.jour_semaine}s se vendent différemment sur ce type de période. C’est pourquoi le prix ne tombe pas exactement sur le niveau.`
-          : `Niveau ${n.niveau} de votre grille.`)}">${ech(avecChiffre(n.niveau, n.etiquette))}</span>
+          ? t('yp.niveau_corrige_titre', { niveau: nomNiveau(n.niveau), jours: jourPluriel(n.jour_semaine) })
+          : t('yp.niveau_titre', { niveau: nomNiveau(n.niveau) }))}">${ech(avecChiffre(n.niveau, n.etiquette))}</span>
         ${preuveLigne(n)}
-        ${n.cumul ? '<span class="yp-plus" title="Deux signaux vont dans le même sens : c’est l’écart le plus marqué du mois.">++</span>' : ''}
-        ${pilote && n.ouverte === true ? `<button class="yp-editer" data-editer="${n.date}" title="Fixer vous-même le prix de cette nuit : YieldFlow ne l’écrasera pas.">✎</button>` : ''}`
+        ${n.cumul ? `<span class="yp-plus" title="${ech(t('yp.cumul_titre'))}">++</span>` : ''}
+        ${pilote && n.ouverte === true ? `<button class="yp-editer" data-editer="${n.date}" title="${ech(t('yp.fixer_nuit_titre'))}">✎</button>` : ''}`
     } else if (passe) {
       // Éteinte, et muette : le mois passé n'a rien à décider.
       prix = n.prix_actuel != null
@@ -1818,13 +1930,13 @@
       const plein = n1.vendue_a_ce_delai === true
       reel = `<span class="yp-n1 ${plein ? 'plein' : ''} ${retard ? 'alerte' : ''}"
         title="${ech(plein
-          ? `Au même délai l’an dernier, la nuit comparable était DÉJÀ vendue ${euros(n1.prix_vendu)}.${retard ? ' Celle-ci ne l’est pas : vous êtes en retard sur son rythme.' : ''}`
-          : `La nuit comparable s’est vendue ${euros(n1.prix_vendu)}, mais plus tard que le délai où nous sommes. Rien à en conclure.`)}">${euros(n1.prix_vendu)}</span>`
+          ? t('yp.n1_plein', { montant: euros(n1.prix_vendu) }) + (retard ? ` ${t('yp.n1_retard')}` : '')
+          : t('yp.n1_plus_tard', { montant: euros(n1.prix_vendu) }))}">${euros(n1.prix_vendu)}</span>`
     } else if (!n1.date) {
       const r = motif(n1.raison) || motif('pas_de_comparable')
       reel = `<span class="yp-rien" title="${ech(r ? r.quoi : '')}">—</span>`
     } else {
-      reel = `<span class="yp-vide" title="La nuit comparable retenue n’a pas été vendue l’an dernier.">—</span>`
+      reel = `<span class="yp-vide" title="${ech(t('yp.n1_invendue'))}">—</span>`
     }
 
     // ⚠ LA COULEUR DU NIVEAU EST UNE BULLE SUR LE BADGE, PAS LA LIGNE — second
@@ -1833,19 +1945,19 @@
     // la grille en tete de page) ; la ligne garde la couleur de son ETAT.
     return `<tr class="${we ? 'we' : ''} ${etat} ${n.prix_hote != null ? 'prix-hote' : ''} ${passe ? 'passe' : ''} cliquable"
       data-jour="${n.date}" aria-expanded="false" tabindex="0" role="button">
-      <td class="yp-jour ${we ? 'we' : ''}">${Number(n.date.slice(8))}<small>${JOURS[j]}</small>
+      <td class="yp-jour ${we ? 'we' : ''}">${Number(n.date.slice(8))}<small>${ech(jourAbrege(j))}</small>
         ${n.segment === 'pont'
-          ? `<span class="yp-pont" title="${ech(`Jour de pont${n.libelle ? ` — ${n.libelle}` : ''} : coincé entre un jour férié et un week-end. Ces nuits-là se vendent au tarif des jours fériés.`)}">pont</span>`
+          ? `<span class="yp-pont" title="${ech(n.libelle ? t('yp.pont_titre_libelle', { libelle: n.libelle }) : t('yp.pont_titre'))}">${ech(t('yp.pont'))}</span>`
           : ''}</td>
       <td class="sep-g">${pilotage}</td>
-      ${celluleDepart(departJours.get(n.date), CLASSES, NUMERO)}
+      ${celluleDepart(departJours.get(n.date), CLASSES, NUMERO, LANGUE_DEPART)}
       <td class="sep-g yp-realise">${realise}</td>
       <td>${reel}</td>
       <td class="yp-bar">${segment(barA)}</td>
       <td class="yp-bar">${segment(barN1, true)}</td>
     </tr>
     <tr class="yp-detail-l" id="d-${n.date}" hidden>
-      <td colspan="7"><div class="yp-detail">${pourquoi(n)}${departJours.has(n.date) ? `<p class="yp-depart-detail">${ech(detailDepart(departJours.get(n.date)))}</p>` : ''}</div></td></tr>`
+      <td colspan="7"><div class="yp-detail">${pourquoi(n)}${departJours.has(n.date) ? `<p class="yp-depart-detail">${ech(detailDepart(departJours.get(n.date), LANGUE_DEPART))}</p>` : ''}</div></td></tr>`
   }
 
   // ÉTAGE 1 (ce qui a bougé, PROPRE À CETTE NUIT) + ÉTAGE 3 (le reste, replié).
@@ -1870,11 +1982,9 @@
       dites = `<ul class="yp-raisons">${agit.map(c => `<li>${ech(c.resume)}</li>`).join('')}</ul>`
     } else if (moisAgit) {
       // Le mois est la seule correction : on le rappelle sans le redire.
-      dites = `<p class="yp-raisons">Seule la tendance du mois déplace le prix —
-        c’est votre niveau <strong>${ech(n.etiquette || n.niveau)}</strong>.</p>`
+      dites = `<p class="yp-raisons">${th('yp.pq_seule_tendance', { niveau: n.etiquette ? traduireEtiquette(n.etiquette) : nomNiveau(n.niveau) })}</p>`
     } else {
-      dites = `<p class="yp-raisons">Aucun signal ne déplace le prix : c’est votre niveau
-        <strong>${ech(n.niveau)}</strong>.</p>`
+      dites = `<p class="yp-raisons">${th('yp.pq_aucun_signal', { niveau: nomNiveau(n.niveau) })}</p>`
     }
     // ⚠ PLUS D'ÉTENDUE NI DE MIN-MAX ICI — demande de Thierry.
     // L'étendue de la grille est en tête du groupe, une fois. Et le min-max des
@@ -1883,22 +1993,23 @@
     // La projection se dit aussi ici (relecture) : « mêmes informations », mais
     // l'hôte sait qu'il lit une nuit qui n'est pas encore en vente.
     const proj = n.projection && n.ouverte !== true
-      ? `<p class="yp-raisons"><em>${(TEXTES_PROJECTION[n.projection_motif] || TEXTES_PROJECTION.non_renseignee).detail}</em></p>`
+      ? `<p class="yp-raisons"><em>${ech(t((TEXTES_PROJECTION[n.projection_motif] || TEXTES_PROJECTION.non_renseignee).detail))}</em></p>`
       : ''
     return `${proj}${dites}
       <div class="yp-apparie">${appariement(n.n1)}</div>
-      <details class="yp-audit"><summary>Tout le calcul</summary>
+      <details class="yp-audit"><summary>${ech(t('yp.tout_le_calcul'))}</summary>
         <ol>${toutes.map(c => `<li><strong>${ech(nomCouche(c.nom))}</strong> — ${ech(c.detail)}</li>`).join('')}</ol>
       </details>`
   }
 
+  // Le NOM d'une couche est traduit ; son détail vient du moteur (français).
   const NOMS_COUCHE = {
-    socle: 'Point de départ', pression: 'Portefeuille du mois', delai: 'Délai',
-    jour_de_semaine: 'Jour de la semaine', cumul: 'Signaux cumulés',
-    neutralisation: 'Sans effet', position: 'Position', anomalie: 'À vérifier',
-    fourchette: 'Fourchette Exceptionnel', releve_n1: 'Prix de l’an dernier'
+    socle: 'yp.couche_socle', pression: 'yp.couche_pression', delai: 'yp.couche_delai',
+    jour_de_semaine: 'yp.couche_jour_de_semaine', cumul: 'yp.couche_cumul',
+    neutralisation: 'yp.couche_neutralisation', position: 'yp.couche_position', anomalie: 'yp.couche_anomalie',
+    fourchette: 'yp.couche_fourchette', releve_n1: 'yp.couche_releve_n1'
   }
-  const nomCouche = c => NOMS_COUCHE[c] || c
+  const nomCouche = c => NOMS_COUCHE[c] ? t(NOMS_COUCHE[c]) : c
 
   // ÉTAGE 1 — les totaux du mois, comme un pied de tableau.
   function pied (d) {
@@ -1918,38 +2029,34 @@
       }
       if (c.variation == null) return `<span class="yp-vide">${euros(c.n1)}</span>`
       const v = Math.round(c.variation * 100)
-      return `<span class="${v >= 0 ? 'hausse' : 'baisse'}">${v >= 0 ? '+' : ''}${v} %</span>
-        <small>contre ${euros(c.n1)}</small>`
+      return `<span class="${v >= 0 ? 'hausse' : 'baisse'}">${ech(pctSigne(v))}</span>
+        <small>${ech(t('yp.contre', { montant: euros(c.n1) }))}</small>`
     }
     const fourchette = proj.nuitees_min != null && proj.nuitees_max != null
-      ? `entre <strong>${Math.round(proj.nuitees_min)}</strong> et
-         <strong>${Math.round(proj.nuitees_max)}</strong> nuitées`
+      ? th('yp.terminaison', { min: I18n.num(Math.round(proj.nuitees_min)), max: I18n.num(Math.round(proj.nuitees_max)) })
       : (proj.non_calculable && proj.non_calculable.length
         ? `<span class="yp-rien" title="${ech((motif(proj.non_calculable[0]) || {}).quoi || '')}">${ech((motif(proj.non_calculable[0]) || {}).titre || '—')}</span>`
         : '<span class="yp-vide">—</span>')
     return `<div class="yp-pied">
-      <h3>Total du mois</h3>
+      <h3>${ech(t('yp.pied_titre'))}</h3>
       <table class="yp-totaux">
-        <thead><tr><th></th><th>À ce jour</th><th>Au même moment l’an dernier</th></tr></thead>
+        <thead><tr><th></th><th>${ech(t('yp.pied_a_ce_jour'))}</th><th>${ech(t('yp.pied_n1'))}</th></tr></thead>
         <tbody>
-          ${ligne('Chiffre d’affaires vendu', ad ? euros(ad.ca) : '—', ecart(cmp))}
-          ${ligne(`RevPAR${rp && rp.estimee
-            ? ' <span class="yp-indic" title="La mémoire du calendrier ne remonte pas jusqu’à cette période : les nuits ouvertes sont estimées par convention (un jour passé sans mémoire est réputé ouvert, sauf exception déclarée). Le RevPAR l’est donc aussi.">capacité estimée</span>'
+          ${ligne(ech(t('yp.pied_ca')), ad ? euros(ad.ca) : '—', ecart(cmp))}
+          ${ligne(`${ech(t('yp.pied_revpar'))}${rp && rp.estimee
+            ? ` <span class="yp-indic" title="${ech(t('yp.pied_capacite_estimee_titre'))}">${ech(t('yp.pied_capacite_estimee'))}</span>`
             : ''}`,
             ad && ad.revpar != null ? euros(ad.revpar)
-              : '<span class="yp-rien" title="Le RevPAR divise le chiffre d’affaires par les nuits ouvertes : sans savoir combien l’étaient, il n’existe pas. Ce n’est pas zéro.">—</span>',
+              : `<span class="yp-rien" title="${ech(t('yp.pied_revpar_absent_titre'))}">—</span>`,
             ecart(rp))}
-          ${ligne('Nuitées vendues', ad ? ad.nuitees : '—',
+          ${ligne(ech(t('yp.pied_nuitees')), ad ? ad.nuitees : '—',
             n1 ? `<span class="yp-vide">${n1.nuitees}</span>` : '<span class="yp-vide">—</span>')}
-          ${ligne('Nuits ouvertes', p.jours_ouverts != null ? p.jours_ouverts
+          ${ligne(ech(t('yp.pied_ouvertes')), p.jours_ouverts != null ? p.jours_ouverts
             : `<span class="yp-rien" title="${ech((motif(p.capacite_non_calculable) || {}).quoi || '')}">${ech((motif(p.capacite_non_calculable) || {}).titre || '—')}</span>`, '')}
-          ${ligne('À terminaison', fourchette, '')}
+          ${ligne(ech(t('yp.pied_terminaison')), fourchette, '')}
         </tbody>
       </table>
-      <p class="yp-note">La comparaison porte sur le <strong>même délai</strong> l’an dernier
-      — ${p.delai_jours != null && p.delai_jours > 0 ? `${p.delai_jours} jour(s) avant le début du mois` : 'mois en cours'} —
-      et non sur le mois entier : comparer ce qui est vendu aujourd’hui à un mois déjà terminé
-      donnerait toujours une chute.</p>
+      <p class="yp-note">${th('yp.pied_note', { quand: p.delai_jours != null && p.delai_jours > 0 ? t('yp.quand_delai', { n: p.delai_jours }) : t('yp.quand_en_cours') })}</p>
     </div>`
   }
 
@@ -1959,8 +2066,8 @@
   // ⚠ REGLE 19 : tant que le critere de l'interrupteur n'est pas grave,
   // l'endpoint ne rend ni ecart ni niveau — le bloc le dit.
   function blocMarche () {
-    return `<details class="yp-marche" id="yp-marche"><summary>Grille du marché — à titre d’information, n’agit pas sur vos prix</summary>
-      <div id="yp-marche-corps"><p class="dit">Lecture…</p></div></details>`
+    return `<details class="yp-marche" id="yp-marche"><summary>${ech(t('yp.marche_titre'))}</summary>
+      <div id="yp-marche-corps"><p class="dit">${ech(t('yfm.lecture'))}</p></div></details>`
   }
   async function chargerMarche () {
     const corps = el('yp-marche-corps'); if (!corps) return
@@ -1970,42 +2077,47 @@
         headers: { Authorization: `Bearer ${session.access_token}`, ...enteteCompte() } })
       d = await r.json()
       if (!r.ok) throw new Error(d && d.error)
-    } catch (e) { corps.innerHTML = '<p class="dit">Lecture impossible pour le moment.</p>'; return }
+    } catch (e) { corps.innerHTML = `<p class="dit">${ech(t('yp.marche_illisible'))}</p>`; return }
     corps.innerHTML = rendreMarche(d)
   }
   const STATUT_MARCHE = {
-    fiable: 'fiable', reference_amincie: 'référence amincie',
-    mesure_insuffisante: 'vos ventes sur la même période ne suffisent pas'
+    fiable: 'yp.statut_fiable', reference_amincie: 'yp.statut_amincie',
+    mesure_insuffisante: 'yp.statut_insuffisant'
   }
   function rendreMarche (d) {
-    const source = '<p class="dit">Source : <b>marché</b> — des annonces Airbnb comparables à la vôtre, pas vos ventes.</p>'
-    if (d.etat !== 'releve') return `${source}<p class="dit">Aucun relevé du marché pour ce logement.</p>`
-    const tete = `<p class="dit">Relevé du ${ech(dateFr(String(d.releve_le).slice(0, 10)))} · ${ech(STATUT_MARCHE[d.statut] || d.statut)} · ${d.nb_comparables} comparable(s) · données du marché du ${ech(dateFr(String(d.fraicheur_marche || '').slice(0, 10)) || '—')}.</p>`
+    const source = `<p class="dit">${th('yp.marche_source')}</p>`
+    if (d.etat !== 'releve') return `${source}<p class="dit">${ech(t('yp.marche_aucun_releve'))}</p>`
+    const tete = `<p class="dit">${ech(t('yp.marche_tete', {
+      releve: jourCourt(String(d.releve_le).slice(0, 10)),
+      statut: STATUT_MARCHE[d.statut] ? t(STATUT_MARCHE[d.statut]) : d.statut,
+      n: Number(d.nb_comparables) || 0,
+      donnees: jourCourt(String(d.fraicheur_marche || '').slice(0, 10)) || '—'
+    }))}</p>`
     if (!d.lisible) {
-      return `${source}${tete}<p class="dit">Les grilles ne s’affichent pas encore : elles s’afficheront à l’étape 3, quand les niveaux du marché seront déduits des comparables que vous aurez choisis.</p>`
+      return `${source}${tete}<p class="dit">${ech(t('yp.marche_pas_encore'))}</p>`
     }
     const niv = d.niveaux_marche || []
     const ecarts = new Map((d.ecarts || []).map(e => [e.nom, e]))
     // Un ecart s'ecrit signe, virgule decimale ; absent = « non calculable »,
     // jamais un tiret muet (restitution-yield.md).
-    const ecartTxt = (eur, pct) => eur == null ? 'non calculable'
-      : `${eur >= 0 ? '+' : ''}${eur} € (${pct >= 0 ? '+' : ''}${String(pct).replace('.', ',')} %)`
-    const prixOu = n => n ? euros(n.prix) : 'non calculable'
+    const ecartTxt = (eur, pc) => eur == null ? ech(t('yp.non_calculable'))
+      : `${ech(I18n.num(eur, { ...ARGENT, minimumFractionDigits: 0, maximumFractionDigits: 2, signDisplay: 'always' }))} (${ech(pctSigne(pc, 2))})`
+    const prixOu = n => n ? euros(n.prix) : ech(t('yp.non_calculable'))
     const lignes = niv.map((n, i) => {
       const m12 = d.niveaux_mesure_12m ? d.niveaux_mesure_12m[i] : null
       const m12a = d.niveaux_mesure_12m_airbnb ? d.niveaux_mesure_12m_airbnb[i] : null
       const m3 = d.niveaux_mesure_3ans ? d.niveaux_mesure_3ans[i] : null
       const e = ecarts.get(n.nom) || {}
-      return `<tr><td>${ech(n.nom)}</td><td>${prixOu(m3)}</td><td>${prixOu(m12)}</td><td>${prixOu(m12a)}</td><td>${euros(n.prix)}</td><td>${ecartTxt(e.ecart_eur, e.ecart_pct)}</td><td>${ecartTxt(e.ecart_airbnb_eur, e.ecart_airbnb_pct)}</td></tr>`
+      return `<tr><td>${ech(nomNiveau(n.nom))}</td><td>${prixOu(m3)}</td><td>${prixOu(m12)}</td><td>${prixOu(m12a)}</td><td>${euros(n.prix)}</td><td>${ecartTxt(e.ecart_eur, e.ecart_pct)}</td><td>${ecartTxt(e.ecart_airbnb_eur, e.ecart_airbnb_pct)}</td></tr>`
     }).join('')
     const amincie = d.statut === 'reference_amincie' && niv.length
-      ? '<p class="dit"><b>Référence amincie</b> : le marché retenu est trop mince pour être fiable (motifs ci-dessous). Les niveaux sont montrés quand même, à lire avec prudence.</p>' : ''
+      ? `<p class="dit">${th('yp.marche_amincie')}</p>` : ''
     const av = (d.avertissements || []).map(a => `<li class="avert">${ech(a.phrase)}</li>`).join('')
     return `${source}${tete}
       ${amincie}
-      ${niv.length ? `<table><thead><tr><th>Niveau</th><th>Vos ventes, 3 ans</th><th>Vos ventes, 12 mois</th><th>Vos ventes Airbnb, 12 mois</th><th>Marché, 12 mois</th><th>Écart (marché − 12 mois)</th><th>Écart (marché − Airbnb 12 mois)</th></tr></thead><tbody>${lignes}</tbody></table>` : ''}
+      ${niv.length ? `<table><thead><tr><th>${ech(t('yfm.col_niveau'))}</th><th>${ech(t('yp.marche_col_3ans'))}</th><th>${ech(t('yp.marche_col_12m'))}</th><th>${ech(t('yp.marche_col_12m_airbnb'))}</th><th>${ech(t('yp.marche_col_marche'))}</th><th>${ech(t('yp.marche_col_ecart'))}</th><th>${ech(t('yp.marche_col_ecart_airbnb'))}</th></tr></thead><tbody>${lignes}</tbody></table>` : ''}
       ${av ? `<ul class="dit">${av}</ul>` : ''}
-      <p class="dit">Marché : tarif par nuit, hors frais de ménage, nuits Airbnb seulement (le marché ne voit ni Booking ni le direct). Vos ventes : prix payé par le voyageur, tous canaux ; la colonne Airbnb est un diagnostic — si elle s’écarte des ventes tous canaux, c’est le mélange des canaux qui compte.</p>`
+      <p class="dit">${ech(t('yp.marche_note'))}</p>`
   }
 
   function brancher () {
@@ -2052,13 +2164,16 @@
   // Elle part par la porte du calendrier avec `prix_hote: true` : memorisee
   // dans `prix_hote`, ecrite origine 'host', jamais ecrasee par le moteur.
   function editerPrix (date, bouton) {
+    if (ecritureRefusee()) return
     const n = (donnees && donnees.nuits || []).find(x => x.date === date); if (!n) return
     const cellule = bouton.closest('td'); if (!cellule) return
     const conseil = n.suggestion != null ? euros(n.suggestion) : null
     const initial = n.prix_hote != null ? n.prix_hote : (n.suggestion != null ? n.suggestion : (n.prix_actuel || ''))
-    cellule.innerHTML = `<input class="yp-saisie" type="number" min="1" step="1" value="${ech(initial)}" aria-label="Votre prix pour le ${dateFr(date)}"> €
-      ${conseil ? `<span class="yp-hote-conseil">YieldFlow : ${conseil}</span>` : ''}
-      <button class="yp-editer" data-valider="1">OK</button><button class="yp-editer" data-annuler="1">annuler</button>`
+    // La place du « € » suit la langue (revue du lot 3b, constat 5) : « 120 € »,
+    // « €120 ». Le champ est du HTML construit ici, ses valeurs échappées.
+    cellule.innerHTML = `${th('yp.champ_euros', { champ: brut(`<input class="yp-saisie" type="number" min="1" step="1" value="${ech(initial)}" aria-label="${ech(t('yp.saisie_aria', { date: jourCourt(date) }))}">`) })}
+      ${conseil ? `<span class="yp-hote-conseil">${ech(t('yp.conseil', { montant: conseil }))}</span>` : ''}
+      <button class="yp-editer" data-valider="1">${ech(t('yp.ok'))}</button><button class="yp-editer" data-annuler="1">${ech(t('yp.annuler_court'))}</button>`
     const input = cellule.querySelector('input')
     input.focus(); input.select()
     cellule.addEventListener('click', e => e.stopPropagation())
@@ -2066,12 +2181,13 @@
     const valider = async () => {
       const v = Number(input.value)
       if (!(v > 0)) { input.focus(); return }
-      cellule.innerHTML = '<span class="yp-attente">Enregistrement…</span>'
+      if (ecritureRefusee()) return
+      cellule.innerHTML = `<span class="yp-attente">${ech(t('yp.enregistrement'))}</span>`
       try {
         const bien = el('yp-bien').value
         await enVol(apiClient.calendar.save(bien, [{ date_from: date, date_to: date, rate: v }], { prix_hote: true }))
       } catch (e) {
-        cellule.innerHTML = `<span class="yp-rien">${ech(e.message || 'Refusé.')}</span>`
+        cellule.innerHTML = `<span class="yp-rien">${ech(e.message || t('yp.refuse'))}</span>`
         return
       }
       charger()
@@ -2081,9 +2197,10 @@
     input.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); valider() } else if (e.key === 'Escape') annuler() })
   }
   async function retirerPrix (date) {
-    if (!window.confirm(`Retirer votre prix du ${dateFr(date)} ? YieldFlow reprendra cette nuit à son prochain passage.`)) return
+    if (ecritureRefusee()) return
+    if (!window.confirm(t('yp.retirer_confirmer', { date: jourCourt(date) }))) return
     try { await enVol(apiClient.calendar.retirerPrixHote(el('yp-bien').value, [date])) }
-    catch (e) { window.alert(e.message || 'Refusé.'); return }
+    catch (e) { window.alert(e.message || t('yp.refuse')); return }
     charger()
   }
 

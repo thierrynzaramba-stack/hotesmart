@@ -95,7 +95,8 @@ test('LE TEST QUI COMPTE (garantie prod) : aucune page V2 n appelle un endpoint 
 })
 
 test('garantie prod : le bloc marche de l ecran Prix ne fait que LIRE /api/yield-marche (GET), et le dit', () => {
-  const src = lire('apps/yield/prix.html')
+  // Pages V5, lot 3b : la source TRADUITE (la phrase française à côté de sa clé).
+  const src = require('./outils/source-traduite').sourceTraduite('apps/yield/prix.html')
   const i = src.indexOf('function blocMarche')
   assert.ok(i > 0)
   const bloc = src.slice(i, i + 6000)
@@ -218,7 +219,8 @@ test('passage en prod : le menu YieldFlow mene aux deux pages de la V2 (« pages
 })
 
 test('LE TEST QUI COMPTE (garantie prod, §22.13) : la colonne « Prix de depart » de l ecran Prix ne fait que LIRE — deux GET, aucune methode d ecriture', () => {
-  const src = lire('apps/yield/prix.html')
+  // Pages V5, lot 3b : la source TRADUITE (la phrase française à côté de sa clé).
+  const src = require('./outils/source-traduite').sourceTraduite('apps/yield/prix.html')
   const i = src.indexOf('async function chargerDepart')
   assert.ok(i > 0)
   const bloc = src.slice(i, src.indexOf('\n  }\n', i))
@@ -227,7 +229,7 @@ test('LE TEST QUI COMPTE (garantie prod, §22.13) : la colonne « Prix de depart
   assert.ok(urls[0].includes("jours: '1'"))
   assert.doesNotMatch(bloc, /method\s*:/, 'aucune methode d ecriture : des GET')
   assert.match(src, /import \{ composerJours, celluleDepart, detailDepart, motifNonCalcule \} from '\/shared\/prix-depart-jours\.js'/)
-  assert.match(src, /title="À titre de comparaison : ce prix n’est ni écrit au calendrier ni envoyé aux plateformes\."/)
+  assert.match(src, /title="\$\{ech\(t\('yp\.col_comparer_titre«À titre de comparaison : ce prix n’est ni écrit au calendrier ni envoyé aux plateformes\.»'\)\)\}"/)
 })
 
 test('garantie prod (§22.13) : le module de la colonne ne lit ni n ecrit rien — aucun fetch, aucune base', () => {
@@ -236,7 +238,8 @@ test('garantie prod (§22.13) : le module de la colonne ne lit ni n ecrit rien �
 })
 
 test('review de 789549c : une lecture en panne (evenements ou comparables) se DIT et ne se garde pas en memoire', () => {
-  const src = lire('apps/yield/prix.html')
+  // Pages V5, lot 3b : la source TRADUITE (la phrase française à côté de sa clé).
+  const src = require('./outils/source-traduite').sourceTraduite('apps/yield/prix.html')
   const i = src.indexOf('async function chargerDepart')
   const bloc = src.slice(i, src.indexOf('\n  }\n', i))
   assert.match(bloc, /if \(!c \|\| !ev \|\| !Array\.isArray\(ev\.calendrier\)\) throw new Error\('lecture'\)/)

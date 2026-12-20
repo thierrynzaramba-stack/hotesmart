@@ -358,7 +358,8 @@ test('l ecran dit ce que le mode fait AUJOURD HUI — et plus la promesse d avan
   // Au 4.5, « basculer FIGE les prix » etait la verite, et l ecran la disait.
   // Depuis les 4.6.3-4.6.5, YieldFlow ouvre les dates et entretient les prix :
   // garder l ancienne phrase serait devenu le mensonge inverse.
-  const src = lire('apps/yield/prix.html')
+  // Pages V5, lot 3b : la source TRADUITE (la phrase française à côté de sa clé).
+  const src = require('./outils/source-traduite').sourceTraduite('apps/yield/prix.html')
   assert.ok(!/basculer FIGE les prix/.test(src), 'la phrase du 4.5 est partie avec ce qu elle decrivait')
   assert.ok(!/ne propose pas\s*'\s*\+\s*'\s*encore de tarifs/.test(src))
   assert.ok(/ouvre les '\s*\+\s*'dates de la fenêtre et entretient leurs prix chaque jour/.test(src) || /ouvre les dates de la fenêtre et entretient leurs prix/.test(src.replace(/'\s*\+\s*'/g, '')),

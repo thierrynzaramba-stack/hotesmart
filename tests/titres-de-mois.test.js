@@ -32,9 +32,9 @@ const EXEMPTES = {
   // Le moteur de réservation écrit le mois depuis SA table (`t.mois`), un mot.
   'pages/book.html': { regles: 1, raison: /titre\.textContent = t\.mois\[/ },
   // La page de la prestataire écrit ses dates en français fixe.
-  'apps/menages/public.html': { regles: 3, raison: /const moisLisible = d => d\.toLocaleDateString\('fr-FR'/ },
-  // La Prédiction de prix écrit le mois depuis sa table française.
-  'apps/yield/prix.html': { regles: 1, raison: /const nomMois = c => `\$\{MOIS\[/ }
+  'apps/menages/public.html': { regles: 3, raison: /const moisLisible = d => d\.toLocaleDateString\('fr-FR'/ }
+  // (La Prédiction de prix a quitté cette liste au lot 3b des pages V5 : son
+  // mois est écrit par Intl, et la majuscule posée par le JS — `titreMois`.)
 }
 
 function fichiersDuSite () {
@@ -63,7 +63,7 @@ const sansCommentaires = s => s.replace(/<!--[\s\S]*?-->/g, '')
 const REGLE = /text-transform\s*:\s*capitalize|textTransform\s*[:=]\s*['"`]capitalize/gi
 const compter = s => (sansCommentaires(s).match(REGLE) || []).length
 
-test('LE TEST QUI COMPTE : aucune règle capitalize hors des trois exemptions prouvées', () => {
+test('LE TEST QUI COMPTE : aucune règle capitalize hors des exemptions prouvées', () => {
   const fichiers = fichiersDuSite()
   for (const f of ['shared/ui.css', 'shared/temperature-calendrier.js', 'index.html', 'core/avis/fenetre-evaluation.js']) assert.ok(fichiers.includes(f), `le parcours voit ${f}`)
   const trouves = Object.fromEntries(fichiers.map(f => [f, compter(lire(f))]).filter(([, n]) => n > 0))

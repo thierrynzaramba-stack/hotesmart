@@ -317,13 +317,17 @@ async function rejouerDemande (statuts, { selecteurVide = false, ensuite = null 
     confirmerBascule: v => ouvertures.push({ v, bien: w.document.getElementById('yp-bien').value, quand: phase }),
     fenetreHtml: () => '',
     brancherFenetre: () => {},
+    // Pages V5, lot 3b : la fonction affiche ses mots par une clé ; ce test
+    // regarde ce qu'elle OUVRE, pas ce qu'elle écrit.
+    t: k => k,
+    ech: x => String(x ?? ''),
     fetch: async () => {
       const st = statuts[Math.min(n++, statuts.length - 1)]
       return { ok: st === 200, json: async () => (st === 200 ? { pilote: 'calendrier', peut_basculer: true } : { error: 'illisible' }) }
     }
   }
   let phase = 'arrivee'
-  w.eval('const { el, session, enteteCompte, confirmerBascule, fenetreHtml, brancherFenetre, fetch } = window.__ctx\n'
+  w.eval('const { el, session, enteteCompte, confirmerBascule, fenetreHtml, brancherFenetre, fetch, t, ech } = window.__ctx\n'
     + 'let enCoursPilote = 0\nlet nuitsPrixHote = null\nlet activerDemande = true\n'
     + fn + '\nwindow.chargerPilote = chargerPilote')
   const sel = w.document.getElementById('yp-bien')
