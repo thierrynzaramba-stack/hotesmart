@@ -178,7 +178,49 @@ l'ancienne feuille le stylait par son identifiant.
 
 ## 8. Mesures
 
-(Rempli à la recette.)
+Recette du **20 décembre 2026**, avec Thierry, dans son Chrome, même compte
+sur les deux environnements. AVANT = production (`www.hotesmart.com`, page de
+`main`), logement « Cœur de vie 23 ». APRÈS = staging (`af0faa49`), logement
+« Recette — Création V5 ». Deuxième chargement de chaque page (cache
+navigateur chaud), mesuré par l'API Performance du navigateur, 7 s après la
+navigation.
+
+| | AVANT (prod) | APRÈS (staging) |
+|---|---|---|
+| appels `/api` | 5 : `membres`, `yield-pilote`, `marche-comparables`, `yield-evenements`, `yield-prix` | 4 au second chargement (`membres` n'est relu qu'au premier, 5 alors) : mêmes endpoints |
+| requêtes Supabase du navigateur | **10** : `auth/v1/user` ×2, `api_keys`, `accounts`, `subscriptions` ×2, `onboarding_state` ×2, `properties` ×2 | **2** : `onboarding_state`, `properties` |
+| ressources | 39 | 39 |
+| octets transférés | 181 880 | 150 840 |
+| corps des ressources du site (hors Supabase) | 317 079 | 767 337 |
+| dont la page | 135 475 | 139 651 |
+
+**Ce que disent ces chiffres.**
+- **Les appels de la page ne changent pas** : mêmes cinq endpoints, mêmes
+  lectures (aucun fichier `api/` dans le lot).
+- **Huit requêtes Supabase de moins** : ce sont celles de l'ancienne barre
+  latérale et de son bandeau (clés, abonnements, compte, utilisateur, second
+  `properties` et second `onboarding_state`).
+- **Les octets en plus sont ceux du socle V5**, communs à toutes les pages V5
+  et servis depuis le cache : `ui.css` (203 613), `fr.json` (233 552),
+  `theme.css` (11 407), `nav.js`, `i18n.js`, `icons.svg`. Transférés : 0. Un
+  hôte qui arrive des quatre autres écrans YieldFlow, déjà en V5, les a.
+- **Le temps de fin du dernier appel** (prod 5 119 ms, staging 2 207 ms)
+  **n'est pas comparable** : les données diffèrent (le marché de Cœur de vie
+  23 pèse 28 987 octets contre 176 sur le logement de recette). Les
+  endpoints n'ont pas changé.
+
+**Point 8 de la revue, vu à l'écran** (styles calculés, prod contre staging,
+mêmes sélecteurs) :
+- marges et retraits identiques partout (barre, bloc pilote, fenêtre,
+  grille, tableau, boutons, listes des « pourquoi ») : la remise à zéro tient ;
+- le texte de base passe de 14 px à 15 px, interligne inchangé (21 px) ;
+- les cellules du tableau gardent 12 px, interligne 18 → 16,8 px (le socle
+  donne 1,4 au lieu de 1,5) : les lignes sont un peu plus serrées ;
+- nuit fermée : fond `--warn-soft`, liseré `--warn` (rgb 154, 91, 0) ;
+  séparateur des deux moitiés : encre à 20 %, 1,5 px, contre le bord
+  ordinaire `--border` à 0,5 px.
+
+Thierry, à l'écran, staging contre prod : **conforme**.
 
 ## 9. Revue (19 décembre 2026)
 
