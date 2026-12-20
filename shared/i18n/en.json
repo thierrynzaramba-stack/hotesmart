@@ -3395,5 +3395,7 @@
   "aide.ecran.comparables": "Choose your comparables",
   "aide.ecran.marche": "The market",
   "aide.ecran.reservation-directe": "Direct booking",
-  "aide.ecran.inconnu": "this page"
+  "aide.ecran.inconnu": "this page",
+  "aide.err_trop_demandes": "You already have several requests waiting for a reply. The founder will answer before you can add more.",
+  "aide.err_droits": "You no longer have access to this account. Reload the page."
 }

@@ -293,7 +293,8 @@ test('LE TEST QUI COMPTE : bloquées — le chemin exact de l\'appareil dès l\'
 
 test('le guide porte la section vers laquelle l\'écran renvoie', () => {
   const guide = lire('pages/guide.html')
-  assert.match(guide, /<section id="appli">/)
+  // `data-ecrans` (aide HôteSmart, lot 1) suit l identifiant : on lit la balise, pas sa fin.
+  assert.match(guide, /<section id="appli"[\s>]/)
   assert.match(guide, /href="#appli"/, 'au sommaire')
   assert.match(guide, /Paramètres des sites/)
   assert.match(guide, /Réglages<\/strong> → <strong>Notifications<\/strong> → <strong>HôteSmart/)

@@ -1,7 +1,8 @@
 # Spec — L'aide HôteSmart (bouton Aide, IA à trois niveaux, tickets)
 
-Statut : **cadrée, non codée** — décisions de Thierry du 20 décembre 2026
-(fil espace fondateur). Maquette : « Aide HôteSmart — maquette » (canvas
+Statut : **lot 1 codé** (branche `support-aide-lot1`), lots 2 à 4 cadrés —
+décisions de Thierry du 20 décembre 2026 (fil espace fondateur). KB :
+`docs/kb/aide-hotesmart.md`. Maquette : « Aide HôteSmart — maquette » (canvas
 Design, 6 écrans : niveaux, ordinateur, téléphone ×2, refus / ticket / page
 sensible, console fondateur).
 
@@ -105,7 +106,7 @@ Lecture des tickets : **fondateur seul**, par la même garde que l'espace fondat
 8. Mesure avant / après (lot 1, mesurée sur l'arbre le 20 décembre 2026) :
    - **Chargement d'une page, aide fermée : 0 appel, 0 requête de plus.** Seuls changent `shared/nav.js` (15 354 → 17 487 octets ; 6 121 → 6 779 compressés) et `shared/ui.css` (203 613 → 203 956 octets). Tenu par `tests/aide-fenetre-dom.test.js` (« RIEN ne se charge sans clic »).
    - **Au clic sur « Aide »** : `shared/aide/fenetre.js` (18 899 octets ; 5 527 compressés), `shared/aide/fenetre.css` (4 968 ; 1 447), et un `GET /api/aide` à **3 requêtes** (conversation, puis messages et ticket en parallèle).
-   - **Une question** : `POST /api/aide` à **4 requêtes** (conversation neuve) ou **5** (conversation reprise), **+2** quand un ticket s'ouvre ; un appel au modèle. `Server-Timing` porte le nombre de requêtes.
+   - **Une question** : `POST /api/aide` à **6 requêtes** (conversation neuve) ou **7** (conversation reprise), **+2** quand un ticket existant se met à jour, **+3** quand il s'ouvre ; un appel au modèle. `Server-Timing` porte le nombre de requêtes. (La question est écrite AVEC une réservation de coût avant la lecture de la dépense, puis la réservation est remplacée par le coût réel : deux requêtes de plus que la première version, le prix d'un plafond qu'une rafale ne contourne pas — review 1, constat D2.)
    - **Aide ouverte, changement de page** : la fenêtre se rouvre, donc les deux fichiers et un `GET` de 3 requêtes — le prix voulu de D1.
 
 ## 9. Questions ouvertes pour Thierry
@@ -141,7 +142,7 @@ au fil de ses lots ; le lot « aide » ne construit que le moteur qui surligne.
    porte autre chose qu'une clé technique.
 7. **Remise** : le sixième élément devient « **guide et repères** mis à jour »
    (ou « sans objet », avec la raison) pour tout lot qui change un écran.
-8. **Collision sur main, à solder par le lot aide 1** (décision de Thierry,
+8. **Collision sur main, SOLDÉE par le lot aide 1** (décision de Thierry,
    20 décembre 2026), dans le même commit que `tests/aide-reperes.test.js` :
    - `pages/settings.html` emploie `data-aide` pour le TEXTE de ses infobulles
      (CSS `attr(data-aide)` l. 106, commentaire l. 1180, rendu l. 1183 et 1208) → renommé

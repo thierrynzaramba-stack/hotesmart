@@ -56,22 +56,32 @@ const NORMALE = {
  * @param depenses   { jour_usd, mois_usd } | { error } rendu par aide_depenses
  * @param ia         async (demande) => réponse du modèle (ou lève)
  */
-function preparer ({ qui = { userId: TIT, accountUserId: TIT }, tables = {}, depenses = { jour_usd: '0.10', mois_usd: '3.00' }, ia = async () => REPONSE_IA(NORMALE), ecrituresEnPanne = false } = {}) {
-  const etat = { appels: [], gardes: 0, contextes: [] }
+function preparer ({ qui = { userId: TIT, accountUserId: TIT }, tables = {}, depenses = { jour_usd: 0.1, mois_usd: 3 }, ia = async () => REPONSE_IA(NORMALE), ecrituresEnPanne = false, ticketsOuverts = 0, ticketRegleEntreTemps = false, conflitTicket = false } = {}) {
+  const etat = { appels: [], gardes: 0, contextes: [], ordre: [] }
   let seq = 0
+  let conflitPasse = false
   const base = baseEnregistreuse((r) => {
+    etat.ordre.push(`${r.op} ${r.table}`)
+    if (r.table === 'aide_tickets' && r.optionsSelect && r.optionsSelect.head) return { data: null, error: null, count: ticketsOuverts }
+    if (r.op === 'insert' && r.table === 'aide_tickets' && conflitTicket && !conflitPasse) {
+      conflitPasse = true
+      tables.aide_tickets = [{ id: 'concurrent', conversation_id: r.charge.conversation_id, numero: 9, type: 'question', urgence: 'normale', etat: 'a_traiter' }]
+      return { data: null, error: { code: '23505', message: 'duplicate key' } }
+    }
     if (r.op === 'insert') {
       if (ecrituresEnPanne) return { data: null, error: { message: 'panne' } }
       const lignes = (Array.isArray(r.charge) ? r.charge : [r.charge]).map(l => ({ id: `id-${++seq}`, numero: 142, cree_le: l.cree_le || new Date().toISOString(), ...l }))
       return { data: Array.isArray(r.charge) ? lignes : lignes[0], error: null }
     }
     if (r.op === 'update') {
+      if (r.table === 'aide_tickets' && ticketRegleEntreTemps) return { data: [], error: null }
+      if (r.table === 'aide_messages' && 'cout_usd' in (r.charge || {})) return { data: null, error: null }
       if (r.table === 'aide_messages') return { data: (tables.aide_messages || []).filter(m => r.filtres.every(([op, c, v]) => op !== 'eq' || String(m[c]) === String(v))).map(m => ({ id: m.id })), error: null }
       return { data: [{ id: 'maj', numero: 142, type: 'question', urgence: 'normale', etat: 'a_traiter', ...(r.charge || {}) }], error: null }
     }
     return { data: tables[r.table] || [], error: null }
   }, {
-    rpc: (nom) => (nom === 'aide_depenses'
+    rpc: (nom) => (etat.ordre.push(`rpc ${nom}`), nom === 'aide_depenses'
       ? (depenses && depenses.error ? { data: null, error: depenses.error } : { data: depenses ? [depenses] : [], error: null })
       : { data: null, error: { message: 'rpc inconnue' } })
   })
@@ -141,8 +151,8 @@ test('GET : la dernière conversation de CET auteur sur CE compte, et l’écran
     tables: {
       aide_conversations: [{ id: CONV, auteur: MEMBRE, compte: TIT, ecran: 'calendrier', maj_le: new Date().toISOString() }],
       aide_messages: [
-        { id: 'm1', conversation_id: CONV, role: 'hote', texte: 'Q', cree_le: '2026-12-20T10:00:00Z' },
-        { id: MSG_IA, conversation_id: CONV, role: 'ia', texte: 'R', etapes: NORMALE.etapes, classement: {}, utile: null, cout_usd: 0.01, cree_le: '2026-12-20T10:00:01Z' }
+        { id: MSG_IA, conversation_id: CONV, role: 'ia', texte: 'R', etapes: NORMALE.etapes, classement: {}, utile: null, cout_usd: 0.01, cree_le: '2026-12-20T10:00:01Z' },
+        { id: 'm1', conversation_id: CONV, role: 'hote', texte: 'Q', cree_le: '2026-12-20T10:00:00Z' }
       ],
       aide_tickets: [{ conversation_id: CONV, numero: 142, type: 'depannage', urgence: 'urgente', etat: 'a_traiter' }]
     }
@@ -203,16 +213,24 @@ test('demander : conversation neuve, plafonds lus AVANT l’appel, réponse et c
   assert.match(d.system, /\[reservation-manuelle\]/, 'la section du guide qui parle de bloquer des dates')
   assert.equal(p.etat.contextes[0].fonction, 'aide_n1')
   assert.equal(p.etat.contextes[0].userId, TIT)
-  // Les deux messages, en une écriture, la question AVANT la réponse.
-  const msgs = ecritures(p.base, 'aide_messages')
-  assert.equal(msgs.length, 1)
-  const [q, ia] = msgs[0].charge
-  assert.equal(q.role, 'hote')
-  assert.equal(ia.role, 'ia')
-  assert.ok(ia.cree_le > q.cree_le)
-  assert.equal(ia.compte, TIT)
-  assert.equal(ia.niveau, 1)
-  assert.ok(ia.cout_usd > 0, 'le coût de la réponse compte dans les plafonds')
+  // La question est écrite AVEC sa réservation AVANT la lecture de la dépense,
+  // puis la réservation est remplacée par le coût réel, puis vient la réponse.
+  const ordre = p.etat.ordre.filter(x => /aide_messages|rpc/.test(x))
+  assert.deepEqual(ordre, ['insert aide_messages', 'rpc aide_depenses', 'update aide_messages', 'insert aide_messages'])
+  const [q, cout, rep] = p.base.requetes.filter(x => x.table === 'aide_messages')
+  assert.equal(q.charge[0].role, 'hote')
+  assert.ok(q.charge[0].cout_usd > 0, 'une réservation, pas zéro')
+  assert.ok(cout.charge.cout_usd > 0 && cout.charge.cout_usd < q.charge[0].cout_usd, 'le coût réel remplace la réservation, plus haute')
+  assert.equal(filtre(cout, 'id'), 'id-2')
+  assert.equal(rep.charge[0].role, 'ia')
+  assert.ok(rep.charge[0].cree_le > q.charge[0].cree_le)
+  assert.equal(rep.charge[0].compte, TIT)
+  assert.equal(rep.charge[0].niveau, 1)
+  assert.equal(rep.charge[0].cout_usd, null, 'le coût vit sur la question')
+  // Les paramètres de l'appel : le modèle du produit, un plafond de sortie, l'effort bas.
+  assert.equal(d.model, require('../lib/ia/modele').MODELE)
+  assert.equal(d.max_tokens, require('../lib/ia/modele').maxTokens(d.model, 1500))
+  assert.deepEqual(d.output_config, { effort: 'low' })
   // Pas de ticket : l'IA a su répondre.
   assert.equal(ecritures(p.base, 'aide_tickets').length, 0)
   assert.equal(r.corps.ticket, null)
@@ -232,9 +250,10 @@ test('demander : une conversation reprise porte son historique au modèle', asyn
   const p = preparer({
     tables: {
       aide_conversations: [{ id: CONV, auteur: TIT, compte: TIT }],
+      // Rendus comme la base les rend : du plus récent au plus ancien.
       aide_messages: [
-        { id: 'm1', conversation_id: CONV, role: 'hote', texte: 'Première question', cree_le: '2026-12-20T10:00:00Z' },
-        { id: 'm2', conversation_id: CONV, role: 'ia', texte: 'Première réponse', cree_le: '2026-12-20T10:00:01Z' }
+        { id: 'm2', conversation_id: CONV, role: 'ia', texte: 'Première réponse', cree_le: '2026-12-20T10:00:01Z' },
+        { id: 'm1', conversation_id: CONV, role: 'hote', texte: 'Première question', cree_le: '2026-12-20T10:00:00Z' }
       ]
     }
   })
@@ -242,9 +261,12 @@ test('demander : une conversation reprise porte son historique au modèle', asyn
   assert.equal(r.code, 200)
   assert.equal(r.corps.conversation, CONV)
   assert.equal(ecritures(p.base, 'aide_conversations').filter(w => w.op === 'insert').length, 0)
-  assert.deepEqual(p.etat.appels[0].messages.map(m => [m.role, m.content]), [
-    ['user', 'Première question'], ['assistant', 'Première réponse'], ['user', 'Et ensuite ?']
-  ])
+  const m = p.etat.appels[0].messages
+  assert.deepEqual(m.map(x => x.role), ['user', 'assistant', 'user'])
+  assert.equal(m[0].content, 'Première question')
+  // La réponse passée repart en JSON (review 1, D6) : le modèle n'imite pas de la prose.
+  assert.equal(JSON.parse(m[1].content).reponse, 'Première réponse')
+  assert.equal(m[2].content, 'Et ensuite ?')
 })
 
 test('demander : un membre sans droit Ménages n’a ni l’écran au prompt, ni le lien', async () => {
@@ -293,10 +315,11 @@ for (const [portee, dep] of [['jour', { jour_usd: String(R.eurEnUsd(1)), mois_us
     assert.equal(r.code, 429)
     assert.equal(r.corps.error, `plafond_${portee}`)
     assert.equal(p.etat.appels.length, 0)
-    const m = ecritures(p.base, 'aide_messages')
-    assert.equal(m.length, 1)
-    assert.equal(m[0].charge[0].role, 'hote')
-    assert.equal(m[0].charge[0].cout_usd, null)
+    const [q, retrait] = ecritures(p.base, 'aide_messages')
+    assert.equal(q.charge[0].role, 'hote')
+    assert.ok(q.charge[0].cout_usd > 0, 'la réservation compte dans la lecture de la dépense')
+    assert.deepEqual(retrait.charge, { cout_usd: null }, 'puis elle est retirée : l’appel n’a pas eu lieu')
+    assert.deepEqual(p.etat.ordre.filter(x => /aide_messages|rpc/.test(x)), ['insert aide_messages', 'rpc aide_depenses', 'update aide_messages'])
   })
 }
 
@@ -314,16 +337,27 @@ test('le modèle en panne : 502, la question est gardée sans coût', async () =
   const r = await demander(p)
   assert.equal(r.code, 502)
   assert.equal(r.corps.error, 'ia_indisponible')
-  const m = ecritures(p.base, 'aide_messages')
-  assert.deepEqual(m.map(w => w.charge.map(l => [l.role, l.cout_usd])), [[['hote', null]]])
+  const [q, retrait] = ecritures(p.base, 'aide_messages')
+  assert.equal(q.charge[0].role, 'hote')
+  assert.deepEqual(retrait.charge, { cout_usd: null })
+  assert.equal(ecritures(p.base, 'aide_messages').length, 2, 'aucune réponse écrite')
 })
 
 test('une réponse inutilisable : 502, mais son coût est compté', async () => {
   const p = preparer({ ia: async () => ({ model: 'claude-haiku-5-5', usage: { input_tokens: 9000, output_tokens: 3000 }, content: [{ type: 'text', text: 'pas du JSON' }] }) })
   const r = await demander(p)
   assert.equal(r.code, 502)
-  const [hote] = ecritures(p.base, 'aide_messages')[0].charge
-  assert.ok(hote.cout_usd > 0)
+  const [q, cout] = ecritures(p.base, 'aide_messages')
+  assert.ok(cout.charge.cout_usd > 0 && cout.charge.cout_usd !== q.charge[0].cout_usd, 'le coût RÉEL est posé')
+  assert.equal(ecritures(p.base, 'aide_messages').length, 2, 'aucune réponse écrite')
+})
+
+test('sans `usage` lisible, la réservation reste : un coût illisible n’est pas nul', async () => {
+  const p = preparer({ ia: async () => ({ model: 'claude-haiku-5-5', content: [{ type: 'text', text: JSON.stringify(NORMALE) }] }) })
+  const r = await demander(p)
+  assert.equal(r.code, 200)
+  const [q, cout] = ecritures(p.base, 'aide_messages')
+  assert.equal(cout.charge.cout_usd, q.charge[0].cout_usd)
 })
 
 test('conversation pleine : 429 sans appel au modèle', async () => {
@@ -397,8 +431,8 @@ test('transmettre après une réponse : le classement de l’IA est repris, la q
     tables: {
       aide_conversations: [{ id: CONV, auteur: TIT, compte: TIT }],
       aide_messages: [
-        { id: 'q', conversation_id: CONV, role: 'hote', texte: 'Le calendrier ne charge pas' },
-        { id: 'r', conversation_id: CONV, role: 'ia', texte: 'Essayez…', classement: { type: 'depannage', theme: 'calendrier', urgence: 'urgente' } }
+        { id: 'r', conversation_id: CONV, role: 'ia', texte: 'Essayez…', classement: { type: 'depannage', theme: 'calendrier', urgence: 'urgente' } },
+        { id: 'q', conversation_id: CONV, role: 'hote', texte: 'Le calendrier ne charge pas' }
       ]
     }
   })
@@ -424,4 +458,118 @@ test('un ticket déjà ouvert sur la conversation est mis à jour, pas doublé',
   assert.equal(w[0].charge.etat, 'a_traiter', 'une relance remet le ticket dans la file')
   assert.equal(w[0].charge.type, 'depannage', 'un dépannage ne redevient pas une question')
   assert.equal(w[0].charge.urgence, 'urgente')
+})
+
+// ─── Review 1 : le compte, les filtres que le double n'applique pas, la course ─
+
+test('LE TEST QUI COMPTE : même auteur, AUTRE compte — rien n’est lu ni repris', async () => {
+  // Un membre qui travaille sur deux comptes : sa conversation du compte TIT
+  // n'existe pas quand il est sur le compte AUTRE.
+  const tables = {
+    aide_conversations: [{ id: CONV, auteur: MEMBRE, compte: TIT, maj_le: new Date().toISOString() }],
+    aide_messages: [{ id: MSG_IA, conversation_id: CONV, role: 'ia', texte: 'R' }]
+  }
+  const qui = { userId: MEMBRE, accountUserId: AUTRE }
+  let p = preparer({ qui, tables })
+  let r = await appeler(p, { methode: 'GET', query: { conversation: CONV } })
+  assert.equal(r.corps.conversation, null)
+  assert.equal(filtre(p.base.requetes[0], 'compte'), AUTRE)
+  p = preparer({ qui, tables })
+  r = await appeler(p, { methode: 'GET', query: {} })
+  assert.equal(r.corps.conversation, null)
+  p = preparer({ qui, tables })
+  r = await appeler(p, { corps: { action: 'avis', conversation: CONV, message: MSG_IA, utile: true } })
+  assert.equal(r.code, 404)
+  p = preparer({ qui, tables })
+  r = await appeler(p, { corps: { action: 'transmettre', conversation: CONV, chemin: '/calendrier' } })
+  assert.equal(r.code, 400, 'sans texte : rien à transmettre, et aucune conversation créée')
+  assert.equal(ecritures(p.base, 'aide_conversations').length, 0)
+  p = preparer({ qui, tables })
+  r = await demander(p, { conversation: CONV })
+  assert.equal(r.code, 200)
+  assert.notEqual(r.corps.conversation, CONV, 'une conversation NEUVE, sur le compte AUTRE')
+  assert.equal(ecritures(p.base, 'aide_conversations').find(w => w.op === 'insert').charge.compte, AUTRE)
+})
+
+test('les filtres que le double n’applique pas sont posés : fenêtre de 7 jours, tickets non réglés', async () => {
+  const p = preparer({ tables: { aide_conversations: [], aide_tickets: [] }, ia: async () => REPONSE_IA({ ...NORMALE, sait_repondre: false }) })
+  await appeler(p, { methode: 'GET', query: {} })
+  const conv = p.base.requetes.find(q => q.table === 'aide_conversations')
+  const borne = conv.filtres.find(f => f[0] === 'gte' && f[1] === 'maj_le')
+  assert.ok(borne, 'la reprise est bornée à 7 jours')
+  assert.ok(Math.abs(Date.now() - R.REPRISE_MS - new Date(borne[2]).getTime()) < 60000)
+  await demander(p)
+  const lu = p.base.requetes.find(q => q.table === 'aide_tickets' && q.op === 'select' && !(q.optionsSelect && q.optionsSelect.head))
+  assert.deepEqual(lu.filtres.find(f => f[0] === 'neq'), ['neq', 'etat', 'regle'])
+  const compte = p.base.requetes.find(q => q.table === 'aide_tickets' && q.optionsSelect && q.optionsSelect.head)
+  assert.equal(filtre(compte, 'compte'), TIT)
+  assert.equal(filtre(compte, 'etat'), 'a_traiter')
+})
+
+test('ticket : la mise à jour ne rouvre pas un ticket réglé entre-temps, ne l’efface pas, ne le fait pas descendre', async () => {
+  const tables = {
+    aide_conversations: [{ id: CONV, auteur: TIT, compte: TIT }],
+    aide_messages: [{ id: 'q', conversation_id: CONV, role: 'hote', texte: 'Q' }],
+    aide_tickets: [{ id: 'tk', conversation_id: CONV, numero: 7, type: 'evolution', urgence: 'normale', etat: 'a_traiter' }]
+  }
+  // Sans erreurs nouvelles, celles du ticket restent ; une évolution ne redevient pas une question.
+  let p = preparer({ tables: JSON.parse(JSON.stringify(tables)) })
+  await appeler(p, { corps: { action: 'transmettre', conversation: CONV, texte: 'encore', chemin: '/calendrier' } })
+  const maj = ecritures(p.base, 'aide_tickets').find(w => w.op === 'update')
+  assert.ok(!('erreurs' in maj.charge), 'les erreurs déjà relevées ne sont pas effacées')
+  assert.equal(maj.charge.type, 'evolution')
+  assert.deepEqual(maj.filtres.find(f => f[0] === 'neq'), ['neq', 'etat', 'regle'])
+  // Réglé entre la lecture et l'écriture : un ticket NEUF, pas un 503.
+  p = preparer({ tables: JSON.parse(JSON.stringify(tables)), ticketRegleEntreTemps: true })
+  const r = await appeler(p, { corps: { action: 'transmettre', conversation: CONV, texte: 'encore', chemin: '/calendrier' } })
+  assert.equal(r.code, 200)
+  assert.deepEqual(ecritures(p.base, 'aide_tickets').map(w => w.op), ['update', 'insert'])
+})
+
+test('ticket : deux demandes au même instant — la seconde met à jour le ticket de la première (23505)', async () => {
+  const p = preparer({ tables: { aide_conversations: [{ id: CONV, auteur: TIT, compte: TIT }], aide_messages: [{ id: 'q', conversation_id: CONV, role: 'hote', texte: 'Q' }], aide_tickets: [] }, conflitTicket: true })
+  const r = await appeler(p, { corps: { action: 'transmettre', conversation: CONV, texte: 'x', chemin: '/calendrier' } })
+  assert.equal(r.code, 200)
+  const w = ecritures(p.base, 'aide_tickets')
+  assert.deepEqual(w.map(x => x.op), ['insert', 'update'])
+  assert.equal(filtre(w[1], 'id'), 'concurrent')
+})
+
+test('LE TEST QUI COMPTE : dix demandes « à traiter » sur le compte — « Écrire au fondateur » refuse, l’IA répond quand même', async () => {
+  let p = preparer({ ticketsOuverts: R.TICKETS_OUVERTS_MAX })
+  let r = await appeler(p, { corps: { action: 'transmettre', texte: 'Encore une', chemin: '/calendrier' } })
+  assert.equal(r.code, 429)
+  assert.equal(r.corps.error, 'trop_de_demandes')
+  assert.equal(ecritures(p.base, 'aide_tickets').length, 0)
+  p = preparer({ ticketsOuverts: R.TICKETS_OUVERTS_MAX, ia: async () => REPONSE_IA({ ...NORMALE, sait_repondre: false }) })
+  r = await demander(p)
+  assert.equal(r.code, 200)
+  assert.equal(r.corps.ticket, null)
+  assert.equal(ecritures(p.base, 'aide_tickets').length, 0)
+  p = preparer({ ticketsOuverts: R.TICKETS_OUVERTS_MAX - 1 })
+  r = await appeler(p, { corps: { action: 'transmettre', texte: 'La dixième', chemin: '/calendrier' } })
+  assert.equal(r.code, 200)
+})
+
+test('une réponse faite d’étapes seules : le texte numéroté reste en base, l’écran ne le montre pas deux fois', async () => {
+  const p = preparer({ ia: async () => REPONSE_IA({ ...NORMALE, reponse: '' }) })
+  const r = await demander(p)
+  assert.equal(r.corps.message.texte, '')
+  const rep = ecritures(p.base, 'aide_messages').filter(w => w.op === 'insert')[1]
+  assert.equal(rep.charge[0].texte, '1. Ouvrez le calendrier\n2. Ouvrez Ménages')
+})
+
+test('GET : les messages les PLUS RÉCENTS, remis dans l’ordre', async () => {
+  const p = preparer({ tables: { aide_conversations: [{ id: CONV, auteur: TIT, compte: TIT }], aide_messages: [{ id: 'b', conversation_id: CONV, role: 'ia', texte: 'B' }, { id: 'a', conversation_id: CONV, role: 'hote', texte: 'A' }] } })
+  const r = await appeler(p, { methode: 'GET', query: { conversation: CONV } })
+  const lecture = p.base.requetes.find(q => q.table === 'aide_messages')
+  assert.deepEqual(lecture.ordre, [['cree_le', false]])
+  assert.deepEqual(r.corps.messages.map(m => m.id), ['a', 'b'])
+})
+
+test('dépense rendue en nombres ou en texte par PostgREST : lue pareil', async () => {
+  for (const depenses of [{ jour_usd: 0, mois_usd: 0 }, { jour_usd: '0', mois_usd: '0' }]) {
+    const r = await demander(preparer({ depenses }))
+    assert.equal(r.code, 200)
+  }
 })

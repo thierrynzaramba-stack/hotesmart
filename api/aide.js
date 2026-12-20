@@ -27,7 +27,8 @@
 // Refus parlants :
 //  - 400 texte_requis / texte_trop_long / demande_invalide
 //  - 404 conversation_introuvable (avis)
-//  - 429 plafond_jour / plafond_mois ; 429 conversation_pleine
+//  - 429 plafond_jour / plafond_mois ; 429 conversation_pleine ;
+//    429 trop_de_demandes (10 tickets « à traiter » sur le compte)
 //  - 502 ia_indisponible : le modèle n'a pas répondu, ou rien d'utilisable
 //  - 503 lecture_impossible
 
@@ -36,7 +37,7 @@ const { contexteDEcran } = require('../lib/require-permission')
 const { DOMAINES, niveauEffectif, estTitulaireDuCompte } = require('../lib/permissions')
 const { compterRequetes, requetesJusquIci } = require('../lib/compte-requetes')
 const { anthropic } = require('../lib/cron-shared')
-const { avecContexteIA, coutUsd } = require('../lib/ia/journal')
+const { avecContexteIA, coutUsd, tarifDe } = require('../lib/ia/journal')
 const { MODELE, maxTokens, effortBas, texteDe } = require('../lib/ia/modele')
 const { ecranDuChemin } = require('../lib/aide/ecrans')
 const G = require('../lib/aide/guide')
@@ -110,11 +111,14 @@ async function derniereConversation (qui, maintenant = new Date()) {
 // réponses, et quelques réponses du fondateur : la borne couvre le tout.
 const MESSAGES_LUS_MAX = R.MESSAGES_HOTE_MAX * 2 + 40
 
+// Les PLUS RÉCENTS, remis dans l'ordre (review 1) : un tri croissant borné
+// garderait les plus anciens, et les dernières réponses du fondateur
+// disparaîtraient d'une conversation longue.
 async function messagesDe (id) {
   const { data, error } = await supabase.from('aide_messages').select(COLONNES_MESSAGE)
-    .eq('conversation_id', id).order('cree_le', { ascending: true }).limit(MESSAGES_LUS_MAX)
+    .eq('conversation_id', id).order('cree_le', { ascending: false }).limit(MESSAGES_LUS_MAX)
   if (error) return { ok: false }
-  return { ok: true, messages: data || [] }
+  return { ok: true, messages: (data || []).slice().reverse() }
 }
 
 async function dernierTicket (id) {
@@ -136,10 +140,13 @@ function droitsDe (contexte) {
 
 /** Un message pour l'écran : les étapes portent leur lien, rien d'interne. */
 function messagePourEcran (m, accessibles) {
+  // Une réponse faite d'étapes seules garde leur texte numéroté en base (pour
+  // la console et le brief) : l'écran, lui, montre la liste, pas deux fois.
+  const etapesSeules = m.role === 'ia' && Array.isArray(m.etapes) && m.etapes.length && m.texte === R.texteDesEtapes(m.etapes)
   return {
     id: m.id,
     role: m.role,
-    texte: m.texte,
+    texte: etapesSeules ? '' : m.texte,
     etapes: m.role === 'ia' ? R.etapesPourEcran(m.etapes, accessibles) : [],
     utile: m.role === 'ia' ? (m.utile == null ? null : !!m.utile) : null,
     cree_le: m.cree_le
@@ -196,31 +203,8 @@ async function demander (corps, qui, repondre) {
     return repondre(429, { error: 'conversation_pleine', conversation })
   }
 
-  const ligneHote = { role: 'hote', texte: v.texte, ecran, cree_le: debut.toISOString() }
-  // La question est gardée même quand l'IA ne répond pas : « Écrire au
-  // fondateur » la reprend.
-  const garderQuestion = async (cout = null) => {
-    const w = await W.ajouterMessages(supabase, { conversation, compte: qui.compte, lignes: [{ ...ligneHote, cout_usd: cout }] })
-    if (w.ok) await W.toucherConversation(supabase, conversation)
-    return w
-  }
-
-  // ── Les plafonds, AVANT l'appel ─────────────────────────────────────────
-  const bornes = R.bornesDepenses(debut)
-  const dep = await supabase.rpc('aide_depenses', { p_compte: qui.compte, p_jour: bornes.jour, p_mois: bornes.mois })
-  // Une ligne absente n'est pas une dépense nulle : `plafondAtteint` dit « inconnu ».
-  const depenses = dep.error ? null : (Array.isArray(dep.data) ? dep.data[0] : dep.data)
-  const plafond = R.plafondAtteint(depenses)
-  if (plafond === 'inconnu') {
-    await garderQuestion()
-    return repondre(503, { error: 'lecture_impossible', conversation })
-  }
-  if (plafond) {
-    await garderQuestion()
-    return repondre(429, { error: `plafond_${plafond}`, portee: plafond, conversation })
-  }
-
   // ── Le contexte du modèle ───────────────────────────────────────────────
+  // Construit AVANT tout appel : la réservation du coût se calcule dessus.
   const droits = droitsDe(qui.contexte)
   const accessibles = R.ecransAccessibles(droits)
   const sections = G.sectionsDuGuide()
@@ -228,39 +212,73 @@ async function demander (corps, qui, repondre) {
   const choisies = G.choisirSections({ sections, ecran, question: `${recents} ${v.texte}` })
   const prompt = R.promptAide({
     ecranCourant: ecran, accessibles, droits, sections: choisies, sommaire: G.sommaire(sections),
-    historique: historique.messages.map(m => ({ role: m.role, texte: m.texte })), langue, question: v.texte
+    historique: historique.messages, langue, question: v.texte
   })
+  const plafondSortie = maxTokens(MODELE, 1500)
+  const reserve = R.coutReserve({ prompt, maxTokens: plafondSortie, tarif: tarifDe(MODELE) })
+
+  // ── La question, écrite AVEC sa réservation de coût ─────────────────────
+  // ⚠ AVANT la lecture de la dépense (review 1, constat D2) : cent questions
+  // lancées ensemble se voient alors les unes les autres dans la somme, et le
+  // plafond ne se contourne plus en rafale. La question est aussi gardée quand
+  // l'IA ne répond pas : « Écrire au fondateur » la reprend.
+  const q = await W.ajouterMessages(supabase, {
+    conversation, compte: qui.compte,
+    lignes: [{ role: 'hote', texte: v.texte, ecran, cout_usd: reserve, cree_le: debut.toISOString() }]
+  })
+  if (!q.ok) return repondre(503, { error: 'lecture_impossible', conversation })
+  const idQuestion = (q.messages[0] || {}).id
+  // Retire la réservation (l'appel n'a pas lieu) ou la remplace par le coût réel.
+  const solder = async (cout) => {
+    if (idQuestion) await W.poserCout(supabase, { message: idQuestion, cout })
+    await W.toucherConversation(supabase, conversation)
+  }
+
+  // ── Les plafonds, réservation comprise, AVANT l'appel ───────────────────
+  const bornes = R.bornesDepenses(debut)
+  const dep = await supabase.rpc('aide_depenses', { p_compte: qui.compte, p_jour: bornes.jour, p_mois: bornes.mois })
+  // Une ligne absente n'est pas une dépense nulle : `plafondAtteint` dit « inconnu ».
+  const depenses = dep.error ? null : (Array.isArray(dep.data) ? dep.data[0] : dep.data)
+  const plafond = R.plafondAtteint(depenses)
+  if (plafond === 'inconnu') {
+    await solder(null)
+    return repondre(503, { error: 'lecture_impossible', conversation })
+  }
+  if (plafond) {
+    await solder(null)
+    return repondre(429, { error: `plafond_${plafond}`, portee: plafond, conversation })
+  }
 
   let reponse
   try {
     reponse = await avecContexteIA({ fonction: R.FONCTION_IA, userId: qui.compte },
       () => anthropic.messages.create({
-        model: MODELE, max_tokens: maxTokens(MODELE, 1500), ...effortBas(MODELE),
+        model: MODELE, max_tokens: plafondSortie, ...effortBas(MODELE),
         system: prompt.system, messages: prompt.messages
       }))
   } catch (e) {
     console.error('[aide] appel IA en echec', e && e.message)
-    await garderQuestion()
+    await solder(null)
     return repondre(502, { error: 'ia_indisponible', conversation })
   }
-  // Le coût compte dans les plafonds, même si la réponse est inutilisable.
-  const cout = coutUsd(reponse && reponse.model, reponse && reponse.usage) ?? coutUsd(MODELE, reponse && reponse.usage) ?? 0
+  // Le coût réel compte dans les plafonds, même si la réponse est
+  // inutilisable. Sans `usage` lisible, la réservation reste : un coût
+  // illisible n'est pas un coût nul.
+  const cout = coutUsd(reponse && reponse.model, reponse && reponse.usage) ?? coutUsd(MODELE, reponse && reponse.usage) ?? reserve
+  await solder(cout)
   const lue = R.lireReponseIA(texteDe(reponse))
-  if (!lue) {
-    await garderQuestion(cout)
-    return repondre(502, { error: 'ia_indisponible', conversation })
-  }
+  if (!lue) return repondre(502, { error: 'ia_indisponible', conversation })
 
-  const texteIA = lue.reponse || lue.etapes.map((e, i) => `${i + 1}. ${e.texte}`).join('\n')
+  const texteIA = lue.reponse || R.texteDesEtapes(lue.etapes)
   const w = await W.ajouterMessages(supabase, {
     conversation, compte: qui.compte,
-    lignes: [ligneHote, {
+    lignes: [{
       role: 'ia', texte: texteIA.slice(0, 8000), ecran, niveau: 1, etapes: lue.etapes,
-      classement: lue.classement, cout_usd: cout, cree_le: new Date(Math.max(Date.now(), debut.getTime() + 1)).toISOString()
+      classement: lue.classement, cree_le: new Date(Math.max(Date.now(), debut.getTime() + 1)).toISOString()
     }]
   })
   if (!w.ok) return repondre(503, { error: 'lecture_impossible', conversation })
-  const idIA = (w.messages.find(m => m.role === 'ia') || {}).id || null
+  const idIA = (w.messages[0] || {}).id || null
 
   let ticket = null
   if (R.doitOuvrirTicket(lue.classement)) {
@@ -274,7 +292,6 @@ async function demander (corps, qui, repondre) {
     // Le ticket raté ne cache pas la réponse : l'hôte garde « Écrire au fondateur ».
     if (t.ok) ticket = ticketPourEcran(t.ticket)
   }
-  await W.toucherConversation(supabase, conversation)
 
   return repondre(200, {
     ok: true,
@@ -304,15 +321,21 @@ async function transmettre (corps, qui, repondre) {
   const texte = corps.texte == null || corps.texte === '' ? null : R.validerTexte(corps.texte)
   if (texte && !texte.ok) return repondre(400, { error: texte.erreur })
 
-  const c = await conversationAPoursuivre(qui, corps, ecran)
+  // Rien à transmettre se dit AVANT de créer quoi que ce soit (review 1,
+  // constat D4) : sans texte, il faut une conversation existante, et une
+  // question dedans.
+  const existante = await conversationDe(qui, corps.conversation)
+  if (!existante.ok) return repondre(503, { error: 'lecture_impossible' })
+  if (!texte && !existante.conversation) return repondre(400, { error: 'texte_requis' })
+  const c = existante.conversation ? { ok: true, conversation: existante.conversation, neuve: false }
+    : await conversationAPoursuivre(qui, { ...corps, conversation: null }, ecran)
   if (!c.ok) return repondre(503, { error: 'lecture_impossible' })
   const conversation = c.conversation.id
   const historique = c.neuve ? { ok: true, messages: [] } : await messagesDe(conversation)
   if (!historique.ok) return repondre(503, { error: 'lecture_impossible' })
 
   const questions = historique.messages.filter(m => m.role === 'hote')
-  // Rien à transmettre : ni texte, ni question dans la conversation.
-  if (!texte && !questions.length) return repondre(400, { error: 'texte_requis' })
+  if (!texte && !questions.length) return repondre(400, { error: 'texte_requis', conversation })
 
   if (texte) {
     const w = await W.ajouterMessages(supabase, { conversation, compte: qui.compte, lignes: [{ role: 'hote', texte: texte.texte, ecran, cree_le: new Date().toISOString() }] })
@@ -332,6 +355,7 @@ async function transmettre (corps, qui, repondre) {
     urgence: R.URGENCES.includes(cl.urgence) ? cl.urgence : 'normale',
     resume, ecran, appareil: corps.appareil, erreurs: R.erreursPropres(corps.erreurs)
   })
+  if (!t.ok && t.erreur === 'trop_de_demandes') return repondre(429, { error: 'trop_de_demandes', conversation })
   if (!t.ok) return repondre(503, { error: 'lecture_impossible', conversation })
   await W.toucherConversation(supabase, conversation)
   return repondre(200, { ok: true, conversation, ticket: ticketPourEcran(t.ticket) })

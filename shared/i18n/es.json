@@ -3395,5 +3395,7 @@
   "aide.ecran.comparables": "Elegir sus comparables",
   "aide.ecran.marche": "El mercado",
   "aide.ecran.reservation-directe": "Reserva directa",
-  "aide.ecran.inconnu": "esta página"
+  "aide.ecran.inconnu": "esta página",
+  "aide.err_trop_demandes": "Ya tiene varias solicitudes pendientes de respuesta. El fundador le responderá antes de que pueda añadir más.",
+  "aide.err_droits": "Ya no tiene acceso a esta cuenta. Recargue la página."
 }

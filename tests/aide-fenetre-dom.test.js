@@ -147,7 +147,9 @@ test('envoyer : la question part avec l’écran, l’appareil et la langue ; le
 })
 
 test('plafond atteint : l’alerte le dit, la conversation est relue', async () => {
-  const f = fenetre({ reponses: { GET: GET_VIDE, demander: { erreur: 'plafond_jour', status: 429 } } })
+  // À la relecture, le serveur rend la question qu'il a gardée : elle reste à l'écran.
+  let gets = 0
+  const f = fenetre({ reponses: { GET: () => (++gets === 1 ? GET_VIDE : { ...GET_VIDE, conversation: { id: CONV }, messages: [{ id: 'q', role: 'hote', texte: 'Question' }] }), demander: { erreur: 'plafond_jour', status: 429 } } })
   await f.api.ouvrir()
   f.$('[data-bind="aide-texte"]').value = 'Question'
   f.$('[data-bind="aide-form"]').dispatchEvent(new f.w.Event('submit', { cancelable: true }))
@@ -156,11 +158,12 @@ test('plafond atteint : l’alerte le dit, la conversation est relue', async () 
   assert.equal(al.hidden, false)
   assert.equal(al.textContent, '⟨aide.err_plafond_jour⟩')
   assert.equal(f.appels.filter(a => a.methode === 'GET').length, 2, 'relue pour retrouver la question gardée au serveur')
+  assert.deepEqual([...f.$('aside.aide').querySelectorAll('.aide__msg--hote')].map(e => e.textContent), ['Question'])
   for (const [code, cle] of [['plafond_mois', 'aide.err_plafond_mois'], ['conversation_pleine', 'aide.err_pleine'], ['ia_indisponible', 'aide.err_ia'], ['inconnu', 'aide.err_reseau']]) {
     assert.equal(f.api._interne.cleErreur({ code }), cle)
     assert.ok(cle in FR)
   }
-  assert.equal(f.api._interne.cleErreur({ status: 403 }), 'aide.err_lecture_admin')
+  assert.equal(f.api._interne.cleErreur({ status: 403, code: 'Lecture seule' }), 'aide.err_lecture_admin')
 })
 
 test('« Non » : l’avis part, la transmission est proposée, et le ticket arrive avec les erreurs de la page (pas celles de l’aide)', async () => {
@@ -269,4 +272,54 @@ test('chaque clé `aide.*` employée existe dans les trois langues', () => {
   // Un nom d'écran pour chaque écran que le serveur peut rendre.
   const { ECRANS } = require('../lib/aide/ecrans')
   for (const e of ECRANS) assert.ok(`aide.ecran.${e.id}` in FR, e.id)
+})
+
+// ─── Review 1 ───────────────────────────────────────────────────────────────
+
+test('LE TEST QUI COMPTE (review 1, D4) : après « Nouvelle conversation », une première question refusée reste à l’écran', async () => {
+  const QUESTION = { id: 'q1', role: 'hote', texte: 'Ma question' }
+  const f = fenetre({
+    etat: { mode: 'ouverte', conversation: null, nouvelle: true },
+    reponses: {
+      // Le serveur a créé la conversation et gardé la question avant de refuser.
+      GET: () => (JSON.parse(f.w.sessionStorage.getItem('hs.aide')).nouvelle
+        ? GET_VIDE
+        : { ...GET_VIDE, conversation: { id: CONV }, messages: [QUESTION] }),
+      demander: { erreur: 'ia_indisponible', status: 502 }
+    }
+  })
+  await f.api.ouvrir()
+  f.$('[data-bind="aide-texte"]').value = 'Ma question'
+  f.$('[data-bind="aide-form"]').dispatchEvent(new f.w.Event('submit', { cancelable: true }))
+  for (let i = 0; i < 5; i++) await attendre()
+  const derniere = f.appels.filter(a => a.methode === 'GET').pop()
+  assert.ok(!/nouvelle=1/.test(derniere.endpoint), 'la relecture ne demande plus une conversation vide')
+  assert.equal(f.$('aside.aide').querySelectorAll('.aide__msg--hote').length, 1, 'la question est toujours là')
+  assert.equal(JSON.parse(f.w.sessionStorage.getItem('hs.aide')).conversation, CONV)
+  assert.equal(f.$('[data-bind="aide-alerte"]').textContent, '⟨aide.err_ia⟩')
+})
+
+test('deux 403 qui ne se disent pas pareil ; trop de demandes ; une réponse sans texte montre ses étapes une fois', async () => {
+  const f = fenetre({ reponses: { GET: { ...GET_VIDE, conversation: { id: CONV }, messages: [{ ...REPONSE.message, texte: '' }] } } })
+  assert.equal(f.api._interne.cleErreur({ status: 403, code: 'Lecture seule' }), 'aide.err_lecture_admin')
+  assert.equal(f.api._interne.cleErreur({ status: 403, code: 'Droits insuffisants sur ce compte' }), 'aide.err_droits')
+  assert.equal(f.api._interne.cleErreur({ status: 429, code: 'trop_de_demandes' }), 'aide.err_trop_demandes')
+  for (const k of ['aide.err_droits', 'aide.err_trop_demandes']) assert.ok(k in FR, k)
+  await f.api.ouvrir()
+  const ia = f.$('.aide__msg--ia')
+  assert.equal(ia.querySelectorAll(':scope > div').length, 0, 'pas de bloc de texte vide')
+  assert.equal(ia.querySelectorAll('.aide__etapes li').length, 2)
+})
+
+test('l’écoute du changement de langue ne se cumule pas quand le panneau se reconstruit', async () => {
+  const f = fenetre({ reponses: { GET: GET_VIDE } })
+  let ecoutes = 0
+  const origine = f.w.document.addEventListener.bind(f.w.document)
+  f.w.document.addEventListener = (type, ...r) => { if (type === 'i18n:changed') ecoutes++; return origine(type, ...r) }
+  await f.api.ouvrir()
+  f.api.fermer()
+  await f.api.ouvrir()
+  f.api.fermer()
+  await f.api.ouvrir()
+  assert.equal(ecoutes, 1)
 })

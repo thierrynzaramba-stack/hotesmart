@@ -3395,5 +3395,7 @@
   "aide.ecran.comparables": "Choisir vos comparables",
   "aide.ecran.marche": "Le marché",
   "aide.ecran.reservation-directe": "Réservation directe",
-  "aide.ecran.inconnu": "cette page"
+  "aide.ecran.inconnu": "cette page",
+  "aide.err_trop_demandes": "Vous avez déjà plusieurs demandes en attente de réponse. Le fondateur vous répond avant que vous puissiez en ajouter.",
+  "aide.err_droits": "Vous n’avez plus accès à ce compte. Rechargez la page."
 }

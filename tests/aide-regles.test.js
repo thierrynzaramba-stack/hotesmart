@@ -103,7 +103,7 @@ test('droits : un membre ne se voit proposer que les écrans qu’il peut ouvrir
   assert.ok(membre.includes('calendrier') && membre.includes('messages') && membre.includes('aujourdhui'))
   assert.ok(!membre.includes('menages'), 'sans droit Ménages')
   assert.ok(!membre.includes('charges') && !membre.includes('abonnement') && !membre.includes('logement-nouveau'), 'titulaire seul')
-  assert.ok(membre.includes('reservation-directe'), 'domaine facturation lu')
+  assert.ok(!membre.includes('reservation-directe') && !membre.includes('reglages') && !membre.includes('connaissance'), 'pages qui refusent un membre (review 1, D1)')
 })
 
 test('étapes : un lien seulement vers un écran de la liste ET accessible', () => {
@@ -141,24 +141,59 @@ test('prompt : guide, écran et droits — aucune donnée du compte', () => {
   assert.deepEqual(p.messages, [{ role: 'user', content: 'How do I block dates?' }])
 })
 
-test('prompt : l’historique alterne, commence par l’hôte, et la réponse du fondateur est marquée', () => {
+test('prompt : l’historique alterne, commence par l’hôte ; l’IA repart en JSON, le fondateur en contexte', () => {
   const p = R.promptAide({
     question: 'Et ensuite ?',
     historique: [
       { role: 'ia', texte: 'Bonjour (orphelin en tête)' },
       { role: 'hote', texte: 'Q1' },
       { role: 'hote', texte: 'Q1 bis' },
-      { role: 'ia', texte: 'R1' },
+      { role: 'ia', texte: '1. Ouvrez', etapes: [{ texte: 'Ouvrez', ecran: 'calendrier' }], classement: { type: 'depannage', theme: 'calendrier', urgence: 'urgente', sait_repondre: true } },
       { role: 'fondateur', texte: 'C’est corrigé.' }
     ]
   })
   assert.deepEqual(p.messages.map(m => m.role), ['user', 'assistant', 'user'])
   assert.equal(p.messages[0].content, 'Q1\n\nQ1 bis')
-  assert.match(p.messages[1].content, /R1\n\n\[Réponse du fondateur de HôteSmart\] C’est corrigé\./)
-  assert.equal(p.messages[2].content, 'Et ensuite ?')
+  // Review 1, D6 : un tour de l'IA est un objet JSON, comme elle doit répondre.
+  assert.deepEqual(JSON.parse(p.messages[1].content), {
+    reponse: '', etapes: [{ texte: 'Ouvrez', ecran: 'calendrier' }], type: 'depannage', theme: 'calendrier', urgence: 'urgente', sait_repondre: true
+  })
+  assert.match(p.messages[2].content, /^\[Pour information : le fondateur de HôteSmart a répondu à l’utilisateur\] C’est corrigé\.\n\nEt ensuite \?$/)
   // La question suit une question restée sans réponse : un seul tour « user ».
   const q = R.promptAide({ question: 'Q2', historique: [{ role: 'hote', texte: 'Q1' }] })
   assert.deepEqual(q.messages, [{ role: 'user', content: 'Q1\n\nQ2' }])
+})
+
+test('réservation du coût : plus haute que le coût réel le plus probable, jamais nulle', () => {
+  const { tarifDe, coutUsd } = require('../lib/ia/journal')
+  const { MODELE, maxTokens } = require('../lib/ia/modele')
+  const prompt = { system: 'x'.repeat(30000), messages: [{ role: 'user', content: 'y'.repeat(300) }] }
+  const r = R.coutReserve({ prompt, maxTokens: maxTokens(MODELE, 1500), tarif: tarifDe(MODELE) })
+  assert.ok(r > 0)
+  // 30 300 caractères ≈ 7 600 tokens de français (4 car/token) et une sortie typique.
+  assert.ok(r > coutUsd(MODELE, { input_tokens: 7600, output_tokens: 1200 }))
+  assert.ok(r >= coutUsd(MODELE, { input_tokens: 10100, output_tokens: maxTokens(MODELE, 1500) }) - 1e-6, 'le pire cas est couvert')
+  assert.equal(R.coutReserve({ prompt, maxTokens: 100, tarif: null }), null)
+  // Assez petite pour laisser des centaines de questions par jour sous 1 €.
+  assert.ok(R.eurEnUsd(1) / r > 200)
+})
+
+test('ticket : le type ne descend jamais', () => {
+  assert.equal(R.typeLePlusGrave('depannage', 'question'), 'depannage')
+  assert.equal(R.typeLePlusGrave('evolution', 'question'), 'evolution', 'une évolution ne redevient pas une question (review 1, D3 c)')
+  assert.equal(R.typeLePlusGrave('question', 'evolution'), 'evolution')
+  assert.equal(R.typeLePlusGrave('evolution', 'depannage'), 'depannage')
+  assert.equal(R.TICKETS_OUVERTS_MAX, 10)
+})
+
+test('LE TEST QUI COMPTE : une page qui refuse un membre est un écran « titulaire » (review 1, D1)', () => {
+  for (const e of ECRANS) {
+    const source = fs.readFileSync(path.join(__dirname, '..', e.page), 'utf8')
+    if (/exigerCompteProprePage\s*\(/.test(source)) assert.equal(e.domaine, 'titulaire', `${e.id} (${e.page}) refuse un membre : l’IA ne doit pas le lui proposer`)
+  }
+  for (const id of ['connaissance', 'prestataires', 'reglages', 'reservation-directe', 'charges', 'logement-nouveau']) {
+    assert.ok(!R.ecransAccessibles({ titulaire: false, niveaux: { messages: 'write', prestataires: 'write', facturation: 'write', reglages: 'write', reservations: 'write' } }).includes(id), id)
+  }
 })
 
 // ─── La réponse du modèle ───────────────────────────────────────────────────

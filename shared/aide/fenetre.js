@@ -75,7 +75,7 @@ async function relire () {
     ecrireEtat({ conversation: donnees.conversation })
     alerte = null
   } catch (err) {
-    alerte = { cle: err && err.status === 403 ? 'aide.err_lecture_admin' : 'aide.err_reseau' }
+    alerte = { cle: cleErreur(err) }
   }
 }
 
@@ -97,6 +97,7 @@ function chargerFeuille () {
 // ─── Le panneau ─────────────────────────────────────────────────────────────
 let panneau = null
 let barre = null
+let ecouteLangue = false
 
 function construirePanneau () {
   if (panneau) return panneau
@@ -141,7 +142,12 @@ function construirePanneau () {
   })
   panneau.addEventListener('keydown', (e) => { if (e.key === 'Escape') fermer() })
   panneau.querySelector('[data-bind="aide-fil"]').addEventListener('click', clicDansLeFil)
-  document.addEventListener('i18n:changed', () => { if (panneau) { window.I18n.apply(panneau); peindre() } })
+  if (!ecouteLangue) {
+    // Une seule fois par page : le panneau se reconstruit, l'écoute ne se
+    // cumule pas.
+    ecouteLangue = true
+    document.addEventListener('i18n:changed', () => { if (panneau) { window.I18n.apply(panneau); peindre() } })
+  }
   return panneau
 }
 
@@ -171,7 +177,8 @@ function htmlMessage (m, dernierIA) {
           <button type="button" class="aide__puce" data-aid-avis="non" data-message="${esc(m.id)}"><span data-i18n="aide.non"></span></button></div>`
       : `<p class="caption muted" data-i18n="aide.merci"></p>`
   }
-  return `<div class="aide__msg aide__msg--ia"><div>${esc(m.texte)}</div>${liste}${guider}${avis}</div>`
+  // Une réponse faite d'étapes seules arrive sans texte : la liste suffit.
+  return `<div class="aide__msg aide__msg--ia">${m.texte ? `<div>${esc(m.texte)}</div>` : ''}${liste}${guider}${avis}</div>`
 }
 
 function htmlTicket (tk) {
@@ -247,7 +254,11 @@ async function envoyer () {
     alerte = { cle: cleErreur(err) }
     // La question est gardée au serveur : on relit pour avoir son identifiant
     // et celui de la conversation, sans perdre ce qui s'affichait.
+    // ⚠ `nouvelle` tombe AVANT la relecture (review 1, constat D4) : le
+    // serveur a créé la conversation de cette question, et c'est elle que la
+    // reprise doit rendre — pas une conversation vide.
     const cle = alerte.cle
+    ecrireEtat({ nouvelle: false })
     await relire()
     alerte = { cle }
   } finally {
@@ -264,7 +275,10 @@ function cleErreur (err) {
   if (code === 'ia_indisponible') return 'aide.err_ia'
   if (code === 'texte_trop_long') return 'aide.err_trop_long'
   if (code === 'texte_requis') return 'aide.err_texte'
-  if (err && err.status === 403) return 'aide.err_lecture_admin'
+  if (code === 'trop_de_demandes') return 'aide.err_trop_demandes'
+  // Deux 403 différents : la lecture admin du fondateur (« Lecture seule »), et
+  // un accès retiré au compte. Ils ne se disent pas de la même façon.
+  if (err && err.status === 403) return code === 'Lecture seule' ? 'aide.err_lecture_admin' : 'aide.err_droits'
   return 'aide.err_reseau'
 }
 
