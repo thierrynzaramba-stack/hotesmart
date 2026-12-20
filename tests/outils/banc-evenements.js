@@ -132,12 +132,15 @@ async function reponseEcran (o = {}) {
 }
 
 // I18n minimal, sur le VRAI fr.json : `{x}` et le pluriel ICU du socle.
-function i18nFr () {
-  const fr = JSON.parse(lire('shared/i18n/fr.json'))
+// La langue de la page : le français par défaut ; `o.langue` pour l'anglais et
+// l'espagnol (lot 3c).
+const LOCALES = { fr: 'fr-FR', en: 'en-US', es: 'es-ES' }
+function i18nDe (langue = 'fr') {
+  const fr = JSON.parse(lire(`shared/i18n/${langue}.json`))
   const pluriel = (s, v) => s.replace(/\{(\w+),\s*plural,\s*((?:[^{}]|\{[^{}]*\})*)\}/g, (_, k, corps) => {
     const n = Number(v[k]); const f = {}
     for (const m of corps.matchAll(/(=\d+|\w+)\s*\{([^{}]*)\}/g)) f[m[1]] = m[2]
-    return (f['=' + n] ?? f[new Intl.PluralRules('fr').select(n)] ?? f.other ?? '').replace(/#/g, String(n))
+    return (f['=' + n] ?? f[new Intl.PluralRules(langue).select(n)] ?? f.other ?? '').replace(/#/g, String(n))
   })
   const t = (k, v = {}) => {
     const s = fr[k]
@@ -145,7 +148,7 @@ function i18nFr () {
     return pluriel(s, v).replace(/\{(\w+)\}/g, (m, c) => (v[c] !== undefined ? String(v[c]) : m))
   }
   return {
-    lang: 'fr', t,
+    lang: langue, t,
     init: async () => {},
     apply: (racine) => {
       for (const el of racine.querySelectorAll('[data-i18n]')) el.textContent = t(el.getAttribute('data-i18n'))
@@ -156,8 +159,8 @@ function i18nFr () {
         }
       }
     },
-    date: (d, o) => new Date(d).toLocaleDateString('fr-FR', o),
-    time: (d) => new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+    date: (d, o) => new Date(d).toLocaleDateString(LOCALES[langue], o),
+    time: (d) => new Date(d).toLocaleTimeString(LOCALES[langue], { hour: '2-digit', minute: '2-digit' }),
     money: (n) => `${n} €`
   }
 }
@@ -167,6 +170,7 @@ function i18nFr () {
  * @param o.url     adresse de la page
  * @param o.cache   données à poser dans le cache de l'écran avant l'amorce
  * @param o.compteDelegue  si vrai, `enteteCompte()` rend un X-Compte
+ * @param o.langue  'fr' (défaut), 'en' ou 'es' — les vrais dictionnaires
  * @param o.ecriture (methode, corps, w, url) → { status, corps } — `PUT` /
  *                   `PATCH` / `POST` / `DELETE /api/yield-evenements` (étape 3,
  *                   puis 4d ; `url` porte la requête, `?bien=…&id=…` du
@@ -207,7 +211,7 @@ async function monter (o = {}) {
     }
     return { ok: false, status: 404, json: async () => ({ error: 'inconnu' }) }
   }
-  w.I18n = i18nFr()
+  w.I18n = i18nDe(o.langue)
   w.HSNav = { renderMenu () {}, render () {} }
   w.Element.prototype.scrollIntoView = function () {}
 

@@ -15,6 +15,7 @@
 // le CHIFFRE du niveau est toujours écrit (règle 2) : « 3 · Haut ».
 
 import { titreFerie, titrePont, titreWeekEnd } from './yield-libelles-feries.js'
+import { nomVacances, nomCourtVacances, nomCommercial } from './yield-noms-moteur.js'
 import { familleSource, estOffline, LIBELLE_CANAL } from './calendrier-resa.js'
 
 // ⚠ LES NOMS DU MOTEUR (lib/yield/suggestion.js, `NIVEAUX`), recopiés parce
@@ -50,16 +51,23 @@ export const classeNiveau = nom => (rangNiveau(nom) < 0 ? 'yfe-niv' : `yfe-niv y
  * ⚠ EN FRANÇAIS, LES FÉRIÉS PASSENT PAR LA TABLE (`shared/yield-libelles-feries.js`,
  * décision de Thierry du 2 novembre 2026 : « 11 novembre », « Pont de
  * l’Ascension », « Week-end de Pâques », jamais « Week-end du Armistice 1918 »).
- * La table n'existe qu'en français : en anglais et en espagnol, le nom brut est
- * composé par les chaînes i18n — leur forme reste à trancher (spec §13).
+ * ⚠ ET DANS LA LANGUE DE L'HÔTE DEPUIS LE LOT 3c (décision de Thierry du
+ * 20 décembre 2026, « avec les noms ») : hors du français, la MÊME table passe
+ * par le dictionnaire (« Ascension bridge day », « Puente de la Ascensión »),
+ * comme les vacances (« Christmas holidays ») et les dates commerciales
+ * (« Valentine’s Day »). Un nom que la table ne connaît pas garde la
+ * composition i18n d'avant (« Bridge day — … »). En français, le rendu ne
+ * dépend d'aucun dictionnaire : la table seule, comme avant.
  */
 export function nomEvenement (e, t, francais = false) {
   const nom = e.nom || e.cle
-  if (e.type === 'vacances_zone') return t('yfe.nom_vacances_zone', { nom })
-  if (e.type === 'vacances_autre') return t('yfe.nom_vacances_autre', { nom })
-  if (e.type === 'ferie') return (francais && titreFerie(e.nom)) || nom
-  if (e.type === 'pont') return (francais && titrePont(e.nom)) || t('yfe.nom_pont', { nom })
-  if (e.type === 'week_end_prolonge') return (francais && e.nom ? titreWeekEnd(e.nom) : null) || t('yfe.nom_week_end_prolonge', { nom })
+  const tr = francais ? null : t
+  if (e.type === 'vacances_zone') return t('yfe.nom_vacances_zone', { nom: nomVacances(nom, tr) })
+  if (e.type === 'vacances_autre') return t('yfe.nom_vacances_autre', { nom: nomVacances(nom, tr) })
+  if (e.type === 'ferie') return titreFerie(e.nom, tr) || nom
+  if (e.type === 'pont') return titrePont(e.nom, tr) || t('yfe.nom_pont', { nom })
+  if (e.type === 'week_end_prolonge') return (e.nom ? titreWeekEnd(e.nom, francais ? null : t) : null) || t('yfe.nom_week_end_prolonge', { nom })
+  if (e.type === 'commercial') return nomCommercial(e.cle || e.segment, nom, tr)
   return nom
 }
 
@@ -557,15 +565,17 @@ export function etiquettesDesMois (fenetre, fmt, { largeur, mesure } = {}) {
 // ⚠ LE NOM D'UNE BARRE EST COURT, PARCE QU'IL DOIT TENIR DANS QUELQUES PIXELS.
 // Les vacances perdent « Vacances de » (la maquette : « Noël », « Hiver ») ;
 // le nom complet reste dans l'infobulle et le nom accessible. Le nom brut des
-// vacances est celui du calendrier officiel, en français dans toutes les
-// langues (`nomEvenement` le compose déjà ainsi).
+// vacances est celui du calendrier officiel, en français ; hors du français,
+// le nom court connu vient du dictionnaire (« Christmas », « Navidad », lot 3c),
+// et un nom inconnu garde la coupe d'avant.
 const PREFIXE_VACANCES = /^vacances\s+(?:de\s+la\s+|de\s+l['’]\s*|des\s+|de\s+|d['’]\s*|du\s+)/i
 function nomDeLaBarre (e, fmt) {
   if (e.type === 'vacances_zone' || e.type === 'vacances_autre') {
     const brut = String(e.nom || '')
     const court = brut.replace(PREFIXE_VACANCES, '')
     if (court && court !== brut) {
-      const nom = court.charAt(0).toUpperCase() + court.slice(1)
+      const connu = fmt.francais ? null : nomCourtVacances(brut, fmt.t)
+      const nom = connu || court.charAt(0).toUpperCase() + court.slice(1)
       return e.type === 'vacances_autre' ? fmt.t('yfe.frise_autre_zone', { nom }) : nom
     }
   }

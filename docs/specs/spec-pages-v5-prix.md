@@ -390,6 +390,9 @@ vouvoiement (*usted*). L'« étage » de l'appariement N-1 devient *tier* /
 
 ### 10.3 Hors champ, et dit
 
+- ⚠ **Levé par le lot 3c (§11)** pour les motifs, les segments, les noms des
+  périodes et les raisons du prix de départ. Ce qui suit reste vrai pour les
+  phrases écrites par le SERVEUR.
 - **Ce que le moteur écrit reste en français** (décision du 20 décembre) :
   titres et explications des motifs (`shared/yield-motifs.js`), noms des
   segments (`nomSegment`, `n.libelle`), résumés et détails des couches, résumés
@@ -695,3 +698,244 @@ Mes essais sont dans `/tmp/rv-prix/` : extraction de main et de la branche par `
 - Le lot n'ajoute aucune écriture, aucun endpoint, aucune garde contournée, et ne touche ni `api/` ni `lib/`.
 
 Constats de sécurité : 0
+
+## 11. Lot 3c : ce que le moteur écrit, dans la langue de l'hôte
+
+Branche `yieldflow-moteur-i18n`, partie de `main` `5fd45f79`. Fil logements.
+
+### 11.1 Les décisions de Thierry (20 décembre 2026)
+
+1. **Traduire les textes du moteur** qui s'affichent dans les écrans : motifs
+   (`shared/yield-motifs.js`), noms des fériés (`shared/yield-libelles-feries.js`),
+   raisons du prix de départ (`shared/prix-depart-jours.js`). « Fait le » :
+   les trois modules disponibles maintenant ; `yield-niveau-periode` plus tard,
+   quand le lot intégration du fil YieldFlow l'aura créé.
+2. **« Oui, avec les noms »** : les noms que le moteur envoie (vacances, dates
+   commerciales, fériés, ponts, week-ends prolongés) sont traduits aussi.
+3. **« Oui, comme Événements »** : en français, la Prédiction de prix écrit les
+   noms comme Événements (« Pont de l’Ascension », « Week-end de Pâques »),
+   plus les noms bruts (« pont Ascension », « week-end prolongé (Lundi de
+   Pâques) »).
+4. **« Oui, aligner aussi »** : même alignement sur Tarification dynamique.
+5. **« Oui, corrige dans ce lot »** (revue, constat 2) : « Attention : cette
+   nuit-là était … » écrit le nom seul d'un événement de l'hôte ou d'une date
+   commerciale (« Festival jazz », « Saint-Valentin »), plus le code brut
+   (« evenement — Festival jazz », « commercial — Saint valentin »).
+
+### 11.2 Ce qui change
+
+- **Le français des modules reste la SOURCE.** Chaque fonction accepte un `t`
+  facultatif ; sans lui, le rendu d'avant au caractère. Une clé absente d'un
+  dictionnaire retombe sur le français, jamais sur la clé. `fr.json` porte la
+  copie exacte, tenue par `tests/yield-moteur-i18n.test.js`.
+- **273 clés par langue** : `ymt`/`ymq` (titre, explication des motifs et des
+  drapeaux d'écran), `ymnt`/`ymnq` (niveaux de référence), `ymr` (refus),
+  `yms` (segments), `ym.*` (repli), `ymf`/`ymfa` (fériés : nom, forme
+  après « Week-end »/« Pont », compositions), `ymv`/`ymvc` (vacances : nom
+  entier, nom court), `ymc` (dates commerciales), `yp.dr_*`/`yp.dm_*`
+  (raisons et motifs du prix de départ).
+- **Nouveau module `shared/yield-noms-moteur.js`** : `nomDuMoteur({ segment,
+  nom }, t)` écrit un nom posé par le moteur (`libelle` d'une nuit, `nom`
+  d'une entrée du calendrier) selon son segment. Un événement de l'hôte
+  (`evenement:…`) garde le nom tapé ; un nom inconnu reste tel quel.
+- **Prix de départ** : `composerJours` garde ses phrases françaises
+  (`raisons`) et y ajoute les mêmes en données (`raisons_l`, `motif_cle`) ;
+  `detailDepart` les écrit dans la langue de l'écran. Le module reste sans
+  `import` (trois bancs de test le chargent tel quel) : le nom d'un événement
+  lui vient de la page (`L.nomEvenement`).
+- **Prédiction de prix** : motifs, segments, refus et noms par le
+  dictionnaire ; en-tête de groupe et infobulle du pont par `nomDuMoteur`.
+- **Tarification dynamique** : motifs, drapeaux, niveau de référence, refus,
+  segments et la colonne des périodes, idem.
+- **Ce qui fait bouger vos prix** : les motifs s'affichent dans les trois
+  langues (avant : en français seulement, rien ailleurs) ; hors du français,
+  les noms passent par la même table via le dictionnaire. **En français,
+  rien ne bouge** : la table seule, sans dictionnaire, comme avant.
+
+### 11.3 Hors champ, et dit
+
+- **Les phrases écrites par le SERVEUR restent en français** : résumés et
+  détails des couches, résumés des preuves (`p.resume`), position empruntée,
+  message et motif du prix de départ venus de l'API (« données
+  insuffisantes »), messages d'erreur (`d.error`, `d.raison`, `d.message`),
+  avertissements du marché (`a.phrase`). **Dette à numéroter par le chef de
+  file.**
+- **`shared/yield-niveau-periode.js`** : absent de `main`, il viendra avec le
+  lot intégration du fil YieldFlow ; sa traduction suivra (décision 1).
+
+### 11.4 Inventaire
+
+Tout est conservé. Changent seulement, en français : les noms des ponts,
+fériés et week-ends prolongés sur la Prédiction de prix et Tarification
+dynamique (décisions 3 et 4), et le nom d'un événement de l'hôte ou d'une
+date commerciale dans « Attention : cette nuit-là était … » (décision 5).
+Les noms courts des vacances gardent au caractère l'écriture d'avant de
+`nomSegment` (« Pont de l'ascension », « Début des vacances d'été »).
+
+### 11.5 Case performance
+
+1. Un écran = un endpoint : **sans objet**, aucun appel réseau ajouté.
+2. à 4. et 6. : sans objet (aucun endpoint, aucun cache, aucune lecture).
+5. Fichiers statiques, `main` `5fd45f79` → la branche (octets ; gzip -9) :
+
+   | | avant | après | écart | gzip avant → après |
+   |---|---|---|---|---|
+   | `fr.json` | 265 656 | 292 516 | +26 860 | 71 172 → 77 834 (+6 662) |
+   | `en.json` | 246 971 | 271 912 | +24 941 | 67 872 → 74 201 (+6 329) |
+   | `es.json` | 261 607 | 287 785 | +26 178 | 71 053 → 77 647 (+6 594) |
+   | `yield-noms-moteur.js` (nouveau) | — | 5 968 | +5 968 | — → 2 486 |
+   | `yield-motifs.js` | 28 552 | 32 474 | +3 922 | 8 955 → 10 314 |
+   | `yield-libelles-feries.js` | 5 539 | 8 149 | +2 610 | 2 484 → 3 473 |
+   | `prix-depart-jours.js` | 11 837 | 15 625 | +3 788 | 4 813 → 6 054 |
+   | `yield-evenements-rendu.js` | 99 837 | 100 614 | +777 | 30 234 → 30 646 |
+   | `prix.html` | 140 854 | 141 394 | +540 | 43 370 → 43 584 |
+   | `index.html` | 64 549 | 64 671 | +122 | 19 927 → 19 966 |
+   | `evenements.html` | 71 172 | 71 266 | +94 | 20 964 → 21 015 |
+
+   (Mesuré après les correctifs de la revue, §11.10.)
+
+   **Deux modules de plus** sur la Prédiction de prix et Tarification
+   dynamique (`yield-noms-moteur.js` et `yield-libelles-feries.js`, qu'elles
+   ne chargeaient pas : 2,5 + 3,5 Ko compressés, un niveau d'import de plus),
+   **un de plus** sur Événements (`yield-noms-moteur.js`). Servis comme les
+   autres modules `shared/` (revue, constat 6).
+7. Budget : `tests/budget-ecran.test.js` inchangé (mêmes appels d'API).
+8. Mesure AVANT / APRÈS : à la recette, production contre staging.
+
+### 11.6 La parité du français
+
+Mesurée sur les 153 photos des scénarios de la Prédiction de prix, arbre
+`main` `5fd45f79` contre la branche (mêmes scénarios, qui portent désormais
+des noms réels du moteur et un événement déclaré, donc la raison « majoré
+de … » ; blancs réduits, l'espace insécable qu'`Intl` pose avant « € » n'est
+pas un écart de texte) : **3 écarts distincts, tous voulus** (décision 3) —
+« pont Ascension » → « Pont de l’Ascension » dans l'en-tête de groupe (105
+photos), dans l'infobulle du jour de pont (105) et dans les raisons du prix
+de départ (6). Les raisons du prix de départ, rendues en français par le
+dictionnaire, sont au caractère les phrases d'avant (test dédié).
+
+### 11.7 Preuves
+
+- `tests/yield-moteur-i18n.test.js` (15 tests) : copie exacte du français,
+  trois langues et mêmes variables, aucune clé orpheline, couverture des 11
+  fériés du moteur, des 3 dates commerciales (`DATES` et `occurrences` du
+  moteur) et des 7 noms de vacances officiels (marqueur « Début des Vacances
+  d'Été » compris), segment d'événement et de date commerciale par son nom,
+  rendu sans `t`, toutes les formes de raison du prix de départ (euros par
+  `Intl`), repli français d'une clé de raison absente, noms du moteur dans les
+  trois langues, et l'écran Événements monté en fr, en et es.
+- `tests/prix-i18n.test.js` : le moteur n'est plus marqué ; le test des
+  crochets juge aussi ses textes, et l'anglais et l'espagnol jugent le détail
+  du prix de départ entier.
+- `tests/integration-v5-lot-2.test.js` : Tarification dynamique montée dans
+  les trois langues avec des noms réels du moteur.
+- `tests/yf-ecran-evenements-page.test.js` : l'assertion « hors du français,
+  la composition i18n » devient la traduction décidée.
+- **Contre-épreuve** (arbre `main` extrait par `git archive`) : les 18 tests
+  neufs ou changés du commit `661012d6` rougissent ; les tests montés rougissent pour leur cause
+  (« fr : « Pont de l’Ascension » », « en : « Christmas holidays » » avec les
+  dictionnaires de la branche et le code de `main`).
+- Suite complète, après les correctifs de la revue : **11 807 / 11 807** à
+  l'heure réelle ; **11 806 / 11 807** à J+60, le seul rouge étant §22.11
+  (« le GET calcule les 8 cases depuis le CACHE seul », dette 124, connu).
+
+### 11.8 Mobile
+
+Sans objet : ces trois écrans n'ont pas de version mobile distincte.
+
+### 11.9 Guide et repères
+
+Sans objet : aucun élément d'écran ajouté, retiré ou renommé ; seuls des
+textes changent de langue.
+
+### 11.10 Revue (20 décembre 2026)
+
+Agent distinct, arbre `/home/claude/hotesmart-moteur-i18n`, branche
+`yieldflow-moteur-i18n`, plage `5fd45f79..661012d6` (SHA complets dans le
+rapport). **Aucun constat de sécurité** ; un défaut, sept mineurs. Tous les
+fichiers cités sont dans le diff du lot.
+
+**Ce qui a été corrigé** (une revue, aucun constat de sécurité : pas de
+seconde revue) :
+
+1. **Défaut** — le marqueur « Début des Vacances d'Été » (production, dette 33)
+   restait en français en anglais et en espagnol : ajouté à la table des
+   vacances et aux trois dictionnaires ; le test le couvre.
+2. **`nomSegment`** écrivait « evenement — … » et « commercial — … » :
+   corrigé sur décision de Thierry (§11.1, décision 5) ; test dédié.
+3. **Raisons du prix de départ** : une clé absente retombe sur la phrase
+   française, plus sur la clé ; test dédié (dictionnaire anglais privé des
+   clés `yp.dr_*`/`yp.dm_*`).
+4. **Test des dates commerciales** : il lit `DATES` et `occurrences` du
+   moteur, plus le fichier par expression régulière, et sa dernière assertion
+   s'exécute.
+5. **Preuve des raisons** : `euros` par `Intl` dans le test, blancs réduits ;
+   les scénarios portent un événement déclaré, donc la raison « majoré » entre
+   dans les 153 photos et dans la parité (§11.6).
+6. **Case performance** : deux modules de plus sur la Prédiction de prix et
+   Tarification dynamique, un sur Événements (§11.5).
+7. **Traductions** : « spans a factor of two », « overstated », « está
+   inflada ».
+
+En passant, les noms courts des vacances reprennent au caractère l'écriture
+d'avant de `nomSegment` (« Pont de l'ascension ») : la première version y
+mettait une majuscule que personne n'avait décidée.
+
+**Contre-épreuve** : contre le commit relu (`661012d6`, extrait par
+`git archive`), les trois tests des constats 1, 2 et 3 rougissent, chacun pour
+sa cause (« Début des Vacances d'Été → debut_des_vacances_d_ete »,
+`nomSegment`, `yp.dr_saison` affichée brute).
+
+#### Le rapport, tel quel
+
+**Arbre lu :** `/home/claude/hotesmart-moteur-i18n`, branche `yieldflow-moteur-i18n`, HEAD `661012d661c1b9ce1370e9c3725388a3b711aebd`. Plage relue : `5fd45f79c3bb1e3982f5bd0ed76fd4ea334cb6a1..661012d661c1b9ce1370e9c3725388a3b711aebd` (un commit, 21 fichiers). Je n'ai modifié aucun fichier du dépôt ; mes essais sont dans `/tmp/rv-3c/`, hors du dépôt. Les fichiers `lib/` et `api/` ont été lus seulement pour comparer avec les formes réelles du moteur ; aucun constat ne porte sur eux.
+
+Aucun constat de sécurité. Un défaut, sept points mineurs.
+
+## Constats
+
+1. **Défaut** — `shared/yield-noms-moteur.js:30` (table `VACANCES`)
+   - **Ce qui se passe :** « Début des Vacances d'Été » n'est pas dans la table. C'est un marqueur d'un jour présent en production : la dernière période de `school_holidays` y est ce marqueur, au 3 juillet 2027 (dette 33). En anglais et en espagnol, ce nom reste en français sur les trois écrans : « Début des Vacances d'Été — your zone » sur la carte et la frise d'Événements, dans l'en-tête de groupe et les raisons de Prédiction de prix, et dans la colonne Période de Tarification dynamique.
+   - **Reproduire :** appeler `nomDuMoteur({ segment: "vacances_zone_du_bien:début_des_vacances_d'été", nom: "Début des Vacances d'Été" }, tEn)`, qui rend le nom français. `nomEvenement({ type: 'vacances_zone', nom: "Début des Vacances d'Été" }, tEn, false)` rend « Début des Vacances d'Été — your zone ».
+   - **Correction :**
+     - ajouter `debut_des_vacances_d_ete` à `VACANCES` (c'est la clé que donnent `cleVacances` et `nomCourt` du moteur, qui ne retirent pas « Début des ») ;
+     - ajouter `ymv.*` et `ymvc.*` dans les trois dictionnaires ;
+     - ajouter ce nom à la liste `officiels` du test.
+
+2. **Mineur, existait avant le lot** — `shared/yield-motifs.js:532`, visible à `apps/yield/prix.html:1800`
+   - **Ce qui se passe :** `nomSegment` ne connaît pas le segment `evenement`. Si la nuit de l'an dernier était dans un événement de l'hôte, la page écrit « Careful: that night was **evenement — Festival jazz** ». Le code `evenement` apparaît brut, dans toutes les langues, français compris.
+   - **Reproduire :** `nomSegment('evenement:festival_jazz', tEn)`.
+   - **Correction :** ajouter une clé `yms.evenement` (et passer `commercial:` par `nomCommercial`), à faire trancher par Thierry puisque le français changerait.
+
+3. **Mineur** — `shared/prix-depart-jours.js:173` et `:191-208`
+   - **Ce qui se passe :** `raisonEcrite` et `MOTIFS_DEPART` appellent `L.t` directement, sans le garde-fou « clé absente → français » que les autres modules ont (`traduit`, décision 1). Avec le vrai `I18n.t`, le repli sur le dictionnaire français couvre le cas. Mais avec un `t` qui rend la clé, une clé `yp.dr_*` absente s'afficherait telle quelle.
+   - **Correction :** même motif que `traduit`, avec en repli la phrase française correspondante de `raisons`.
+
+4. **Mineur, test** — `tests/yield-moteur-i18n.test.js:87`
+   - **Ce qui se passe :** `DC.occurrencesEntre` n'existe pas. Le module exporte `PREFIXE`, `DATES`, `cleSegment`, `samediLePlusProche`, `occurrences` et `datesCommerciales`. Donc `occ` vaut `null` et la dernière assertion ne s'exécute jamais.
+   - **Correction :** utiliser `DC.DATES`, ou `DC.occurrences(...)`, à la place de l'expression régulière appliquée au fichier source.
+
+5. **Mineur, preuve plus étroite que ce qu'annonce la spec** — `tests/yield-moteur-i18n.test.js:145` et spec §11.6
+   - **Ce qui se passe :** l'égalité « au caractère » des raisons est prouvée avec un faux `euros: v => \`${v} €\``. Sur la vraie page, `L.euros` passe par Intl : « majoré de 27 € » porte désormais une espace insécable U+00A0 au lieu d'une espace simple. C'est invisible, et les écarts sont entiers, donc pas d'arrondi. Mais les 153 photos des scénarios n'ont aucun événement déclaré, donc la raison « majoré » n'y passe jamais.
+   - **Correction :** le dire dans la spec, ou faire tourner le test avec un `euros` construit sur Intl.
+
+6. **Mineur, case performance** — `docs/specs/spec-pages-v5-prix.md:789`
+   - **Ce qui se passe :** la spec annonce « un module de plus sur les trois écrans ». Sur `prix.html` et `index.html`, il y en a deux : `yield-noms-moteur.js` importe `yield-libelles-feries.js`, que ces deux pages ne chargeaient pas sur `main` (vérifié). Cela fait environ 2,3 + 3,5 Ko compressés, et un niveau d'import de plus dans le graphe des modules. Sur Événements, c'est bien +1.
+   - **Correction :** corriger les nombres dans la case.
+
+7. **Mineur, traduction** — `shared/i18n/en.json` et `shared/i18n/es.json`
+   - `en.json:3837` : « the range goes from one to double » est obscur (le français dit « du simple au double ») ; proposer « the range spans a factor of two ».
+   - `en.json:3787` : « flattering » ; proposer « overstated ».
+   - `es.json:3787` : « favorable de más » ; proposer « está inflada ».
+
+## Points vérifiés sans constat
+
+- **Sécurité :** tous les endroits où un texte traduit ou un nom entre dans le HTML l'échappent (`ech`, `esc`, ou `tHtml`, qui échappe aussi ses variables). Le texte venu du serveur reste échappé. Aucun chemin ne permet à une traduction ou à un nom de devenir un élément.
+- **Le français d'Événements ne bouge pas :** écran capturé sur `main` (extrait par `git archive`) et sur la branche avec `banc-evenements`, écran normal et écran sans niveaux, 12 cartes et 20 nuits ouvertes : 155 252 octets, identiques au `cmp`.
+- **Formes réelles du moteur, toutes reconnues** (14 cas passés dans `nomDuMoteur`) : `pont X`, `pont:pont_x`, les 11 fériés, `week-end prolongé (X)` (« é » précomposé vérifié à l'octet), les jointures « et », le suffixe « — votre zone / autre zone » de `nommer` (tiret cadratin vérifié), `vacances_*:<nomCourt>`, `commercial:*` et `evenement:*`. Un événement de l'hôte n'est jamais traduit. Tarification dynamique ne voit aucun segment `commercial` ni `evenement`.
+- **Sans `t`, le rendu d'avant :** `motif` rend la même forme ; `t` contrôlé par `typeof`. Décisions 3 et 4 appliquées sur Prédiction de prix (en-tête, infobulle du pont, raisons) et Tarification dynamique (colonne Période).
+- **`raisons_l` et `raisons` :** correspondance des effets juste ; source jamais nulle sur un jour calculé ; variables identiques en fr, en et es.
+- **Traductions :** les 214 clés `ymt`/`ymq`/`ymnt`/`ymnq`/`ymr`/`yms` lues en entier, ainsi que `ymf`/`ymfa`/`ymv`/`ymvc`/`ymc`/`yp.dr_*`/`yp.dm_*`. Aucun contresens hors du point 7, aucune clé laissée identique au français, aucun tutoiement. Le rendu anglais monté d'Événements ne contient aucun mot accentué hors des données.
+- **Phrases du serveur :** restent en français, comme décidé.
+- **Tests :** les 5 fichiers touchés 104/104 ; 40 fichiers liés 748/748 ; `yield-moteur-i18n` à J+30 et J+200 13/13 ; `scripts/i18n-check.js` 3973 clés dans chacune des trois langues. Les bancs injectent les vraies fonctions. Le retrait du « moteur marqué » est compensé par le dictionnaire à crochets, qui couvre aussi les clés `ym*`.
+- **Cache des dictionnaires :** version calculée au déploiement, rien à incrémenter à la main.

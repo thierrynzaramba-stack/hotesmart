@@ -356,4 +356,18 @@ async function moteurI18nNode (langue = 'fr') {
   return ctx.window.I18n
 }
 
-module.exports = { monterPage, evaluerModule, doubleSupabase, octetsStatiques, sansImports, stabiliser, socleV5, moteurI18nNode, RACINE }
+// Les textes du moteur dans la langue de l'hôte (lot 3c), pour une page qui
+// importe `shared/yield-motifs.js` et `shared/yield-noms-moteur.js`. Ce
+// dernier importe la table des fériés et `cleCourte` : `evaluerModule` ôte les
+// imports, donc ses dépendances sont passées à la main, ici une seule fois.
+function modulesDuMoteur (w) {
+  const sans = m => { delete m.default; return m }
+  const motifs = sans(evaluerModule(w, 'shared/yield-motifs.js'))
+  const feries = sans(evaluerModule(w, 'shared/yield-libelles-feries.js'))
+  const noms = sans(evaluerModule(w, 'shared/yield-noms-moteur.js', {
+    titreFerie: feries.titreFerie, titrePont: feries.titrePont, titreWeekEnd: feries.titreWeekEnd, cleCourte: motifs.cleCourte
+  }))
+  return { ...motifs, nomDuMoteur: noms.nomDuMoteur }
+}
+
+module.exports = { monterPage, evaluerModule, doubleSupabase, octetsStatiques, sansImports, stabiliser, socleV5, moteurI18nNode, modulesDuMoteur, RACINE }
