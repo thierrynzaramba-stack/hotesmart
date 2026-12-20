@@ -95,9 +95,11 @@ désormais `score_clean > 0` (l'objet révélé vide arrive à 0).
    les avis à 4 ou 5 étoiles dont une mention positive tranchait sans lire le
    texte (330 en production le 20 décembre 2026), et les remarques sans extrait
    ni mention négative, d'origine invisible (2). Le cron les relit avec la règle
-   neuve, 20 par heure — **environ 17 heures** — et leur verdict du 1. reste
-   affiché d'ici là. Mêmes motifs de mention que le module, comparés par un
-   test.
+   neuve, 20 par heure — **environ 17 heures**. D'ici là, leur verdict du 1.
+   reste COMPTÉ (ratios, compteurs, retour sur la fiche du ménage), mais la
+   carte de la page Avis dit « Analyse en cours » (elle lit `ai_analyzed_at`) :
+   constaté en recette staging, à dire à Thierry avant la mise en production.
+   Mêmes motifs de mention que le module, comparés par un test.
 
 Les deux n'écrivent que des avis Airbnb, classés, visibles, à note positive,
 jamais un verdict humain. Le contrôle (`2026-12-20-controle-avis-proprete-
@@ -248,3 +250,26 @@ pas seulement de la partie avis.
 - `tests/aide-reperes-menages.test.js` tient la cohérence d'ici l'arrivée du
   test du lot aide (repère du catalogue ⇔ `data-aide` du source, `data-repere`
   du guide ⊂ catalogue, clés techniques).
+
+## 11. Recette staging du 20 décembre 2026 (staging `2eb6d22f`)
+
+Décor : 13 avis `RECETTE-ETOILES-E1…E13` sur « Recette — Studio Centre »
+(étoiles 1 à 5, mentions positive et sans polarité, reproche écrit, verdict
+humain, masqué, non classé, Booking), deux rattachés à des ménages faits de
+Carla (`RECETTE-ETOILES-M1` le 15 déc., `M2` le 12 déc.).
+
+- **Migration** : contrôle avant `a_changer` 5, `en_file` 1 ; aperçu rejoué
+  dans `lib/avis/etoiles-proprete.js` : **parité 14/14** ; migration passée ;
+  contrôle après `a_changer` **0**, `en_file` 4 (E4, E5, E8 remis en file, E11
+  jamais classé). Chaque avis du décor dans l'état attendu, verdict humain,
+  masqué et Booking intacts.
+- **Page Avis** : « Propreté n/5 » sur chaque avis Airbnb noté, pastille
+  « Neutre » sur les neutres notés, rien sur Booking ; repère
+  `avis.classement-proprete` posé. Les avis remis en file disent « Analyse en
+  cours » jusqu'à leur relecture (staging n'a pas de cron) — §3.
+- **Fiche ménage** : 12 déc. pouce + « Propreté notée 5/5 » ; 15 déc. (neutre
+  4 étoiles) sans pouce, « Propreté notée 4/5 » seule ; infobulles idem ;
+  repère `menages.case-menage` avec sa clé `bien|date`.
+- **App de Carla** (`/api/menages-public?action=avis`, en aperçu) : ses deux
+  avis, `etoiles` 5 (positif) et 4 (neutre), mêmes clés qu'avant plus
+  `etoiles`, rien d'autre.

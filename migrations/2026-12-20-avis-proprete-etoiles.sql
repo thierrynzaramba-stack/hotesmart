@@ -76,7 +76,8 @@ update public.ota_reviews r
 --     negative (2 avis), d'origine invisible.
 -- `ai_analyzed_at = null` les rend au cron, qui
 -- les relit avec la regle neuve (lot de 20 par
--- heure) ; leur verdict reste affiche d'ici la.
+-- heure). D'ici la leur verdict reste COMPTE, mais
+-- la carte de la page Avis dit « Analyse en cours ».
 -- Memes motifs que lib/cron-reviews-classify.js
 -- (POLARITE_*, SUJET_PROPRETE) : un test compare.
 update public.ota_reviews

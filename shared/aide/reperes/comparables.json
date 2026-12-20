@@ -1,0 +1,65 @@
+{
+  "ecran": "comparables",
+  "reperes": [
+    {
+      "id": "comparables.choix-logement",
+      "libelle": "le choix du logement, en haut de « Choisir vos comparables »"
+    },
+    {
+      "id": "comparables.bouton-modifier",
+      "libelle": "le bouton « Modifier », à côté du rappel de votre logement"
+    },
+    {
+      "id": "comparables.adresse",
+      "libelle": "le champ « Adresse du logement »"
+    },
+    {
+      "id": "comparables.voyageurs",
+      "libelle": "le champ « Voyageurs »"
+    },
+    {
+      "id": "comparables.chambres",
+      "libelle": "le champ « Chambres »"
+    },
+    {
+      "id": "comparables.pieces",
+      "libelle": "le champ « Pièces au total »"
+    },
+    {
+      "id": "comparables.salles-de-bain",
+      "libelle": "le champ « Salles de bain »"
+    },
+    {
+      "id": "comparables.equipements",
+      "libelle": "les équipements qui comptent dans le prix, sous la description"
+    },
+    {
+      "id": "comparables.valider-description",
+      "libelle": "le bouton « Valider la description »"
+    },
+    {
+      "id": "comparables.carte",
+      "libelle": "la carte des logements du marché : touchez un point pour ouvrir sa fiche"
+    },
+    {
+      "id": "comparables.fiche",
+      "libelle": "la fiche du logement touché sur la carte, où vous dites s'il ressemble au vôtre"
+    },
+    {
+      "id": "comparables.valider-comparables",
+      "libelle": "le bouton « Valider mes comparables »"
+    },
+    {
+      "id": "comparables.strategie",
+      "libelle": "les trois stratégies de prix, à cocher"
+    },
+    {
+      "id": "comparables.sejour-minimum",
+      "libelle": "le champ « Séjour minimum souhaité »"
+    },
+    {
+      "id": "comparables.enregistrer-strategie",
+      "libelle": "le bouton « Enregistrer ma stratégie »"
+    }
+  ]
+}

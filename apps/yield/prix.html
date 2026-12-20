@@ -535,21 +535,21 @@
   <nav class="seg out-yf" data-yf-onglets data-i18n-attr="aria-label:yfnav.aria"></nav>
 
   <div class="yp-barre">
-    <select id="yp-bien" class="out-saisie" aria-label="Logement" data-i18n-attr="aria-label:yfm.logement"></select>
+    <select id="yp-bien" class="out-saisie" data-aide="prix.choix-logement" aria-label="Logement" data-i18n-attr="aria-label:yfm.logement"></select>
     <!-- ACTIVÉ / DÉSACTIVÉ, à côté du logement (demande de Thierry, 22 septembre
          2026) : l'état vient du serveur, le bouton est rendu par le JS. Le clic
          ne bascule jamais directement : il ouvre une confirmation. -->
-    <button id="yp-etat" class="yp-etat" hidden></button>
+    <button id="yp-etat" class="yp-etat" data-aide="prix.bouton-etat" hidden></button>
     <div class="yp-nav">
-      <button id="yp-prec" aria-label="Mois précédent" data-i18n-attr="aria-label:yp.mois_prec">‹</button>
+      <button id="yp-prec" data-aide="prix.mois-precedent" aria-label="Mois précédent" data-i18n-attr="aria-label:yp.mois_prec">‹</button>
       <span id="yp-mois"></span>
-      <button id="yp-suiv" aria-label="Mois suivant" data-i18n-attr="aria-label:yp.mois_suiv">›</button>
+      <button id="yp-suiv" data-aide="prix.mois-suivant" aria-label="Mois suivant" data-i18n-attr="aria-label:yp.mois_suiv">›</button>
     </div>
     <span id="yp-ca"></span>
     <!-- Sous-lot 4d, étape 4 (spec §19.13) : l'ancienne pop-up redirige vers la
          page des événements, qui porte tout son inventaire. Le lien suit le
          logement choisi (`lienEvenements`). -->
-    <a class="yp-btn-ev" id="yp-ouvrir-ev" href="/apps/yield/evenements" title="L’année qui vient : quand vos prix montent ou baissent, et pourquoi — vacances, jours fériés, fêtes du calendrier, vos propres périodes." data-i18n="yp.ev_lien" data-i18n-attr="title:yp.ev_lien_titre">Quand vos prix bougent</a>
+    <a class="yp-btn-ev" id="yp-ouvrir-ev" href="/apps/yield/evenements" data-aide="prix.lien-evenements" title="L’année qui vient : quand vos prix montent ou baissent, et pourquoi — vacances, jours fériés, fêtes du calendrier, vos propres périodes." data-i18n="yp.ev_lien" data-i18n-attr="title:yp.ev_lien_titre">Quand vos prix bougent</a>
   </div>
 
   <!-- SANS TEXTES, AUCUNE MODIFICATION (décision de Thierry, 20 décembre 2026 ;
@@ -974,7 +974,7 @@
       // ⚠ DESACTIVER N'EFFACE PAS LA MAIN DE L'HOTE (dette 22) : on le dit,
       // pour que l'hote sache ce qu'il retrouvera en reactivant.
       + (nuitsPrixHote ? `<p class="dit">${ech(t('yp.des_prix_hote', { n: nuitsPrixHote }))}</p>` : '')
-      + `<button type="button" id="yp-des-valider">${ech(t('yp.desactiver'))}</button>`
+      + `<button type="button" id="yp-des-valider" data-aide="prix.desactiver-confirmer">${ech(t('yp.desactiver'))}</button>`
       + `<button type="button" class="secondaire" id="yp-des-annuler">${ech(t('yp.annuler'))}</button>`
       + '<span class="etat" id="yp-des-etat"></span>'
       + '</div>'
@@ -1005,7 +1005,7 @@
     return '<div class="yp-fenetre" id="yp-fenetre">'
       + `<span><b>${ech(t('yp.fen_titre'))}</b> ${f ? ech(libelleFenetre(f)) : `<span class="raison">${ech(t('yp.fen_non_reglee'))}</span>`}</span>`
       + champsFenetre('yp-fen', f)
-      + `<button type="button" id="yp-fen-enregistrer">${ech(t(f ? 'yp.modifier' : 'yp.regler'))}</button>`
+      + `<button type="button" id="yp-fen-enregistrer" data-aide="prix.fenetre-modifier">${ech(t(f ? 'yp.modifier' : 'yp.regler'))}</button>`
       + `<span class="etat" id="yp-fen-etat">${ech(derniere)} ${ech(t('yp.fen_regle'))}</span>`
       + '</div>'
   }
@@ -1013,7 +1013,7 @@
   // fenêtre et à l'activation (deux copies au caractère avant le lot 3b).
   function champsFenetre (prefixe, f) {
     const mois = !!(f && f.type === 'mois')
-    return `<label>${ech(t('yp.fen_ouvrir'))} <input type="number" id="${prefixe}-valeur" min="1" max="500" value="${f ? ech(f.valeur) : 120}"></label>`
+    return `<label>${ech(t('yp.fen_ouvrir'))} <input type="number" id="${prefixe}-valeur" data-aide="prix.fenetre-duree" min="1" max="500" value="${f ? ech(f.valeur) : 120}"></label>`
       + `<select id="${prefixe}-type"><option value="jours"${mois ? '' : ' selected'}>${ech(t('yp.unite_jours'))}</option><option value="mois"${mois ? ' selected' : ''}>${ech(t('yp.unite_mois'))}</option></select>`
       + ` <span>${ech(t('yp.fen_avance'))}</span>`
   }
@@ -1113,7 +1113,7 @@
       + (nuitsPrixHote ? `<p class="dit">${th('yp.act_prix_hote', { n: nuitsPrixHote })}</p>` : '')
       + `<span><b>${ech(t('yp.act_jusquou'))}</b></span>`
       + champsFenetre('yp-act', null)
-      + `<button type="button" id="yp-act-valider">${ech(t('yp.activer'))}</button>`
+      + `<button type="button" id="yp-act-valider" data-aide="prix.activer-confirmer">${ech(t('yp.activer'))}</button>`
       + `<button type="button" class="secondaire" id="yp-act-annuler">${ech(t('yp.annuler'))}</button>`
       + `<span class="etat" id="yp-act-etat">${ech(t('yp.act_regle'))}</span>`
       + '</div>')
@@ -1402,6 +1402,7 @@
         agit ? (alerte ? alerte.t : null) : POURQUOI[etat].long
       ].filter(Boolean).join(' · ')
       return `<button class="yp-rm e-${etat} ${m.passe ? 'passe' : ''}" data-mois="${ech(m.periode)}"
+        data-aide="prix.tuile-mois" data-aide-cle="${ech(m.periode)}"
         aria-current="${m.affiche ? 'true' : 'false'}" title="${ech(titre)}">
         ${alerte ? `<span class="yp-al ${alerte.c}"></span>` : ''}
         <span class="m">${ech(nom)}</span>
@@ -1547,11 +1548,11 @@
           <div class="p">${f ? plageHtml(n.prix, b.plafond) : euros(n.prix)}${n.fixe_par_hote
             // Le × a cote de VOTRE montant : il le supprime (retour au calcul).
             // `data-niveau` garde le NOM DU MOTEUR : c'est lui que l'API attend.
-            ? ` <button type="button" class="yp-niv-x" data-niveau="${ech(n.nom)}" title="${ech(t('yp.niv_x_titre', { nom: nomNiveau(n.nom), montant: euros(n.prix_calcule) }))}">×</button>` : ''}</div>
+            ? ` <button type="button" class="yp-niv-x" data-niveau="${ech(n.nom)}" data-aide="prix.grille-revenir-calcul" data-aide-cle="${i + 1}" title="${ech(t('yp.niv_x_titre', { nom: nomNiveau(n.nom), montant: euros(n.prix_calcule) }))}">×</button>` : ''}</div>
           ${n.fixe_par_hote
             ? `<div class="yp-niv-fixe">${ech(t('yp.niv_fixe_court', { montant: euros(n.prix_calcule) }))}</div>`
             : (n.ajuste_pour_ordre ? `<div class="yp-niv-fixe">${ech(t('yp.niv_ajuste_court', { montant: euros(n.prix_calcule) }))}</div>` : '')}
-          <button type="button" class="yp-niv-edit" data-niveau="${ech(n.nom)}" data-prix="${n.prix}" title="${ech(t('yp.niv_edit_titre', { nom: nomNiveau(n.nom) }))}">✎</button>
+          <button type="button" class="yp-niv-edit" data-niveau="${ech(n.nom)}" data-aide="prix.grille-fixer" data-aide-cle="${i + 1}" data-prix="${n.prix}" title="${ech(t('yp.niv_edit_titre', { nom: nomNiveau(n.nom) }))}">✎</button>
         </div>`
         }).join('')}
       </div>
@@ -1582,7 +1583,7 @@
     if (ecritureRefusee()) return
     const z = zoneGeste(); if (!z) return
     z.innerHTML = `${th('yp.geste_fixer', { nom: nomNiveau(niveau) })} ${th('yp.champ_euros', { champ: brut(`<input type="number" id="yp-geste-prix" min="1" step="1" value="${Number.isFinite(prix) ? prix : ''}">`) })}
-      <button type="button" id="yp-geste-verifier">${ech(t('yp.verifier'))}</button>
+      <button type="button" id="yp-geste-verifier" data-aide="prix.grille-verifier">${ech(t('yp.verifier'))}</button>
       <button type="button" class="secondaire" id="yp-geste-annuler">${ech(t('yp.annuler'))}</button>
       <span class="etat" id="yp-geste-etat">${ech(t('yp.geste_ajustements'))}</span>`
     el('yp-geste-annuler').addEventListener('click', fermerGeste)
@@ -1628,7 +1629,7 @@
           : t('yp.geste_de_a', { min: euros(c.min), max: euros(c.max) }))}). ${ech(t('yp.geste_envoi', { n: c.nuits }))}`
         : ech(t('yp.geste_aucune')))
     z.innerHTML = `${th('yp.geste_question', { quoi: brut(quoi), effet: brut(effet) })}
-      <button type="button" id="yp-geste-appliquer">${ech(t('yp.appliquer'))}</button>
+      <button type="button" id="yp-geste-appliquer" data-aide="prix.grille-appliquer">${ech(t('yp.appliquer'))}</button>
       <button type="button" class="secondaire" id="yp-geste-annuler">${ech(t('yp.annuler'))}</button>
       <span class="etat" id="yp-geste-etat"></span>`
     el('yp-geste-annuler').addEventListener('click', fermerGeste)
@@ -1888,8 +1889,8 @@
       prix = `<span class="yp-prix">${euros(n.prix_actuel != null ? n.prix_actuel : n.prix_hote)}</span><span class="yp-hote" title="${ech(t('yp.hote_titre'))}">${ech(t('yp.hote'))}</span>${n.ouverte === false ? `<span class="yp-attente" title="${ech(t('yp.hote_fermee_titre'))}">${ech(t('yp.hote_fermee'))}</span>` : ''}
         ${ecart ? `<span class="yp-rien" title="${ech(t('yp.hote_ecart_titre', { hote: euros(n.prix_hote), actuel: euros(n.prix_actuel) }))}">⚠ ${ech(t('yp.hote_ecart', { montant: euros(n.prix_hote) }))}</span>` : ''}
         ${n.suggestion != null ? `<span class="yp-hote-conseil" title="${ech(t('yp.conseil_titre'))}">${ech(t('yp.conseil', { montant: euros(n.suggestion) }))}</span>` : ''}
-        <button class="yp-editer" data-editer="${n.date}" title="${ech(t('yp.editer_titre'))}">✎</button>
-        <button class="yp-hote-x" data-retirer="${n.date}" title="${ech(t('yp.retirer_titre'))}">×</button>`
+        <button class="yp-editer" data-editer="${n.date}" data-aide="prix.nuit-fixer" data-aide-cle="${n.date}" title="${ech(t('yp.editer_titre'))}">✎</button>
+        <button class="yp-hote-x" data-retirer="${n.date}" data-aide="prix.nuit-retirer" data-aide-cle="${n.date}" title="${ech(t('yp.retirer_titre'))}">×</button>`
     } else if (n.suggestion != null) {
       const sens = n.prix_actuel == null ? ''
         : (n.suggestion > n.prix_actuel ? 'hausse' : (n.suggestion < n.prix_actuel ? 'baisse' : ''))
@@ -1901,7 +1902,7 @@
           : t('yp.niveau_titre', { niveau: nomNiveau(n.niveau) }))}">${ech(avecChiffre(n.niveau, n.etiquette))}</span>
         ${preuveLigne(n)}
         ${n.cumul ? `<span class="yp-plus" title="${ech(t('yp.cumul_titre'))}">++</span>` : ''}
-        ${pilote && n.ouverte === true ? `<button class="yp-editer" data-editer="${n.date}" title="${ech(t('yp.fixer_nuit_titre'))}">✎</button>` : ''}`
+        ${pilote && n.ouverte === true ? `<button class="yp-editer" data-editer="${n.date}" data-aide="prix.nuit-fixer" data-aide-cle="${n.date}" title="${ech(t('yp.fixer_nuit_titre'))}">✎</button>` : ''}`
     } else if (passe) {
       // Éteinte, et muette : le mois passé n'a rien à décider.
       prix = n.prix_actuel != null
@@ -1944,7 +1945,7 @@
     // pas agréable ». La teinte vit sur le mot du niveau (la meme pastille que
     // la grille en tete de page) ; la ligne garde la couleur de son ETAT.
     return `<tr class="${we ? 'we' : ''} ${etat} ${n.prix_hote != null ? 'prix-hote' : ''} ${passe ? 'passe' : ''} cliquable"
-      data-jour="${n.date}" aria-expanded="false" tabindex="0" role="button">
+      data-jour="${n.date}" data-aide="prix.ligne-nuit" data-aide-cle="${n.date}" aria-expanded="false" tabindex="0" role="button">
       <td class="yp-jour ${we ? 'we' : ''}">${Number(n.date.slice(8))}<small>${ech(jourAbrege(j))}</small>
         ${n.segment === 'pont'
           ? `<span class="yp-pont" title="${ech(n.libelle ? t('yp.pont_titre_libelle', { libelle: n.libelle }) : t('yp.pont_titre'))}">${ech(t('yp.pont'))}</span>`
