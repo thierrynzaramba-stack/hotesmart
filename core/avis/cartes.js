@@ -254,13 +254,16 @@ function proprete (a, ctx) {
   // à côté (décision de Thierry du 20 décembre 2026).
   const etoiles = Number.isInteger(a.etoiles_proprete) && a.etoiles_proprete >= 1 && a.etoiles_proprete <= 5
   const libelle = (v) => T(v === 'rien_signale' && etoiles ? 'avis.v_neutre' : 'avis.v_' + v)
+  // Le repère de l'aide HôteSmart (CLAUDE.md, « AIDE HÔTESMART ») : le même sur
+  // chaque avis, et une clé TECHNIQUE seulement — l'identifiant de l'avis.
+  const repere = `data-aide="avis.classement-proprete" data-aide-cle="${ECHAPPER(a.id)}"`
   const badge = (v) => v && VERDICTS.includes(v)
-    ? `<span class="avp-prop avp-prop--${v}">${ICONE(ICONE_VERDICT[v])}${ECHAPPER(libelle(v))}</span>` : ''
+    ? `<span class="avp-prop avp-prop--${v}" ${repere}>${ICONE(ICONE_VERDICT[v])}${ECHAPPER(libelle(v))}</span>` : ''
   if (a.detecte) return badge(a.verdict)
   const corrige = a.verdict_source === 'humain' ? `<span class="avp-corrige">${ECHAPPER(T('avis.corrige'))}</span>` : ''
   if (!ctx.peutEcrire) return badge(a.verdict) + corrige
   const opts = VERDICTS.map(v => `<option value="${v}"${a.verdict === v ? ' selected' : ''}>${ECHAPPER(libelle(v))}</option>`).join('')
-  return `<select class="avp-prop avp-prop--${ECHAPPER(a.verdict || 'attente')}" data-requalif="${ECHAPPER(a.id)}" title="${ECHAPPER(T('avis.corriger'))}" aria-label="${ECHAPPER(T('avis.proprete_aria'))}">${opts}</select>${corrige}`
+  return `<select class="avp-prop avp-prop--${ECHAPPER(a.verdict || 'attente')}" data-requalif="${ECHAPPER(a.id)}" data-aide="avis.classement-proprete" data-aide-cle="${ECHAPPER(a.id)}" title="${ECHAPPER(T('avis.corriger'))}" aria-label="${ECHAPPER(T('avis.proprete_aria'))}">${opts}</select>${corrige}`
 }
 
 function note (a, ctx) {

@@ -1,0 +1,156 @@
+{
+  "ecran": "menages",
+  "reperes": [
+    {
+      "id": "menages.bouton-equipe",
+      "libelle": "le bouton « Équipe ménage », en haut de la page"
+    },
+    {
+      "id": "menages.bouton-ajouter-menage",
+      "libelle": "le bouton « Ajouter un ménage », en haut de la page"
+    },
+    {
+      "id": "menages.periode-precedente",
+      "libelle": "la flèche de gauche, pour reculer d'une période"
+    },
+    {
+      "id": "menages.aujourdhui",
+      "libelle": "le bouton « Aujourd'hui »"
+    },
+    {
+      "id": "menages.periode-suivante",
+      "libelle": "la flèche de droite, pour avancer d'une période"
+    },
+    {
+      "id": "menages.onglet-duree",
+      "libelle": "l'onglet de durée affichée (1, 3, 6 ou 12 mois)",
+      "cle": "mois"
+    },
+    {
+      "id": "menages.case-menage",
+      "libelle": "la case du ménage, dans le planning, sur la ligne du logement et le jour du départ",
+      "cle": "bien|date"
+    },
+    {
+      "id": "menages.bouton-appeler",
+      "libelle": "le bouton « Appeler », sur la ligne de la liste « À traiter »",
+      "cle": "bien|date"
+    },
+    {
+      "id": "menages.bouton-valider",
+      "libelle": "le bouton « Valider », sur la ligne « Ménage non marqué fait » de la liste « À traiter »",
+      "cle": "bien|date"
+    },
+    {
+      "id": "menages.bouton-changer",
+      "libelle": "le bouton « Changer », sur la ligne de la liste « À traiter »",
+      "cle": "bien|date"
+    },
+    {
+      "id": "menages.bouton-modifier-menage-hote",
+      "libelle": "le bouton « Modifier ce ménage », sur la ligne de la liste « À traiter »",
+      "cle": "bien|date"
+    },
+    {
+      "id": "menages.retour-proprete",
+      "libelle": "le retour de propreté du voyageur, en haut de la fiche du ménage"
+    },
+    {
+      "id": "menages.bouton-proposer",
+      "libelle": "le bouton « Proposer », en face du prénom de la prestataire, dans la fiche du ménage",
+      "cle": "prestataire"
+    },
+    {
+      "id": "menages.bouton-assigner",
+      "libelle": "le bouton « Assigner », en face du prénom de la prestataire, dans la fiche du ménage",
+      "cle": "prestataire"
+    },
+    {
+      "id": "menages.bouton-retirer-proposition",
+      "libelle": "le bouton « Retirer la proposition », dans la fiche du ménage"
+    },
+    {
+      "id": "menages.bouton-personne",
+      "libelle": "le bouton « Personne », dans la fiche du ménage"
+    },
+    {
+      "id": "menages.bouton-enregistrer-note",
+      "libelle": "le bouton « Enregistrer la note », sous la note pour la prestataire, dans la fiche du ménage"
+    },
+    {
+      "id": "menages.bouton-creer-menage",
+      "libelle": "le bouton « Ajouter un ménage », en bas du formulaire"
+    },
+    {
+      "id": "menages.bouton-enregistrer-menage-hote",
+      "libelle": "le bouton « Enregistrer », dans la fiche d'un ménage sans réservation"
+    },
+    {
+      "id": "menages.bouton-supprimer-menage-hote",
+      "libelle": "le bouton « Supprimer », dans la fiche d'un ménage sans réservation"
+    },
+    {
+      "id": "menages.ligne-prestataire",
+      "libelle": "la ligne de la prestataire, dans la fenêtre « Équipe ménage »",
+      "cle": "prestataire"
+    },
+    {
+      "id": "menages.bouton-ajouter-prestataire",
+      "libelle": "le bouton « Ajouter », en bas de la fenêtre « Équipe ménage »"
+    },
+    {
+      "id": "menages.onglet-fiche-prestataire",
+      "libelle": "l'onglet « Calendrier » ou « Configuration » de la fiche de la prestataire",
+      "cle": "onglet"
+    },
+    {
+      "id": "menages.mode-logement",
+      "libelle": "le menu du mode (D'office, Avec validation, Ne pas lui confier), en face du logement, dans l'onglet « Calendrier » de sa fiche",
+      "cle": "bien"
+    },
+    {
+      "id": "menages.rang-logement",
+      "libelle": "le menu du rang (1, 2 ou 3), en face du logement, dans l'onglet « Calendrier » de sa fiche",
+      "cle": "bien"
+    },
+    {
+      "id": "menages.jour-confie",
+      "libelle": "la case d'un jour (L à D), en face du logement, dans l'onglet « Calendrier » de sa fiche",
+      "cle": "bien|jour"
+    },
+    {
+      "id": "menages.bouton-poser-conge",
+      "libelle": "le bouton « Poser un congé », dans l'onglet « Calendrier » de sa fiche"
+    },
+    {
+      "id": "menages.lien-corriger-pour-elle",
+      "libelle": "le bouton « Corriger pour elle », sous ses disponibilités, dans l'onglet « Calendrier » de sa fiche"
+    },
+    {
+      "id": "menages.absences-par-elle",
+      "libelle": "l'interrupteur « Elle déclare ses absences », dans sa fiche"
+    },
+    {
+      "id": "menages.champ-fiche-prestataire",
+      "libelle": "le champ prénom, nom, téléphone ou email, dans l'onglet « Configuration » de sa fiche",
+      "cle": "champ"
+    },
+    {
+      "id": "menages.periode-ratio",
+      "libelle": "le choix de la période comptée à côté de son nom, dans l'onglet « Configuration » de sa fiche",
+      "cle": "periode"
+    },
+    {
+      "id": "menages.bouton-envoyer-lien",
+      "libelle": "le bouton « Envoyer le lien », rubrique « Son lien » de l'onglet « Configuration »"
+    },
+    {
+      "id": "menages.bouton-ouvrir-sa-page",
+      "libelle": "le bouton « Ouvrir sa page », rubrique « Son lien » de l'onglet « Configuration »"
+    },
+    {
+      "id": "menages.bouton-nouveau-lien",
+      "libelle": "le bouton « Nouveau lien », rubrique « Son lien » de l'onglet « Configuration »"
+    }
+  ]
+}

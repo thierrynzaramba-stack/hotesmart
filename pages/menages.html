@@ -42,13 +42,13 @@
 <main class="men-page">
   <div class="men-entete">
     <h1 class="h2" data-i18n="menages.title"></h1>
-    <button type="button" class="btn btn--secondary" data-bind="ouvrir-equipe">
+    <button type="button" class="btn btn--secondary" data-bind="ouvrir-equipe" data-aide="menages.bouton-equipe">
       <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-users"/></svg>
       <span data-i18n="menages.equipe.titre"></span>
     </button>
     <!-- Ménage sans réservation (spec menage-sans-reservation) : montré
          seulement avec `prestataires: write` — le serveur refuse sans. -->
-    <button type="button" class="btn btn--primary" data-bind="ajouter-menage" hidden>
+    <button type="button" class="btn btn--primary" data-bind="ajouter-menage" hidden data-aide="menages.bouton-ajouter-menage">
       <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-plus"/></svg>
       <span data-i18n="menages.ajouter"></span>
     </button>
@@ -59,18 +59,18 @@
 
   <!-- La même barre de période que le Calendrier (référence visuelle). -->
   <div class="row men-nav">
-    <button type="button" class="btn btn--secondary btn--icon" data-nav="-1" data-i18n-attr="aria-label:menages.prev">
+    <button type="button" class="btn btn--secondary btn--icon" data-nav="-1" data-aide="menages.periode-precedente" data-i18n-attr="aria-label:menages.prev">
       <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-chevron" transform="rotate(180 12 12)"/></svg>
     </button>
-    <button type="button" class="btn btn--secondary" data-nav="0" data-i18n="menages.today"></button>
-    <button type="button" class="btn btn--secondary btn--icon" data-nav="1" data-i18n-attr="aria-label:menages.next">
+    <button type="button" class="btn btn--secondary" data-nav="0" data-aide="menages.aujourdhui" data-i18n="menages.today"></button>
+    <button type="button" class="btn btn--secondary btn--icon" data-nav="1" data-aide="menages.periode-suivante" data-i18n-attr="aria-label:menages.next">
       <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-chevron"/></svg>
     </button>
     <div class="cal-periode men-periode" role="group" data-i18n-attr="aria-label:menages.period_len">
-      <button type="button" class="tab" data-mois="1" data-i18n="menages.m1"></button>
-      <button type="button" class="tab" data-mois="3" data-i18n="menages.m3"></button>
-      <button type="button" class="tab" data-mois="6" data-i18n="menages.m6"></button>
-      <button type="button" class="tab" data-mois="12" data-i18n="menages.m12"></button>
+      <button type="button" class="tab" data-mois="1" data-aide="menages.onglet-duree" data-aide-cle="1" data-i18n="menages.m1"></button>
+      <button type="button" class="tab" data-mois="3" data-aide="menages.onglet-duree" data-aide-cle="3" data-i18n="menages.m3"></button>
+      <button type="button" class="tab" data-mois="6" data-aide="menages.onglet-duree" data-aide-cle="6" data-i18n="menages.m6"></button>
+      <button type="button" class="tab" data-mois="12" data-aide="menages.onglet-duree" data-aide-cle="12" data-i18n="menages.m12"></button>
     </div>
   </div>
 
@@ -744,7 +744,8 @@ function renderLignes (bien, g, menagesDuBien, trous) {
       // le plus grave, mais s'il y en a deux, le second doit aussi avoir sa
       // fiche — l'ancien écran, que ce lot remplace, les listait tous les deux.
       return `<button type="button" class="men-case" style="grid-column: ${i + 1}" title="${esc(titres)}"
-        data-fiche="${esc(ms.map(x => x.bookingId).join('~'))}" data-fiche-bien="${esc(bien.id)}" data-fiche-date="${esc(iso)}">
+        data-fiche="${esc(ms.map(x => x.bookingId).join('~'))}" data-fiche-bien="${esc(bien.id)}" data-fiche-date="${esc(iso)}"
+        data-aide="menages.case-menage" data-aide-cle="${esc(bien.id)}|${esc(iso)}">
         <span class="men-mk ${CLASSE_MK[e]}">${icone(ICONE_MK[e])}${retour}${vu}${n}</span>
       </button>`
     }).join('')
@@ -830,12 +831,12 @@ function blocRetourFiche (r) {
   const ligneEtoiles = etoiles
     ? `<p class="men-fiche__retour men-fiche__retour--etoiles">${icone('i-review')}<span>${esc(t('menages.retour_etoiles', { n: etoiles }))}</span></p>`
     : ''
-  if (!retourParle(r)) return ligneEtoiles
-  return `<p class="men-fiche__retour${r.verdict === 'remarque' ? ' men-fiche__retour--mauvais' : ''}">
+  if (!retourParle(r)) return ligneEtoiles ? `<div data-aide="menages.retour-proprete">${ligneEtoiles}</div>` : ''
+  return `<div data-aide="menages.retour-proprete"><p class="men-fiche__retour${r.verdict === 'remarque' ? ' men-fiche__retour--mauvais' : ''}">
          ${icone(r.verdict === 'remarque' ? 'i-thumb-down' : 'i-thumb-up')}
          <span>${esc(t(r.verdict === 'remarque' ? 'menages.retour_mauvais' : 'menages.retour_bon'))}${
            r.prive ? ' · ' + esc(t('menages.retour_prive')) : ''}</span>
-       </p>${ligneEtoiles}${r.extrait ? extraitDuRetour(r) : ''}`
+       </p>${ligneEtoiles}${r.extrait ? extraitDuRetour(r) : ''}</div>`
 }
 
 function renderFiche () {
@@ -880,7 +881,7 @@ function renderFiche () {
       <textarea id="f-note" class="men-fiche__note" rows="3" maxlength="2000"
         data-i18n-attr="placeholder:menages.note_aide">${esc(m.note || '')}</textarea>
       <span class="row" style="gap: 8px; margin-top: 8px">
-        <button type="button" class="btn btn--primary" data-note-save data-i18n="menages.note_enregistrer"></button>
+        <button type="button" class="btn btn--primary" data-note-save data-aide="menages.bouton-enregistrer-note" data-i18n="menages.note_enregistrer"></button>
         <span class="caption" data-note-etat></span>
       </span>
     </div>` : ''}
@@ -981,7 +982,7 @@ function renderCreation () {
         <textarea class="men-fiche__note" rows="3" maxlength="2000" data-hote="consigne"
           data-i18n-attr="placeholder:menages.note_aide"></textarea></label>` : ''}
       <span class="row" style="gap: 8px">
-        <button type="button" class="btn btn--primary" data-hote-creer data-i18n="menages.ajouter"></button>
+        <button type="button" class="btn btn--primary" data-hote-creer data-aide="menages.bouton-creer-menage" data-i18n="menages.ajouter"></button>
         <span class="caption" data-hote-etat></span>
       </span>
     </div>`
@@ -1022,8 +1023,8 @@ function htmlModifierHote (m) {
       <p class="caption muted" style="margin: 0" data-i18n="menages.hote_modifier"></p>
       ${champsHote(m)}
       <span class="row" style="gap: 8px; flex-wrap: wrap">
-        <button type="button" class="btn btn--primary" data-hote-enregistrer data-i18n="menages.hote_enregistrer"></button>
-        <button type="button" class="btn btn--secondary" data-hote-supprimer data-i18n="menages.hote_supprimer"></button>
+        <button type="button" class="btn btn--primary" data-hote-enregistrer data-aide="menages.bouton-enregistrer-menage-hote" data-i18n="menages.hote_enregistrer"></button>
+        <button type="button" class="btn btn--secondary" data-hote-supprimer data-aide="menages.bouton-supprimer-menage-hote" data-i18n="menages.hote_supprimer"></button>
         <span class="caption" data-hote-etat></span>
       </span>
     </div>`
@@ -1202,6 +1203,7 @@ function renderEquipe () {
       // dessus le planning. L'hôte a déjà désigné qui il veut régler — le
       // sortir de sa page pour y revenir lui ferait perdre le fil.
       return `<button type="button" class="men-eq${p.actif ? '' : ' men-eq--off'}" data-cfg-ouvrir-presta="${esc(p.id)}"
+         data-aide="menages.ligne-prestataire" data-aide-cle="${esc(p.id)}"
          aria-label="${esc(t('menages.equipe.configurer') + ' — ' + nom)}">
         <span class="men-eq__id">
           <span class="men-eq__nom">${esc(nom)}${manque}</span>
@@ -1217,7 +1219,7 @@ function renderEquipe () {
   // « Ajouter » : création réservée au TITULAIRE (décision D6), donc absent du
   // DOM pour un délégué — griser promettrait un geste qu'on refuserait.
   pied.innerHTML = estTitulaire()
-    ? `<a class="btn btn--outline btn--block btn--lg" href="/apps/menages/prestataires?nouveau=1">
+    ? `<a class="btn btn--outline btn--block btn--lg" href="/apps/menages/prestataires?nouveau=1" data-aide="menages.bouton-ajouter-prestataire">
          ${icone('i-plus')}<span data-i18n="menages.equipe.ajouter"></span></a>`
     : ''
   I18n.apply($('[data-bind="volet"]'))
@@ -1299,9 +1301,11 @@ function htmlGestesAssignation (cible) {
   const ligne = (p) => `<div class="men-chx__p">
       <span class="men-chx__nom">${esc(p.prenom || '')}</span>
       ${passe ? '' : `<button type="button" class="btn btn--secondary men-chx__b"
-              data-presta="${esc(p.id)}" data-mode="proposer">${esc(t('menages.proposer'))}</button>`}
+              data-presta="${esc(p.id)}" data-mode="proposer"
+              data-aide="menages.bouton-proposer" data-aide-cle="${esc(p.id)}">${esc(t('menages.proposer'))}</button>`}
       <button type="button" class="btn btn--secondary men-chx__b"
-              data-presta="${esc(p.id)}" data-mode="assigner">${esc(t('menages.assigner'))}</button>
+              data-presta="${esc(p.id)}" data-mode="assigner"
+              data-aide="menages.bouton-assigner" data-aide-cle="${esc(p.id)}">${esc(t('menages.assigner'))}</button>
     </div>`
   const aide = passe
     ? esc(t('menages.passe_assigner'))
@@ -1312,9 +1316,9 @@ function htmlGestesAssignation (cible) {
     (offrables.length
       ? offrables.map(ligne).join('')
       : `<p class="caption muted men-chx__t">${esc(t('menages.changer_vide'))}</p>`) +
-    (propose ? `<button type="button" class="btn btn--secondary men-chx__g" data-retirer-offre>
+    (propose ? `<button type="button" class="btn btn--secondary men-chx__g" data-retirer-offre data-aide="menages.bouton-retirer-proposition">
         ${esc(t('menages.retirer_proposition'))}</button>` : '') +
-    (dejaLa ? `<button type="button" class="btn btn--secondary men-chx__g" data-personne>
+    (dejaLa ? `<button type="button" class="btn btn--secondary men-chx__g" data-personne data-aide="menages.bouton-personne">
         ${esc(t('menages.retirer_personne'))}</button>` : '')
 }
 
@@ -1438,6 +1442,14 @@ function ligneHtml (l) {
 
 // ⚠ CHAQUE BOUTON SUIT SON DROIT, et un bouton non autorisé est ABSENT du DOM
 // (décision G12) : griser promet un geste qu'on refusera.
+// La clé du repère de l'aide HôteSmart sur un bouton de la liste « À traiter » :
+// le même `data-aide` sur chaque ligne, écrit en toutes lettres sur le bouton,
+// et une clé TECHNIQUE seulement — le bien et le jour (CLAUDE.md, « AIDE
+// HÔTESMART », règle 2 ; jamais un nom ni un numéro).
+function cleAide (l) {
+  return ` data-aide-cle="${esc(String(l.bienId))}|${esc(String(l.date))}"`
+}
+
 function boutonsLigne (l) {
   const b = []
   // ⚠ APPELER EST LE SEUL GESTE QUI RÉSOUT « Pas vu » : rien dans HôteSmart
@@ -1452,12 +1464,12 @@ function boutonsLigne (l) {
     // joindre »), et son test le garde.
     const tel = ((etat.equipe || []).find(p => l.qui && String(p.id) === String(l.qui.id)) || {}).tel
     if (tel) {
-      b.push(`<a class="btn btn--secondary men-atr__btn" href="tel:${esc(String(tel).replace(/[^+0-9]/g, ''))}">`
+      b.push(`<a class="btn btn--secondary men-atr__btn" href="tel:${esc(String(tel).replace(/[^+0-9]/g, ''))}" data-aide="menages.bouton-appeler"${cleAide(l)}>`
         + `${icone('i-phone')}${esc(t('menages.appeler'))}</a>`)
     }
   }
   if (l.type === 'non_termine' && peutEcrire('menages')) {
-    b.push(`<button type="button" class="btn btn--secondary men-atr__btn" data-valider>${esc(t('menages.valider'))}</button>`)
+    b.push(`<button type="button" class="btn btn--secondary men-atr__btn" data-valider data-aide="menages.bouton-valider"${cleAide(l)}>${esc(t('menages.valider'))}</button>`)
   }
   // Changer la prestataire : partout où quelqu'un doit faire le ménage.
   const dejaLa = l.qui && l.qui.id ? String(l.qui.id) : null
@@ -1466,10 +1478,10 @@ function boutonsLigne (l) {
   // serveur refuse les gestes d'assignation (409). Sa ligne ouvre la fiche.
   if (['non_termine', 'non_assigne', 'non_pris'].includes(l.type) &&
       peutEcrire('prestataires') && offrables && !l.hote) {
-    b.push(`<button type="button" class="btn btn--secondary men-atr__btn" data-changer>${esc(t('menages.changer'))}</button>`)
+    b.push(`<button type="button" class="btn btn--secondary men-atr__btn" data-changer data-aide="menages.bouton-changer"${cleAide(l)}>${esc(t('menages.changer'))}</button>`)
   }
   if (l.hote && peutEcrire('prestataires')) {
-    b.push(`<button type="button" class="btn btn--secondary men-atr__btn" data-modifier-hote>${esc(t('menages.hote_modifier'))}</button>`)
+    b.push(`<button type="button" class="btn btn--secondary men-atr__btn" data-modifier-hote data-aide="menages.bouton-modifier-menage-hote"${cleAide(l)}>${esc(t('menages.hote_modifier'))}</button>`)
   }
   return b.length ? `<span class="men-atr__actions">${b.join('')}</span>` : ''
 }
@@ -1881,7 +1893,8 @@ function renderOngletsConfig () {
   const zone = $('[data-bind="cfg-onglets"]')
   zone.innerHTML = CFG_ONGLETS.map(o => `
     <button type="button" class="men-cfg__onglet${cfg.onglet === o ? ' is-on' : ''}" role="tab"
-            aria-selected="${cfg.onglet === o}" data-cfg-onglet="${o}">
+            aria-selected="${cfg.onglet === o}" data-cfg-onglet="${o}"
+            data-aide="menages.onglet-fiche-prestataire" data-aide-cle="${o}">
       <span data-i18n="menages.equipe.config.onglet_${o}"></span>
     </button>`).join('')
 }
@@ -1964,7 +1977,8 @@ function htmlOngletCal () {
       const vierge = !!l && l.requires_ack !== false && !Array.isArray(l.weekdays)
       return `<button type="button" class="men-cfg__cell${on && !vierge ? ' is-on' : ''}${
         vierge ? ' is-vierge' : ''}" aria-pressed="${on && !vierge}" ${peut ? '' : 'disabled'}
-        data-cfg-jour="${b.id}:${j.n}" aria-label="${esc(t('menages.jour_' + j.n))}"></button>`
+        data-cfg-jour="${b.id}:${j.n}" aria-label="${esc(t('menages.jour_' + j.n))}"
+        data-aide="menages.jour-confie" data-aide-cle="${esc(b.id)}|${j.n}"></button>`
     }).join('')
     const modes = ['non', 'office', 'valid'].map(v =>
       `<option value="${v}"${mode === v ? ' selected' : ''}>${esc(t('menages.equipe.config.mode_' + v))}</option>`)
@@ -1975,8 +1989,10 @@ function htmlOngletCal () {
       <div class="men-cfg__bienTete">
         <span class="men-cfg__bienNom">${esc(b.nom)}</span>
         <select class="men-cfg__choix" ${peut ? '' : 'disabled'} data-cfg-mode="${b.id}"
+                data-aide="menages.mode-logement" data-aide-cle="${esc(b.id)}"
                 aria-label="${esc(t('menages.equipe.config.mode_aria', { bien: b.nom }))}">${modes.join('')}</select>
         ${confie ? `<select class="men-cfg__choix men-cfg__rang" ${peut ? '' : 'disabled'} data-cfg-rang="${b.id}"
+                data-aide="menages.rang-logement" data-aide-cle="${esc(b.id)}"
                 aria-label="${esc(t('menages.equipe.config.rang_aria', { bien: b.nom }))}">${rangs.join('')}</select>` : ''}
       </div>
       ${confie ? `<div class="men-cfg__cells">${cases}</div>` : ''}
@@ -2111,7 +2127,7 @@ function htmlSelfDispo () {
       ${inconnu ? `<span class="men-cfg__av" data-i18n="menages.equipe.config.self_dispo_illisible"></span>` : ''}
     </div>
     <button type="button" class="men-cfg__sw${on ? ' is-on' : ''}" role="switch" aria-checked="${on}"
-            ${peut && !inconnu ? '' : 'disabled'} data-cfg-self></button>
+            ${peut && !inconnu ? '' : 'disabled'} data-cfg-self data-aide="menages.absences-par-elle"></button>
   </div>`
 }
 
@@ -2355,7 +2371,7 @@ function htmlCalendrier () {
   // se règlent pas encore ici — c'est l'étape 2. Le retirer avant fermerait le
   // seul chemin vers eux.
   const corriger = peut
-    ? `<a class="btn btn--secondary men-cfg__corriger" href="/apps/menages/prestataires?presta=${encodeURIComponent(cfg.profilId)}">
+    ? `<a class="btn btn--secondary men-cfg__corriger" href="/apps/menages/prestataires?presta=${encodeURIComponent(cfg.profilId)}" data-aide="menages.lien-corriger-pour-elle">
          <span data-i18n="menages.equipe.config.corriger"></span></a>`
     : ''
   const aide = peut
@@ -2391,7 +2407,7 @@ function htmlConges () {
     </li>`
   }).join('')
   const poser = peut
-    ? `<button type="button" class="btn btn--secondary men-cfg__poser" data-cfg-conge-new data-i18n="menages.equipe.config.conge_poser"></button>`
+    ? `<button type="button" class="btn btn--secondary men-cfg__poser" data-cfg-conge-new data-aide="menages.bouton-poser-conge" data-i18n="menages.equipe.config.conge_poser"></button>`
     : ''
   return `<div class="men-cfg__conges">
     <div class="men-cfg__congesTete">
@@ -2478,7 +2494,7 @@ function htmlOngletParam () {
   const champ = (cle, val, type = 'text') => `<label class="men-cfg__champ">
     <span class="caption muted" data-i18n="menages.equipe.config.${cle}"></span>
     <input type="${type}" value="${esc(val || '')}" ${peut && p.a_un_lien ? '' : 'disabled'}
-           data-cfg-champ="${cle}" autocomplete="off">
+           data-cfg-champ="${cle}" data-aide="menages.champ-fiche-prestataire" data-aide-cle="${cle}" autocomplete="off">
   </label>`
   const bascule = (attr, cleTxt, on, cleAide = null, actif = true) => `<div class="men-cfg__row">
     <div class="men-cfg__rowTxt">
@@ -2549,11 +2565,11 @@ function htmlOngletParam () {
     <h3 class="men-cfg__h3" data-i18n="menages.equipe.config.son_lien"></h3>
     ${p.a_un_lien ? `<p class="caption muted" data-i18n="menages.equipe.config.son_lien_aide"></p>
       <div class="men-cfg__lienBtns">
-        ${peut ? `<button type="button" class="btn btn--primary" data-cfg-envoyer>
+        ${peut ? `<button type="button" class="btn btn--primary" data-cfg-envoyer data-aide="menages.bouton-envoyer-lien">
           ${icone('i-send')}<span data-i18n="menages.equipe.config.envoyer"></span></button>` : ''}
-        <button type="button" class="btn btn--secondary" data-cfg-ouvrir>
+        <button type="button" class="btn btn--secondary" data-cfg-ouvrir data-aide="menages.bouton-ouvrir-sa-page">
           ${icone('i-link')}<span data-i18n="menages.equipe.config.ouvrir"></span></button>
-        ${peut ? `<button type="button" class="btn btn--secondary" data-cfg-nouveau>
+        ${peut ? `<button type="button" class="btn btn--secondary" data-cfg-nouveau data-aide="menages.bouton-nouveau-lien">
           ${icone('i-key')}<span data-i18n="menages.equipe.config.nouveau_lien"></span></button>` : ''}
       </div>
       ${peut ? `<p class="caption muted" data-i18n="menages.equipe.config.nouveau_lien_av"></p>` : ''}`
@@ -2635,7 +2651,7 @@ function htmlRatio () {
     <p class="caption muted men-cfg__aide" data-i18n="menages.equipe.config.ratio_aide"></p>
     <div class="men-cfg__seg" role="group">${CFG_PERIODES.map(v =>
       `<button type="button" class="${v === lien.ratio_periode ? 'is-on' : ''}" ${peut ? '' : 'disabled'}
-        data-cfg-ratio="${v}" data-i18n="menages.equipe.config.periode_${v}"></button>`).join('')}</div>
+        data-cfg-ratio="${v}" data-aide="menages.periode-ratio" data-aide-cle="${v}" data-i18n="menages.equipe.config.periode_${v}"></button>`).join('')}</div>
   </section>`
 }
 

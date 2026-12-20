@@ -181,6 +181,24 @@ ne reclassent pas l'avis. Cas non observé : Airbnb révèle la note avec le tex
 
 ## 9. Review 1 (sur `45d0aa36`) — aucun constat de sécurité
 
+Ce que la review a réellement lu (elle l'a déclaré en tête de son rapport) :
+- arbre : `/home/claude/hotesmart-proprete` (worktree de la branche, aucun
+  autre arbre ouvert) ;
+- branche : `avis-proprete-etoiles` ;
+- plage : `73e823bdca533ea6ed44a0fc469ebff42d1ff9a0..45d0aa36019797652d91e5994def498066c323ec`
+  (`git rev-parse HEAD` de l'arbre au moment de la lecture :
+  `45d0aa36019797652d91e5994def498066c323ec`), un commit, 23 fichiers — chacun
+  des fichiers cités figure dans `git diff --name-only` de cette plage, sauf
+  deux citations hors lot qu'elle a nommées comme telles
+  (`migrations/2026-09-03-ota-reviews-requalification.sql`,
+  `docs/specs/spec-prestataires-menage.md`) ;
+- tests lancés par elle : les 4 fichiers du lot (268/268), les 102 fichiers qui
+  touchent un fichier du lot (4199/4199), `scripts/i18n-check.js`, et une
+  contre-épreuve sur un `git archive` de la base.
+
+Les correctifs sont le commit `541b54cc14de9186e444ab3472eebfc51752f3ea`,
+sans nouvelle review (aucun constat de sécurité).
+
 Corrigés sans nouvelle review (règle « une review par commit ») :
 1. mention positive à 4-5 étoiles : le texte est lu (R4), et l'historique remis
    en file ;
@@ -196,3 +214,37 @@ Corrigés sans nouvelle review (règle « une review par commit ») :
 9. renvoi ajouté dans `spec-prestataires-menage.md` §6.
 - Recette sur staging : aperçu SQL rejoué par le module (parité ligne à ligne),
   puis UPDATE, puis les trois écrans.
+
+## 10. Guide et repères de l'aide HôteSmart (sixième élément de la remise)
+
+Règle de Thierry du 20 décembre 2026 (CLAUDE.md, « AIDE HÔTESMART ») ; et sa
+consigne pour ce lot : **le fil ménages tient compte de TOUT l'écran Ménages**,
+pas seulement de la partie avis.
+
+- **`shared/aide/reperes/menages.json`** : 34 repères, les actions principales
+  de la page Ménages — en-tête (Équipe ménage, Ajouter un ménage), navigation
+  (flèches, Aujourd'hui, durée), case du planning, liste « À traiter »
+  (Appeler, Valider, Changer, Modifier ce ménage), fiche du ménage (retour de
+  propreté, Proposer, Assigner, Retirer la proposition, Personne, note), ménage
+  sans réservation (Ajouter, Enregistrer, Supprimer), fenêtre Équipe (ligne
+  d'une prestataire, Ajouter), fiche d'une prestataire (onglets, mode, rang,
+  jours confiés, Poser un congé, Corriger pour elle, Elle déclare ses absences,
+  champs, période du ratio, Envoyer le lien, Ouvrir sa page, Nouveau lien).
+  Clés techniques seulement : `bien|date`, identifiant de prestataire, `bien`,
+  `bien|jour`, nom d'onglet, de champ ou de période.
+- **`shared/aide/reperes/avis.json`** : 1 repère, la pastille propreté de la
+  page Avis (`avis.classement-proprete`, clé = identifiant de l'avis), seule
+  action de cet écran que le lot touche. Il est posé dans `core/avis/cartes.js`,
+  le module qui rend la page.
+- **`pages/guide.html`** : la partie Ménages réécrite là où elle décrivait les
+  anciens écrans (« Ménages → Planning », « Ménages → Prestataires », « Cet
+  écran ne se règle pas ») ; nouvelles sous-sections « Changer qui fait un
+  ménage », « La liste À traiter », « Ajouter une prestataire, et lui donner sa
+  page » ; chaque étape qui désigne un élément porte son `data-repere`. Les 34
+  repères Ménages sont tous cités, et rien n'est cité hors catalogue.
+- **App de la prestataire (`apps/menages/public.html`) : sans objet** — l'aide
+  HôteSmart sert l'hôte ; la prestataire n'y a pas accès et l'aide ne la guide
+  pas.
+- `tests/aide-reperes-menages.test.js` tient la cohérence d'ici l'arrivée du
+  test du lot aide (repère du catalogue ⇔ `data-aide` du source, `data-repere`
+  du guide ⊂ catalogue, clés techniques).
