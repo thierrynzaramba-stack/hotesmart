@@ -203,9 +203,29 @@ reporter.
 
 ## 9. Recette
 
-Sur staging, en lecture : chaque écran s'ouvre, rien n'a bougé à l'œil, et la
-console du navigateur liste les repères posés
-(`document.querySelectorAll('[data-aide]')`). Aucun geste d'écriture.
+Recette du **20 décembre 2026**, avec Thierry, dans son Chrome, sur staging
+(`5de4880d`, branche à `41849e28`), **en lecture seule** : aucun geste
+d'écriture, aucune confirmation ouverte. Repères relevés dans le document
+rendu (`document.querySelectorAll('[data-aide]')`).
+
+| page | s'ouvre | repères rendus | appels `/api` | octets de la page (main → staging) |
+|---|---|---|---|---|
+| Prédiction de prix (Loft Pilotable, désactivé) | oui, 0 erreur | 8 sortes, 53 éléments : tuiles 12 (clés `2026-12`…), lignes de nuit 31 (clés `2026-12-01`…), ✎ de la grille 5 (clés 1 à 5) | `yield-pilote`, `marche-comparables`, `yield-evenements`, `yield-prix` (comme avant) | 140 086 → 140 854 |
+| Prédiction de prix (Studio Centre, activé) | oui | + `prix.fenetre-duree`, `prix.fenetre-modifier` | idem | |
+| Tarification dynamique | oui | les 10 | `yield` | 64 200 → 64 549 |
+| Le marché global | oui | `marche.choix-logement` | `marche-global`, `marche-temperature` | 39 975 → 40 009 |
+| La température du marché | oui | `marche.choix-logement` | `marche-temperature` | 15 373 → 15 407 |
+| Le marché | oui | `marche.choix-logement` | `yield-marche` | 22 445 → 22 479 |
+| Choisir vos comparables | oui | les 15 (dont 7 dans les étapes pas encore ouvertes) | `marche-comparables` | 66 867 → 67 418 |
+| Prestataires | oui | 11 sortes, 47 éléments : fiches 5 (clé = identifiant du lien), logements du formulaire 8 (clé = valeur de la case, la référence du logement) | (lecture Supabase, comme avant) | 152 599 → 153 160 |
+
+Les repères qui n'apparaissent qu'avec un geste (confirmations, saisie de la
+grille, ✎ et × d'une nuit ouverte ou fixée) ne sont pas ouverts en lecture
+seule : sur staging, aucune nuit n'est ouverte (pas de cron). Ils sont rendus
+dans les tests (scénarios de `tests/outils/prix-scenarios.js`, relevé de la
+revue : 54 repères rendus).
+
+Thierry : **conforme**.
 
 ## 10. Revue (20 décembre 2026)
 

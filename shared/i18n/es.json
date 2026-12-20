@@ -3357,6 +3357,8 @@
   "aide.non": "No",
   "aide.merci": "Gracias por su opinión.",
   "aide.proposer_transmettre": "Lamento no haberle ayudado. ¿Quiere enviar su solicitud al fundador?",
+  "aide.proposer_ajouter": "Su solicitud ya se envió al fundador. ¿Quiere añadir esta pregunta?",
+  "aide.ajouter_demande": "Añadir a mi solicitud",
   "aide.me_guider": "Guiarme paso a paso",
   "aide.ouvrir_ecran": "Abrir {ecran}",
   "aide.etape": "Paso {n} de {total}",

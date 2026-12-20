@@ -226,6 +226,40 @@ test('« Non » : l’avis part, la transmission est proposée, et le ticket arr
   assert.match(carte.textContent, /aide\.ticket_prevenu/)
 })
 
+test('« Non » : rien quand la réponse a elle-même transmis ; « Ajouter à ma demande » sur une autre réponse ; « Transmettre » sinon', async () => {
+  // Recette du 20 décembre 2026 (« Transmettre » au-dessus de la carte
+  // « Transmis »), puis choix de Thierry du même jour pour une AUTRE question
+  // posée pendant qu'une demande attend : « Ajouter à ma demande ».
+  const cas = [
+    ['a_traiter', true, null],
+    ['a_traiter', false, 'aide.ajouter_demande'],
+    ['repondu', false, 'aide.transmettre'],
+    [null, false, 'aide.transmettre']
+  ]
+  for (const [etat, aTransmis, bouton] of cas) {
+    const f = fenetre({
+      reponses: {
+        GET: { ...GET_VIDE, conversation: { id: CONV }, messages: [{ id: 'h', role: 'hote', texte: 'Q' }, { ...REPONSE.message, a_transmis: aTransmis }],
+          ticket: etat ? { numero: 1, libelle: 'E-0001', type: 'evolution', urgence: 'normale', etat } : null },
+        avis: { ok: true },
+        transmettre: { ok: true, conversation: CONV, ticket: { numero: 1, libelle: 'E-0001', type: 'evolution', urgence: 'normale', etat: 'a_traiter' } }
+      }
+    })
+    await f.api.ouvrir()
+    f.$('[data-aid-avis="non"]').click()
+    await attendre()
+    const b = f.$('[data-aid-transmettre]')
+    const vu = `${etat} ${aTransmis}`
+    assert.ok(f.appels.some(a => a.corps && a.corps.action === 'avis'), 'l’avis part dans tous les cas : ' + vu)
+    if (!bouton) { assert.equal(b, null, vu); continue }
+    assert.match(b.textContent, new RegExp(bouton.replace('.', '\\.')), vu)
+    b.click()
+    await attendre(); await attendre()
+    assert.ok(f.appels.some(a => a.corps && a.corps.action === 'transmettre'), 'le bouton transmet : ' + vu)
+    assert.equal(f.$('[data-aid-transmettre]'), null, 'et ne se propose plus ensuite : ' + vu)
+  }
+})
+
 test('« Écrire au fondateur » : le texte part en transmission, pas au modèle', async () => {
   const f = fenetre({ reponses: { GET: GET_VIDE, transmettre: { ok: true, conversation: CONV, ticket: { numero: 3, libelle: 'Q-0003', type: 'question', urgence: 'normale', etat: 'a_traiter' } } } })
   await f.api.ouvrir()
