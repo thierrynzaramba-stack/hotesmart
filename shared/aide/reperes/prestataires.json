@@ -1,0 +1,55 @@
+{
+  "ecran": "prestataires",
+  "reperes": [
+    {
+      "id": "prestataires.bouton-nouveau",
+      "libelle": "le bouton « + Nouveau prestataire », à côté de « Mes prestataires »"
+    },
+    {
+      "id": "prestataires.prenom",
+      "libelle": "le champ « Prénom » du formulaire"
+    },
+    {
+      "id": "prestataires.nom",
+      "libelle": "le champ « Nom » du formulaire"
+    },
+    {
+      "id": "prestataires.logement-confie",
+      "libelle": "la case d'un logement, dans le formulaire : cochée, ce logement lui est confié",
+      "cle": "bien"
+    },
+    {
+      "id": "prestataires.mode-logement",
+      "libelle": "le choix « Elle confirme » ou « D'office » d'un logement, dans le formulaire",
+      "cle": "bien"
+    },
+    {
+      "id": "prestataires.rang-logement",
+      "libelle": "le choix du rang d'un logement (Rang 1, 2 ou 3), dans le formulaire",
+      "cle": "bien"
+    },
+    {
+      "id": "prestataires.jours-confies",
+      "libelle": "les jours confiés d'un logement, sous sa case, dans le formulaire",
+      "cle": "bien"
+    },
+    {
+      "id": "prestataires.bouton-creer",
+      "libelle": "le bouton « Créer et générer le lien », en bas du formulaire"
+    },
+    {
+      "id": "prestataires.fiche-modifier",
+      "libelle": "le bouton « Modifier » sur la fiche d'un prestataire",
+      "cle": "prestataire"
+    },
+    {
+      "id": "prestataires.fiche-copier-lien",
+      "libelle": "le bouton « Copier » du lien d'un prestataire, sur sa fiche",
+      "cle": "prestataire"
+    },
+    {
+      "id": "prestataires.poser-conge",
+      "libelle": "le bouton « Poser le congé », après les dates et le motif"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "ecran": "prix",
+  "reperes": [
+    {
+      "id": "prix.choix-logement",
+      "libelle": "le choix du logement, en haut de la page « Prédiction de prix »"
+    },
+    {
+      "id": "prix.bouton-etat",
+      "libelle": "le bouton « activé » ou « désactivé », à côté du logement : il met en route ou arrête YieldFlow"
+    },
+    {
+      "id": "prix.mois-precedent",
+      "libelle": "la flèche ‹ du mois précédent, à côté du mois affiché"
+    },
+    {
+      "id": "prix.mois-suivant",
+      "libelle": "la flèche › du mois suivant, à côté du mois affiché"
+    },
+    {
+      "id": "prix.lien-evenements",
+      "libelle": "le lien « Quand vos prix bougent », en haut de la page"
+    },
+    {
+      "id": "prix.tuile-mois",
+      "libelle": "la tuile d'un mois, dans la bande des douze mois",
+      "cle": "mois"
+    },
+    {
+      "id": "prix.fenetre-duree",
+      "libelle": "le champ « ouvrir … à l'avance » de la fenêtre d'ouverture"
+    },
+    {
+      "id": "prix.fenetre-modifier",
+      "libelle": "le bouton « Modifier » de la fenêtre d'ouverture (« Régler » la première fois)"
+    },
+    {
+      "id": "prix.activer-confirmer",
+      "libelle": "le bouton « Activer » de la confirmation, qui met YieldFlow en route"
+    },
+    {
+      "id": "prix.desactiver-confirmer",
+      "libelle": "le bouton « Désactiver » de la confirmation, qui arrête YieldFlow"
+    },
+    {
+      "id": "prix.grille-fixer",
+      "libelle": "le crayon ✎ d'un niveau, dans « Votre grille », pour fixer vous-même son prix",
+      "cle": "niveau"
+    },
+    {
+      "id": "prix.grille-revenir-calcul",
+      "libelle": "la croix × à côté du prix d'un niveau que vous avez fixé, pour le rendre au calcul",
+      "cle": "niveau"
+    },
+    {
+      "id": "prix.grille-verifier",
+      "libelle": "le bouton « Vérifier », après avoir tapé le prix d'un niveau"
+    },
+    {
+      "id": "prix.grille-appliquer",
+      "libelle": "le bouton « Appliquer », qui enregistre le prix du niveau"
+    },
+    {
+      "id": "prix.ligne-nuit",
+      "libelle": "la ligne d'une nuit, dans le tableau du mois : elle s'ouvre sur ce qui a décidé son prix",
+      "cle": "date"
+    },
+    {
+      "id": "prix.nuit-fixer",
+      "libelle": "le crayon ✎ d'une nuit, à côté de son prix, pour fixer vous-même son prix",
+      "cle": "date"
+    },
+    {
+      "id": "prix.nuit-retirer",
+      "libelle": "la croix × d'une nuit dont vous avez fixé le prix, pour la rendre à YieldFlow",
+      "cle": "date"
+    }
+  ]
+}

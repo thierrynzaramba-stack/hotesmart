@@ -1,0 +1,45 @@
+{
+  "ecran": "yieldflow",
+  "reperes": [
+    {
+      "id": "yieldflow.onglet-pilotage",
+      "libelle": "l'onglet « Pilotage », en haut de « Tarification dynamique »"
+    },
+    {
+      "id": "yieldflow.onglet-bilan",
+      "libelle": "l'onglet « Bilan », en haut de « Tarification dynamique »"
+    },
+    {
+      "id": "yieldflow.onglet-exploration",
+      "libelle": "l'onglet « Exploration », en haut de « Tarification dynamique »"
+    },
+    {
+      "id": "yieldflow.choix-logement",
+      "libelle": "le choix du logement, en haut de « Tarification dynamique »"
+    },
+    {
+      "id": "yieldflow.date-debut",
+      "libelle": "le champ « Du » de l'onglet « Exploration »"
+    },
+    {
+      "id": "yieldflow.date-fin",
+      "libelle": "le champ « Au » de l'onglet « Exploration »"
+    },
+    {
+      "id": "yieldflow.detail",
+      "libelle": "le choix « Détail » de l'onglet « Exploration » : par mois, par année ou par jour"
+    },
+    {
+      "id": "yieldflow.annee",
+      "libelle": "le choix « Année » de l'onglet « Bilan »"
+    },
+    {
+      "id": "yieldflow.bouton-afficher",
+      "libelle": "le bouton « Afficher », à droite des choix"
+    },
+    {
+      "id": "yieldflow.periode-declarer",
+      "libelle": "le bouton « Déclarer » des « Périodes hors référence », après les dates et le motif"
+    }
+  ]
+}

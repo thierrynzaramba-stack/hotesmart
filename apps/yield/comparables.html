@@ -145,13 +145,13 @@
   <nav class="seg out-yf" data-yf-onglets data-i18n-attr="aria-label:yfnav.aria"></nav>
   <p class="cp-intro" data-riche="cp.intro"></p>
 
-  <label class="out-choix"><span data-i18n="yfm.logement"></span> <select id="cp-bien" class="out-saisie"></select></label>
+  <label class="out-choix"><span data-i18n="yfm.logement"></span> <select id="cp-bien" class="out-saisie" data-aide="comparables.choix-logement"></select></label>
 
   <!-- Le rappel du profil, avec « Modifier » -->
   <div class="cp-carte" id="cp-recap" hidden>
     <div class="cp-recap">
       <div class="cp-recap-texte" id="cp-recap-texte"></div>
-      <button type="button" class="btn btn--secondary cp-btn secondaire" id="cp-modifier" data-i18n="cp.modifier"></button>
+      <button type="button" class="btn btn--secondary cp-btn secondaire" id="cp-modifier" data-aide="comparables.bouton-modifier" data-i18n="cp.modifier"></button>
     </div>
   </div>
 
@@ -161,27 +161,27 @@
     <p class="sous" data-i18n="cp.a_sous"></p>
     <form id="cp-form" class="cp-form" novalidate>
       <label class="cp-adresse"><span data-i18n="cp.adresse"></span>
-        <input type="text" class="out-saisie" id="cp-adresse" name="adresse" autocomplete="street-address" maxlength="200" data-i18n-attr="placeholder:cp.adresse_exemple">
+        <input type="text" class="out-saisie" id="cp-adresse" data-aide="comparables.adresse" name="adresse" autocomplete="street-address" maxlength="200" data-i18n-attr="placeholder:cp.adresse_exemple">
         <small data-i18n="cp.adresse_aide"></small>
       </label>
       <label><span data-i18n="cp.voyageurs"></span>
-        <input type="number" class="out-saisie" id="cp-voyageurs" name="voyageurs" min="1" max="30" step="1" inputmode="numeric">
+        <input type="number" class="out-saisie" id="cp-voyageurs" data-aide="comparables.voyageurs" name="voyageurs" min="1" max="30" step="1" inputmode="numeric">
       </label>
       <label><span data-i18n="cp.chambres"></span>
-        <input type="number" class="out-saisie" id="cp-chambres" name="chambres" min="0" max="20" step="1" inputmode="numeric">
+        <input type="number" class="out-saisie" id="cp-chambres" data-aide="comparables.chambres" name="chambres" min="0" max="20" step="1" inputmode="numeric">
         <small data-riche="cp.chambres_aide"></small>
       </label>
       <label><span data-i18n="cp.pieces"></span>
-        <input type="number" class="out-saisie" id="cp-pieces" name="pieces" min="1" max="30" step="1" inputmode="numeric">
+        <input type="number" class="out-saisie" id="cp-pieces" data-aide="comparables.pieces" name="pieces" min="1" max="30" step="1" inputmode="numeric">
         <small data-i18n="cp.pieces_aide"></small>
       </label>
       <label><span data-i18n="cp.sdb"></span>
-        <input type="number" class="out-saisie" id="cp-sdb" name="salles_de_bain" min="0" max="10" step="1" inputmode="numeric">
+        <input type="number" class="out-saisie" id="cp-sdb" data-aide="comparables.salles-de-bain" name="salles_de_bain" min="0" max="10" step="1" inputmode="numeric">
       </label>
     </form>
-    <div class="cp-eq" id="cp-eq" role="group" data-i18n-attr="aria-label:cp.eq_aria"></div>
+    <div class="cp-eq" id="cp-eq" data-aide="comparables.equipements" role="group" data-i18n-attr="aria-label:cp.eq_aria"></div>
     <div class="cp-actions">
-      <button type="button" class="btn btn--primary cp-btn" id="cp-valider-a" data-i18n="cp.valider_a"></button>
+      <button type="button" class="btn btn--primary cp-btn" id="cp-valider-a" data-aide="comparables.valider-description" data-i18n="cp.valider_a"></button>
       <button type="button" class="btn btn--secondary cp-btn secondaire" id="cp-annuler-a" hidden data-i18n="cp.annuler"></button>
       <span id="cp-message-a" aria-live="polite"></span>
     </div>
@@ -193,7 +193,7 @@
     <p class="sous" data-i18n="cp.b_sous"></p>
     <div id="cp-zone-liste"><p class="cp-meta" data-i18n="cp.recherche"></p></div>
     <div id="cp-zone-carte" hidden>
-      <div id="cp-map" role="region" data-i18n-attr="aria-label:cp.carte_aria"></div>
+      <div id="cp-map" data-aide="comparables.carte" role="region" data-i18n-attr="aria-label:cp.carte_aria"></div>
       <div class="cp-legende">
         <span><i data-couleur="hote"></i><span data-i18n="cp.leg_hote"></span></span>
         <span><i data-couleur="neutre"></i><span data-i18n="cp.leg_neutre"></span></span>
@@ -205,12 +205,12 @@
       <p class="cp-erreur" id="cp-carte-erreur" hidden></p>
       <p class="cp-meta" id="cp-note" aria-live="polite"></p>
       <div id="cp-complement"></div>
-      <div class="cp-fiche" id="cp-fiche" aria-live="polite"><p class="cp-meta" data-i18n="cp.toucher_point"></p></div>
+      <div class="cp-fiche" id="cp-fiche" data-aide="comparables.fiche" aria-live="polite"><p class="cp-meta" data-i18n="cp.toucher_point"></p></div>
       <details class="cp-liste-biens"><summary data-i18n="cp.tous_biens"></summary><ol id="cp-liste-biens"></ol></details>
       <p class="cp-meta" id="cp-hors-liste" hidden></p>
     </div>
     <div class="cp-pied">
-      <button type="button" class="btn btn--primary cp-btn" id="cp-valider-b" disabled data-i18n="cp.valider_b"></button>
+      <button type="button" class="btn btn--primary cp-btn" id="cp-valider-b" data-aide="comparables.valider-comparables" disabled data-i18n="cp.valider_b"></button>
       <span id="cp-compte" class="cp-meta" style="margin:0" aria-live="polite"></span>
       <span id="cp-message-b" aria-live="polite"></span>
     </div>
@@ -220,19 +220,19 @@
   <div class="cp-carte" id="cp-etape-c" hidden>
     <h2 data-i18n="cp.c_titre"></h2>
     <p class="sous" data-i18n="cp.c_sous"></p>
-    <div class="cp-strategies" role="radiogroup" data-i18n-attr="aria-label:cp.strat_aria">
+    <div class="cp-strategies" data-aide="comparables.strategie" role="radiogroup" data-i18n-attr="aria-label:cp.strat_aria">
       <label data-i18n-attr="title:cp.strat_agressif_titre"><input type="radio" name="strategie" value="agressif"><span><b data-i18n="cp.strat_agressif"></b><small data-i18n="cp.strat_agressif_aide"></small></span></label>
       <label data-i18n-attr="title:cp.strat_juste_titre"><input type="radio" name="strategie" value="juste"><span><b data-i18n="cp.strat_juste"></b><small data-i18n="cp.strat_juste_aide"></small></span></label>
       <label data-i18n-attr="title:cp.strat_qualite_titre"><input type="radio" name="strategie" value="qualite"><span><b data-i18n="cp.strat_qualite"></b><small data-i18n="cp.strat_qualite_aide"></small></span></label>
     </div>
     <p class="cp-meta" data-i18n="cp.voix"></p>
     <label class="cp-sejour"><span data-i18n="cp.sejour_libelle"></span>
-      <input type="number" class="out-saisie" id="cp-sejour-min" min="1" max="30" step="1" inputmode="numeric"> <span data-i18n="cp.sejour_unite"></span>
+      <input type="number" class="out-saisie" id="cp-sejour-min" data-aide="comparables.sejour-minimum" min="1" max="30" step="1" inputmode="numeric"> <span data-i18n="cp.sejour_unite"></span>
     </label>
     <p class="cp-meta" id="cp-marche-sejour"></p>
     <p class="cp-alerte" id="cp-alerte-sejour" hidden></p>
     <div class="cp-actions">
-      <button type="button" class="btn btn--primary cp-btn" id="cp-valider-c" data-i18n="cp.valider_c"></button>
+      <button type="button" class="btn btn--primary cp-btn" id="cp-valider-c" data-aide="comparables.enregistrer-strategie" data-i18n="cp.valider_c"></button>
       <span id="cp-message-c" aria-live="polite"></span>
     </div>
   </div>
