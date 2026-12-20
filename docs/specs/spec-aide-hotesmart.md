@@ -27,6 +27,7 @@ circuit qui **reçoit** les questions, pannes et demandes d'évolution,
 | D9 | **Hôtes et membres** seulement. Prestataires de ménage et voyageurs **plus tard** (confirme H1). |
 | D10 | **Pas d'e-mail de support.** Le ticket se crée **dans la fenêtre d'aide**, quand l'IA ne sait pas répondre (ou sur « Écrire au fondateur »). |
 | D11 | **Aucun délai de réponse annoncé.** La carte de ticket dit « Transmis, vous serez prévenu », sans date ni durée. |
+| D12 | **Plafond de coût : 1 € par compte et par jour.** Au-delà, l'IA propose « Écrire au fondateur ». |
 
 **Hypothèse (Thierry n'a pas tranché — à confirmer) :**
 - H2 — Découpage des lots du §6.
@@ -83,7 +84,8 @@ Lecture des tickets : **fondateur seul**, par la même garde que l'espace fondat
 
 ## 7. Coût et garde-fous
 
-- Plafond **par compte et par jour**, et plafond **mensuel global** ; au-delà, l'IA propose « Écrire au fondateur ».
+- Plafond **1 € par compte et par jour** (D12), compté sur `aide_messages` ; au-delà, l'IA propose « Écrire au fondateur ».
+- Plafond **mensuel global** : à trancher (§9).
 - Coût en jetons noté par message (`aide_messages`) — lisible dans la console.
 - Anti-abus : l'aide ne répond qu'aux questions sur HôteSmart ; le reste est poliment refusé.
 - Modèle : N1 et N2 sur le modèle rapide déjà utilisé (Haiku) ; N3 éventuellement plus fort — à trancher avec le Labo IA.
@@ -101,7 +103,7 @@ Lecture des tickets : **fondateur seul**, par la même garde que l'espace fondat
 
 ## 9. Questions ouvertes pour Thierry
 
-- Le plafond de coût : Thierry a dit « 1 euro » (20 décembre) — par compte et par jour, par compte et par mois, ou global par mois ?
+- Un plafond mensuel global en plus du plafond par compte, comme filet — oui ou non, et à combien ?
 
 ## 10. Les repères de surlignage — convention commune à tous les fils
 
