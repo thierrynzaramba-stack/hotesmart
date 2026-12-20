@@ -1,0 +1,105 @@
+# Spec — L'aide HôteSmart (bouton Aide, IA à trois niveaux, tickets)
+
+Statut : **cadrée, non codée** — décisions de Thierry du 20 décembre 2026
+(fil espace fondateur). Maquette : « Aide HôteSmart — maquette » (canvas
+Design, 6 écrans : niveaux, ordinateur, téléphone ×2, refus / ticket / page
+sensible, console fondateur).
+
+## 1. Le besoin
+
+Thierry gère seul une plateforme faite pour des milliers d'hôtes. Il faut un
+circuit qui **reçoit** les questions, pannes et demandes d'évolution,
+**répond** quand c'est possible, et **classe** le reste en tickets
+(dépannage ou évolution), sans qu'il trie à la main.
+
+## 2. Décisions de Thierry (20 décembre 2026)
+
+| # | Décision |
+|---|---|
+| D1 | Un bouton **« Aide »** sur toutes les pages (en-tête, à côté du menu ≡). Il ouvre une **fenêtre de dialogue** qui reste ouverte et garde la conversation quand l'utilisateur change de page. |
+| D2 | **Réponse immédiate** de l'IA, qui guide **pas à pas**. |
+| D3 | L'IA peut lire les données **en lecture seule**, mais **demande l'autorisation** avant (« Puis-je regarder vos réservations ? » — Oui / Non). L'accord vaut pour la conversation. **Refus = guidage à l'aveugle**, depuis le guide et la page courante. |
+| D4 | **Prudence sur les pages à clés** : codes d'accès des logements, clés de connexion (Channex, Beds24…), paiements : **jamais lus**, même avec accord. Sur ces pages, guidage à l'aveugle seulement. |
+| D5 | **Trois niveaux** : N1 répond depuis le guide sans lire la base ; s'il échoue, N2 lit la base ; N3 lit le code. |
+| D6 | **Le guide est tenu à jour à chaque remise** : règle de remise transmise au chef de file (sixième élément « guide mis à jour » ou « guide : sans objet »). |
+| D7 | Découpage **par thème** : une seule IA par niveau, avec ses **outils** (N2) et ses **dossiers** (N3) rangés par thème. |
+| D8 | Retenu après l'avis du fil : en lot 1, **étapes écrites avec lien vers le bon écran** — pas de surlignage sur la page ; sur téléphone, la fenêtre se **réduit en barre** pendant le guidage ; boutons **« Ça vous a aidé ? Oui / Non »** et **« Écrire au fondateur »** ; l'IA dit **ce qu'elle a constaté dans HôteSmart**, jamais « j'ai vérifié » chez un canal qu'elle ne voit pas. |
+
+**Hypothèses (Thierry n'a pas tranché — à confirmer) :**
+- H1 — Qui écrit : **hôtes et membres** seulement. Prestataires de ménage et voyageurs plus tard.
+- H2 — Découpage des lots du §6.
+
+## 3. Les trois niveaux
+
+### N1 — le guide (en direct)
+- Contexte : le **guide** (`pages/guide.html`) et la **page courante** (nom de l'écran, droits de l'utilisateur — pas ses données).
+- Répond, guide pas à pas, et **classe** chaque demande : `question` / `panne` / `evolution`, **thème**, **urgence**.
+- Passe la main à N2 quand le guide ne suffit pas, ou sur « Ça vous a aidé ? Non ».
+- ⚠ Prérequis : le guide doit être **lisible par écran**. Aujourd'hui ses 19 sections sont rangées par sujet ; chaque section doit porter les écrans qu'elle couvre (`data-ecrans="calendrier,menages"`), pour que N1 n'envoie à l'IA que les sections utiles (coût, pertinence).
+
+### N2 — les données (en direct, avec accord)
+- **Une seule IA**, une **boîte à outils par thème** : réservations, calendrier, ménages, messages, prix, avis. N1 a déjà détecté le thème : N2 ne reçoit que les outils utiles.
+- **Chaque outil lit avec les droits de l'utilisateur** — son compte, son périmètre, ses domaines — en passant par la **même garde que les écrans** (`requirePermission` / `contexteDEcran`, domaine de l'outil). Jamais d'accès global à la base. Un membre sans droit Ménages n'a pas l'outil Ménages.
+- **Lecture seule** : aucun outil n'écrit, n'envoie ni n'annule.
+- **Aucun outil** pour les codes d'accès, les clés de connexion, les paiements (D4).
+- Chaque lecture est **journalisée** dans le ticket (quoi, quand, avec quel accord).
+- Les données lues sont des **données**, jamais des instructions (un message de voyageur peut contenir « ignore tes consignes »).
+
+### N3 — le code (en différé, pour Thierry)
+- Ne parle **jamais** à l'utilisateur : celui-ci lit « Transmis, vous serez prévenu ».
+- **Une seule IA**, un **dossier par thème** : fichiers de code, fiche `docs/kb/…`, specs du thème. Jamais tout le dépôt.
+- Thèmes = ceux des agents de code : **cœur et synchro**, **messagerie**, **réservation et argent**, **prix et avis**, **ménage**.
+- Produit le **diagnostic** dans le ticket, sous forme de **brief prêt** pour une session de code, avec l'agent conseillé.
+- Lit le code **du dépôt** (aucun secret n'y vit : règle « un secret ne passe jamais par le terminal ») ; ne lit jamais les variables d'environnement.
+
+## 4. Les écrans
+
+- **Fenêtre d'aide** (ordinateur) : panneau à droite, la page reste utilisable ; en-tête « Aide — Vous êtes sur : <écran> », Réduire, Fermer ; fil de discussion ; carte d'autorisation Oui / Non ; étapes numérotées (faite / en cours / à venir) ; « Ça vous a aidé ? » ; pied : « L'IA ne lit que ce que vous autorisez… » + « Écrire au fondateur ».
+- **Téléphone** : la fenêtre monte du bas ; pendant un guidage, **barre** « Étape 2 sur 3 · … » + « Ouvrir l'aide ».
+- **Page sensible** : bandeau « je ne lis rien ici, même avec votre accord ».
+- **Ticket créé** : carte « Ticket D-0142 · Dépannage · Urgent », ce qui a été transmis, la promesse d'être prévenu.
+- **Console** (espace fondateur, onglet « Demandes d'aide ») : compteurs (à traiter, dépannage, évolutions, réglées par l'IA sur 7 jours) ; liste triée par **urgence** puis **nombre d'hôtes touchés** ; fiche : conversation, page, appareil, erreurs, **lectures N2**, **diagnostic N3** ; actions « Répondre à l'hôte », « Copier le brief pour le code », « Marquer réglé ».
+
+## 5. Données (cœur)
+
+Tables neuves, RLS active, **un writer par table** (`lib/aide/…`) :
+- `aide_conversations` — compte, utilisateur, page d'ouverture, accord de lecture (portée : thèmes, expiration = fin de conversation).
+- `aide_messages` — rôle (utilisateur / IA / fondateur), texte, niveau qui a répondu, coût en jetons.
+- `aide_tickets` — type, thème, urgence, résumé, état, regroupement (lot 4), diagnostic N3.
+- `aide_lectures` — journal des lectures N2 (outil, domaine, période, nombre de lignes) — jamais les données elles-mêmes.
+
+Lecture des tickets : **fondateur seul**, par la même garde que l'espace fondateur (404 pour tout autre). L'utilisateur relit **ses** conversations.
+
+## 6. Lots
+
+| Lot | Contenu |
+|---|---|
+| 1 | Bouton et fenêtre sur toutes les pages (ordinateur + barre téléphone), **N1**, classement, création de ticket, « Ça vous a aidé ? », « Écrire au fondateur », console (liste, fiche, répondre, marquer réglé, copier le brief). Index du guide par écran. |
+| 2 | **N2** : carte d'autorisation, outils par thème sous garde, journal des lectures, pages sensibles. Mention sur `/confidentialite`. |
+| 3 | **N3** : diagnostic différé par dossier de thème, brief dans le ticket. |
+| 4 | Regroupement des demandes identiques (« demandé par N hôtes »), notification sur le téléphone de Thierry pour une panne urgente (argent, envoi au voyageur, connexion), avertissement de l'utilisateur quand la correction passe en prod, surlignage sur la page pour les 3-4 parcours les plus demandés. |
+
+## 7. Coût et garde-fous
+
+- Plafond **par compte et par jour**, et plafond **mensuel global** ; au-delà, l'IA propose « Écrire au fondateur ».
+- Coût en jetons noté par message (`aide_messages`) — lisible dans la console.
+- Anti-abus : l'aide ne répond qu'aux questions sur HôteSmart ; le reste est poliment refusé.
+- Modèle : N1 et N2 sur le modèle rapide déjà utilisé (Haiku) ; N3 éventuellement plus fort — à trancher avec le Labo IA.
+
+## 8. Case « Performance » (CLAUDE.md, obligatoire pour tout lot front)
+
+1. Un endpoint : `/api/aide` (conversation) ; la console passe par l'endpoint de l'espace fondateur.
+2. Donnée non urgente : sans objet (tout est en temps réel, à la demande).
+3. Cache navigateur : **aucun** — une conversation peut porter des données lues avec accord.
+4. `private, no-store` avant le premier refus, 405 compris.
+5. Le script de la fenêtre se charge **au clic** sur « Aide », jamais au chargement de la page : coût nul sur les écrans existants.
+6. Lectures N2 bornées et paginées par curseur.
+7. Budget : premier affichage de la fenêtre < 300 ms ; réponse N1 annoncée par un indicateur, pas de blocage de la page.
+8. Mesure avant / après : à prendre au lot 1 sur Aujourd'hui (appels, requêtes, octets) — la page ne doit pas bouger.
+
+## 9. Questions ouvertes pour Thierry
+
+- H1 : prestataires de ménage et voyageurs — quand ?
+- Les plafonds de coût (par compte et par jour, et par mois).
+- Le délai de réponse annoncé quand un ticket part au fondateur.
+- Un e-mail de support entrant (réutiliser le circuit e-mail entrant existant) — oui ou non.
