@@ -240,7 +240,12 @@ fondateur »), branche `aide-reperes-cle-interdits`, partie de main
 branche et plage nommés dans le brief, plage
 `d6cb4148edc342bc682883c1e3def058b50fc191..d82d503486e52e5ea420b20132060ac3060db977`
 (un commit ; fichiers du diff : `lib/aide/reperes.js`,
-`tests/aide-reperes.test.js`, les seuls qu'elle cite comme constats). Aucun
+`tests/aide-reperes.test.js`). La review a rendu l'arbre et le SHA lus
+(`d82d5034`, arbre propre). Ses constats portent sur ces deux fichiers ;
+les autres fichiers qu'elle cite le sont comme MESURES (pages et applis où
+elle a cherché des champs d'affichage, catalogues de staging) ou, pour
+`shared/aide/reperes/README.md`, comme suite à donner au constat 4 — pas
+comme défauts de leur code. Aucun
 constat de sécurité ni de défaut ; quatre mineurs, corrigés sans seconde
 review par `ccbeece5a2f8848c665699792204e12d854e7399` :
 
