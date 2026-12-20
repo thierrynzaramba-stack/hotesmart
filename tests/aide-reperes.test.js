@@ -156,3 +156,16 @@ test('le HTML d\'un gabarit imbriqué dans une expression reste lu : ses repère
   const p = verifier({ catalogues: [CAT([{ id: 'calendrier.a', libelle: 'a' }, { id: 'calendrier.b', libelle: 'b', cle: 'bien' }])], sources: [SRC(source)] })
   assert.deepEqual(p, [])
 })
+
+test('une clé qui lit un texte affiché ou une personne est refusée (label, titre, adresse, voyageur…)', () => {
+  // Constat 7 de la revue du fil logements (20 décembre 2026) : `${p.label}`
+  // portait le nom d'une prestataire et passait le contrôle.
+  const avec = (expr) => verifier({ catalogues: [CAT([{ id: 'calendrier.a', libelle: 'a' }])], sources: [SRC(`<b data-aide="calendrier.a" data-aide-cle="${expr}">`)] })
+  for (const expr of ['${p.label}', '${esc(p.label)}', '${b.libelle}', '${r.titre}', '${o.title}', '${m.texte}', '${el.textContent}', '${l.adresse}', '${b.address}', '${r.voyageur}', '${r.guestId}', '${c.client}']) {
+    assert.ok(avec(expr).some(x => /clé TECHNIQUE/.test(x)), expr)
+  }
+  // Les formes posées aujourd'hui sur main et staging restent permises.
+  for (const expr of ['${esc(bien.id)}|${esc(iso)}', '${ref}|${jour}', '${esc(String(l.bienId))}|${esc(String(l.date))}', '${ech(m.periode)}', '${n.date}', '${i + 1}', '${cle}', '${o}', '${v}', '12']) {
+    assert.deepEqual(avec(expr), [], expr)
+  }
+})
