@@ -3711,7 +3711,7 @@
   "connexion.se_connecter": "Se connecter",
   "connexion.oublie": "Mot de passe oublié ?",
   "connexion.err_identifiants": "E-mail ou mot de passe incorrect.",
-  "connexion.err_non_valide": "Votre adresse e-mail n’est pas encore validée. Cliquez sur le lien de l’e-mail de confirmation, puis reconnectez-vous.",
+  "connexion.err_non_valide": "Votre adresse e-mail n’est pas encore validée. Cliquez sur le lien de l’e-mail de confirmation, puis connectez-vous.",
   "connexion.prenom": "Prénom",
   "connexion.ph_prenom": "Thierry",
   "connexion.nom": "Nom",
@@ -3733,7 +3733,7 @@
   "connexion.creer": "Créer mon compte",
   "connexion.err_nom": "Prénom et nom requis.",
   "connexion.err_biens": "Indiquez le nombre de biens (min. 1).",
-  "connexion.err_mdp_faible": "Ce mot de passe est trop faible. Choisissez-en un plus long.",
+  "connexion.err_mdp_faible": "Ce mot de passe n’est pas accepté : choisissez-en un plus long et plus varié.",
   "connexion.err_email_invalide": "Cette adresse e-mail n’est pas valide.",
   "connexion.err_trop_tentatives": "Trop de tentatives. Réessayez dans quelques minutes.",
   "connexion.err_inscription": "L’inscription n’a pas abouti. Réessayez dans un instant.",
@@ -3741,5 +3741,9 @@
   "connexion.envoye_texte": "Un e-mail de confirmation a été envoyé à {email}. Cliquez sur le lien qu’il contient pour activer votre compte, puis connectez-vous.",
   "connexion.envoye_aide": "Pas reçu ? Regardez dans vos courriers indésirables.",
   "connexion.retour_connexion": "Retour à la connexion",
-  "connexion.confidentialite": "Politique de confidentialité"
+  "connexion.confidentialite": "Politique de confidentialité",
+  "connexion.titre_onglet": "HôteSmart — Connexion",
+  "connexion.err_champs": "Indiquez votre e-mail et votre mot de passe.",
+  "connexion.err_connexion": "La connexion n’a pas abouti. Réessayez dans un instant.",
+  "connexion.err_compte_existe": "Un compte existe déjà avec cette adresse. Connectez-vous, ou utilisez « Mot de passe oublié »."
 }

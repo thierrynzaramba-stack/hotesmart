@@ -27,7 +27,7 @@ Tout est **conservé**, sauf mention.
 | Contrôles : prénom et nom requis ; nombre de biens ≥ 1 | conservés |
 | Lien « Politique de confidentialité », hors des deux formulaires (Play Store) | conservé |
 | Erreur de connexion unique « Email ou mot de passe incorrect » | conservé ; **ajout** : une adresse pas encore validée reçoit son propre message |
-| Erreur d'inscription = message anglais de Supabase | **traduit** pour les cas connus (mot de passe trop court, adresse invalide, trop de tentatives), repli sur un message générique |
+| Erreur d'inscription = message anglais de Supabase | **traduit** pour les cas connus (mot de passe refusé, adresse invalide, compte existant, trop de tentatives), repli sur un message générique ; e-mail ou mot de passe vide contrôlé par la page |
 | Boutons « Se connecter » et « Créer mon compte » | conservés ; **ajout** : figés pendant l'envoi (un double clic envoyait deux e-mails) |
 | Inscription réussie → redirection | **conservé si une session est ouverte** ; sans session (e-mail à valider) → **message de confirmation** (§3) |
 
@@ -43,7 +43,9 @@ Affiché à la place des onglets et des formulaires :
   saisi.
 
 ⚠ Supabase ne dit pas si l'adresse avait déjà un compte (protection contre
-l'énumération) : le message est le même dans ce cas. C'est voulu.
+l'énumération) : le message est le même dans ce cas. **Et dans ce cas, aucun
+e-mail ne part** (review §7, constat 4) : la phrase à ajouter pour ne pas
+laisser l'hôte dans une impasse est **soumise à Thierry** (§8).
 
 ## 4. Case performance
 
@@ -60,7 +62,18 @@ l'énumération) : le message est le même dans ce cas. C'est voulu.
 6. Lecture tronquée à 1000 lignes : **sans objet**.
 7. Budget : la page ne lit aucune donnée, son seul coût est le premier
    chargement des fichiers V5 (mesure au point 8). Les libellés apparaissent
-   quand le dictionnaire est arrivé, comme sur les autres pages V5.
+   quand le dictionnaire est arrivé, comme sur les autres pages V5. Le
+   dictionnaire part d'un script classique, avant le module et ses imports
+   (Supabase sur un CDN) : il ne les attend pas (review §7, constat 2).
+   ⚠ **Sans le moteur de traduction** (`/shared/i18n/i18n.js` absent), les
+   libellés restent vides, comme sur toutes les pages V5 ; les gestes, eux,
+   marchent (un test le tient). Ce fichier est servi par le même déploiement
+   que la page : s'il manque, c'est le site entier qui est cassé. Pas de
+   secours propre à cette page.
+   ⚠ **La police vient de Google Fonts**, comme sur toutes les pages V5 :
+   l'adresse IP du visiteur part chez Google dès cette page, avant toute
+   connexion. La politique de confidentialité le couvre (« certaines
+   pages »).
 8. Mesure avant / après (navigateur sans cache, réseau du site seul,
    Supabase et la police Google à part ; 20 décembre 2026) :
 
@@ -85,3 +98,126 @@ cibles de 44 px (`--control`). Rien à reporter.
 La page est **avant connexion** : elle n'est pas dans `lib/aide/ecrans.js`,
 n'a pas de fenêtre d'aide, et `pages/guide.html` n'a pas de section
 inscription. Aucun `data-aide` à poser.
+
+## 7. Review du 20 décembre 2026 (sous-agent, texte intégral)
+
+Plage relue : `d6cb4148edc342bc682883c1e3def058b50fc191..d2cc723f66490ea24848f26f7ce4c9a1559230ee`,
+arbre `/home/claude/hs-inscr`, branche `inscription-v5`. Aucun constat de
+sécurité : les correctifs passent sans nouvelle review (CLAUDE.md, « UNE
+REVIEW PAR COMMIT »). Texte rendu par la review, sans retouche :
+
+> Arbre lu : `/home/claude/hs-inscr`, branche `inscription-v5`, HEAD `d2cc723f66490ea24848f26f7ce4c9a1559230ee`. Plage relue : `d6cb4148edc342bc682883c1e3def058b50fc191..d2cc723f66490ea24848f26f7ce4c9a1559230ee`. Je n'ai modifié aucun fichier de l'arbre ; `git status` ne montre que `node_modules`, qui était déjà là.
+>
+> Pas de constat de SÉCURITÉ bloquant. J'ai trouvé 4 défauts fonctionnels, 1 défaut d'accessibilité, un point de texte à trancher par Thierry et 6 mineurs.
+>
+> ## Constats
+>
+> **1. Défaut (risque de sécurité pour plus tard)** — `pages/login.html:79`, `:93`, `:224-233`, `:292`
+> - **Problème :** les deux `<form>` envoient le formulaire par le navigateur tant que le module n'a pas posé ses écouteurs `submit`. Or ces écouteurs sont posés après `await getSession()`.
+> - **Scénario :** un hôte revient après une pause et son jeton a expiré. Sur un réseau faible, `getSession` réessaie pendant environ 30 s (commentaire de `shared/supabase.js`). Pendant ce temps, il appuie sur Entrée ou sur « Se connecter » : la page se recharge en `/pages/login.html?`. Le `next`, le `mode` et la saisie sont perdus. Je l'ai vérifié dans jsdom : `defaultPrevented = false`, et jsdom tente `requestSubmit`.
+> - **Si `getSession` lève** (cas prévu par `tests/login-mode-signup.test.js`), chaque envoi recharge la page. Avant le lot, le clic ne faisait rien.
+> - **Pas de fuite aujourd'hui :** aucun champ n'a d'attribut `name`. Mais le jour où on en ajoute un (c'est courant pour les gestionnaires de mots de passe), l'e-mail et le mot de passe partent dans l'URL : historique du navigateur et journaux Vercel.
+> - **Correction :** poser les écouteurs `submit` des deux formulaires (ainsi que « Autre » et « Retour ») entre le bloc `mode=signup` et `await getSession()`. L'ordre de la dette 175 est conservé, et le test reste vert puisqu'il ne vérifie que la levée. Ajouter un test : `getSession` en attente, l'envoi doit être `defaultPrevented`.
+>
+> **2. Défaut** — `pages/login.html:156-161`, et tous les éléments `data-i18n`
+> - **(a) Le chargement n'est pas parallèle.** Le commentaire annonce un dictionnaire chargé « en parallèle ». En réalité, `I18n.init()` est dans le module, qui ne s'exécute qu'après ses imports (supabase-js sur cdn.jsdelivr.net, puis `config.js`). Les dictionnaires partent donc après eux, et la carte reste sans libellés pendant tout ce temps. La mesure du §4.8 de la spec met « Supabase à part », alors que Supabase est sur le chemin d'affichage des libellés.
+> - **(b) Si `i18n.js` manque ou si `init()` échoue**, la page n'est pas « encore utilisable » :
+>   - onglets, libellés, boutons et lien « Mot de passe oublié » sont vides ;
+>   - le lien vers la politique de confidentialité est vide, donc invisible (exigence Play Store) ;
+>   - les erreurs affichent la clé brute, par exemple `connexion.err_identifiants` ;
+>   - la confirmation affiche `connexion.envoye_texte` sans l'adresse (vérifié dans jsdom).
+> - **Cas partiel :** navigateur en anglais, `en.json` en échec après `fr.json`. `apply()` n'est jamais appelé, donc les libellés restent vides.
+> - L'ancienne page restait lisible sans i18n.
+> - **Correction :**
+>   - démarrer `init()` dans un `<script>` classique juste après `i18n.js` (`window.hsI18n = window.I18n ? I18n.init().catch(()=>{}) : Promise.resolve()`) et le lire dans le module ;
+>   - dans le `catch`, appeler `I18n.apply()` pour couvrir le cas partiel ;
+>   - pour l'absence totale du moteur, faire trancher par Thierry : documenter dans la spec §4, ou prévoir un secours minimal ;
+>   - corriger le commentaire.
+>
+> **3. Défaut** — `pages/login.html:264`
+> - **Problème :** `validation_failed` est traduit en « adresse invalide ». Or Supabase Auth (`signup.go`, `validateSignupParams`) renvoie `validation_failed` pour un mot de passe vide, et le vérifie avant l'e-mail.
+> - **Scénario :** l'hôte oublie le mot de passe et lit « Cette adresse e-mail n'est pas valide. » (reproduit dans jsdom).
+> - **Correction :** contrôler côté page que l'e-mail et le mot de passe ne sont pas vides, avec des clés dédiées. Renvoyer `validation_failed` vers le message générique.
+>
+> **4. Défaut, à trancher par Thierry** — `shared/i18n/{fr,en,es}.json:3741-3742`, `docs/specs/spec-inscription-v5.md:45-46`
+> - **Problème :** quand la validation de l'adresse est active et que le compte existe déjà et est validé, Supabase rend un utilisateur factice et n'envoie **aucun** e-mail. Dans le code (`signup.go`), la branche `UserExistsError` journalise puis rend `obfuscatedSignupUser`, sans `sendConfirmation`.
+> - **Scénario :** un hôte a oublié qu'il avait un compte. La page lui dit « un e-mail a été envoyé », puis « regardez dans vos indésirables ». C'est une impasse.
+> - **Correction :** garder la protection contre l'énumération sans promettre d'e-mail. Par exemple, compléter l'aide : « Vous avez déjà un compte avec cette adresse ? Connectez-vous ou utilisez « Mot de passe oublié ». » Préciser ce cas au §3 de la spec.
+>
+> **5. Défaut d'accessibilité** — `pages/login.html:39`
+> - **Problème :** `.cnx input:focus { outline: none }` s'applique aussi aux 8 cases à cocher, et `border-color` n'a aucun effet sur une case native. Le focus clavier y devient invisible (WCAG 2.4.7).
+> - **Correction :** limiter la règle aux champs texte listés ligne 34, et ajouter `.cnx-attente input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px }`.
+>
+> **6. Mineur** — `pages/login.html:241-253` et `:312-335`
+> - **Navigation :** le `finally` réactive le bouton même quand la page est en train de partir vers la destination. Un second clic relance `signIn` ou `signUp`. Dans le cas « session rendue », un second `signUp` fait clignoter une erreur.
+> - **Appel qui lève :** si l'appel lève (stockage ou verrou), le bouton est bien rétabli, mais aucun message ne s'affiche et la promesse rejetée n'est pas traitée (vérifié dans jsdom).
+> - **Correction :** ne réactiver le bouton que dans les branches d'erreur, et ajouter un `catch` qui affiche un message générique.
+>
+> **7. Mineur** — `pages/login.html:262-267`, `shared/i18n/*.json:3736`
+> - **Erreurs non traduites :** `user_already_exists` (cas où la validation de l'adresse est désactivée, c'est-à-dire la branche « session » que le lot garde) et `signup_disabled` affichent « Réessayez dans un instant », ce qui ne sert à rien. L'ancienne page affichait « User already registered ».
+> - **Mot de passe faible :** `err_mdp_faible` ne donne plus la longueur minimale, que l'ancien message de Supabase indiquait (« at least 6 characters »). Il dit aussi « plus long » alors que `weak_password` peut venir d'un manque de types de caractères ou d'un mot de passe compromis (`error.reasons`).
+> - **Correction :** ajouter une clé pour le compte existant, et indiquer le minimum dans le message.
+>
+> **8. Mineur, accessibilité** — `pages/login.html:74-77`, `:118-119`, `:138`, `:27-28`, `:41`
+> - Les onglets n'ont ni `aria-controls` / `tabpanel`, ni navigation aux flèches.
+> - Le texte d'un onglet inactif (`--muted` sur `--line`) est à environ 4,1:1, sous le seuil de 4,5:1.
+> - Le titre du groupe de cases est un `<label>` sans champ associé : un `fieldset` / `legend` conviendrait mieux.
+> - La section de confirmation est à la fois `role="status"` et reçoit le focus, donc risque de double annonce.
+> - La page n'a pas de `h1` à l'état normal.
+> - Les lignes de cases font 36 px, alors que la spec §5 annonce des cibles de 44 px.
+>
+> **9. Mineur** — `pages/login.html:104`, `:34-38`
+> - **Gestionnaire de mots de passe :** `reg-email` devrait avoir `autocomplete="username"`, pour que le gestionnaire associe l'adresse au nouveau mot de passe.
+> - **Zoom iPhone :** les champs en 15 px déclenchent le zoom de Safari au focus. Ce n'est pas une régression (l'ancienne page était en 13 px), mais 16 px corrigerait.
+>
+> **10. Mineur** — `pages/login.html:8-9`, `:6`
+> - **Google Fonts :** la page d'entrée publique charge maintenant Google Fonts, donc transmet l'adresse IP à Google avant toute connexion. C'est couvert par la page de confidentialité (« certaines pages »), mais la spec §4 ne le mentionne pas.
+> - **Titre :** l'onglet du navigateur affiche « HôteSmart » au lieu de « HôteSmart — Connexion ».
+>
+> **11. Mineur, traductions** — `shared/i18n/*.json`
+> - En espagnol, le placeholder `usted@email.com` sonne bizarrement ; proposer `nombre@ejemplo.com`.
+> - « reconnectez-vous » / « log in again » ne convient pas : l'hôte n'a jamais été connecté. Écrire « connectez-vous » / « log in ».
+> - `attente_autre` sert aussi d'`aria-label` et garde son « : ».
+> - `err_non_valide` ne propose aucun renvoi si le lien a expiré (`supabase.auth.resend`). Proposition à soumettre à Thierry.
+>
+> **12. Mineur** — `pages/login.html:233-335`
+> - **Problème :** aucun test ne couvre les nouveaux comportements :
+>   - session rendue → redirection, ou pas de session → message ;
+>   - `email_not_confirmed` ;
+>   - la correspondance des codes d'erreur ;
+>   - le bouton figé puis rétabli ;
+>   - le `preventDefault`.
+> - **Correction :** ajouter ces cas dans `tests/login-mode-signup.test.js`, qui exécute déjà le module entier, avec une contre-épreuve sur l'ancien code.
+>
+> ## Ce qui tient, point par point
+>
+> - **Sécurité :** `destination()` est inchangé. Les 3 navigations passent par `APRES_CONNEXION`. Aucun `innerHTML` : l'adresse saisie va par `textContent`, et `t()` remplace les variables sans réinterpréter le texte. Aucun mot de passe n'est affiché ni journalisé. Le comportement avec ou sans session est correct (vérifié dans jsdom). Seul risque : le défaut latent du constat 1.
+> - **Non-régression :**
+>   - les `id`, les 8 valeurs de cases et les métadonnées de `signUp` sont identiques ;
+>   - les contrôles prénom/nom et nombre de biens sont conservés ;
+>   - l'ordre onglets → `mode=signup` → `getSession` est respecté ;
+>   - le lien `/confidentialite` est hors des formulaires et reste visible sur l'écran de confirmation ;
+>   - le lien « Mot de passe oublié » est présent.
+> - **Codes Supabase :** `email_not_confirmed` n'est renvoyé qu'après un mot de passe juste, donc pas d'énumération. La version 2.118 de supabase-js expose bien `error.code`.
+> - **Règles V5 :** aucun hexa, aucun texte en dur, icône uniquement par `<use>`. `[hidden]` est cohérent : `!important` dans `theme.css` et `ui.css`. Les 41 clés `connexion.*` sont identiques en fr/en/es, toutes utilisées, sans doublon.
+> - **Tests lancés :** les 7 fichiers qui touchent la connexion : 229/229. Les 6 fichiers qui balaient toutes les pages, i18n compris : 94/94. `scripts/i18n-check.js` passe. La suite complète n'a pas fini en 10 minutes : son compte n'est **pas** mesuré.
+>
+> Sources externes consultées pour les codes d'erreur : `supabase/auth` sur GitHub, branche master, fichiers `internal/api/signup.go` et `token.go`.
+
+## 8. Suite donnée à la review
+
+| Constat | Suite |
+|---|---|
+| 1 — envois avant `getSession` | **corrigé** : les écouteurs `submit`, « Autre » et « Retour » sont posés avant la lecture de la session ; test `tests/login-inscription-v5.test.js` (session en attente, session qui lève) |
+| 2a — dictionnaire après les imports | **corrigé** : `I18n.init()` part d'un script classique (`window.hsI18nPret`) |
+| 2b — échec du dictionnaire | **corrigé** pour l'échec partiel (`apply()` dans le `catch`, le français s'affiche) ; absence totale du moteur **documentée** au §4.7 |
+| 3 — `validation_failed` | **corrigé** : e-mail et mot de passe vides contrôlés par la page (`connexion.err_champs`), `validation_failed` → message générique |
+| 4 — compte existant, aucun e-mail | **soumis à Thierry** (texte à ajouter sur l'écran de confirmation) |
+| 5 — focus des cases | **corrigé** : la règle de focus ne vise que les champs texte (`.cnx-saisie`), contour visible au clavier sur les cases |
+| 6 — bouton réactivé pendant la navigation ; appel qui lève | **corrigé** : bouton figé quand la page part ; `catch` avec message (`connexion.err_connexion`, `connexion.err_inscription`) |
+| 7 — `user_already_exists` ; mot de passe faible | **corrigé** : `connexion.err_compte_existe` ; message « pas accepté : plus long et plus varié ». La longueur minimale n'est pas écrite : c'est un réglage du projet Supabase, qui peut changer |
+| 8 — accessibilité | **corrigé** : `aria-controls` / `tabpanel`, onglet inactif en `--ink`, `fieldset` / `legend`, plus de `role=status` sur le bloc qui reçoit le focus, `h1` sur la marque (le titre de confirmation devient `h2`), lignes de cases à 44 px. **Non fait** : navigation aux flèches entre les deux onglets (mineur) |
+| 9 — `autocomplete`, zoom iPhone | **corrigé** : `username` sur l'e-mail d'inscription, champs en 16 px |
+| 10 — Google Fonts, titre de l'onglet | **documenté** au §4.7 ; titre traduit (`connexion.titre_onglet`) |
+| 11 — traductions | **corrigé** : `nombre@ejemplo.com`, « connectez-vous » / « log in » / « inicie sesión », champ « Autre » nommé par `aria-labelledby`. **Renvoi du lien de confirmation** : soumis à Thierry |
+| 12 — tests | **corrigé** : `tests/login-inscription-v5.test.js`, 14 tests. Contre-épreuve hors de l'arbre (`git archive`) : sur `d2cc723f` (avant la review) 7 rouges, exactement les tests des constats 1, 3, 6, 7 ; sur `d6cb4148` (avant le lot) 13 rouges sur 14 |

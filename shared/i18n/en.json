@@ -3711,7 +3711,7 @@
   "connexion.se_connecter": "Log in",
   "connexion.oublie": "Forgot your password?",
   "connexion.err_identifiants": "Incorrect email or password.",
-  "connexion.err_non_valide": "Your email address has not been confirmed yet. Click the link in the confirmation email, then log in again.",
+  "connexion.err_non_valide": "Your email address has not been confirmed yet. Click the link in the confirmation email, then log in.",
   "connexion.prenom": "First name",
   "connexion.ph_prenom": "Thierry",
   "connexion.nom": "Last name",
@@ -3733,7 +3733,7 @@
   "connexion.creer": "Create my account",
   "connexion.err_nom": "First and last name are required.",
   "connexion.err_biens": "Enter the number of properties (min. 1).",
-  "connexion.err_mdp_faible": "This password is too weak. Choose a longer one.",
+  "connexion.err_mdp_faible": "This password is not accepted: choose a longer, more varied one.",
   "connexion.err_email_invalide": "This email address is not valid.",
   "connexion.err_trop_tentatives": "Too many attempts. Try again in a few minutes.",
   "connexion.err_inscription": "Sign-up did not go through. Try again in a moment.",
@@ -3741,5 +3741,9 @@
   "connexion.envoye_texte": "A confirmation email has been sent to {email}. Click the link it contains to activate your account, then log in.",
   "connexion.envoye_aide": "Not received? Check your spam folder.",
   "connexion.retour_connexion": "Back to log in",
-  "connexion.confidentialite": "Privacy policy"
+  "connexion.confidentialite": "Privacy policy",
+  "connexion.titre_onglet": "HôteSmart — Log in",
+  "connexion.err_champs": "Enter your email and password.",
+  "connexion.err_connexion": "Log-in did not go through. Try again in a moment.",
+  "connexion.err_compte_existe": "An account already exists with this address. Log in, or use “Forgot your password?”."
 }

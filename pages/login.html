@@ -22,31 +22,35 @@
   .cnx { width: 100%; max-width: 420px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); padding: var(--gap-l); display: flex; flex-direction: column; gap: var(--gap-m); }
   .cnx-tete { display: flex; align-items: center; gap: 12px; }
   .cnx-tete img { width: 40px; height: 40px; flex: none; }
-  .cnx-marque { font-size: var(--fs-h2); font-weight: var(--fw-black); letter-spacing: var(--tracking-tight); }
+  .cnx-marque { margin: 0; font-size: var(--fs-h2); font-weight: var(--fw-black); letter-spacing: var(--tracking-tight); }
   .cnx-sous { color: var(--muted); font-size: var(--fs-small); margin-top: 2px; }
   .cnx-onglets { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-pill); background: var(--line); }
-  .cnx-onglets .tab { flex: 1; justify-content: center; border: 0; background: transparent; color: var(--muted); }
+  .cnx-onglets .tab { flex: 1; justify-content: center; border: 0; background: transparent; color: var(--ink); }
   .cnx-onglets .tab.active { background: var(--ink); color: var(--on-ink); font-weight: var(--fw-semibold); }
   .cnx-form > * + * { margin-top: 14px; }
   .cnx-champ { display: flex; flex-direction: column; gap: 6px; }
   .cnx-champ > label { font-size: var(--fs-small); font-weight: var(--fw-semibold); }
   .cnx-facultatif { color: var(--muted); font-weight: var(--fw-regular); }
-  .cnx input[type="email"], .cnx input[type="password"], .cnx input[type="text"], .cnx input[type="number"] {
+  /* 16 px : en dessous, Safari sur iPhone zoome la page au toucher d'un champ. */
+  .cnx-saisie {
     width: 100%; min-height: var(--control); padding: 0 12px;
     border: 1px solid var(--border); border-radius: var(--radius-card);
-    background: var(--surface); color: var(--ink); font-size: var(--fs-body);
+    background: var(--surface); color: var(--ink); font-size: 16px;
   }
-  .cnx input:focus { outline: none; border-color: var(--ink); }
-  .cnx-attentes { display: flex; flex-direction: column; gap: 4px; }
-  .cnx-attente { display: flex; align-items: center; gap: 10px; min-height: 36px; font-size: var(--fs-small); cursor: pointer; }
+  .cnx-saisie:focus { outline: none; border-color: var(--ink); }
+  .cnx-groupe { border: 0; margin-inline: 0; margin-bottom: 0; padding: 0; min-width: 0; }
+  .cnx-groupe legend { padding: 0; margin-bottom: 6px; font-size: var(--fs-small); font-weight: var(--fw-semibold); }
+  .cnx-attentes { display: flex; flex-direction: column; }
+  .cnx-attente { display: flex; align-items: center; gap: 10px; min-height: var(--control); font-size: var(--fs-small); cursor: pointer; }
   .cnx-attente input { width: 18px; height: 18px; flex: none; accent-color: var(--ink); cursor: pointer; }
+  .cnx-attente input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   .cnx-msg { border-radius: var(--radius-card); padding: 10px 14px; font-size: var(--fs-small); line-height: 1.5; background: var(--danger-soft); color: var(--danger-ink); }
   .cnx-lien { text-align: center; font-size: var(--fs-small); color: var(--muted); }
   .cnx-lien a { text-decoration: underline; }
   .cnx-envoye { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: var(--gap-s) 0; }
   .cnx-envoye:focus { outline: none; }
   .cnx-envoye .tile-icon { background: var(--ok-soft); color: var(--ok-ink); }
-  .cnx-envoye__titre { font-size: var(--fs-h2); font-weight: var(--fw-bold); }
+  .cnx-envoye__titre { margin: 0; font-size: var(--fs-h2); font-weight: var(--fw-bold); }
   .cnx-envoye__texte { line-height: 1.5; }
   .cnx-envoye__aide { color: var(--muted); font-size: var(--fs-small); }
   .cnx-legal { text-align: center; font-size: var(--fs-caption); color: var(--muted); }
@@ -63,7 +67,7 @@
   <div class="cnx-tete">
     <img src="/shared/logo.svg" alt="">
     <div>
-      <div class="cnx-marque" data-i18n="connexion.marque"></div>
+      <h1 class="cnx-marque" data-i18n="connexion.marque"></h1>
       <div class="cnx-sous" data-i18n="connexion.sous_titre"></div>
     </div>
   </div>
@@ -72,51 +76,51 @@
        une traduction automatique du navigateur changeait « Connexion » et
        inversait les formulaires (tests/login-mode-signup.test.js). -->
   <div class="cnx-onglets" id="onglets" role="tablist">
-    <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="login" data-i18n="connexion.onglet_connexion"></button>
-    <button type="button" class="tab" role="tab" aria-selected="false" data-tab="signup" data-i18n="connexion.onglet_inscription"></button>
+    <button type="button" class="tab active" role="tab" id="onglet-login" aria-controls="form-login" aria-selected="true" data-tab="login" data-i18n="connexion.onglet_connexion"></button>
+    <button type="button" class="tab" role="tab" id="onglet-signup" aria-controls="form-register" aria-selected="false" data-tab="signup" data-i18n="connexion.onglet_inscription"></button>
   </div>
 
-  <form id="form-login" class="cnx-form" style="display:block" novalidate>
+  <form id="form-login" class="cnx-form" role="tabpanel" aria-labelledby="onglet-login" style="display:block" novalidate>
     <div class="cnx-champ">
       <label for="login-email" data-i18n="connexion.email"></label>
-      <input type="email" id="login-email" autocomplete="username" data-i18n-attr="placeholder:connexion.ph_email">
+      <input class="cnx-saisie" type="email" id="login-email" autocomplete="username" data-i18n-attr="placeholder:connexion.ph_email">
     </div>
     <div class="cnx-champ">
       <label for="login-password" data-i18n="connexion.mot_de_passe"></label>
-      <input type="password" id="login-password" autocomplete="current-password">
+      <input class="cnx-saisie" type="password" id="login-password" autocomplete="current-password">
     </div>
     <button type="submit" class="btn btn--primary btn--block btn--lg" id="btn-login" data-i18n="connexion.se_connecter"></button>
     <div class="cnx-msg" id="login-error" role="alert" hidden></div>
     <div class="cnx-lien"><a href="/pages/forgot-password.html" data-i18n="connexion.oublie"></a></div>
   </form>
 
-  <form id="form-register" class="cnx-form" style="display:none" novalidate>
+  <form id="form-register" class="cnx-form" role="tabpanel" aria-labelledby="onglet-signup" style="display:none" novalidate>
     <div class="cnx-champ">
       <label for="reg-first-name" data-i18n="connexion.prenom"></label>
-      <input type="text" id="reg-first-name" autocomplete="given-name" data-i18n-attr="placeholder:connexion.ph_prenom">
+      <input class="cnx-saisie" type="text" id="reg-first-name" autocomplete="given-name" data-i18n-attr="placeholder:connexion.ph_prenom">
     </div>
     <div class="cnx-champ">
       <label for="reg-last-name" data-i18n="connexion.nom"></label>
-      <input type="text" id="reg-last-name" autocomplete="family-name" data-i18n-attr="placeholder:connexion.ph_nom">
+      <input class="cnx-saisie" type="text" id="reg-last-name" autocomplete="family-name" data-i18n-attr="placeholder:connexion.ph_nom">
     </div>
     <div class="cnx-champ">
       <label for="reg-email" data-i18n="connexion.email"></label>
-      <input type="email" id="reg-email" autocomplete="email" data-i18n-attr="placeholder:connexion.ph_email">
+      <input class="cnx-saisie" type="email" id="reg-email" autocomplete="username" data-i18n-attr="placeholder:connexion.ph_email">
     </div>
     <div class="cnx-champ">
       <label for="reg-password" data-i18n="connexion.mot_de_passe"></label>
-      <input type="password" id="reg-password" autocomplete="new-password">
+      <input class="cnx-saisie" type="password" id="reg-password" autocomplete="new-password">
     </div>
     <div class="cnx-champ">
       <label for="reg-company"><span data-i18n="connexion.societe"></span> <span class="cnx-facultatif" data-i18n="connexion.facultatif"></span></label>
-      <input type="text" id="reg-company" autocomplete="organization" data-i18n-attr="placeholder:connexion.ph_societe">
+      <input class="cnx-saisie" type="text" id="reg-company" autocomplete="organization" data-i18n-attr="placeholder:connexion.ph_societe">
     </div>
     <div class="cnx-champ">
       <label for="reg-property-count" data-i18n="connexion.nb_biens"></label>
-      <input type="number" id="reg-property-count" min="1" inputmode="numeric" placeholder="1">
+      <input class="cnx-saisie" type="number" id="reg-property-count" min="1" inputmode="numeric" placeholder="1">
     </div>
-    <div class="cnx-champ" role="group" aria-labelledby="reg-attentes-titre">
-      <label id="reg-attentes-titre" data-i18n="connexion.attentes"></label>
+    <fieldset class="cnx-groupe">
+      <legend data-i18n="connexion.attentes"></legend>
       <div class="cnx-attentes" id="reg-expectations">
         <label class="cnx-attente"><input type="checkbox" value="revenus"><span data-i18n="connexion.attente_revenus"></span></label>
         <label class="cnx-attente"><input type="checkbox" value="ia_voyageurs"><span data-i18n="connexion.attente_ia_voyageurs"></span></label>
@@ -125,19 +129,19 @@
         <label class="cnx-attente"><input type="checkbox" value="calendriers"><span data-i18n="connexion.attente_calendriers"></span></label>
         <label class="cnx-attente"><input type="checkbox" value="gain_temps"><span data-i18n="connexion.attente_gain_temps"></span></label>
         <label class="cnx-attente"><input type="checkbox" value="multi_biens"><span data-i18n="connexion.attente_multi_biens"></span></label>
-        <label class="cnx-attente"><input type="checkbox" value="autre" id="reg-exp-autre"><span data-i18n="connexion.attente_autre"></span></label>
-        <input type="text" id="reg-expectations-other" data-i18n-attr="placeholder:connexion.ph_autre;aria-label:connexion.attente_autre" hidden>
+        <label class="cnx-attente"><input type="checkbox" value="autre" id="reg-exp-autre"><span id="reg-exp-autre-libelle" data-i18n="connexion.attente_autre"></span></label>
+        <input class="cnx-saisie" type="text" id="reg-expectations-other" aria-labelledby="reg-exp-autre-libelle" data-i18n-attr="placeholder:connexion.ph_autre" hidden>
       </div>
-    </div>
+    </fieldset>
     <button type="submit" class="btn btn--primary btn--block btn--lg" id="btn-register" data-i18n="connexion.creer"></button>
     <div class="cnx-msg" id="reg-error" role="alert" hidden></div>
   </form>
 
   <!-- Après une inscription qui attend la validation de l'adresse (pas de
        session rendue par Supabase). Décision de Thierry du 20 décembre 2026. -->
-  <section class="cnx-envoye" id="inscription-envoyee" role="status" tabindex="-1" hidden>
+  <section class="cnx-envoye" id="inscription-envoyee" aria-labelledby="envoye-titre" tabindex="-1" hidden>
     <div class="tile-icon"><svg class="icon icon--lg" aria-hidden="true"><use href="/shared/icons.svg#i-check"/></svg></div>
-    <h1 class="cnx-envoye__titre" data-i18n="connexion.envoye_titre"></h1>
+    <h2 class="cnx-envoye__titre" id="envoye-titre" data-i18n="connexion.envoye_titre"></h2>
     <p class="cnx-envoye__texte" id="envoye-texte"></p>
     <p class="cnx-envoye__aide" data-i18n="connexion.envoye_aide"></p>
     <button type="button" class="btn btn--secondary btn--block" id="btn-retour-connexion" data-i18n="connexion.retour_connexion"></button>
@@ -150,14 +154,30 @@
 </main>
 
 <script src="/shared/i18n/i18n.js"></script>
+<script>
+  // ⚠ LE DICTIONNAIRE PART ICI, DANS UN SCRIPT CLASSIQUE, ET PAS DANS LE
+  // MODULE : le module n'est exécuté qu'après ses imports (supabase-js sur un
+  // CDN, puis la config), et les libellés attendaient tout ce chemin pour
+  // s'afficher (review du 20 décembre 2026, constat 2).
+  // ⚠ ET UN ÉCHEC APPLIQUE QUAND MÊME : si le dictionnaire de la langue manque,
+  // `init()` lève après avoir chargé le français ; `apply()` affiche alors le
+  // français au lieu de laisser la carte sans libellés.
+  window.hsI18nPret = window.I18n
+    ? window.I18n.init()
+        .catch(() => { try { window.I18n.apply() } catch (_) {} })
+        .then(() => {
+          const titre = window.I18n.t('connexion.titre_onglet')
+          if (titre !== 'connexion.titre_onglet') document.title = titre
+        })
+    : Promise.resolve()
+</script>
 <script type="module">
   import { supabase, getSession } from '/shared/supabase.js'
 
-  // ⚠ LES TRADUCTIONS NE RETIENNENT RIEN : le dictionnaire se charge en
-  // parallèle, et ni les onglets ni la session ne l'attendent. Seuls les
-  // messages écrits par le script l'attendent, au moment de s'afficher.
-  // `window.I18n`, pas `I18n` : si le moteur manque, la page marche encore.
-  const i18nPret = window.I18n ? window.I18n.init().catch(() => {}) : Promise.resolve()
+  // Les messages écrits par le script attendent le dictionnaire, lancé plus
+  // haut ; les onglets et la session ne l'attendent jamais.
+  // `window.I18n`, pas `I18n` : si le moteur manque, les gestes marchent encore.
+  const i18nPret = window.hsI18nPret || Promise.resolve()
   const t = (cle, vars) => (window.I18n ? window.I18n.t(cle, vars) : cle)
 
   // ⚠ REDIRECTION APRES CONNEXION, strictement INTERNE.
@@ -217,51 +237,19 @@
     if (onglet) onglet.click()
   }
 
-  // ⚠ LA SESSION SE LIT APRÈS LES ONGLETS, PAS AVANT : les onglets n'en
-  // dépendent pas, et `getSession` peut attendre un rafraîchissement de jeton
-  // sur un réseau lent — ou échouer. Posés derrière, les onglets restaient
-  // inertes pendant l'attente, et pour toujours si elle levait.
-  const session = await getSession()
-  if (session) window.location.href = APRES_CONNEXION
-
   async function montrerErreur (el, cle) {
     await i18nPret
     el.textContent = t(cle)
     el.hidden = false
   }
 
-  document.getElementById('form-login').addEventListener('submit', async (ev) => {
-    ev.preventDefault()
-    const email = document.getElementById('login-email').value
-    const password = document.getElementById('login-password').value
-    const err = document.getElementById('login-error')
-    const btn = document.getElementById('btn-login')
-    err.hidden = true
-    btn.disabled = true
-    try {
-      const { error } = await supabase.auth.signInWithPassword({ email, password })
-      if (error) {
-        // Une adresse pas encore validée a son propre message : sans lui, l'hôte
-        // qui vient de s'inscrire lit « mot de passe incorrect » et recommence.
-        await montrerErreur(err, error.code === 'email_not_confirmed'
-          ? 'connexion.err_non_valide'
-          : 'connexion.err_identifiants')
-      } else {
-        window.location.href = APRES_CONNEXION
-      }
-    } finally {
-      btn.disabled = false
-    }
-  })
-
-  document.getElementById('reg-exp-autre').addEventListener('change', function() {
-    document.getElementById('reg-expectations-other').hidden = !this.checked
-  })
-
   // Les refus connus de Supabase, traduits ; le reste a un message générique.
+  // ⚠ `validation_failed` n'est PAS « adresse invalide » : Supabase le rend
+  // aussi pour un mot de passe vide, contrôlé AVANT l'adresse (constat 3).
   function cleErreurInscription (error) {
     if (error.code === 'weak_password') return 'connexion.err_mdp_faible'
-    if (error.code === 'email_address_invalid' || error.code === 'validation_failed') return 'connexion.err_email_invalide'
+    if (error.code === 'email_address_invalid') return 'connexion.err_email_invalide'
+    if (error.code === 'user_already_exists' || error.code === 'email_exists') return 'connexion.err_compte_existe'
     if (error.status === 429 || /rate_limit/.test(error.code || '')) return 'connexion.err_trop_tentatives'
     return 'connexion.err_inscription'
   }
@@ -280,6 +268,47 @@
     bloc.hidden = false
     bloc.focus()
   }
+
+  // ⚠ LES ENVOIS SONT INTERCEPTÉS AVANT LA LECTURE DE LA SESSION, JAMAIS APRÈS
+  // (review du 20 décembre 2026, constat 1). Ce sont de vrais `<form>` : tant
+  // qu'aucun écouteur n'appelle `preventDefault`, Entrée ou un clic envoie le
+  // formulaire PAR LE NAVIGATEUR et recharge la page, `next` et saisie perdus.
+  // Or `getSession` peut attendre de longues secondes sur un réseau faible, ou
+  // lever. tests/login-inscription-v5.test.js tient cet ordre.
+  document.getElementById('form-login').addEventListener('submit', async (ev) => {
+    ev.preventDefault()
+    const email = document.getElementById('login-email').value
+    const password = document.getElementById('login-password').value
+    const err = document.getElementById('login-error')
+    const btn = document.getElementById('btn-login')
+    err.hidden = true
+    if (!email.trim() || !password) { await montrerErreur(err, 'connexion.err_champs'); return }
+    // Bouton figé pendant l'appel, et ENCORE quand la page part : réactivé,
+    // un second clic relançait l'appel pendant la navigation (constat 6).
+    btn.disabled = true
+    let part = false
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email, password })
+      if (error) {
+        // Une adresse pas encore validée a son propre message : sans lui, l'hôte
+        // qui vient de s'inscrire lit « mot de passe incorrect » et recommence.
+        await montrerErreur(err, error.code === 'email_not_confirmed'
+          ? 'connexion.err_non_valide'
+          : 'connexion.err_identifiants')
+      } else {
+        part = true
+        window.location.href = APRES_CONNEXION
+      }
+    } catch (_) {
+      await montrerErreur(err, 'connexion.err_connexion')
+    } finally {
+      if (!part) btn.disabled = false
+    }
+  })
+
+  document.getElementById('reg-exp-autre').addEventListener('change', function() {
+    document.getElementById('reg-expectations-other').hidden = !this.checked
+  })
 
   document.getElementById('btn-retour-connexion').addEventListener('click', () => {
     document.getElementById('inscription-envoyee').hidden = true
@@ -304,11 +333,14 @@
     err.hidden = true
 
     if (!firstName || !lastName) { await montrerErreur(err, 'connexion.err_nom'); return }
+    if (!email.trim() || !password) { await montrerErreur(err, 'connexion.err_champs'); return }
     if (!propertyCount || propertyCount < 1) { await montrerErreur(err, 'connexion.err_biens'); return }
 
     // Bouton figé pendant l'envoi : un double clic créait deux demandes, donc
-    // deux e-mails, et la seconde butait sur la limite d'envoi.
+    // deux e-mails, et la seconde butait sur la limite d'envoi. Il reste figé
+    // quand la page part vers l'accueil (constat 6).
     btn.disabled = true
+    let part = false
     try {
       const { data, error } = await supabase.auth.signUp({
         email, password,
@@ -326,14 +358,25 @@
         await montrerErreur(err, cleErreurInscription(error))
       } else if (data && data.session) {
         // Validation de l'adresse désactivée : la session est déjà ouverte.
+        part = true
         window.location.href = APRES_CONNEXION
       } else {
         await afficherConfirmation(email)
       }
+    } catch (_) {
+      await montrerErreur(err, 'connexion.err_inscription')
     } finally {
-      btn.disabled = false
+      if (!part) btn.disabled = false
     }
   })
+
+  // ⚠ LA SESSION SE LIT APRÈS LES ONGLETS ET APRÈS LES ENVOIS, PAS AVANT : ni
+  // les uns ni les autres n'en dépendent, et `getSession` peut attendre un
+  // rafraîchissement de jeton sur un réseau lent — ou échouer. Posés derrière,
+  // les onglets restaient inertes pendant l'attente, et pour toujours si elle
+  // levait ; les formulaires, eux, rechargeaient la page.
+  const session = await getSession()
+  if (session) window.location.href = APRES_CONNEXION
 </script>
 
 </body>
