@@ -26,6 +26,16 @@ export function qui (ticket, comptes) {
   return String(ticket.auteur) === String(ticket.compte) ? nom : `${nom} (membre)`
 }
 
+// L'adresse de qui a écrit, seulement si elle n'est pas déjà celle du compte :
+// un titulaire qui écrit lui-même était affiché deux fois (recette du
+// 20 décembre 2026). Un membre garde les deux : le compte, puis lui.
+function auteurEnPlus (ticket, fiche, comptes) {
+  if (!fiche.auteur_email) return ''
+  const c = (comptes || []).find(x => String(x.id) === String(ticket.compte))
+  if (String(ticket.auteur) === String(ticket.compte) && c && c.email === fiche.auteur_email) return ''
+  return ` · ${echapper(fiche.auteur_email)}`
+}
+
 const montant = (v) => (v === null || v === undefined ? null
   : Number(v).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €')
 
@@ -90,7 +100,7 @@ export function fiche (f, comptes) {
       <h2 class="h2">${echapper(t.libelle || '')} · ${echapper(nomType(t.type))}</h2>
       <button type="button" class="btn btn--secondary" data-aid-fermer>Fermer</button>
     </div>
-    <p class="aid-fiche__infos">${echapper(nomEtat(t.etat))}${t.urgence === 'urgente' ? ' · urgent' : ''} · ${echapper(qui(t, comptes))}${f.auteur_email ? ` · ${echapper(f.auteur_email)}` : ''}
+    <p class="aid-fiche__infos">${echapper(nomEtat(t.etat))}${t.urgence === 'urgente' ? ' · urgent' : ''} · ${echapper(qui(t, comptes))}${auteurEnPlus(t, f, comptes)}
       · écran ${echapper(t.ecran || 'inconnu')} · ${echapper(t.appareil || 'appareil inconnu')} · ${echapper(dateHeure(t.cree_le) || '')}
       · ${t.origine === 'ia' ? 'ouvert par l’IA' : 'écrit par l’hôte'}</p>
     <p class="aid-fiche__resume">${echapper(t.resume)}</p>

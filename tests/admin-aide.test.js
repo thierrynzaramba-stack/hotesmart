@@ -249,3 +249,35 @@ test('la page : l’onglet de la console existe, et la page ne cite son adresse 
   assert.match(page, /import \* as AIDE from '\/shared\/admin-aide-vue\.js'/)
   assert.ok(!SOURCE.includes('rur5dlryc0'), 'le module servi ne cite pas l’adresse de la page (D3)')
 })
+
+test('la fiche : l’adresse de qui a écrit n’est pas répétée quand c’est le titulaire ; un membre garde les deux', () => {
+  // Recette du 20 décembre 2026 : « thierry@… · thierry@… » dans la fiche.
+  const v = vue()
+  const comptes = [{ id: HOTE, email: 'hote@example.com' }]
+  const infos = (html) => new JSDOM(`<body>${html}</body>`).window.document.querySelector('.aid-fiche__infos').textContent
+  const titulaire = infos(v.fiche({ ticket: { ...T(), libelle: 'Q-0001' }, messages: [], auteur_email: 'hote@example.com' }, comptes))
+  assert.equal(titulaire.split('hote@example.com').length - 1, 1, titulaire)
+  const membre = infos(v.fiche({ ticket: { ...T({ auteur: MEMBRE }), libelle: 'Q-0001' }, messages: [], auteur_email: 'membre@example.com' }, comptes))
+  assert.match(membre, /hote@example\.com \(membre\) · membre@example\.com/)
+  const inconnu = infos(v.fiche({ ticket: { ...T(), libelle: 'Q-0001' }, messages: [], auteur_email: 'hote@example.com' }, []))
+  assert.match(inconnu, /hote@example\.com/, 'compte absent de la liste : l’adresse reste')
+})
+
+test('la page : le titre suit l’onglet (« Demandes d’aide », puis « Comptes hôtes »)', () => {
+  // Recette du 20 décembre 2026 : « Comptes hôtes » restait au-dessus des
+  // demandes d'aide. On exécute la fonction `onglet` de la page dans un DOM.
+  const page = fs.readFileSync(path.join(__dirname, '..', 'pages/admin-rur5dlryc0.html'), 'utf8')
+  const m = /function onglet \(nom\) \{[\s\S]*?\n  \}\n/.exec(page)
+  assert.ok(m, 'la page porte la fonction onglet')
+  const corps = page.slice(page.indexOf('<body>'), page.indexOf('</body>') + 7).replace(/<script[\s\S]*?<\/script>/g, '')
+  const dom = new JSDOM(`<!doctype html><html><head><title>HôteSmart — Comptes</title></head>${corps}</html>`, { runScripts: 'outside-only' })
+  const w = dom.window
+  w.eval('const $ = (sel) => document.querySelector(`[data-bind="${sel}"]`);\n' + m[0] + '\nwindow.__onglet = onglet')
+  const h1 = w.document.querySelector('h1')
+  w.__onglet('aide')
+  assert.equal(h1.textContent, 'Demandes d’aide')
+  assert.equal(w.document.title, 'HôteSmart — Demandes d’aide')
+  w.__onglet('comptes')
+  assert.equal(h1.textContent, 'Comptes hôtes')
+  assert.equal(w.document.title, 'HôteSmart — Comptes')
+})

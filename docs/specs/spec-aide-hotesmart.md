@@ -30,6 +30,8 @@ circuit qui **reçoit** les questions, pannes et demandes d'évolution,
 | D11 | **Aucun délai de réponse annoncé.** La carte de ticket dit « Transmis, vous serez prévenu », sans date ni durée. |
 | D12 | **Plafond de coût : 1 € par compte et par jour.** Au-delà, l'IA propose « Écrire au fondateur ». |
 | D13 | **Plafond mensuel global : 150 €**, tous comptes confondus. Au-delà, même repli ; la console affiche la dépense du mois. |
+| D14 | (20 décembre 2026, après la mise en production du lot 1) Au lot 2, l'IA lit d'abord **quatre familles** : réservations et calendrier, ménages, messages, logements et connexions. |
+| D15 | (même jour) L'accord de l'hôte pour lire ses données **vaut pour une conversation** : il dit oui une fois, l'IA peut relire pendant toute la conversation ; une nouvelle conversation redemande. |
 
 **Hypothèse (Thierry n'a pas tranché — à confirmer) :**
 - H2 — Découpage des lots du §6.

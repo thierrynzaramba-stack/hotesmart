@@ -226,6 +226,25 @@ test('« Non » : l’avis part, la transmission est proposée, et le ticket arr
   assert.match(carte.textContent, /aide\.ticket_prevenu/)
 })
 
+test('« Non » alors que la demande attend déjà le fondateur : pas de « Transmettre » ; une demande répondue se retransmet', async () => {
+  // Recette du 20 décembre 2026 : « Transmettre » était proposé juste
+  // au-dessus de la carte « Transmis au fondateur ».
+  for (const [etat, propose] of [['a_traiter', false], ['repondu', true], [null, true]]) {
+    const f = fenetre({
+      reponses: {
+        GET: { ...GET_VIDE, conversation: { id: CONV }, messages: [{ id: 'h', role: 'hote', texte: 'Q' }, REPONSE.message],
+          ticket: etat ? { numero: 1, libelle: 'E-0001', type: 'evolution', urgence: 'normale', etat } : null },
+        avis: { ok: true }
+      }
+    })
+    await f.api.ouvrir()
+    f.$('[data-aid-avis="non"]').click()
+    await attendre()
+    assert.equal(!!f.$('[data-aid-transmettre]'), propose, String(etat))
+    assert.ok(f.appels.some(a => a.corps && a.corps.action === 'avis'), 'l’avis part dans tous les cas')
+  }
+})
+
 test('« Écrire au fondateur » : le texte part en transmission, pas au modèle', async () => {
   const f = fenetre({ reponses: { GET: GET_VIDE, transmettre: { ok: true, conversation: CONV, ticket: { numero: 3, libelle: 'Q-0003', type: 'question', urgence: 'normale', etat: 'a_traiter' } } } })
   await f.api.ouvrir()

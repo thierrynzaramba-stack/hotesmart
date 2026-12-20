@@ -205,7 +205,12 @@ function peindre () {
     ? donnees.messages.map(m => htmlMessage(m, dernierIA)).join('')
     : `<p class="aide__accueil" data-i18n="aide.accueil"></p>`
   const attente = enCours ? `<p class="aide__attente caption muted" data-i18n="aide.en_cours"></p>` : ''
-  const proposition = proposerTransmission && !modeFondateur
+  // ⚠ PAS DE « TRANSMETTRE » QUAND LA DEMANDE ATTEND DÉJÀ LE FONDATEUR : la
+  // carte du ticket est juste en dessous, et proposer de transmettre ce qui
+  // l'est déjà fait croire que rien n'est parti (recette du 20 décembre
+  // 2026). Une demande « répondu » se retransmet : elle repasse « à traiter ».
+  const dejaEnAttente = donnees.ticket && donnees.ticket.etat === 'a_traiter'
+  const proposition = proposerTransmission && !modeFondateur && !dejaEnAttente
     ? `<div class="aide__msg aide__msg--ia"><div data-i18n="aide.proposer_transmettre"></div>
         <button type="button" class="btn btn--secondary" data-aid-transmettre><span data-i18n="aide.transmettre"></span></button></div>` : ''
   $('aide-fil').innerHTML = fil + attente + proposition + htmlTicket(donnees.ticket)
