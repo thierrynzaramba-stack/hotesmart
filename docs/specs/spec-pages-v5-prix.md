@@ -414,7 +414,8 @@ vouvoiement (*usted*). L'« étage » de l'appariement N-1 devient *tier* /
   constat 4) : le français de repli s'affiche, mais `I18n.lang` reste la
   langue demandée, donc dates et nombres sont écrits dans cette langue. C'est
   le module partagé `shared/i18n/i18n.modele.js`, commun à toutes les pages
-  V5 : **hors champ de ce lot**, proposé en dette. Les écritures, elles, sont
+  V5 : **hors champ de ce lot**, inscrit en **dette 208** (numéro donné par le
+  chef de file). Les écritures, elles, sont
   bloquées (le chargement a échoué).
 
 ### 10.4 Inventaire
@@ -513,7 +514,64 @@ longueur voisine ; le bloc 640 px se regarde à la recette.
 
 ### 10.9 Mesures
 
-(Rempli à la recette.)
+Recette du **20 décembre 2026**, avec Thierry, dans son Chrome, même compte
+sur les deux environnements. AVANT = production (`www.hotesmart.com`, page du
+lot 3a, `main`), logement « Cœur de vie 23 ». APRÈS = staging (`f7116a5f`,
+branche à `27c9160b`), logement « Recette — Création V5 ». Deuxième
+chargement de chaque page (cache navigateur chaud), mesuré par l'API
+Performance du navigateur, 7 s après la navigation, en français.
+
+| | AVANT (prod) | APRÈS (staging) |
+|---|---|---|
+| appels `/api` | 4 : `yield-pilote`, `yield-evenements`, `marche-comparables`, `yield-prix` | 4 : les mêmes |
+| requêtes Supabase du navigateur | 2 : `onboarding_state`, `properties` | 2 : les mêmes |
+| ressources | 40 | 41 |
+| octets transférés | 185 910 | 151 275 |
+| corps des ressources du site (hors Supabase) | 1 034 793 | 886 780 |
+| dont la page | 139 651 | 140 086 (+435) |
+| dont `fr.json` | 233 552 (transféré : 0) | 261 909 (transféré : 0) |
+
+**Ce que disent ces chiffres.**
+- **Les appels et les lectures ne changent pas** : mêmes quatre endpoints,
+  mêmes deux requêtes Supabase (aucun fichier `api/` dans le lot).
+- **Les fichiers chargés sont les mêmes.** L'écart d'une ressource n'est pas
+  du lot : selon le passage, le navigateur relit ou non une police, un second
+  `logo.svg` ou le jeton de session (`auth/v1/token`). Un premier chargement
+  de la prod, relevé ensuite, donnait 41 ressources.
+- **Ce que le lot ajoute** : 28 357 octets à `fr.json` (servi depuis le cache,
+  0 transféré) et 435 octets à la page. Les autres écarts de corps viennent
+  des autres lots déjà sur staging et des données des logements, différentes
+  d'un environnement à l'autre.
+- **La fin du dernier appel** (prod 2 480 ms, staging 1 641 ms) **n'est pas
+  comparable** : les données diffèrent d'un environnement à l'autre.
+
+**Les trois langues, vues à l'écran** (staging, Thierry a autorisé le
+changement de langue dans son navigateur, puis le retour au français) :
+- logements « Recette — Loft Pilotable » (pilote désactivé, grille, N-1) et
+  « Recette — Studio Centre » (pilote activé, fenêtre de 120 jours) ;
+- relus en français, en anglais et en espagnol : titre de l'onglet, titre,
+  onglets YieldFlow, état du pilote, mois (« Décembre 2026 »,
+  « December 2026 », « Diciembre de 2026 »), CA et N-1, tuiles (« déc. 26 »,
+  « DEC ’26 », « DIC 26 »), grille, en-têtes du tableau, regroupements des
+  jours, détail d'une nuit, bloc du pilote et sa fenêtre, confirmation
+  d'activation (avec « 20 nuits ont déjà un prix au calendrier » et
+  « 1 nuit garde votre prix YieldFlow »), confirmation de désactivation,
+  saisie de la grille (« Base : fixer à [champ] € », « Base: set to €[champ] »,
+  « Base: fijar en [champ] € ») ;
+- chaque panneau refermé par **Annuler** : aucune écriture (aucun appel à
+  `yield-grille` ni au calendrier) ;
+- restent en français, comme prévu, les seuls textes du moteur (« Hors
+  vacances », « Vacances de Noël », « Réveillon », « Déjà vendue — … ») :
+  lot 3c (§10.1) ;
+- **non vu à l'écran** : le ✎ d'une nuit. Sur staging, aucune nuit n'est
+  ouverte à la vente (pas de cron), donc aucun ✎ de nuit n'est rendu. Les
+  tests le couvrent (`tests/prix-i18n.test.js`, scénarios « main de
+  l'hôte ») ;
+- **non vu à l'écran non plus** : le bandeau « sans textes ». Il faudrait
+  couper les dictionnaires. Couvert par le test « sans dictionnaires, aucun
+  prix ne peut être modifié ».
+
+Thierry, à l'écran : **conforme**.
 
 ### 10.10 Revue (20 décembre 2026)
 
@@ -531,7 +589,7 @@ review par commit »).
 | 1 — sans dictionnaires, avertissements en clés et écritures possibles | **décision de Thierry (20 décembre) : bloquer les modifications.** Bandeau `#yp-sans-textes` en français dans le gabarit ; garde `ecritureRefusee()` à l'ouverture de chacun des dix gestes, et avant l'écriture du ✎ | « sans dictionnaires, aucun prix ne peut être modifié » — rouge contre `595b2df7` |
 | 2 — listes blanches trop larges | le moteur est **marqué à la source** dans les rendus jugés (plus de retrait par sous-chaîne) ; les données sont relevées **une par une** (plus « tout mot en Q ») ; les marques ne sont plus ôtées sous crochets | mutations : « Pas de comparable », « Quotidien » et « YieldFlow » écrits en dur à côté de « Tout le calcul » — chacune rougit le test |
 | 3 — « Dec 26 » se lit 26 décembre | la forme du mois des tuiles vit dans la traduction, `yp.radar_mois` : « déc. 26 », « Dec ’26 », « dic 26 » | — |
-| 4 — seul `en.json` injoignable | **hors champ** (module partagé), dit au §10.3, proposé en dette ; les écritures sont bloquées dans ce cas aussi | — |
+| 4 — seul `en.json` injoignable | **hors champ** (module partagé), dit au §10.3, **dette 208** ; les écritures sont bloquées dans ce cas aussi | — |
 | 5 — « € » après la saisie en anglais | `yp.champ_euros` : « {champ} € », « €{champ} » — le champ est du HTML construit par la page, ses valeurs échappées | — |
 | 6 — type de fenêtre inconnu | **gardé** : le serveur refuse tout autre type (`fenetre_type_inconnu`), aucun effet mesurable | — |
 
