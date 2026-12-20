@@ -273,6 +273,20 @@ const ATTENDU = {
   'apps/yield/index.html': {
     '/api/yield': 1,
     '/api/yield-exceptions': 2
+  },
+  // Pages V5, lot 3a (docs/specs/spec-pages-v5-prix.md §5 point 7) : la
+  // « Prédiction de prix », avec ses sites d'appel d'avant le lot, mesurés et
+  // inchangés. Au chargement : l'état du pilote, le mois, et le prix de départ
+  // (comparables + événements, une fois par logement). Sur geste : la fenêtre
+  // (lecture du retrait, réglage), la bascule et son comptage, la grille
+  // (vérification, application), le marché à l'ouverture de son bloc.
+  'apps/yield/prix.html': {
+    '/api/yield-pilote': 5,
+    '/api/yield-prix': 1,
+    '/api/yield-grille': 2,
+    '/api/yield-marche': 1,
+    '/api/marche-comparables': 1,
+    '/api/yield-evenements': 1
   }
 }
 
