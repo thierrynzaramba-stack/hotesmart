@@ -39,7 +39,8 @@ Chaque fil pose les repères de SES écrans, au fil de ses lots.
 - `data-aide` s'écrit en toutes lettres (jamais calculé).
 - `data-aide-cle` ne porte qu'une clé TECHNIQUE : réf du bien, date. Jamais
   un nom de voyageur, un téléphone, un montant, un code d'accès ni une clé de
-  connexion.
+  connexion — ni un texte affiché (libellé, titre, message), ni une adresse :
+  `${p.label}` est refusé, `${p.id}` passe.
 - L'espace `data-aide-*` est réservé aux repères : aucun autre attribut ne
   commence ainsi.
 
