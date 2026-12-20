@@ -30,11 +30,14 @@ circuit qui **reçoit** les questions, pannes et demandes d'évolution,
 | D11 | **Aucun délai de réponse annoncé.** La carte de ticket dit « Transmis, vous serez prévenu », sans date ni durée. |
 | D12 | **Plafond de coût : 1 € par compte et par jour.** Au-delà, l'IA propose « Écrire au fondateur ». |
 | D13 | **Plafond mensuel global : 150 €**, tous comptes confondus. Au-delà, même repli ; la console affiche la dépense du mois. |
-| D14 | (20 décembre 2026, après la mise en production du lot 1) Au lot 2, l'IA lit d'abord **quatre familles** : réservations et calendrier, ménages, messages, logements et connexions. |
-| D15 | (même jour) L'accord de l'hôte pour lire ses données **vaut pour une conversation** : il dit oui une fois, l'IA peut relire pendant toute la conversation ; une nouvelle conversation redemande. |
+| D14 | (20 décembre 2026, après la mise en production du lot 1) Au lot 2, l'IA lit d'abord **quatre familles** : réservations et calendrier, ménages, messages, logements et connexions — pour les connexions, leur **état** seulement, jamais une clé (D4). |
+| D15 | (même jour) L'accord de l'hôte pour lire ses données **dure une conversation** : donné une fois, il vaut jusqu'à la fin de la conversation ; une nouvelle conversation redemande. Sa portée (tout, ou famille par famille comme l'exemple de D3) reste à trancher au cadrage du lot 2 (H3). |
+
+| D16 | (20 décembre 2026, review des défauts de recette) Une demande attend déjà le fondateur, l'hôte pose une **autre** question et répond « Non » : la fenêtre propose **« Ajouter à ma demande »** (la demande en attente est complétée). Sous la réponse qui a elle-même transmis la demande : rien. Sans demande en attente : « Transmettre ». |
 
 **Hypothèse (Thierry n'a pas tranché — à confirmer) :**
 - H2 — Découpage des lots du §6.
+- H3 — Portée de l'accord de D15 : une fois pour les quatre familles, ou famille par famille.
 
 ## 3. Les trois niveaux
 
@@ -261,3 +264,24 @@ review par `ccbeece5a2f8848c665699792204e12d854e7399` :
 Le reste noté par la review, antérieur au lot et hors de son périmètre (un
 alias local, des guillemets imbriqués, un attribut sans guillemets) est la
 dette 209 (KB `docs/kb/aide-hotesmart.md` §4).
+
+**Lot `aide-mineurs-recette` (les trois défauts mineurs de la recette du lot 1,
+choix de Thierry du 20 décembre 2026 : avant le lot 2) — sa review.** Arbre
+relu : `/home/claude/hotesmart`, branche `aide-mineurs-recette`, partie de main
+`f2b8492f5a7d78d30611a3e2ba404ceea18a8e78`. Review par sous-agent, arbre,
+branche et plage nommés dans le brief, plage
+`f2b8492f5a7d78d30611a3e2ba404ceea18a8e78..fa6ccbd5f0dad3bfd0829ee54b8f4f8e337f72e3`
+(un commit, 8 fichiers ; la review a rendu ce SHA et cette liste). Aucun
+constat de sécurité ni de défaut bloquant ; les trois tests neufs rougissent
+contre `f2b8492f` pour la bonne raison (mesuré par la review). Constats :
+
+| constat | fichiers | suite |
+|---|---|---|
+| 1 mineur, proche d'un défaut — une demande attend, l'hôte pose une AUTRE question et répond « Non » : plus rien ne lui proposait de transmettre (avant, « Transmettre » complétait la demande : résumé, type et urgence, erreurs de la page) | `shared/aide/fenetre.js` | décision produit posée à Thierry : D16, « Ajouter à ma demande ». Le serveur dit pour chaque réponse si elle a elle-même transmis (`a_transmis`, tiré du classement, sans horloge, vrai après rechargement ; en direct, faux si le ticket a été refusé) |
+| 2 mineur — D14 cite « connexions » sans rappeler D4 ; D15 lu comme une portée alors que Thierry a tranché une durée | `docs/specs/spec-aide-hotesmart.md` | D14 : l'état des connexions, jamais une clé ; D15 : la durée ; portée en hypothèse H3 |
+| 3 mineur — le test du titre redéclarait `$` et appelait `onglet` sans passer par le clic | `tests/admin-aide.test.js` | le test prend le `$` de la page et clique les onglets |
+| 4 mineur — heure sans fuseau dans la KB | `docs/kb/aide-hotesmart.md` | « heure de Paris » |
+| 5 observation — comparaison d'adresses sensible à la casse | `shared/admin-aide-vue.js` | comparée sans la casse, un cas de test |
+
+Corrigés sans seconde review (aucun constat de sécurité).
+

@@ -61,6 +61,9 @@ const donnees = { ecran: null, conversation: null, messages: [], ticket: null }
 let enCours = false
 let modeFondateur = false
 let proposerTransmission = false
+// La réponse notée « Non » : selon qu'elle a elle-même transmis la demande ou
+// non, la fenêtre ne propose rien, ou propose d'y ajouter la question.
+let messageNote = null
 let alerte = null // { cle, action? }
 
 async function relire () {
@@ -205,14 +208,21 @@ function peindre () {
     ? donnees.messages.map(m => htmlMessage(m, dernierIA)).join('')
     : `<p class="aide__accueil" data-i18n="aide.accueil"></p>`
   const attente = enCours ? `<p class="aide__attente caption muted" data-i18n="aide.en_cours"></p>` : ''
-  // ⚠ PAS DE « TRANSMETTRE » QUAND LA DEMANDE ATTEND DÉJÀ LE FONDATEUR : la
-  // carte du ticket est juste en dessous, et proposer de transmettre ce qui
-  // l'est déjà fait croire que rien n'est parti (recette du 20 décembre
-  // 2026). Une demande « répondu » se retransmet : elle repasse « à traiter ».
+  // ⚠ « TRANSMETTRE » SEULEMENT QUAND RIEN N'ATTEND LE FONDATEUR (recette du
+  // 20 décembre 2026 : le bouton s'affichait au-dessus de la carte
+  // « Transmis »). Quand une demande attend déjà (« à traiter ») :
+  //  - la réponse notée l'a ouverte elle-même : rien à proposer ;
+  //  - c'est une autre réponse : « Ajouter à ma demande » (choix de Thierry,
+  //    20 décembre 2026) — la demande en attente est complétée.
+  // Une demande « répondu » se retransmet : elle repasse « à traiter ».
   const dejaEnAttente = donnees.ticket && donnees.ticket.etat === 'a_traiter'
-  const proposition = proposerTransmission && !modeFondateur && !dejaEnAttente
-    ? `<div class="aide__msg aide__msg--ia"><div data-i18n="aide.proposer_transmettre"></div>
-        <button type="button" class="btn btn--secondary" data-aid-transmettre><span data-i18n="aide.transmettre"></span></button></div>` : ''
+  const note = donnees.messages.find(m => m.id && m.id === messageNote)
+  const cle = !proposerTransmission || modeFondateur ? null
+    : !dejaEnAttente ? ['aide.proposer_transmettre', 'aide.transmettre']
+      : note && note.a_transmis ? null : ['aide.proposer_ajouter', 'aide.ajouter_demande']
+  const proposition = cle
+    ? `<div class="aide__msg aide__msg--ia"><div data-i18n="${cle[0]}"></div>
+        <button type="button" class="btn btn--secondary" data-aid-transmettre><span data-i18n="${cle[1]}"></span></button></div>` : ''
   $('aide-fil').innerHTML = fil + attente + proposition + htmlTicket(donnees.ticket)
   window.I18n && window.I18n.apply($('aide-fil'))
   const al = $('aide-alerte')
@@ -322,6 +332,7 @@ async function noterAvis (message, utile) {
   const m = donnees.messages.find(x => x.id === message)
   if (m) m.utile = utile
   proposerTransmission = !utile
+  messageNote = message
   peindre()
   try {
     await api.aide.envoyer({ action: 'avis', conversation: donnees.conversation, message, utile }, { refusGeres: REFUS_GERES })

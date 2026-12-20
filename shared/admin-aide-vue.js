@@ -32,7 +32,8 @@ export function qui (ticket, comptes) {
 function auteurEnPlus (ticket, fiche, comptes) {
   if (!fiche.auteur_email) return ''
   const c = (comptes || []).find(x => String(x.id) === String(ticket.compte))
-  if (String(ticket.auteur) === String(ticket.compte) && c && c.email === fiche.auteur_email) return ''
+  const meme = c && c.email && String(c.email).toLowerCase() === String(fiche.auteur_email).toLowerCase()
+  if (String(ticket.auteur) === String(ticket.compte) && meme) return ''
   return ` · ${echapper(fiche.auteur_email)}`
 }
 

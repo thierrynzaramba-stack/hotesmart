@@ -104,12 +104,13 @@ elle-même s'appellent `data-aid-*` (sans e). La collision du 20 décembre 2026
   généraliser avant que le surlignage (lot 4) ne LISE ces clés.
 - ~~Relevés à la recette du 20 décembre 2026 (mineurs)~~ **corrigés par la
   branche `aide-mineurs-recette`** (choix de Thierry du 20 décembre : avant le
-  lot 2) : plus de « Transmettre » après « Non » quand la demande attend déjà
-  le fondateur (une demande « répondu » se retransmet, elle repasse « à
-  traiter ») ; l'adresse de qui a écrit n'est plus répétée quand c'est le
+  lot 2) : après « Non », plus de « Transmettre » quand la demande attend déjà
+  le fondateur — rien sous la réponse qui l'a transmise, « Ajouter à ma
+  demande » sous une autre (D16) ; une demande « répondu » se retransmet,
+  elle repasse « à traiter » ; l'adresse de qui a écrit n'est plus répétée quand c'est le
   titulaire ; le titre de la console suit l'onglet.
 - ~~L'e-mail de réponse à vérifier en production~~ **vérifié le 20 décembre
-  2026 à 23:15** : Q-0001, e-mail reçu dans la boîte de réception de
+  2026 à 23:15, heure de Paris** : Q-0001, e-mail reçu dans la boîte de réception de
   Thierry, expéditeur alertes@hotesmart.fr.
 
 ## 5. La migration est en production avant le code (20 décembre 2026)
