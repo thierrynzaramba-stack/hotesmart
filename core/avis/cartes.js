@@ -53,9 +53,12 @@ export const TEXTES_FR = {
   'avis.corrige': 'corrigé',
   'avis.corriger': 'Corriger ce classement',
   'avis.proprete_aria': 'Classement propreté',
+  'avis.proprete_etoiles': 'Propreté {n}/5',
+  'avis.proprete_etoiles_titre': 'Note de propreté donnée par le voyageur',
   'avis.v_positif': 'Propreté saluée',
   'avis.v_remarque': 'Remarque propreté',
   'avis.v_rien_signale': 'Propreté non évoquée',
+  'avis.v_neutre': 'Neutre',
   'avis.sans_texte': 'Sans commentaire écrit.',
   'avis.pas_recu': 'Pas encore reçu.',
   'avis.voir_tout': 'Voir tout',
@@ -246,18 +249,37 @@ function proprete (a, ctx) {
   const { T } = ctx
   if (a.masque) return ''
   if (!a.analyse) return `<span class="avp-prop avp-prop--attente">${ECHAPPER(T('avis.analyse'))}</span>`
+  // ⚠ « NEUTRE », PAS « PROPRETÉ NON ÉVOQUÉE », QUAND L'AVIS A DES ÉTOILES : un
+  // 4/5 en propreté est évoqué, et la pastille contredirait les étoiles posées
+  // à côté (décision de Thierry du 20 décembre 2026).
+  const etoiles = Number.isInteger(a.etoiles_proprete) && a.etoiles_proprete >= 1 && a.etoiles_proprete <= 5
+  const libelle = (v) => T(v === 'rien_signale' && etoiles ? 'avis.v_neutre' : 'avis.v_' + v)
+  // Le repère de l'aide HôteSmart (CLAUDE.md, « AIDE HÔTESMART ») : le même sur
+  // chaque avis, et une clé TECHNIQUE seulement — l'identifiant de l'avis.
+  const repere = `data-aide="avis.classement-proprete" data-aide-cle="${ECHAPPER(a.id)}"`
   const badge = (v) => v && VERDICTS.includes(v)
-    ? `<span class="avp-prop avp-prop--${v}">${ICONE(ICONE_VERDICT[v])}${ECHAPPER(T('avis.v_' + v))}</span>` : ''
+    ? `<span class="avp-prop avp-prop--${v}" ${repere}>${ICONE(ICONE_VERDICT[v])}${ECHAPPER(libelle(v))}</span>` : ''
   if (a.detecte) return badge(a.verdict)
   const corrige = a.verdict_source === 'humain' ? `<span class="avp-corrige">${ECHAPPER(T('avis.corrige'))}</span>` : ''
   if (!ctx.peutEcrire) return badge(a.verdict) + corrige
-  const opts = VERDICTS.map(v => `<option value="${v}"${a.verdict === v ? ' selected' : ''}>${ECHAPPER(T('avis.v_' + v))}</option>`).join('')
-  return `<select class="avp-prop avp-prop--${ECHAPPER(a.verdict || 'attente')}" data-requalif="${ECHAPPER(a.id)}" title="${ECHAPPER(T('avis.corriger'))}" aria-label="${ECHAPPER(T('avis.proprete_aria'))}">${opts}</select>${corrige}`
+  const opts = VERDICTS.map(v => `<option value="${v}"${a.verdict === v ? ' selected' : ''}>${ECHAPPER(libelle(v))}</option>`).join('')
+  return `<select class="avp-prop avp-prop--${ECHAPPER(a.verdict || 'attente')}" data-requalif="${ECHAPPER(a.id)}" data-aide="avis.classement-proprete" data-aide-cle="${ECHAPPER(a.id)}" title="${ECHAPPER(T('avis.corriger'))}" aria-label="${ECHAPPER(T('avis.proprete_aria'))}">${opts}</select>${corrige}`
 }
 
 function note (a, ctx) {
   if (a.note_sur_5 == null) return ''
   return `<span class="avp-note">${ICONE('i-review', 'icon--fill')}${ECHAPPER(uneDecimale(a.note_sur_5, ctx.langue))}<span class="avp-note__sur"> / 5</span></span>`
+}
+
+// Les ETOILES DE PROPRETE d'Airbnb, a cote du classement, dans tous les cas —
+// y compris un avis neutre (decision de Thierry du 20 decembre 2026,
+// docs/specs/spec-avis-proprete-etoiles.md). Le serveur ne les rend que pour
+// un avis Airbnb visible et note : rien a deviner ici.
+function etoilesProprete (a, ctx) {
+  const n = a.etoiles_proprete
+  if (a.masque || !Number.isInteger(n) || n < 1 || n > 5) return ''
+  const { T } = ctx
+  return `<span class="avp-etoiles" title="${ECHAPPER(T('avis.proprete_etoiles_titre'))}">${ICONE('i-review', 'icon--fill')}${ECHAPPER(T('avis.proprete_etoiles', { n }))}</span>`
 }
 
 // Un texte long se replie a deux lignes, « Voir tout » le deplie.
@@ -282,7 +304,7 @@ function blocSonAvis (a, ctx, cle) {
   const texte = a.texte || ''
   const tr = a.traduction || {}
   return `<div class="avp-son" data-trad-zone="${ECHAPPER(cle)}">`
-    + `<div class="avp-ligne"><span class="sr-only">${ECHAPPER(T('avis.son_avis'))}</span>${note(a, ctx)}${proprete(a, ctx)}</div>`
+    + `<div class="avp-ligne"><span class="sr-only">${ECHAPPER(T('avis.son_avis'))}</span>${note(a, ctx)}${proprete(a, ctx)}${etoilesProprete(a, ctx)}</div>`
     + mention(a.traduction, cle, T, ctx.langue)
     + (a.extrait ? paire(a.extrait, tr.extrait, (t) => `<p class="avp-extrait">« ${ECHAPPER(t)} »</p>`) : '')
     + (texte ? paire(texte, tr.public, (t, s) => texteRepliable(t, cle + s, ctx)) : `<p class="avp-gris">${ECHAPPER(T('avis.sans_texte'))}</p>`)

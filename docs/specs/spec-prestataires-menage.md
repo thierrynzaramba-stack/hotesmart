@@ -307,6 +307,11 @@ l'invariant `[] ≠ null` de la fonction.
 voyageur » quand il en vient, jamais le nom du voyageur, jamais l'avis complet,
 et coupé par `self_view_reviews`.
 
+⚠ **Amendé le 20 décembre 2026** (décision de Thierry,
+`docs/specs/spec-avis-proprete-etoiles.md`) : elle voit aussi les **étoiles de
+propreté** d'un avis Airbnb (« Propreté 4/5 »), y compris sur un avis neutre
+noté — jamais la note globale, jamais la note brute.
+
 ### Mécanisme d'attribution — implémenté le 3 septembre 2026
 
 `lib/attribution-prestataire.js`. **Deux voies, dans cet ordre de fiabilité :**

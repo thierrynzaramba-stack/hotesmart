@@ -208,6 +208,62 @@ test('seuls les avis qui parlent de proprete sont listes', async () => {
   assert.ok(get('avis-ratio').innerHTML.includes('98'))
 })
 
+// ─── Les etoiles de proprete (spec-avis-proprete-etoiles.md) ───────────────
+
+test('un avis NEUTRE NOTE est liste : ses etoiles, sans pouce ni couleur', async () => {
+  // 4 etoiles, c'est « un defaut releve » (decision de Thierry du 20 decembre
+  // 2026) : elle doit le voir, mais un pouce vert sur ce neutre mentirait.
+  const { ctx, get } = contexte()
+  ctx.renderAvis({
+    autorise: true, ratio: RATIO_OK,
+    avis: [{ id: '1', verdict: 'rien_signale', etoiles: 4, extrait: null, bien: 'COL', bienNom: 'Colomiers' }]
+  })
+  const html = get('avis-liste').innerHTML
+  assert.strictEqual((html.match(/avis-card/g) || []).length, 1, 'le neutre note est liste')
+  assert.ok(html.includes('avis-card neutre'))
+  assert.ok(html.includes('Propreté 4/5'))
+  assert.ok(html.includes('Note de propreté seule.'))
+  assert.ok(!html.includes('class="pos"') && !html.includes('class="neg"'), 'aucun pouce')
+  assert.ok(!/Aucune mention/.test(html))
+})
+
+test('un avis NOTE mais PAS ENCORE CLASSE n\'est pas liste comme neutre', async () => {
+  // Il attend le passage du cron : il peut devenir une remarque une heure plus
+  // tard (revue du lot avis-proprete-etoiles, constat 2).
+  const { ctx, get } = contexte()
+  ctx.renderAvis({
+    autorise: true, ratio: RATIO_OK,
+    avis: [{ id: '1', verdict: null, etoiles: 5, extrait: null, bien: 'COL', bienNom: 'Colomiers' }]
+  })
+  assert.strictEqual((get('avis-liste').innerHTML.match(/avis-card/g) || []).length, 0)
+})
+
+test('un avis positif note : le pouce ET les etoiles', async () => {
+  const { ctx, get } = contexte()
+  ctx.renderAvis({
+    autorise: true, ratio: RATIO_OK,
+    avis: [{ id: '1', verdict: 'positif', etoiles: 5, extrait: null, bien: 'COL', bienNom: 'Colomiers' },
+           { id: '2', verdict: 'remarque', etoiles: 2, extrait: 'tache', bien: 'COL', bienNom: 'Colomiers' }]
+  })
+  const html = get('avis-liste').innerHTML
+  assert.ok(html.includes('avis-card pos') && html.includes('Propreté 5/5'))
+  assert.ok(html.includes('avis-card neg') && html.includes('Propreté 2/5'))
+})
+
+test('des etoiles hors de 1 a 5, ou absentes, ne s\'affichent pas — et un neutre sans etoiles reste hors liste', async () => {
+  const { ctx, get } = contexte()
+  ctx.renderAvis({
+    autorise: true, ratio: RATIO_OK,
+    avis: [{ id: '1', verdict: 'positif', etoiles: 0, extrait: 'ok', bien: 'C', bienNom: 'C' },
+           { id: '2', verdict: 'positif', etoiles: '4', extrait: 'ok', bien: 'C', bienNom: 'C' },
+           { id: '3', verdict: 'positif', etoiles: 6, extrait: 'ok', bien: 'C', bienNom: 'C' },
+           { id: '4', verdict: 'rien_signale', etoiles: null, extrait: null, bien: 'C', bienNom: 'C' }]
+  })
+  const html = get('avis-liste').innerHTML
+  assert.strictEqual((html.match(/avis-card/g) || []).length, 3)
+  assert.ok(!html.includes('Propreté '), html)
+})
+
 test('l\'etiquette « retour prive » n\'apparait que quand elle est posee', async () => {
   const { ctx, get } = contexte()
   ctx.renderAvis({
