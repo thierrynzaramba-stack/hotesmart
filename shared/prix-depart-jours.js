@@ -139,13 +139,25 @@ export function composerJours ({ prix, calendrier = [], existants = new Map() })
 const ech = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const signe = v => (v > 0 ? `+${v}` : `${v}`)
 
+// ⚠ LA LANGUE DE L'ECRAN (pages V5, lot 3b) : `L` = { t, nomTranche, euros,
+// eurosSigne, pctSigne }, fourni par la page « Prediction de prix ». Il traduit
+// ce que CE MODULE ecrit pour l'ecran (le libelle, la tranche, l'ecart, « non
+// calcule »). Les RAISONS (`jour.raisons`) et les MOTIFS viennent du calcul
+// (`composerJours`, le serveur) : ils restent en francais, comme tout ce que
+// le moteur ecrit (decision de Thierry du 20 decembre 2026). Sans `L`, le rendu
+// d'avant, au caractere.
+
 // Le DETAIL d'un jour, en une phrase : tranche, source, raisons, ecart. Il vit
 // dans l'info-bulle (survol) et dans le panneau de la ligne (toucher).
-export function detailDepart (jour) {
+export function detailDepart (jour, L = null) {
   if (!jour) return ''
-  if (jour.statut !== 'calcule') return `Prix de départ non calculé : ${jour.motif}`
-  const ecart = jour.ecart_eur == null ? null : `écart avec votre prix : ${signe(jour.ecart_eur)} € (${signe(jour.ecart_pct)} %)`
-  return [`Prix de départ ${jour.prix} € · ${jour.tranche}`, ...jour.raisons, ecart].filter(Boolean).join(' · ')
+  if (jour.statut !== 'calcule') return L ? L.t('yp.depart_non_calcule', { motif: jour.motif }) : `Prix de départ non calculé : ${jour.motif}`
+  const ecart = jour.ecart_eur == null ? null
+    : L ? L.t('yp.depart_ecart', { eur: L.eurosSigne(jour.ecart_eur), pct: L.pctSigne(jour.ecart_pct) })
+      : `écart avec votre prix : ${signe(jour.ecart_eur)} € (${signe(jour.ecart_pct)} %)`
+  const tete = L ? L.t('yp.depart_detail', { prix: L.euros(jour.prix), tranche: L.nomTranche(jour.tranche) })
+    : `Prix de départ ${jour.prix} € · ${jour.tranche}`
+  return [tete, ...jour.raisons, ecart].filter(Boolean).join(' · ')
 }
 
 // La cellule de la colonne « Prix de départ », ALLEGEE (recette de Thierry) : le
@@ -159,19 +171,23 @@ export function detailDepart (jour) {
 // « 3 · Haut » et le prix de depart « Haut ». Releve en review.
 // ⚠ A L'AFFICHAGE SEULEMENT : `jour.tranche` garde son nom, ici comme dans
 // tout ce que le module calcule.
-export function celluleDepart (jour, classes = {}, chiffres = {}) {
+export function celluleDepart (jour, classes = {}, chiffres = {}, L = null) {
   if (!jour) return '<td class="yp-depart non-calc">—</td>'
-  if (jour.statut !== 'calcule') return `<td class="yp-depart non-calc" title="${ech(detailDepart(jour))}">non calculé</td>`
+  if (jour.statut !== 'calcule') return `<td class="yp-depart non-calc" title="${ech(detailDepart(jour, L))}">${ech(L ? L.t('yp.depart_non_calcule_court') : 'non calculé')}</td>`
   const chiffre = chiffres[jour.tranche]
-  return `<td class="yp-depart" title="${ech(detailDepart(jour))}"><span class="yp-depart-p">${ech(jour.prix)}&nbsp;€</span> `
-    + `<span class="yp-niv-badge ${ech(classes[jour.tranche] || '')}">${chiffre ? `${chiffre} · ` : ''}${ech(jour.tranche)}</span></td>`
+  const prix = L ? ech(L.euros(jour.prix)) : `${ech(jour.prix)}&nbsp;€`
+  return `<td class="yp-depart" title="${ech(detailDepart(jour, L))}"><span class="yp-depart-p">${prix}</span> `
+    + `<span class="yp-niv-badge ${ech(classes[jour.tranche] || '')}">${chiffre ? `${chiffre} · ` : ''}${ech(L ? L.nomTranche(jour.tranche) : jour.tranche)}</span></td>`
 }
 
 // Toute la colonne non calculee (bien sans comparables, sans strategie…) : la
 // raison, sans erreur.
-export function motifNonCalcule (pd) {
-  if (!pd) return 'prix de départ non calculé : les prix de vos comparables ne sont pas disponibles'
-  if (pd.etat && pd.etat !== 'calcule') return `prix de départ non calculé : ${pd.message || 'comparables ou stratégie à choisir'}`
-  if (pd.prix && pd.prix.statut !== 'calcule') return `prix de départ non calculé : ${pd.prix.motif || 'données insuffisantes'}`
+// `t` : la traduction de la page (lot 3b) ; le message et le motif du serveur
+// restent dans sa langue.
+export function motifNonCalcule (pd, t = null) {
+  const dit = motif => t ? t('yp.depart_motif', { motif }) : `prix de départ non calculé : ${motif}`
+  if (!pd) return t ? t('yp.depart_sans_comparables') : 'prix de départ non calculé : les prix de vos comparables ne sont pas disponibles'
+  if (pd.etat && pd.etat !== 'calcule') return dit(pd.message || (t ? t('yp.depart_a_choisir') : 'comparables ou stratégie à choisir'))
+  if (pd.prix && pd.prix.statut !== 'calcule') return dit(pd.prix.motif || (t ? t('yp.depart_insuffisant') : 'données insuffisantes'))
   return null
 }

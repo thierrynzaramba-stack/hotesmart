@@ -151,13 +151,15 @@ test('sur un compte délégué, chaque appel porte le compte (rien de la coquill
   p.fermer()
 })
 
-test('en anglais, la coquille parle anglais ; la page garde son français jusqu au lot 3b', async () => {
+test('en anglais, la coquille ET la page parlent anglais (lot 3b)', async () => {
   const p = await monter({ langue: 'en' })
   assert.deepEqual(p.journal.erreurs, [], p.journal.erreurs.join('\n'))
   const en = DICO('en')
   assert.equal(p.d.title, `HôteSmart — ${en['yfnav.prediction']}`)
   assert.equal(p.$('[data-yf-onglets] [aria-current="page"]').textContent.trim(), en['yfnav.prediction'])
-  assert.equal(p.texte('h1'), 'Prédiction de prix', 'le texte de la page est le lot 3b')
+  assert.equal(p.texte('h1'), en['yfnav.prediction'])
+  assert.equal(p.texte('#yp-ouvrir-ev'), en['yp.ev_lien'])
+  assert.equal(p.texte('#yp-etat'), en['yp.etat_off'])
   p.fermer()
 })
 

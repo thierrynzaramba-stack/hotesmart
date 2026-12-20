@@ -333,3 +333,137 @@ Lecture seule : `git status --short` ne montre que `node_modules`, déjà prése
 - **Sécurité :** aucune écriture, aucun endpoint, aucune garde ajoutés. `nav.js` ne fait aucun appel réseau. Le sélecteur de compte et la déconnexion existaient déjà dans l'ancienne barre latérale.
 
 Constats de sécurité : 0
+
+## 10. Lot 3b : la page dans la langue de l'hôte
+
+Lancé le 20 décembre 2026, après la mise en production du lot 3a (`main`
+`0ab4c3ad`, décision « V5 puis traduction » du 19 décembre). Branche
+`pages-v5-prix-i18n`, partie de `main` `0ab4c3ad5e2ead7541c4fa593910af728f79d257`.
+Même méthode que Prestataires au lot 2b (`spec-pages-v5-prestataires.md` §9).
+
+### 10.1 Les trois décisions de Thierry (20 décembre 2026)
+
+| question | réponse |
+|---|---|
+| La page écrit « 3 nuit(s) », « fermée(s) »… à 16 endroits | **Vrais pluriels**, dans les trois langues : le français affiché change à ces endroits (« 1 nuit », « 3 nuits », et les accords qui suivent : « elle s’ouvrira seule », « son prix »…) |
+| 8 dates en chiffres (« le 20/12/2026 ») | **Mois en lettres partout** : « 20 déc. 2026 », « Dec 20, 2026 », « 20 dic 2026 » — comme la décision du 17 décembre sur Prestataires |
+| Ce que le moteur écrit (segments, motifs, tendance, messages du serveur) | **Reste en français**, comme sur Synthèse et Événements ; sa traduction est un lot de contenu à part, pour les trois écrans |
+
+### 10.2 Ce qui change
+
+| | avant (lot 3a) | après |
+|---|---|---|
+| Textes | ~300 phrases françaises en dur (gabarit, script, `confirm`, `alert`, infobulles) | une clé chacune : **296 clés `yp.*`** neuves dans `fr.json`, `en.json`, `es.json`, et les clés déjà traduites du socle là où le français était identique (`yfnav.prediction`, `yfm.logement`, `yfm.biens_illisibles`, `yfm.aucun_bien`, `yfm.lecture`, `yfm.col_niveau`, `yfe.niveau_1` à `_5`) |
+| Le gabarit | — | garde son français comme **texte de repli** (`data-i18n`, `data-i18n-attr`) |
+| Pluriels | faits à la main (`nuit(s)`, `nuit${n > 1 ? 's' : ''}`) | pluriels ICU du moteur i18n |
+| Dates | `JJ/MM/AAAA`, tables `MOIS`, `JOURS`, `ABREV` en français, `toLocaleString('fr-FR')` | `Intl` dans la langue de l'hôte (`formaterDate`, `moisIso` de `shared/page-outil.js`) ; « 1er » en français, comme l'ancien `jourFrLong` |
+| Nombres, euros, pourcentages | `${n} €`, `${v} %` écrits à la main ; `Intl` figé en `fr-FR` | `I18n.num` (Intl) partout ; fourchettes de prix par `Intl.NumberFormat.formatRange` (« 170–260 € », « €170 – €260 ») |
+| Titre du mois | `text-transform: capitalize` sur un texte en minuscules | majuscule posée par le JS (`titreMois`), une seule, en tête — « Diciembre de 2026 » (dette 207) ; l'exemption de `tests/titres-de-mois.test.js` est retirée |
+| Noms des NIVEAUX (Base … Exceptionnel) et des JOURS venus du moteur | affichés tels quels | traduits **à l'affichage** par leur rang (`nomNiveau`, `jourDuMoteur`, `jourPluriel`) ; l'étiquette « Très haut · samedi » l'est par ses deux noms. `data-niveau`, envoyé à l'API, garde le nom du moteur |
+| Ordinaux, listes | « 1<sup>re</sup> », « 2<sup>e</sup> » ; « A, B et C » à la main | `Intl.PluralRules` (type ordinal) + suffixe du dictionnaire (« 3rd », « 3ª ») ; `Intl.ListFormat` |
+| `shared/prix-depart-jours.js` | textes en français | `detailDepart`, `celluleDepart`, `motifNonCalcule` prennent un argument de langue facultatif (`L` / `t`) ; sans lui, le rendu d'avant au caractère (`tests/prix-depart-jours.test.js` inchangé) |
+| Logique | — | **aucune fonction métier modifiée** : seuls changent les textes et la façon de les composer. Aucun fichier `api/`, `lib/`, `migrations/` |
+
+Le vocabulaire suit celui des écrans YieldFlow déjà traduits : *night*,
+*property*, *grid*, *level*, *window*, *blocked date*, *Y-1* ; en espagnol
+*noche*, *alojamiento*, *tabla*, *nivel*, *ventana*, *bloqueo*, *N-1*,
+vouvoiement (*usted*). L'« étage » de l'appariement N-1 devient *tier* /
+*etapa*, pour ne pas se confondre avec les niveaux de la grille.
+
+### 10.3 Hors champ, et dit
+
+- **Ce que le moteur écrit reste en français** (décision du 20 décembre) :
+  titres et explications des motifs (`shared/yield-motifs.js`), noms des
+  segments (`nomSegment`, `n.libelle`), résumés et détails des couches, résumés
+  des preuves (`p.resume`), position empruntée (`reference_empruntee`), raisons
+  et motifs du prix de départ (`composerJours`), messages et refus du serveur
+  (`d.error`, `d.raison`, `d.message`, `refus(code)`, `a.phrase`).
+- **`TEXTES_PROJECTION.case`** n'était lue nulle part : elle n'a pas été
+  traduite, et a quitté la table.
+- **Sans dictionnaires** (fichiers JSON injoignables) : comme Prestataires
+  (lot 2b, relecture 1, constat 1), la coquille V5 n'est pas montée —
+  `I18n.apply` écraserait le français du gabarit par des clés —, le gabarit
+  garde son français, le script montre ses clés, et l'écran lit et écrit ses
+  prix (le filet du lot 3a, constat 7, tient).
+
+### 10.4 Inventaire
+
+Tout est **conservé**, à l'identique : chaque fonction du §3, chaque
+confirmation, chaque refus, chaque infobulle. Rien n'est déplacé, rien n'est
+retiré (hors la table morte du §10.3). Seule la langue suit l'hôte.
+
+### 10.5 Case performance
+
+1. Un écran = un endpoint : **sans objet**, aucun appel ajouté ni retiré.
+2. Donnée non urgente : sans objet.
+3. Cache navigateur : sans objet.
+4. `private, no-store` : sans objet (aucun endpoint touché).
+5. Fichiers statiques : les dictionnaires grossissent, servis versionnés et en
+   cache comme avant (mesuré sur les fichiers, `main` `0ab4c3ad` → la branche) :
+
+   | | avant | après | écart | gzip -9 |
+   |---|---|---|---|---|
+   | `fr.json` | 233 552 | 261 690 | +28 138 | 62 901 → 69 994 (+7 093) |
+   | `en.json` | 217 294 | 243 239 | +25 945 | 59 950 → 66 751 (+6 801) |
+   | `es.json` | 230 342 | 257 741 | +27 399 | 62 858 → 69 832 (+6 974) |
+   | la page | 139 651 | 137 611 | −2 040 | 43 234 → 42 463 |
+
+   Un hôte paie ces ~7 Ko compressés une fois par version des traductions,
+   pas à chaque page.
+6. Lectures tronquées : sans objet.
+7. Budget : `tests/budget-ecran.test.js` inchangé (mêmes appels).
+8. Mesure AVANT / APRÈS : à la recette, production contre staging (§10.9).
+
+### 10.6 La parité du français
+
+Mesurée le **20 décembre 2026** par `tests/outils/prix-parite.js`, sur la page
+de `main` `0ab4c3ad` (extraite par `git archive`) et celle de la branche,
+dans les mêmes scénarios (`tests/outils/prix-scenarios.js`) : **153 photos,
+2 344 280 caractères comparés** (texte du contenu, `title`, `aria-label`,
+détail du prix de départ, `confirm` et `alert`, onglet du navigateur), blancs
+réduits. **7 001 écarts, tous dans les cinq catégories voulues, et aucun
+autre** :
+
+| catégorie | écarts | exemple |
+|---|---|---|
+| vrais pluriels (décision 1) | 4 687 | « 1 nuit(s) non renseignée(s) » → « 1 nuit non renseignée » ; « leur rythme » → « son rythme » ; « 1 mois glissants » → « 1 mois glissant » ; « YieldFlow les enverra » → « l’enverra » (une nuit) |
+| barres de séjour | 1 050 | « 1 déce → 4 déce » → « 1er déc. → 4 déc. » (l'ancienne abréviation coupait le mois à quatre lettres : « avri », « octo ») |
+| dates en lettres (décision 2) | 846 | « le 01/03/2027 » → « le 1er mars 2027 » ; « du 10/12/2026 » → « du 10 déc. 2026 » |
+| nombres écrits par Intl | 312 | « +1234 € » → « +1 234 € » ; « 88.5 € » → « 88,5 € » |
+| titre du mois | 106 | « décembre 2026 » → « Décembre 2026 » : la majuscule était déjà à l'écran (`capitalize`), elle est maintenant dans le texte |
+
+Le détail du prix de départ, lui, est identique au caractère.
+
+### 10.7 Preuves
+
+- `tests/prix-i18n.test.js` (nouveau, 11 tests), sur ~150 états de la page
+  montée :
+  - **aucun texte en dur** : rendue avec un moteur qui affiche chaque clé
+    `[clé]` **avec ses variables**, la page ne montre que des clés, des données
+    (mots d'aucune langue), ce qu'Intl écrit, et ce que le moteur écrit (relu
+    dans `shared/yield-motifs.js`, pas recopié) ;
+  - **en anglais**, aucun caractère accentué ni aucune clé brute hors des
+    données et du moteur ;
+  - **en espagnol**, aucun morceau de phrase française du dictionnaire ;
+  - chaque clé employée existe dans les trois langues, chaque clé `yp.*` sert ;
+  - mêmes variables, même gras, pluriels cohérents dans les trois langues ;
+  - **données piégées** (HTML dans les données du moteur, les messages du
+    serveur, les séjours) : aucune ne devient un élément ;
+  - le gabarit garde, au caractère, la valeur française de sa clé ; et sans
+    dictionnaires, il garde son français et l'écran travaille ;
+  - les accords du français, les dates, ordinaux et jours dans chaque langue,
+    le titre du mois espagnol à une seule majuscule.
+- Les garde-fous qui lisaient des phrases dans la source lisent la **source
+  traduite** (`tests/outils/source-traduite.js`) : `prix-hote`,
+  `prix-hote-survie`, `nuits-du-moteur`, `pilote-fenetre`, `pilote-tarifaire`,
+  `v2-marche-aucune-ecriture-calendrier` ; `yf-bien-demande` injecte `t` et
+  `ech` dans son banc ; `pages-v5-prix` attend maintenant la page en anglais.
+
+### 10.8 Mobile
+
+Aucune règle de mise en page touchée. Les textes anglais et espagnols sont de
+longueur voisine ; le bloc 640 px se regarde à la recette.
+
+### 10.9 Mesures
+
+(Rempli à la recette.)
