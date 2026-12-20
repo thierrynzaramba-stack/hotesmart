@@ -210,7 +210,25 @@ function pilote (mode, o = {}) {
   }
 }
 
-function injecteur ({ calendrier, panneI18n, dictionnaires } = {}) {
+// ⚠ LE MOTEUR MARQUÉ (revue du lot 3b, constat 2). Ce que le moteur écrit reste
+// en français (décision de Thierry du 20 décembre 2026) ; le test « aucun texte
+// en dur » ne doit donc l'ôter QUE là où le moteur l'écrit. Avec `moteurMarque`,
+// chaque texte rendu par `motif`, `nomSegment` et `refus` devient `⟦◆⟧` — une
+// marque sans lettre — et un même mot glissé en dur dans la page reste visible.
+// (L'ancien test retirait les textes du moteur PARTOUT, par sous-chaîne : un
+// « Pas de comparable » écrit en dur passait.)
+const MARQUE = '⟦◆⟧'
+const marquer = v => (typeof v === 'string' && v !== '—') ? MARQUE : v
+function moteurMarque (m) {
+  return {
+    ...m,
+    motif: code => { const r = m.motif(code); if (!r) return r; const o = { ...r }; for (const k of Object.keys(o)) if (k !== 'code') o[k] = marquer(o[k]); return o },
+    nomSegment: code => marquer(m.nomSegment(code)),
+    refus: code => marquer(m.refus(code))
+  }
+}
+
+function injecteur ({ calendrier, panneI18n, dictionnaires, marque } = {}) {
   return (w, journal, supabase) => {
     // Les dictionnaires servis : ceux du dépôt, ou ceux du scénario (crochets).
     if (dictionnaires) {
@@ -234,7 +252,7 @@ function injecteur ({ calendrier, panneI18n, dictionnaires } = {}) {
       ...mod('shared/page-outil.js'),
       ...mod('shared/yieldflow-onglets.js'),
       ...mod('shared/biens-vivants.js'),
-      ...mod('shared/yield-motifs.js'),
+      ...(marque ? moteurMarque(mod('shared/yield-motifs.js')) : mod('shared/yield-motifs.js')),
       ...mod('shared/prix-depart-jours.js'),
       supabase,
       requireAuth: async () => SESSION,
@@ -255,7 +273,7 @@ async function monter (o = {}) {
   const fichier = o.fichier || PAGE
   const rel = path.isAbsolute(fichier) ? path.relative(RACINE, fichier) : fichier
   return monterPage(rel, {
-    url: 'https://hs.test/apps/yield/prix',
+    url: o.url || 'https://hs.test/apps/yield/prix',
     session: SESSION, tables: { properties: o.biens || BIENS }, langue: o.langue || 'fr', confirmer: o.confirmer,
     injecter: injecteur(o), api: api(o)
   })
@@ -406,4 +424,4 @@ async function scenarios (o = {}) {
   return out
 }
 
-module.exports = { scenarios, monter, donneesDuMois, moisParis, PAGE }
+module.exports = { scenarios, monter, donneesDuMois, moisParis, pilote, PAGE }

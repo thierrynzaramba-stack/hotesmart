@@ -26,7 +26,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { JSDOM } = require('jsdom')
-const { scenarios, monter } = require('./outils/prix-scenarios')
+const { scenarios, monter, pilote } = require('./outils/prix-scenarios')
 const { evaluerModule } = require('./outils/banc-page')
 
 const RACINE = path.join(__dirname, '..')
@@ -37,25 +37,29 @@ const DICO = Object.fromEntries(['fr', 'en', 'es'].map(l => [l, JSON.parse(lire(
 const CLES_YP = Object.keys(DICO.fr).filter(k => k.startsWith('yp.'))
 
 // ─── Ce que le MOTEUR écrit, et qui reste en français ───────────────────────
-// Relu dans le module lui-même, pas recopié : un motif ajouté au moteur entre
-// tout seul dans cette liste.
-const MOTEUR = (() => {
-  const w = new JSDOM('').window
-  const m = evaluerModule(w, 'shared/yield-motifs.js', {})
-  const textes = new Set()
-  for (const v of Object.values(m.MOTIFS || {})) { if (v.titre) textes.add(v.titre); if (v.quoi) textes.add(v.quoi) }
-  for (const v of Object.values(m.SEGMENTS || {})) textes.add(v)
-  w.close()
-  // Les plus longs d'abord : un titre court peut être un morceau d'une explication.
-  return [...textes].sort((a, b) => b.length - a.length)
-})()
-// Les données des scénarios : des mots d'aucune langue (« Qresume1 »), les
-// noms des logements, et les marques.
+// ⚠ IL N'EST PLUS ÔTÉ PAR SOUS-CHAÎNE (revue du lot 3b, constat 2) : un
+// « Pas de comparable » écrit EN DUR dans la page passait, puisque le moteur a
+// le même texte. Les rendus jugés ici montent un moteur MARQUÉ
+// (`marque: true`, tests/outils/prix-scenarios.js) : ce qu'il écrit devient une
+// marque sans lettre, et tout mot qui reste vient d'ailleurs.
+//
+// Les données des scénarios : des mots d'aucune langue, relevés UN PAR UN dans
+// le fichier des scénarios (« Qresume1 », « Qpreuve2 »…) — et non plus « tout
+// mot qui commence par Q », qui laissait passer « Quotidien » écrit en dur.
+// Puis les noms des logements, et les marques.
 // (Les noms des logements sans frontière de mot : les options du sélecteur se
 // suivent sans blanc, « LoftChalet ».)
-const DONNEE = /\bQ[\w-]*|Loft|Chalet|\bYieldFlow\b|\bHôteSmart\b|\bRevPAR\b|\bAirbnb\b|\bBooking\b/g
-const sansMoteur = s => { let x = String(s); for (const t of MOTEUR) x = x.split(t).join(' '); return x }
-const sansDonnees = s => sansMoteur(s).replace(DONNEE, ' ')
+// (Sans frontière de mot non plus : deux éléments voisins collent leurs
+// textes, « Qdetail2Qcouche ». Les plus longs d'abord.)
+const JETONS = [...new Set([...lire('tests/outils/prix-scenarios.js').matchAll(/'(Q[A-Za-z0-9]+)'/g)].map(m => m[1]))]
+  .sort((a, b) => b.length - a.length)
+const JETON = new RegExp(`${JETONS.join('|')}|Loft|Chalet`, 'g')
+// Les marques, que les traductions écrivent elles-mêmes (« YieldFlow va… »).
+// ⚠ Le test des crochets ne les ôte PAS : sous crochets, aucune traduction ne
+// les écrit, donc une marque visible y serait écrite en dur.
+const MARQUES = /\bYieldFlow\b|\bHôteSmart\b|\bRevPAR\b|\bAirbnb\b|\bBooking\b/g
+const sansJetons = s => String(s).replace(JETON, ' ')
+const sansDonnees = s => sansJetons(s).replace(MARQUES, ' ')
 // Toute la photo, sauf le détail du prix de départ (jugé à part) ; sans les
 // étiquettes que l'outil pose devant un attribut (« title= ») ou une alerte
 // (« alert: »).
@@ -67,7 +71,7 @@ const tetesDepart = p => (p.depart || []).map(d => d.split(' · ')[0].split(':')
 
 let rendus = {}
 async function rendu (langue, o = {}) {
-  const cle = langue + (o.dictionnaires ? '-crochets' : '')
+  const cle = langue + (o.dictionnaires ? '-crochets' : '') + (o.marque ? '-marque' : '')
   rendus[cle] = rendus[cle] || await scenarios({ langue, ...o })
   return rendus[cle]
 }
@@ -99,13 +103,13 @@ for (const mot of new Intl.ListFormat('en', { style: 'long', type: 'conjunction'
 
 test('LE TEST QUI COMPTE : aucun texte en dur — chaque mot affiché est une clé, une donnée, Intl, ou le moteur', async () => {
   const D = crochets()
-  const photos = await rendu('en', { dictionnaires: { fr: D, en: D, es: D } })
+  const photos = await rendu('en', { dictionnaires: { fr: D, en: D, es: D }, marque: true })
   assert.ok(photos.length >= 140, `${photos.length} photos`)
   const durs = new Map()
   for (const p of photos) {
     // Une erreur de la page invaliderait tout le reste : elle est un rouge.
     assert.deepEqual(p.messages.filter(m => m.startsWith('ERREUR')), [], p.nom)
-    const reste = sansDonnees(tout(p)).replace(/\[[a-z]+\.[a-z0-9_]+\]/g, ' ')
+    const reste = sansJetons(tout(p)).replace(/\[[a-z]+\.[a-z0-9_]+\]/g, ' ')
     for (const mot of reste.split(/[^\p{L}]+/u).filter(Boolean)) {
       if (INTL_EN.has(mot)) continue
       if (!durs.has(mot)) durs.set(mot, p.nom)
@@ -120,7 +124,7 @@ test('LE TEST QUI COMPTE : aucun texte en dur — chaque mot affiché est une cl
 const CLE_BRUTE = /\b(yp|yfe|yfm|yfnav|nav)\.[a-z0-9_]+\b/
 
 test('LE TEST QUI COMPTE : en anglais, aucun mot français ni aucune clé brute', async () => {
-  const photos = await rendu('en')
+  const photos = await rendu('en', { marque: true })
   for (const p of photos) {
     assert.deepEqual(p.messages.filter(m => m.startsWith('ERREUR')), [], p.nom)
     const x = sansDonnees(tout(p))
@@ -144,7 +148,7 @@ const FRAGMENTS_FR = [...new Set(CLES_YP.flatMap(k => {
 
 test('LE TEST QUI COMPTE : en espagnol, aucune phrase française du dictionnaire, aucune clé brute', async () => {
   assert.ok(FRAGMENTS_FR.length > 150, `${FRAGMENTS_FR.length} fragments`)
-  const photos = await rendu('es')
+  const photos = await rendu('es', { marque: true })
   for (const p of photos) {
     assert.deepEqual(p.messages.filter(m => m.startsWith('ERREUR')), [], p.nom)
     const x = sansDonnees(tout(p))
@@ -252,6 +256,59 @@ test('sans dictionnaires, le gabarit garde son français et l’écran travaille
   } finally { p.fermer() }
 })
 
+// ⚠ SANS TEXTES, AUCUNE ÉCRITURE (décision de Thierry, 20 décembre 2026 ;
+// revue du lot 3b, constat 1). Les avertissements s'afficheraient en clés
+// brutes : l'hôte confirmerait sans lire. Chaque geste qui écrit un prix est
+// essayé ici, par l'interface : aucun panneau ne s'ouvre, aucune confirmation
+// n'est demandée, et rien ne part au serveur — pas même la lecture qui prépare
+// une écriture.
+test('LE TEST QUI COMPTE : sans dictionnaires, aucun prix ne peut être modifié — bandeau en français, consultation entière', async () => {
+  const appels = []
+  const calendrier = { save: async (...a) => { appels.push(['save', ...a]) }, retirerPrixHote: async (...a) => { appels.push(['retirer', ...a]) } }
+  // La grille n'est lue que par un geste ; le pilote, au chargement — sauf la
+  // lecture qui prépare une écriture (`fenetre_type=`).
+  const versLeServeur = p => p.journal.fetch.filter(f => /\/api\/yield-grille/.test(f.url)
+    || (/\/api\/yield-pilote/.test(f.url) && (f.methode !== 'GET' || /fenetre_type=/.test(f.url))))
+  // La panne des dictionnaires est journalisée par la page ; rien d'autre.
+  const autresErreurs = p => p.journal.erreurs.map(String).filter(e => !e.startsWith('[yield-prix] i18n'))
+  const bandeau = p => {
+    const b = p.$('#yp-sans-textes')
+    assert.ok(b && !b.hidden, 'le bandeau est visible')
+    assert.equal(b.textContent, DICO.fr['yp.sans_textes'])
+  }
+  // Sous YieldFlow : désactiver, la fenêtre, la grille (fixer et remettre au
+  // calcul), le ✎ et son retrait.
+  let p = await monter({ panneI18n: true, calendrier })
+  try {
+    bandeau(p)
+    assert.ok(p.$('#yp-contenu .yp-table'), 'le mois est peint')
+    await p.cliquer(p.$('#yp-etat'))
+    assert.ok(!p.$('#yp-des-valider'), 'pas de confirmation de désactivation')
+    await p.changer(p.$('#yp-fen-valeur'), '60'); await p.cliquer(p.$('#yp-fen-enregistrer'))
+    assert.ok(!p.$('#yp-retrait-valider'))
+    await p.cliquer(p.$('.yp-niv-edit')); assert.ok(!p.$('#yp-geste-prix'), 'pas de saisie dans la grille')
+    await p.cliquer(p.$('.yp-niv-x')); assert.ok(!p.$('#yp-geste-appliquer'), 'pas de remise au calcul')
+    await p.cliquer(p.$('[data-editer]')); assert.ok(!p.$('.yp-saisie'), 'pas de ✎')
+    await p.cliquer(p.$('[data-retirer]'))
+    assert.deepEqual(p.journal.confirmations, [], 'aucune confirmation demandée')
+    assert.deepEqual(versLeServeur(p), [])
+    assert.deepEqual(appels, [])
+    assert.deepEqual(autresErreurs(p), [])
+  } finally { p.fermer() }
+  // Sous le calendrier : activer, au clic — et par le lien du calendrier
+  // (`?activer=1`), qui ouvre la confirmation tout seul.
+  for (const url of [undefined, 'https://hs.test/apps/yield/prix?bien=B1&activer=1']) {
+    p = await monter({ panneI18n: true, calendrier, url, modePilote: 'calendrier', pilote: () => ({ status: 200, body: pilote('calendrier') }) })
+    try {
+      bandeau(p)
+      if (!url) await p.cliquer(p.$('#yp-etat'))
+      assert.ok(!p.$('#yp-act-valider'), `pas de confirmation d'activation (${url || 'clic'})`)
+      assert.deepEqual(versLeServeur(p), [])
+      assert.deepEqual(autresErreurs(p), [])
+    } finally { p.fermer() }
+  }
+})
+
 // ─── 8. Les accords, les dates, le mois ─────────────────────────────────────
 test('le français garde ses accords : une nuit, deux nuits ; elle, elles ; le 1er', async () => {
   const photos = await rendu('fr')
@@ -270,8 +327,8 @@ test('le français garde ses accords : une nuit, deux nuits ; elle, elles ; le 1
 
 test('la page écrit ses dates, ses jours et ses ordinaux dans la langue de l’hôte', async () => {
   const fr = (await rendu('fr')).map(tout).join(' ¦ ')
-  const en = (await rendu('en')).map(tout).join(' ¦ ')
-  const es = (await rendu('es')).map(tout).join(' ¦ ')
+  const en = (await rendu('en', { marque: true })).map(tout).join(' ¦ ')
+  const es = (await rendu('es', { marque: true })).map(tout).join(' ¦ ')
   assert.match(fr, /prouvé le vendredi \d+ [a-zéû]+\.? \d{4}/)
   assert.match(en, /proven on Friday [A-Z][a-z]{2} \d+, \d{4}/)
   assert.match(es, /probado el viernes \d+ [a-z]{3,4}\.? \d{4}/)

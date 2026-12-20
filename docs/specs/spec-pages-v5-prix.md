@@ -383,8 +383,21 @@ vouvoiement (*usted*). L'« étage » de l'appariement N-1 devient *tier* /
 - **Sans dictionnaires** (fichiers JSON injoignables) : comme Prestataires
   (lot 2b, relecture 1, constat 1), la coquille V5 n'est pas montée —
   `I18n.apply` écraserait le français du gabarit par des clés —, le gabarit
-  garde son français, le script montre ses clés, et l'écran lit et écrit ses
-  prix (le filet du lot 3a, constat 7, tient).
+  garde son français et le script montre ses clés. **L'écran se consulte,
+  mais aucun prix ne se modifie** (décision de Thierry du 20 décembre 2026,
+  revue du lot 3b, constat 1 — §10.10) : un bandeau en français le dit
+  (« Les textes de cette page n’ont pas pu se charger. Vous pouvez consulter
+  vos prix, mais pas les modifier : rechargez la page. »), et chacun des dix
+  gestes d'écriture (activer, désactiver, la fenêtre et son retrait, la
+  grille — fixer, vérifier, appliquer —, le ✎ et son retrait) s'arrête à
+  l'ouverture de son panneau, puis une seconde fois juste avant l'appel
+  réseau. Le filet du lot 3a (constat 7 : pas d'écran blanc) tient.
+- **Si seul le dictionnaire de la langue choisie est injoignable** (revue,
+  constat 4) : le français de repli s'affiche, mais `I18n.lang` reste la
+  langue demandée, donc dates et nombres sont écrits dans cette langue. C'est
+  le module partagé `shared/i18n/i18n.modele.js`, commun à toutes les pages
+  V5 : **hors champ de ce lot**, proposé en dette. Les écritures, elles, sont
+  bloquées (le chargement a échoué).
 
 ### 10.4 Inventaire
 
@@ -403,10 +416,12 @@ retiré (hors la table morte du §10.3). Seule la langue suit l'hôte.
 
    | | avant | après | écart | gzip -9 |
    |---|---|---|---|---|
-   | `fr.json` | 233 552 | 261 690 | +28 138 | 62 901 → 69 994 (+7 093) |
-   | `en.json` | 217 294 | 243 239 | +25 945 | 59 950 → 66 751 (+6 801) |
-   | `es.json` | 230 342 | 257 741 | +27 399 | 62 858 → 69 832 (+6 974) |
-   | la page | 139 651 | 137 611 | −2 040 | 43 234 → 42 463 |
+   | `fr.json` | 233 552 | 261 909 | +28 357 | 62 901 → 70 092 (+7 191) |
+   | `en.json` | 217 294 | 243 436 | +26 142 | 59 950 → 66 829 (+6 879) |
+   | `es.json` | 230 342 | 257 957 | +27 615 | 62 858 → 69 920 (+7 062) |
+   | la page | 139 651 | 140 086 | +435 | 43 234 → 43 224 |
+
+   (Mesuré après les correctifs de la revue, §10.10.)
 
    Un hôte paie ces ~7 Ko compressés une fois par version des traductions,
    pas à chaque page.
@@ -434,14 +449,23 @@ autre** :
 
 Le détail du prix de départ, lui, est identique au caractère.
 
+**Remesurée après les correctifs de la revue** (§10.10) : **7 109 écarts =
+les 7 001 ci-dessus, et 108 de plus, tous le même** — le texte du bandeau
+« sans textes », présent dans le gabarit et **caché** (`hidden`) dès que les
+dictionnaires répondent ; l'outil lit le texte du document, caché compris. La
+place du « € » après la saisie et le mois des tuiles (« déc. 26 ») sont
+identiques en français.
+
 ### 10.7 Preuves
 
-- `tests/prix-i18n.test.js` (nouveau, 11 tests), sur ~150 états de la page
+- `tests/prix-i18n.test.js` (nouveau, 12 tests), sur ~150 états de la page
   montée :
   - **aucun texte en dur** : rendue avec un moteur qui affiche chaque clé
     `[clé]` **avec ses variables**, la page ne montre que des clés, des données
-    (mots d'aucune langue), ce qu'Intl écrit, et ce que le moteur écrit (relu
-    dans `shared/yield-motifs.js`, pas recopié) ;
+    (mots d'aucune langue, relevés **un par un** dans le fichier des
+    scénarios), et ce qu'Intl écrit. Ce que le moteur écrit est **marqué à la
+    source** (`motif`, `nomSegment`, `refus` rendent une marque sans lettre) :
+    un même texte écrit en dur dans la page reste visible (revue, constat 2) ;
   - **en anglais**, aucun caractère accentué ni aucune clé brute hors des
     données et du moteur ;
   - **en espagnol**, aucun morceau de phrase française du dictionnaire ;
@@ -451,6 +475,11 @@ Le détail du prix de départ, lui, est identique au caractère.
     serveur, les séjours) : aucune ne devient un élément ;
   - le gabarit garde, au caractère, la valeur française de sa clé ; et sans
     dictionnaires, il garde son français et l'écran travaille ;
+  - **sans dictionnaires, aucun prix ne peut être modifié** : bandeau visible,
+    et chaque geste d'écriture essayé par l'interface — désactiver, activer
+    (au clic et par `?activer=1`), la fenêtre, la grille (fixer, remettre au
+    calcul), le ✎ et son retrait — n'ouvre rien, ne demande rien, et n'envoie
+    rien au serveur ;
   - les accords du français, les dates, ordinaux et jours dans chaque langue,
     le titre du mois espagnol à une seule majuscule.
 - Les garde-fous qui lisaient des phrases dans la source lisent la **source
@@ -467,3 +496,126 @@ longueur voisine ; le bloc 640 px se regarde à la recette.
 ### 10.9 Mesures
 
 (Rempli à la recette.)
+
+### 10.10 Revue (20 décembre 2026)
+
+Une revue par un agent distinct, sur l'arbre `/home/claude/hotesmart-prix-i18n`,
+branche `pages-v5-prix-i18n`, plage
+`0ab4c3ad5e2ead7541c4fa593910af728f79d257..595b2df75d90c5fad683d735b823647528e28038`.
+Chaque fichier cité est dans le diff de la plage. **Aucun constat de
+sécurité** : les correctifs se font sans nouvelle revue (CLAUDE.md, « une
+review par commit »).
+
+#### 10.10.1 Ce qui a été corrigé
+
+| constat | correctif | test |
+|---|---|---|
+| 1 — sans dictionnaires, avertissements en clés et écritures possibles | **décision de Thierry (20 décembre) : bloquer les modifications.** Bandeau `#yp-sans-textes` en français dans le gabarit ; garde `ecritureRefusee()` à l'ouverture de chacun des dix gestes, et avant l'écriture du ✎ | « sans dictionnaires, aucun prix ne peut être modifié » — rouge contre `595b2df7` |
+| 2 — listes blanches trop larges | le moteur est **marqué à la source** dans les rendus jugés (plus de retrait par sous-chaîne) ; les données sont relevées **une par une** (plus « tout mot en Q ») ; les marques ne sont plus ôtées sous crochets | mutations : « Pas de comparable », « Quotidien » et « YieldFlow » écrits en dur à côté de « Tout le calcul » — chacune rougit le test |
+| 3 — « Dec 26 » se lit 26 décembre | la forme du mois des tuiles vit dans la traduction, `yp.radar_mois` : « déc. 26 », « Dec ’26 », « dic 26 » | — |
+| 4 — seul `en.json` injoignable | **hors champ** (module partagé), dit au §10.3, proposé en dette ; les écritures sont bloquées dans ce cas aussi | — |
+| 5 — « € » après la saisie en anglais | `yp.champ_euros` : « {champ} € », « €{champ} » — le champ est du HTML construit par la page, ses valeurs échappées | — |
+| 6 — type de fenêtre inconnu | **gardé** : le serveur refuse tout autre type (`fenetre_type_inconnu`), aucun effet mesurable | — |
+
+Rapport archivé tel quel :
+`/home/claude/revues/revue-pages-v5-prix-i18n-595b2df7.md`.
+
+#### 10.10.2 Le rapport, tel quel
+
+Revue terminée, lecture seule (l'arbre est intact, `git status` ne montre que `node_modules`). J'ai trouvé 2 défauts et 4 points mineurs, aucun de sécurité. La parité du français est reproduite à l'identique et la suite complète est à zéro rouge.
+
+**Arbre lu :** `/home/claude/hotesmart-prix-i18n`, branche `pages-v5-prix-i18n`, HEAD `595b2df75d90c5fad683d735b823647528e28038`.
+**Plage :** `0ab4c3ad5e2ead7541c4fa593910af728f79d257..595b2df75d90c5fad683d735b823647528e28038`
+
+**Fichiers du diff :**
+- apps/yield/prix.html
+- docs/specs/spec-pages-v5-prix.md
+- shared/i18n/en.json, es.json, fr.json
+- shared/prix-depart-jours.js
+- tests/nuits-du-moteur.test.js, tests/outils/prix-parite.js, tests/outils/prix-scenarios.js
+- tests/pages-v5-prix.test.js, tests/pilote-fenetre.test.js, tests/pilote-tarifaire.test.js
+- tests/prix-hote-survie.test.js, tests/prix-hote.test.js, tests/prix-i18n.test.js
+- tests/titres-de-mois.test.js, tests/v2-marche-aucune-ecriture-calendrier.test.js, tests/yf-bien-demande.test.js
+
+Mes essais sont dans `/tmp/rv-prix/` : extraction de main et de la branche par `git archive`, copie modifiée pour les essais par mutation, scripts dans `essais/`.
+
+## Constats
+
+**1. apps/yield/prix.html:748-749 (et toutes les écritures) — DÉFAUT**
+- **Ce qui casse :** quand les dictionnaires sont injoignables, les avertissements d'écriture s'affichent en clés brutes, et l'écriture part quand même.
+- **Mesuré sur la branche :** le panneau d'activation affiche seulement `yp.act_avertiryp.compte_nyp.act_prix_hoteyp.act_jusquou…yp.activeryp.annuleryp.act_regle`. Le clic sur « yp.activer » envoie bien `POST /api/yield-pilote`.
+- **Mesuré sur main `0ab4c3ad`, même scénario :** le panneau affichait « L’IA de prédiction des prix va modifier vos tarifs… 5 nuits ont déjà un prix au calendrier… YieldFlow va les remplacer… ».
+- **Pourquoi c'est un défaut :** c'est un recul du filet du lot 3a (constat 7), sur un écran qui écrit des prix. La spec §10.3 l'accepte « comme Prestataires ». Ce choix est à faire confirmer par Thierry.
+- **Pistes :** quand `traductions === false`, désactiver les boutons d'écriture, ou afficher un bandeau.
+
+**2. tests/prix-i18n.test.js:42-57 — DÉFAUT (test)**
+- **Ce qui casse :** les listes blanches peuvent masquer du vrai texte en dur.
+  - `MOTEUR` retire 172 textes du moteur par sous-chaîne exacte, par exemple « Pas de comparable », « Pont », « Prime retirée ».
+  - `DONNEE` retire tout mot qui commence par `Q`, ainsi que « YieldFlow ».
+- **Mesuré, sur une copie de la branche dans /tmp :**
+  - le tiret de prix.html:1903 remplacé en dur par « Pas de comparable » ;
+  - le mot « Quotidien » ajouté en dur après « Tout le calcul » ;
+  - résultat : `# pass 11 / # fail 0`.
+- **Conséquence :** « LE TEST QUI COMPTE : aucun texte en dur » ne tient pas ce que dit son nom.
+- **Piste :** un marqueur de donnée qui ne soit pas une lettre, et retirer le texte du moteur seulement là où le moteur écrit, par égalité de champ.
+
+**3. apps/yield/prix.html:1293 — MINEUR**
+- En anglais, les tuiles du radar se lisent comme des dates : « Dec 26 », « Jan 27 » font penser au 26 décembre et au 27 janvier.
+- Mesuré avec Intl en anglais : `Jan 26 | May 26 | … | Dec 26`. Le français (« déc. 26 ») et l'espagnol (« dic 26 ») ne changent pas.
+
+**4. apps/yield/prix.html:748-749 — MINEUR**
+- **Ce qui casse :** si seul `en.json` est injoignable, `I18n.init` lève une erreur après avoir chargé `fr.json`. `I18n.lang` reste alors à `en`, et `t()` rend le français du repli.
+- **Mesuré :** la ligne affiche « s’ouvrira le Mar 1, 2027 », le titre affiche « December 2026 », et la coquille n'est pas montée. Le texte est en français mais les dates et les nombres sont en anglais.
+
+**5. apps/yield/prix.html:1552 et 2137 — MINEUR**
+- Le « € » est écrit en dur après le champ de saisie (`…> €`). En anglais, l'usage est de le mettre avant le montant. C'est de la typographie, pas un mot.
+
+**6. apps/yield/prix.html:989-993 (`champsFenetre`) — MINEUR, aucun effet mesurable**
+- C'est la seule modification de logique que j'ai trouvée.
+- Pour un type de fenêtre autre que « jours » ou « mois » :
+  - avant, aucune option n'était `selected`, donc `fenetreModifiee()` valait vrai ;
+  - après, « jours » est sélectionné.
+- Ce cas ne peut pas se produire : le serveur refuse tout autre type (`lib/pilote-tarifaire.js:226`, `fenetre_type_inconnu`).
+- Au passage, `value` est maintenant échappé, ce qui est un gain.
+
+## Points sans constat
+
+**1. Le fond**
+- Mesuré par diff des deux modules : appels `fetch`, `apiClient`, `method`, `body`, `qs`, `confirme`, `prix_hote: true`, jetons, `enVol` et ids DOM sont identiques. Seul `id="${prefixe}-…"` change d'écriture et rend les mêmes ids. `enteteCompte` apparaît 11 fois sur les deux versions.
+- `data-niveau` envoie toujours le nom du moteur. `nomNiveau` ne sert qu'à l'affichage.
+- La garde de langue est vérifiée : le `confirm` est demandé, l'annulation garde la saisie et ne recharge pas la page.
+- `prix-depart-jours.js` sans `L` ni `t` : `tests/prix-depart-jours.test.js` est inchangé et vert, et `prix.html` est le seul appelant.
+- Changement de balises : `<strong>` devient `<b>` à 6 endroits. Aucune règle CSS ne vise `strong` dans la page.
+
+**2. L'échappement**
+- Les 5 `brut()` portent tous du HTML déjà construit par `ech`, `th` ou `ordinal`.
+- Une sonde de données piégées plus large que le test du lot (valeur de fenêtre, bilan, radar, nom de niveau inconnu, rang, segment, canal, statut, délai, message de refus de la grille), en fr, en et es : 0 élément injecté.
+
+**3. Les traductions**
+- Aucune `{var}` à l'intérieur d'un cas de pluriel, toutes les accolades sont équilibrées, le cas `other` est partout, et chaque clé a les mêmes variables et le même gras dans les trois langues (vérifié par script).
+- `tests/i18n-parametres.test.js` passe, mais il ne lit ni les 28 appels `th(` ni les 19 clés choisies par ternaire. Je l'ai donc remplacé par un enrobage d'`I18n.t` sur les 153 photos × 3 langues : aucune variable manquante, aucune accolade restante.
+- Je n'ai trouvé aucun contresens sur l'activation, le retrait de la fenêtre, la grille ou le ✎.
+- Aucun texte français en dur : les seuls accents restants dans le code sont les noms de niveau du moteur (`NUMERO`, `CLASSES`).
+
+**4. La parité du français**
+- Reproduite à l'identique : 153 photos, 2 344 280 caractères, 7 001 écarts.
+- Les 55 écarts distincts tombent tous dans les cinq catégories du §10.6, avec les mêmes comptes que la spec : 4 687 / 1 050 / 846 / 312 / 106.
+
+**5. Les dates et les nombres**
+- Les jours ISO sont lus en UTC à midi.
+- « 1er » n'est ajouté qu'en français.
+- `formatRange` et `formatRangeToParts` sont dans un `try` avec repli.
+- Le signe « ≃ » ne peut pas apparaître, car le plafond est strictement supérieur au prix (`lib/yield/suggestion.js:294`, `grille-hote.js:93`).
+- Les signes sont conformes : « +0 € » sur les tuiles, « 0 € » dans le prix de départ, « - » en U+002D.
+- Les ordinaux sont corrects : 1re, 3rd, 3ª.
+
+**6. Les tests**
+- Contre-épreuve sur la page de main : 8 rouges sur 11. Les 3 verts sont le test 5 (statique), le 6 (données piégées) et le 8 (sans dictionnaires), qui sont de la non-régression.
+- Si on retire la garde `if (traductions)`, le test 8 rougit.
+- Avec l'horloge décalée à J+17, J+45 et J+200 : 11 sur 11.
+- Suite complète : 11 620 tests, 0 rouge.
+
+**7. La sécurité**
+- Le lot n'ajoute aucune écriture, aucun endpoint, aucune garde contournée, et ne touche ni `api/` ni `lib/`.
+
+Constats de sécurité : 0

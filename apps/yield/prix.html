@@ -454,6 +454,8 @@
                     border-radius: var(--radius-card); background: var(--bg);
                     color: var(--text2); font-size: 13px; }
     .yp-etat-page.erreur { border-color: color-mix(in srgb, var(--danger-ink) 30%, var(--danger-soft)); background: var(--danger-soft); color: var(--danger-ink); }
+    .yp-sans-textes { margin: 0 0 12px; padding: 10px 14px; border-radius: var(--radius-card);
+                      background: var(--warn-soft); color: var(--warn); font-size: 13px; }
 
     /* ─── LA MAIN DE L'HOTE SUR UNE NUIT (arbitrage A bis, 22 sept. 2026) ──
        Sur un bien pilote, le prix se modifie SUR LA LIGNE : le conseil YieldFlow
@@ -550,6 +552,13 @@
     <a class="yp-btn-ev" id="yp-ouvrir-ev" href="/apps/yield/evenements" title="L’année qui vient : quand vos prix montent ou baissent, et pourquoi — vacances, jours fériés, fêtes du calendrier, vos propres périodes." data-i18n="yp.ev_lien" data-i18n-attr="title:yp.ev_lien_titre">Quand vos prix bougent</a>
   </div>
 
+  <!-- SANS TEXTES, AUCUNE MODIFICATION (décision de Thierry, 20 décembre 2026 ;
+       revue du lot 3b, constat 1). Un dictionnaire injoignable laisse les
+       avertissements en clés brutes : l'hôte ne lirait plus ce qu'il confirme.
+       Il consulte, il ne modifie pas. Le français est celui du gabarit : sans
+       dictionnaire, rien ne le remplace. -->
+  <p class="yp-sans-textes" id="yp-sans-textes" role="alert" tabindex="-1" hidden data-i18n="yp.sans_textes">Les textes de cette page n’ont pas pu se charger. Vous pouvez consulter vos prix, mais pas les modifier : rechargez la page.</p>
+
   <!-- LA CONFIRMATION D'UN CHANGEMENT D'ETAT s'ouvre ICI, sous le bouton que
        l'hote vient de cliquer — jamais en bas de page. -->
   <div class="yp-pilote" id="yp-confirm" hidden></div>
@@ -624,6 +633,20 @@
   // telle quelle.
   let ecrituresEnVol = 0
   const enVol = async promesse => { ecrituresEnVol++; try { return await promesse } finally { ecrituresEnVol-- } }
+  // ⚠ SANS TEXTES, AUCUNE ÉCRITURE (décision de Thierry, 20 décembre 2026 ;
+  // revue du lot 3b, constat 1). Sans dictionnaire, les avertissements de
+  // l'activation, de la fenêtre, de la grille et du ✎ s'afficheraient en clés
+  // brutes : l'hôte confirmerait sans lire. Chaque geste d'écriture passe par
+  // cette garde DEUX fois — à l'ouverture de son panneau, et juste avant
+  // l'appel réseau —, pour qu'aucun chemin (lien `?activer=1`, panneau déjà
+  // ouvert) n'y échappe. La consultation reste entière.
+  let ecrituresBloquees = false
+  const ecritureRefusee = () => {
+    if (!ecrituresBloquees) return false
+    const b = el('yp-sans-textes')
+    if (b) { b.hidden = false; try { b.focus() } catch { /* sans focus */ } }
+    return true
+  }
   // ─── LA LANGUE DE L'HÔTE (lot 3b, spec §10) ──────────────────────────────
   // Tout texte de la page passe par une clé `yp.*` ; tout nombre et toute date,
   // par `Intl` dans la langue de l'hôte. En français, le rendu d'avant — à
@@ -747,6 +770,7 @@
     // script montre ses clés.
     let traductions = true
     try { await I18n.init() } catch (e) { traductions = false; console.error('[yield-prix] i18n', e) }
+    if (!traductions) { ecrituresBloquees = true; el('yp-sans-textes').hidden = false }
     session = await requireAuth()
     if (!session) return
     activerDemande = new URLSearchParams(location.search).get('activer') === '1'
@@ -941,6 +965,7 @@
   // d'abord la configuration et les prix proposes. Desactiver : YieldFlow
   // s'arrete, les prix en place restent, l'hote reprend la main.
   function confirmerBascule (voulu) {
+    if (ecritureRefusee()) return
     if (voulu === 'yieldflow') { demanderFenetre(); return }
     const bloc = el('yp-confirm')
     bloc.hidden = false
@@ -1003,6 +1028,7 @@
   // DIT et on demande confirmation ; le serveur exige le meme nombre.
   // « 1er mars », pas « 1 mars ».
   async function enregistrerFenetre () {
+    if (ecritureRefusee()) return
     const bien = el('yp-bien').value
     const type = el('yp-fen-type').value, valeur = el('yp-fen-valeur').value
     const etat = el('yp-fen-etat'); const btn = el('yp-fen-enregistrer')
@@ -1029,6 +1055,7 @@
     el('yp-retrait-valider').addEventListener('click', () => poserFenetre(fenetre, { nuits: rt.nuits, du: rt.du, au: rt.au }))
   }
   async function poserFenetre (fenetre, retraitConfirme) {
+    if (ecritureRefusee()) return
     const bien = el('yp-bien').value
     const etat = el('yp-fen-etat'); const btn = el('yp-fen-enregistrer')
     const v = el('yp-retrait-valider'); if (v) v.disabled = true
@@ -1070,6 +1097,7 @@
   // le mode ET jusqu'ou il ouvre. On la demande AVANT d'ecrire, dans le bloc
   // meme ; le serveur la valide (validerFenetre) et refuse sans elle.
   function demanderFenetre () {
+    if (ecritureRefusee()) return
     const bloc = el('yp-confirm')
     if (el('yp-fenetre-activation')) return
     bloc.hidden = false
@@ -1146,6 +1174,7 @@
   }
 
   async function basculerPilote (voulu, fenetre) {
+    if (ecritureRefusee()) return
     const bien = el('yp-bien').value
     const bloc = el('yp-confirm')
     if (voulu === 'yieldflow' && !fenetre) { demanderFenetre(); return }
@@ -1290,7 +1319,9 @@
     if (!d.radar || !d.radar.length) return ''
     return `<div class="yp-radar">${d.radar.map(m => {
       // « déc. 26 » : le mois abrégé par Intl, l'année sur deux chiffres.
-      const nom = `${moisIso(I18n, m.periode, { month: 'short' })} ${m.periode.slice(2, 4)}`
+      // « déc. 26 », « Dec ’26 » : en anglais, « Dec 26 » se lit 26 décembre
+      // (revue du lot 3b, constat 3). La forme vit dans la traduction.
+      const nom = t('yp.radar_mois', { mois: moisIso(I18n, m.periode, { month: 'short' }), an: m.periode.slice(2, 4) })
       const a = m.alertes || {}
       // ⚠ UNE SEULE ALERTE, LA PLUS GRAVE : deux points sur une tuile de 62 px
       // ne se distinguent pas, et l'hôte n'agirait sur aucun des deux.
@@ -1548,8 +1579,9 @@
   })
   function zoneGeste () { const z = el('yp-grille-geste'); if (z) z.hidden = false; return z }
   function ouvrirGeste (niveau, prix) {
+    if (ecritureRefusee()) return
     const z = zoneGeste(); if (!z) return
-    z.innerHTML = `${th('yp.geste_fixer', { nom: nomNiveau(niveau) })} <input type="number" id="yp-geste-prix" min="1" step="1" value="${Number.isFinite(prix) ? prix : ''}"> €
+    z.innerHTML = `${th('yp.geste_fixer', { nom: nomNiveau(niveau) })} ${th('yp.champ_euros', { champ: brut(`<input type="number" id="yp-geste-prix" min="1" step="1" value="${Number.isFinite(prix) ? prix : ''}">`) })}
       <button type="button" id="yp-geste-verifier">${ech(t('yp.verifier'))}</button>
       <button type="button" class="secondaire" id="yp-geste-annuler">${ech(t('yp.annuler'))}</button>
       <span class="etat" id="yp-geste-etat">${ech(t('yp.geste_ajustements'))}</span>`
@@ -1562,6 +1594,7 @@
   function fermerGeste () { const z = el('yp-grille-geste'); if (z) { z.hidden = true; z.innerHTML = '' } }
   const qs = o => Object.entries(o).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
   async function verifierGeste (niveau, cents) {
+    if (ecritureRefusee()) return
     const z = zoneGeste(); if (!z) return
     if (Number.isNaN(cents)) { const et = el('yp-geste-etat'); if (et) et.textContent = t('yp.montant_invalide'); return }
     const bien = el('yp-bien').value
@@ -1602,6 +1635,7 @@
     el('yp-geste-appliquer').addEventListener('click', () => appliquerGeste(geste, c.nuits))
   }
   async function appliquerGeste (geste, nuits) {
+    if (ecritureRefusee()) return
     const b = el('yp-geste-appliquer'); if (b) b.disabled = true
     const et = el('yp-geste-etat'); if (et) et.textContent = t('yp.enregistrement')
     const bien = el('yp-bien').value
@@ -2130,11 +2164,14 @@
   // Elle part par la porte du calendrier avec `prix_hote: true` : memorisee
   // dans `prix_hote`, ecrite origine 'host', jamais ecrasee par le moteur.
   function editerPrix (date, bouton) {
+    if (ecritureRefusee()) return
     const n = (donnees && donnees.nuits || []).find(x => x.date === date); if (!n) return
     const cellule = bouton.closest('td'); if (!cellule) return
     const conseil = n.suggestion != null ? euros(n.suggestion) : null
     const initial = n.prix_hote != null ? n.prix_hote : (n.suggestion != null ? n.suggestion : (n.prix_actuel || ''))
-    cellule.innerHTML = `<input class="yp-saisie" type="number" min="1" step="1" value="${ech(initial)}" aria-label="${ech(t('yp.saisie_aria', { date: jourCourt(date) }))}"> €
+    // La place du « € » suit la langue (revue du lot 3b, constat 5) : « 120 € »,
+    // « €120 ». Le champ est du HTML construit ici, ses valeurs échappées.
+    cellule.innerHTML = `${th('yp.champ_euros', { champ: brut(`<input class="yp-saisie" type="number" min="1" step="1" value="${ech(initial)}" aria-label="${ech(t('yp.saisie_aria', { date: jourCourt(date) }))}">`) })}
       ${conseil ? `<span class="yp-hote-conseil">${ech(t('yp.conseil', { montant: conseil }))}</span>` : ''}
       <button class="yp-editer" data-valider="1">${ech(t('yp.ok'))}</button><button class="yp-editer" data-annuler="1">${ech(t('yp.annuler_court'))}</button>`
     const input = cellule.querySelector('input')
@@ -2144,6 +2181,7 @@
     const valider = async () => {
       const v = Number(input.value)
       if (!(v > 0)) { input.focus(); return }
+      if (ecritureRefusee()) return
       cellule.innerHTML = `<span class="yp-attente">${ech(t('yp.enregistrement'))}</span>`
       try {
         const bien = el('yp-bien').value
@@ -2159,6 +2197,7 @@
     input.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); valider() } else if (e.key === 'Escape') annuler() })
   }
   async function retirerPrix (date) {
+    if (ecritureRefusee()) return
     if (!window.confirm(t('yp.retirer_confirmer', { date: jourCourt(date) }))) return
     try { await enVol(apiClient.calendar.retirerPrixHote(el('yp-bien').value, [date])) }
     catch (e) { window.alert(e.message || t('yp.refuse')); return }
