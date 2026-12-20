@@ -103,3 +103,33 @@ Lecture des tickets : **fondateur seul**, par la même garde que l'espace fondat
 - Les plafonds de coût (par compte et par jour, et par mois).
 - Le délai de réponse annoncé quand un ticket part au fondateur.
 - Un e-mail de support entrant (réutiliser le circuit e-mail entrant existant) — oui ou non.
+
+## 10. Les repères de surlignage — convention commune à tous les fils
+
+Décision de Thierry (20 décembre 2026) : il y a trop d'écrans pour poser le
+surlignage d'un coup. **Chaque fil pose les repères de ses propres écrans**,
+au fil de ses lots ; le lot « aide » ne construit que le moteur qui surligne.
+
+1. **Attribut** : `data-aide="<ecran>.<element>"` sur chaque élément qu'un
+   guidage peut désigner (bouton, onglet, champ, case, ligne). Minuscules,
+   tirets : `calendrier.case-jour`, `menages.bouton-proposer`. Un repère est
+   **stable** : on ne le renomme pas sans mettre à jour le catalogue et le guide.
+2. **Élément répété** (une case par jour, une ligne par bien) : le même
+   `data-aide`, plus `data-aide-cle` avec une clé **technique** seulement
+   (réf du bien, date : `209413|2026-12-24`). **Jamais** de nom de voyageur,
+   téléphone, montant, code d'accès ni clé de connexion dans un repère.
+3. **Catalogue, un fichier par écran** : `shared/aide/reperes/<ecran>.json` —
+   `{ "ecran": "calendrier", "reperes": [ { "id": "calendrier.case-jour",
+   "libelle": "la case d'un jour", "cle": "bien|date" } ] }`. Le libellé est
+   ce que l'IA dit à l'hôte (« cliquez sur la case d'un jour »). Un fichier par
+   écran : deux fils ne se marchent pas dessus.
+4. **Le guide** cite les repères dans ses étapes : `data-repere="calendrier.case-jour"`
+   sur l'étape du guide qui désigne l'élément.
+5. **Le minimum par écran** : les actions principales de l'écran (ce qu'un
+   hôte vient y faire), pas chaque élément.
+6. **Test** : `tests/aide-reperes.test.js` (posé par le lot aide) vérifie que
+   chaque repère du catalogue existe dans le source de son écran, que chaque
+   `data-aide` du source est au catalogue, et qu'aucun `data-aide-cle` ne
+   porte autre chose qu'une clé technique.
+7. **Remise** : le sixième élément devient « **guide et repères** mis à jour »
+   (ou « sans objet », avec la raison) pour tout lot qui change un écran.
