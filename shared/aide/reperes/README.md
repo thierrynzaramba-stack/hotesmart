@@ -25,8 +25,9 @@ Chaque fil pose les repères de SES écrans, au fil de ses lots.
   sans mettre à jour le guide.
 - `libelle` : ce que l'IA dira à l'hôte (« touchez la case d'un jour »).
 - `cle` (élément répété seulement) : les morceaux de la clé, séparés par `|`,
-  pris dans `bien`, `date`, `mois`, `reservation`, `menage`, `prestataire`,
-  `avis`, `logement`, `nuit`.
+  chacun un mot en minuscules qui nomme un identifiant technique (`bien`,
+  `date`, `mois`, `onglet`, `champ`…). Jamais un nom, un voyageur, un montant
+  ni un code.
 
 ## Sur l'élément
 

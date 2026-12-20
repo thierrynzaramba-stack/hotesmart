@@ -155,3 +155,59 @@ au fil de ses lots ; le lot « aide » ne construit que le moteur qui surligne.
    Aucune branche ouverte ne touchait ces fichiers le 20 décembre ; à
    re-mesurer au moment du lot. Le test refuse ensuite tout `data-aide` absent
    du catalogue : la collision ne peut pas revenir.
+
+## 11. Revue du lot 1
+
+Arbre relu : `/home/claude/hotesmart`, le clone de la session « fil espace
+fondateur » (conteneur de la session, pas le clone partagé), branche
+`support-aide-lot1`. Chaque review a été lancée par sous-agent avec ce chemin,
+cette branche et la plage en SHA complets dans son brief, et l'ordre de ne pas
+sortir de l'arbre. Les rapports bruts n'ont pas été gardés sur disque : les
+constats ci-dessous sont ceux que les commits de correctifs consignent
+(`git log -1 23abeac7`, `git log -1 97807004`). Chaque fichier cité figure dans
+`git diff --name-only` de la plage relue (contrôlé le 20 décembre 2026).
+
+**Review 1 — le lot entier.** Plage
+`afa27a7b31911701f014fd979ec147751bfb4b48..6e74c7cc7f7e03926c8b518dd499edd263c38d47`
+(35 fichiers). Correctifs : `23abeac7db5f71b2a8096fc37769b6919cf2081a`.
+
+| constat | fichiers | correctif |
+|---|---|---|
+| **S1 (sécurité)** — le brief pour une session de code recopiait tel quel le texte de l'hôte, de l'IA et de la page : une ligne de l'hôte pouvait s'y lire comme une consigne | `shared/admin-aide-vue.js` | chaque ligne venue de l'extérieur est citée par « > », sous un en-tête qui dit que ce sont des données |
+| D1 — Base de connaissance, Prestataires, Réglages et Réservation directe étaient proposés à un membre, alors que ces pages le refusent | `lib/aide/ecrans.js`, `lib/aide/regles.js` | écrans « titulaire », un test page par page |
+| D2 — le plafond de dépense se contournait par une rafale de requêtes parallèles | `api/aide.js` | la question est écrite avec une réservation de coût AVANT la lecture de la dépense, puis remplacée par le coût réel |
+| D3 — la mise à jour d'un ticket effaçait ses erreurs, pouvait rouvrir un ticket réglé et faisait descendre une évolution en question | `lib/aide/ecriture.js` | erreurs gardées, `.neq('etat','regle')`, `typeLePlusGrave` |
+| D4 — une question refusée juste après « Nouvelle conversation » disparaissait ; « Écrire au fondateur » vide créait une conversation | `shared/aide/fenetre.js`, `api/aide.js` | question gardée à l'écran ; rien à transmettre = rien de créé |
+| D5 — aucune limite au nombre de tickets d'un compte | `lib/aide/ecriture.js` | 10 demandes « à traiter » au plus par compte |
+| D6 — les réponses passées de l'IA repartaient au modèle en prose | `lib/aide/regles.js` | rejouées en JSON |
+| mineurs — coût illisible compté 0, messages les plus anciens au lieu des plus récents, étapes doublées, écoute de langue multiple, un seul 403 pour deux causes | `api/aide.js`, `shared/aide/fenetre.js` | coût illisible = réservation, `desc` puis inversé, écoute unique, deux 403 distincts |
+| trous de tests — même auteur sur un autre compte, filtres `gte`/`neq` non affirmés, course 23505, paramètres de l'appel au modèle | `tests/aide-api.test.js` | tests ajoutés |
+
+**Review 2 — re-review des correctifs, la seule permise (S1).** Plage
+`6e74c7cc7f7e03926c8b518dd499edd263c38d47..23abeac7db5f71b2a8096fc37769b6919cf2081a`
+(15 fichiers). Correctifs : `97807004d1698807bc6aae366fd99a129ef889fa`, sans
+troisième review (CLAUDE.md, « UNE REVIEW PAR COMMIT »).
+
+| constat | fichiers | correctif |
+|---|---|---|
+| **S1 résiduel (sécurité)** — le brief ne coupait que sur `\n` : un CR ou un séparateur Unicode (VT, FF, NEL, U+2028, U+2029) faisait passer une ligne de l'hôte hors citation ; les lignes de cadre pouvaient s'étendre sur plusieurs lignes | `shared/admin-aide-vue.js`, `lib/aide/regles.js` | coupe sur tous les sauts de ligne, lignes de cadre sur une ligne, textes normalisés à l'entrée (`lignesNormales`) |
+| D5 — la limite comptait AVANT l'insertion : une rafale la dépassait | `lib/aide/ecriture.js` | rang relu après l'insertion, le ticket en trop est retiré |
+| D5 — « Écrire au fondateur » écrivait le message avant le ticket ; un ticket refusé n'était pas dit à l'hôte | `api/aide.js`, `shared/aide/fenetre.js` | ticket d'abord ; refus dit dans la fenêtre |
+| D4 — après « Nouvelle conversation », la relecture reprenait la conversation quittée quand le serveur n'avait rien créé | `shared/aide/fenetre.js`, `api/aide.js` | la conversation quittée est retenue (`apres`) |
+| D6 — le préfixe des réponses du fondateur, dans le tour de l'hôte, pouvait être imité ; le résumé de l'IA n'était pas rejoué | `lib/aide/regles.js` | réponses du fondateur dans le prompt système ; résumé rejoué |
+| D2 — la réservation de coût n'était pas un vrai maximum | `lib/aide/regles.js` | un token par octet UTF-8 |
+
+**Après les reviews (remise du 20 décembre 2026, refusée par le chef de file
+et reprise).**
+- Merge de main `311c933be14be5a96bff8b8d4c2c73624f34a8ca` dans la branche
+  (`2307085f802c66a0c6c934f9311da5413faa0e71`) : conflit sur
+  `shared/i18n/{fr,en,es}.json`, les deux blocs de clés gardés (3698 clés).
+- `lib/aide/reperes.js` : le contrôle rougissait sur le catalogue Ménages de
+  staging `2eb6d22f`, pour deux défauts du contrôle. (1) Une fonction fléchée
+  dans un attribut (`${ms.map(x => x.id)}`) coupait la balise : le repère
+  posé après était déclaré « posé sur aucun élément ». (2) La clé du
+  catalogue était prise dans une liste fermée de mots : `onglet`, `champ`,
+  `periode`, `jour` étaient refusés, alors que la règle n'interdit que les
+  données personnelles. Corrigé sans nouvelle review : ce n'est pas un
+  constat de sécurité, et le contrôle reste au moins aussi strict sur les
+  données personnelles (même liste interdite, voyageur refusé).

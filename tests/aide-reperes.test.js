@@ -119,3 +119,40 @@ test('règles : un même repère déclaré dans deux catalogues est refusé', ()
   })
   assert.ok(p.some(x => /déjà déclaré/.test(x)))
 })
+
+// ─── Mesuré le 20 décembre 2026 sur l'arbre fusionné avec staging 2eb6d22f ──
+// Le catalogue Ménages (un autre fil) rougissait ce contrôle pour deux défauts
+// du contrôle, pas du catalogue.
+
+test('une fonction fléchée dans un attribut ne coupe plus la balise : le repère posé après est vu', () => {
+  // La forme exacte de pages/menages.html (case d'un ménage).
+  const source = '<button type="button" class="men-case" title="${esc(titres)}"\n' +
+    '  data-fiche="${esc(ms.map(x => x.bookingId).join(\'~\'))}" data-fiche-bien="${esc(bien.id)}"\n' +
+    '  data-aide="calendrier.a" data-aide-cle="${esc(bien.id)}|${esc(iso)}">'
+  const p = verifier({ catalogues: [CAT([{ id: 'calendrier.a', libelle: 'a', cle: 'bien|date' }])], sources: [SRC(source)] })
+  assert.deepEqual(p, [])
+})
+
+test('une fonction fléchée dans un attribut ne masque pas une clé interdite posée après elle', () => {
+  const source = '<b data-x="${l.map(x => x.id)}" data-aide="calendrier.a" data-aide-cle="${r.guestName}">'
+  const p = verifier({ catalogues: [CAT([{ id: 'calendrier.a', libelle: 'a' }])], sources: [SRC(source)] })
+  assert.ok(p.some(x => /clé TECHNIQUE/.test(x)), JSON.stringify(p))
+})
+
+test('la clé du catalogue : tout identifiant technique passe, une donnée personnelle non', () => {
+  const avec = cle => verifier({ catalogues: [CAT([{ id: 'calendrier.a', libelle: 'a', cle }])], sources: [SRC('<b data-aide="calendrier.a">')] })
+  for (const cle of ['onglet', 'bien|jour', 'champ', 'periode', 'bien|date', 'prestataire', 'fiche-bien|date']) {
+    assert.deepEqual(avec(cle), [], cle)
+  }
+  for (const cle of ['bien|voyageur', 'nom', 'telephone', 'montant', 'code', 'Bien', 'bien||date', 'bien date', 'guest-id']) {
+    assert.ok(avec(cle).some(x => /clé "/.test(x)), cle)
+  }
+})
+
+test('le HTML d\'un gabarit imbriqué dans une expression reste lu : ses repères sont vus', () => {
+  // La forme exacte du bloc Facture de pages/calendrier.html.
+  const source = '${p.boutons.envoyer ? `<button type="button" class="btn" data-fac-envoyer data-aide="calendrier.a">${esc(t(p.boutons.envoyer))}</button>` : \'\'}\n' +
+    '${l.map(x => `<li data-aide="calendrier.b" data-aide-cle="${x.ref}">${x.n > 2 ? \'<b>\' : \'\'}</li>`).join(\'\')}'
+  const p = verifier({ catalogues: [CAT([{ id: 'calendrier.a', libelle: 'a' }, { id: 'calendrier.b', libelle: 'b', cle: 'bien' }])], sources: [SRC(source)] })
+  assert.deepEqual(p, [])
+})
