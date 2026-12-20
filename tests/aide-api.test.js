@@ -56,13 +56,18 @@ const NORMALE = {
  * @param depenses   { jour_usd, mois_usd } | { error } rendu par aide_depenses
  * @param ia         async (demande) => réponse du modèle (ou lève)
  */
-function preparer ({ qui = { userId: TIT, accountUserId: TIT }, tables = {}, depenses = { jour_usd: 0.1, mois_usd: 3 }, ia = async () => REPONSE_IA(NORMALE), ecrituresEnPanne = false, ticketsOuverts = 0, ticketRegleEntreTemps = false, conflitTicket = false } = {}) {
+function preparer ({ qui = { userId: TIT, accountUserId: TIT }, tables = {}, depenses = { jour_usd: 0.1, mois_usd: 3 }, ia = async () => REPONSE_IA(NORMALE), ecrituresEnPanne = false, ticketsOuverts = 0, ticketRegleEntreTemps = false, conflitTicket = false, horsRang = false } = {}) {
   const etat = { appels: [], gardes: 0, contextes: [], ordre: [] }
   let seq = 0
   let conflitPasse = false
   const base = baseEnregistreuse((r) => {
     etat.ordre.push(`${r.op} ${r.table}`)
     if (r.table === 'aide_tickets' && r.optionsSelect && r.optionsSelect.head) return { data: null, error: null, count: ticketsOuverts }
+    // Le rang du ticket neuf parmi les plus anciens « à traiter » du compte.
+    if (r.table === 'aide_tickets' && r.op === 'select' && r.ordre.some(o => o[0] === 'numero')) {
+      return { data: horsRang ? Array.from({ length: R.TICKETS_OUVERTS_MAX }, (_, i) => ({ id: `ancien-${i}` })) : [{ id: etat.dernierTicket }], error: null }
+    }
+    if (r.op === 'delete') return { data: null, error: null }
     if (r.op === 'insert' && r.table === 'aide_tickets' && conflitTicket && !conflitPasse) {
       conflitPasse = true
       tables.aide_tickets = [{ id: 'concurrent', conversation_id: r.charge.conversation_id, numero: 9, type: 'question', urgence: 'normale', etat: 'a_traiter' }]
@@ -71,6 +76,7 @@ function preparer ({ qui = { userId: TIT, accountUserId: TIT }, tables = {}, dep
     if (r.op === 'insert') {
       if (ecrituresEnPanne) return { data: null, error: { message: 'panne' } }
       const lignes = (Array.isArray(r.charge) ? r.charge : [r.charge]).map(l => ({ id: `id-${++seq}`, numero: 142, cree_le: l.cree_le || new Date().toISOString(), ...l }))
+      if (r.table === 'aide_tickets') etat.dernierTicket = lignes[0].id
       return { data: Array.isArray(r.charge) ? lignes : lignes[0], error: null }
     }
     if (r.op === 'update') {
@@ -182,12 +188,19 @@ test('GET : la conversation d’un AUTRE auteur n’est pas rendue', async () =>
   assert.equal(p.base.requetes.filter(q => q.table === 'aide_messages').length, 0)
 })
 
-test('GET « nouvelle » : aucune reprise de la dernière conversation', async () => {
-  const p = preparer({ tables: { aide_conversations: [{ id: CONV, auteur: TIT, compte: TIT, maj_le: new Date().toISOString() }] } })
-  const r = await appeler(p, { methode: 'GET', query: { nouvelle: '1', chemin: '/avis' } })
-  assert.equal(r.corps.conversation, null)
+test('GET « apres » : la conversation quittée n’est pas reprise, seules celles créées depuis comptent', async () => {
+  const p = preparer({ tables: { aide_conversations: [{ id: CONV, auteur: TIT, compte: TIT, cree_le: '2026-12-20T10:00:00Z', maj_le: new Date().toISOString() }] } })
+  const r = await appeler(p, { methode: 'GET', query: { apres: CONV, chemin: '/avis' } })
   assert.equal(r.corps.ecran_courant, 'avis')
-  assert.equal(p.base.requetes.length, 0)
+  const [quittee, derniere] = p.base.requetes.filter(q => q.table === 'aide_conversations')
+  assert.equal(filtre(quittee, 'id'), CONV)
+  assert.equal(filtre(quittee, 'auteur'), TIT)
+  assert.equal(filtre(quittee, 'compte'), TIT)
+  assert.deepEqual(derniere.filtres.find(f => f[0] === 'gt'), ['gt', 'cree_le', '2026-12-20T10:00:00Z'])
+  // Un identifiant qui n'est pas un UUID est ignoré : reprise ordinaire.
+  const q = preparer({ tables: { aide_conversations: [] } })
+  await appeler(q, { methode: 'GET', query: { apres: 'x;drop' } })
+  assert.equal(q.base.requetes.filter(x => x.table === 'aide_conversations').length, 1)
 })
 
 // ─── Demander ───────────────────────────────────────────────────────────────
@@ -572,4 +585,47 @@ test('dépense rendue en nombres ou en texte par PostgREST : lue pareil', async 
     const r = await demander(preparer({ depenses }))
     assert.equal(r.code, 200)
   }
+})
+
+// ─── Review 2 ───────────────────────────────────────────────────────────────
+
+test('LE TEST QUI COMPTE (review 2) : un ticket créé hors des dix plus anciens se retire — la rafale ne passe plus', async () => {
+  const p = preparer({ horsRang: true })
+  const r = await appeler(p, { corps: { action: 'transmettre', texte: 'Rafale', chemin: '/calendrier' } })
+  assert.equal(r.code, 429)
+  assert.equal(r.corps.error, 'trop_de_demandes')
+  const w = ecritures(p.base, 'aide_tickets')
+  assert.deepEqual(w.map(x => x.op), ['insert', 'delete'])
+  assert.equal(filtre(w[1], 'id'), p.etat.dernierTicket)
+  const rang = p.base.requetes.find(q => q.table === 'aide_tickets' && q.ordre.some(o => o[0] === 'numero'))
+  assert.equal(filtre(rang, 'compte'), TIT)
+  assert.equal(filtre(rang, 'etat'), 'a_traiter')
+  assert.equal(rang.limite, R.TICKETS_OUVERTS_MAX)
+  // Le message n'est pas écrit : refusé, il n'aurait été lu par personne.
+  assert.equal(ecritures(p.base, 'aide_messages').length, 0)
+})
+
+test('« Écrire au fondateur » accepté : le ticket, PUIS le message', async () => {
+  const p = preparer()
+  const r = await appeler(p, { corps: { action: 'transmettre', texte: 'Aidez-moi', chemin: '/calendrier' } })
+  assert.equal(r.code, 200)
+  const ordre = p.etat.ordre.filter(x => /insert aide_(tickets|messages)/.test(x))
+  assert.deepEqual(ordre, ['insert aide_tickets', 'insert aide_messages'])
+})
+
+test('demander : un ticket refusé pour trop de demandes se dit à l’hôte', async () => {
+  const p = preparer({ ticketsOuverts: R.TICKETS_OUVERTS_MAX, ia: async () => REPONSE_IA({ ...NORMALE, type: 'evolution' }) })
+  const r = await demander(p)
+  assert.equal(r.code, 200)
+  assert.equal(r.corps.ticket, null)
+  assert.equal(r.corps.ticket_refuse, 'trop_de_demandes')
+  const ok = await demander(preparer())
+  assert.ok(!('ticket_refuse' in ok.corps))
+})
+
+test('le résumé de l’IA suit son classement en base (il est rejoué au modèle)', async () => {
+  const p = preparer()
+  await demander(p)
+  const rep = ecritures(p.base, 'aide_messages').filter(w => w.op === 'insert')[1]
+  assert.equal(rep.charge[0].classement.resume, 'Bloquer des dates')
 })

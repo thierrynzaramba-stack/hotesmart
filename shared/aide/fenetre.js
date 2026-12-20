@@ -63,9 +63,10 @@ async function relire () {
   const e = lireEtat()
   const params = new URLSearchParams({ chemin: location.pathname })
   if (e.conversation) params.set('conversation', e.conversation)
-  // Une conversation neuve demandée par l'hôte : la reprise automatique de la
-  // dernière (7 jours) ne doit pas la remplacer.
-  else if (e.nouvelle) params.set('nouvelle', '1')
+  // Une conversation neuve demandée par l'hôte : le serveur ne reprend pas
+  // celle qu'il a quittée, mais rend celle que sa première question a créée,
+  // même refusée (review 2).
+  else if (typeof e.nouvelle === 'string') params.set('apres', e.nouvelle)
   try {
     const r = await apiCall(`aide?${params}`, 'GET', null, { refusGeres: REFUS_GERES })
     donnees.ecran = r.ecran_courant || null
@@ -250,15 +251,16 @@ async function envoyer () {
     ecrireEtat({ conversation: r.conversation, nouvelle: false })
     donnees.messages.push(r.message)
     if (r.ticket) donnees.ticket = r.ticket
+    // L'IA a voulu transmettre, mais le compte a trop de demandes en attente.
+    if (r.ticket_refuse === 'trop_de_demandes') alerte = { cle: 'aide.err_trop_demandes' }
   } catch (err) {
     alerte = { cle: cleErreur(err) }
     // La question est gardée au serveur : on relit pour avoir son identifiant
     // et celui de la conversation, sans perdre ce qui s'affichait.
-    // ⚠ `nouvelle` tombe AVANT la relecture (review 1, constat D4) : le
-    // serveur a créé la conversation de cette question, et c'est elle que la
-    // reprise doit rendre — pas une conversation vide.
+    // Après « Nouvelle conversation », la relecture rend la conversation que
+    // cette question a créée au serveur — et rien si elle n'a rien créé
+    // (paramètre `apres`, review 1 D4 puis review 2).
     const cle = alerte.cle
-    ecrireEtat({ nouvelle: false })
     await relire()
     alerte = { cle }
   } finally {
@@ -326,15 +328,16 @@ function clicDansLeFil (e) {
 }
 
 async function nouvelleConversation () {
+  const quittee = donnees.conversation
   donnees.conversation = null
   donnees.messages = []
   donnees.ticket = null
   modeFondateur = false
   proposerTransmission = false
   alerte = null
-  // `nouvelle: true` : la reprise de la dernière conversation (7 jours) ne
-  // doit pas la ramener au prochain chargement.
-  ecrireEtat({ conversation: null, nouvelle: true })
+  // `nouvelle` porte l'identifiant de la conversation QUITTÉE : la reprise de
+  // la dernière conversation (7 jours) ne doit pas la ramener.
+  ecrireEtat({ conversation: null, nouvelle: quittee || null })
   peindre()
   $('aide-texte').focus()
 }

@@ -50,6 +50,25 @@ Spec : `docs/specs/spec-aide-hotesmart.md` (décisions D1 à D13 de Thierry,
   la console le dit.
 - **Le journal `ia_appels`** porte chaque appel sous la fonction `aide_n1`,
   compte = le compte de l'utilisateur.
+- **Réservation de coût** (review 1, D2) : la question est écrite avec le coût
+  le plus haut que l'appel peut atteindre (un token par OCTET du prompt, la
+  sortie à son plafond) AVANT la lecture de la dépense, puis remplacée par le
+  coût réel. Une rafale de questions se voit donc dans la somme. Le coût vit
+  sur la question, jamais aussi sur la réponse (pas de double compte).
+- **Dix demandes « à traiter » au plus par compte** (D5) : le rang d'un ticket
+  neuf se relit APRÈS l'insertion (les dix plus anciens restent, le reste se
+  retire) — compter avant d'insérer laissait passer une rafale.
+- **Le brief pour le code cite tout ce qui vient de l'extérieur** (S1) : chaque
+  ligne de l'hôte, de l'IA, du résumé et des erreurs commence par « > »,
+  coupée sur TOUS les sauts de ligne Unicode (CR, VT, FF, NEL, U+2028,
+  U+2029) ; les lignes de cadre tiennent sur une ligne ; les textes sont aussi
+  normalisés à l'entrée. Seules les réponses du fondateur restent nues.
+- **Les réponses du fondateur vivent dans le prompt système**, jamais dans un
+  tour de l'utilisateur, que l'hôte pourrait imiter ; les réponses passées de
+  l'IA repartent en JSON, résumé compris.
+- **« Nouvelle conversation »** retient l'identifiant de la conversation
+  quittée (`apres`) : la relecture ne la reprend pas, mais rend celle que la
+  première question a créée, même refusée.
 
 ## 3. Les repères (pour tous les fils)
 

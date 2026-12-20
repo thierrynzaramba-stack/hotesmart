@@ -1,7 +1,7 @@
 // api/aide.js — L'AIDE HÔTESMART, niveau 1 (lot 1).
 // Spec : docs/specs/spec-aide-hotesmart.md. KB : docs/kb/aide-hotesmart.md.
 //
-// GET  ?conversation=<uuid>&chemin=<location.pathname>[&nouvelle=1]
+// GET  ?conversation=<uuid>&chemin=<location.pathname>[&apres=<uuid quittée>]
 //   -> { ecran_courant, conversation: { id, ecran } | null, messages: [...], ticket: {...} | null }
 //      la conversation demandée, ou à défaut la dernière de moins de 7 jours de
 //      CET utilisateur sur CE compte (c'est là qu'il lit la réponse du fondateur).
@@ -97,12 +97,22 @@ async function conversationDe (qui, id) {
   return { ok: true, conversation: data || null }
 }
 
-async function derniereConversation (qui, maintenant = new Date()) {
-  const { data, error } = await supabase.from('aide_conversations')
+async function derniereConversation (qui, maintenant = new Date(), apres = null) {
+  // La conversation quittée par « Nouvelle conversation » : seules les
+  // conversations créées APRÈS elle comptent.
+  let depuis = null
+  if (apres) {
+    const { data: quittee, error: eQ } = await supabase.from('aide_conversations')
+      .select('id, cree_le').eq('id', apres).eq('auteur', qui.auteur).eq('compte', qui.compte).maybeSingle()
+    if (eQ) return { ok: false }
+    if (quittee) depuis = quittee.cree_le
+  }
+  let q = supabase.from('aide_conversations')
     .select('id, ecran, langue, maj_le')
     .eq('auteur', qui.auteur).eq('compte', qui.compte)
     .gte('maj_le', new Date(maintenant.getTime() - R.REPRISE_MS).toISOString())
-    .order('maj_le', { ascending: false }).limit(1)
+  if (depuis) q = q.gt('cree_le', depuis)
+  const { data, error } = await q.order('maj_le', { ascending: false }).limit(1)
   if (error) return { ok: false }
   return { ok: true, conversation: (data || [])[0] || null }
 }
@@ -157,10 +167,11 @@ async function lire (req, qui, repondre) {
   const q = req.query || {}
   // L'écran où se trouve l'hôte, reconnu par le serveur (en-tête de la fenêtre).
   const ecranCourant = ecranDuChemin(q.chemin)
-  // `nouvelle` : l'hôte a demandé une conversation neuve, on ne reprend pas la
-  // dernière.
+  // `apres` : l'hôte a demandé une conversation neuve en quittant celle-ci. On
+  // ne la reprend pas — mais une conversation créée DEPUIS (sa première
+  // question, gardée au serveur même refusée) est bien la sienne (review 2).
   const c = q.conversation ? await conversationDe(qui, String(q.conversation))
-    : q.nouvelle ? { ok: true, conversation: null } : await derniereConversation(qui)
+    : await derniereConversation(qui, new Date(), R.estUuid(q.apres) ? String(q.apres) : null)
   if (!c.ok) return repondre(503, { error: 'lecture_impossible' })
   if (!c.conversation) return repondre(200, { ecran_courant: ecranCourant, conversation: null, messages: [], ticket: null })
   const [m, t] = await Promise.all([messagesDe(c.conversation.id), dernierTicket(c.conversation.id)])
@@ -274,13 +285,15 @@ async function demander (corps, qui, repondre) {
     conversation, compte: qui.compte,
     lignes: [{
       role: 'ia', texte: texteIA.slice(0, 8000), ecran, niveau: 1, etapes: lue.etapes,
-      classement: lue.classement, cree_le: new Date(Math.max(Date.now(), debut.getTime() + 1)).toISOString()
+      // Le résumé suit le classement : il est rejoué au modèle (review 2).
+      classement: { ...lue.classement, resume: lue.resume || '' }, cree_le: new Date(Math.max(Date.now(), debut.getTime() + 1)).toISOString()
     }]
   })
   if (!w.ok) return repondre(503, { error: 'lecture_impossible', conversation })
   const idIA = (w.messages[0] || {}).id || null
 
   let ticket = null
+  let ticketRefuse = null
   if (R.doitOuvrirTicket(lue.classement)) {
     const t = await W.ouvrirTicket(supabase, {
       conversation, compte: qui.compte, auteur: qui.auteur, origine: 'ia',
@@ -289,15 +302,19 @@ async function demander (corps, qui, repondre) {
       resume: (lue.resume || v.texte).slice(0, 600), ecran, appareil: corps.appareil,
       erreurs: R.erreursPropres(corps.erreurs)
     })
-    // Le ticket raté ne cache pas la réponse : l'hôte garde « Écrire au fondateur ».
+    // Le ticket raté ne cache pas la réponse : l'hôte garde « Écrire au
+    // fondateur ». Mais un refus pour trop de demandes SE DIT (review 2) :
+    // l'IA vient d'écrire « je transmets », l'hôte ne doit pas le croire.
     if (t.ok) ticket = ticketPourEcran(t.ticket)
+    else if (t.erreur === 'trop_de_demandes') ticketRefuse = 'trop_de_demandes'
   }
 
   return repondre(200, {
     ok: true,
     conversation,
     message: messagePourEcran({ id: idIA, role: 'ia', texte: texteIA, etapes: lue.etapes, utile: null, cree_le: new Date().toISOString() }, accessibles),
-    ticket
+    ticket,
+    ...(ticketRefuse ? { ticket_refuse: ticketRefuse } : {})
   })
 }
 
@@ -337,11 +354,6 @@ async function transmettre (corps, qui, repondre) {
   const questions = historique.messages.filter(m => m.role === 'hote')
   if (!texte && !questions.length) return repondre(400, { error: 'texte_requis', conversation })
 
-  if (texte) {
-    const w = await W.ajouterMessages(supabase, { conversation, compte: qui.compte, lignes: [{ role: 'hote', texte: texte.texte, ecran, cree_le: new Date().toISOString() }] })
-    if (!w.ok) return repondre(503, { error: 'lecture_impossible', conversation })
-  }
-
   // Le classement de la dernière réponse de l'IA, s'il y en a une.
   const derniereIA = [...historique.messages].reverse().find(m => m.role === 'ia' && m.classement)
   const cl = (derniereIA && derniereIA.classement) || {}
@@ -357,6 +369,12 @@ async function transmettre (corps, qui, repondre) {
   })
   if (!t.ok && t.erreur === 'trop_de_demandes') return repondre(429, { error: 'trop_de_demandes', conversation })
   if (!t.ok) return repondre(503, { error: 'lecture_impossible', conversation })
+  // Le message APRÈS le ticket (review 2) : refusé, le ticket n'aurait laissé
+  // qu'un message que personne ne lirait, et un doublon au nouvel essai.
+  if (texte) {
+    const w = await W.ajouterMessages(supabase, { conversation, compte: qui.compte, lignes: [{ role: 'hote', texte: texte.texte, ecran, cree_le: new Date().toISOString() }] })
+    if (!w.ok) return repondre(503, { error: 'lecture_impossible', conversation })
+  }
   await W.toucherConversation(supabase, conversation)
   return repondre(200, { ok: true, conversation, ticket: ticketPourEcran(t.ticket) })
 }

@@ -40,7 +40,9 @@ function fenetre ({ chemin = '/calendrier', reponses = {}, etat = null, logs = [
     const cle = methode === 'GET' ? 'GET' : corps.action
     const r = typeof reponses[cle] === 'function' ? reponses[cle](corps) : reponses[cle]
     if (r && r.erreur) { const e = new Error(r.erreur); e.status = r.status; e.code = r.erreur; throw e }
-    return r || {}
+    // Une réponse réseau est toujours un objet NEUF : les fixtures partagées ne
+    // doivent pas être modifiées par la fenêtre d'un test à l'autre.
+    return JSON.parse(JSON.stringify(r || {}))
   }
   w.__logger = { getLogs: () => logs }
   // La feuille ne se charge pas dans jsdom : on la dit chargée.
@@ -258,7 +260,9 @@ test('fermer, puis « Nouvelle conversation » ne reprend pas l’ancienne', asy
   assert.equal(f.$('aside.aide'), null)
   assert.equal(JSON.parse(f.w.sessionStorage.getItem('hs.aide')).mode, 'fermee')
   await f.api.ouvrir()
-  assert.equal(f.appels[f.appels.length - 1].endpoint, 'aide?chemin=%2Fcalendrier&nouvelle=1')
+  // La conversation QUITTÉE est nommée : le serveur ne la reprend pas.
+  assert.equal(f.appels[f.appels.length - 1].endpoint, `aide?chemin=%2Fcalendrier&apres=${CONV}`)
+  assert.ok(!/Voici|Sélectionnez/.test(f.w.sessionStorage.getItem('hs.aide')), 'aucun contenu stocké')
 })
 
 test('chaque clé `aide.*` employée existe dans les trois langues', () => {
@@ -276,27 +280,46 @@ test('chaque clé `aide.*` employée existe dans les trois langues', () => {
 
 // ─── Review 1 ───────────────────────────────────────────────────────────────
 
-test('LE TEST QUI COMPTE (review 1, D4) : après « Nouvelle conversation », une première question refusée reste à l’écran', async () => {
-  const QUESTION = { id: 'q1', role: 'hote', texte: 'Ma question' }
-  const f = fenetre({
-    etat: { mode: 'ouverte', conversation: null, nouvelle: true },
-    reponses: {
-      // Le serveur a créé la conversation et gardé la question avant de refuser.
-      GET: () => (JSON.parse(f.w.sessionStorage.getItem('hs.aide')).nouvelle
-        ? GET_VIDE
-        : { ...GET_VIDE, conversation: { id: CONV }, messages: [QUESTION] }),
-      demander: { erreur: 'ia_indisponible', status: 502 }
+test('LE TEST QUI COMPTE (reviews 1 et 2, D4) : après « Nouvelle conversation », une question refusée reste à l’écran, et l’ancienne ne revient pas', async () => {
+  const ANCIENNE = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+  for (const [cas, serveurACree] of [['le serveur a créé la conversation', true], ['le serveur n’a rien créé', false]]) {
+    const f = fenetre({
+      etat: { mode: 'ouverte', conversation: null, nouvelle: ANCIENNE },
+      reponses: {
+        // Le serveur, avec `apres`, ne rend QUE ce qui a été créé depuis.
+        GET: () => {
+          const dernier = f.appels.filter(a => a.methode === 'GET').pop().endpoint
+          assert.ok(dernier.includes(`apres=${ANCIENNE}`), `${cas} : la conversation quittée est nommée à chaque relecture`)
+          return serveurACree && f.appels.some(a => a.methode === 'POST')
+            ? { ...GET_VIDE, conversation: { id: CONV }, messages: [{ id: 'q1', role: 'hote', texte: 'Ma question' }] }
+            : GET_VIDE
+        },
+        demander: { erreur: serveurACree ? 'ia_indisponible' : 'Erreur serveur', status: serveurACree ? 502 : 503 }
+      }
+    })
+    await f.api.ouvrir()
+    f.$('[data-bind="aide-texte"]').value = 'Ma question'
+    f.$('[data-bind="aide-form"]').dispatchEvent(new f.w.Event('submit', { cancelable: true }))
+    for (let i = 0; i < 5; i++) await attendre()
+    const etat = JSON.parse(f.w.sessionStorage.getItem('hs.aide'))
+    if (serveurACree) {
+      assert.equal(f.$('aside.aide').querySelectorAll('.aide__msg--hote').length, 1, `${cas} : la question est là`)
+      assert.equal(etat.conversation, CONV)
+    } else {
+      assert.equal(etat.conversation, null, `${cas} : on ne retombe pas sur l’ancienne conversation`)
+      assert.equal(etat.nouvelle, ANCIENNE)
     }
-  })
+  }
+})
+
+test('un ticket refusé (trop de demandes) se dit, même quand l’IA a répondu', async () => {
+  const f = fenetre({ reponses: { GET: GET_VIDE, demander: { ...REPONSE, ticket_refuse: 'trop_de_demandes' } } })
   await f.api.ouvrir()
-  f.$('[data-bind="aide-texte"]').value = 'Ma question'
+  f.$('[data-bind="aide-texte"]').value = 'Je voudrais un export'
   f.$('[data-bind="aide-form"]').dispatchEvent(new f.w.Event('submit', { cancelable: true }))
-  for (let i = 0; i < 5; i++) await attendre()
-  const derniere = f.appels.filter(a => a.methode === 'GET').pop()
-  assert.ok(!/nouvelle=1/.test(derniere.endpoint), 'la relecture ne demande plus une conversation vide')
-  assert.equal(f.$('aside.aide').querySelectorAll('.aide__msg--hote').length, 1, 'la question est toujours là')
-  assert.equal(JSON.parse(f.w.sessionStorage.getItem('hs.aide')).conversation, CONV)
-  assert.equal(f.$('[data-bind="aide-alerte"]').textContent, '⟨aide.err_ia⟩')
+  await attendre(); await attendre()
+  assert.equal(f.$('[data-bind="aide-alerte"]').textContent, '⟨aide.err_trop_demandes⟩')
+  assert.equal(f.$('aside.aide').querySelectorAll('.aide__msg--ia').length, 1, 'la réponse reste affichée')
 })
 
 test('deux 403 qui ne se disent pas pareil ; trop de demandes ; une réponse sans texte montre ses étapes une fois', async () => {
@@ -307,7 +330,7 @@ test('deux 403 qui ne se disent pas pareil ; trop de demandes ; une réponse san
   for (const k of ['aide.err_droits', 'aide.err_trop_demandes']) assert.ok(k in FR, k)
   await f.api.ouvrir()
   const ia = f.$('.aide__msg--ia')
-  assert.equal(ia.querySelectorAll(':scope > div').length, 0, 'pas de bloc de texte vide')
+  assert.equal(ia.querySelectorAll(':scope > div:not(.aide__avis)').length, 0, 'pas de bloc de texte vide')
   assert.equal(ia.querySelectorAll('.aide__etapes li').length, 2)
 })
 
