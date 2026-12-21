@@ -14,7 +14,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 
-const { MODELES, LOGO_URL, couleursDuTheme, rendre, typo } = require('../lib/emails-auth')
+const { MODELES, SITE, LOGO_URL, couleursDuTheme, rendre, typo } = require('../lib/emails-auth')
 const { fichiers } = require('../scripts/generer-emails-auth')
 
 // Les six modèles d'authentification du tableau de bord de Supabase
@@ -33,7 +33,9 @@ test('LE TEST QUI COMPTE : les fichiers de docs/emails/auth sont ceux que la sou
   // régénérer : c'est le fichier qu'on collera, il doit dire ce que dit le code.
   for (const f of fichiers()) {
     assert.ok(fs.existsSync(f.chemin), `${path.basename(f.chemin)} manque : node scripts/generer-emails-auth.js`)
-    assert.equal(fs.readFileSync(f.chemin, 'utf8'), f.contenu,
+    // Fins de ligne ramenées à `\n` : Git pour Windows extrait en CRLF, et le
+    // PC de Thierry rougirait sans aucun écart réel (review, constat 3).
+    assert.equal(fs.readFileSync(f.chemin, 'utf8').replace(/\r\n/g, '\n'), f.contenu,
       `${path.basename(f.chemin)} n'est pas à jour : node scripts/generer-emails-auth.js`)
   }
 })
@@ -50,21 +52,31 @@ test('LE TEST QUI COMPTE : chaque e-mail porte son lien, ou son code, et rien d 
     const vues = html.match(/\{\{[^}]*\}\}/g) || []
     for (const v of vues) assert.ok(VARIABLES.has(v), `${m.slug} : variable inconnue ${v}`)
     const liens = vues.filter(v => v === '{{ .ConfirmationURL }}').length
+    const compte = (motif) => html.split(motif).length - 1
     if (m.slug === 'reauthentication') {
       assert.equal(liens, 0, 'la réauthentification envoie un code, pas un lien')
-      assert.equal(vues.filter(v => v === '{{ .Token }}').length, 1, 'le code doit figurer une fois')
+      assert.equal(compte('>{{ .Token }}</div>'), 1, 'le code doit figurer une fois, seul dans son cadre')
     } else {
-      // Trois fois : le bouton, puis le lien de secours (adresse et texte).
-      assert.equal(liens, 3, `${m.slug} : le lien doit figurer dans le bouton et dans le lien de secours (adresse et texte)`)
+      // Trois fois, et AUX BONNES PLACES (review, constat 4) : l'adresse du
+      // bouton et celle du lien de secours, entières, puis son texte. Un
+      // `href="#"`, ou la variable glissée dans une autre adresse (que Go
+      // encoderait comme un paramètre), passaient un simple comptage.
+      assert.equal(liens, 3, `${m.slug} : trois occurrences du lien`)
+      assert.equal(compte('href="{{ .ConfirmationURL }}"'), 2, `${m.slug} : le bouton et le lien de secours pointent sur le lien, entier`)
+      assert.equal(compte('>{{ .ConfirmationURL }}</a>'), 1, `${m.slug} : le lien de secours s'affiche en clair`)
       assert.equal(vues.filter(v => v === '{{ .Token }}').length, 0, `${m.slug} : aucun code`)
     }
   }
 })
 
-test('le changement d adresse nomme les deux adresses (il part aux deux)', () => {
+test('le changement d adresse : la nouvelle adresse, jamais l ancienne, et les deux confirmations', () => {
   const html = rendre(parSlug['change-email-address'])
-  assert.ok(html.includes('{{ .Email }}'))
   assert.ok(html.includes('{{ .NewEmail }}'))
+  // Il part aussi à la nouvelle adresse, pas encore vérifiée : l'ancienne n'a
+  // rien à y faire (review, constat 6).
+  for (const m of MODELES) assert.ok(!rendre(m).includes('{{ .Email }}'), `${m.slug} : l'ancienne adresse ne figure dans aucun e-mail`)
+  // Supabase ne change rien avant les DEUX confirmations (constat 2).
+  assert.match(html, /les deux confirmations/)
 })
 
 test('aucun script, aucune ressource extérieure hormis le logo et le site', () => {
@@ -73,14 +85,16 @@ test('aucun script, aucune ressource extérieure hormis le logo et le site', () 
     assert.doesNotMatch(html, /<script|javascript:|<link|<iframe|<form/i, m.slug)
     const urls = html.match(/https?:\/\/[^\s"'<>)]+/g) || []
     for (const u of urls) {
-      assert.ok(u === LOGO_URL || u === 'https://www.hotesmart.com', `${m.slug} : adresse inattendue ${u}`)
+      assert.ok(u === LOGO_URL || u === SITE, `${m.slug} : adresse inattendue ${u}`)
     }
     assert.ok(html.includes(`src="${LOGO_URL}"`), `${m.slug} : le logo manque`)
   }
 })
 
 test('le logo est un PNG présent dans le dépôt (Gmail et Outlook n affichent pas le SVG)', () => {
-  assert.match(LOGO_URL, /^https:\/\/www\.hotesmart\.com\/.+\.png$/)
+  // L'adresse de production, celle de lib/adresse-publique.js (constat 1).
+  assert.equal(SITE, require('../lib/adresse-publique').ADRESSE_PUBLIQUE_PAR_DEFAUT)
+  assert.ok(LOGO_URL.startsWith(SITE + '/') && LOGO_URL.endsWith('.png'), LOGO_URL)
   const local = path.join(__dirname, '..', new URL(LOGO_URL).pathname)
   assert.ok(fs.existsSync(local), `${new URL(LOGO_URL).pathname} n'existe pas dans le dépôt`)
 })
@@ -88,9 +102,14 @@ test('le logo est un PNG présent dans le dépôt (Gmail et Outlook n affichent 
 test('LE TEST QUI COMPTE : chaque couleur vient du thème clair de shared/theme.css', () => {
   const permises = new Set(Object.values(couleursDuTheme()))
   for (const m of MODELES) {
-    for (const h of rendre(m).match(/#[0-9A-Fa-f]{6}\b/g) || []) {
+    const html = rendre(m)
+    for (const h of html.match(/#[0-9A-Fa-f]{6}\b/g) || []) {
       assert.ok(permises.has(h.toUpperCase()), `${m.slug} : ${h} n'est pas une couleur du thème`)
     }
+    // Les autres écritures d'une couleur échappaient au contrôle (constat 4).
+    assert.doesNotMatch(html, /#[0-9A-Fa-f]{3,4}\b(?![0-9A-Fa-f])/, `${m.slug} : hexa court`)
+    assert.doesNotMatch(html, /\b(rgb|rgba|hsl|hsla)\(/i, `${m.slug} : couleur en fonction`)
+    assert.doesNotMatch(html, /(color|background)\s*:\s*(white|black|gray|grey|red|green|blue|transparent)\b/i, `${m.slug} : couleur nommée`)
   }
 })
 
@@ -122,5 +141,27 @@ test('typographie : aucun « ? », « : » ou « » » ne part seul à la ligne'
     const html = rendre(m).replace(/<!--[\s\S]*?-->/g, '')
     assert.doesNotMatch(html, / [?!»]/, `${m.slug} : espace ordinaire devant un signe double`)
     assert.doesNotMatch(html, /[^\s>] :/, `${m.slug} : espace ordinaire devant deux-points`)
+  }
+})
+
+test('LE TEST QUI COMPTE : le sujet à coller est celui de la source (README)', () => {
+  // Le sujet n'est pas dans le fichier HTML pour Supabase (`<title>` ne lui
+  // sert pas) : il se recopie depuis le README. Rien ne les comparait.
+  const readme = fs.readFileSync(path.join(__dirname, '..', 'docs', 'emails', 'auth', 'README.md'), 'utf8')
+  for (const m of MODELES) {
+    const ligne = readme.split('\n').find(l => l.startsWith(`| \`${m.slug}.html\``))
+    assert.ok(ligne, `${m.slug} : absent du tableau du README`)
+    assert.ok(ligne.includes(`| ${m.sujet} |`), `${m.slug} : le README ne porte pas le sujet « ${m.sujet} »`)
+    assert.ok(ligne.includes(`| ${m.tableau} |`), `${m.slug} : le README ne nomme pas le modèle « ${m.tableau} »`)
+  }
+})
+
+test('chaque cellule porte la police (Gmail retire le style de body), Segoe UI en tête pour Outlook', () => {
+  for (const m of MODELES) {
+    const html = rendre(m)
+    const cellules = html.match(/<td[^>]*>/g) || []
+    assert.ok(cellules.length > 5)
+    for (const c of cellules) assert.match(c, /font-family:'Segoe UI'/, `${m.slug} : cellule sans police : ${c}`)
+    assert.match(html, /mso-hide:all/, `${m.slug} : texte d'aperçu visible dans Outlook`)
   }
 })

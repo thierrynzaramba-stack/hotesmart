@@ -29,7 +29,11 @@ tableau. **Subject** = le sujet ci-dessus. **Body** (onglet « Source ») =
 le fichier ENTIER, remplaçant tout l'existant. **Save changes.** Puis l'onglet
 « Preview » pour vérifier.
 
-| Projet | Référence | Posé le |
+⚠ **Avant de coller, sauvegarder l'existant** (sujet et source de chaque
+modèle) dans `avant/<projet>/` : « Reset template » rend le modèle de base de
+Supabase, pas le modèle actuel.
+
+| Projet | Référence | Journal de pose |
 |---|---|---|
-| staging | `ortyofzzdsthlhqmzsnq` | voir la spec, §7 |
-| production | `cjmrizpdyhrcurmgyrhs` | sur go de Thierry |
+| staging | `ortyofzzdsthlhqmzsnq` | `docs/specs/spec-emails-auth-v5.md`, §7 |
+| production | `cjmrizpdyhrcurmgyrhs` | idem — sur go de Thierry seulement |
