@@ -285,3 +285,28 @@ contre `f2b8492f` pour la bonne raison (mesuré par la review). Constats :
 
 Corrigés sans seconde review (aucun constat de sécurité).
 
+
+**Lot `aide-resume-cumule` (deux remarques de la recette du 21 décembre 2026,
+lot lancé sur go de Thierry) — sa review.** Arbre relu : `/home/claude/hotesmart`,
+branche `aide-resume-cumule`, partie de `aide-mineurs-recette`
+`d2817c078806ddfc5dd19310a34f7b665d55b667` (qui doit passer avant). Review par
+sous-agent, arbre, branche et plage nommés dans le brief, plage
+`d2817c078806ddfc5dd19310a34f7b665d55b667..6c253c63a552838d7d40c9a70f8a502104e03165`
+(un commit, 5 fichiers ; la review a rendu ce SHA et cette liste). Ses
+constats portent sur ces fichiers ; elle cite aussi `api/aide.js`, HORS du
+diff relu, comme endroit antérieur du même défaut (constat 1) — corrigé dans
+le même correctif. Aucun
+constat de sécurité. Correctifs : `05ec85ddbd2fe041eaf782f25a7f1fa426ee7ae2`,
+sans seconde review.
+
+| constat | fichiers | suite |
+|---|---|---|
+| 1 défaut — `resumeCumule` coupait par `slice` (unités UTF-16) : coupé sur un emoji, le résumé gardait une moitié de caractère que la base refuse (mesuré par la review sur PostgreSQL 16), « Ajouter à ma demande » échouait à chaque essai. Même coupe dans `api/aide.js` et `texteCourt`, antérieurs | `lib/aide/regles.js` | `R.couper` coupe par caractère (la base compte en caractères) ; employé partout où l'aide coupe un texte, `api/aide.js` compris ; test rouge contre `6c253c63` |
+| 2 mineur — `resumeCumule` peut rendre une chaîne vide, qu'aucun appelant n'atteint (textes validés) | `lib/aide/regles.js` | laissé, aucun chemin |
+| 4 mineur — doublons de même sujet sous deux formes non détectés | `lib/aide/regles.js` | laissé, sans conséquence |
+| 5 observation produit — une demande « répondu » retransmise garde en tête la question déjà répondue | `lib/aide/regles.js` | remontée à Thierry (KB) |
+| 8 mineur — consigne 9 non reliée à `sait_repondre` ; « quand tu ne sais pas » trop large | `lib/aide/regles.js` | précisée : « quand le guide ne dit pas comment faire dans HôteSmart (sait_repondre = false, règle 1) » ; date du commentaire corrigée |
+
+Constats 3, 6, 7, 9 : rien à signaler (limite de 600 jamais dépassée en base ;
+tous les chemins lisent l'ancien résumé ; brief et échappement inchangés,
+l'e-mail ne porte pas le résumé ; tests rouges contre `d2817c07`).

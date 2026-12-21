@@ -282,3 +282,44 @@ test('guide : l’écran courant d’abord, puis les mots de la question, dans l
   const e = G.choisirSections({ sections: SECTIONS, ecran: 'calendrier', question: '', budget: 3000 })
   assert.ok(e.reduce((a, s) => a + s.titre.length + s.texte.length + 20, 0) <= 3000)
 })
+
+test('resumeCumule : la demande se complète, sans doublon, sans dépasser la colonne (D16)', () => {
+  assert.equal(R.resumeCumule('', 'B'), 'B')
+  assert.equal(R.resumeCumule(null, 'B'), 'B')
+  assert.equal(R.resumeCumule('A', 'B'), 'A · puis : B')
+  assert.equal(R.resumeCumule('A · puis : B', 'C'), 'A · puis : B · puis : C')
+  assert.equal(R.resumeCumule('A', 'A'), 'A', 'la même question ne s’ajoute pas')
+  assert.equal(R.resumeCumule('A · puis : B', 'B'), 'A · puis : B', 'ni la dernière renvoyée')
+  assert.equal(R.resumeCumule('A', ''), 'A')
+  const long = R.resumeCumule('P'.repeat(590), 'N'.repeat(400))
+  assert.ok(long.length <= R.RESUME_MAX, String(long.length))
+  assert.ok(long.startsWith('PPPP') && long.includes(' · puis : NNN') && long.endsWith('…'), long.slice(0, 20) + '…' + long.slice(-20))
+  const court = R.resumeCumule('P'.repeat(590), 'Dernière question')
+  assert.ok(court.length <= R.RESUME_MAX && court.endsWith(' · puis : Dernière question'), 'la dernière question reste entière quand elle est courte')
+})
+
+test('les consignes : l’IA ne renvoie jamais l’hôte vers « l’aide HôteSmart », c’est elle', () => {
+  // Recette du 21 décembre 2026.
+  const p = R.promptAide({ question: 'Q', sections: [], sommaire: [] })
+  const systeme = typeof p === 'string' ? p : (p.system || JSON.stringify(p))
+  assert.match(systeme, /Tu ES l’aide HôteSmart : ne renvoie jamais l’utilisateur vers « l’aide HôteSmart »/)
+})
+
+test('couper et resumeCumule : jamais une moitié d’emoji (la base refuserait l’écriture)', () => {
+  // Review du 21 décembre 2026 : `slice` coupait au milieu d'une paire
+  // UTF-16 ; PostgreSQL refusait le JSON, « Ajouter à ma demande » échouait.
+  const seul = (s) => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s)
+  const cas = [
+    R.resumeCumule('P'.repeat(571) + '😀' + 'x'.repeat(20), 'Dernière question'),
+    R.resumeCumule('A'.repeat(400), 'N'.repeat(298) + '😀' + 'n'.repeat(50)),
+    R.resumeCumule('😀'.repeat(700), 'B'),
+    R.couper('a😀b', 2),
+    R.lireReponseIA(JSON.stringify({ reponse: 'R'.repeat(2999) + '😀😀', etapes: [], type: 'question', theme: 'autre', urgence: 'normale', sait_repondre: true, resume: 'S'.repeat(499) + '😀😀' })).reponse
+  ]
+  for (const s of cas) {
+    assert.ok(!seul(s), JSON.stringify(s.slice(-12)))
+  }
+  assert.equal(R.couper('a😀b', 2), 'a😀')
+  assert.ok(Array.from(cas[2]).length <= R.RESUME_MAX, 'la limite se compte en caractères, comme char_length')
+})
+

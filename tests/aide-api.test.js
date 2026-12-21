@@ -456,6 +456,27 @@ test('transmettre après une réponse : le classement de l’IA est repris, la q
   assert.equal(ecritures(p.base, 'aide_messages').length, 0, 'sans texte, aucun message ajouté')
 })
 
+test('« Ajouter à ma demande » : le résumé de la demande en attente CUMULE les questions (D16)', async () => {
+  // Recette du 21 décembre 2026 : la file n'affichait plus que la dernière
+  // question ; la première ne restait que dans la fiche.
+  const p = preparer({
+    tables: {
+      aide_conversations: [{ id: CONV, auteur: TIT, compte: TIT }],
+      aide_messages: [
+        { id: 'r', conversation_id: CONV, role: 'ia', texte: 'Voici…', classement: { type: 'question', theme: 'calendrier', urgence: 'normale' } },
+        { id: 'q', conversation_id: CONV, role: 'hote', texte: 'Comment je bloque une nuit ?' }
+      ],
+      aide_tickets: [{ id: 'tk', conversation_id: CONV, numero: 2, type: 'question', urgence: 'normale', etat: 'a_traiter', resume: 'Comment exporter mes réservations dans Excel ?' }]
+    }
+  })
+  const r = await appeler(p, { corps: { action: 'transmettre', conversation: CONV, chemin: '/calendrier' } })
+  assert.equal(r.code, 200)
+  const maj = ecritures(p.base, 'aide_tickets').find(w => w.op === 'update')
+  assert.equal(maj.charge.resume, 'Comment exporter mes réservations dans Excel ? · puis : Comment je bloque une nuit ?')
+  const lu = p.base.requetes.find(q => q.table === 'aide_tickets' && /resume/.test(q.colonnes || q.select || ''))
+  assert.ok(lu, 'le résumé existant est lu pour être complété')
+})
+
 test('un ticket déjà ouvert sur la conversation est mis à jour, pas doublé', async () => {
   const p = preparer({
     tables: {
