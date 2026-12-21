@@ -305,3 +305,21 @@ test('les consignes : l’IA ne renvoie jamais l’hôte vers « l’aide HôteS
   assert.match(systeme, /Tu ES l’aide HôteSmart : ne renvoie jamais l’utilisateur vers « l’aide HôteSmart »/)
 })
 
+test('couper et resumeCumule : jamais une moitié d’emoji (la base refuserait l’écriture)', () => {
+  // Review du 21 décembre 2026 : `slice` coupait au milieu d'une paire
+  // UTF-16 ; PostgreSQL refusait le JSON, « Ajouter à ma demande » échouait.
+  const seul = (s) => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s)
+  const cas = [
+    R.resumeCumule('P'.repeat(571) + '😀' + 'x'.repeat(20), 'Dernière question'),
+    R.resumeCumule('A'.repeat(400), 'N'.repeat(298) + '😀' + 'n'.repeat(50)),
+    R.resumeCumule('😀'.repeat(700), 'B'),
+    R.couper('a😀b', 2),
+    R.lireReponseIA(JSON.stringify({ reponse: 'R'.repeat(2999) + '😀😀', etapes: [], type: 'question', theme: 'autre', urgence: 'normale', sait_repondre: true, resume: 'S'.repeat(499) + '😀😀' })).reponse
+  ]
+  for (const s of cas) {
+    assert.ok(!seul(s), JSON.stringify(s.slice(-12)))
+  }
+  assert.equal(R.couper('a😀b', 2), 'a😀')
+  assert.ok(Array.from(cas[2]).length <= R.RESUME_MAX, 'la limite se compte en caractères, comme char_length')
+})
+
