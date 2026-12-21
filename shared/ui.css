@@ -768,7 +768,15 @@ a.menu__item:hover, button.menu__item:hover { background: var(--surface-2); }
 .cal-bande__corps { width: max-content; }
 .cal-bande__l { display: grid; grid-auto-flow: column; grid-auto-columns: 46px; }
 .cal-bande__mois { font-size: var(--fs-caption); font-weight: var(--fw-bold); white-space: nowrap; overflow: visible; height: 18px; }
-.cal-bande__mois--debut { border-inline-start: 2px solid var(--info); padding-inline-start: 4px; }
+.cal-bande__mois--debut { border-inline-start: 2px solid var(--info); }
+/* Le nom du mois SUIT LE DÉFILEMENT (demande de Thierry, 22 décembre 2026) :
+   collant au bord de départ, juste après l'angle (--cal-col, 0 au téléphone
+   sur la page Ménages). Sa cellule couvre tout le mois (shared/bande-jours.js),
+   donc il reste à l'écran tant que le mois y est, et le mois suivant le pousse.
+   ⚠ AUCUN overflow autre que visible entre lui et le porteur qui défile
+   (.cal-planning, .men-tete) : il deviendrait le conteneur du collant, et le
+   nom ne bougerait plus. */
+.cal-bande__mois-nom { display: inline-block; position: sticky; inset-inline-start: calc(var(--cal-col, 0px) + 1px); padding-inline: 4px 6px; background: var(--surface); }
 .cal-bande__jour { text-align: center; font-size: var(--fs-caption); color: var(--muted); padding: 2px 0 6px; }
 .cal-bande__jour b { display: block; color: var(--ink); font-size: var(--fs-small); }
 .cal-bien { margin-top: 14px; width: max-content; min-width: 100%; }
