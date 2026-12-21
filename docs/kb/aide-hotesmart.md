@@ -109,6 +109,12 @@ elle-même s'appellent `data-aid-*` (sans e). La collision du 20 décembre 2026
   demande » sous une autre (D16) ; une demande « répondu » se retransmet,
   elle repasse « à traiter » ; l'adresse de qui a écrit n'est plus répétée quand c'est le
   titulaire ; le titre de la console suit l'onglet.
+- Recette du 21 décembre 2026 (staging `894ee41b`), deux remarques, soldées
+  par la branche `aide-resume-cumule` sur go de Thierry : le résumé d'une
+  demande en attente CUMULE les questions ajoutées (« A · puis : B »,
+  `R.resumeCumule`, 600 caractères au plus, la même question ne s'ajoute
+  pas) au lieu de garder la dernière seule ; et la consigne 9 de l'IA lui
+  interdit de renvoyer l'hôte vers « l'aide HôteSmart », puisque c'est elle.
 - ~~L'e-mail de réponse à vérifier en production~~ **vérifié le 20 décembre
   2026 à 23:15, heure de Paris** : Q-0001, e-mail reçu dans la boîte de réception de
   Thierry, expéditeur alertes@hotesmart.fr.
