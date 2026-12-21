@@ -136,11 +136,14 @@ test('en français, sujet compris, et sans balise dans les textes', () => {
 })
 
 test('typographie : aucun « ? », « : » ou « » » ne part seul à la ligne', () => {
-  assert.equal(typo('Pas reçu ? Oui : « Mot »'), 'Pas reçu\u00a0? Oui\u00a0: «\u00a0Mot\u00a0»')
+  // En entité : le caractère U+00A0 ne survit pas au collage dans Supabase.
+  assert.equal(typo('Pas reçu ? Oui : « Mot »'), 'Pas reçu&nbsp;? Oui&nbsp;: «&nbsp;Mot&nbsp;»')
   for (const m of MODELES) {
     const html = rendre(m).replace(/<!--[\s\S]*?-->/g, '')
     assert.doesNotMatch(html, / [?!»]/, `${m.slug} : espace ordinaire devant un signe double`)
     assert.doesNotMatch(html, /[^\s>] :/, `${m.slug} : espace ordinaire devant deux-points`)
+    assert.ok(!html.includes('\u00a0'), `${m.slug} : espace insécable en caractère, perdu au collage`)
+    assert.ok(html.includes('&nbsp;'), `${m.slug} : aucune espace insécable`)
   }
 })
 
