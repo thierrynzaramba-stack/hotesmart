@@ -21,7 +21,7 @@
 // derniers : il les relit dans shared/yield-motifs.js.
 const fs = require('fs')
 const path = require('path')
-const { monterPage, evaluerModule } = require('./banc-page')
+const { monterPage, evaluerModule, modulesDuMoteur } = require('./banc-page')
 
 const RACINE = path.join(__dirname, '..', '..')
 const PAGE = 'apps/yield/prix.html'
@@ -60,10 +60,12 @@ function donneesDuMois (mois, { pilote = 'yieldflow' } = {}) {
     N(6, { ouverte: true, suggestion: 110, prix_actuel: 110, etiquette: 'Moyen',
       releve_n1: { prix: null, motif_sans_prime: 'releve_retire_par_le_delai', resume: 'Qpreuve3' },
       n1: { date: null, raison: 'pas_de_comparable', alignement: 'pas_de_comparable' } }),
-    N(7, { segment: 'pont', libelle: 'Qpont', ouverte: true, suggestion: 130, niveau: 'Très haut', etiquette: 'Très haut',
+    // Les noms que le moteur pose, tels quels (lot 3c) : l'écran les écrit dans
+    // la langue de l'hôte, en français comme Événements.
+    N(7, { segment: 'pont', libelle: 'pont Ascension', ouverte: true, suggestion: 130, niveau: 'Très haut', etiquette: 'Très haut',
       prime_exceptionnel: { prix: null, motif_sans_prime: 'releve_non_repris_reglage_de_l_hote', resume: 'Qpreuve4' },
       n1: n1({ prix_vendu: null, etage: 'a-bis' }) }),
-    N(8, { segment: 'vacances_zone_du_bien', hors_fenetre: true, projection: true, projection_motif: 'fenetre', ouverte: null,
+    N(8, { segment: 'vacances_zone_du_bien', libelle: 'Vacances de Noël', hors_fenetre: true, projection: true, projection_motif: 'fenetre', ouverte: null,
       ouverture_prevue: jour(decaler(mois, 3), 1), suggestion: 140, niveau: 'Haut', etiquette: 'Haut' }),
     N(9, { segment: 'vacances_zone_du_bien', ouverte: false, projection: true, projection_motif: 'fermee', suggestion: 175, niveau: 'Exceptionnel',
       etiquette: 'Exceptionnel', fourchette_exceptionnel: { bas: 170, plafond: 260 },
@@ -210,25 +212,13 @@ function pilote (mode, o = {}) {
   }
 }
 
-// ⚠ LE MOTEUR MARQUÉ (revue du lot 3b, constat 2). Ce que le moteur écrit reste
-// en français (décision de Thierry du 20 décembre 2026) ; le test « aucun texte
-// en dur » ne doit donc l'ôter QUE là où le moteur l'écrit. Avec `moteurMarque`,
-// chaque texte rendu par `motif`, `nomSegment` et `refus` devient `⟦◆⟧` — une
-// marque sans lettre — et un même mot glissé en dur dans la page reste visible.
-// (L'ancien test retirait les textes du moteur PARTOUT, par sous-chaîne : un
-// « Pas de comparable » écrit en dur passait.)
-const MARQUE = '⟦◆⟧'
-const marquer = v => (typeof v === 'string' && v !== '—') ? MARQUE : v
-function moteurMarque (m) {
-  return {
-    ...m,
-    motif: code => { const r = m.motif(code); if (!r) return r; const o = { ...r }; for (const k of Object.keys(o)) if (k !== 'code') o[k] = marquer(o[k]); return o },
-    nomSegment: code => marquer(m.nomSegment(code)),
-    refus: code => marquer(m.refus(code))
-  }
-}
+// ⚠ PLUS DE MOTEUR MARQUÉ (lot 3c). Au lot 3b, ce que le moteur écrit restait
+// en français, et le test « aucun texte en dur » ne l'ôtait que là où le moteur
+// l'écrivait, par une marque. Depuis la décision de Thierry du 20 décembre 2026,
+// le moteur parle la langue de l'hôte par le dictionnaire : ses textes sont des
+// clés comme les autres, et le test des crochets les juge comme les autres.
 
-function injecteur ({ calendrier, panneI18n, dictionnaires, marque } = {}) {
+function injecteur ({ calendrier, panneI18n, dictionnaires } = {}) {
   return (w, journal, supabase) => {
     // Les dictionnaires servis : ceux du dépôt, ou ceux du scénario (crochets).
     if (dictionnaires) {
@@ -252,7 +242,7 @@ function injecteur ({ calendrier, panneI18n, dictionnaires, marque } = {}) {
       ...mod('shared/page-outil.js'),
       ...mod('shared/yieldflow-onglets.js'),
       ...mod('shared/biens-vivants.js'),
-      ...(marque ? moteurMarque(mod('shared/yield-motifs.js')) : mod('shared/yield-motifs.js')),
+      ...modulesDuMoteur(w),
       ...mod('shared/prix-depart-jours.js'),
       supabase,
       requireAuth: async () => SESSION,
@@ -318,7 +308,17 @@ async function scenarios (o = {}) {
   const deplierTout = async (p) => { for (const tr of p.$$('tr.cliquable')) { const d = p.$(`#d-${tr.dataset.jour}`); if (d) d.hidden = false } }
 
   // 1. Piloté : tout le mois, le marché lisible, chaque détail déplié.
-  await avec('piloté', { depart: 'calcule' }, async (p, cliche) => {
+  // Les événements du prix de départ : leurs noms sont ceux du moteur (lot 3c).
+  const m0 = moisParis()
+  const evenements = [
+    { debut: jour(m0, 4), fin: jour(m0, 5), nom: 'Vacances de Noël — votre zone', origine: 'officiel', segment: 'vacances_zone_du_bien' },
+    { debut: jour(m0, 5), fin: jour(m0, 5), nom: 'pont Ascension', origine: 'officiel', segment: 'pont' },
+    { debut: jour(m0, 4), fin: jour(m0, 4), nom: 'Saint-Valentin', origine: 'calendrier', segment: 'commercial:saint_valentin' },
+    // Un événement DÉCLARÉ : le jour passe Exceptionnel, et la raison « majoré
+    // de … » entre dans les photos (revue du lot 3c, constat 5).
+    { debut: jour(m0, 4), fin: jour(m0, 4), nom: 'Qfestival', origine: 'declare', segment: 'evenement:qfestival' }
+  ]
+  await avec('piloté', { depart: 'calcule', evenements }, async (p, cliche) => {
     await deplierTout(p)
     for (const det of p.$$('details.yp-audit')) det.open = true
     cliche('détails')

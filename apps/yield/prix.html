@@ -607,6 +607,7 @@
   import { monterOngletsYieldFlow } from '/shared/yieldflow-onglets.js'
   import { initErrorHandler } from '/shared/error-handler.js'
   import { motif, nomSegment, refus } from '/shared/yield-motifs.js'
+  import { nomDuMoteur } from '/shared/yield-noms-moteur.js'
   import { api as apiClient } from '/shared/api-client.js'
   import { composerJours, celluleDepart, detailDepart, motifNonCalcule } from '/shared/prix-depart-jours.js'
 
@@ -1238,7 +1239,7 @@
       return
     }
     if (jeton !== enCours) return
-    if (!r.ok) { etat(refus(data?.error), true); return }
+    if (!r.ok) { etat(refus(data?.error, t), true); return }
     donnees = data
     // Le prix de depart, compose avec le prix EXISTANT de chaque nuit.
     const dep = await depart
@@ -1703,7 +1704,10 @@
   function enTeteDeGroupe (d, n) {
     const seg = n.segment
     const p = d.grille.positions ? d.grille.positions[seg] : null
-    const nom = n.libelle || nomSegment(seg)
+    // ⚠ LE NOM DE LA PÉRIODE, COMME ÉVÉNEMENTS (décision de Thierry du
+    // 20 décembre 2026, lot 3c) : « Pont de l’Ascension », « Week-end de
+    // Pâques », jamais « pont Ascension » ; et dans la langue de l'hôte.
+    const nom = nomDuMoteur({ segment: seg, nom: n.libelle }, t) || nomSegment(seg, t)
     if (!p || !p.fiable) {
       return `<div class="yp-groupe"><div class="yp-groupe-nom">${ech(nom)}</div>
         <div class="yp-carte-avert">${ech(t('yp.groupe_sans_historique'))}</div>
@@ -1780,9 +1784,9 @@
   }
   function appariement (n1) {
     if (!n1) return ''
-    const m = motif(n1.alignement)
+    const m = motif(n1.alignement, t)
     if (!n1.date) {
-      const r = motif(n1.raison)
+      const r = motif(n1.raison, t)
       return `<strong>${ech(t('yp.pas_de_comparable'))}</strong> — ${ech(r ? r.quoi : (m ? m.quoi : ''))}`
     }
     // « samedi 3 janvier 2026 » : écrit par Intl, en lettres.
@@ -1793,7 +1797,7 @@
       ${n1.etage === 'b' && n1.ecart_jours
         ? ech(t('yp.evenement_glisse', { n: Math.abs(n1.ecart_jours) })) : ''}
       ${!n1.meme_segment && n1.segment
-        ? th('yp.attention_segment', { segment: nomSegment(n1.segment) }) : ''}`
+        ? th('yp.attention_segment', { segment: nomSegment(n1.segment, t) }) : ''}`
   }
 
   // ⚠ UN SEGMENT DE BARRE, PAS UN `rowspan`. Une barre posée en `rowspan`
@@ -1824,6 +1828,8 @@
   // rendu d'avant de ce module.
   const LANGUE_DEPART = {
     t, nomTranche: nom => nomNiveau(nom), euros,
+    // Le nom d'un événement dans les raisons du prix de départ (lot 3c).
+    nomEvenement: e => nomDuMoteur(e, t),
     eurosSigne: v => I18n.num(v, { ...ARGENT, maximumFractionDigits: 0, signDisplay: 'exceptZero' }),
     pctSigne: v => I18n.num(v / 100, { style: 'percent', maximumFractionDigits: 0, signDisplay: 'exceptZero' })
   }
@@ -1908,7 +1914,7 @@
       prix = n.prix_actuel != null
         ? `<span class="yp-affiche">${euros(n.prix_actuel)}</span>` : ''
     } else {
-      const m = motif(n.non_calculable[0])
+      const m = motif(n.non_calculable[0], t)
       prix = `${n.prix_actuel != null ? `<span class="yp-affiche">${euros(n.prix_actuel)}</span> ` : ''}
         <span class="yp-rien" title="${ech(m ? m.quoi : '')}">${ech(m ? m.titre : '—')}</span>`
     }
@@ -1934,7 +1940,7 @@
           ? t('yp.n1_plein', { montant: euros(n1.prix_vendu) }) + (retard ? ` ${t('yp.n1_retard')}` : '')
           : t('yp.n1_plus_tard', { montant: euros(n1.prix_vendu) }))}">${euros(n1.prix_vendu)}</span>`
     } else if (!n1.date) {
-      const r = motif(n1.raison) || motif('pas_de_comparable')
+      const r = motif(n1.raison, t) || motif('pas_de_comparable', t)
       reel = `<span class="yp-rien" title="${ech(r ? r.quoi : '')}">—</span>`
     } else {
       reel = `<span class="yp-vide" title="${ech(t('yp.n1_invendue'))}">—</span>`
@@ -1948,7 +1954,7 @@
       data-jour="${n.date}" data-aide="prix.ligne-nuit" data-aide-cle="${n.date}" aria-expanded="false" tabindex="0" role="button">
       <td class="yp-jour ${we ? 'we' : ''}">${Number(n.date.slice(8))}<small>${ech(jourAbrege(j))}</small>
         ${n.segment === 'pont'
-          ? `<span class="yp-pont" title="${ech(n.libelle ? t('yp.pont_titre_libelle', { libelle: n.libelle }) : t('yp.pont_titre'))}">${ech(t('yp.pont'))}</span>`
+          ? `<span class="yp-pont" title="${ech(n.libelle ? t('yp.pont_titre_libelle', { libelle: nomDuMoteur({ segment: 'pont', nom: n.libelle }, t) }) : t('yp.pont_titre'))}">${ech(t('yp.pont'))}</span>`
           : ''}</td>
       <td class="sep-g">${pilotage}</td>
       ${celluleDepart(departJours.get(n.date), CLASSES, NUMERO, LANGUE_DEPART)}
@@ -1968,7 +1974,7 @@
     // l'appariement N-1. C'est justement sur ces nuits-là que l'hôte se demande
     // pourquoi il n'a rien à décider.
     if (n.suggestion == null) {
-      const m = motif((n.non_calculable || [])[0])
+      const m = motif((n.non_calculable || [])[0], t)
       return `<p class="yp-raisons">${m ? `<strong>${ech(m.titre)}</strong> — ${ech(m.quoi)}` : ''}</p>
         <div class="yp-apparie">${appariement(n.n1)}</div>`
     }
@@ -2025,7 +2031,7 @@
     const ecart = c => {
       if (!c) return '<span class="yp-vide">—</span>'
       if (c.non_calculable) {
-        const m = motif(c.non_calculable)
+        const m = motif(c.non_calculable, t)
         return `<span class="yp-rien" title="${ech(m ? m.quoi : '')}">${ech(m ? m.titre : '—')}</span>`
       }
       if (c.variation == null) return `<span class="yp-vide">${euros(c.n1)}</span>`
@@ -2036,7 +2042,7 @@
     const fourchette = proj.nuitees_min != null && proj.nuitees_max != null
       ? th('yp.terminaison', { min: I18n.num(Math.round(proj.nuitees_min)), max: I18n.num(Math.round(proj.nuitees_max)) })
       : (proj.non_calculable && proj.non_calculable.length
-        ? `<span class="yp-rien" title="${ech((motif(proj.non_calculable[0]) || {}).quoi || '')}">${ech((motif(proj.non_calculable[0]) || {}).titre || '—')}</span>`
+        ? `<span class="yp-rien" title="${ech((motif(proj.non_calculable[0], t) || {}).quoi || '')}">${ech((motif(proj.non_calculable[0], t) || {}).titre || '—')}</span>`
         : '<span class="yp-vide">—</span>')
     return `<div class="yp-pied">
       <h3>${ech(t('yp.pied_titre'))}</h3>
@@ -2053,7 +2059,7 @@
           ${ligne(ech(t('yp.pied_nuitees')), ad ? ad.nuitees : '—',
             n1 ? `<span class="yp-vide">${n1.nuitees}</span>` : '<span class="yp-vide">—</span>')}
           ${ligne(ech(t('yp.pied_ouvertes')), p.jours_ouverts != null ? p.jours_ouverts
-            : `<span class="yp-rien" title="${ech((motif(p.capacite_non_calculable) || {}).quoi || '')}">${ech((motif(p.capacite_non_calculable) || {}).titre || '—')}</span>`, '')}
+            : `<span class="yp-rien" title="${ech((motif(p.capacite_non_calculable, t) || {}).quoi || '')}">${ech((motif(p.capacite_non_calculable, t) || {}).titre || '—')}</span>`, '')}
           ${ligne(ech(t('yp.pied_terminaison')), fourchette, '')}
         </tbody>
       </table>

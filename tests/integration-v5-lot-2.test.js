@@ -16,7 +16,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('fs')
 const path = require('path')
-const { monterPage, evaluerModule } = require('./outils/banc-page')
+const { monterPage, evaluerModule, modulesDuMoteur } = require('./outils/banc-page')
 
 const RACINE = path.join(__dirname, '..')
 const lire = (p) => fs.readFileSync(path.join(RACINE, p), 'utf8')
@@ -49,7 +49,7 @@ function injecteur ({ compte = null } = {}) {
       ...(existe('shared/yieldflow-onglets.js') ? mod('shared/yieldflow-onglets.js') : {}),
       ...mod('shared/temperature-calendrier.js'),
       ...mod('shared/biens-vivants.js'),
-      ...mod('shared/yield-motifs.js'),
+      ...modulesDuMoteur(w),
       supabase,
       requireAuth: async () => SESSION,
       compteCourant: () => compte,
@@ -549,6 +549,41 @@ test('LE TEST QUI COMPTE (2c) : en anglais et en espagnol, la synthèse parle la
     for (const k of ['yfs.a_date', 'yfs.projection', 'yfs.reference', 'yfs.realise', 'yfs.exceptions']) assert.ok(titres.includes(D[k]), `${langue} : ${k}`)
     assert.equal(p.texte('#yf-exc-ajouter'), D['yfs.declarer'])
     assert.doesNotMatch(p.$('main').textContent, /Réalisé|Ce qui s’est vendu|Périodes hors référence|Déclarer/, langue)
+    p.fermer()
+  }
+})
+
+// ⚠ LOT 3c (décisions de Thierry du 20 décembre 2026) : ce que le MOTEUR écrit
+// — motifs, segments, noms des périodes — parle la langue de l'hôte, et les noms
+// s'écrivent comme Événements, en français aussi (« Pont de l’Ascension »).
+test('LE TEST QUI COMPTE (3c) : motifs, segments et noms des périodes dans la langue de l hôte, et comme Événements', async () => {
+  const corps = reponseYield({
+    reference: { ...reponseYield().reference, par_segment: {
+      pont: { valeur: null, non_calculable: 'echantillon_sous_le_seuil', min: null, max: null, echantillon: 2, reservations: 1 },
+      'vacances_zone_du_bien:noël': { valeur: 140, min: 120, max: 160, echantillon: 20, reservations: 5 }
+    } },
+    evenements: [
+      { debut: '2027-05-07', fin: '2027-05-07', jours: 1, segment: 'pont', detail: 'pont', libelle: 'pont Ascension', zones_en_vacances: null },
+      { debut: '2027-04-02', fin: '2027-04-05', jours: 4, segment: 'week_end_prolonge', detail: 'week_end_prolonge', libelle: 'week-end prolongé (Lundi de Pâques)', zones_en_vacances: null },
+      { debut: '2026-12-19', fin: '2027-01-03', jours: 16, segment: 'vacances_zone_du_bien', detail: 'vacances_zone_du_bien:noël', libelle: 'Vacances de Noël', zones_en_vacances: ['C'] }
+    ]
+  })
+  const attendu = {
+    fr: ['Pont de l’Ascension', 'Week-end de Pâques', 'Vacances de Noël', DICOS.fr['ymt.echantillon_sous_le_seuil']],
+    en: ['Ascension bridge day', 'Easter weekend', 'Christmas holidays', DICOS.en['ymt.echantillon_sous_le_seuil'], DICOS.en['yms.pont']],
+    es: ['Puente de la Ascensión', 'Fin de semana de Pascua', 'Vacaciones de Navidad', DICOS.es['ymt.echantillon_sous_le_seuil'], DICOS.es['yms.pont']]
+  }
+  for (const langue of LANGUES) {
+    const p = await monter(SYNTHESE, { langue, api: () => ({ body: corps }) })
+    let texte = ''
+    for (const vue of ['#yf-vue-pilotage', '#yf-vue-bilan', '#yf-vue-exploration']) {
+      await p.cliquer(p.$(vue))
+      texte += ' ¦ ' + p.$('main').textContent + ' ¦ ' + p.$$('[title]').map(e => e.getAttribute('title')).join(' ¦ ')
+    }
+    assert.deepEqual(p.journal.erreurs, [], p.journal.erreurs.join('\n'))
+    for (const x of attendu[langue]) assert.ok(texte.includes(x), `${langue} : « ${x} »`)
+    assert.ok(!texte.includes('pont Ascension') && !texte.includes('week-end prolongé ('), `${langue} : un nom brut du moteur`)
+    if (langue !== 'fr') assert.ok(!texte.includes(DICOS.fr['ymt.echantillon_sous_le_seuil']) && !texte.includes('Vacances de Noël'), `${langue} : du français du moteur`)
     p.fermer()
   }
 })

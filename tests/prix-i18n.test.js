@@ -5,11 +5,12 @@
 // (tests/outils/prix-scenarios.js) :
 //   1. AUCUN TEXTE EN DUR. Rendue par un moteur qui affiche chaque clé
 //      `[clé]` avec ses variables, la page ne montre que des clés, des
-//      données, ce qu'`Intl` écrit lui-même — et ce que le MOTEUR écrit, gardé
-//      en français par décision de Thierry du 20 décembre 2026 (motifs,
-//      segments, raisons du prix de départ).
+//      données et ce qu'`Intl` écrit lui-même. Ce que le MOTEUR écrit (motifs,
+//      segments, noms des périodes, raisons du prix de départ) passe par le
+//      dictionnaire depuis le lot 3c (décision de Thierry du 20 décembre
+//      2026) : il est jugé comme le reste.
 //   2. EN ANGLAIS, PAS UN MOT FRANÇAIS de la page : aucun caractère accentué
-//      hors des données et du moteur, aucune clé brute.
+//      hors des données, aucune clé brute — détail du prix de départ compris.
 //   3. EN ESPAGNOL, AUCUNE PHRASE FRANÇAISE du dictionnaire.
 //   4. Chaque clé employée existe dans les trois langues, et chaque clé yp.*
 //      sert.
@@ -36,12 +37,10 @@ const MODULE_DEPART = lire('shared/prix-depart-jours.js')
 const DICO = Object.fromEntries(['fr', 'en', 'es'].map(l => [l, JSON.parse(lire(`shared/i18n/${l}.json`))]))
 const CLES_YP = Object.keys(DICO.fr).filter(k => k.startsWith('yp.'))
 
-// ─── Ce que le MOTEUR écrit, et qui reste en français ───────────────────────
-// ⚠ IL N'EST PLUS ÔTÉ PAR SOUS-CHAÎNE (revue du lot 3b, constat 2) : un
-// « Pas de comparable » écrit EN DUR dans la page passait, puisque le moteur a
-// le même texte. Les rendus jugés ici montent un moteur MARQUÉ
-// (`marque: true`, tests/outils/prix-scenarios.js) : ce qu'il écrit devient une
-// marque sans lettre, et tout mot qui reste vient d'ailleurs.
+// ─── Ce que le MOTEUR écrit ──────────────────────────────────────────────────
+// ⚠ IL N'EST NI ÔTÉ NI MARQUÉ (lot 3c) : il passe par le dictionnaire, donc le
+// moteur des crochets l'écrit en clés comme le reste. Un « Pas de comparable »
+// écrit EN DUR dans la page reste donc visible (revue du lot 3b, constat 2).
 //
 // Les données des scénarios : des mots d'aucune langue, relevés UN PAR UN dans
 // le fichier des scénarios (« Qresume1 », « Qpreuve2 »…) — et non plus « tout
@@ -63,15 +62,16 @@ const sansDonnees = s => sansJetons(s).replace(MARQUES, ' ')
 // Toute la photo, sauf le détail du prix de départ (jugé à part) ; sans les
 // étiquettes que l'outil pose devant un attribut (« title= ») ou une alerte
 // (« alert: »).
+// ⚠ ET LE DÉTAIL DU PRIX DE DÉPART AVEC (lot 3c) : ses raisons sont traduites.
 const tout = p => [p.texte, ...p.attributs.map(a => a.replace(/^(title|aria-label|placeholder)=/, '')),
-  ...p.messages.filter(m => !m.startsWith('ERREUR')).map(m => m.replace(/^alert:/, ''))].join(' ¦ ')
+  ...p.messages.filter(m => !m.startsWith('ERREUR')).map(m => m.replace(/^alert:/, '')), ...(p.depart || [])].join(' ¦ ')
 // Le premier morceau du détail du prix de départ : le libellé de la page —
 // avant les raisons (« · ») et avant le motif du calcul (« : »).
 const tetesDepart = p => (p.depart || []).map(d => d.split(' · ')[0].split(':')[0])
 
 let rendus = {}
 async function rendu (langue, o = {}) {
-  const cle = langue + (o.dictionnaires ? '-crochets' : '') + (o.marque ? '-marque' : '')
+  const cle = langue + (o.dictionnaires ? '-crochets' : '')
   rendus[cle] = rendus[cle] || await scenarios({ langue, ...o })
   return rendus[cle]
 }
@@ -101,9 +101,9 @@ INTL_EN.add('AM'); INTL_EN.add('PM')
 // « A and B » : la liste, écrite par Intl.ListFormat.
 for (const mot of new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(['x', 'y']).split(/[^\p{L}]+/u).filter(m => m.length > 1)) INTL_EN.add(mot)
 
-test('LE TEST QUI COMPTE : aucun texte en dur — chaque mot affiché est une clé, une donnée, Intl, ou le moteur', async () => {
+test('LE TEST QUI COMPTE : aucun texte en dur — chaque mot affiché est une clé, une donnée ou Intl, moteur compris', async () => {
   const D = crochets()
-  const photos = await rendu('en', { dictionnaires: { fr: D, en: D, es: D }, marque: true })
+  const photos = await rendu('en', { dictionnaires: { fr: D, en: D, es: D } })
   assert.ok(photos.length >= 140, `${photos.length} photos`)
   const durs = new Map()
   for (const p of photos) {
@@ -121,10 +121,10 @@ test('LE TEST QUI COMPTE : aucun texte en dur — chaque mot affiché est une cl
 })
 
 // ─── 2 et 3. L'anglais et l'espagnol ────────────────────────────────────────
-const CLE_BRUTE = /\b(yp|yfe|yfm|yfnav|nav)\.[a-z0-9_]+\b/
+const CLE_BRUTE = /\b(yp|yfe|yfm|yfnav|nav|ym|ymt|ymq|ymnt|ymnq|ymr|yms|ymf|ymfa|ymv|ymvc|ymc)\.[a-z0-9_]+\b/
 
 test('LE TEST QUI COMPTE : en anglais, aucun mot français ni aucune clé brute', async () => {
-  const photos = await rendu('en', { marque: true })
+  const photos = await rendu('en')
   for (const p of photos) {
     assert.deepEqual(p.messages.filter(m => m.startsWith('ERREUR')), [], p.nom)
     const x = sansDonnees(tout(p))
@@ -138,7 +138,9 @@ test('LE TEST QUI COMPTE : en anglais, aucun mot français ni aucune clé brute'
 // ⚠ LES MORCEAUX FIXES DES PHRASES FRANÇAISES, variables et gras ôtés, et les
 // cas d'un pluriel dépliés. Huit caractères au moins : en deçà, un mot peut
 // s'écrire pareil dans deux langues (le test des crochets tient le reste).
-const FRAGMENTS_FR = [...new Set(CLES_YP.flatMap(k => {
+// ⚠ ET CEUX DU MOTEUR (lot 3c) : motifs, segments, noms des périodes.
+const CLES_MOTEUR = Object.keys(DICO.fr).filter(k => /^(ym|ymt|ymq|ymnt|ymnq|ymr|yms|ymf|ymfa|ymv|ymvc|ymc)\./.test(k))
+const FRAGMENTS_FR = [...new Set([...CLES_YP, ...CLES_MOTEUR].flatMap(k => {
   const v = DICO.fr[k]
   const cas = /\{\w+,\s*plural,/.test(v) ? [...v.matchAll(/(?:=\d+|\w+)\s*\{([^{}]*)\}/g)].map(m => m[1]).concat(v.replace(/\{\w+,\s*plural,(?:[^{}]|\{[^{}]*\})*\}/g, '|')) : [v]
   return cas.flatMap(c => c.split(/\{[^}]*\}|\*\*|#|\|/)).map(x => x.trim())
@@ -148,7 +150,7 @@ const FRAGMENTS_FR = [...new Set(CLES_YP.flatMap(k => {
 
 test('LE TEST QUI COMPTE : en espagnol, aucune phrase française du dictionnaire, aucune clé brute', async () => {
   assert.ok(FRAGMENTS_FR.length > 150, `${FRAGMENTS_FR.length} fragments`)
-  const photos = await rendu('es', { marque: true })
+  const photos = await rendu('es')
   for (const p of photos) {
     assert.deepEqual(p.messages.filter(m => m.startsWith('ERREUR')), [], p.nom)
     const x = sansDonnees(tout(p))
@@ -327,8 +329,8 @@ test('le français garde ses accords : une nuit, deux nuits ; elle, elles ; le 1
 
 test('la page écrit ses dates, ses jours et ses ordinaux dans la langue de l’hôte', async () => {
   const fr = (await rendu('fr')).map(tout).join(' ¦ ')
-  const en = (await rendu('en', { marque: true })).map(tout).join(' ¦ ')
-  const es = (await rendu('es', { marque: true })).map(tout).join(' ¦ ')
+  const en = (await rendu('en')).map(tout).join(' ¦ ')
+  const es = (await rendu('es')).map(tout).join(' ¦ ')
   assert.match(fr, /prouvé le vendredi \d+ [a-zéû]+\.? \d{4}/)
   assert.match(en, /proven on Friday [A-Z][a-z]{2} \d+, \d{4}/)
   assert.match(es, /probado el viernes \d+ [a-z]{3,4}\.? \d{4}/)

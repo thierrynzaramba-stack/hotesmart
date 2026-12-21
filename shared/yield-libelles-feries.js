@@ -69,12 +69,62 @@ export const LIBELLE_FERIE = {
  * et Machin 1999 » — serait pire qu'une phrase honnêtement non traduite, parce
  * qu'elle aurait l'air juste.
  */
-function composer (nomInterne, champ, prefixe) {
+function composer (nomInterne, champ, prefixe, t = null) {
   if (!nomInterne) return null
-  const parts = String(nomInterne).split(' et ').map((p) => (LIBELLE_FERIE[p] || {})[champ])
+  const internes = String(nomInterne).split(' et ')
+  const parts = internes.map((p) => (LIBELLE_FERIE[p] || {})[champ])
   if (parts.some((x) => !x)) return null
-  const suite = parts.join(' et ')
-  return prefixe ? `${prefixe} ${suite}` : suite
+  if (typeof t !== 'function') {
+    const suite = parts.join(' et ')
+    return prefixe ? `${prefixe} ${suite}` : suite
+  }
+  // ⚠ LA LANGUE DE L'HÔTE (lot 3c). Chaque morceau vient du dictionnaire —
+  // `ymf.<clé>` (le nom) ou `ymfa.<clé>` (la forme qui suit « Week-end » ou
+  // « Pont ») —, la jointure aussi (`ymf.et` : « et », « and », « y »), et la
+  // phrase entière (`ymf.week_end`, `ymf.pont`) : l'anglais met le mot APRÈS
+  // (« Easter weekend »), le français et l'espagnol avant. Le français de ce
+  // fichier reste la source : `fr.json` en porte la copie exacte
+  // (tests/yield-moteur-i18n.test.js).
+  const cle = (i) => `${champ === 'nom' ? 'ymf' : 'ymfa'}.${CLE_FERIE[internes[i]]}`
+  const morceaux = parts.map((x, i) => traduit(t, cle(i), x))
+  const suite = morceaux.reduce((a, b) => traduit(t, 'ymf.et', `${a} et ${b}`, { a, b }))
+  if (!prefixe) return suite
+  return prefixe === 'Week-end'
+    ? traduit(t, 'ymf.week_end', `Week-end ${suite}`, { suite })
+    : traduit(t, 'ymf.pont', `Pont ${suite}`, { suite })
+}
+
+function traduit (t, cle, francais, vars) {
+  const v = t(cle, vars)
+  return typeof v === 'string' && v && v !== cle ? v : francais
+}
+
+// La clé de dictionnaire d'un férié : son nom interne, en minuscules, sans
+// accent, `_` pour le reste (« Jour de l'An » → `jour_de_l_an`). Écrite à la
+// main, comme la table : une clé calculée changerait en silence si le moteur
+// renommait un férié ; ici, le test de couverture le dit.
+export const CLE_FERIE = {
+  'Jour de l\'An': 'jour_de_l_an',
+  'Fête du Travail': 'fete_du_travail',
+  'Victoire 1945': 'victoire_1945',
+  'Fête nationale': 'fete_nationale',
+  'Assomption': 'assomption',
+  'Toussaint': 'toussaint',
+  'Armistice 1918': 'armistice_1918',
+  'Noël': 'noel',
+  'Lundi de Pâques': 'lundi_de_paques',
+  'Ascension': 'ascension',
+  'Lundi de Pentecôte': 'lundi_de_pentecote'
+}
+
+// Ce que `fr.json` doit porter au caractère pour les fériés.
+export function textesFrancais () {
+  const out = { 'ymf.et': '{a} et {b}', 'ymf.week_end': 'Week-end {suite}', 'ymf.pont': 'Pont {suite}' }
+  for (const [interne, cle] of Object.entries(CLE_FERIE)) {
+    out[`ymf.${cle}`] = LIBELLE_FERIE[interne].nom
+    out[`ymfa.${cle}`] = LIBELLE_FERIE[interne].article
+  }
+  return out
 }
 
 /**
@@ -82,8 +132,12 @@ function composer (nomInterne, champ, prefixe) {
  * forme de jointure qui changerait, rend le nom tel quel précédé d'un tiret
  * cadratin — moins joli, mais ça ne ment pas et ça se voit.
  */
-export function titreWeekEnd (nomInterne) {
+export function titreWeekEnd (nomInterne, t = null) {
   if (!nomInterne) return null
+  // ⚠ AVEC `t`, UN FÉRIÉ INCONNU REND `null` : c'est l'appelant qui compose
+  // son repli dans la langue de l'hôte (« Long weekend — … »). Le repli
+  // français ci-dessous ne vaut que sans `t`, le rendu d'avant.
+  if (typeof t === 'function') return composer(nomInterne, 'article', 'Week-end', t)
   return composer(nomInterne, 'article', 'Week-end') || `Week-end — ${nomInterne}`
 }
 
@@ -93,14 +147,14 @@ export function titreWeekEnd (nomInterne) {
  * garde alors son libellé intact. C'est ce qui protège les lignes de vacances
  * — « Vacances de la Toussaint — votre zone » n'est pas « Toussaint ».
  */
-export function titreFerie (nomInterne) {
-  return composer(nomInterne, 'nom', null)
+export function titreFerie (nomInterne, t = null) {
+  return composer(nomInterne, 'nom', null, t)
 }
 
 /**
  * La ligne du PONT : « Pont » suivi de l'article de la table.
  * ⚠ REND `null` SI LE NOM N'EST PAS UN FÉRIÉ, comme ci-dessus.
  */
-export function titrePont (nomInterne) {
-  return composer(nomInterne, 'article', 'Pont')
+export function titrePont (nomInterne, t = null) {
+  return composer(nomInterne, 'article', 'Pont', t)
 }

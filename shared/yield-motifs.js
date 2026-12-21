@@ -415,9 +415,9 @@ export const REFUS_ECRITURE = {
 
 // Un refus se lit toujours : code connu → phrase, sinon le message brut du
 // serveur (le writer, lui, rend déjà des phrases lisibles).
-export function refus (code) {
-  if (!code) return 'Opération impossible.'
-  return REFUS_ECRITURE[code] || String(code)
+export function refus (code, t = null) {
+  if (!code) return traduit(t, 'ym.operation_impossible', 'Opération impossible.')
+  return REFUS_ECRITURE[code] ? traduit(t, `ymr.${code}`, REFUS_ECRITURE[code]) : String(code)
 }
 
 // ─── Drapeaux posés par l'ÉCRAN, pas par le moteur ──────────────────────────
@@ -498,20 +498,88 @@ export const SEGMENTS = {
 
 // Un motif inconnu est DIT, jamais masqué : mieux vaut un code brut visible
 // qu'une case vide dont personne ne saura qu'elle cachait quelque chose.
-export function motif (code) {
+export function motif (code, t = null) {
   if (!code) return null
   const m = MOTIFS[code] || DRAPEAUX_ECRAN[code]
-  if (m) return { code, ...m }
-  return { code, titre: 'Non calculable', quoi: `Motif non traduit : ${code}`, inconnu: true }
+  if (m) return { code, titre: traduit(t, `ymt.${code}`, m.titre), quoi: traduit(t, `ymq.${code}`, m.quoi) }
+  return {
+    code,
+    titre: traduit(t, 'ym.non_calculable', 'Non calculable'),
+    quoi: traduit(t, 'ym.motif_non_traduit', `Motif non traduit : ${code}`, { code }),
+    inconnu: true
+  }
+}
+
+// Un drapeau de l'écran (`DRAPEAUX_ECRAN`), dans la langue de l'hôte.
+export function drapeau (code, t = null) {
+  const d = DRAPEAUX_ECRAN[code]
+  return d ? { code, titre: traduit(t, `ymt.${code}`, d.titre), quoi: traduit(t, `ymq.${code}`, d.quoi) } : null
+}
+
+// Un niveau de la cascade de la référence (`NIVEAUX_REFERENCE`).
+export function niveauReference (code, t = null) {
+  const n = NIVEAUX_REFERENCE[code]
+  return n ? { code, titre: traduit(t, `ymnt.${code}`, n.titre), quoi: traduit(t, `ymnq.${code}`, n.quoi) } : null
 }
 
 // Nom lisible d'un segment, y compris ses variantes détaillées
-// (`vacances_zone_du_bien:hiver`).
-export function nomSegment (code) {
+// (`vacances_zone_du_bien:hiver`). Le détail est le nom court des vacances
+// (`nomCourt` de lib/yield/reference.js) : traduit par `ymvc.<détail>` quand la
+// clé existe — « Noël », « Christmas » —, sinon écrit tel quel, en clair.
+export function nomSegment (code, t = null) {
   if (!code) return '—'
   const [base, detail] = String(code).split(':')
-  const nom = SEGMENTS[base] || base
+  const nom = SEGMENTS[base] ? traduit(t, `yms.${base}`, SEGMENTS[base]) : base
   if (!detail) return nom
   const propre = detail.replace(/_/g, ' ')
-  return `${nom} — ${propre.charAt(0).toUpperCase()}${propre.slice(1)}`
+  const brut = `${propre.charAt(0).toUpperCase()}${propre.slice(1)}`
+  // ⚠ UN ÉVÉNEMENT DE L'HÔTE OU UNE DATE COMMERCIALE : LE NOM SEUL (décision de
+  // Thierry du 20 décembre 2026, revue du lot 3c, constat 2). Avant, la page
+  // écrivait le code brut — « evenement — Festival jazz », « commercial —
+  // Saint valentin » —, en français aussi. Le nom d'un événement de l'hôte ne
+  // se traduit pas ; une date commerciale, si (`ymc.<clé>`).
+  if (base === 'evenement') return brut
+  if (base === 'commercial') return traduit(t, `ymc.${detail}`, brut)
+  return `${nom} — ${traduit(t, `ymvc.${cleCourte(detail)}`, brut)}`
+}
+
+// ─── LA LANGUE DE L'HÔTE (lot 3c, décision de Thierry du 20 décembre 2026) ───
+//
+// ⚠ LE FRANÇAIS CI-DESSUS RESTE LA SOURCE. Les dictionnaires portent ces textes
+// sous des clés (`ymt.<code>` titre, `ymq.<code>` explication, `ymnt`/`ymnq`
+// niveaux de référence, `ymr` refus, `yms` segments) ; `fr.json` en porte une
+// COPIE EXACTE, que `tests/yield-moteur-i18n.test.js` compare au caractère à ce
+// fichier. Une phrase changée ici sans `fr.json` rougit ; un motif ajouté sans
+// ses trois langues aussi.
+//
+// ⚠ SANS `t`, LE RENDU D'AVANT, AU CARACTÈRE : le module se lit aussi hors des
+// pages (tests, documents dérivés). Et une clé absente d'un dictionnaire —
+// `t` rend alors la clé elle-même — retombe sur le français plutôt que de
+// montrer `ymt.code` à l'hôte : un texte non traduit se lit, une clé non.
+function traduit (t, cle, francais, vars) {
+  if (typeof t !== 'function') return francais
+  const v = t(cle, vars)
+  return typeof v === 'string' && v && v !== cle ? v : francais
+}
+
+// La clé d'un nom court de vacances : minuscules, sans accent, `_` pour tout
+// le reste (« été » → `ete`, « pont_de_l'ascension » → `pont_de_l_ascension`).
+export function cleCourte (s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+}
+
+// Les textes du module, sous leurs clés : ce que `fr.json` doit porter au
+// caractère (et la liste des clés que `en.json` et `es.json` doivent traduire).
+export function textesFrancais () {
+  const out = {}
+  for (const [c, v] of Object.entries(MOTIFS)) { out[`ymt.${c}`] = v.titre; out[`ymq.${c}`] = v.quoi }
+  for (const [c, v] of Object.entries(DRAPEAUX_ECRAN)) { out[`ymt.${c}`] = v.titre; out[`ymq.${c}`] = v.quoi }
+  for (const [c, v] of Object.entries(NIVEAUX_REFERENCE)) { out[`ymnt.${c}`] = v.titre; out[`ymnq.${c}`] = v.quoi }
+  for (const [c, v] of Object.entries(REFUS_ECRITURE)) out[`ymr.${c}`] = v
+  for (const [c, v] of Object.entries(SEGMENTS)) out[`yms.${c}`] = v
+  out['ym.non_calculable'] = 'Non calculable'
+  out['ym.motif_non_traduit'] = 'Motif non traduit : {code}'
+  out['ym.operation_impossible'] = 'Opération impossible.'
+  return out
 }
