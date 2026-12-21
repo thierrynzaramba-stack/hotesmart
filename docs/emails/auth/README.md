@@ -36,4 +36,4 @@ Supabase, pas le modèle actuel.
 | Projet | Référence | Journal de pose |
 |---|---|---|
 | staging | `ortyofzzdsthlhqmzsnq` | `docs/specs/spec-emails-auth-v5.md`, §7 |
-| production | `cjmrizpdyhrcurmgyrhs` | idem — sur go de Thierry seulement |
+| production | `cjmrizpdyhrcurmgyrhs` | idem — posés le 21 décembre 2026 ; modèles d'avant dans `avant/prod/` |

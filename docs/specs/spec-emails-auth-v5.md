@@ -77,7 +77,7 @@ Times New Roman), marge du bouton sur sa cellule, texte d'aperçu masqué par
 largeur) : les commentaires conditionnels `<!--[if mso]>` qui la régleraient
 sont retirés par le gabarit Go de Supabase (review §9, constat 5).
 
-## 6. Expéditeur — proposition, rien n'est changé
+## 6. Expéditeur — « HôteSmart <noreply@hotesmart.fr> » depuis le 21 décembre 2026
 
 En production, Supabase envoie par le SMTP de Brevo avec l'expéditeur
 `thierrynzaramba@gmail.com`. Une adresse @gmail.com envoyée par un autre
@@ -93,6 +93,25 @@ address*, remplacer l'adresse @gmail.com par une adresse @hotesmart.fr —
 réponses arriveraient à Thierry). Décision et geste : Thierry. À vérifier
 avant : l'authentification du domaine dans Brevo est toujours active (elle a
 déjà disparu une fois, `docs/specs/spec-canal-email-resa-directe.md`).
+
+**Décision de Thierry (21 décembre 2026, 13:53) : une adresse qui ne reçoit
+pas, `noreply@hotesmart.fr`**, nom « HôteSmart ». Ce qui l'a déclenchée : sur
+staging, l'expéditeur s'affichait « Supabase Auth », et en production
+l'adresse @gmail.com était réécrite par Brevo en
+`thierrynzaramba@10994344.brevosend.com` (Brevo n'envoie pas au nom d'un
+domaine gratuit) — les deux prêtaient à confusion.
+
+Vérifié dans Brevo avant le changement, en lecture seule : domaine
+`hotesmart.fr` « Authentifié » (et `reply.hotesmart.fr`) ; la liste des
+expéditeurs ne porte que des adresses @gmail.com, mais `alertes@hotesmart.fr`
+est livré sous sa propre adresse — le domaine authentifié suffit. Posé le même
+jour en production (Authentication → Emails → SMTP Settings → *Sender email
+address*) ; hôte, port, identifiant et mot de passe SMTP inchangés. Preuve :
+l'e-mail d'essai du journal (§7) arrive sous « HôteSmart
+<noreply@hotesmart.fr> », sans réécriture.
+
+Staging garde le service d'envoi intégré de Supabase : il affiche « Supabase
+Auth » et ce nom ne se règle pas. Aucun hôte ne voit staging.
 
 ## 7. Pose
 
@@ -114,13 +133,23 @@ Déroulé, projet par projet :
 |---|---|---|---|
 | 21 décembre 2026, 00:50 | staging | **rien** : le navigateur de Thierry, seul accès au tableau de bord de Supabase, ne répondait plus | — |
 | 21 décembre 2026, 12:20-12:40 | staging | **les six modèles posés** (sujet et source), depuis `2e6f0d93`. Avant : les six modèles de BASE de Supabase (anglais, 124 à 270 caractères), que « Reset template » restitue — d'où l'absence de copie dans `avant/`. Vérifié pour chacun après rechargement de la page : sujet identique, et source identique à `docs/emails/auth/<modèle>.html` en longueur et en empreinte (djb2 sur les points de code) | fil PWA, dans le Chrome de Thierry |
-| — | production | **rien : go de Thierry** ; sauvegarde des quatre modèles français d'abord | — |
+| 21 décembre 2026, 14:30-15:10 (UTC) | production | **Sauvegarde** des quatre modèles français dans `docs/emails/auth/avant/prod/` (sujets et empreintes dans son README) ; Invite user et Reauthentication étaient les modèles de base de Supabase, sans copie. **Pose des six modèles** depuis `main` `5da0fb50a4fb75d793ea9bdac84154e830b9fe62`, vérifiée après rechargement de chaque page (sujet, longueur et empreinte identiques à `docs/emails/auth/<modèle>.html`). **Expéditeur** passé à « HôteSmart <noreply@hotesmart.fr> » (§6), relu après rechargement. **E-mail d'essai** : « mot de passe oublié » pour `thierrynzaramba+essai1@gmail.com`, reçu à 15:10:05Z, boîte de réception (Principale), expéditeur « HôteSmart <noreply@hotesmart.fr> » sans réécriture, rendu V5 correct dans Gmail ; lien non cliqué | fil PWA, dans le Chrome de Thierry, sur son accord (16:03, heure de Paris) et en sa présence |
 
 ⚠ **Constaté à la première pose** : collée dans l'éditeur de Supabase, l'espace
 insécable U+00A0 devenait une espace ordinaire — même longueur, aucun message.
 Les modèles écrivent donc l'entité `&nbsp;` (commit `2e6f0d93`), et le test
 refuse le caractère. La vérification par empreinte, et non par longueur, est ce
 qui l'a montré : à refaire à chaque pose.
+
+⚠ **Constaté à l'e-mail d'essai de production** : le suivi des clics de Brevo
+réécrit les liens (bouton et lien de secours) et l'adresse du logo vers son
+domaine de suivi (`*.sendibt3.com`) ; le TEXTE du lien de secours reste
+l'adresse Supabase. Ce n'est pas né de ce lot : la production passait déjà
+par Brevo. Thierry veut couper ce suivi pour ces e-mails (21 décembre 2026),
+mais le compte Brevo n'offre aucun réglage pour le faire — la page « Suivi »
+des e-mails transactionnels ne propose que l'anonymisation, et le forum de
+Brevo renvoie au support, au cas par cas. **Suite à décider par Thierry** :
+demande au support Brevo, autre service d'envoi pour ces e-mails, ou statu quo.
 
 ## 8. Guide et repères : sans objet
 
