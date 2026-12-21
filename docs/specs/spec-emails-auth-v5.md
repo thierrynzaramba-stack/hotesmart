@@ -113,7 +113,14 @@ Déroulé, projet par projet :
 | Date | Projet | Ce qui a été fait | Par |
 |---|---|---|---|
 | 21 décembre 2026, 00:50 | staging | **rien** : le navigateur de Thierry, seul accès au tableau de bord de Supabase, ne répondait plus | — |
-| — | production | **rien : go de Thierry** | — |
+| 21 décembre 2026, 12:20-12:40 | staging | **les six modèles posés** (sujet et source), depuis `2e6f0d93`. Avant : les six modèles de BASE de Supabase (anglais, 124 à 270 caractères), que « Reset template » restitue — d'où l'absence de copie dans `avant/`. Vérifié pour chacun après rechargement de la page : sujet identique, et source identique à `docs/emails/auth/<modèle>.html` en longueur et en empreinte (djb2 sur les points de code) | fil PWA, dans le Chrome de Thierry |
+| — | production | **rien : go de Thierry** ; sauvegarde des quatre modèles français d'abord | — |
+
+⚠ **Constaté à la première pose** : collée dans l'éditeur de Supabase, l'espace
+insécable U+00A0 devenait une espace ordinaire — même longueur, aucun message.
+Les modèles écrivent donc l'entité `&nbsp;` (commit `2e6f0d93`), et le test
+refuse le caractère. La vérification par empreinte, et non par longueur, est ce
+qui l'a montré : à refaire à chaque pose.
 
 ## 8. Guide et repères : sans objet
 
@@ -233,6 +240,9 @@ review, sans retouche :
 | 6 — ancienne adresse et mot de passe | **corrigé** : `{{ .Email }}` retiré de tous les modèles (test) ; « Si vous avez un compte HôteSmart, changez aussi votre mot de passe » |
 | 7 — « ensuite, connectez-vous » | **corrigé** : phrase retirée de l'e-mail. `connexion.envoye_texte` de la page de connexion la garde : elle n'est pas fausse, et la page est hors de ce lot |
 | 8 — journal et sauvegarde | **corrigé** : déroulé de pose avec sauvegarde préalable de l'existant, journal (§7) |
+
+Après la review, à la pose sur staging : espaces insécables passées en entité
+`&nbsp;` (§7). Mineur, sans nouvelle review.
 
 Contre-épreuves (copies hors de l'arbre) : bouton en `href="#"` → 2 rouges ;
 `{{ .Email }}` remis → 2 ; police retirée des cellules → 2 ; sujet du README
