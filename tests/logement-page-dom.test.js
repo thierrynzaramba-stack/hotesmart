@@ -109,7 +109,7 @@ function monter ({ reponse = null, erreur = null, peutEcrireReglages = true, che
   const contexte = {
     window, document: window.document, location: window.location,
     I18n, api, logger: { error: () => {}, info: () => {} },
-    Date, decodeURIComponent, Number, Intl, String, JSON, setTimeout,
+    Date, decodeURIComponent, Number, Intl, String, JSON, setTimeout, URLSearchParams,
     ficheHtml: M.ficheHtml, etatHtml: M.etatHtml, etatDeLaPage: M.etatDeLaPage,
     accueilHtml: M.accueilHtml, enregistrerInfo: A.enregistrerInfo,
     etatBoutonHeure: A.etatBoutonHeure, cleRefusInfo: A.cleRefusInfo,
@@ -141,6 +141,8 @@ function monter ({ reponse = null, erreur = null, peutEcrireReglages = true, che
     ${ligneDeLaPage(/^let enVol = .*$/m, 'le verrou enVol')}
     ${ligneDeLaPage(/^let accueilEnEdition = .*$/m, 'l info en cours d écriture')}
     ${ligneDeLaPage(/^let accueilEnVol = .*$/m, 'le verrou de l accueil')}
+    ${ligneDeLaPage(/^const RELIER = .*$/m, 'l arrivée depuis la création du premier logement')}
+    ${ligneDeLaPage(/^let relierMontre = .*$/m, 'le retour sur « Relier », une seule fois')}
     ${fonctionDeLaPage('peindreAccueil')}
     ${fonctionDeLaPage('erreurAccueil')}
     ${fonctionDeLaPage('enregistrerAccueil')}

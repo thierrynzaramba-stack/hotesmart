@@ -38,7 +38,8 @@ function sansCommentaires (src) {
 // compte courant. Elles doivent refuser quand on est basculé.
 const NON_DELEGABLES = [
   'pages/settings.html',            // équipe et droits du compte de l'appelant
-  'pages/onboarding.html',          // l'onboarding est celui de la personne
+  // `pages/onboarding.html` : supprimée le 21 décembre 2026 (l'accueil d'un
+  // nouvel hôte est la création de son premier logement, juste en dessous).
   'pages/logement-nouveau.html',    // création d'un logement (V5, étape 4) :
                                     // geste de TITULAIRE, refusé en 403 à un
                                     // membre par api/channel-property.js

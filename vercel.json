@@ -299,6 +299,11 @@
       "permanent": false
     },
     {
+      "source": "/pages/onboarding",
+      "destination": "/logements/nouveau",
+      "permanent": false
+    },
+    {
       "source": "/pages/compte",
       "destination": "/settings?onglet=compte",
       "permanent": false

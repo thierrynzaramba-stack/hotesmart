@@ -422,17 +422,27 @@ export function fraicheurAffichee (fiche, maintenant = Date.now()) {
 // ⚠ UNE SEULE ACTION POUR LE BLOC, pas une par canal : l'assistant traite déjà
 // chaque plateforme à l'intérieur, et une action par ligne ferait trois chemins
 // vers la même fenêtre.
-export function connecterHtml (fiche, outils, { peutModifier = false } = {}) {
+//
+// ⚠ `inviter` : L'HÔTE ARRIVE DE LA CRÉATION DE SON PREMIER LOGEMENT (parcours
+// d'accueil d'un nouvel hôte, décisions de Thierry du 21 décembre 2026, spec
+// `docs/specs/spec-accueil-nouvel-hote.md`). La fiche s'ouvre sur ce lien : une
+// phrase dit que c'est l'étape suivante, et le lien passe en bouton principal.
+// Seulement tant qu'aucun canal n'est relié — une fois relié, il n'y a plus
+// rien à inviter.
+export function connecterHtml (fiche, outils, { peutModifier = false, inviter = false } = {}) {
   const { t, esc, icone } = outils
   if (!peutModifier) return ''
   const noms = canauxDeVente(fiche.canaux)
-  const cle = (noms && noms.length) ? 'fiche.connexions_gerer' : 'fiche.connecter'
+  const relie = !!(noms && noms.length)
+  const cle = relie ? 'fiche.connexions_gerer' : 'fiche.connecter'
   const id = encodeURIComponent((fiche.bien || {}).id || '')
-  return `<p class="fic-liens"><a class="btn btn--secondary" data-bind="connecter"
+  const invite = inviter && !relie
+  const phrase = invite ? `<p class="fic-relier" data-bind="relier-invite">${esc(t('fiche.relier_invite'))}</p>` : ''
+  return `${phrase}<p class="fic-liens"><a class="btn ${invite ? 'btn--primary' : 'btn--secondary'}" data-bind="connecter" data-aide="logement.relier"
     href="/settings?onglet=connexions&amp;bien=${esc(id)}">${icone('i-link', 'icon')}<span>${esc(t(cle))}</span></a></p>`
 }
 
-export function venteHtml (fiche, outils, { peutModifier = false } = {}) {
+export function venteHtml (fiche, outils, { peutModifier = false, inviter = false } = {}) {
   const { t, esc, dateEnClair } = outils
   // ⚠ `Array.isArray`, PAS `!= null` (revue de 5c0d759). Un `{}` — réponse
   // tronquée, champ renommé côté serveur — passe `!= null`, son `.length` vaut
@@ -443,7 +453,7 @@ export function venteHtml (fiche, outils, { peutModifier = false } = {}) {
   // qu'on en relie un, et son utilité ne dépend pas de la réussite d'une
   // lecture. La taire sur une panne enfermerait l'hôte dans un écran qui ne
   // propose rien.
-  const connecter = connecterHtml(fiche, outils, { peutModifier })
+  const connecter = connecterHtml(fiche, outils, { peutModifier, inviter })
   if (!Array.isArray(fiche.canaux)) return `${nonLu('fiche.canaux_non_lus', outils)}${connecter}`
   // ⚠ LE MODULE COMMUN ATTEND UN OBJET PLAT, ET LA FICHE EST EN DEUX ETAGES.
   // `canauxHtml` lit TROIS champs — `beds24_de_l_hote`, `canaux`,
@@ -1307,7 +1317,7 @@ export function ficheHtml (fiche, outils, droits = {}) {
   const refuse = (nom) => refs.includes(nom)
 
   const gauche = [
-    bloc('fiche.bloc_vente', venteHtml(fiche, o, { peutModifier }), o),
+    bloc('fiche.bloc_vente', venteHtml(fiche, o, { peutModifier, inviter: droits.inviterARelier === true }), o),
     bloc('fiche.bloc_prix', prixHtml(fiche, o, { peutModifier }), o),
     bloc('fiche.bloc_logement', logementHtml(fiche, o, { peutModifier }), o),
     refuse('accueil') ? '' : bloc('fiche.bloc_accueil',

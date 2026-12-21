@@ -4,6 +4,12 @@ import { chargerContexte, reinitialiser } from '/shared/compte-courant.js'
 const CACHE_KEY = 'hs_onboarding_completed'
 const GF_CACHE_KEY = 'hs_guestflow_active'
 const SESSION_USER_KEY = 'hs_auth_user_id'
+// ⚠ L'ACCUEIL D'UN NOUVEL HÔTE (décisions de Thierry du 21 décembre 2026, spec
+// `docs/specs/spec-accueil-nouvel-hote.md`) : la création de son premier
+// logement, avec une ligne de bienvenue. Il remplace l'ancien assistant
+// `pages/onboarding.html`, supprimé (huit étapes d'avant la V5, dont plusieurs
+// vides). La page note elle-même que l'accueil a été montré.
+export const ACCUEIL_NOUVEL_HOTE = '/logements/nouveau?bienvenue=1'
 
 /**
  * BETA : verifie uniquement l'AUTHENTIFICATION. Ni l'onboarding ni l'abonnement ne
@@ -302,11 +308,14 @@ export async function requireAuth() {
     console.error('[auth-guard] ensure onboarding_state failed:', e)
   }
 
-  // 1er login : forcer l'onboarding UNE fois. Un hote qui a deja avance (current_step > 0)
-  // ou termine n'est jamais reforce -> le bandeau persistant prend le relais. La garde
-  // localStorage (par utilisateur) evite de repiéger a chaque page un hote reste a l'etape 0.
+  // 1er login : envoyer UNE fois vers l'accueil d'un nouvel hote. Un hote qui a deja
+  // avance (current_step > 0) ou termine n'y est jamais renvoye : la page d'accueil passe
+  // `current_step` a 1 des qu'elle s'affiche. La garde localStorage (par utilisateur)
+  // evite de repiéger a chaque page un hote dont l'ecriture aurait echoue.
   try {
-    const onOnboarding = window.location.pathname.indexOf('onboarding') !== -1
+    const chemin = window.location.pathname
+    const onOnboarding = chemin.indexOf('onboarding') !== -1
+      || chemin.indexOf('logement-nouveau') !== -1 || chemin.indexOf('/logements/nouveau') !== -1
     const neverStarted = (step == null || step === 0)
     const forcedKey = 'hs_ob_forced_' + userId
     // Membre d'un autre compte : l'onboarding « connectez votre logement » n'a
@@ -314,7 +323,7 @@ export async function requireAuth() {
     if (etatConnu && !completed && neverStarted && !onOnboarding && !membreAilleurs
         && !localStorage.getItem(forcedKey)) {
       localStorage.setItem(forcedKey, '1')
-      window.location.replace('/pages/onboarding.html')
+      window.location.replace(ACCUEIL_NOUVEL_HOTE)
       return null
     }
   } catch (e) {
@@ -326,8 +335,9 @@ export async function requireAuth() {
 }
 
 /**
- * À appeler depuis onboarding.html étape 7 quand l'onboarding est marqué completed,
- * pour que les pages chargées ensuite ne refassent pas une requête Supabase inutile.
+ * Note pour la session que l'onboarding est termine. Son seul appelant etait
+ * l'ancien assistant `pages/onboarding.html`, supprime le 21 decembre 2026 ;
+ * gardee exportee pour ne rien casser chez un appelant oublie.
  */
 export function markOnboardingCompleted() {
   sessionStorage.setItem(CACHE_KEY, 'true')

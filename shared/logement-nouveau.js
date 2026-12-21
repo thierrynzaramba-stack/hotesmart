@@ -62,8 +62,10 @@ function valeursDuFormulaire (form) {
 }
 
 // Une heure telle que la donne un champ `type="time"` au pas d'une minute.
-// ⚠ UNE SEULE FORME POUR LES DEUX ECRANS QUI CREENT UN LOGEMENT : celui-ci et
-// l'etape « Vos biens » de l'inscription (pages/onboarding.html) l'importent.
+// ⚠ UNE SEULE FORME POUR TOUT ECRAN QUI CREE UN LOGEMENT. Ils etaient deux :
+// celui-ci et l'etape « Vos biens » de l'ancien assistant d'inscription
+// (pages/onboarding.html), supprime le 21 decembre 2026 — l'accueil d'un nouvel
+// hote est desormais cet ecran-ci (`?bienvenue=1`).
 // ⚠ L'ECRAN N'EST PAS PLUS PERMISSIF QUE LE SERVEUR : tout ce qui passe ici
 // passe `normaliserHeure` (lib/heures-logement.js). L'inverse n'est pas vrai —
 // le serveur accepte aussi « 16h » —, et c'est le sens sur.
@@ -138,4 +140,13 @@ function refusDeSaisie (valeurs) {
   return null
 }
 
-export { CHAMPS, valeursDuFormulaire, refusDeSaisie, valeurDuChamp, HEURE_RE }
+// Où va l'hôte une fois le logement créé. Un nouvel hôte (`?bienvenue=1`, la
+// première connexion après l'inscription) va sur la FICHE, ouverte sur
+// « Relier » : c'est l'étape suivante, et sans elle HôteSmart reste vide
+// (décision de Thierry du 21 décembre 2026, spec-accueil-nouvel-hote.md).
+// Sans identifiant rendu par le serveur, la liste, comme avant.
+function suiteApresCreation ({ bienvenue = false, id = null } = {}) {
+  return bienvenue && id ? `/logements/${encodeURIComponent(id)}?relier=1` : '/logements'
+}
+
+export { CHAMPS, valeursDuFormulaire, refusDeSaisie, valeurDuChamp, HEURE_RE, suiteApresCreation }

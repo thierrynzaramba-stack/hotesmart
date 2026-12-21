@@ -87,9 +87,12 @@ function delaisPropres (d) {
 }
 
 // ─── Le blob LEGACY (POST `config` entier) ───────────────────────────────────
-// ⚠ IL RESTE OUVERT PARCE QU'UN APPELANT REEL L'UTILISE : `seedAlertConfig`
+// ⚠ IL RESTE OUVERT PARCE QU'UN APPELANT REEL L'UTILISAIT : `seedAlertConfig`
 // de pages/onboarding.html, qui fait GET du blob, merge cote client, puis POST
-// du tout. On ne le RETIRE pas — ca casserait l'onboarding.
+// du tout. ⚠ CETTE PAGE EST SUPPRIMEE DEPUIS LE 21 DECEMBRE 2026
+// (spec-accueil-nouvel-hote.md) : plus aucun appelant connu dans le depot. Le
+// fermer est un lot de la messagerie, pas de l'accueil : voir le registre des
+// dettes.
 //
 // ⚠ ET CE QU'IL FERME, IL FAUT LE DIRE EXACTEMENT — LA PREMIERE VERSION DE CE
 // COMMENTAIRE AFFIRMAIT PLUS QUE LE CODE NE FAIT (constat de la revue du

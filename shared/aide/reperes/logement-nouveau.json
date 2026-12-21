@@ -1,0 +1,13 @@
+{
+  "ecran": "logement-nouveau",
+  "reperes": [
+    {
+      "id": "logement-nouveau.creer",
+      "libelle": "le bouton « Créer le logement », en bas du formulaire"
+    },
+    {
+      "id": "logement-nouveau.plus-tard",
+      "libelle": "le lien « Plus tard », sous le mot de bienvenue"
+    }
+  ]
+}

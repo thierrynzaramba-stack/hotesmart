@@ -4025,5 +4025,10 @@
   "yp.dm_aucune_saison": "ninguna temporada medida ese día (demasiado pocos comparables que cambian sus precios tienen un precio, o día fuera de las temporadas del mercado)",
   "yp.dm_case_non_calculee": "casilla no calculada",
   "ymv.debut_des_vacances_d_ete": "Inicio de las vacaciones de verano",
-  "ymvc.debut_des_vacances_d_ete": "Inicio de las vacaciones de verano"
+  "ymvc.debut_des_vacances_d_ete": "Inicio de las vacaciones de verano",
+  "nouveau.bienvenue_titre": "Bienvenido a HôteSmart",
+  "nouveau.bienvenue_texte": "Empiece creando su alojamiento: bastan dos minutos. Después lo vinculará con Airbnb o Booking.com, para que sus reservas, su calendario y sus mensajes lleguen a HôteSmart.",
+  "nouveau.plus_tard": "Más tarde",
+  "nouveau.cree_relier": "Alojamiento creado. Vincúlelo ahora con Airbnb o Booking.com…",
+  "fiche.relier_invite": "Siguiente paso: vincule este alojamiento con Airbnb o Booking.com. Sus reservas, su calendario y sus mensajes llegarán entonces a HôteSmart."
 }

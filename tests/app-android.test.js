@@ -12,8 +12,9 @@
 //   - /abonnement dans l'application : la phrase, rien d'autre — aucune offre,
 //     aucun prix, aucun bouton, aucune lecture d'abonnement, aucun appel Stripe ;
 //     et dans le navigateur, la page d'avant (contre-épreuve du banc) ;
-//   - le bandeau d'incitation à l'abonnement disparaît dans l'application, et
-//     le bandeau d'onboarding y reste.
+//   - le bandeau d'incitation à l'abonnement disparaît dans l'application ; le
+//     bandeau d'onboarding, lui, n'existe plus nulle part (l'assistant auquel il
+//     menait est supprimé le 21 décembre 2026, spec-accueil-nouvel-hote.md).
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -316,11 +317,13 @@ test('contre-épreuve : dans le navigateur, le bandeau d\'abonnement reste', asy
   assert.match(bandeau.textContent, /Voir les offres/)
 })
 
-test('dans l\'application, le bandeau d\'onboarding reste', async () => {
-  const bandeau = await rendreBandeau({ referent: REFERENT_APP, onboardingFini: false })
-  assert.ok(bandeau)
-  assert.match(bandeau.textContent, /Finalisez la configuration/)
-  assert.doesNotMatch(bandeau.textContent, /offres/)
+test('un onboarding inachevé ne montre plus de bandeau, ni dans l\'application ni dans le navigateur', async () => {
+  // ⚠ Il menait à `pages/onboarding.html`, supprimé le 21 décembre 2026
+  // (décision de Thierry, spec-accueil-nouvel-hote.md) : « Reprendre » serait
+  // tombé sur une page absente. Et pas d'offre à la place : l'abonnement ne se
+  // propose qu'à un onboarding fini, comme avant.
+  assert.equal(await rendreBandeau({ referent: REFERENT_APP, onboardingFini: false }), null)
+  assert.equal(await rendreBandeau({ onboardingFini: false }), null)
 })
 
 test('une page à barre latérale ouverte en premier dans l\'application note le fait, même sans bandeau (review 1, constat 5)', async () => {
@@ -330,80 +333,29 @@ test('une page à barre latérale ouverte en premier dans l\'application note le
   }
 })
 
-// ── /onboarding (décision de Thierry du 10 décembre 2026) ───────────────────
+// ── L'accueil d'un nouvel hôte (21 décembre 2026) ───────────────────────────
+//
+// ⚠ L'ANCIEN ASSISTANT `pages/onboarding.html` EST SUPPRIMÉ (décision de
+// Thierry du 21 décembre 2026, spec-accueil-nouvel-hote.md). Quatre tests y
+// tenaient la règle de l'application (décision du 10 décembre 2026) : ne parler
+// ni d'offre ni d'abonnement, noter l'application avant le premier `await`,
+// garder la note à la déconnexion. Ce qui le remplace — la création du premier
+// logement, `?bienvenue=1` — est tenu ici pour les mêmes raisons.
 
-const ONBOARDING = () => lire('pages/onboarding.html')
-
-function extraireDe (page, debut) {
-  const i = page.indexOf(debut)
-  assert.ok(i !== -1, `introuvable : ${debut}`)
-  let profondeur = 0
-  for (let j = page.indexOf('{', i); j < page.length; j++) {
-    if (page[j] === '{') profondeur++
-    else if (page[j] === '}' && --profondeur === 0) return page.slice(i, j + 1)
-  }
-  throw new Error('accolade non refermée')
-}
-
-function etapes (enApplication) {
-  const page = ONBOARDING()
-  const w = fenetre({ url: 'https://www.hotesmart.test/pages/onboarding.html', corps: '<div id="c"></div>' })
-  w.__pont = { enApplication }
-  w.eval(`window.__etapes = (function () {
-    const enApplication = window.__pont.enApplication
-    const getPath = () => [5, 6, 7], getNextStep = () => 6, goToStep = () => {}, finishOnboarding = () => {}
-    let currentStep = 5
-    ${extraireDe(page, 'function renderStep5Placeholder(c)')}
-    ${extraireDe(page, 'function renderStep7Placeholder(c)')}
-    return { renderStep5Placeholder, renderStep7Placeholder }
-  })()`)
-  const c = w.document.getElementById('c')
-  w.__etapes.renderStep5Placeholder(c)
-  const sms = c.textContent
-  w.__etapes.renderStep7Placeholder(c)
-  return { sms, fin: c.textContent, bouton: c.querySelector('#btn-finish').textContent }
-}
-
-test('dans l\'application, l\'onboarding ne parle ni d\'offre, ni d\'abonnement payant, ni d\'essai à activer', () => {
-  const app = etapes(true)
-  assert.doesNotMatch(app.sms, /offres|Pro et Premium|abonnement payant|souscri/i)
-  assert.match(app.sms, /alertes urgentes sont disponibles dans la messagerie/)
-  assert.doesNotMatch(app.fin, /essai|GuestFlow AI/i)
-  assert.match(app.fin, /Votre configuration est terminée\./)
-  assert.equal(app.bouton, 'Terminer →')
+test('l\'ancien assistant d\'accueil n\'existe plus, et son adresse mène à la création du logement', () => {
+  assert.ok(!fs.existsSync(path.join(RACINE, 'pages/onboarding.html')))
+  const redirection = JSON.parse(lire('vercel.json')).redirects.find(r => r.source === '/pages/onboarding')
+  assert.ok(redirection && redirection.destination === '/logements/nouveau', 'un lien ancien ne tombe pas sur une page absente')
 })
 
-test('contre-épreuve : dans le navigateur, l\'onboarding garde ses phrases', () => {
-  const site = etapes(false)
-  assert.match(site.sms, /Les SMS sont inclus dans les offres Pro et Premium\./)
-  assert.match(site.sms, /après avoir souscrit à un abonnement payant/)
-  assert.match(site.fin, /activez votre essai gratuit GuestFlow AI/)
-  assert.equal(site.bouton, 'Activer mon essai →')
+test('dans l\'application, l\'accueil d\'un nouvel hôte ne parle ni d\'offre, ni d\'abonnement, ni d\'essai', () => {
+  const dico = JSON.parse(lire('shared/i18n/fr.json'))
+  const textes = ['nouveau.bienvenue_titre', 'nouveau.bienvenue_texte', 'nouveau.plus_tard', 'nouveau.cree_relier', 'fiche.relier_invite']
+    .map(k => { assert.ok(dico[k], k); return dico[k] }).join(' ')
+  assert.doesNotMatch(textes, /offre|abonnement|essai|Pro et Premium|souscri|payant/i)
 })
 
-test('/onboarding note l\'application avant son premier await', () => {
-  const page = ONBOARDING()
-  const note = page.indexOf('const enApplication = estAppAndroid()')
-  const premierAwait = page.indexOf('await ', page.indexOf('<script type="module">'))
-  assert.ok(note !== -1 && note < premierAwait, 'la note précède le premier await du module')
-})
-
-test('se déconnecter de /onboarding dans l\'application garde la note (constat 1, hors du diff)', async () => {
-  const { viderLaSession } = await chargerModule()
-  const page = ONBOARDING()
-  const w = fenetre({ referent: REFERENT_APP, url: 'https://www.hotesmart.test/pages/onboarding.html', corps: '<a id="logout-link" href="#"></a>' })
-  w.sessionStorage.setItem('hs_app_android', '1')
-  w.sessionStorage.setItem('hs_autre', 'x')
-  const journal = {}
-  w.__pont = {
-    viderLaSession: () => viderLaSession({ referent: w.document.referrer, stockage: w.sessionStorage }),
-    signOut: async () => { journal.deconnecte = true }
-  }
-  const debut = "document.getElementById('logout-link').onclick = async function (e)"
-  w.eval(`(function () { const { viderLaSession, signOut } = window.__pont; ${extraireDe(page, debut)} })()`)
-  w.document.getElementById('logout-link').click()
-  await new Promise(r => setTimeout(r, 0))
-  assert.equal(journal.deconnecte, true)
-  assert.equal(w.sessionStorage.getItem('hs_autre'), null)
-  assert.equal(w.sessionStorage.getItem('hs_app_android'), '1')
+test('l\'accueil d\'un nouvel hôte charge la navigation commune, qui note l\'application', () => {
+  // `shared/nav.js` porte la note (dette 205 : une page qui ne le charge pas la perd).
+  assert.match(lire('pages/logement-nouveau.html'), /<script src="\/shared\/nav\.js"><\/script>/)
 })

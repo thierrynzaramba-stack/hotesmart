@@ -1,0 +1,189 @@
+// tests/accueil-nouvel-hote.test.js — L'ACCUEIL D'UN NOUVEL HÔTE (décisions de
+// Thierry du 21 décembre 2026, docs/specs/spec-accueil-nouvel-hote.md).
+//
+// Juste après la validation de l'e-mail, à sa première connexion, l'hôte
+// arrive UNE fois sur « Nouveau logement » (`?bienvenue=1`), avec un mot de
+// bienvenue et « Plus tard ». Une fois le logement créé, sa fiche s'ouvre sur
+// « Relier » (`?relier=1`). L'ancien assistant `pages/onboarding.html` est
+// supprimé.
+//
+// Ce fichier tient :
+//   1. la création, montée : le mot de bienvenue, la note « accueil montré »
+//      (`onboarding_state.current_step` à 1), la suite vers la fiche ;
+//      et rien de tout cela sans `?bienvenue=1`, ni pour un membre ;
+//   2. la destination après création (`suiteApresCreation`) ;
+//   3. la fiche : l'invitation à relier, tant qu'aucun canal n'est relié ;
+//   4. la garde : la redirection de première connexion vise le nouvel accueil,
+//      et ne repart pas depuis cet accueil ;
+//   5. le bandeau des anciennes pages ne renvoie plus vers l'assistant supprimé.
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { monterPage } = require('./outils/banc-page')
+
+const racine = path.join(__dirname, '..')
+const lire = f => fs.readFileSync(path.join(racine, f), 'utf8')
+const DICO = Object.fromEntries(['fr', 'en', 'es'].map(l => [l, JSON.parse(lire(`shared/i18n/${l}.json`))]))
+
+// ─── 1. La création, montée ─────────────────────────────────────────────────
+async function monterCreation ({ url, titulaire = true, langue = 'fr', echecNote = false } = {}) {
+  const cree = []
+  const p = await monterPage('pages/logement-nouveau.html', {
+    url, langue,
+    tables: { onboarding_state: echecNote ? { data: null, error: { message: 'refus' } } : { data: null, error: null } },
+    injecter: (w, journal, supabase) => {
+      // Le module finit par une liste `export { … }` : elle devient son retour.
+      const src = lire('shared/logement-nouveau.js').replace(/^export \{([^}]*)\}\s*$/m, 'return {$1}')
+      const saisie = w.Function(src)()
+      return {
+        exigerCompteProprePage: async () => {},
+        requireAuth: async () => ({ user: { id: 'u-moi' } }),
+        initErrorHandler: () => {},
+        logger: { info () {}, warn () {}, error () {} },
+        getUser: async () => ({ id: 'u-moi', email: 'hote@exemple.test' }),
+        signOut: async () => {},
+        supabase,
+        chargerContexte: async () => {},
+        estTitulaire: () => titulaire,
+        peutLire: () => true,
+        comptes: () => [],
+        compteCourant: () => 'u-moi',
+        basculerVers: async () => {},
+        api: { channel: { createProperty: async (v) => { cree.push(v); return { property: { id: 'b-1' } } } } },
+        valeursDuFormulaire: saisie.valeursDuFormulaire,
+        refusDeSaisie: saisie.refusDeSaisie,
+        suiteApresCreation: saisie.suiteApresCreation
+      }
+    }
+  })
+  return { p, cree }
+}
+const notes = p => p.journal.supabase.filter(r => r.table === 'onboarding_state' && r.mode === 'update')
+
+async function remplirEtCreer (p) {
+  for (const [id, v] of [['nom', 'Studio'], ['capacite', '2'], ['prix_base', '80'], ['checkin', '16:00'], ['checkout', '10:00']]) {
+    p.$('#' + id).value = v
+  }
+  p.$('[data-bind="form"]').dispatchEvent(new p.w.Event('submit', { bubbles: true, cancelable: true }))
+  await p.attendre()
+  await new Promise(r => setTimeout(r, 1300))
+}
+
+test('LE TEST QUI COMPTE : `?bienvenue=1` montre le mot de bienvenue, note l accueil, et mène à la fiche ouverte sur « Relier »', async () => {
+  const { p, cree } = await monterCreation({ url: 'https://hs.test/logements/nouveau?bienvenue=1' })
+  assert.deepEqual(p.journal.erreurs, [], p.journal.erreurs.join('\n'))
+  const bloc = p.$('[data-bind="bienvenue"]')
+  assert.equal(bloc.hidden, false, 'le mot de bienvenue s affiche')
+  assert.equal(p.texte('[data-bind="bienvenue"] h2'), DICO.fr['nouveau.bienvenue_titre'])
+  assert.equal(p.texte('[data-bind="bienvenue"] p'), DICO.fr['nouveau.bienvenue_texte'])
+  const plusTard = p.$('[data-bind="plus-tard"]')
+  assert.equal(plusTard.getAttribute('href'), '/pages/aujourdhui')
+  assert.equal(plusTard.textContent.trim(), DICO.fr['nouveau.plus_tard'])
+  // L'accueil est noté une fois montré : il ne revient plus, sur aucun appareil.
+  const n = notes(p)
+  assert.equal(n.length, 1)
+  // (Comparés en JSON : les objets viennent de la fenêtre du banc, un autre realm.)
+  assert.equal(JSON.stringify(n[0].corps), JSON.stringify({ current_step: 1 }), '`completed` n est pas touché : le bandeau d abonnement ne s ouvre pas')
+  assert.equal(JSON.stringify(n[0].filtres), JSON.stringify([['eq', 'user_id', 'u-moi']]))
+  // La création, puis la fiche.
+  await remplirEtCreer(p)
+  assert.equal(cree.length, 1)
+  assert.equal(p.texte('[data-bind="message"]'), DICO.fr['nouveau.cree_relier'])
+  assert.equal(p.journal.navigations.length, 1, 'la page part vers la fiche')
+  p.fermer()
+})
+
+test('sans `?bienvenue=1`, la création ne change pas : ni bienvenue, ni note, retour à la liste', async () => {
+  const { p } = await monterCreation({ url: 'https://hs.test/logements/nouveau' })
+  assert.deepEqual(p.journal.erreurs, [], p.journal.erreurs.join('\n'))
+  assert.equal(p.$('[data-bind="bienvenue"]').hidden, true)
+  assert.equal(notes(p).length, 0)
+  await remplirEtCreer(p)
+  assert.equal(p.texte('[data-bind="message"]'), DICO.fr['nouveau.cree'])
+  p.fermer()
+})
+
+test('un membre délégué ne reçoit jamais l accueil d un nouvel hôte, même avec `?bienvenue=1`', async () => {
+  const { p } = await monterCreation({ url: 'https://hs.test/logements/nouveau?bienvenue=1', titulaire: false })
+  assert.equal(p.$('[data-bind="bienvenue"]').hidden, true)
+  assert.equal(notes(p).length, 0, 'rien n est écrit pour lui')
+  assert.equal(p.$('[data-bind="refus"]').hidden, false, 'il garde le refus d avant')
+  p.fermer()
+})
+
+test('une note qui échoue ne bloque pas l hôte : le formulaire reste là', async () => {
+  const { p } = await monterCreation({ url: 'https://hs.test/logements/nouveau?bienvenue=1', echecNote: true })
+  assert.deepEqual(p.journal.erreurs, [], p.journal.erreurs.join('\n'))
+  assert.equal(p.$('[data-bind="form"]').hidden, false)
+  assert.equal(p.$('[data-bind="bienvenue"]').hidden, false)
+  p.fermer()
+})
+
+test('l accueil se lit en anglais et en espagnol', async () => {
+  for (const langue of ['en', 'es']) {
+    const { p } = await monterCreation({ url: 'https://hs.test/logements/nouveau?bienvenue=1', langue })
+    assert.equal(p.texte('[data-bind="bienvenue"] h2'), DICO[langue]['nouveau.bienvenue_titre'], langue)
+    assert.equal(p.texte('[data-bind="plus-tard"]'), DICO[langue]['nouveau.plus_tard'], langue)
+    p.fermer()
+  }
+})
+
+// ─── 2. La destination après création ───────────────────────────────────────
+test('après création : la fiche ouverte sur « Relier » pour un nouvel hôte, la liste sinon', async () => {
+  const { suiteApresCreation } = await import('../shared/logement-nouveau.js')
+  assert.equal(suiteApresCreation({ bienvenue: true, id: 'b-1' }), '/logements/b-1?relier=1')
+  assert.equal(suiteApresCreation({ bienvenue: true, id: 'a/b?c' }), '/logements/a%2Fb%3Fc?relier=1', 'l identifiant est encodé')
+  assert.equal(suiteApresCreation({ bienvenue: true, id: null }), '/logements', 'sans identifiant rendu, la liste')
+  assert.equal(suiteApresCreation({ bienvenue: false, id: 'b-1' }), '/logements')
+  assert.equal(suiteApresCreation(), '/logements')
+})
+
+// ─── 3. La fiche : l'invitation à relier ────────────────────────────────────
+test('LE TEST QUI COMPTE : la fiche ouverte sur « Relier » le dit, tant qu aucun canal n est relié', async () => {
+  const M = await import('../shared/logement-fiche.js')
+  const outils = { t: (k) => DICO.fr[k] || k, esc: (x) => String(x == null ? '' : x).replace(/</g, '&lt;'), icone: () => '' }
+  const fiche = { bien: { id: 'b-1' }, canaux: [] }
+  const avec = M.connecterHtml(fiche, outils, { peutModifier: true, inviter: true })
+  assert.ok(avec.includes(DICO.fr['fiche.relier_invite']), 'la phrase de l étape suivante')
+  assert.match(avec, /class="btn btn--primary" data-bind="connecter"/, 'le lien passe en bouton principal')
+  assert.match(avec, /data-aide="logement\.relier"/)
+  const sans = M.connecterHtml(fiche, outils, { peutModifier: true })
+  assert.ok(!sans.includes('relier-invite'))
+  assert.match(sans, /class="btn btn--secondary" data-bind="connecter"/, 'sans invitation, rien ne change')
+  // Un logement déjà relié n'a plus rien à inviter : pas de phrase, le lien
+  // reste secondaire (« Gérer mes connexions »).
+  const canaux = [{ ota: 'airbnb', titre: 'x', actif: true, mappe: true, listing_url: null }]
+  assert.equal(M.canauxDeVente(canaux).length, 1, 'le canal de l essai est bien « en vente »')
+  const relie = M.connecterHtml({ bien: { id: 'b-1' }, canaux }, outils, { peutModifier: true, inviter: true })
+  assert.ok(!relie.includes('relier-invite'))
+  assert.match(relie, /class="btn btn--secondary" data-bind="connecter"/)
+  assert.equal(M.connecterHtml(fiche, outils, { peutModifier: false, inviter: true }), '', 'sans le droit, rien')
+})
+
+test('la fiche passe l invitation de `?relier=1` jusqu au bloc, et ne ramène l écran qu une fois', () => {
+  const page = lire('pages/logement.html')
+  assert.match(page, /const RELIER = new URLSearchParams\(location\.search\)\.get\('relier'\) === '1'/)
+  assert.match(page, /inviterARelier: RELIER/)
+  assert.match(page, /RELIER && !relierMontre/)
+  assert.match(page, /relierMontre = true/)
+  assert.match(lire('shared/logement-fiche.js'), /inviter: droits\.inviterARelier === true/)
+})
+
+// ─── 4. La garde ────────────────────────────────────────────────────────────
+test('LE TEST QUI COMPTE : la première connexion vise le nouvel accueil, et ne repart pas depuis lui', () => {
+  const garde = lire('components/auth-guard.js')
+  assert.match(garde, /export const ACCUEIL_NOUVEL_HOTE = '\/logements\/nouveau\?bienvenue=1'/)
+  assert.match(garde, /window\.location\.replace\(ACCUEIL_NOUVEL_HOTE\)/)
+  assert.ok(!/replace\('\/pages\/onboarding\.html'\)/.test(garde), 'plus de renvoi vers l assistant supprimé')
+  // Sur la page d'accueil elle-même, la garde ne renvoie pas : sinon elle
+  // repartirait en boucle avant que la page ait noté l'accueil.
+  assert.match(garde, /chemin\.indexOf\('logement-nouveau'\) !== -1 \|\| chemin\.indexOf\('\/logements\/nouveau'\) !== -1/)
+})
+
+// ─── 5. Le bandeau des anciennes pages ──────────────────────────────────────
+test('le bandeau des anciennes pages ne renvoie plus vers l assistant supprimé', () => {
+  const bandeau = lire('components/onboarding-banner.js').replace(/\/\/.*$/gm, '')
+  assert.ok(!/onboarding\.html/.test(bandeau))
+  assert.ok(!/Finalisez la configuration/.test(bandeau))
+})

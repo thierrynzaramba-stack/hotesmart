@@ -84,6 +84,8 @@
     color: var(--muted); margin: var(--gap-xs) 0 0; }
   .fic-signal svg { width: 14px; height: 14px; }
   .fic-liens { margin: var(--gap-s) 0 0; }
+  /* L'invitation à relier le premier logement (spec-accueil-nouvel-hote.md). */
+  .fic-relier { margin: var(--gap-s) 0 0; font-weight: 600; }
   .fic-vide { color: var(--muted); margin: 0; }
 
   .fic-liste { list-style: none; margin: 0; padding: 0; display: flex;
@@ -1137,6 +1139,11 @@ function direEtatArchive (zone, etat, texte) {
 }
 
 let enVol = false
+// `?relier=1` : la page vient de la création du premier logement d'un nouvel
+// hôte (pages/logement-nouveau.html, `?bienvenue=1`).
+const RELIER = new URLSearchParams(location.search).get('relier') === '1'
+let relierMontre = false
+
 async function charger () {
   if (enVol) return
   enVol = true
@@ -1170,7 +1177,10 @@ async function charger () {
       peutSupprimer: peutEcrire('reglages') && droitsServeur.modifier !== false,
       // ⚠ PAS LE MÊME DROIT : le serveur garde le full sync par
       // `reservations:write`, pas par `reglages:write`.
-      peutPublier: peutEcrire('reservations') && droitsServeur.publier !== false
+      peutPublier: peutEcrire('reservations') && droitsServeur.publier !== false,
+      // Arrivée depuis la création du premier logement (`?relier=1`) : la
+      // fiche s'ouvre sur « Relier » (spec-accueil-nouvel-hote.md).
+      inviterARelier: RELIER
     })
     cible.removeAttribute('aria-busy')
     // ⚠ PAS DE REPLI SUR `fiche.retour` : il vaut « Logements », donc l'onglet
@@ -1178,6 +1188,16 @@ async function charger () {
     // sans nom garde le titre du produit, et rien d'autre.
     document.title = f.bien.nom ? `HôteSmart — ${f.bien.nom}` : 'HôteSmart'
     I18n.apply(cible)
+    // ⚠ UNE SEULE FOIS : la fiche se recharge après chaque enregistrement, et
+    // ramener l'écran sur « Relier » à chaque fois arracherait l'hôte à ce
+    // qu'il est en train de modifier.
+    const lien = RELIER && !relierMontre && cible.querySelector('[data-bind="relier-invite"]')
+      ? cible.querySelector('[data-bind="connecter"]') : null
+    if (lien) {
+      relierMontre = true
+      lien.scrollIntoView({ block: 'center' })
+      lien.focus({ preventScroll: true })
+    }
   } catch (e) {
     logger.error('Logement', e.message, { status: e.status })
     montrerEtat(etatDeLaPage({ erreur: e }))

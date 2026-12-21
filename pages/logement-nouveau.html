@@ -107,6 +107,9 @@
      aucune des trois feuilles du site — l'ecrire aurait donne un message
      d'erreur en couleur de texte normale, donc un echec qui ne se voit pas. */
   .nou-message { margin-top: var(--gap-m); }
+  /* L'accueil d'un nouvel hôte (`?bienvenue=1`, spec-accueil-nouvel-hote.md). */
+  .nou-bienvenue { display: flex; flex-direction: column; gap: var(--gap-s); align-items: flex-start; }
+  .nou-bienvenue p { margin: 0; }
   .nou-message--faute { color: var(--danger); }
   /* ⚠ LE SUCCES AUSSI DOIT SE VOIR. L'ancien ecran avait un bloc vert ; ma
      premiere version posait la confirmation en `.caption`, qui ne declare
@@ -140,6 +143,16 @@
     </a>
     <h1 class="h2" data-i18n="nouveau.title"></h1>
   </div>
+
+  <!-- ⚠ L'ACCUEIL D'UN NOUVEL HÔTE (`?bienvenue=1`) : la garde d'authentification
+       y envoie, UNE fois, l'hôte qui vient de s'inscrire (décisions de Thierry
+       du 21 décembre 2026, spec-accueil-nouvel-hote.md). « Plus tard » mène à
+       l'accueil, et le parcours ne revient pas. -->
+  <section class="card nou-bienvenue" data-bind="bienvenue" hidden>
+    <h2 class="h3" data-i18n="nouveau.bienvenue_titre"></h2>
+    <p data-i18n="nouveau.bienvenue_texte"></p>
+    <a class="btn btn--secondary" href="/pages/aujourdhui" data-bind="plus-tard" data-aide="logement-nouveau.plus-tard" data-i18n="nouveau.plus_tard"></a>
+  </section>
 
   <!-- ⚠ LE REFUS SE DIT AVANT LE FORMULAIRE, pas après douze champs remplis. Un
        membre délégué recevra 403 à l'envoi : on ne montre jamais ce qui mène à
@@ -262,7 +275,7 @@
     </div>
 
     <div class="nou-actions">
-      <button type="submit" class="btn btn--primary" data-bind="envoyer">
+      <button type="submit" class="btn btn--primary" data-bind="envoyer" data-aide="logement-nouveau.creer">
         <span data-i18n="nouveau.creer"></span>
       </button>
       <a class="btn btn--secondary" href="/logements" data-i18n="nouveau.annuler"></a>
@@ -289,11 +302,11 @@ await exigerCompteProprePage({ nomPage: 'L’ajout d’un logement' })
 import { requireAuth } from '/components/auth-guard.js'
 import { initErrorHandler } from '/shared/error-handler.js'
 import { logger } from '/shared/logger.js'
-import { getUser, signOut } from '/shared/supabase.js'
+import { getUser, signOut, supabase } from '/shared/supabase.js'
 import { chargerContexte, estTitulaire, peutLire, comptes, compteCourant, basculerVers }
   from '/shared/compte-courant.js'
 import { api } from '/shared/api-client.js'
-import { valeursDuFormulaire, refusDeSaisie } from '/shared/logement-nouveau.js'
+import { valeursDuFormulaire, refusDeSaisie, suiteApresCreation } from '/shared/logement-nouveau.js'
 
 initErrorHandler()
 const t = (k, v) => I18n.t(k, v)
@@ -342,6 +355,27 @@ if (!estTitulaire()) {
   $('[data-bind="refus"]').hidden = false
 } else {
   form.hidden = false
+}
+
+// ⚠ L'ACCUEIL D'UN NOUVEL HÔTE, UNE SEULE FOIS (décisions de Thierry du
+// 21 décembre 2026 : « Plus tard » arrête le parcours pour de bon). La garde
+// (`components/auth-guard.js`) n'envoie ici qu'un hôte dont le parcours n'a
+// jamais commencé (`current_step` à 0) ; le passer à 1 dès l'affichage fait
+// qu'il ne revient plus, sur aucun appareil — la garde locale de la garde ne
+// vaut que pour ce navigateur. `completed` reste tel quel : le bandeau des
+// anciennes pages lit ce drapeau pour proposer l'abonnement, et l'accueil ne
+// doit pas l'y faire entrer. Un échec d'écriture ne bloque pas l'hôte : au pire
+// l'accueil revient une fois sur un autre appareil.
+const BIENVENUE = new URLSearchParams(location.search).get('bienvenue') === '1' && estTitulaire()
+if (BIENVENUE) {
+  $('[data-bind="bienvenue"]').hidden = false
+  try {
+    const { error } = await supabase.from('onboarding_state')
+      .update({ current_step: 1 }).eq('user_id', user.id)
+    if (error) logger.warn('logement-nouveau', 'accueil non noté', { message: error.message })
+  } catch (e) {
+    logger.warn('logement-nouveau', 'accueil non noté', { message: e && e.message })
+  }
 }
 // ⚠ APRES la decision, pas avant : entre les deux, l'ecran ne doit pas etre
 // vide. « Chargement… » reste jusqu'a ce qu'il y ait quelque chose a montrer,
@@ -411,10 +445,13 @@ form.addEventListener('submit', async (e) => {
   try {
     const r = await api.channel.createProperty(valeurs)
     logger.info('logement-nouveau', 'Logement créé', { id: r && r.property && r.property.id })
-    direMessage(t('nouveau.cree'), false)
+    // ⚠ UN NOUVEL HÔTE VA SUR LA FICHE, OUVERTE SUR « RELIER » : la règle vit
+    // dans le module (`suiteApresCreation`).
+    const suite = suiteApresCreation({ bienvenue: BIENVENUE, id: r && r.property && r.property.id })
+    direMessage(t(suite === '/logements' ? 'nouveau.cree' : 'nouveau.cree_relier'), false)
     // La redirection laisse le temps de LIRE la confirmation : une bascule
     // immédiate fait douter que quelque chose ait été enregistré.
-    setTimeout(() => { window.location.href = '/logements' }, 1200)
+    setTimeout(() => { window.location.href = suite }, 1200)
   } catch (err) {
     logger.error('logement-nouveau', err && err.message)
     // ⚠ LE MESSAGE DU SERVEUR, PAS UN CODE. Les refus de cet endpoint sont

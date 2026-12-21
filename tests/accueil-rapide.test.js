@@ -500,7 +500,7 @@ test('LE TEST QUI COMPTE : la DECISION d onboarding attend les deux resultats', 
   assert.deepEqual(r.redirections, [], 'un membre invite ailleurs est envoye dans l assistant')
 })
 
-test('premier login : l assistant est force une fois (le cas nominal tient)', async () => {
+test('premier login : l accueil d un nouvel hote est force une fois (le cas nominal tient)', async () => {
   // ⚠ TEST DE NON-REGRESSION, vert contre origin/main comme contre 5655e78 : il
   // existe pour que le durcissement d'`etatConnu` juste en dessous ne se paie
   // pas en supprimant le forcage pour tout le monde.
@@ -509,7 +509,9 @@ test('premier login : l assistant est force une fois (le cas nominal tient)', as
     onboarding: Promise.resolve({ data: null, error: null })
   })
   assert.strictEqual(await r.promesse, null)
-  assert.deepEqual(r.redirections, ['/pages/onboarding.html'])
+  // ⚠ VERS LA CREATION DU PREMIER LOGEMENT depuis le 21 decembre 2026
+  // (spec-accueil-nouvel-hote.md) : l'ancien assistant est supprime.
+  assert.deepEqual(r.redirections, ['/logements/nouveau?bienvenue=1'])
   assert.ok(r.appels.includes('onboarding:insert'), 'la ligne onboarding_state n est plus creee au 1er login')
 })
 

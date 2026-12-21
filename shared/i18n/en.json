@@ -4025,5 +4025,10 @@
   "yp.dm_aucune_saison": "no season measured that day (too few comparables that change their prices have a price, or a day outside the market seasons)",
   "yp.dm_case_non_calculee": "cell not calculated",
   "ymv.debut_des_vacances_d_ete": "Start of the summer holidays",
-  "ymvc.debut_des_vacances_d_ete": "Start of the summer holidays"
+  "ymvc.debut_des_vacances_d_ete": "Start of the summer holidays",
+  "nouveau.bienvenue_titre": "Welcome to HôteSmart",
+  "nouveau.bienvenue_texte": "Start by creating your property: it takes two minutes. You will then link it to Airbnb or Booking.com, so that your bookings, your calendar and your messages arrive in HôteSmart.",
+  "nouveau.plus_tard": "Later",
+  "nouveau.cree_relier": "Property created. Now link it to Airbnb or Booking.com…",
+  "fiche.relier_invite": "Next step: link this property to Airbnb or Booking.com. Your bookings, your calendar and your messages will then arrive in HôteSmart."
 }
