@@ -758,8 +758,8 @@ Branche `yieldflow-moteur-i18n`, partie de `main` `5fd45f79`. Fil logements.
   détails des couches, résumés des preuves (`p.resume`), position empruntée,
   message et motif du prix de départ venus de l'API (« données
   insuffisantes »), messages d'erreur (`d.error`, `d.raison`, `d.message`),
-  avertissements du marché (`a.phrase`). **Dette à numéroter par le chef de
-  file.**
+  avertissements du marché (`a.phrase`). **Dette 210** (numéro donné par le
+  chef de file, registre `docs/kb/dettes-v1.md`).
 - **`shared/yield-niveau-periode.js`** : absent de `main`, il viendra avec le
   lot intégration du fil YieldFlow ; sa traduction suivra (décision 1).
 
