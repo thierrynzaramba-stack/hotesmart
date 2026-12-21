@@ -304,7 +304,7 @@ async function demander (corps, qui, repondre) {
       conversation, compte: qui.compte, auteur: qui.auteur, origine: 'ia',
       type: lue.classement.type,
       theme: lue.classement.theme, urgence: lue.classement.urgence,
-      resume: (lue.resume || v.texte).slice(0, 600), ecran, appareil: corps.appareil,
+      resume: R.couper(lue.resume || v.texte, R.RESUME_MAX), ecran, appareil: corps.appareil,
       erreurs: R.erreursPropres(corps.erreurs)
     })
     // Le ticket raté ne cache pas la réponse : l'hôte garde « Écrire au
@@ -367,7 +367,7 @@ async function transmettre (corps, qui, repondre) {
   // Sans réponse de l'IA (l'hôte écrit directement), c'est une question : le
   // fondateur la reclasse en la lisant.
   const type = R.TYPES.includes(cl.type) ? cl.type : 'question'
-  const resume = (texte ? texte.texte : questions[questions.length - 1].texte).slice(0, 600)
+  const resume = R.couper(texte ? texte.texte : questions[questions.length - 1].texte, R.RESUME_MAX)
   const t = await W.ouvrirTicket(supabase, {
     conversation, compte: qui.compte, auteur: qui.auteur, origine: 'hote',
     type, theme: R.THEMES.includes(cl.theme) ? cl.theme : 'autre',
