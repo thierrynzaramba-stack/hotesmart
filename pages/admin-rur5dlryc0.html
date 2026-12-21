@@ -109,7 +109,7 @@
 <main class="page adm">
   <div class="adm-tete">
     <div>
-      <h1 class="h1">Comptes hôtes</h1>
+      <h1 class="h1" data-bind="titre">Comptes hôtes</h1>
       <p class="adm-sous" data-bind="sous">Chargement…</p>
     </div>
     <div class="adm-outils">
@@ -289,6 +289,10 @@
     $('aide').hidden = nom !== 'aide'
     $('comptes').hidden = nom !== 'comptes'
     document.querySelector('.adm-outils label').hidden = nom !== 'comptes'
+    // Le titre suit l'onglet (recette du 20 décembre 2026 : « Comptes hôtes »
+    // restait affiché au-dessus des demandes d'aide).
+    $('titre').textContent = nom === 'aide' ? 'Demandes d’aide' : 'Comptes hôtes'
+    document.title = nom === 'aide' ? 'HôteSmart — Demandes d’aide' : 'HôteSmart — Comptes'
   }
   document.querySelectorAll('[data-onglet]').forEach(b => b.addEventListener('click', () => onglet(b.dataset.onglet)))
   function peindreAide () {

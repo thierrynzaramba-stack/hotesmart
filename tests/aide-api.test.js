@@ -623,6 +623,31 @@ test('demander : un ticket refusé pour trop de demandes se dit à l’hôte', a
   assert.ok(!('ticket_refuse' in ok.corps))
 })
 
+test('a_transmis : la réponse qui a ouvert le ticket le dit, en direct comme à la relecture ; un refus ne transmet rien', async () => {
+  // Choix de Thierry du 20 décembre 2026 : après « Non », la fenêtre ne
+  // propose pas d'ajouter à la demande la question qui vient de l'ouvrir.
+  const ouvre = await demander(preparer({ ia: async () => REPONSE_IA({ ...NORMALE, sait_repondre: false }) }))
+  assert.equal(ouvre.corps.message.a_transmis, true)
+  const repond = await demander(preparer())
+  assert.equal(repond.corps.message.a_transmis, false)
+  const refuse = await demander(preparer({ ticketsOuverts: R.TICKETS_OUVERTS_MAX, ia: async () => REPONSE_IA({ ...NORMALE, type: 'evolution' }) }))
+  assert.equal(refuse.corps.message.a_transmis, false, 'refus « trop de demandes » : rien n’est transmis')
+  const p = preparer({
+    tables: {
+      aide_conversations: [{ id: CONV, auteur: TIT, compte: TIT, ecran: 'calendrier', maj_le: new Date().toISOString() }],
+      aide_messages: [
+        { id: 'a', conversation_id: CONV, role: 'ia', texte: 'R1', etapes: [], classement: { type: 'evolution', sait_repondre: true }, utile: null, cree_le: '2026-12-20T10:00:01Z' },
+        { id: 'b', conversation_id: CONV, role: 'ia', texte: 'R2', etapes: [], classement: { type: 'question', sait_repondre: true }, utile: null, cree_le: '2026-12-20T10:01:01Z' },
+        { id: 'h', conversation_id: CONV, role: 'hote', texte: 'Q', cree_le: '2026-12-20T10:00:00Z' }
+      ],
+      aide_tickets: [{ conversation_id: CONV, numero: 1, type: 'evolution', urgence: 'normale', etat: 'a_traiter' }]
+    }
+  })
+  const r = await appeler(p, { methode: 'GET', query: { chemin: '/calendrier' } })
+  const par = Object.fromEntries(r.corps.messages.map(m => [m.id, m.a_transmis]))
+  assert.deepEqual(par, { a: true, b: false, h: false })
+})
+
 test('le résumé de l’IA suit son classement en base (il est rejoué au modèle)', async () => {
   const p = preparer()
   await demander(p)

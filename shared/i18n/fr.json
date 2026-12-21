@@ -3357,6 +3357,8 @@
   "aide.non": "Non",
   "aide.merci": "Merci pour votre retour.",
   "aide.proposer_transmettre": "Désolé de ne pas vous avoir aidé. Voulez-vous transmettre votre demande au fondateur ?",
+  "aide.proposer_ajouter": "Votre demande est déjà transmise au fondateur. Voulez-vous y ajouter cette question ?",
+  "aide.ajouter_demande": "Ajouter à ma demande",
   "aide.me_guider": "Me guider pas à pas",
   "aide.ouvrir_ecran": "Ouvrir {ecran}",
   "aide.etape": "Étape {n} sur {total}",

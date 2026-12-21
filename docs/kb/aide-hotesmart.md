@@ -102,13 +102,16 @@ elle-même s'appellent `data-aid-*` (sans e). La collision du 20 décembre 2026
   occurrence fautive aujourd'hui. Seule une LISTE BLANCHE par écran ferme ces
   cas, comme `tests/aide-reperes-menages.test.js` le fait pour Ménages ; à
   généraliser avant que le surlignage (lot 4) ne LISE ces clés.
-- Relevés à la recette du 20 décembre 2026 (mineurs, non bloquants) :
-  après « Non », la fenêtre propose « Transmettre » alors que la demande est
-  déjà transmise juste en dessous ; la fiche de l'espace fondateur affiche
-  l'adresse deux fois quand le compte et l'auteur sont la même personne ; le
-  titre reste « Comptes hôtes » sur l'onglet Demandes d'aide.
-- L'e-mail de réponse n'a pas pu être vu en recette (staging n'envoie pas
-  d'e-mail) : à vérifier à la première réponse réelle en production.
+- ~~Relevés à la recette du 20 décembre 2026 (mineurs)~~ **corrigés par la
+  branche `aide-mineurs-recette`** (choix de Thierry du 20 décembre : avant le
+  lot 2) : après « Non », plus de « Transmettre » quand la demande attend déjà
+  le fondateur — rien sous la réponse qui l'a transmise, « Ajouter à ma
+  demande » sous une autre (D16) ; une demande « répondu » se retransmet,
+  elle repasse « à traiter » ; l'adresse de qui a écrit n'est plus répétée quand c'est le
+  titulaire ; le titre de la console suit l'onglet.
+- ~~L'e-mail de réponse à vérifier en production~~ **vérifié le 20 décembre
+  2026 à 23:15, heure de Paris** : Q-0001, e-mail reçu dans la boîte de réception de
+  Thierry, expéditeur alertes@hotesmart.fr.
 
 ## 5. La migration est en production avant le code (20 décembre 2026)
 

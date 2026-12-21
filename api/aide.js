@@ -159,6 +159,11 @@ function messagePourEcran (m, accessibles) {
     texte: etapesSeules ? '' : m.texte,
     etapes: m.role === 'ia' ? R.etapesPourEcran(m.etapes, accessibles) : [],
     utile: m.role === 'ia' ? (m.utile == null ? null : !!m.utile) : null,
+    // Cette réponse a-t-elle elle-même transmis la demande ? Tiré du classement
+    // (la règle qui ouvre le ticket), donc sans horloge et vrai après un
+    // rechargement : la fenêtre ne propose pas d'ajouter à la demande la
+    // question qui vient de l'ouvrir (choix de Thierry, 20 décembre 2026).
+    a_transmis: m.role === 'ia' ? (m.a_transmis === undefined ? R.doitOuvrirTicket(m.classement) : !!m.a_transmis) : false,
     cree_le: m.cree_le
   }
 }
@@ -312,7 +317,9 @@ async function demander (corps, qui, repondre) {
   return repondre(200, {
     ok: true,
     conversation,
-    message: messagePourEcran({ id: idIA, role: 'ia', texte: texteIA, etapes: lue.etapes, utile: null, cree_le: new Date().toISOString() }, accessibles),
+    // Ici on SAIT si le ticket s'est ouvert (un refus « trop de demandes » ne
+    // transmet rien) : on le dit tel quel.
+    message: messagePourEcran({ id: idIA, role: 'ia', texte: texteIA, etapes: lue.etapes, utile: null, a_transmis: !!ticket, cree_le: new Date().toISOString() }, accessibles),
     ticket,
     ...(ticketRefuse ? { ticket_refuse: ticketRefuse } : {})
   })
