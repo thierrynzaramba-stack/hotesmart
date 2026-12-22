@@ -1,0 +1,284 @@
+# Spec — Fiches ménage, contrôle photo et nettoyages périodiques
+
+Chantier demandé par Thierry le 22 décembre 2026 :
+
+> « la création de fiche ménage. objectif montrer le fonctionnement du ménage,
+> les accès, comment utiliser les équipements, la mise en place, les nettoyages
+> périodiques. aussi les fiches de contrôle (demande de faire des photos sur des
+> points de vue définis) »
+
+C'est la suite annoncée par `spec-prestataires-menage.md` §418 : « Check-lists
+photo de fin de ménage (standard du marché — Turno/Breezeway — à envisager
+ensuite) ».
+
+**Boussoles.** Le chantier sert la stratégie du 18 décembre 2026 : logiciel
+gratuit, prestataires payants. Une prestataire nouvelle sur un logement sait
+quoi faire sans appeler l'hôte. L'hôte voit la preuve du travail sans se
+déplacer. Il résout deux douleurs aiguës de l'hôte à distance : la formation
+d'une remplaçante, et la confiance dans un ménage qu'il ne voit pas.
+
+---
+
+## 1. Décisions de Thierry (22 décembre 2026)
+
+| # | Sujet | Décision |
+|---|---|---|
+| D1 | Forme de la fiche ménage | **Rubriques fixes**, chacune avec un texte et des photos : Accès, Déroulé du ménage, Équipements, Mise en place. |
+| D2 | Codes d'accès | **Pas de code d'accès pour le moment.** La rubrique Accès décrit le chemin et l'emplacement des clés, sans code. |
+| D3 | Contrôle photo : quand | L'hôte choisit, par logement : **systématique** (à chaque ménage) ou **aléatoire**. |
+| D4 | Contrôle photo : le geste | **Le contrôle devient une étape du « Fait »**. Quand un contrôle est demandé, toucher « Fait » ouvre l'étape photos, et le ménage n'est fait qu'une fois les photos prises. |
+| D5 | Aléatoire : réglage | **Un pourcentage** (ex. 25 % des ménages). |
+| D6 | Nettoyages périodiques | **Tous les X** (jours, semaines ou mois), au choix de l'hôte : **soit dans un ménage**, soit en **ménage dédié**. |
+| D7 | Ménage dédié : qui | **L'hôte choisit la personne**, fixée dans la règle, comme pour un ménage sans réservation aujourd'hui. |
+
+## 2. Découpage en trois lots
+
+Chaque lot est livrable seul, dans cet ordre :
+
+1. **Lot 1 — La fiche ménage du logement.** L'hôte la remplit ; la
+   prestataire la lit dans son app.
+2. **Lot 2 — Le contrôle photo.** Il comprend les points de vue, le mode
+   systématique ou aléatoire, l'étape photos du « Fait » et les photos chez
+   l'hôte.
+3. **Lot 3 — Les nettoyages périodiques.** Il couvre les règles « tous les X »,
+   la tâche ajoutée à un ménage et le ménage dédié.
+
+Le lot 2 et le lot 3 ajoutent chacun une étape au « Fait ». Ils partagent donc
+le même déroulé d'étapes, posé au lot 2 et étendu au lot 3.
+
+---
+
+## 3. Lot 1 — La fiche ménage du logement
+
+### 3.1 Contenu
+
+Quatre rubriques fixes, dans cet ordre :
+
+| Rubrique | Ce que l'hôte y met (exemples affichés en aide) |
+|---|---|
+| **Accès** | Comment entrer : portail, étage, emplacement des clés, parking. **Sans code** (D2). |
+| **Déroulé du ménage** | L'ordre des pièces, le linge (où il est, où va le sale), les poubelles, ce qu'on vérifie avant de partir. |
+| **Équipements** | Le mode d'emploi : lave-linge, jacuzzi, chaudière, aspirateur, produits. |
+| **Mise en place** | Ce que le voyageur trouve à son arrivée : le lit fait, les serviettes, le kit d'accueil. Une photo modèle par élément. |
+
+Chaque rubrique porte :
+
+- **un texte** (2 000 caractères au plus, retours à la ligne gardés) ;
+- **jusqu'à 8 photos**, chacune avec une courte légende facultative.
+
+Une rubrique vide ne s'affiche pas chez la prestataire.
+
+⚠ **Aucun code dans la fiche (D2).** Sous le champ Accès, une phrase le
+rappelle à l'hôte : « N'écrivez pas de code ici. » Le texte reste libre : rien
+n'empêche techniquement d'y taper un code, et la phrase est le seul garde-fou.
+
+### 3.2 Où l'hôte la remplit
+
+Dans **l'app Ménages** (`/menages`), parce que c'est un réglage de l'app
+(CLAUDE.md, « config d'app vs config générale »).
+
+Un bouton **« Fiches »** dans l'en-tête, à côté d'« Équipe », ouvre un volet :
+
+- à l'ordinateur, le volet fait 460 px, à droite ;
+- au téléphone, il occupe tout l'écran.
+
+Le volet a un **sélecteur de logement** en haut et les quatre rubriques
+dessous. Chaque rubrique a son propre bouton « Enregistrer ».
+
+### 3.3 Ce que voit la prestataire
+
+Dans son app (`apps/menages/public.html`) :
+
+- un bouton **« Fiche du logement »** sur la bulle de chaque logement qui lui
+  est confié ;
+- la fiche s'ouvre en plein écran, avec les quatre rubriques repliables et les
+  photos agrandissables au toucher.
+
+Elle voit la fiche **des logements de son périmètre** (`public_tokens.property_ids`),
+à tout moment, et pas seulement le jour d'un ménage : une remplaçante doit
+pouvoir se préparer avant.
+
+**Hors ligne.** Elle doit pouvoir lire la fiche dans un logement sans réseau :
+
+- le texte est gardé sur le téléphone ;
+- les photos déjà vues le sont aussi.
+
+Cette mise en cache est permise : la fiche ne porte aucun code (D2, et
+CLAUDE.md « chargement rapide », point 3).
+
+### 3.4 Données
+
+| Table | Colonnes | Rôle |
+|---|---|---|
+| `menage_fiches` | `user_id`, `property_id` (texte, réf provider, comme `menages`), `rubrique` (`acces` · `deroule` · `equipements` · `mise_en_place`), `texte`, `maj_le`, `maj_par` | Une ligne par logement et par rubrique ; unique (`user_id`, `property_id`, `rubrique`). |
+| `menage_fiche_photos` | `id`, `user_id`, `property_id`, `rubrique`, `chemin`, `legende`, `ordre`, `cree_le` | Les photos d'une rubrique. |
+
+**Writer unique** : `lib/menages/fiche.js`, appelé par un seul endpoint côté
+hôte (garde `requirePermission`, domaine `menages`, niveau `write`, compte
+délégué accepté). **RLS active** sur les deux tables.
+
+**Photos** : bucket **privé** `menage-fiches`.
+
+- L'envoi passe par une URL signée d'envoi, comme les justificatifs du compte
+  de charges (`lib/charges.js`).
+- La lecture passe par des URL signées de courte durée.
+- Ce n'est **pas** le bucket public `property-photos`, parce qu'une photo de
+  l'emplacement des clés ne doit pas être lisible par quiconque a l'adresse.
+
+**Lecture prestataire** : `api/menages-public.js`, nouvelle action
+`fiche&bien=<id>`, derrière les gardes du lien. Elle exige un profil actif,
+`access_mode = 'lien'` et un bien dans le périmètre. La réponse porte le texte
+et des URL signées.
+
+### 3.5 Case performance (lot 1)
+
+1. **Endpoint d'écran.** La fiche est lue en un appel (rubriques et URL
+   signées ensemble). Côté hôte, l'appel n'est fait qu'à l'ouverture du
+   volet : rien n'est ajouté au chargement de `/menages`.
+2. **Donnée non urgente.** Sans objet : c'est un contenu saisi, pas un calcul.
+3. **Cache navigateur.** Oui côté prestataire, pour le hors-ligne. La fiche
+   n'a ni code, ni paiement, ni surréservation.
+4. **`private, no-store`.** Oui sur les deux endpoints, posé avant le premier
+   refus.
+5. **Statiques.** Pas de nouveau fichier statique partagé. Le service worker
+   de la prestataire change de version (`CACHE_VERSION`).
+6. **Lecture tronquée.** Sans objet : 4 rubriques et 32 photos au plus par
+   logement.
+7. **Budget.** Aucun appel ajouté au premier affichage des deux écrans. Un
+   test le compte.
+8. **Mesure avant / après.** Elle sera faite au lot, sur staging.
+
+### 3.6 Guide et repères (lot 1)
+
+- **Guide** : `pages/guide.html`, section Ménages, nouvelle sous-section
+  « La fiche ménage d'un logement ». Elle dit quoi mettre dans chaque rubrique
+  et rappelle qu'on n'y écrit pas de code.
+- **Repères** : `menages.bouton-fiches`, `menages.fiche-selecteur-logement`,
+  `menages.fiche-rubrique` (clé = rubrique), `menages.fiche-ajouter-photo`,
+  `menages.fiche-enregistrer`.
+
+---
+
+## 4. Lot 2 — Le contrôle photo
+
+### 4.1 Réglages de l'hôte, par logement
+
+Dans le même volet « Fiches », une section **« Contrôle photo »** :
+
+- **Mode** : Aucun · Systématique · Aléatoire (D3).
+- **Pourcentage**, en mode aléatoire seulement : de 5 % à 95 %, par pas de
+  5 (D5).
+- **Points de vue** : une liste ordonnée, de 1 à 12 points. Chaque point a :
+  - un libellé (« Salle de bain depuis la porte ») ;
+  - une **photo modèle** facultative, prise par l'hôte. La prestataire voit
+    ainsi le cadrage attendu.
+
+### 4.2 Le tirage aléatoire
+
+- Il est fait **une seule fois par ménage**, par le serveur, **le jour du
+  ménage**, au premier passage sur ce ménage. Ce passage est le premier « Fait »
+  ou la première lecture du jour par la prestataire. Le résultat est enregistré
+  et ne se rejoue pas.
+- **La prestataire ne le connaît pas avant d'avoir touché « Fait »**. Sinon le
+  contrôle ne contrôle plus rien.
+- Le tirage enregistre le pourcentage en vigueur. Si l'hôte change le réglage
+  ensuite, un tirage déjà fait ne bouge pas.
+
+### 4.3 L'étape photos du « Fait » (D4)
+
+Quand un contrôle est demandé sur ce ménage, toucher « Fait » ouvre l'étape
+**« Photos de contrôle »** :
+
+- Chaque point de vue s'affiche avec son libellé et sa photo modèle. Un bouton
+  ouvre l'appareil photo du téléphone ; la galerie n'est pas proposée.
+- Une photo prise peut être reprise tant que le ménage n'est pas validé.
+- **« Valider le ménage » reste gris tant qu'il manque une photo.** Une fois la
+  dernière photo prise, le ménage est fait. Le « Fait » d'aujourd'hui ne change
+  pas : c'est le même writer (`marquerFait`), appelé après les photos.
+
+Sans contrôle demandé, « Fait » marche comme aujourd'hui, en un toucher.
+
+**Sans réseau** (logement en montagne, cave). Les photos restent sur le
+téléphone et partent dès que le réseau revient. Le « Fait » attend dans la
+file d'attente de l'app, qui existe déjà, et ne part qu'après les photos.
+L'écran dit « En attente d'envoi ».
+
+### 4.4 Ce que voit l'hôte
+
+Sur la **fiche du ménage** (`/menages`), une section **« Contrôle photo »** :
+
+- les photos, chacune à côté de son modèle ;
+- l'heure de la prise.
+
+Sur le planning, une petite marque signale un ménage contrôlé. Elle reprend
+la forme de l'encoche « Vu ».
+
+### 4.5 Données (lot 2)
+
+| Table | Rôle |
+|---|---|
+| `controle_reglages` | Une ligne par logement : `mode` (`aucun` · `systematique` · `aleatoire`) et `pourcentage`. |
+| `controle_points` | Les points de vue d'un logement : `libelle`, `photo_modele_chemin`, `ordre`, `actif`. |
+| `controle_tirages` | Une ligne par ménage : `menage_id`, `demande` (vrai/faux), `mode` et `pourcentage` au moment du tirage, `tire_le`. |
+| `controle_photos` | Une ligne par photo : `menage_id`, `point_id`, `chemin`, `prise_le`, le jeton de la prestataire qui l'a prise. |
+
+**Photos** : bucket **privé** `menage-controles`, avec URL signées.
+
+---
+
+## 5. Lot 3 — Les nettoyages périodiques
+
+### 5.1 Une règle
+
+Par logement, l'hôte crée des règles :
+
+- **Tâche** : un libellé (« Vitres », « Four », « Dessous du lit ») et une
+  consigne facultative.
+- **Fréquence** : tous les X jours, semaines ou mois (D6).
+- **Mode** (D6), au choix :
+  - **Dans un ménage** : la tâche s'ajoute au **premier ménage de départ**
+    qui tombe à l'échéance ou après ;
+  - **Ménage dédié** : un ménage sans réservation est créé à l'échéance,
+    pour la personne fixée dans la règle (D7). Il porte l'étiquette
+    « Périodique » et la tâche en consigne.
+
+L'échéance part de la **dernière fois où la tâche a été faite**. À la création
+de la règle, elle part de la date de création.
+
+### 5.2 Chez la prestataire
+
+- **Dans un ménage** : la tâche est visible **à l'avance** sur le ménage,
+  comme une consigne (« À faire aussi : vitres »). Au « Fait », une étape
+  **« Tâches périodiques »** demande de cocher chaque tâche.
+- **Ménage dédié** : c'est un ménage sans réservation ordinaire, déjà connu
+  de l'app, avec sa tâche en consigne.
+
+### 5.3 Chez l'hôte
+
+- La liste des règles du logement montre, pour chaque tâche, la **dernière
+  fois** et la **prochaine échéance**.
+- La fiche du ménage dit quelles tâches y étaient prévues et lesquelles ont
+  été cochées.
+
+### 5.4 Données (lot 3)
+
+| Table | Rôle |
+|---|---|
+| `taches_periodiques` | Les règles : `property_id`, `libelle`, `consigne`, `intervalle_n`, `intervalle_unite`, `mode`, `provider_id` (ménage dédié), `derniere_fois`, `actif`. |
+| `taches_periodiques_suivi` | Une ligne par tâche et par ménage : `tache_id`, `menage_id`, `statut` (`prevue` · `faite` · `pas_faite`), `le`. |
+
+Le rattachement d'une tâche à un ménage et la création d'un ménage dédié sont
+faits par le **cron quotidien**, en un seul writer.
+
+---
+
+## 6. Points à trancher par Thierry avant le code
+
+Valeurs par défaut proposées, à valider ou à changer :
+
+| # | Question | Proposé |
+|---|---|---|
+| Q1 | Combien de temps garder les photos de contrôle ? | **6 mois**, puis effacées. Assez pour un litige avec un voyageur ou une prestataire. Le stockage ne grossit pas sans fin. |
+| Q2 | Au « Fait », une tâche périodique non cochée bloque-t-elle ? | **Non.** Elle est marquée « pas faite » et revient au ménage suivant. |
+| Q3 | Faut-il prévenir l'hôte quand un contrôle photo est fait ? | **Non** au lot 2 : les photos se consultent sur la fiche du ménage. Une notification pourra venir plus tard. |
+| Q4 | Faut-il des fiches et des contrôles sur les ménages sans réservation (contrôle, supplémentaire) ? | **Fiche : oui**, c'est le même logement. **Contrôle photo : oui** si le logement est en systématique, et pas de tirage aléatoire sur ces ménages. |
