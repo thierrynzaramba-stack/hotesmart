@@ -34,6 +34,7 @@ d'une remplaçante, et la confiance dans un ménage qu'il ne voit pas.
 | D9 | Prévenir l'hôte d'un contrôle fait | **L'hôte choisit dans ses notifications** : un événement « Contrôle photo fait » rejoint le tableau « Quand vous prévenir » de Réglages → Notifications. |
 | D10 | Ménages sans réservation | **Fiche et contrôle photo comme un ménage de départ**, tirage aléatoire compris. |
 | D11 | Tâche périodique non cochée au « Fait » | **Pas bloquante** : le ménage est validé, la tâche est notée « pas faite », l'hôte le voit, et elle revient au ménage suivant. |
+| D12 | Organisation | **Les informations sont organisées en BLOCS, et chaque bloc se configure** (Thierry, 22 décembre 2026, après la maquette V1 : « on organise les informations par bloc comme ça on peut configurer chaque bloc ; on y paramétrera des contrôles photo par exemple »). Les quatre rubriques sont ces blocs. Le contrôle photo se règle **dans** le bloc, pas à part. |
 
 ## 2. Découpage en trois lots
 
@@ -80,6 +81,16 @@ n'empêche techniquement d'y taper un code, et la phrase est le seul garde-fou.
 
 Dans **l'app Ménages** (`/menages`), parce que c'est un réglage de l'app
 (CLAUDE.md, « config d'app vs config générale »).
+
+**Maquettes validées par Thierry le 22 décembre 2026** (« la V1 me
+convient ») : `https://claude.ai/artifact/HJdhoxHzv5zjP5pWhLmVsH`. Elles
+contiennent cinq écrans :
+
+- le volet de l'hôte à l'ordinateur ;
+- le volet de l'hôte au téléphone ;
+- le planning de la prestataire ;
+- la fiche lue par la prestataire ;
+- un bloc avec son contrôle photo, qui annonce le lot 2.
 
 Un bouton **« Fiches »** dans l'en-tête, à côté d'« Équipe », ouvre un volet :
 
@@ -165,21 +176,25 @@ et des URL signées.
 
 ## 4. Lot 2 — Le contrôle photo
 
-### 4.1 Réglages de l'hôte, par logement
+### 4.1 Réglages de l'hôte, BLOC PAR BLOC (D12)
 
-Dans le même volet « Fiches », une section **« Contrôle photo »** :
+Chaque bloc de la fiche a deux volets : **« Consignes et photos »** (le lot 1)
+et **« Contrôle photo »**. Le contrôle se règle donc par bloc et par logement.
+Par exemple, Mise en place est contrôlée au hasard sur 25 % des ménages,
+Déroulé du ménage à chaque ménage, et Accès jamais.
 
-- **Mode** : Aucun · Systématique · Aléatoire (D3).
-- **Pourcentage**, en mode aléatoire seulement : de 5 % à 95 %, par pas de
+- **Quand** : Jamais · À chaque ménage · Au hasard (D3).
+- **Pourcentage**, pour « au hasard » seulement : de 5 % à 95 %, par pas de
   5 (D5).
-- **Points de vue** : une liste ordonnée, de 1 à 12 points. Chaque point a :
+- **Points de vue** : une liste ordonnée, de 1 à 12 points par bloc. Chaque
+  point a :
   - un libellé (« Salle de bain depuis la porte ») ;
   - une **photo modèle** facultative, prise par l'hôte. La prestataire voit
     ainsi le cadrage attendu.
 
 ### 4.2 Le tirage aléatoire
 
-- Il est fait **une seule fois par ménage**, par le serveur, **le jour du
+- Il est fait **une seule fois par ménage et par bloc**, par le serveur, **le jour du
   ménage**, au premier passage sur ce ménage. Ce passage est le premier « Fait »
   ou la première lecture du jour par la prestataire. Le résultat est enregistré
   et ne se rejoue pas.
@@ -193,7 +208,8 @@ Dans le même volet « Fiches », une section **« Contrôle photo »** :
 ### 4.3 L'étape photos du « Fait » (D4)
 
 Quand un contrôle est demandé sur ce ménage, toucher « Fait » ouvre l'étape
-**« Photos de contrôle »** :
+**« Photos de contrôle »**. Les points de vue y sont regroupés par bloc, et
+seuls les blocs demandés ce jour-là y figurent :
 
 - Chaque point de vue s'affiche avec son libellé et sa photo modèle. Un bouton
   ouvre l'appareil photo du téléphone ; la galerie n'est pas proposée.
@@ -237,9 +253,9 @@ le point de vue existe.
 
 | Table | Rôle |
 |---|---|
-| `controle_reglages` | Une ligne par logement : `mode` (`aucun` · `systematique` · `aleatoire`) et `pourcentage`. |
-| `controle_points` | Les points de vue d'un logement : `libelle`, `photo_modele_chemin`, `ordre`, `actif`. |
-| `controle_tirages` | Une ligne par ménage : `menage_id`, `demande` (vrai/faux), `mode` et `pourcentage` au moment du tirage, `tire_le`. |
+| `controle_reglages` | Une ligne par logement ET par bloc (`rubrique`) : `mode` (`aucun` · `systematique` · `aleatoire`) et `pourcentage`. |
+| `controle_points` | Les points de vue d'un bloc : `rubrique`, `libelle`, `photo_modele_chemin`, `ordre`, `actif`. |
+| `controle_tirages` | Une ligne par ménage et par bloc : `menage_id`, `rubrique`, `demande` (vrai/faux), `mode` et `pourcentage` au moment du tirage, `tire_le`. |
 | `controle_photos` | Une ligne par photo : `menage_id`, `point_id`, `chemin`, `prise_le`, le jeton de la prestataire qui l'a prise. |
 
 **Photos** : bucket **privé** `menage-controles`, avec URL signées.
