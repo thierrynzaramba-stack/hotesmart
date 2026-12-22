@@ -30,6 +30,9 @@ d'une remplaçante, et la confiance dans un ménage qu'il ne voit pas.
 | D5 | Aléatoire : réglage | **Un pourcentage** (ex. 25 % des ménages). |
 | D6 | Nettoyages périodiques | **Tous les X** (jours, semaines ou mois), au choix de l'hôte : **soit dans un ménage**, soit en **ménage dédié**. |
 | D7 | Ménage dédié : qui | **L'hôte choisit la personne**, fixée dans la règle, comme pour un ménage sans réservation aujourd'hui. |
+| D8 | Conservation des photos de contrôle | **6 mois**, puis effacées automatiquement. |
+| D9 | Prévenir l'hôte d'un contrôle fait | **L'hôte choisit dans ses notifications** : un événement « Contrôle photo fait » rejoint le tableau « Quand vous prévenir » de Réglages → Notifications. |
+| D10 | Ménages sans réservation | **Fiche et contrôle photo comme un ménage de départ**, tirage aléatoire compris. |
 
 ## 2. Découpage en trois lots
 
@@ -181,6 +184,8 @@ Dans le même volet « Fiches », une section **« Contrôle photo »** :
   et ne se rejoue pas.
 - **La prestataire ne le connaît pas avant d'avoir touché « Fait »**. Sinon le
   contrôle ne contrôle plus rien.
+- **Il vaut pour tous les ménages du logement**, ménages sans réservation
+  compris (D10).
 - Le tirage enregistre le pourcentage en vigueur. Si l'hôte change le réglage
   ensuite, un tirage déjà fait ne bouge pas.
 
@@ -212,6 +217,20 @@ Sur la **fiche du ménage** (`/menages`), une section **« Contrôle photo »** 
 
 Sur le planning, une petite marque signale un ménage contrôlé. Elle reprend
 la forme de l'encoche « Vu ».
+
+**Prévenir l'hôte (D9).** L'événement **« Contrôle photo fait »** entre dans
+le tableau « Quand vous prévenir » (Réglages → Notifications). Il suit les
+règles du tableau : canaux au choix, heures calmes, droits. Ce n'est pas une
+urgence.
+Proposé par défaut : **notification seule**, sans e-mail ni SMS. C'est une
+information à consulter, pas une intervention.
+
+**Conservation (D8).** Les photos de contrôle sont effacées **6 mois** après
+leur prise, par le cron quotidien. Les lignes de `controle_photos` restent,
+marquées effacées, pour que la fiche du ménage dise « photos effacées après
+6 mois » plutôt que rien.
+Les **photos modèles** de l'hôte ne sont pas concernées : elles vivent tant que
+le point de vue existe.
 
 ### 4.5 Données (lot 2)
 
@@ -272,13 +291,11 @@ faits par le **cron quotidien**, en un seul writer.
 
 ---
 
-## 6. Points à trancher par Thierry avant le code
+## 6. Point à trancher par Thierry avant le code du lot 3
 
-Valeurs par défaut proposées, à valider ou à changer :
+Q1 (conservation), Q3 (prévenir) et Q4 (sans réservation) sont tranchés le
+22 décembre 2026 : ce sont D8, D9 et D10.
 
 | # | Question | Proposé |
 |---|---|---|
-| Q1 | Combien de temps garder les photos de contrôle ? | **6 mois**, puis effacées. Assez pour un litige avec un voyageur ou une prestataire. Le stockage ne grossit pas sans fin. |
-| Q2 | Au « Fait », une tâche périodique non cochée bloque-t-elle ? | **Non.** Elle est marquée « pas faite » et revient au ménage suivant. |
-| Q3 | Faut-il prévenir l'hôte quand un contrôle photo est fait ? | **Non** au lot 2 : les photos se consultent sur la fiche du ménage. Une notification pourra venir plus tard. |
-| Q4 | Faut-il des fiches et des contrôles sur les ménages sans réservation (contrôle, supplémentaire) ? | **Fiche : oui**, c'est le même logement. **Contrôle photo : oui** si le logement est en systématique, et pas de tirage aléatoire sur ces ménages. |
+| Q2 | Au « Fait », une tâche périodique ajoutée au ménage et non cochée bloque-t-elle ? | **Non.** Elle est notée « pas faite » et revient au ménage suivant. |
