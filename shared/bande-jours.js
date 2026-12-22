@@ -3,10 +3,12 @@
 // Calendrier est la référence visuelle, la page Ménages en REPREND le
 // composant au lieu de l'imiter. Deux copies divergeraient (règle CLAUDE.md).
 //
-// Classes rendues : cal-bande__mois (--debut au premier jour de chaque mois),
+// Classes rendues : cal-bande__mois + cal-bande__mois--debut (UNE cellule par
+// mois, étalée sur ses jours), cal-bande__mois-nom (le nom, collant),
 // cal-bande__jour, cal-we / cal-we--debut / cal-we--fin (liserés week-end),
-// cal-auj (aujourd'hui). Le conteneur (flex/grid, largeur de colonne) reste
-// l'affaire de chaque page ; ici on ne produit que les cellules.
+// cal-auj (aujourd'hui). Les deux lignes DOIVENT vivre dans un conteneur GRID
+// à colonnes de même largeur (`.cal-bande__l`, 46 px) : la cellule d'un mois
+// porte `grid-column: span N`, qui n'aligne rien en flex.
 
 // La règle du marquage week-end, UNE fois (décision du 30 septembre :
 // trois copies avaient divergé).

@@ -28,7 +28,7 @@ la fois avec son nom en en-tête collant.
   `.cal-bande__mois-nom`. La somme des N vaut le nombre de jours : la ligne des
   mois reste alignée sur celle des dates.
 - **`shared/ui.css`** rend `.cal-bande__mois-nom` **collant** au bord de départ
-  (`position: sticky`, `inset-inline-start: calc(var(--cal-col) + 1px)`) :
+  (`position: sticky`, `inset-inline-start: calc(var(--cal-col, 0px) + 1px)`) :
   - à l'ordinateur, il se cale juste après l'angle (110 px) ;
   - au téléphone, sur la page Ménages, `--cal-col` vaut 0 et il se cale au bord.
 
@@ -68,6 +68,18 @@ du mois à l'écran. Fenêtre : 91 jours à partir du 22 décembre 2026.
 Les cellules des mois couvrent 4186 px, comme celles des jours (91 × 46 px).
 La page Ménages à l'ordinateur colle aussi à 159 px.
 
+**Mois d'un ou deux jours en début de fenêtre** (la page Ménages part
+d'aujourd'hui : cela arrive les 30 et 31 du mois). Le nom est plus large que
+sa cellule, donc il ne peut pas coller. Il se coupe par « … » au lieu de
+déborder sous le mois suivant (constat 2 de la review) :
+
+| fenêtre depuis | décembre 2026 (bord droit) | janvier 2027 (bord gauche) |
+|---|---|---|
+| 30 décembre | 109, coupé | 111 |
+| 31 décembre | 63, coupé | 65 |
+
+Dès qu'on fait défiler, le nom de janvier se colle au bord (17 px).
+
 ## 4. Inventaire
 
 Rien n'est retiré ni déplacé. Le nom du mois et son liseré de début existaient
@@ -93,7 +105,7 @@ Ce lot touche le front, donc il porte la case « performance ».
    - requêtes : 0 → 0 en plus ;
    - HTML de la ligne des mois, à 30, 91, 182 et 364 jours :
      1182 / 3507 / 6970 / 13917 octets avant, 286 / 568 / 985 / 1840 après ;
-   - `ui.css` : 204 468 → 205 122 octets, soit 50 908 → 51 119 compressé.
+   - `ui.css` : 204 468 → 205 379 octets, soit 50 908 → 51 216 en gzip -6.
 
 ## 6. Guide et repères
 
@@ -116,8 +128,9 @@ Ce lot touche le front, donc il porte la case « performance ».
   - les mois d'un seul jour ;
   - la règle collante calée sur `--cal-col`.
 - **Deux gardes négatives**, vertes avant comme après :
-  - aucun `overflow` sur les ancêtres du nom, car il lui volerait son
-    conteneur collant ;
+  - aucun `overflow`, `contain` ou `transform` sur les ancêtres du nom, car il
+    lui volerait son conteneur collant. Cela couvre aussi les sélecteurs
+    composés (`.cal-bande:hover`) et le div nu de la page Ménages ;
   - la synchronisation de la page Ménages se fait par `scrollLeft`, pas par
     `transform`.
 
@@ -133,3 +146,33 @@ du §3, et il se vérifie en recette.
    juste à droite de l'angle des biens.
 3. Vérifier que les dates restent bien sous leur mois : le liseré bleu tombe
    sur le 1er.
+
+## 9. Review
+
+Une review a été lancée sur l'arbre `/home/claude/hotesmart-mois`, branche
+`menages-mois-visible`, plage
+`1eab6ca38f3d0ac1435995a88063a661f6e7501e..d016277368bc0cf0ffe7673889dfc86f20a0bbe7`.
+Elle a confirmé l'arbre et le SHA lus. Elle ne relève aucun constat de
+sécurité, et quatre constats mineurs, corrigés sans nouvelle review :
+
+1. **L'en-tête de `shared/bande-jours.js` n'était plus à jour.** Il est
+   réécrit : une cellule par mois, le nom collant, et l'obligation d'un
+   conteneur grid à colonnes de 46 px.
+2. **Le nom d'un mois d'un ou deux jours débordait sous le mois suivant.** Il
+   se coupe maintenant par « … » : `max-width: 100%` et `text-overflow` sur le
+   nom lui-même. Cela ne casse pas le collage. Mesure au §3.
+3. **Les tests 4 et 5 étaient partiels.**
+   - Le test 4 lit désormais **toutes** les règles du nom, media queries
+     comprises, et refuse qu'une seule lui retire le collant.
+   - Le test 5 couvre les sélecteurs composés, `contain` et `transform`, et
+     le div nu de la page Ménages. Il ne vise plus le nom lui-même.
+   - Les trois sabotages ont été éprouvés sur une copie, et chacun rougit :
+     `overflow-x: hidden` sur `.cal-bande__l`, `position: static` au téléphone,
+     et `transform` sur `.cal-bande:hover`.
+4. **Deux chiffres de la spec étaient faux.** Le §2 et le §5.8 sont corrigés
+   (`var(--cal-col, 0px)`, et la mesure gzip -6 refaite).
+
+**Point de recette relevé par la review.** Toutes les mesures sont faites dans
+Chrome. Au téléphone, le collage repose sur un conteneur `overflow: hidden`
+qu'on fait défiler par script. Safari (iPhone) n'a pas été mesuré : l'étape 1
+de la recette se fait donc **sur le vrai téléphone de Thierry**.

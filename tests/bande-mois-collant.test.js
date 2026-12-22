@@ -93,28 +93,51 @@ test('UN MOIS D\'UN SEUL JOUR en bout de fenêtre a sa cellule (span 1), et une 
 
 test('LE NOM DU MOIS EST COLLANT au bord de départ, juste après l\'angle (--cal-col)', () => {
   const css = sansCommentairesCss(lire('shared', 'ui.css'))
-  const m = /\.cal-bande__mois-nom\s*\{([^}]*)\}/.exec(css)
-  assert.ok(m, 'la règle .cal-bande__mois-nom existe')
-  assert.match(m[1], /position:\s*sticky/, 'collant')
-  assert.match(m[1], /inset-inline-start:\s*(calc\()?var\(--cal-col/,
+  // TOUTES les règles qui visent le nom, media queries comprises : une
+  // surcharge `position: static` au téléphone casserait exactement l'écran
+  // signalé par Thierry (review du lot, constat 3).
+  const corps = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, sel]) => sel.split(',').some(s => /\.cal-bande__mois-nom(?![\w-])/.test(s)))
+    .map(([, , c]) => c)
+  assert.ok(corps.length >= 1, 'la règle .cal-bande__mois-nom existe')
+  assert.ok(corps.some(c => /position:\s*sticky/.test(c)), 'collant')
+  for (const c of corps) {
+    assert.ok(!/position:\s*(static|relative|absolute|fixed)/.test(c), `aucune règle ne lui retire le collant : ${c.trim()}`)
+  }
+  assert.ok(corps.some(c => /inset-inline-start:\s*(calc\()?var\(--cal-col/.test(c)),
     'calé sur la largeur de l\'angle : à l\'ordinateur il ne passe pas dessous, au téléphone (--cal-col: 0) il colle au bord')
+  // Un mois d'un ou deux jours en bord de fenêtre : le nom est plus large que
+  // sa cellule. Il se coupe (« … ») au lieu de déborder sous le mois suivant.
+  assert.ok(corps.some(c => /max-width:\s*100%/.test(c) && /text-overflow:\s*ellipsis/.test(c)),
+    'le nom ne déborde pas de son mois')
 })
 
 test('AUCUN overflow ne vole son conteneur au collant entre le nom et le porteur qui défile', () => {
-  // Un overflow autre que visible sur un ancêtre en ferait le conteneur de
+  // Un overflow autre que visible sur un ANCÊTRE en ferait le conteneur de
   // référence du collant : le nom ne bougerait plus, sans aucune erreur.
+  // Sur le nom LUI-MÊME, l'overflow ne gêne pas (et il sert, test précédent).
   // (Garde négative : elle passe aussi contre le code d'avant.)
   const css = sansCommentairesCss(lire('shared', 'ui.css'))
-  const cibles = ['.cal-bande', '.cal-bande__corps', '.cal-bande__l', '.cal-bande__mois', '.cal-bande__mois-nom', '.cal-bande__mois--debut']
+  const ancetre = /\.cal-bande(__corps|__l|__mois|__mois--debut)?(?![\w-])/
   const regles = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  let vues = 0
   for (const [, selecteurs, corps] of regles) {
     for (const sel of selecteurs.split(',').map(s => s.trim())) {
-      const dernier = sel.split(/\s+/).pop()
-      if (!cibles.includes(dernier)) continue
-      assert.ok(!/overflow(-x|-y|-inline|-block)?\s*:\s*(hidden|auto|scroll|clip)/.test(corps),
-        `« ${sel} » pose un overflow qui casserait le nom collant`)
+      // Le DERNIER composé du sélecteur désigne l'élément stylé — y compris
+      // `.cal-bande:hover` ou `.men-tete .cal-bande__l`.
+      const dernier = sel.split(/\s+|>|\+|~/).filter(Boolean).pop() || ''
+      if (!ancetre.test(dernier)) continue
+      vues++
+      assert.ok(!/(overflow(-x|-y|-inline|-block)?\s*:\s*(hidden|auto|scroll|clip))|contain\s*:\s*(paint|strict|content)|transform\s*:/.test(corps),
+        `« ${sel} » pose un overflow, un contain ou un transform qui casserait le nom collant`)
     }
   }
+  assert.ok(vues >= 5, `les règles de la bande ont bien été lues (${vues})`)
+  // Page Ménages : entre `.men-tete` (le porteur) et `.cal-bande`, un div sans
+  // classe. Il ne doit porter ni classe ni style qui lui donnerait un overflow.
+  const page = lire('pages', 'menages.html')
+  assert.match(page, /<div class="men-tete" data-bind="tete" hidden>\s*<div data-bind="cal-tete"><\/div>/,
+    'le div intermédiaire reste nu')
 })
 
 test('PAGE MÉNAGES : la bande défile avec le planning (scrollLeft), condition du collant', () => {

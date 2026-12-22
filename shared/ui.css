@@ -775,8 +775,10 @@ a.menu__item:hover, button.menu__item:hover { background: var(--surface-2); }
    donc il reste à l'écran tant que le mois y est, et le mois suivant le pousse.
    ⚠ AUCUN overflow autre que visible entre lui et le porteur qui défile
    (.cal-planning, .men-tete) : il deviendrait le conteneur du collant, et le
-   nom ne bougerait plus. */
-.cal-bande__mois-nom { display: inline-block; position: sticky; inset-inline-start: calc(var(--cal-col, 0px) + 1px); padding-inline: 4px 6px; background: var(--surface); }
+   nom ne bougerait plus. Sur LUI-MÊME, l'overflow ne gêne pas : un mois d'un
+   ou deux jours en bord de fenêtre coupe son nom par « … » au lieu de le
+   laisser déborder sous le mois suivant. */
+.cal-bande__mois-nom { display: inline-block; position: sticky; inset-inline-start: calc(var(--cal-col, 0px) + 1px); padding-inline: 4px 6px; background: var(--surface); max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
 .cal-bande__jour { text-align: center; font-size: var(--fs-caption); color: var(--muted); padding: 2px 0 6px; }
 .cal-bande__jour b { display: block; color: var(--ink); font-size: var(--fs-small); }
 .cal-bien { margin-top: 14px; width: max-content; min-width: 100%; }
