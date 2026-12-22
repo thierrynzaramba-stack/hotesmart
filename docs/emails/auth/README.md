@@ -30,10 +30,10 @@ le fichier ENTIER, remplaçant tout l'existant. **Save changes.** Puis l'onglet
 « Preview » pour vérifier.
 
 ⚠ **Avant de coller, sauvegarder l'existant** (sujet et source de chaque
-modèle) dans `avant/<projet>/` : « Reset template » rend le modèle de base de
-Supabase, pas le modèle actuel.
+modèle) dans `avant/<projet>/` (`staging` ou `prod`) : « Reset template » rend
+le modèle de base de Supabase, pas le modèle actuel.
 
 | Projet | Référence | Journal de pose |
 |---|---|---|
 | staging | `ortyofzzdsthlhqmzsnq` | `docs/specs/spec-emails-auth-v5.md`, §7 |
-| production | `cjmrizpdyhrcurmgyrhs` | idem — sur go de Thierry seulement |
+| production | `cjmrizpdyhrcurmgyrhs` | idem — posés le 21 décembre 2026 (ce qui reste : journal) ; modèles d'avant dans `avant/prod/` |

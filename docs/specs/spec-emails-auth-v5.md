@@ -12,7 +12,8 @@ la production garde l'ancienne couleur de marque, et l'expéditeur est une
 adresse @gmail.com. Sa décision : **« email v5 tu les fais cette nuit en
 autonomie »**. Lecture retenue : refaire en V5 les modèles d'authentification
 de Supabase, les poser sur staging pour la recette, **rien en production sans
-son go** ; pour l'expéditeur, une proposition seulement (§6).
+son go** ; pour l'expéditeur, une proposition seulement (§6 — changé ensuite
+sur décision de Thierry du 21 décembre 2026).
 
 ## 2. Inventaire — la production au 21 décembre 2026 (lecture seule)
 
@@ -57,7 +58,7 @@ recette le 20 décembre 2026 : validation et connexion à la même minute).
 - les notifications de sécurité de Supabase (« Password changed »,
   « Email address changed »…) : non touchées ;
 - la mécanique des liens (§2) ;
-- l'expéditeur (§6).
+- l'expéditeur (§6) — changé ensuite, hors du code, sur décision de Thierry.
 
 ## 4. Case performance
 
@@ -77,16 +78,17 @@ Times New Roman), marge du bouton sur sa cellule, texte d'aperçu masqué par
 largeur) : les commentaires conditionnels `<!--[if mso]>` qui la régleraient
 sont retirés par le gabarit Go de Supabase (review §9, constat 5).
 
-## 6. Expéditeur — proposition, rien n'est changé
+## 6. Expéditeur — « HôteSmart <noreply@hotesmart.fr> » depuis le 21 décembre 2026
 
-En production, Supabase envoie par le SMTP de Brevo avec l'expéditeur
-`thierrynzaramba@gmail.com`. Une adresse @gmail.com envoyée par un autre
+Jusqu'au 21 décembre 2026, la production envoyait par le SMTP de Brevo avec
+l'expéditeur `thierrynzaramba@gmail.com`. Une adresse @gmail.com envoyée par un autre
 serveur que Gmail échoue aux contrôles d'authentification du domaine
 (DMARC de gmail.com) : risque de courriers indésirables, ou de refus.
 
 L'appli envoie déjà ses propres e-mails par Brevo sous
 « HôteSmart <alertes@hotesmart.fr> » (`lib/platform-notify.js`) : le domaine
-hotesmart.fr est donc utilisable chez Brevo. **Proposition** : dans Supabase
+hotesmart.fr est donc utilisable chez Brevo. **Proposition** (faite le
+20 décembre, tranchée plus bas) : dans Supabase
 (production), Authentication → Emails → SMTP Settings → *Sender email
 address*, remplacer l'adresse @gmail.com par une adresse @hotesmart.fr —
 `alertes@hotesmart.fr` (déjà éprouvée) ou `contact@hotesmart.fr` (les
@@ -94,11 +96,31 @@ réponses arriveraient à Thierry). Décision et geste : Thierry. À vérifier
 avant : l'authentification du domaine dans Brevo est toujours active (elle a
 déjà disparu une fois, `docs/specs/spec-canal-email-resa-directe.md`).
 
+**Décision de Thierry (21 décembre 2026, 13:53, heure de Paris) : une adresse qui ne reçoit
+pas, `noreply@hotesmart.fr`**, nom « HôteSmart ». Ce qui l'a déclenchée : sur
+staging, l'expéditeur s'affichait « Supabase Auth », et en production
+l'adresse @gmail.com était réécrite par Brevo en
+`thierrynzaramba@10994344.brevosend.com` (Brevo n'envoie pas au nom d'un
+domaine gratuit) — les deux prêtaient à confusion.
+
+Vérifié dans Brevo avant le changement, en lecture seule : domaine
+`hotesmart.fr` « Authentifié » (et `reply.hotesmart.fr`) ; la liste des
+expéditeurs ne porte que des adresses @gmail.com, mais `alertes@hotesmart.fr`
+est livré sous sa propre adresse — le domaine authentifié suffit. Posé le même
+jour en production (Authentication → Emails → SMTP Settings → *Sender email
+address*) ; hôte, port, identifiant et mot de passe SMTP inchangés. Preuve :
+l'e-mail d'essai du journal (§7) arrive sous « HôteSmart
+<noreply@hotesmart.fr> », sans réécriture.
+
+Staging garde le service d'envoi intégré de Supabase : il affiche « Supabase
+Auth » et ce nom ne se règle pas. Aucun hôte ne voit staging.
+
 ## 7. Pose
 
 Déroulé, projet par projet :
 1. **Sauvegarder l'existant** : pour chacun des six modèles, copier le sujet
-   et la source actuels dans `docs/emails/auth/avant/<projet>/` (commit sur la
+   et la source actuels dans `docs/emails/auth/avant/<projet>/` (`staging` ou
+   `prod` ; commit sur la
    branche). Sans cette copie, un collage raté n'a rien à quoi revenir — le
    bouton « Reset template » de Supabase rend le modèle de BASE, pas le
    modèle français de la production (review §9, constat 8).
@@ -110,17 +132,43 @@ Déroulé, projet par projet :
 
 ### Journal de pose
 
+Heures de Paris, comme les commits.
+
 | Date | Projet | Ce qui a été fait | Par |
 |---|---|---|---|
 | 21 décembre 2026, 00:50 | staging | **rien** : le navigateur de Thierry, seul accès au tableau de bord de Supabase, ne répondait plus | — |
-| 21 décembre 2026, 12:20-12:40 | staging | **les six modèles posés** (sujet et source), depuis `2e6f0d93`. Avant : les six modèles de BASE de Supabase (anglais, 124 à 270 caractères), que « Reset template » restitue — d'où l'absence de copie dans `avant/`. Vérifié pour chacun après rechargement de la page : sujet identique, et source identique à `docs/emails/auth/<modèle>.html` en longueur et en empreinte (djb2 sur les points de code) | fil PWA, dans le Chrome de Thierry |
-| — | production | **rien : go de Thierry** ; sauvegarde des quatre modèles français d'abord | — |
+| 21 décembre 2026, fin de matinée, terminée à 12:25 | staging | **les six modèles posés** (sujet et source), depuis `2e6f0d93` (12:21), né de cette même pose. Avant : les six modèles de BASE de Supabase (anglais, 124 à 270 caractères), que « Reset template » restitue — d'où l'absence de copie dans `avant/`. Vérifié pour chacun après rechargement de la page : sujet identique, et source identique à `docs/emails/auth/<modèle>.html` en longueur et en empreinte (points de code ; formule dans `docs/emails/auth/avant/prod/README.md`) | fil PWA, dans le Chrome de Thierry |
+| 21 décembre 2026, 13:48-13:52 | staging | **Recette** avec `thierrynzaramba+v5a@gmail.com` : inscription (e-mail reçu en boîte de réception, rendu V5 correct dans Gmail, lien `type=signup` cliqué, compte activé) et mot de passe oublié (e-mail reçu, lien `type=recovery` cliqué, nouveau mot de passe enregistré) | fil PWA, sur demande de Thierry |
+| 21 décembre 2026, avant 14:08 | production | **Go prod de Thierry**, ouvert au chef de file : merge du code (`main` `5da0fb50a4fb75d793ea9bdac84154e830b9fe62`, déployé à 14:08:43), puis, dans l'ordre, sauvegarde, pose des six modèles, expéditeur, e-mail d'essai | chef de file |
+| 21 décembre 2026, 15:30-15:59 | production | **Sauvegarde** des quatre modèles français dans `docs/emails/auth/avant/prod/` (sujets et empreintes dans son README) : sujets, longueurs et empreintes relevés par le fil, sources copiées par Thierry depuis le tableau de bord, chaque copie vérifiée identique au modèle en ligne. Invite user et Reauthentication étaient les modèles de base de Supabase, sans copie (même README) | Thierry, guidé par le fil |
+| 21 décembre 2026, 16:03-16:10 | production | Sur l'accord de Thierry (16:03) pour que le fil colle lui-même, en sa présence. **Pose des six modèles** depuis `main` `5da0fb50a4fb75d793ea9bdac84154e830b9fe62`, vérifiée après rechargement de chaque page (sujet, longueur et empreinte identiques à `docs/emails/auth/<modèle>.html`). **Expéditeur** passé à « HôteSmart <noreply@hotesmart.fr> » (§6), relu après rechargement. **E-mail d'essai** : « mot de passe oublié » pour `thierrynzaramba+essai1@gmail.com`, reçu à 16:10:05, boîte de réception (Principale), expéditeur « HôteSmart <noreply@hotesmart.fr> » sans réécriture, rendu V5 correct dans Gmail ; lien non cliqué | fil PWA, dans le Chrome de Thierry |
+
+**Reste en production** (déroulé, étape 3) : aucun e-mail d'inscription ni de
+changement d'adresse n'y a été envoyé, et aucun lien n'y a été cliqué de bout
+en bout depuis la pose. Le passage d'un lien par le suivi de Brevo, lui, a déjà
+été éprouvé : la recette de production du lot inscription-v5
+(20 décembre 2026) a confirmé un compte par un lien de l'ancien modèle, envoyé
+par le même Brevo. À faire au prochain envoi réel, ou à abandonner : décision
+de Thierry.
 
 ⚠ **Constaté à la première pose** : collée dans l'éditeur de Supabase, l'espace
 insécable U+00A0 devenait une espace ordinaire — même longueur, aucun message.
 Les modèles écrivent donc l'entité `&nbsp;` (commit `2e6f0d93`), et le test
 refuse le caractère. La vérification par empreinte, et non par longueur, est ce
 qui l'a montré : à refaire à chaque pose.
+
+⚠ **Constaté à l'e-mail d'essai de production** : le suivi des clics de Brevo
+réécrit les liens (bouton et lien de secours) et l'adresse du logo vers son
+domaine de suivi (`*.sendibt3.com`) ; le TEXTE du lien de secours reste
+l'adresse Supabase. Ce n'est pas né de ce lot : la production passait déjà
+par Brevo. L'enjeu : le lien à usage unique, qui porte le jeton de connexion,
+transite par le redirecteur de Brevo, et un bouton de mot de passe qui pointe
+vers un domaine inconnu ressemble à de l'hameçonnage. Thierry veut couper ce
+suivi pour ces e-mails (21 décembre 2026),
+mais le compte Brevo n'offre aucun réglage pour le faire — la page « Suivi »
+des e-mails transactionnels ne propose que l'anonymisation, et le forum de
+Brevo renvoie au support, au cas par cas. **Suite à décider par Thierry** :
+demande au support Brevo, autre service d'envoi pour ces e-mails, ou statu quo.
 
 ## 8. Guide et repères : sans objet
 
@@ -247,3 +295,108 @@ Après la review, à la pose sur staging : espaces insécables passées en entit
 Contre-épreuves (copies hors de l'arbre) : bouton en `href="#"` → 2 rouges ;
 `{{ .Email }}` remis → 2 ; police retirée des cellules → 2 ; sujet du README
 changé → 1 ; fichier en CRLF → 0, comme voulu.
+
+## 11. Review du lot « sauvegarde » (21 décembre 2026, sous-agent, texte intégral)
+
+Branche `emails-auth-sauvegarde-prod`. Plage relue :
+`d756a403b1619592c2ddf286cd58579a2b8895bc..a7d54ad7e50c90a6e359dd2ba1f488cda8dedd3f`,
+arbre `/home/claude/hs-emails-sauv`. Aucun constat de sécurité : les
+correctifs passent sans nouvelle review. Texte rendu par la review :
+
+> Arbre lu : `/home/claude/hs-emails-sauv`, branche `emails-auth-sauvegarde-prod`, HEAD `a7d54ad7e50c90a6e359dd2ba1f488cda8dedd3f`.
+> Plage : `d756a403b1619592c2ddf286cd58579a2b8895bc..a7d54ad7e50c90a6e359dd2ba1f488cda8dedd3f`, un seul commit et 7 fichiers. Je n'ai rien modifié : `git status` ne montre que `node_modules`, non suivi.
+>
+> **Aucun constat de sécurité.** Il y a 3 défauts et 5 points mineurs, tous dans le texte.
+>
+> ## Ce que j'ai vérifié
+>
+> - **Longueurs et empreintes : les quatre sont exactes.** Je les ai recalculées en Python puis en Node sur les fichiers tels qu'ils sont dans le commit :
+>
+>   | Fichier | Longueur | Empreinte |
+>   |---|---|---|
+>   | `confirm-sign-up.html` | 1991 | 2668627371 |
+>   | `magic-link-or-otp.html` | 1968 | 2584842719 |
+>   | `change-email-address.html` | 1996 | 3309323382 |
+>   | `reset-password.html` | 2019 | 3561345037 |
+>
+>   Les fichiers n'ont ni retour chariot (CR) ni fin de ligne finale. Les sujets sont les mêmes que l'inventaire du §2 de la spec.
+> - **SHA cité :** `5da0fb50a4fb75d793ea9bdac84154e830b9fe62` existe et fait partie de l'historique de `origin/main`. Les six modèles V5 n'ont pas changé entre ce SHA et la tête.
+> - **Renvois :** le lien `../../README.md` mène bien à `docs/emails/auth/README.md`, qui a la section « Coller un modèle ». Les renvois au §6 et au §7 sont justes.
+> - **Secrets :** aucun jeton, aucune clé, aucun lien à usage unique, aucun mot de passe. Les anciens modèles ne contiennent que `{{ .ConfirmationURL }}`. Deux adresses sont nouvelles :
+>   - `thierrynzaramba+essai1@gmail.com`, un alias d'une adresse déjà présente dans le dépôt ;
+>   - `thierrynzaramba@10994344.brevosend.com`, où le nombre est probablement l'identifiant du compte Brevo. Ce n'est pas un secret.
+> - **Mise en ligne :** `.vercelignore` (hors du diff) exclut `docs/` et `*.md` du déploiement, donc ces fichiers ne sont pas servis.
+> - **Tests :** `tests/emails-auth-v5.test.js` (hors du diff, cité parce que tu l'as demandé) ne peut pas être gêné par `avant/` :
+>   - ligne 45, la lecture du dossier n'est pas récursive et ne garde que les `.html`, donc le dossier `avant` est ignoré ;
+>   - ligne 153, seul `docs/emails/auth/README.md` est lu, et seulement les lignes qui commencent par « | \`<modèle>.html\` » ; la ligne 39 modifiée n'en fait pas partie ;
+>   - le générateur n'écrit que les six fichiers du haut du dossier.
+>
+>   **Suite complète sur la tête : 11 851 tests, 11 851 verts, 0 rouge.**
+>
+> ## Constats
+>
+> 1. **Défaut — `docs/specs/spec-emails-auth-v5.md:136`, colonne « Par » : l'accord daté arrive après le début de la pose.**
+>    - L'accord est à 16:03 heure de Paris, soit 15:03 UTC.
+>    - La même ligne place la sauvegarde et la pose à 14:30-15:10 UTC, soit 15:30-16:10 à Paris.
+>    - Tel quel, soit l'accord de 16:03 ne couvre que l'e-mail d'essai, et le go de la pose n'est noté nulle part. Soit une heure est fausse.
+>    - Je n'ai pas pu trancher : la conversation de Thierry est hors de l'arbre.
+>    - Correction : noter le go de la pose en production avec son heure, distinct de l'accord pour l'e-mail d'essai. Le §1, lignes 14-15, exige « rien en production sans son go ».
+>
+> 2. **Mineur — fuseaux horaires mélangés.**
+>    - `:97` : « 13:53 » sans fuseau.
+>    - `:136` : de l'UTC (« 14:30-15:10 (UTC) », « 15:10:05Z ») à côté de l'heure de Paris (« 16:03 »).
+>    - `:134-135` : sans fuseau. Si « 12:20 » est l'heure de Paris, la pose précède d'une minute le commit `2e6f0d93`, daté 12:21:18 +0100.
+>    - Correction : un seul fuseau, l'heure de Paris comme les commits, annoncé en tête du journal (15:30-16:10, reçu à 16:10:05).
+>
+> 3. **Défaut — `spec-emails-auth-v5.md:126-128` contre `:136` : le journal ne dit pas ce qui reste à faire.**
+>    - L'étape 3 du déroulé demande un vrai e-mail pour l'inscription, le mot de passe oublié et le changement d'adresse.
+>    - En production, seul « mot de passe oublié » a été envoyé, et le lien n'a pas été cliqué.
+>    - `docs/emails/auth/README.md:39` dit « posés le 21 décembre 2026 », ce qui se lit comme terminé.
+>    - Correction : ajouter « Reste : e-mails d'inscription et de changement d'adresse ; clic d'un lien de bout en bout, à travers le suivi Brevo », ou noter pourquoi on y renonce.
+>
+> 4. **Défaut — `docs/emails/auth/avant/prod/README.md:9` (et `spec:135-136`) : on ne peut pas recalculer les empreintes depuis le dépôt.**
+>    - « djb2 sur les points de code » ne dit pas quelle variante, et la formule n'est écrite nulle part (`git grep djb2` ne trouve que ces deux mentions).
+>    - Pour `confirm-sign-up.html`, le djb2 classique (x*33 + c) donne 282153815, et la variante XOR sur les octets UTF-8 donne 1008654250. Aucun des deux ne donne 2668627371.
+>    - Même problème pour la colonne « Longueur » : elle compte des points de code, alors que les fichiers font 1999, 1979, 2006 et 2033 octets. `wc -c` ne retombe pas sur la colonne.
+>    - Correction : écrire dans le README `x=5381 ; pour chaque point de code c : x=((x*33)^c)>>>0`, et « Longueur (points de code) ».
+>
+> 5. **Mineur — `avant/prod/README.md:7-9` : fins de ligne.**
+>    - Le dépôt n'a pas de `.gitattributes`. Sur le PC Windows, Git extrait ces fichiers avec des fins de ligne Windows (CRLF) : 37 caractères de plus, et une autre empreinte.
+>    - C'est le même piège que le constat 3 de la review du §9.
+>    - Correction : préciser « fins de ligne Unix (LF) » à côté des chiffres.
+>
+> 6. **Mineur — `avant/prod/README.md:18-20` : Invite user et Reauthentication sans copie.**
+>    - « (« You have been invited », 197 caractères) » ne vaut que pour Invite user. Les 197 caractères sont cohérents avec le modèle de base de Supabase tel que je le connais.
+>    - Reauthentication n'a ni sujet ni longueur. D'après `spec:26`, son sujet est « Confirm Reauthentication ».
+>    - « rend à l'identique » n'est pas mesuré (pas d'empreinte), et dépend de Supabase, qui peut changer ses modèles de base.
+>    - Le déroulé, `spec:119`, dit « pour chacun des six modèles ».
+>    - Correction : copier ces deux sources aussi (quelques centaines de caractères). À défaut, une ligne par modèle avec sujet, longueur et empreinte.
+>
+> 7. **Mineur — `spec-emails-auth-v5.md:82-83`, `:89-93`, `:15`, `:60` : le texte se contredit depuis le nouveau titre du §6.**
+>    - Le §6 dit encore au présent « En production, Supabase envoie … avec l'expéditeur `thierrynzaramba@gmail.com` », et garde « **Proposition** … Décision et geste : Thierry ».
+>    - Le §1 dit « une proposition seulement », et le §3 « Hors du lot : l'expéditeur ».
+>    - Correction : passer les lignes 82-83 à l'imparfait (« envoyait jusqu'au 21 décembre 2026 »), et ajouter au §3 « (changé ensuite sur décision de Thierry, §6) ».
+>
+> 8. **Mineur — `spec-emails-auth-v5.md:144-152` : l'enjeu manque pour la décision de Thierry.**
+>    - Avec le suivi des clics, le lien de confirmation à usage unique, qui porte le jeton, passe par le redirecteur de Brevo, qui le conserve pour faire la redirection.
+>    - Un e-mail de mot de passe dont le bouton pointe vers `sendibt3.com` ressemble aussi à de l'hameçonnage.
+>    - Correction : une phrase d'enjeu avant les trois options.
+>
+> 9. **Mineur — `docs/emails/auth/README.md:33` et `spec:120` : nom du dossier.** Le texte dit `avant/<projet>/`, le tableau nomme le projet « production », mais le dossier s'appelle `prod`. Correction : écrire `avant/<projet>/` (`staging` ou `prod`).
+>
+> Aucun de ces constats ne touche à la sécurité : selon la règle « une review par commit », ils se corrigent sans nouvelle review.
+
+## 12. Suite donnée à la review du §11
+
+| Constat | Suite |
+|---|---|
+| 1 — accord daté après le début de la pose | **corrigé** : le journal sépare le go prod (avant 14:08, au chef de file), la sauvegarde (15:30-15:59, Thierry guidé) et la pose par le fil sur son accord de 16:03 |
+| 2 — fuseaux mélangés | **corrigé** : tout le journal en heure de Paris, annoncé en tête ; la pose de staging datée « terminée à 12:25 » (commit `30f03c6e` à 12:26), le constat qui a donné `2e6f0d93` (12:21) venant d'elle |
+| 3 — ce qui reste | **corrigé** : paragraphe « Reste en production » sous le journal ; ligne de la recette de staging ajoutée ; renvoi au journal dans le README |
+| 4 — empreinte non recalculable | **corrigé** : formule et unité (points de code) écrites dans `avant/prod/README.md`, renvoi depuis le journal |
+| 5 — fins de ligne | **corrigé** : « LF » et la conduite à tenir devant un CRLF, dans le même README |
+| 6 — Invite user et Reauthentication | **corrigé en partie** : tableau de ce qui a été relevé (Invite user : sujet, 197, 598969721 ; Reauthentication : sujet de l'inventaire, rien d'autre). Les sources ne peuvent plus être copiées : elles sont remplacées, et c'est dit |
+| 7 — §1, §3, §6 contredits | **corrigé** : §6 à l'imparfait, proposition datée ; §1 et §3 renvoient au changement décidé par Thierry |
+| 8 — enjeu du suivi Brevo | **corrigé** : phrase d'enjeu avant la décision |
+| 9 — `avant/<projet>/` contre `prod` | **corrigé** : « (`staging` ou `prod`) » dans le README et la spec |
+
