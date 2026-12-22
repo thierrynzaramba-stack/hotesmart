@@ -33,6 +33,7 @@ d'une remplaçante, et la confiance dans un ménage qu'il ne voit pas.
 | D8 | Conservation des photos de contrôle | **6 mois**, puis effacées automatiquement. |
 | D9 | Prévenir l'hôte d'un contrôle fait | **L'hôte choisit dans ses notifications** : un événement « Contrôle photo fait » rejoint le tableau « Quand vous prévenir » de Réglages → Notifications. |
 | D10 | Ménages sans réservation | **Fiche et contrôle photo comme un ménage de départ**, tirage aléatoire compris. |
+| D11 | Tâche périodique non cochée au « Fait » | **Pas bloquante** : le ménage est validé, la tâche est notée « pas faite », l'hôte le voit, et elle revient au ménage suivant. |
 
 ## 2. Découpage en trois lots
 
@@ -269,6 +270,8 @@ de la règle, elle part de la date de création.
 - **Dans un ménage** : la tâche est visible **à l'avance** sur le ménage,
   comme une consigne (« À faire aussi : vitres »). Au « Fait », une étape
   **« Tâches périodiques »** demande de cocher chaque tâche.
+  Une tâche non cochée ne bloque pas (D11) : le ménage est validé, la tâche
+  est notée « pas faite » et revient au ménage suivant.
 - **Ménage dédié** : c'est un ménage sans réservation ordinaire, déjà connu
   de l'app, avec sa tâche en consigne.
 
@@ -291,11 +294,7 @@ faits par le **cron quotidien**, en un seul writer.
 
 ---
 
-## 6. Point à trancher par Thierry avant le code du lot 3
+## 6. Points tranchés
 
-Q1 (conservation), Q3 (prévenir) et Q4 (sans réservation) sont tranchés le
-22 décembre 2026 : ce sont D8, D9 et D10.
-
-| # | Question | Proposé |
-|---|---|---|
-| Q2 | Au « Fait », une tâche périodique ajoutée au ménage et non cochée bloque-t-elle ? | **Non.** Elle est notée « pas faite » et revient au ménage suivant. |
+Le 22 décembre 2026, Thierry a tranché tous les points ouverts (D8 à D11).
+Il ne reste aucune question avant le code.

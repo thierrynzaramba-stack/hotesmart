@@ -43,6 +43,7 @@ const { validerRegle, remplacerRegles,
 // l'apprend, et les menages PROPOSES des jours retires reviennent au moteur.
 const { apresChangementDeRegles, unBienDElle } = require('../lib/cleaning/apres-changement-regles')
 const { adressePublique } = require('../lib/adresse-publique')
+const fiche = require('../lib/cleaning/fiche')
 // ⚠ LE MEME PLAFOND QUE `api/disponibilites.js`, et pour la meme raison : l'ecran
 // regle jusqu'a un an devant. Une plage au-dela n'est pas un conge, c'est une
 // saisie qui a derape — et surtout une ligne que l'ecran ne montrera jamais,
@@ -360,6 +361,11 @@ module.exports = async function handler(req, res) {
   // ─── « Mes disponibilites » : ce qu'elle a declare ────────────────────────
   if (req.method === 'GET' && req.query.action === 'disponibilites') {
     return await mesDisponibilites(req, res, token)
+  }
+
+  // ─── La fiche ménage d'un logement (spec fiches ménage §3.3) ─────────────
+  if (req.method === 'GET' && req.query.action === 'fiche') {
+    return await ficheDuLogement(req, res, token)
   }
 
   if (req.method === 'POST') {
@@ -1871,6 +1877,46 @@ async function nomDuBien (userId, propertyId) {
   // sans nom de bien, en silence.
   if (error) { console.error('[menages-public] nom du bien illisible:', error.message); return null }
   return data && data.name ? data.name : null
+}
+
+// ─── LA FICHE MÉNAGE D'UN LOGEMENT, LUE PAR LA PRESTATAIRE ──────────────────
+// Spec : docs/specs/spec-fiches-menage.md §3.3. Writer et lecture :
+// lib/cleaning/fiche.js. Ici, les gardes du LIEN, dans l'ordre de toutes les
+// autres lectures de cet endpoint :
+//   1. le jeton désigne un compte (panne = 503, inconnu = 401) ;
+//   2. une PERSONNE active derrière lui (`profilActifDuJeton`) — un lien
+//      orphelin n'ouvre rien ;
+//   3. le logement dans SON périmètre (`property_ids` ; vide = tous les biens
+//      du compte, la règle de `bienDansLePerimetre`) ;
+//   4. le logement EXISTANT dans le compte.
+// Elle la lit à tout moment, pas seulement le jour d'un ménage : une
+// remplaçante doit pouvoir se préparer avant (spec §3.3).
+// ⚠ La réponse ne porte ni qui a écrit, ni le compte : le texte, les photos
+// signées pour une heure, et la date de mise à jour.
+async function ficheDuLogement (req, res, token) {
+  const { data: pt, error } = await supabase.from('public_tokens')
+    .select('user_id, property_ids').eq('token', token).maybeSingle()
+  if (error) {
+    console.error('[menages-public] lecture du token echec:', error.message)
+    return res.status(503).json({ error: 'Service temporairement indisponible' })
+  }
+  if (!pt) return res.status(401).json({ error: 'Token invalide' })
+  const porteur = await profilActifDuJeton(pt.user_id, token)
+  if (porteur.statut) return refuserPorteur(res, porteur.statut)
+
+  const bien = String(req.query.bien || '').trim()
+  if (!bien || bien.length > 64) return res.status(400).json({ error: 'Logement requis' })
+  const ids = (pt.property_ids || []).map(String)
+  if (ids.length && !ids.includes(bien)) {
+    return res.status(403).json({ error: 'Ce logement ne vous est pas confié' })
+  }
+  const b = await fiche.bienDuCompte(supabase, { userId: pt.user_id, propertyId: bien })
+  if (b.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
+  if (b.refus) return res.status(404).json({ error: 'Logement introuvable' })
+
+  const r = await fiche.lireFiche(supabase, { userId: pt.user_id, propertyId: bien })
+  if (r.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
+  return res.status(200).json({ ok: true, bien, nom: b.nom, rubriques: r.rubriques })
 }
 
 async function avisDeLaPrestataire (req, res, token) {
