@@ -59,7 +59,10 @@ test('une clé de repère est TECHNIQUE : jamais un nom, un téléphone, un mont
   const AUTORISEES = new Set([
     '${esc(bien.id)}|${esc(iso)}', '${esc(p.id)}', '${esc(b.id)}', '${esc(b.id)}|${j.n}',
     '${o}', '${cle}', '${v}', '${ECHAPPER(a.id)}', '1', '3', '6', '12',
-    '${esc(String(l.bienId))}|${esc(String(l.date))}'
+    '${esc(String(l.bienId))}|${esc(String(l.date))}',
+    // Le bloc d'une fiche ménage : une valeur de la liste FIXE
+    // RUBRIQUES_FICHE (acces, deroule, equipements, mise_en_place).
+    '${rub}'
   ])
   for (const f of ['pages/menages.html', 'core/avis/cartes.js']) {
     for (const m of lire(f).matchAll(/data-aide-cle="([^"]*)"/g)) {

@@ -62,7 +62,8 @@ create table if not exists
     check (rubrique in ('acces', 'deroule',
       'equipements', 'mise_en_place')),
   -- Le chemin DANS le bucket prive
-  -- `menage-fiches` : <compte>/<uuid>.jpg.
+  -- `menage-fiches` : <uuid>.jpg, sans le
+  -- compte (l'URL signee le montrerait).
   chemin text not null unique,
   legende text not null default ''
     check (char_length(legende) <= 120),

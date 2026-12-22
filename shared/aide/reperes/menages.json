@@ -6,6 +6,34 @@
       "libelle": "le bouton « Équipe ménage », en haut de la page"
     },
     {
+      "id": "menages.bouton-fiches",
+      "libelle": "le bouton « Fiches », en haut de la page, à côté d'« Équipe »"
+    },
+    {
+      "id": "menages.fiche-selecteur-logement",
+      "libelle": "la liste « Logement », en haut du volet Fiche ménage"
+    },
+    {
+      "id": "menages.fiche-bloc",
+      "libelle": "le titre d'un bloc de la fiche (Accès, Déroulé du ménage, Équipements, Mise en place), pour l'ouvrir",
+      "cle": "bloc"
+    },
+    {
+      "id": "menages.fiche-texte",
+      "libelle": "la zone de texte d'un bloc de la fiche",
+      "cle": "bloc"
+    },
+    {
+      "id": "menages.fiche-ajouter-photo",
+      "libelle": "la case « Ajouter une photo » d'un bloc de la fiche",
+      "cle": "bloc"
+    },
+    {
+      "id": "menages.fiche-enregistrer",
+      "libelle": "le bouton « Enregistrer » d'un bloc de la fiche",
+      "cle": "bloc"
+    },
+    {
       "id": "menages.bouton-ajouter-menage",
       "libelle": "le bouton « Ajouter un ménage », en haut de la page"
     },

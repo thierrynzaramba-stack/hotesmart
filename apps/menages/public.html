@@ -835,6 +835,36 @@
                            border-radius: var(--radius-pill); min-height: var(--control);
                            padding: 0 12px; font-family: var(--font); font-size: 12px; color: var(--ink); }
     .avis-sans-detail { color: var(--muted); font-style: italic; }
+    /* ─── LA FICHE DU LOGEMENT (spec fiches-menage §3.3) : les blocs que
+       l'hôte a remplis, repliables, photos agrandissables au toucher. */
+    .fiche-titre { margin: 0; font-size: 20px; font-weight: var(--fw-black); color: var(--ink); }
+    .fiche-sous { margin: 2px 0 14px; font-size: 12px; color: var(--muted); }
+    .fiche-bloc { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); margin-bottom: 10px; }
+    .fiche-bloc-tete { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 10px 14px;
+                       border: 0; background: transparent; font-family: var(--font); color: var(--ink); text-align: left; cursor: pointer; }
+    .fiche-bloc-tete b { flex: 1; font-size: 16px; font-weight: var(--fw-black); }
+    .fiche-bloc-tete span { font-size: 12px; color: var(--muted); white-space: nowrap; }
+    .fiche-bloc-tete::after { content: '›'; font-size: 20px; color: var(--muted); transform: rotate(90deg); }
+    .fiche-bloc-tete[aria-expanded="true"]::after { transform: rotate(-90deg); }
+    .fiche-bloc-corps { padding: 0 14px 14px; }
+    .fiche-texte { margin: 0 0 10px; font-size: 15px; line-height: 1.55; white-space: pre-line; color: var(--ink); }
+    .fiche-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .fiche-photos figure { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+    .fiche-photos button { padding: 0; border: 0; background: var(--surface-2); border-radius: 12px; overflow: hidden; cursor: zoom-in; aspect-ratio: 4 / 3; }
+    .fiche-photos img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .fiche-photos figcaption { font-size: 12px; color: var(--muted); }
+    .fiche-vide { padding: 16px; border: 1px dashed var(--border); border-radius: var(--radius-card); font-size: 14px; color: var(--muted); }
+    .fiche-zoom { position: fixed; inset: 0; z-index: 400; background: rgba(0, 0, 0, .88); display: flex; flex-direction: column;
+                  align-items: center; justify-content: center; gap: 10px; padding: 16px; }
+    .fiche-zoom img { max-width: 100%; max-height: 80vh; border-radius: 8px; }
+    .fiche-zoom p { margin: 0; color: #fff; font-size: 14px; text-align: center; }
+    .fiche-zoom button { min-height: 44px; padding: 0 20px; border: 0; border-radius: var(--radius-pill);
+                         background: var(--surface); color: var(--ink); font-family: var(--font); font-weight: var(--fw-semibold); }
+    .fiche-lien { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px;
+                  border: 1.5px solid var(--info); border-radius: var(--radius-pill); background: var(--surface);
+                  color: var(--info); font-family: var(--font); font-size: 13px; font-weight: var(--fw-semibold); cursor: pointer; }
+    .filter-ligne { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .modal-fiche { margin: 12px 0 0; }
     .avis-trad { margin-top: 6px; font-size: 12px; color: var(--muted); }
     .avis-trad-bascule { background: none; border: 0; padding: 0; color: inherit; font: inherit;
                          font-weight: var(--fw-semibold); text-decoration: underline; cursor: pointer; }
@@ -1183,6 +1213,21 @@
         <div class="week-stats" id="avis-ratio" style="display:none"></div>
         <div id="avis-liste"></div>
       </section>
+
+      <!-- La fiche du logement (spec fiches-menage §3.3) : ouverte depuis
+           « Biens affichés » ou depuis la fiche d'un ménage. Comme la vue
+           Avis, elle a son propre retour. -->
+      <section id="fiche-vue" style="display:none">
+        <button type="button" class="avis-retour" id="fiche-retour">‹ Mon calendrier</button>
+        <h2 class="fiche-titre" id="fiche-titre"></h2>
+        <p class="fiche-sous" id="fiche-sous"></p>
+        <div id="fiche-contenu"></div>
+      </section>
+      <div class="fiche-zoom" id="fiche-zoom" style="display:none" role="dialog" aria-modal="true" aria-label="Photo agrandie">
+        <img id="fiche-zoom-img" alt="">
+        <p id="fiche-zoom-legende"></p>
+        <button type="button" id="fiche-zoom-fermer">Fermer</button>
+      </div>
 
       <!-- ⚠ CETTE SECTION EST LA PAGE (18 septembre 2026). Elle ne s'ouvre plus
            sur un onglet : c'est ce que la PWA affiche au demarrage. Son id garde
@@ -1743,6 +1788,7 @@ if ("serviceWorker" in navigator && !APERCU) {
     document.getElementById('modal').addEventListener('click', (e) => { if (e.target === document.getElementById('modal')) closeModal() })
     document.getElementById('news-close').addEventListener('click', markAllNewsRead)
     document.getElementById('avis-retour').addEventListener('click', montrerCalendrier)
+    brancherFiche()
 
     // Sync au retour de connexion
     // ⚠ LE DELAI D'UNE OFFRE VIEILLIT DANS UNE LISTE QU'ON NE REFERME PAS.
@@ -2223,11 +2269,17 @@ if ("serviceWorker" in navigator && !APERCU) {
     // ⚠ LE `<label>` PORTE TOUTE LA LIGNE, l'`<input>` vit dedans. Un `for=` sur
     // un libelle a cote laissait la case comme seule cible reelle : 18 px de
     // large, au pouce. Meme geste que les cases de `.dispo-pastille`.
+    // ⚠ LA FICHE DU LOGEMENT À CÔTÉ DE CHAQUE BIEN (spec fiches-menage §3.3) :
+    // elle la lit à tout moment, pas seulement le jour d'un ménage — une
+    // remplaçante doit pouvoir se préparer avant.
     list.innerHTML = properties.map(p => `
-      <label class="filter-item">
-        <input type="checkbox" id="filter-${echapper(p.id)}" ${activeProps.has(p.id) ? 'checked' : ''}>
-        <span class="filter-label">${echapper(p.name)}</span>
-      </label>
+      <div class="filter-ligne">
+        <label class="filter-item">
+          <input type="checkbox" id="filter-${echapper(p.id)}" ${activeProps.has(p.id) ? 'checked' : ''}>
+          <span class="filter-label">${echapper(p.name)}</span>
+        </label>
+        <button type="button" class="fiche-lien" data-fiche-bien="${echapper(p.id)}">Fiche du logement</button>
+      </div>
     `).join('')
     properties.forEach(p => {
       document.getElementById(`filter-${p.id}`).addEventListener('change', (e) => {
@@ -3128,9 +3180,11 @@ if ("serviceWorker" in navigator && !APERCU) {
     // comme dans le fil d'actualites : echapper puis poser les <br>, dans cet
     // ordre (constat de la revue de def72c0 — avant, le \n brut se condensait).
     const noteEl = document.getElementById('modal-note')
-    noteEl.innerHTML = m.comment
+    noteEl.innerHTML = (m.comment
       ? `<div class="admin-note"><div class="admin-note-title">📝 Note de votre hôte</div>${echapper(m.comment).replace(/\n/g, '<br>')}</div>`
-      : ''
+      : '') + (m.propId
+      ? `<div class="modal-fiche"><button type="button" class="fiche-lien" data-fiche-bien="${echapper(m.propId)}">Fiche du logement</button></div>`
+      : '')
 
     hideModalMessages()
     // ⚠ LA FEUILLE DU JOUR N'EST PLUS OUVERTE : on le DIT. `ouvrirPriseDeMenage`,
@@ -3697,8 +3751,10 @@ if ("serviceWorker" in navigator && !APERCU) {
   // chaine ne designait plus qu'un booleen deguise.
   function montrerAvis () {
     vueAvis = true
+    vueFiche = false
     document.getElementById('avis-vue').style.display = ''
     document.getElementById('dispo-vue').style.display = 'none'
+    document.getElementById('fiche-vue').style.display = 'none'
     if (!avisCharge) {
       chargerAvis().catch(err => {
         console.warn('[Avis] chargement impossible', err)
@@ -3713,7 +3769,9 @@ if ("serviceWorker" in navigator && !APERCU) {
   // enlevait vraiment, et elle se remplace par un bouton qui dit ou il mene.
   function montrerCalendrier () {
     vueAvis = false
+    vueFiche = false
     document.getElementById('avis-vue').style.display = 'none'
+    document.getElementById('fiche-vue').style.display = 'none'
     document.getElementById('dispo-vue').style.display = ''
     // ⚠ ET ON REPEINT. `setTab('planning')` le faisait ; le calendrier n'est pas
     // detruit quand on le masque, mais `bookings` peut avoir bouge pendant
@@ -3721,6 +3779,208 @@ if ("serviceWorker" in navigator && !APERCU) {
     // Revenir sur un ecran fige a l'etat d'il y a dix minutes est exactement le
     // mensonge que le reste de cette page s'interdit.
     routeRender()
+  }
+
+
+  // ─── LA FICHE DU LOGEMENT (spec docs/specs/spec-fiches-menage.md §3.3) ──────
+  // Les blocs que l'hôte a remplis, lus par GET ?action=fiche. Gardée sur le
+  // téléphone pour la lecture SANS RÉSEAU : le texte en stockage local, les
+  // photos dans un cache à part (apps/menages/sw.js le préserve). Permis parce
+  // que la fiche ne porte AUCUN code d'accès (décision D2 de Thierry).
+  // ⚠ Rien n'est gardé en aperçu (cadre de l'hôte) : ce n'est pas son téléphone.
+  const LS_FICHES = 'menages-fiches-v1'
+  const CACHE_PHOTOS_FICHE = 'menages-fiches-photos-v1'
+  const ORDRE_FICHE = ['acces', 'deroule', 'equipements', 'mise_en_place']
+  const TITRES_FICHE = { acces: 'Accès', deroule: 'Déroulé du ménage', equipements: 'Équipements', mise_en_place: 'Mise en place' }
+  let vueFiche = false
+  let ficheEnCours = { bien: null, lecture: 0, ouverts: new Set(), photos: {} }
+
+  // ⚠ LA FICHE GARDÉE EST LIÉE AU LIEN QUI L'A LUE : sur un téléphone partagé,
+  // une autre prestataire n'hérite pas de celle d'une collègue. Une empreinte
+  // du jeton, pas le jeton (il est déjà gardé ailleurs, une fois suffit).
+  const porteurFiches = () => String(currentToken || '').slice(-12)
+  function fichesGardees () {
+    try {
+      const o = JSON.parse(localStorage.getItem(LS_FICHES) || 'null')
+      return o && o.porteur === porteurFiches() ? (o.fiches || {}) : {}
+    } catch (e) { return {} }
+  }
+  function garderFiche (bien, fiche) {
+    if (APERCU) return
+    try {
+      const f = fichesGardees(); f[bien] = fiche
+      localStorage.setItem(LS_FICHES, JSON.stringify({ porteur: porteurFiches(), fiches: f }))
+    } catch (e) { /* stockage plein : la fiche reste lisible en ligne */ }
+  }
+  const idsPhotosFiche = (fiche) => ORDRE_FICHE.flatMap(r => ((fiche && fiche.rubriques && fiche.rubriques[r] && fiche.rubriques[r].photos) || []).map(p => p.id))
+
+  // Les photos, une par une, dans le cache à part ; celles que l'hôte a
+  // retirées de CE logement en sortent. Un échec ne casse rien : en ligne,
+  // l'image vient de son adresse signée.
+  async function garderPhotosFiche (fiche, avant) {
+    if (APERCU || !('caches' in window)) return
+    try {
+      const cache = await caches.open(CACHE_PHOTOS_FICHE)
+      const maintenant = new Set(idsPhotosFiche(fiche))
+      for (const id of idsPhotosFiche(avant)) if (!maintenant.has(id)) await cache.delete('/__fiche-photo/' + id)
+      for (const r of ORDRE_FICHE) {
+        for (const p of ((fiche.rubriques[r] && fiche.rubriques[r].photos) || [])) {
+          const cle = '/__fiche-photo/' + p.id
+          if (!p.url || await cache.match(cle)) continue
+          const rep = await fetch(p.url)
+          if (rep.ok) await cache.put(cle, rep)
+        }
+      }
+    } catch (e) { console.warn('[Fiche] photos non gardées', e) }
+  }
+
+  async function montrerFiche (bien) {
+    vueFiche = true
+    vueAvis = false
+    document.getElementById('fiche-vue').style.display = ''
+    document.getElementById('dispo-vue').style.display = 'none'
+    document.getElementById('avis-vue').style.display = 'none'
+    window.scrollTo(0, 0)
+    const n = ficheEnCours.lecture + 1
+    ficheEnCours = { bien, lecture: n, ouverts: new Set(), photos: {} }
+    const gardee = fichesGardees()[bien] || null
+    peindreFiche(gardee, gardee ? 'garde' : 'chargement')
+    if (!navigator.onLine) { peindreFiche(gardee, gardee ? 'hors_ligne' : 'hors_ligne_vide'); return }
+    try {
+      const res = await fetch(`/api/menages-public?action=fiche&bien=${encodeURIComponent(bien)}&token=${currentToken}`)
+      if (n !== ficheEnCours.lecture) return
+      if (!res.ok) { const e = new Error('HTTP ' + res.status); e.status = res.status; throw e }
+      const d = await res.json()
+      const fiche = { nom: d.nom || '', rubriques: d.rubriques || {}, lu_le: new Date().toISOString() }
+      peindreFiche(fiche, 'ok')
+      // Le texte et les légendes seulement : une adresse signée périme en une heure.
+      const sansAdresses = { nom: fiche.nom, lu_le: fiche.lu_le, rubriques: {} }
+      for (const r of ORDRE_FICHE) {
+        const c = fiche.rubriques[r] || {}
+        sansAdresses.rubriques[r] = { texte: c.texte || '', maj_le: c.maj_le || null,
+          photos: (c.photos || []).map(p => ({ id: p.id, legende: p.legende || '' })) }
+      }
+      garderPhotosFiche(fiche, gardee)
+      garderFiche(bien, sansAdresses)
+    } catch (e) {
+      if (n !== ficheEnCours.lecture) return
+      console.warn('[Fiche] lecture impossible', e)
+      // ⚠ UN REFUS N'EST PAS UNE PANNE : un logement qui ne lui est plus confié
+      // ne se lit plus, même depuis ce qu'elle avait gardé.
+      if (e.status === 401 || e.status === 403 || e.status === 404) peindreFiche(null, 'refus')
+      else peindreFiche(gardee, gardee ? 'hors_ligne' : 'panne')
+    }
+  }
+
+  function peindreFiche (fiche, etat) {
+    ficheEnCours.derniere = { fiche, etat }
+    const bien = ficheEnCours.bien
+    const nomBien = (fiche && fiche.nom) || ((properties.find(p => String(p.id) === String(bien)) || {}).name) || ''
+    document.getElementById('fiche-titre').textContent = nomBien
+    const sous = document.getElementById('fiche-sous')
+    const contenu = document.getElementById('fiche-contenu')
+    const dateCourte = (iso) => iso ? new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) : ''
+    if (!fiche) {
+      sous.textContent = 'Fiche du logement'
+      const msg = {
+        chargement: 'Chargement…',
+        panne: 'Service indisponible. Réessayez dans un instant.',
+        refus: 'Cette fiche n’est pas disponible pour vous.',
+        hors_ligne_vide: 'Hors ligne. Ouvrez cette fiche une fois avec du réseau : elle restera ensuite sur votre téléphone.'
+      }[etat] || ''
+      contenu.innerHTML = `<div class="fiche-vide">${echapper(msg)}</div>`
+      return
+    }
+    const majs = ORDRE_FICHE.map(r => fiche.rubriques[r] && fiche.rubriques[r].maj_le).filter(Boolean).sort()
+    sous.textContent = (etat === 'hors_ligne' || etat === 'garde')
+      ? `Fiche du logement · ${etat === 'hors_ligne' ? 'hors ligne, ' : ''}gardée le ${dateCourte(fiche.lu_le)}`
+      : `Fiche du logement${majs.length ? ' · mise à jour le ' + dateCourte(majs[majs.length - 1]) : ''}`
+    // ⚠ UN BLOC VIDE N'EST PAS MONTRÉ (spec §3.1) : ni titre, ni « rien ».
+    const blocs = ORDRE_FICHE.filter(r => {
+      const c = fiche.rubriques[r]
+      return c && ((c.texte || '').trim() || (c.photos || []).length)
+    })
+    if (!blocs.length) {
+      contenu.innerHTML = `<div class="fiche-vide">Votre hôte n’a pas encore rempli cette fiche.</div>`
+      return
+    }
+    if (!ficheEnCours.premierOuvert) { ficheEnCours.ouverts.add(blocs[0]); ficheEnCours.premierOuvert = true }
+    contenu.innerHTML = blocs.map(r => {
+      const c = fiche.rubriques[r]
+      const photos = c.photos || []
+      const ouvert = ficheEnCours.ouverts.has(r)
+      return `<section class="fiche-bloc">
+        <button type="button" class="fiche-bloc-tete" data-fiche-bloc="${r}" aria-expanded="${ouvert}">
+          <b>${echapper(TITRES_FICHE[r])}</b>${photos.length ? `<span>${photos.length} photo${photos.length > 1 ? 's' : ''}</span>` : ''}
+        </button>
+        ${ouvert ? `<div class="fiche-bloc-corps">
+          ${(c.texte || '').trim() ? `<p class="fiche-texte">${echapper(c.texte)}</p>` : ''}
+          ${photos.length ? `<div class="fiche-photos">${photos.map(p => `<figure>
+            <button type="button" data-fiche-photo="${echapper(p.id)}" aria-label="Agrandir${p.legende ? ' : ' + echapper(p.legende) : ''}">
+              <img ${p.url ? `src="${echapper(p.url)}"` : ''} data-fiche-img="${echapper(p.id)}" alt="${echapper(p.legende || '')}" loading="lazy">
+            </button>
+            ${p.legende ? `<figcaption>${echapper(p.legende)}</figcaption>` : ''}
+          </figure>`).join('')}</div>` : ''}
+        </div>` : ''}
+      </section>`
+    }).join('')
+    ficheEnCours.photos = {}
+    for (const r of blocs) for (const p of (fiche.rubriques[r].photos || [])) ficheEnCours.photos[p.id] = p
+    // Sans adresse (fiche gardée), l'image vient du cache à part.
+    remplirPhotosGardees()
+  }
+
+  async function remplirPhotosGardees () {
+    if (!('caches' in window)) return
+    const imgs = [...document.querySelectorAll('#fiche-contenu img[data-fiche-img]:not([src])')]
+    if (!imgs.length) return
+    try {
+      const cache = await caches.open(CACHE_PHOTOS_FICHE)
+      for (const img of imgs) {
+        const rep = await cache.match('/__fiche-photo/' + img.dataset.ficheImg)
+        if (rep) img.src = URL.createObjectURL(await rep.blob())
+      }
+    } catch (e) { /* une photo non gardée reste un cadre gris, le texte suffit */ }
+  }
+
+  function agrandirPhotoFiche (id) {
+    const img = document.querySelector(`#fiche-contenu img[data-fiche-img="${CSS.escape(id)}"]`)
+    if (!img || !img.src) return
+    const p = ficheEnCours.photos[id] || {}
+    document.getElementById('fiche-zoom-img').src = img.src
+    document.getElementById('fiche-zoom-img').alt = p.legende || ''
+    document.getElementById('fiche-zoom-legende').textContent = p.legende || ''
+    document.getElementById('fiche-zoom').style.display = ''
+    document.getElementById('fiche-zoom-fermer').focus()
+  }
+  function fermerZoomFiche () { document.getElementById('fiche-zoom').style.display = 'none' }
+
+  function brancherFiche () {
+    document.getElementById('fiche-retour').addEventListener('click', montrerCalendrier)
+    document.getElementById('fiche-zoom-fermer').addEventListener('click', fermerZoomFiche)
+    document.getElementById('fiche-zoom').addEventListener('click', (e) => { if (e.target.id === 'fiche-zoom') fermerZoomFiche() })
+    document.getElementById('fiche-contenu').addEventListener('click', (e) => {
+      const tete = e.target.closest('[data-fiche-bloc]')
+      if (tete) {
+        const r = tete.dataset.ficheBloc
+        if (ficheEnCours.ouverts.has(r)) ficheEnCours.ouverts.delete(r); else ficheEnCours.ouverts.add(r)
+        // On repeint ce qui est AFFICHÉ (en ligne ou gardé), sans relire.
+        if (ficheEnCours.derniere) peindreFiche(ficheEnCours.derniere.fiche, ficheEnCours.derniere.etat)
+        return
+      }
+      const ph = e.target.closest('[data-fiche-photo]')
+      if (ph) agrandirPhotoFiche(ph.dataset.fichePhoto)
+    })
+    // Les deux portes : « Biens affichés » et la fiche d'un ménage.
+    document.addEventListener('click', (e) => {
+      const lien = e.target.closest('[data-fiche-bien]')
+      if (!lien) return
+      if (document.getElementById('modal').style.display !== 'none') closeModal()
+      montrerFiche(lien.dataset.ficheBien)
+    })
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && document.getElementById('fiche-zoom').style.display !== 'none') fermerZoomFiche()
+    })
   }
 
   function etatAvis (titre, message) {

@@ -132,10 +132,13 @@ CLAUDE.md « chargement rapide », point 3).
 hôte (garde `requirePermission`, domaine `menages`, niveau `write`, compte
 délégué accepté). **RLS active** sur les deux tables.
 
-**Photos** : bucket **privé** `menage-fiches`.
+**Photos** : bucket **privé** `menage-fiches`. Le chemin est `<uuid>.jpg`,
+sans le compte : l'adresse signée remise à la prestataire contient ce chemin.
 
-- L'envoi passe par une URL signée d'envoi, comme les justificatifs du compte
-  de charges (`lib/charges.js`).
+- La photo est réduite sur l'appareil (`shared/photo-bien-client.js`, JPEG,
+  2 Mo au plus), puis envoyée à `/api/menages`. Le serveur vérifie que c'est
+  bien un JPEG et la dépose avec la clé service, comme la photo d'un logement
+  (`api/property-photo.js`).
 - La lecture passe par des URL signées de courte durée.
 - Ce n'est **pas** le bucket public `property-photos`, parce qu'une photo de
   l'emplacement des clés ne doit pas être lisible par quiconque a l'adresse.
@@ -161,7 +164,17 @@ et des URL signées.
    logement.
 7. **Budget.** Aucun appel ajouté au premier affichage des deux écrans. Un
    test le compte.
-8. **Mesure avant / après.** Elle sera faite au lot, sur staging.
+8. **Mesure avant / après**, sur l'arbre du lot comparé à `main` :
+   - au chargement de `/menages` et de l'app de la prestataire : **0 appel,
+     0 requête de plus** ;
+   - à l'ouverture du volet : 1 appel, qui fait 3 requêtes (le logement, les
+     blocs, les photos) et 1 lot d'URL signées ;
+   - `pages/menages.html` : 179 130 → 196 993 octets, soit 56 291 → 60 845
+     compressés ;
+   - `shared/ui.css` : 205 379 → 209 952 octets, soit 51 209 → 51 912
+     compressés ;
+   - `apps/menages/public.html` : 350 874 → 366 299 octets, soit 111 703 →
+     116 120 compressés.
 
 ### 3.6 Guide et repères (lot 1)
 
@@ -314,3 +327,36 @@ faits par le **cron quotidien**, en un seul writer.
 
 Le 22 décembre 2026, Thierry a tranché tous les points ouverts (D8 à D11).
 Il ne reste aucune question avant le code.
+
+## 7. Lot 1 — ce qui est livré
+
+- **Hôte** (`pages/menages.html`) : un bouton « Fiches » ouvre le volet. On y
+  choisit le logement, et les quatre blocs sont repliables.
+  - Chaque bloc a un texte avec son compteur, des photos avec une légende et
+    un retrait en deux touchers, et son propre bouton « Enregistrer ».
+  - Le bloc Accès rappelle de ne pas écrire de code.
+  - Le texte non enregistré est protégé : changer de logement ou fermer le
+    volet demande d'abord.
+  - Un membre en lecture seule lit la fiche sans pouvoir la modifier, et le
+    serveur refuse ses écritures.
+- **Prestataire** (`apps/menages/public.html`) :
+  - Deux portes mènent à la fiche : « Biens affichés » et la fiche d'un
+    ménage. La vue a son retour, ses blocs repliables, et les photos
+    s'agrandissent au toucher.
+  - Hors ligne, elle relit la dernière fiche gardée. Rien n'est gardé en
+    aperçu.
+- **Guide et repères** :
+  - `pages/guide.html` porte une sous-section « La fiche ménage d'un
+    logement » (section Ménages), avec un `data-repere` par étape, et un
+    passage « La fiche du logement » dans la section 11.
+  - `shared/aide/reperes/menages.json` reçoit 6 repères.
+- **Tests** : `tests/fiches-menage.test.js` contient 33 tests. Ils couvrent le
+  module, la migration sur PGlite, les deux endpoints et les écrans.
+
+### Migration
+
+- `migrations/2026-12-22-menage-fiches.sql`, puis le contrôle
+  `2026-12-22-controle-menage-fiches.sql`, qui attend 7 lignes à `ok`.
+- **À coller avant de déployer le code**, sur staging comme en production :
+  sans les tables, le volet répond « La fiche n'a pas pu être lue ».
+- Le script crée le bucket privé.

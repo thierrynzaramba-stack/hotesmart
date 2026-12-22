@@ -46,6 +46,12 @@
       <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-users"/></svg>
       <span data-i18n="menages.equipe.titre"></span>
     </button>
+    <!-- Fiche ménage d'un logement (spec fiches-menage §3.2) : lisible avec
+         `menages: read`, modifiable avec `menages: write` — le serveur garde. -->
+    <button type="button" class="btn btn--secondary" data-bind="ouvrir-fiches" data-aide="menages.bouton-fiches">
+      <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-book"/></svg>
+      <span data-i18n="menages.fiches.bouton"></span>
+    </button>
     <!-- Ménage sans réservation (spec menage-sans-reservation) : montré
          seulement avec `prestataires: write` — le serveur refuse sans. -->
     <button type="button" class="btn btn--primary" data-bind="ajouter-menage" hidden data-aide="menages.bouton-ajouter-menage">
@@ -110,6 +116,21 @@
   <div class="men-volet__pied" data-bind="equipe-pied"></div>
 </aside>
 
+<!-- Volet « Fiche ménage » d'un logement (spec fiches-menage §3) : quatre
+     blocs, chacun un texte et jusqu'à 8 photos. Ordinateur 460 px à droite,
+     téléphone plein écran. -->
+<aside class="men-volet men-fb" data-bind="fiches" hidden aria-labelledby="h-fiches" role="dialog" aria-modal="true">
+  <div class="men-volet__tete">
+    <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-book"/></svg>
+    <h2 class="h2" id="h-fiches" data-i18n="menages.fiches.titre"></h2>
+    <button type="button" class="btn btn--secondary btn--icon" data-bind="fermer-fiches" data-i18n-attr="aria-label:menages.equipe.fermer">
+      <svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#i-close"/></svg>
+    </button>
+  </div>
+  <div class="men-fb__corps" data-bind="fiches-corps"></div>
+  <input type="file" accept="image/*" data-bind="fiches-fichier" hidden>
+</aside>
+
 <!-- Fiche d'un ménage : les trois étapes datées, la note pour la
      prestataire, et le changement de personne. -->
 <aside class="men-volet men-fiche" data-bind="fiche" hidden aria-labelledby="h-fiche" role="dialog" aria-modal="true">
@@ -171,6 +192,7 @@ import { paire, mention, installer as installerBascules } from '/shared/avis-tra
 import { etatDeLaPrestataire, defautDeLaLiaison, joursAffiches, joursApresClic, gesteDuJour } from '/shared/presta-etat.js'
 import { hsBus } from '/shared/hs-bus.js'
 import { brancherReordonnancement } from '/shared/reordonner-biens.js'
+import { preparerJpeg, PhotoRefusee } from '/shared/photo-bien-client.js'
 
 initErrorHandler()
 const t = (k, v) => I18n.t(k, v)
@@ -1098,6 +1120,295 @@ async function enregistrerNote (corps) {
   // l'ANCIENNE note — et un second enregistrement l'aurait réécrite par-dessus
   // la nouvelle (revue de 6822e47).
   await rafraichir()
+}
+
+// ─── Volet « Fiche ménage » d'un logement (spec fiches-menage §3) ───────────
+// Quatre BLOCS fixes (décisions D1 et D12 de Thierry), chacun un texte et
+// jusqu'à 8 photos. Lu à l'ouverture du volet seulement : rien n'est ajouté au
+// chargement du planning (case performance, point 1).
+// ⚠ AUCUN CODE D'ACCÈS (D2) : le bloc Accès le rappelle sous son texte.
+// ⚠ Masquer « Enregistrer » sans le droit est un confort : le serveur refuse
+// de toute façon un membre `menages: read` (garde de /api/menages).
+const RUBRIQUES_FICHE = ['acces', 'deroule', 'equipements', 'mise_en_place']
+const ICONE_RUBRIQUE = { acces: 'i-key', deroule: 'i-cleaning', equipements: 'i-settings', mise_en_place: 'i-home' }
+// Les clés de texte EN TOUTES LETTRES : une clé construite à la volée échappe
+// au contrôle des trois langues (tests/menages-v5.test.js).
+const titreBloc = (r) => ({
+  acces: t('menages.fiches.r.acces'), deroule: t('menages.fiches.r.deroule'),
+  equipements: t('menages.fiches.r.equipements'), mise_en_place: t('menages.fiches.r.mise_en_place')
+})[r] || ''
+const aideBloc = (r) => ({
+  acces: t('menages.fiches.aide.acces'), deroule: t('menages.fiches.aide.deroule'),
+  equipements: t('menages.fiches.aide.equipements'), mise_en_place: t('menages.fiches.aide.mise_en_place')
+})[r] || ''
+const TEXTE_MAX_FICHE = 2000
+const PHOTOS_MAX_FICHE = 8
+const fiches = {
+  bien: null,          // ref provider du logement affiché
+  rubriques: null,     // null = pas encore lu ; 'panne' = lecture ratée
+  ouvert: 'acces',     // le bloc déplié
+  brouillons: {},      // { rubrique: texte tapé, pas encore enregistré }
+  legendes: {},        // { rubrique: légende de la prochaine photo }
+  enCours: null,       // rubrique dont un enregistrement / envoi est en vol
+  aRetirer: null,      // id de la photo dont le retrait attend sa confirmation
+  messages: {},        // { rubrique: { texte, erreur } }
+  quitter: false       // la barre « fermer sans enregistrer » est affichée
+}
+let ficheLecture = 0
+const ficheModifiee = () => Object.keys(fiches.brouillons).length > 0
+
+function texteRefusFiche (e) {
+  const code = e instanceof PhotoRefusee ? (e.code === 'taille' ? 'taille' : 'type') : (e && e.code)
+  if (code === 'taille') return t('menages.fiches.refus.taille')
+  if (code === 'type') return t('menages.fiches.refus.type')
+  if (code === 'trop_de_photos') return t('menages.fiches.refus.trop_de_photos')
+  if (code === 'texte_trop_long') return t('menages.fiches.refus.texte_trop_long')
+  return t('menages.fiches.erreur')
+}
+
+async function chargerFiche (ref) {
+  const n = ++ficheLecture
+  fiches.bien = ref
+  fiches.rubriques = null
+  fiches.brouillons = {}; fiches.legendes = {}; fiches.messages = {}; fiches.aRetirer = null; fiches.quitter = false
+  renderFiches()
+  if (!ref) return
+  try {
+    const r = await appel('/api/menages?action=fiche&bien=' + encodeURIComponent(ref))
+    if (n !== ficheLecture) return
+    fiches.rubriques = r.rubriques || null
+  } catch (e) {
+    if (n !== ficheLecture) return
+    logger.error('Menages', 'fiche', e)
+    // ⚠ Une panne ne se déguise pas en fiche vide : l'hôte réécrirait ce
+    // qui existe déjà.
+    fiches.rubriques = 'panne'
+  }
+  renderFiches()
+}
+
+function ouvrirFiches () {
+  const vol = $('[data-bind="fiches"]')
+  vol.hidden = false
+  $('[data-bind="voile"]').hidden = false
+  document.body.classList.add('men-volet-ouvert')
+  const biens = biensDeFiche()
+  const ref = fiches.bien && biens.some(b => String(b.id) === String(fiches.bien)) ? fiches.bien : (biens[0] && String(biens[0].id))
+  if (ref !== fiches.bien || fiches.rubriques === null || fiches.rubriques === 'panne') chargerFiche(ref || null)
+  else renderFiches()
+  $('[data-bind="fermer-fiches"]').focus()
+}
+// `force` : l'hôte a confirmé « fermer sans enregistrer ».
+function fermerFiches (force) {
+  if (!force && ficheModifiee()) { fiches.quitter = true; renderFiches(); return false }
+  fiches.brouillons = {}; fiches.quitter = false
+  $('[data-bind="fiches"]').hidden = true
+  $('[data-bind="voile"]').hidden = true
+  document.body.classList.remove('men-volet-ouvert')
+  const b = $('[data-bind="ouvrir-fiches"]')
+  if (b) b.focus()
+  return true
+}
+const fichesOuvertes = () => !$('[data-bind="fiches"]').hidden
+
+// Les logements du compte, dans l'ordre choisi par l'hôte sur le planning.
+function biensDeFiche () {
+  const biens = (etat.biens || []).slice()
+  const ordre = etat.ordre || []
+  return biens.sort((a, b) => {
+    const ia = ordre.indexOf(String(a.id)); const ib = ordre.indexOf(String(b.id))
+    return (ia < 0 ? 1e6 : ia) - (ib < 0 ? 1e6 : ib)
+  })
+}
+
+function premiereLigne (txt) {
+  return String(txt || '').split('\n').map(l => l.trim()).find(Boolean) || ''
+}
+function nbPhotos (n) {
+  return n === 1 ? t('menages.fiches.photos_1') : t('menages.fiches.photos_n', { n })
+}
+
+function htmlBlocFiche (rub, contenu, ecrire) {
+  const ouvert = fiches.ouvert === rub
+  const brouillon = rub in fiches.brouillons
+  const texte = brouillon ? fiches.brouillons[rub] : (contenu.texte || '')
+  const photos = contenu.photos || []
+  const vide = !texte.trim() && !photos.length
+  const resume = vide
+    ? `<span class="men-fb__vide">${esc(t('menages.fiches.a_remplir'))}</span>`
+    : `<span class="caption muted men-fb__resume">${esc(premiereLigne(texte))}</span>`
+  const msg = fiches.messages[rub]
+  const tete = `<button type="button" class="men-fb__tete" data-fb-ouvrir="${rub}" aria-expanded="${ouvert}"
+      data-aide="menages.fiche-bloc" data-aide-cle="${rub}">
+      <span class="men-fb__ico">${icone(ICONE_RUBRIQUE[rub])}</span>
+      <span class="men-fb__titre"><b>${esc(titreBloc(rub))}${brouillon ? ' <span class="men-fb__point" aria-hidden="true"></span>' : ''}</b>${ouvert ? '' : resume}</span>
+      ${photos.length && !ouvert ? `<span class="caption muted men-fb__nb">${esc(nbPhotos(photos.length))}</span>` : ''}
+      ${icone('i-chevron', 'icon men-fb__chev')}
+    </button>`
+  if (!ouvert) return `<section class="men-fb__bloc">${tete}</section>`
+  const vignettes = photos.map(p => `<figure class="men-fb__photo">
+      <img src="${esc(p.url)}" alt="${esc(p.legende || '')}" loading="lazy">
+      ${p.legende ? `<figcaption>${esc(p.legende)}</figcaption>` : ''}
+      ${ecrire ? `<button type="button" class="men-fb__retirer${fiches.aRetirer === p.id ? ' is-confirmer' : ''}" data-fb-retirer="${esc(p.id)}" data-fb-rub="${rub}"
+        aria-label="${esc(t('menages.fiches.retirer'))}">${fiches.aRetirer === p.id ? esc(t('menages.fiches.retirer_confirmer')) : icone('i-close')}</button>` : ''}
+    </figure>`).join('')
+  const peutAjouter = ecrire && photos.length < PHOTOS_MAX_FICHE
+  return `<section class="men-fb__bloc is-ouvert">${tete}
+    <div class="men-fb__contenu">
+      <p class="caption muted">${esc(aideBloc(rub))}</p>
+      <label class="sr-only" for="fb-t-${rub}">${esc(titreBloc(rub))}</label>
+      <textarea id="fb-t-${rub}" class="men-fb__texte" rows="5" maxlength="${TEXTE_MAX_FICHE}" data-fb-texte="${rub}"
+        data-aide="menages.fiche-texte" data-aide-cle="${rub}" ${ecrire ? '' : 'readonly'}>${esc(texte)}</textarea>
+      <div class="men-fb__ligne">
+        ${rub === 'acces' ? `<span class="men-fb__avert">${icone('i-alert')}${esc(t('menages.fiches.pas_de_code'))}</span>` : '<span></span>'}
+        <span class="caption muted" data-fb-compte="${rub}">${texte.length} / ${TEXTE_MAX_FICHE}</span>
+      </div>
+      ${photos.length || peutAjouter ? `<div class="men-fb__photos">${vignettes}
+        ${peutAjouter ? `<button type="button" class="men-fb__ajouter" data-fb-ajouter="${rub}" data-aide="menages.fiche-ajouter-photo" data-aide-cle="${rub}"
+          ${fiches.enCours ? 'disabled' : ''}>${icone('i-plus')}<span>${esc(t('menages.fiches.ajouter_photo'))}</span></button>` : ''}
+      </div>` : ''}
+      ${peutAjouter ? `<label class="men-fb__legende"><span class="caption muted">${esc(t('menages.fiches.legende'))}</span>
+        <input type="text" maxlength="120" data-fb-legende="${rub}" value="${esc(fiches.legendes[rub] || '')}"></label>` : ''}
+      <div class="men-fb__pied">
+        <span class="caption muted">${esc(t('menages.fiches.compte_photos', { n: photos.length, max: PHOTOS_MAX_FICHE }))}${contenu.maj_le ? ' · ' + esc(t('menages.fiches.modifie_le', { date: new Date(contenu.maj_le).toLocaleDateString(langue(), { day: 'numeric', month: 'short' }) })) : ''}</span>
+        ${ecrire ? `<button type="button" class="btn ${brouillon ? 'btn--primary' : 'btn--secondary'}" data-fb-enregistrer="${rub}" data-aide="menages.fiche-enregistrer" data-aide-cle="${rub}"
+          ${fiches.enCours || !brouillon ? 'disabled' : ''}>${esc(t('menages.fiches.enregistrer'))}</button>` : ''}
+      </div>
+      ${msg ? `<p class="caption ${msg.erreur ? 'men-fb__err' : 'muted'}" role="status">${esc(msg.texte)}</p>` : ''}
+    </div>
+  </section>`
+}
+
+function renderFiches () {
+  const corps = $('[data-bind="fiches-corps"]')
+  if (!corps) return
+  const biens = biensDeFiche()
+  const ecrire = peutEcrire('menages')
+  if (!biens.length) { corps.innerHTML = `<p class="caption muted">${esc(t('menages.fiches.aucun_bien'))}</p>`; return }
+  const options = biens.map(b => `<option value="${esc(b.id)}" ${String(b.id) === String(fiches.bien) ? 'selected' : ''}>${esc(b.name || b.id)}</option>`).join('')
+  let blocs
+  if (fiches.rubriques === null) blocs = `<p class="caption muted">${esc(t('menages.fiches.chargement'))}</p>`
+  else if (fiches.rubriques === 'panne') blocs = `<p class="caption men-fb__err" role="alert">${esc(t('menages.fiches.erreur_lecture'))}</p>
+      <button type="button" class="btn btn--secondary" data-fb-relire>${esc(t('menages.fiches.reessayer'))}</button>`
+  else blocs = RUBRIQUES_FICHE.map(r => htmlBlocFiche(r, fiches.rubriques[r] || { texte: '', photos: [] }, ecrire)).join('')
+  corps.innerHTML = `
+    ${fiches.quitter ? `<div class="men-fb__quitter" role="alert">
+      <span>${esc(t('menages.fiches.non_enregistre'))}</span>
+      <button type="button" class="btn btn--secondary" data-fb-rester>${esc(t('menages.fiches.rester'))}</button>
+      <button type="button" class="btn btn--secondary men-fb__danger" data-fb-quitter>${esc(t('menages.fiches.fermer_quand_meme'))}</button>
+    </div>` : ''}
+    <label class="men-fb__bien"><span class="caption muted">${esc(t('menages.fiches.logement'))}</span>
+      <select data-fb-bien data-aide="menages.fiche-selecteur-logement">${options}</select></label>
+    <p class="caption muted">${esc(t('menages.fiches.intro'))}</p>
+    ${ecrire ? '' : `<p class="caption muted">${esc(t('menages.fiches.lecture_seule'))}</p>`}
+    <div class="men-fb__blocs">${blocs}</div>`
+}
+
+async function enregistrerTexteFiche (rub) {
+  if (!(rub in fiches.brouillons) || fiches.enCours) return
+  fiches.enCours = rub; fiches.messages[rub] = null; renderFiches()
+  try {
+    const r = await poster('/api/menages', { action: 'fiche_texte', property_id: fiches.bien, rubrique: rub, texte: fiches.brouillons[rub] })
+    const c = fiches.rubriques[rub] || (fiches.rubriques[rub] = { texte: '', photos: [] })
+    c.texte = r.texte; c.maj_le = r.maj_le
+    delete fiches.brouillons[rub]
+    fiches.messages[rub] = { texte: t('menages.fiches.enregistre'), erreur: false }
+  } catch (e) {
+    logger.error('Menages', 'fiche texte', e)
+    // ⚠ LE TEXTE TAPÉ RESTE dans le brouillon : un échec ne perd rien.
+    fiches.messages[rub] = { texte: texteRefusFiche(e), erreur: true }
+  } finally { fiches.enCours = null; renderFiches() }
+}
+
+async function ajouterPhotoFiche (rub, fichier) {
+  if (!fichier || fiches.enCours) return
+  fiches.enCours = rub; fiches.messages[rub] = { texte: t('menages.fiches.envoi'), erreur: false }; renderFiches()
+  try {
+    const blob = await preparerJpeg(fichier)
+    const data = await new Promise((ok, ko) => {
+      const lr = new FileReader(); lr.onload = () => ok(String(lr.result)); lr.onerror = () => ko(new PhotoRefusee('type')); lr.readAsDataURL(blob)
+    })
+    const r = await poster('/api/menages', { action: 'fiche_photo', property_id: fiches.bien, rubrique: rub, data, legende: fiches.legendes[rub] || '' })
+    const c = fiches.rubriques[rub] || (fiches.rubriques[rub] = { texte: '', photos: [] })
+    c.photos = [...(c.photos || []), r.photo]
+    fiches.legendes[rub] = ''
+    fiches.messages[rub] = null
+  } catch (e) {
+    logger.error('Menages', 'fiche photo', e)
+    fiches.messages[rub] = { texte: texteRefusFiche(e), erreur: true }
+  } finally { fiches.enCours = null; renderFiches() }
+}
+
+async function retirerPhotoFiche (rub, id) {
+  if (fiches.enCours) return
+  fiches.enCours = rub; renderFiches()
+  try {
+    await poster('/api/menages', { action: 'fiche_photo_retirer', property_id: fiches.bien, photo_id: id })
+    const c = fiches.rubriques[rub]
+    if (c) c.photos = (c.photos || []).filter(p => p.id !== id)
+    fiches.messages[rub] = null
+  } catch (e) {
+    logger.error('Menages', 'fiche retrait', e)
+    fiches.messages[rub] = { texte: texteRefusFiche(e), erreur: true }
+  } finally { fiches.enCours = null; fiches.aRetirer = null; renderFiches() }
+}
+
+let ficheRubriquePhoto = null
+function brancherFiches () {
+  $('[data-bind="ouvrir-fiches"]').addEventListener('click', ouvrirFiches)
+  $('[data-bind="fermer-fiches"]').addEventListener('click', () => fermerFiches())
+  const vol = $('[data-bind="fiches"]')
+  const fichier = $('[data-bind="fiches-fichier"]')
+  fichier.addEventListener('change', () => {
+    const f = fichier.files && fichier.files[0]
+    const rub = ficheRubriquePhoto
+    fichier.value = ''
+    if (f && rub) ajouterPhotoFiche(rub, f)
+  })
+  vol.addEventListener('click', (ev) => {
+    const el = ev.target.closest('[data-fb-ouvrir],[data-fb-enregistrer],[data-fb-ajouter],[data-fb-retirer],[data-fb-relire],[data-fb-rester],[data-fb-quitter]')
+    if (!el) { if (fiches.aRetirer) { fiches.aRetirer = null; renderFiches() } return }
+    if (el.dataset.fbOuvrir) { fiches.ouvert = fiches.ouvert === el.dataset.fbOuvrir ? null : el.dataset.fbOuvrir; fiches.aRetirer = null; renderFiches() }
+    else if (el.dataset.fbEnregistrer) enregistrerTexteFiche(el.dataset.fbEnregistrer)
+    else if (el.dataset.fbAjouter) { ficheRubriquePhoto = el.dataset.fbAjouter; fichier.click() }
+    else if (el.dataset.fbRetirer) {
+      // ⚠ DEUX TOUCHERS, JAMAIS `window.confirm` (règle du 2 novembre) : le
+      // premier arme le bouton, le second retire.
+      if (fiches.aRetirer === el.dataset.fbRetirer) retirerPhotoFiche(el.dataset.fbRub, el.dataset.fbRetirer)
+      else { fiches.aRetirer = el.dataset.fbRetirer; renderFiches() }
+    } else if ('fbRelire' in el.dataset) chargerFiche(fiches.bien)
+    else if ('fbRester' in el.dataset) { fiches.quitter = false; renderFiches() }
+    else if ('fbQuitter' in el.dataset) fermerFiches(true)
+  })
+  vol.addEventListener('input', (ev) => {
+    const ta = ev.target.closest('[data-fb-texte]')
+    if (ta && fiches.rubriques && fiches.rubriques !== 'panne') {
+      const rub = ta.dataset.fbTexte
+      const enBase = (fiches.rubriques[rub] && fiches.rubriques[rub].texte) || ''
+      const avant = rub in fiches.brouillons
+      if (ta.value === enBase) delete fiches.brouillons[rub]; else fiches.brouillons[rub] = ta.value
+      const compte = vol.querySelector(`[data-fb-compte="${rub}"]`)
+      if (compte) compte.textContent = `${ta.value.length} / ${TEXTE_MAX_FICHE}`
+      // Le bouton s'allume dès la première frappe ; le reste du rendu ne
+      // bouge pas sous le curseur.
+      const bouton = vol.querySelector(`[data-fb-enregistrer="${rub}"]`)
+      if (bouton && avant !== (rub in fiches.brouillons)) {
+        const actif = rub in fiches.brouillons
+        bouton.disabled = !actif || !!fiches.enCours
+        bouton.classList.toggle('btn--primary', actif); bouton.classList.toggle('btn--secondary', !actif)
+      }
+      return
+    }
+    const lg = ev.target.closest('[data-fb-legende]')
+    if (lg) fiches.legendes[lg.dataset.fbLegende] = lg.value
+  })
+  vol.addEventListener('change', (ev) => {
+    const sel = ev.target.closest('[data-fb-bien]')
+    if (!sel) return
+    // ⚠ CHANGER DE LOGEMENT PERDRAIT LE TEXTE TAPÉ : on demande d'abord.
+    if (ficheModifiee()) { sel.value = fiches.bien; fiches.quitter = true; renderFiches(); return }
+    chargerFiche(sel.value)
+  })
 }
 
 // ─── Volet « Équipe ménage » ────────────────────────────────────────────────
@@ -3294,8 +3605,11 @@ async function init () {
   $('[data-bind="fermer-equipe"]').addEventListener('click', fermerEquipe)
   $('[data-bind="fermer-fiche"]').addEventListener('click', fermerFiche)
   $('[data-bind="voile"]').addEventListener('click', () => {
-    if (!$('[data-bind="fiche"]').hidden) fermerFiche(); else fermerEquipe()
+    if (!$('[data-bind="fiche"]').hidden) fermerFiche()
+    else if (fichesOuvertes()) fermerFiches()
+    else fermerEquipe()
   })
+  brancherFiches()
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return
     // ⚠ L'ORDRE SUIT L'EMPILEMENT : la fenêtre de configuration est au-dessus
@@ -3303,6 +3617,7 @@ async function init () {
     // est derrière, et la fenêtre reste seule à l'écran.
     if (!$('[data-bind="cfg"]').hidden) fermerConfig()
     else if (!$('[data-bind="fiche"]').hidden) fermerFiche()
+    else if (fichesOuvertes()) fermerFiches()
     else if (!$('[data-bind="volet"]').hidden) fermerEquipe()
   })
   brancherConfig()

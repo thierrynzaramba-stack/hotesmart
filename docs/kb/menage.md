@@ -5598,3 +5598,34 @@ ou pas ».
   par sa porteuse (à la place du pouce, qui ne vit que sur un ménage fait), légende au survol ;
   l'infobulle de la case dit « vu par … le … », « pas encore vu par … » ou « pas encore montré
   à … ».
+
+## La fiche ménage d'un logement (lot 1 du chantier fiches ménage, 22 décembre 2026)
+
+Spec : `docs/specs/spec-fiches-menage.md` (décisions D1 à D12, trois lots). Maquettes
+validées par Thierry : `https://claude.ai/artifact/HJdhoxHzv5zjP5pWhLmVsH`.
+
+- **Quatre blocs fixes** (D1, D12) : Accès, Déroulé du ménage, Équipements, Mise en place.
+  Chacun un texte (2 000 caractères) et jusqu'à 8 photos avec légende. Chaque bloc se
+  configurera (le contrôle photo, lot 2, se règle DANS le bloc).
+- **Aucun code d'accès** (D2) : aucune colonne, et le bloc Accès porte « N'écrivez pas de
+  code ici ». La phrase est le seul garde-fou sur le texte libre.
+- **Données** : `menage_fiches` (une ligne par compte, bien, bloc) et `menage_fiche_photos`
+  ; `property_id` en TEXT (réf provider), comme `menages`. RLS active, aucun droit client.
+  La borne des 8 photos est tenue EN BASE (trigger `menage_fiche_photos_max`, verrou par
+  bloc), pas seulement par le writer.
+- **Photos** : bucket PRIVÉ `menage-fiches`, URL signées d'une heure. Le chemin est
+  `<uuid>.jpg` seul : un préfixe de compte serait passé dans l'adresse signée remise à la
+  prestataire (trouvé par `tests/fiches-menage.test.js`).
+- **Writer unique** : `lib/cleaning/fiche.js`. Trois issues, jamais deux : `ok`,
+  `refus` (4xx), `panne` (503) — une panne lue comme fiche vide ferait réécrire ce qui existe.
+  Fichier d'abord, ligne ensuite (ligne refusée → fichier retiré) ; au retrait, ligne
+  d'abord, fichier ensuite.
+- **Hôte** (`/api/menages`) : `GET ?action=fiche&bien=`, `POST fiche_texte`, `fiche_photo`,
+  `fiche_photo_retirer`. Session, `menages` read/write, compte délégué, périmètre, bien
+  existant dans le compte. Lu à l'ouverture du volet « Fiches » seulement.
+- **Prestataire** (`/api/menages-public`, `GET ?action=fiche&bien=`) : jeton, personne
+  active, bien dans `property_ids` (vide = tous), bien existant. À tout moment, pas
+  seulement le jour d'un ménage. Ni auteur, ni compte, ni chemin dans la réponse.
+- **Hors ligne** : la PWA garde le texte (`menages-fiches-v1`, lié à une empreinte du jeton)
+  et les photos dans un cache à part (`menages-fiches-photos-v1`) que `apps/menages/sw.js`
+  ne purge pas à ses mises à jour. Rien n'est gardé en aperçu (cadre de l'hôte).
