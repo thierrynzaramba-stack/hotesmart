@@ -1152,7 +1152,8 @@ const fiches = {
   enCours: null,       // rubrique dont un enregistrement / envoi est en vol
   aRetirer: null,      // id de la photo dont le retrait attend sa confirmation
   messages: {},        // { rubrique: { texte, erreur } }
-  quitter: false       // la barre « fermer sans enregistrer » est affichée
+  quitter: false,      // la barre « fermer sans enregistrer » est affichée
+  quitterVers: null    // le logement demandé, si la barre vient d'un changement de logement
 }
 let ficheLecture = 0
 const ficheModifiee = () => Object.keys(fiches.brouillons).length > 0
@@ -1181,8 +1182,9 @@ async function chargerFiche (ref) {
     if (n !== ficheLecture) return
     logger.error('Menages', 'fiche', e)
     // ⚠ Une panne ne se déguise pas en fiche vide : l'hôte réécrirait ce
-    // qui existe déjà.
-    fiches.rubriques = 'panne'
+    // qui existe déjà. Et un REFUS n'est pas une panne : « Réessayer » n'y
+    // changerait rien.
+    fiches.rubriques = (e && (e.status === 403 || e.status === 404)) ? 'refus' : 'panne'
   }
   renderFiches()
 }
@@ -1194,13 +1196,13 @@ function ouvrirFiches () {
   document.body.classList.add('men-volet-ouvert')
   const biens = biensDeFiche()
   const ref = fiches.bien && biens.some(b => String(b.id) === String(fiches.bien)) ? fiches.bien : (biens[0] && String(biens[0].id))
-  if (ref !== fiches.bien || fiches.rubriques === null || fiches.rubriques === 'panne') chargerFiche(ref || null)
+  if (ref !== fiches.bien || fiches.rubriques === null || fiches.rubriques === 'panne' || fiches.rubriques === 'refus') chargerFiche(ref || null)
   else renderFiches()
   $('[data-bind="fermer-fiches"]').focus()
 }
 // `force` : l'hôte a confirmé « fermer sans enregistrer ».
 function fermerFiches (force) {
-  if (!force && ficheModifiee()) { fiches.quitter = true; renderFiches(); return false }
+  if (!force && ficheModifiee()) { fiches.quitter = true; fiches.quitterVers = null; renderFiches(); return false }
   fiches.brouillons = {}; fiches.quitter = false
   $('[data-bind="fiches"]').hidden = true
   $('[data-bind="voile"]').hidden = true
@@ -1247,7 +1249,7 @@ function htmlBlocFiche (rub, contenu, ecrire) {
     </button>`
   if (!ouvert) return `<section class="men-fb__bloc">${tete}</section>`
   const vignettes = photos.map(p => `<figure class="men-fb__photo">
-      <img src="${esc(p.url)}" alt="${esc(p.legende || '')}" loading="lazy">
+      <img ${p.url ? `src="${esc(p.url)}"` : ''} alt="${esc(p.legende || '')}" loading="lazy">
       ${p.legende ? `<figcaption>${esc(p.legende)}</figcaption>` : ''}
       ${ecrire ? `<button type="button" class="men-fb__retirer${fiches.aRetirer === p.id ? ' is-confirmer' : ''}" data-fb-retirer="${esc(p.id)}" data-fb-rub="${rub}"
         aria-label="${esc(t('menages.fiches.retirer'))}">${fiches.aRetirer === p.id ? esc(t('menages.fiches.retirer_confirmer')) : icone('i-close')}</button>` : ''}
@@ -1288,6 +1290,7 @@ function renderFiches () {
   const options = biens.map(b => `<option value="${esc(b.id)}" ${String(b.id) === String(fiches.bien) ? 'selected' : ''}>${esc(b.name || b.id)}</option>`).join('')
   let blocs
   if (fiches.rubriques === null) blocs = `<p class="caption muted">${esc(t('menages.fiches.chargement'))}</p>`
+  else if (fiches.rubriques === 'refus') blocs = `<p class="caption men-fb__err" role="alert">${esc(t('menages.fiches.refus_lecture'))}</p>`
   else if (fiches.rubriques === 'panne') blocs = `<p class="caption men-fb__err" role="alert">${esc(t('menages.fiches.erreur_lecture'))}</p>
       <button type="button" class="btn btn--secondary" data-fb-relire>${esc(t('menages.fiches.reessayer'))}</button>`
   else blocs = RUBRIQUES_FICHE.map(r => htmlBlocFiche(r, fiches.rubriques[r] || { texte: '', photos: [] }, ecrire)).join('')
@@ -1298,7 +1301,7 @@ function renderFiches () {
       <button type="button" class="btn btn--secondary men-fb__danger" data-fb-quitter>${esc(t('menages.fiches.fermer_quand_meme'))}</button>
     </div>` : ''}
     <label class="men-fb__bien"><span class="caption muted">${esc(t('menages.fiches.logement'))}</span>
-      <select data-fb-bien data-aide="menages.fiche-selecteur-logement">${options}</select></label>
+      <select data-fb-bien data-aide="menages.fiche-selecteur-logement" ${fiches.enCours ? 'disabled' : ''}>${options}</select></label>
     <p class="caption muted">${esc(t('menages.fiches.intro'))}</p>
     ${ecrire ? '' : `<p class="caption muted">${esc(t('menages.fiches.lecture_seule'))}</p>`}
     <div class="men-fb__blocs">${blocs}</div>`
@@ -1307,11 +1310,16 @@ function renderFiches () {
 async function enregistrerTexteFiche (rub) {
   if (!(rub in fiches.brouillons) || fiches.enCours) return
   fiches.enCours = rub; fiches.messages[rub] = null; renderFiches()
+  const envoye = fiches.brouillons[rub]
+  const bien = fiches.bien, lecture = ficheLecture
   try {
-    const r = await poster('/api/menages', { action: 'fiche_texte', property_id: fiches.bien, rubrique: rub, texte: fiches.brouillons[rub] })
+    const r = await poster('/api/menages', { action: 'fiche_texte', property_id: bien, rubrique: rub, texte: envoye })
+    if (bien !== fiches.bien || lecture !== ficheLecture || !fiches.rubriques || fiches.rubriques === 'panne') return
     const c = fiches.rubriques[rub] || (fiches.rubriques[rub] = { texte: '', photos: [] })
     c.texte = r.texte; c.maj_le = r.maj_le
-    delete fiches.brouillons[rub]
+    // ⚠ CE QUI A ÉTÉ TAPÉ PENDANT L'ENVOI RESTE UN BROUILLON (constat C3 de la
+    // review) : on n'efface que s'il est encore identique à ce qui est parti.
+    if (fiches.brouillons[rub] === envoye || fiches.brouillons[rub] === r.texte) delete fiches.brouillons[rub]
     fiches.messages[rub] = { texte: t('menages.fiches.enregistre'), erreur: false }
   } catch (e) {
     logger.error('Menages', 'fiche texte', e)
@@ -1323,12 +1331,16 @@ async function enregistrerTexteFiche (rub) {
 async function ajouterPhotoFiche (rub, fichier) {
   if (!fichier || fiches.enCours) return
   fiches.enCours = rub; fiches.messages[rub] = { texte: t('menages.fiches.envoi'), erreur: false }; renderFiches()
+  const bien = fiches.bien, lecture = ficheLecture
   try {
     const blob = await preparerJpeg(fichier)
     const data = await new Promise((ok, ko) => {
       const lr = new FileReader(); lr.onload = () => ok(String(lr.result)); lr.onerror = () => ko(new PhotoRefusee('type')); lr.readAsDataURL(blob)
     })
-    const r = await poster('/api/menages', { action: 'fiche_photo', property_id: fiches.bien, rubrique: rub, data, legende: fiches.legendes[rub] || '' })
+    const r = await poster('/api/menages', { action: 'fiche_photo', property_id: bien, rubrique: rub, data, legende: fiches.legendes[rub] || '' })
+    // ⚠ LA RÉPONSE APPARTIENT AU LOGEMENT QUI L'A ENVOYÉE (constat C4) : si
+    // l'écran a changé de logement entre-temps, il ne l'affiche pas ailleurs.
+    if (bien !== fiches.bien || lecture !== ficheLecture || !fiches.rubriques || fiches.rubriques === 'panne') return
     const c = fiches.rubriques[rub] || (fiches.rubriques[rub] = { texte: '', photos: [] })
     c.photos = [...(c.photos || []), r.photo]
     fiches.legendes[rub] = ''
@@ -1342,8 +1354,10 @@ async function ajouterPhotoFiche (rub, fichier) {
 async function retirerPhotoFiche (rub, id) {
   if (fiches.enCours) return
   fiches.enCours = rub; renderFiches()
+  const bien = fiches.bien, lecture = ficheLecture
   try {
-    await poster('/api/menages', { action: 'fiche_photo_retirer', property_id: fiches.bien, photo_id: id })
+    await poster('/api/menages', { action: 'fiche_photo_retirer', property_id: bien, photo_id: id })
+    if (bien !== fiches.bien || lecture !== ficheLecture || !fiches.rubriques || fiches.rubriques === 'panne') return
     const c = fiches.rubriques[rub]
     if (c) c.photos = (c.photos || []).filter(p => p.id !== id)
     fiches.messages[rub] = null
@@ -1377,12 +1391,15 @@ function brancherFiches () {
       if (fiches.aRetirer === el.dataset.fbRetirer) retirerPhotoFiche(el.dataset.fbRub, el.dataset.fbRetirer)
       else { fiches.aRetirer = el.dataset.fbRetirer; renderFiches() }
     } else if ('fbRelire' in el.dataset) chargerFiche(fiches.bien)
-    else if ('fbRester' in el.dataset) { fiches.quitter = false; renderFiches() }
-    else if ('fbQuitter' in el.dataset) fermerFiches(true)
+    else if ('fbRester' in el.dataset) { fiches.quitter = false; fiches.quitterVers = null; renderFiches() }
+    else if ('fbQuitter' in el.dataset) {
+      // Venue d'un changement de logement, la barre y mène ; sinon elle ferme.
+      if (fiches.quitterVers) { const vers = fiches.quitterVers; fiches.quitterVers = null; chargerFiche(vers) } else fermerFiches(true)
+    }
   })
   vol.addEventListener('input', (ev) => {
     const ta = ev.target.closest('[data-fb-texte]')
-    if (ta && fiches.rubriques && fiches.rubriques !== 'panne') {
+    if (ta && fiches.rubriques && typeof fiches.rubriques === 'object') {
       const rub = ta.dataset.fbTexte
       const enBase = (fiches.rubriques[rub] && fiches.rubriques[rub].texte) || ''
       const avant = rub in fiches.brouillons
@@ -1406,7 +1423,7 @@ function brancherFiches () {
     const sel = ev.target.closest('[data-fb-bien]')
     if (!sel) return
     // ⚠ CHANGER DE LOGEMENT PERDRAIT LE TEXTE TAPÉ : on demande d'abord.
-    if (ficheModifiee()) { sel.value = fiches.bien; fiches.quitter = true; renderFiches(); return }
+    if (ficheModifiee()) { const vers = sel.value; sel.value = fiches.bien; fiches.quitter = true; fiches.quitterVers = vers; renderFiches(); return }
     chargerFiche(sel.value)
   })
 }

@@ -182,10 +182,33 @@ test('retirerPhoto : la ligne d’abord, cloisonnée ; le fichier ensuite ; une 
   assert.deepStrictEqual(ok.gestes.find(g => g.nom === 'remove').args[0], [`${U}/x.jpg`])
 })
 
+test('biensConfies : liaison ACTIVE ou ménage qu’elle porte, bornés par le périmètre du lien ; panne = panne', async () => {
+  const PROF = 'pp'
+  const base = baseEnregistreuse((r) => {
+    if (r.table === 'property_cleaning_providers') return { data: [{ property_id: BIEN }, { property_id: 'HORS' }] }
+    if (r.table === 'menages') return { data: [{ property_id: 'SANSRESA' }] }
+  })
+  const r = await fiche.biensConfies(base.client, { userId: U, profilId: PROF, perimetre: [], depuis: '2026-12-01' })
+  assert.deepStrictEqual(r.refs.sort(), [BIEN, 'HORS', 'SANSRESA'].sort())
+  const l = base.requetes.find(q => q.table === 'property_cleaning_providers')
+  assert.deepStrictEqual([filtre(l, 'user_id'), filtre(l, 'provider_id'), filtre(l, 'active')], [U, PROF, true])
+  const m = base.requetes.find(q => q.table === 'menages')
+  assert.deepStrictEqual([filtre(m, 'user_id'), filtre(m, 'provider_id')], [U, PROF])
+  assert.ok(m.filtres.some(f => f[0] === 'neq' && f[1] === 'status' && f[2] === 'cancelled'), 'un ménage annulé ne confie rien')
+  const borne = await fiche.biensConfies(base.client, { userId: U, profilId: PROF, perimetre: [BIEN], depuis: '2026-12-01' })
+  assert.deepStrictEqual(borne.refs, [BIEN])
+  const panne = baseEnregistreuse((r) => r.table === 'menages' ? { error: { message: 'x' } } : { data: [] })
+  assert.deepStrictEqual(await fiche.biensConfies(panne.client, { userId: U, profilId: PROF, perimetre: [], depuis: '2026-12-01' }), { panne: true })
+  assert.deepStrictEqual(await fiche.biensConfies(base.client, { userId: U, profilId: null, perimetre: [], depuis: '2026-12-01' }), { ok: true, refs: [] })
+})
+
 // ─── 2. La migration, sur un vrai Postgres ──────────────────────────────────
 
+// ⚠ LES DROITS PAR DÉFAUT DE SUPABASE (constat T1 de la review) : sans eux,
+// le contrôle « aucun droit client » serait vert même sans les `revoke`.
 const SOCLE = `
   create role anon; create role authenticated;
+  alter default privileges in schema public grant all on tables to anon, authenticated;
   create schema auth; create table auth.users (id uuid primary key);
   create schema storage;
   create table storage.buckets (id text primary key, name text, public boolean,
@@ -212,6 +235,16 @@ test('la migration s’applique, se rejoue, et le contrôle rend 7 lignes « ok 
   assert.deepStrictEqual(r.rows.map(l => l.etat), Array(7).fill('ok'))
   const b = (await db.query(`select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'menage-fiches'`)).rows[0]
   assert.deepStrictEqual({ ...b, file_size_limit: Number(b.file_size_limit) }, { public: false, file_size_limit: 2097152, allowed_mime_types: ['image/jpeg'] })
+})
+
+test('CONTRE-ÉPREUVE : la même migration SANS ses `revoke` fait dire « DROIT CLIENT » au contrôle', async () => {
+  const { PGlite } = await import('@electric-sql/pglite')
+  const autre = new PGlite()
+  await autre.exec(SOCLE)
+  const sansRevoke = lire('migrations', '2026-12-22-menage-fiches.sql').replace(/revoke all on [\s\S]*?from anon, authenticated;/g, '')
+  await autre.exec(sansRevoke)
+  const r = await autre.query(lire('migrations', '2026-12-22-controle-menage-fiches.sql'))
+  assert.strictEqual(r.rows.find(l => l.point === 'aucun droit client').etat, 'DROIT CLIENT')
 })
 
 test('LA BASE TIENT LA BORNE : une 9e photo dans un bloc est refusée, un autre bloc reste libre', async () => {
@@ -338,6 +371,16 @@ test('HÔTE · le titulaire enregistre un texte : upsert sur son compte, auteur 
   assert.deepStrictEqual({ u: up.charge.user_id, b: up.charge.property_id, par: up.charge.maj_par }, { u: U, b: BIEN, par: U })
 })
 
+test('HÔTE · un membre délégué `menages: write` écrit sur le compte du TITULAIRE, et c’est lui l’auteur', async () => {
+  const { handler, requetes } = hote({ user: MEMBRE, profil: PROFIL_MEMBRE,
+    permissions: { menages: 'write', property_scope: 'all' } })
+  const res = reponse()
+  await handler(post({ action: 'fiche_texte', property_id: BIEN, rubrique: 'acces', texte: 'x' }, { 'x-compte': U }), res)
+  assert.strictEqual(res.code, 200)
+  const up = requetes.find(r => r.op === 'upsert')
+  assert.deepStrictEqual({ u: up.charge.user_id, par: up.charge.maj_par }, { u: U, par: MEMBRE })
+})
+
 test('HÔTE · un fichier qui n’est pas un JPEG : 400 avec son code, rien envoyé', async () => {
   const { handler, gestes } = hote()
   const res = reponse()
@@ -351,9 +394,13 @@ test('HÔTE · un fichier qui n’est pas un JPEG : 400 avec son code, rien envo
 const TOKEN = 'regina-x6w01q'
 function presta ({ token = { user_id: U, property_ids: [BIEN] }, panneToken = false,
                    profil = { id: 'pp', first_name: 'Régina', active: true }, bienExiste = true,
+                   liaisons = [{ property_id: BIEN }], menagesPortes = [], panneLiaisons = false,
                    repondre = () => null } = {}) {
   const base = baseEnregistreuse((r) => {
     if (r.table === 'public_tokens') return panneToken ? { error: { message: 'timeout' } } : { data: token }
+    if (r.table === 'property_cleaning_providers') return panneLiaisons ? { error: { message: 'x' } }
+      : { data: filtre(r, 'provider_id') === 'pp' && filtre(r, 'active') === true ? liaisons : [] }
+    if (r.table === 'menages') return { data: filtre(r, 'provider_id') === 'pp' ? menagesPortes : [] }
     if (r.table === 'profiles') return { data: profil }
     if (r.table === 'properties') return { data: bienExiste && filtre(r, 'user_id') === U ? { provider_property_id: BIEN, name: 'La bulle' } : null }
     return repondre(r) || { data: [] }
@@ -381,6 +428,7 @@ test('PRESTATAIRE · une panne en lisant le jeton : 503 (la PWA ne lit pas « li
 })
 
 test('PRESTATAIRE · un logement qui ne lui est pas confié : 403, rien lu', async () => {
+  // La liaison existe, mais le périmètre du lien est posé ailleurs : il borne.
   const { handler, requetes } = presta({ token: { user_id: U, property_ids: ['999999'] } })
   const res = reponse()
   await handler(reqP(), res)
@@ -414,11 +462,29 @@ test('PRESTATAIRE · la fiche : le texte, les photos signées, le nom du logemen
   assert.strictEqual(res.entetes['cache-control'], 'private, no-store')
 })
 
-test('PRESTATAIRE · un périmètre VIDE vaut tous les logements du compte (règle de bienDansLePerimetre)', async () => {
-  const { handler } = presta({ token: { user_id: U, property_ids: [] } })
+test('PRESTATAIRE · LE TEST QUI COMPTE (constat S1) : un lien « tous les biens » sans liaison ni ménage sur ce logement NE LIT PAS sa fiche', async () => {
+  const { handler, requetes } = presta({ token: { user_id: U, property_ids: [] }, liaisons: [], menagesPortes: [] })
   const res = reponse()
   await handler(reqP(), res)
-  assert.strictEqual(res.code, 200)
+  assert.strictEqual(res.code, 403)
+  assert.ok(!requetes.some(r => r.table.startsWith('menage_fiche')), 'rien lu')
+})
+
+test('PRESTATAIRE · le même lien lit la fiche d’un logement CONFIÉ : par une liaison active, ou par un ménage qu’elle porte', async () => {
+  for (const o of [{ liaisons: [{ property_id: BIEN }] }, { liaisons: [], menagesPortes: [{ property_id: BIEN }] }]) {
+    const { handler } = presta({ token: { user_id: U, property_ids: [] }, ...o })
+    const res = reponse()
+    await handler(reqP(), res)
+    assert.strictEqual(res.code, 200, JSON.stringify(o))
+  }
+})
+
+test('PRESTATAIRE · une panne en lisant ses liaisons : 503, jamais une ouverture', async () => {
+  const { handler, requetes } = presta({ panneLiaisons: true })
+  const res = reponse()
+  await handler(reqP(), res)
+  assert.strictEqual(res.code, 503)
+  assert.ok(!requetes.some(r => r.table.startsWith('menage_fiche')))
 })
 
 // ─── 4. Les écrans ──────────────────────────────────────────────────────────
@@ -446,7 +512,8 @@ test('APP DE LA PRESTATAIRE : deux portes vers la fiche, une vue avec son retour
   const code = sansCommentaires(p)
   assert.match(p, /<section id="fiche-vue"/)
   assert.match(p, /id="fiche-retour"/)
-  assert.ok((code.match(/data-fiche-bien="\$\{echapper\(/g) || []).length >= 2, 'Biens affichés ET la fiche d’un ménage')
+  assert.ok((code.match(/data-fiche-bien="\$\{echapper\(/g) || []).length >= 2, 'la carte « Fiches des logements » ET la fiche d’un ménage')
+  assert.match(p, /id="carte-fiches"/)
   assert.ok(code.includes('action=fiche&bien='), 'la lecture')
   const garder = code.match(/function garderFiche \(bien, fiche\) \{[\s\S]*?\n {2}\}/)[0]
   assert.match(garder, /if \(APERCU\) return/)

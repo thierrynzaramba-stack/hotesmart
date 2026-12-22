@@ -1149,6 +1149,7 @@
   "menages.fiches.chargement": "Cargando…",
   "menages.fiches.erreur_lecture": "No se pudo cargar la ficha.",
   "menages.fiches.reessayer": "Reintentar",
+  "menages.fiches.refus_lecture": "No tiene acceso a esta ficha.",
   "menages.fiches.non_enregistre": "Hay cambios sin guardar.",
   "menages.fiches.rester": "Quedarse",
   "menages.fiches.fermer_quand_meme": "Salir sin guardar",

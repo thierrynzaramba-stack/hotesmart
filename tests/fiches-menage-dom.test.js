@@ -30,7 +30,7 @@ function chargerShared (w, fichier, noms) {
 const REGINA_R1 = { id: 'p-regina', prenom: 'Régina', actif: true,
                     confies: [{ bien: LA_BULLE, office: true, rang: 1 }] }
 
-function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServeur = null, ficheServeur = FICHE, lecturesEnPanne = false, ecrituresEnPanne = false, ecrire = true } = {}) {
+function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServeur = null, ficheServeur = FICHE, lecturesEnPanne = false, lectureRefusee = false, ecrituresEnPanne = false, ecritureRetenue = null, ecrire = true } = {}) {
   const dom = new JSDOM(HTML, { runScripts: 'outside-only',
                                 url: 'https://hotesmart.vercel.app/menages' })
   const w = dom.window
@@ -49,10 +49,13 @@ function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServe
     appels.push({ url: String(url), methode: opts.method || 'GET', corps })
     if (String(url).startsWith('/api/menages?action=fiche')) {
       if (lecturesEnPanne) return { ok: false, status: 503, json: async () => ({ error: 'Service temporairement indisponible' }) }
+      if (lectureRefusee) return { ok: false, status: 403, json: async () => ({ error: 'Logement hors de votre périmètre' }) }
       return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(ficheServeur)) }
     }
     if (String(url) === '/api/menages' && corps && corps.action === 'fiche_texte') {
       if (ecrituresEnPanne) return { ok: false, status: 503, json: async () => ({ error: 'x' }) }
+      // Une réponse RETENUE : le test décide quand elle arrive.
+      if (ecritureRetenue) await ecritureRetenue.promesse
       return { ok: true, status: 200, json: async () => ({ ok: true, texte: corps.texte, maj_le: '2026-12-22T22:00:00Z' }) }
     }
     if (String(url).startsWith('/api/menages?equipe=1')) {
@@ -155,9 +158,23 @@ const cliquer = async (el) => { el.dispatchEvent(new el.ownerDocument.defaultVie
 const taper = async (el, v) => { el.value = v; el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', { bubbles: true })); await souffler() }
 const posts = (ctx) => ctx.appels.filter(a => a.methode === 'POST')
 
+function retenue () { let lacher; const promesse = new Promise(r => { lacher = r }); return { promesse, lacher } }
+
+// ⚠ « RIEN AU CHARGEMENT » N'EST PAS PROUVÉ ICI (constat T2 de la review) :
+// le banc retire `init()`, donc le chargement de la page n'y tourne pas. La
+// garantie vient de la lecture : `chargerFiche` n'a que des appelants de geste
+// (ouverture du volet, changement de logement, « Réessayer », « Quitter »).
+test('LA FICHE N’EST LUE QUE SUR UN GESTE : aucun appel de `chargerFiche` hors du volet', () => {
+  const appelants = [...HTML.matchAll(/chargerFiche\(/g)].map(m => {
+    const avant = HTML.slice(0, m.index)
+    const f = [...avant.matchAll(/\n(?:async )?function (\w+)|\n  (vol|sel|document)\.addEventListener/g)].pop()
+    return f ? (f[1] || f[2]) : '?'
+  })
+  for (const a of appelants) assert.ok(['chargerFiche', 'ouvrirFiches', 'brancherFiches', 'vol', 'sel'].includes(a), 'appelant inattendu : ' + a)
+})
+
 test('OUVRIR : le volet lit la fiche du PREMIER logement, À L’OUVERTURE seulement', async () => {
   const ctx = await page()
-  assert.equal(ctx.appels.filter(a => a.url.includes('action=fiche')).length, 0, 'rien au chargement')
   await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
   assert.equal(ctx.d.querySelector('[data-bind="fiches"]').hidden, false)
   const lus = ctx.appels.filter(a => a.url.includes('action=fiche'))
@@ -233,4 +250,68 @@ test('SANS LE DROIT D’ÉCRIRE : la fiche se lit, sans « Enregistrer », sans 
   assert.equal(ctx.d.querySelector('[data-fb-enregistrer]'), null)
   assert.equal(ctx.d.querySelector('[data-fb-ajouter]'), null)
   assert.equal(ctx.d.querySelector('[data-fb-retirer]'), null)
+})
+
+test('CE QUI EST TAPÉ PENDANT L’ENVOI RESTE (constat C3) : le brouillon plus récent n’est pas effacé', async () => {
+  const r = retenue()
+  const ctx = await page({ ecritureRetenue: r })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await taper(ctx.d.querySelector('[data-fb-texte="acces"]'), 'Version 1')
+  await cliquer(ctx.d.querySelector('[data-fb-enregistrer="acces"]'))
+  await taper(ctx.d.querySelector('[data-fb-texte="acces"]'), 'Version 2, tapée pendant l’envoi')
+  r.lacher(); await souffler()
+  assert.equal(ctx.c.fiches.rubriques.acces.texte, 'Version 1', 'le serveur a reçu la version 1')
+  assert.equal(ctx.c.fiches.brouillons.acces, 'Version 2, tapée pendant l’envoi')
+  assert.equal(ctx.d.querySelector('[data-fb-texte="acces"]').value, 'Version 2, tapée pendant l’envoi')
+  assert.equal(ctx.d.querySelector('[data-fb-enregistrer="acces"]').disabled, false, 'la version 2 reste à enregistrer')
+})
+
+test('PENDANT UN ENVOI, ON NE CHANGE PAS DE LOGEMENT (constat C4) : le sélecteur est éteint', async () => {
+  const r = retenue()
+  const ctx = await page({ ecritureRetenue: r })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await taper(ctx.d.querySelector('[data-fb-texte="acces"]'), 'x')
+  await cliquer(ctx.d.querySelector('[data-fb-enregistrer="acces"]'))
+  assert.equal(ctx.d.querySelector('[data-fb-bien]').disabled, true)
+  r.lacher(); await souffler()
+  assert.equal(ctx.d.querySelector('[data-fb-bien]').disabled, false)
+})
+
+test('UN REFUS N’EST PAS UNE PANNE : le message le dit, sans « Réessayer »', async () => {
+  const ctx = await page({ lectureRefusee: true })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  assert.match(ctx.d.querySelector('[data-bind="fiches-corps"]').textContent, /menages\.fiches\.refus_lecture/)
+  assert.equal(ctx.d.querySelector('[data-fb-relire]'), null)
+  assert.equal(ctx.d.querySelectorAll('[data-fb-ouvrir]').length, 0)
+})
+
+test('« QUITTER SANS ENREGISTRER » APRÈS UN CHANGEMENT DE LOGEMENT mène au logement demandé, volet ouvert', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await taper(ctx.d.querySelector('[data-fb-texte="acces"]'), 'Abandonné')
+  const sel = ctx.d.querySelector('[data-fb-bien]')
+  sel.value = CDV23
+  sel.dispatchEvent(new ctx.w.Event('change', { bubbles: true })); await souffler()
+  await cliquer(ctx.d.querySelector('[data-fb-quitter]'))
+  assert.equal(ctx.d.querySelector('[data-bind="fiches"]').hidden, false)
+  const lus = ctx.appels.filter(a => a.url.includes('action=fiche')).map(a => a.url)
+  assert.deepEqual(lus, ['/api/menages?action=fiche&bien=' + LA_BULLE, '/api/menages?action=fiche&bien=' + CDV23])
+  assert.equal(ctx.d.querySelector('[data-fb-bien]').value, CDV23)
+  assert.equal(Object.keys(ctx.c.fiches.brouillons).length, 0, 'le brouillon abandonné ne suit pas')
+})
+
+test('UN TEXTE PIÉGÉ RESTE DU TEXTE (constat T5) : ni balise ni script dans le volet de l’hôte', async () => {
+  const piege = '</textarea><img src=x onerror="globalThis.__pwn=1"><b>gras</b>'
+  const ficheServeur = JSON.parse(JSON.stringify(FICHE))
+  ficheServeur.rubriques.acces.texte = piege
+  ficheServeur.rubriques.acces.photos[0].legende = '"><img src=y onerror="globalThis.__pwn=2">'
+  const ctx = await page({ ficheServeur })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  assert.equal(ctx.d.querySelector('[data-fb-texte="acces"]').value, piege)
+  assert.equal(ctx.d.querySelector('[data-bind="fiches-corps"] img[src="x"]'), null)
+  assert.equal(ctx.d.querySelector('[data-bind="fiches-corps"] img[src="y"]'), null)
+  const corps = ctx.d.querySelector('[data-bind="fiches-corps"]')
+  assert.equal([...corps.querySelectorAll('b')].filter(b => b.textContent === 'gras').length, 0, 'aucune balise venue du texte')
+  assert.equal(corps.querySelectorAll('img').length, 1, 'la seule image est la photo')
+  assert.equal(ctx.w.__pwn, undefined)
 })

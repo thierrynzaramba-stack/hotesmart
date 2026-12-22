@@ -408,7 +408,15 @@ test('sa liste : ce qu\'on LUI propose reste (elle n\'en est pas porteuse) — e
   const lectures = preparerListe({ menages: [MENAGE({ booking_id: 'b1', departure_date: DEP_4,
     provider_id: TIPHAINE, proposee_a: [SOPHIA] })] })
   assert.deepStrictEqual(await lireSaListe(), ['b1'])
-  assert.ok(!lectures.some(a => a.table === 'property_cleaning_providers'), 'aucune lecture des liaisons de plus')
+  // ⚠ UNE LECTURE DES LIAISONS EXISTE DEPUIS LE LOT 1 DES FICHES MÉNAGE, et
+  // elle n'est pas celle de la règle : `biensConfies` lit SES liaisons actives
+  // (provider_id = elle) pour la carte « Fiches des logements », une fois par
+  // planning. On l'isole par sa forme exacte, et la règle des rangs, elle, ne
+  // doit toujours rien lire.
+  const liaisons = lectures.filter(a => a.table === 'property_cleaning_providers')
+  const deLaFiche = (a) => a.colonnes === 'property_id' && a.f.provider_id === SOPHIA && a.f.active === true && a.f.user_id === U
+  assert.strictEqual(liaisons.filter(deLaFiche).length, 1, 'la lecture des fiches, une fois')
+  assert.ok(!liaisons.some(a => !deLaFiche(a)), 'aucune lecture des liaisons de plus')
 })
 
 test('sa liste, AVANT la fenêtre : un ménage dont le moteur posera le tour du dessus à J-7 n\'y est pas encore', async () => {

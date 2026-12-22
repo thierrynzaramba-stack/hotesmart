@@ -104,22 +104,38 @@ dessous. Chaque rubrique a son propre bouton « Enregistrer ».
 
 Dans son app (`apps/menages/public.html`) :
 
-- un bouton **« Fiche du logement »** sur la bulle de chaque logement qui lui
-  est confié ;
+- une carte **« Fiches des logements »**, qui liste les logements qui lui sont
+  confiés ;
+- un bouton **« Fiche du logement »** dans la fiche de chacun de ses ménages ;
 - la fiche s'ouvre en plein écran, avec les quatre rubriques repliables et les
   photos agrandissables au toucher.
 
-Elle voit la fiche **des logements de son périmètre** (`public_tokens.property_ids`),
-à tout moment, et pas seulement le jour d'un ménage : une remplaçante doit
-pouvoir se préparer avant.
+Elle voit la fiche **des logements qui lui sont confiés**, à tout moment, et pas
+seulement le jour d'un ménage : une remplaçante doit pouvoir se préparer avant.
+
+⚠ **« Confié » n'est PAS le périmètre du lien** (constat S1 de la review du
+23 décembre 2026). `public_tokens.property_ids` vide veut dire « tous les
+logements du compte » : s'en servir aurait ouvert à une prestataire la fiche
+— l'entrée du logement — de biens où elle ne travaille pas. Un logement est
+confié quand elle y a une **liaison active** (`property_cleaning_providers`)
+ou qu'elle y **porte un ménage** non annulé depuis 14 jours ou à venir ; le
+périmètre du lien, s'il est posé, borne en plus. Une seule règle :
+`biensConfies` (`lib/cleaning/fiche.js`), lue par la fiche ET par le planning,
+qui sert la liste de la carte (`fiches`, `null` sur panne).
 
 **Hors ligne.** Elle doit pouvoir lire la fiche dans un logement sans réseau :
 
-- le texte est gardé sur le téléphone ;
-- les photos déjà vues le sont aussi.
+- le texte est gardé sur le téléphone, avec la liste de la carte ;
+- les photos déjà vues le sont aussi, dans un cache à part que le service
+  worker ne vide pas à chaque version.
 
 Cette mise en cache est permise : la fiche ne porte aucun code (D2, et
-CLAUDE.md « chargement rapide », point 3).
+CLAUDE.md « chargement rapide », point 3). ⚠ **Mais elle s'efface**
+(constat S2) : en ligne, la fiche se relit au serveur avant tout affichage (la
+copie gardée ne sert que sans réseau) ; un refus (403, 404) efface ce
+logement ; un lien invalide (401) ou un autre lien sur le même téléphone efface
+tout ; un logement absent de la liste servie par le planning est oublié. Une
+panne n'efface rien. En aperçu (le cadre de l'hôte), rien n'est gardé.
 
 ### 3.4 Données
 
@@ -128,7 +144,7 @@ CLAUDE.md « chargement rapide », point 3).
 | `menage_fiches` | `user_id`, `property_id` (texte, réf provider, comme `menages`), `rubrique` (`acces` · `deroule` · `equipements` · `mise_en_place`), `texte`, `maj_le`, `maj_par` | Une ligne par logement et par rubrique ; unique (`user_id`, `property_id`, `rubrique`). |
 | `menage_fiche_photos` | `id`, `user_id`, `property_id`, `rubrique`, `chemin`, `legende`, `ordre`, `cree_le` | Les photos d'une rubrique. |
 
-**Writer unique** : `lib/menages/fiche.js`, appelé par un seul endpoint côté
+**Writer unique** : `lib/cleaning/fiche.js`, appelé par un seul endpoint côté
 hôte (garde `requirePermission`, domaine `menages`, niveau `write`, compte
 délégué accepté). **RLS active** sur les deux tables.
 
@@ -182,8 +198,8 @@ et des URL signées.
   « La fiche ménage d'un logement ». Elle dit quoi mettre dans chaque rubrique
   et rappelle qu'on n'y écrit pas de code.
 - **Repères** : `menages.bouton-fiches`, `menages.fiche-selecteur-logement`,
-  `menages.fiche-rubrique` (clé = rubrique), `menages.fiche-ajouter-photo`,
-  `menages.fiche-enregistrer`.
+  et, avec la rubrique pour clé, `menages.fiche-bloc`, `menages.fiche-texte`,
+  `menages.fiche-ajouter-photo`, `menages.fiche-enregistrer`.
 
 ---
 
@@ -340,18 +356,25 @@ Il ne reste aucune question avant le code.
   - Un membre en lecture seule lit la fiche sans pouvoir la modifier, et le
     serveur refuse ses écritures.
 - **Prestataire** (`apps/menages/public.html`) :
-  - Deux portes mènent à la fiche : « Biens affichés » et la fiche d'un
-    ménage. La vue a son retour, ses blocs repliables, et les photos
-    s'agrandissent au toucher.
-  - Hors ligne, elle relit la dernière fiche gardée. Rien n'est gardé en
-    aperçu.
+  - Deux portes mènent à la fiche : la carte « Fiches des logements » et la
+    fiche d'un ménage. La vue a son retour, ses blocs repliables, et les
+    photos s'agrandissent au toucher.
+  - Hors ligne, elle relit la dernière fiche gardée, carte comprise. Ce qui
+    est gardé s'efface selon les règles du §3.3. Rien n'est gardé en aperçu.
 - **Guide et repères** :
   - `pages/guide.html` porte une sous-section « La fiche ménage d'un
     logement » (section Ménages), avec un `data-repere` par étape, et un
     passage « La fiche du logement » dans la section 11.
   - `shared/aide/reperes/menages.json` reçoit 6 repères.
-- **Tests** : `tests/fiches-menage.test.js` contient 33 tests. Ils couvrent le
-  module, la migration sur PGlite, les deux endpoints et les écrans.
+- **Tests** :
+  - `tests/fiches-menage.test.js` (38) : le module dont `biensConfies`, la
+    migration sur PGlite avec les droits par défaut de Supabase, les deux
+    endpoints (délégation, périmètre confié), et le balisage des écrans ;
+  - `tests/fiches-menage-dom.test.js` (13) : le volet de l'hôte, exécuté
+    dans jsdom, texte piégé compris ;
+  - `tests/fiches-menage-pwa-dom.test.js` (10) : la logique de l'app de la
+    prestataire, exécutée dans jsdom — affichage échappé, hors ligne,
+    effacements, aperçu.
 
 ### Migration
 

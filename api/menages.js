@@ -909,21 +909,6 @@ async function fichePrestataire (req, res, garde, userId, profilId) {
   })
 }
 
-// ===== LA NOTE POUR LA PRESTATAIRE (fiche menage V5, etape 3) =====
-//
-// ⚠ LA FONCTION QUE LA V5 NE DEVAIT PAS PERDRE. L'ancien ecran l'ecrivait
-// DEPUIS LE NAVIGATEUR (upsert `menage_comments` + INSERT `menage_events` en
-// boucle, sous RLS) : deux writers de plus cote client, dont un JOURNAL de
-// notifications. Ici, le serveur fait les deux, derriere ses gardes — et le
-// contenu du fil vient du COEUR, jamais du corps de la requete : sans cela,
-// un appel force ecrirait n'importe quel nom de voyageur dans l'ecran de la
-// prestataire.
-//
-// ⚠ DEUX DROITS, DEUX EFFETS. `menages: write` enregistre la note. La
-// TRANSMETTRE exige de lire `public_tokens`, qui est sous `prestataires:
-// read` : un membre qui ne l'a pas enregistre bien sa note, mais elle ne
-// part pas — et la reponse le DIT (`transmise: false`), sinon l'ecran
-// afficherait un succes complet pour une note que personne ne lira.
 // ─── La fiche ménage d'un logement (spec docs/specs/spec-fiches-menage.md §3) ─
 // Writer unique : lib/cleaning/fiche.js. Ici, les GARDES seulement :
 //   - session, puis `menages` (lecture pour lire, écriture pour écrire), compte
@@ -1005,6 +990,21 @@ async function ecrireFiche (req, res, action) {
   return repondreFiche(res, r, { ok: true })
 }
 
+// ===== LA NOTE POUR LA PRESTATAIRE (fiche menage V5, etape 3) =====
+//
+// ⚠ LA FONCTION QUE LA V5 NE DEVAIT PAS PERDRE. L'ancien ecran l'ecrivait
+// DEPUIS LE NAVIGATEUR (upsert `menage_comments` + INSERT `menage_events` en
+// boucle, sous RLS) : deux writers de plus cote client, dont un JOURNAL de
+// notifications. Ici, le serveur fait les deux, derriere ses gardes — et le
+// contenu du fil vient du COEUR, jamais du corps de la requete : sans cela,
+// un appel force ecrirait n'importe quel nom de voyageur dans l'ecran de la
+// prestataire.
+//
+// ⚠ DEUX DROITS, DEUX EFFETS. `menages: write` enregistre la note. La
+// TRANSMETTRE exige de lire `public_tokens`, qui est sous `prestataires:
+// read` : un membre qui ne l'a pas enregistre bien sa note, mais elle ne
+// part pas — et la reponse le DIT (`transmise: false`), sinon l'ecran
+// afficherait un succes complet pour une note que personne ne lira.
 async function ecrireNote (req, res) {
   const appelant = await verifierSession(req, res)
   if (!appelant) return

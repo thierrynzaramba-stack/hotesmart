@@ -863,7 +863,7 @@
     .fiche-lien { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px;
                   border: 1.5px solid var(--info); border-radius: var(--radius-pill); background: var(--surface);
                   color: var(--info); font-family: var(--font); font-size: 13px; font-weight: var(--fw-semibold); cursor: pointer; }
-    .filter-ligne { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .fiches-liste { display: flex; flex-wrap: wrap; gap: 8px; }
     .modal-fiche { margin: 12px 0 0; }
     .avis-trad { margin-top: 6px; font-size: 12px; color: var(--muted); }
     .avis-trad-bascule { background: none; border: 0; padding: 0; color: inherit; font: inherit;
@@ -1267,6 +1267,14 @@
           <div id="filter-list">
             <div style="font-size:11px;color:var(--text2)">Chargement...</div>
           </div>
+        </div>
+
+        <!-- Les fiches des logements qui lui sont CONFIÉS (spec fiches-menage
+             §3.3) : liste servie par le planning, ou, sans réseau au
+             démarrage, celle gardée sur le téléphone. -->
+        <div class="dispo-carte" id="carte-fiches" style="display:none">
+          <div class="filter-title">Fiches des logements</div>
+          <div class="fiches-liste" id="fiches-liste"></div>
         </div>
 
         <div class="avis-etat" id="dispo-etat">Chargement…</div>
@@ -2089,9 +2097,14 @@ if ("serviceWorker" in navigator && !APERCU) {
       // Pas de reseau au demarrage : mode degraded, on reste avec le cache
       console.warn('[Init] Hors ligne, mode degraded')
       if (!silencieux) document.getElementById('presta-label').textContent = '(Hors ligne — donnees en cache)'
+      // Les fiches gardées restent atteignables sans réseau (constat C1).
+      if (!silencieux) peindreCarteFiches(lireGarde().liste)
       return { ok: false, reseau: true }
     }
     if (!res.ok) {
+      // ⚠ UN LIEN INVALIDE OUBLIE LES FICHES GARDÉES (constat S2) : le lien a
+      // pu être régénéré parce que le téléphone est perdu.
+      if (res.status === 401) oublierFiches(null)
       if (silencieux) { console.warn('[Menages] rechargement impossible', res.status); return { ok: false, statut: res.status } }
       document.querySelector('.content').innerHTML = '<div style="text-align:center;padding:40px;color:var(--text2)">❌ Token invalide</div>'
       return { ok: false, statut: res.status }
@@ -2100,6 +2113,8 @@ if ("serviceWorker" in navigator && !APERCU) {
     // L'état des notifications que le serveur connaît (PWA lot 3) — `null` si
     // le GET ne le porte pas (déploiement d'avant le lot).
     pushServeur = data.push && typeof data.push === 'object' ? data.push : null
+    // Les fiches qu'elle peut lire (spec fiches-menage §3.3).
+    appliquerFichesDuServeur(data.fiches)
 
     document.getElementById('presta-label').textContent = data.label || 'Planning ménages'
     visibilityDays = data.visibility_days || 30
@@ -2269,17 +2284,11 @@ if ("serviceWorker" in navigator && !APERCU) {
     // ⚠ LE `<label>` PORTE TOUTE LA LIGNE, l'`<input>` vit dedans. Un `for=` sur
     // un libelle a cote laissait la case comme seule cible reelle : 18 px de
     // large, au pouce. Meme geste que les cases de `.dispo-pastille`.
-    // ⚠ LA FICHE DU LOGEMENT À CÔTÉ DE CHAQUE BIEN (spec fiches-menage §3.3) :
-    // elle la lit à tout moment, pas seulement le jour d'un ménage — une
-    // remplaçante doit pouvoir se préparer avant.
     list.innerHTML = properties.map(p => `
-      <div class="filter-ligne">
-        <label class="filter-item">
-          <input type="checkbox" id="filter-${echapper(p.id)}" ${activeProps.has(p.id) ? 'checked' : ''}>
-          <span class="filter-label">${echapper(p.name)}</span>
-        </label>
-        <button type="button" class="fiche-lien" data-fiche-bien="${echapper(p.id)}">Fiche du logement</button>
-      </div>
+      <label class="filter-item">
+        <input type="checkbox" id="filter-${echapper(p.id)}" ${activeProps.has(p.id) ? 'checked' : ''}>
+        <span class="filter-label">${echapper(p.name)}</span>
+      </label>
     `).join('')
     properties.forEach(p => {
       document.getElementById(`filter-${p.id}`).addEventListener('change', (e) => {
@@ -3798,21 +3807,84 @@ if ("serviceWorker" in navigator && !APERCU) {
   // ⚠ LA FICHE GARDÉE EST LIÉE AU LIEN QUI L'A LUE : sur un téléphone partagé,
   // une autre prestataire n'hérite pas de celle d'une collègue. Une empreinte
   // du jeton, pas le jeton (il est déjà gardé ailleurs, une fois suffit).
+  // (Les 12 derniers caractères du jeton : une étiquette, pas un secret — le
+  // jeton entier est déjà gardé par cette page.)
   const porteurFiches = () => String(currentToken || '').slice(-12)
-  function fichesGardees () {
-    try {
-      const o = JSON.parse(localStorage.getItem(LS_FICHES) || 'null')
-      return o && o.porteur === porteurFiches() ? (o.fiches || {}) : {}
-    } catch (e) { return {} }
+  const idsPhotosFiche = (fiche) => ORDRE_FICHE.flatMap(r => ((fiche && fiche.rubriques && fiche.rubriques[r] && fiche.rubriques[r].photos) || []).map(p => p.id))
+  // { porteur, liste: [{ id, nom }], fiches: { <bien>: fiche sans adresses } }
+  // ⚠ CE QUI EST GARDÉ POUR UN AUTRE LIEN EST EFFACÉ, photos comprises : sur
+  // un téléphone passé d'une prestataire à une autre, rien ne se transmet.
+  function lireGarde () {
+    const vide = { porteur: porteurFiches(), liste: [], fiches: {} }
+    // Sans jeton encore lu, on ne juge rien (et on n'efface rien).
+    if (!currentToken) return vide
+    let o = null
+    try { o = JSON.parse(localStorage.getItem(LS_FICHES) || 'null') } catch (e) { o = null }
+    if (o && o.porteur && o.porteur !== porteurFiches()) { oublierFiches(null); return vide }
+    return o && o.porteur === porteurFiches() ? { ...vide, ...o } : vide
   }
+  function ecrireGarde (o) {
+    if (APERCU) return
+    try { localStorage.setItem(LS_FICHES, JSON.stringify(o)) } catch (e) { /* plein : lisible en ligne */ }
+  }
+  const fichesGardees = () => lireGarde().fiches || {}
   function garderFiche (bien, fiche) {
     if (APERCU) return
-    try {
-      const f = fichesGardees(); f[bien] = fiche
-      localStorage.setItem(LS_FICHES, JSON.stringify({ porteur: porteurFiches(), fiches: f }))
-    } catch (e) { /* stockage plein : la fiche reste lisible en ligne */ }
+    const o = lireGarde(); o.fiches[bien] = fiche; ecrireGarde(o)
   }
-  const idsPhotosFiche = (fiche) => ORDRE_FICHE.flatMap(r => ((fiche && fiche.rubriques && fiche.rubriques[r] && fiche.rubriques[r].photos) || []).map(p => p.id))
+  // ⚠ OUBLIER, C'EST LE TEXTE ET LES PHOTOS (constat S2 de la review) : un
+  // logement qui ne lui est plus confié ne se relit pas hors ligne, et les
+  // photos de l'emplacement des clés ne restent pas sur le téléphone.
+  // `null` = tout (lien invalide, ou autre lien sur ce téléphone).
+  async function oublierFiches (biens) {
+    if (APERCU) return
+    let ids = []
+    if (biens === null) {
+      try { localStorage.removeItem(LS_FICHES) } catch (e) {}
+    } else {
+      let o = null
+      try { o = JSON.parse(localStorage.getItem(LS_FICHES) || 'null') } catch (e) { o = null }
+      if (o && o.fiches) {
+        for (const b of biens) { ids = ids.concat(idsPhotosFiche(o.fiches[b])); delete o.fiches[b] }
+        try { localStorage.setItem(LS_FICHES, JSON.stringify(o)) } catch (e) {}
+      }
+    }
+    if (!('caches' in window)) return
+    try {
+      if (biens === null) await caches.delete(CACHE_PHOTOS_FICHE)
+      else if (ids.length) { const c = await caches.open(CACHE_PHOTOS_FICHE); for (const id of ids) await c.delete('/__fiche-photo/' + id) }
+    } catch (e) { console.warn('[Fiche] photos non effacées', e) }
+  }
+
+  // La carte « Fiches des logements ».
+  function peindreCarteFiches (liste) {
+    const carte = document.getElementById('carte-fiches')
+    if (!carte) return
+    const l = Array.isArray(liste) ? liste : []
+    carte.style.display = l.length ? '' : 'none'
+    document.getElementById('fiches-liste').innerHTML = l.map(f =>
+      `<button type="button" class="fiche-lien" data-fiche-bien="${echapper(f.id)}">${echapper(f.nom || f.id)}</button>`).join('')
+  }
+  // La liste du planning : `null` = le serveur n'a pas pu la lire, on garde ce
+  // qu'on avait. Un tableau fait foi : ce qui n'y est plus est OUBLIÉ.
+  function appliquerFichesDuServeur (liste) {
+    if (!Array.isArray(liste)) { peindreCarteFiches(lireGarde().liste); return }
+    const o = lireGarde()
+    const confies = new Set(liste.map(f => String(f.id)))
+    const retires = Object.keys(o.fiches || {}).filter(b => !confies.has(b))
+    o.liste = liste.map(f => ({ id: String(f.id), nom: String(f.nom || '') }))
+    for (const b of retires) delete o.fiches[b]
+    if (retires.length) {
+      // Les photos des fiches retirées d'abord (leur liste est dans l'ancienne copie).
+      const avant = fichesGardees()
+      const ids = retires.flatMap(b => idsPhotosFiche(avant[b]))
+      if (!APERCU && ids.length && 'caches' in window) {
+        caches.open(CACHE_PHOTOS_FICHE).then(c => Promise.all(ids.map(id => c.delete('/__fiche-photo/' + id)))).catch(() => {})
+      }
+    }
+    ecrireGarde(o)
+    peindreCarteFiches(o.liste)
+  }
 
   // Les photos, une par une, dans le cache à part ; celles que l'hôte a
   // retirées de CE logement en sortent. Un échec ne casse rien : en ligne,
@@ -3844,8 +3916,11 @@ if ("serviceWorker" in navigator && !APERCU) {
     const n = ficheEnCours.lecture + 1
     ficheEnCours = { bien, lecture: n, ouverts: new Set(), photos: {} }
     const gardee = fichesGardees()[bien] || null
-    peindreFiche(gardee, gardee ? 'garde' : 'chargement')
+    // ⚠ EN LIGNE, LE SERVEUR D'ABORD (constat S2) : la copie gardée ne
+    // s'affiche que sans réseau, jamais avant la réponse — sinon un logement
+    // retiré se relirait le temps qu'elle arrive.
     if (!navigator.onLine) { peindreFiche(gardee, gardee ? 'hors_ligne' : 'hors_ligne_vide'); return }
+    peindreFiche(null, 'chargement')
     try {
       const res = await fetch(`/api/menages-public?action=fiche&bien=${encodeURIComponent(bien)}&token=${currentToken}`)
       if (n !== ficheEnCours.lecture) return
@@ -3866,8 +3941,9 @@ if ("serviceWorker" in navigator && !APERCU) {
       if (n !== ficheEnCours.lecture) return
       console.warn('[Fiche] lecture impossible', e)
       // ⚠ UN REFUS N'EST PAS UNE PANNE : un logement qui ne lui est plus confié
-      // ne se lit plus, même depuis ce qu'elle avait gardé.
-      if (e.status === 401 || e.status === 403 || e.status === 404) peindreFiche(null, 'refus')
+      // ne se lit plus, et ce qu'elle en avait gardé est effacé du téléphone.
+      if (e.status === 401) { oublierFiches(null); peindreFiche(null, 'refus') }
+      else if (e.status === 403 || e.status === 404) { oublierFiches([bien]); peindreFiche(null, 'refus') }
       else peindreFiche(gardee, gardee ? 'hors_ligne' : 'panne')
     }
   }
@@ -6091,7 +6167,8 @@ if ("serviceWorker" in navigator && !APERCU) {
     avisOuvert = false
     renderEnteteRatio(null)
     majPorteAvis()
-    montrerCalendrier()
+    // Elle lit une fiche : on ne l'en sort pas pour une porte qui se ferme.
+    if (!vueFiche) montrerCalendrier()
   }
 
   function renderAvis (data) {

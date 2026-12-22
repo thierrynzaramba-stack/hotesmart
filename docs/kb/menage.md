@@ -5624,8 +5624,21 @@ validées par Thierry : `https://claude.ai/artifact/HJdhoxHzv5zjP5pWhLmVsH`.
   `fiche_photo_retirer`. Session, `menages` read/write, compte délégué, périmètre, bien
   existant dans le compte. Lu à l'ouverture du volet « Fiches » seulement.
 - **Prestataire** (`/api/menages-public`, `GET ?action=fiche&bien=`) : jeton, personne
-  active, bien dans `property_ids` (vide = tous), bien existant. À tout moment, pas
-  seulement le jour d'un ménage. Ni auteur, ni compte, ni chemin dans la réponse.
-- **Hors ligne** : la PWA garde le texte (`menages-fiches-v1`, lié à une empreinte du jeton)
-  et les photos dans un cache à part (`menages-fiches-photos-v1`) que `apps/menages/sw.js`
-  ne purge pas à ses mises à jour. Rien n'est gardé en aperçu (cadre de l'hôte).
+  active, bien CONFIÉ, bien existant. À tout moment, pas seulement le jour d'un ménage. Ni
+  auteur, ni compte, ni chemin dans la réponse.
+- ⚠ **Confié n'est pas le périmètre du lien** (review du 23 décembre 2026, constat S1).
+  `property_ids` vide veut dire « tous les biens » : la première version ouvrait ainsi
+  l'entrée de logements où elle ne travaille pas. Règle unique, `biensConfies` : liaison
+  active, OU ménage non annulé qu'elle porte depuis 14 jours ou à venir ; le périmètre du
+  lien, s'il est posé, borne en plus. Le planning la lit aussi et sert `fiches` (la liste
+  de la carte « Fiches des logements » ; `null` sur panne, jamais une liste vide).
+- **Hors ligne** : la PWA garde le texte et la liste (`menages-fiches-v1`, lié à une
+  empreinte du jeton) et les photos dans un cache à part (`menages-fiches-photos-v1`) que
+  `apps/menages/sw.js` ne purge pas à ses mises à jour. Rien n'est gardé en aperçu.
+- ⚠ **Ce qui est gardé s'efface** (constat S2) : en ligne, la fiche se relit au serveur
+  AVANT tout affichage — la copie ne sert que sans réseau ; 403/404 efface ce logement,
+  401 ou un autre jeton efface tout, un logement sorti de `fiches` est oublié ; une panne
+  n'efface rien. Tenu par `tests/fiches-menage-pwa-dom.test.js`, qui EXÉCUTE le bloc de
+  la PWA dans jsdom : les tests par expression régulière avaient laissé passer S2.
+- **Suppression de compte** : les photos du bucket restent (dette 171). `menage_fiche_photos`
+  part en cascade, donc une purge doit lire les `chemin` avant `deleteUser`.

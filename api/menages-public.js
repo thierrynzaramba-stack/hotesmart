@@ -700,6 +700,12 @@ module.exports = async function handler(req, res) {
     // la page dira « on ne sait pas », pas « pas abonnée ».
     const pushLu = abosPresta.lister({ profilId: profilPresta.id, db: supabase })
       .catch(() => ({ ok: false, motif: 'lecture_impossible' }))
+    // Les logements dont elle peut lire la FICHE (spec fiches-menage §3.3) :
+    // la même règle que `ficheDuLogement`, lue en parallèle. Une panne rend
+    // `null` — l'app garde alors ce qu'elle avait, sans rien effacer.
+    const confiesLu = fiche.biensConfies(supabase, { userId, profilId: profilPresta.id,
+      perimetre: tokenData.property_ids || [], depuis: jourMoins(todayInParis(), JOURS_PASSES_FICHE) })
+      .catch(() => ({ panne: true }))
 
     // Biens du prestataire : lecture de la table `properties` (dual-provider,
     // ZERO appel Beds24). Cle universelle = provider_property_id, deja utilisee par
@@ -1199,6 +1205,7 @@ module.exports = async function handler(req, res) {
     }
 
     const push = etatPush(await pushLu)
+    const confies = await confiesLu
     return res.json({
       push,
       bookings: allBookings, label: tokenData.label,
@@ -1223,6 +1230,10 @@ module.exports = async function handler(req, res) {
       // `properties` est DEJA filtre par `allowedIds` plus haut, donc aucun
       // bien hors de son perimetre ne peut sortir par ici.
       biens: properties.map(p => ({ id: p.id, nom: p.name, photo: p.photo })),
+      // Les fiches qu'elle peut lire : id et nom seulement. `null` = on ne sait
+      // pas (panne), ce qui n'est pas « aucune ».
+      fiches: confies.panne ? null
+        : confies.refs.filter(r => propNameById[r]).map(r => ({ id: r, nom: propNameById[r] })),
       comments, events: eventsData || [],
       done: doneList,
       // Le statut de chaque menage assigne : `offered` = a confirmer (suppleant),
@@ -1893,6 +1904,13 @@ async function nomDuBien (userId, propertyId) {
 // remplaçante doit pouvoir se préparer avant (spec §3.3).
 // ⚠ La réponse ne porte ni qui a écrit, ni le compte : le texte, les photos
 // signées pour une heure, et la date de mise à jour.
+// La fenêtre du « ménage qu'elle porte » : celle du planning (14 jours passés).
+const JOURS_PASSES_FICHE = 14
+function jourMoins (iso, n) {
+  const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - n)
+  return d.toISOString().slice(0, 10)
+}
+
 async function ficheDuLogement (req, res, token) {
   const { data: pt, error } = await supabase.from('public_tokens')
     .select('user_id, property_ids').eq('token', token).maybeSingle()
@@ -1906,8 +1924,13 @@ async function ficheDuLogement (req, res, token) {
 
   const bien = String(req.query.bien || '').trim()
   if (!bien || bien.length > 64) return res.status(400).json({ error: 'Logement requis' })
-  const ids = (pt.property_ids || []).map(String)
-  if (ids.length && !ids.includes(bien)) {
+  // ⚠ CONFIÉ, PAS SEULEMENT DANS LE PÉRIMÈTRE DU LIEN (constat S1 de la
+  // review) : voir `biensConfies`. Un lien en portée « tous les biens » ne lit
+  // pas pour autant la fiche Accès de tous les logements du compte.
+  const confies = await fiche.biensConfies(supabase, { userId: pt.user_id, profilId: porteur.profil.id,
+    perimetre: pt.property_ids || [], depuis: jourMoins(todayInParis(), JOURS_PASSES_FICHE) })
+  if (confies.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
+  if (!confies.refs.includes(bien)) {
     return res.status(403).json({ error: 'Ce logement ne vous est pas confié' })
   }
   const b = await fiche.bienDuCompte(supabase, { userId: pt.user_id, propertyId: bien })

@@ -1149,6 +1149,7 @@
   "menages.fiches.chargement": "Chargement…",
   "menages.fiches.erreur_lecture": "La fiche n’a pas pu être lue.",
   "menages.fiches.reessayer": "Réessayer",
+  "menages.fiches.refus_lecture": "Cette fiche ne vous est pas accessible.",
   "menages.fiches.non_enregistre": "Des changements ne sont pas enregistrés.",
   "menages.fiches.rester": "Rester",
   "menages.fiches.fermer_quand_meme": "Quitter sans enregistrer",
