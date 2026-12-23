@@ -30,7 +30,7 @@
     },
     {
       "id": "menages.fiche-ajouter-photo",
-      "libelle": "le bouton « Ajouter une photo » (ou « Joindre une photo ») d'une étape de la fiche",
+      "libelle": "le bouton « Joindre une photo », dans la carte d'une nouvelle étape de la fiche",
       "cle": "bloc"
     },
     {

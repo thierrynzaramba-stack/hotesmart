@@ -37,7 +37,7 @@ function chargerShared (w, fichier, noms) {
 const REGINA_R1 = { id: 'p-regina', prenom: 'Régina', actif: true,
                     confies: [{ bien: LA_BULLE, office: true, rang: 1 }] }
 
-function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServeur = null, ficheServeur = FICHE, lecturesEnPanne = false, lectureRefusee = false, ecrituresEnPanne = false, ecritureRetenue = null, ecrire = true } = {}) {
+function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServeur = null, ficheServeur = FICHE, lecturesEnPanne = false, lectureRefusee = false, ecrituresEnPanne = false, ecritureRetenue = null, refusEcriture = null, ecrire = true } = {}) {
   const dom = new JSDOM(HTML, { runScripts: 'outside-only',
                                 url: 'https://hotesmart.vercel.app/menages' })
   const w = dom.window
@@ -78,6 +78,7 @@ function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServe
       // Une réponse RETENUE : le test décide quand elle arrive (et si elle échoue).
       if (ecritureRetenue) await ecritureRetenue.promesse
       if (ecrituresEnPanne) return { ok: false, status: 503, json: async () => ({ error: 'x' }) }
+      if (refusEcriture) return { ok: false, status: refusEcriture.status, json: async () => ({ error: 'refus', code: refusEcriture.code }) }
       const r = repondreFiche(corps)
       return { ok: true, status: 200, json: async () => r }
     }
@@ -298,17 +299,22 @@ test('AJOUTER UNE ÉTAPE SANS PHOTO : « Ajouter l’étape » éteint tant que 
   assert.equal(Object.keys(ctx.c.fiches.brouillons).length, 0)
 })
 
-test('MODIFIER UNE ÉTAPE : « Enregistrer » apparaît au premier changement ; le texte part pour CETTE étape', async () => {
+test('MODIFIER UNE ÉTAPE : « Enregistrer » s’allume au premier changement, SANS repeindre le champ (M3) ; le texte part pour CETTE étape', async () => {
   const ctx = await page()
   await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
-  assert.equal(ctx.d.querySelector(`[data-fb-etape-enregistrer="${EB}"]`), null)
-  await taper(ctx.d.querySelector(`[data-fb-etape-texte="${EB}"]`), 'Allumer le chauffe-eau (interrupteur rouge)')
+  assert.equal(ctx.d.querySelector(`[data-fb-etape-enregistrer="${EB}"]`).disabled, true, 'éteint tant que rien n’a changé')
+  const champ = ctx.d.querySelector(`[data-fb-etape-texte="${EB}"]`)
+  await taper(champ, 'Allumer le chauffe-eau (interrupteur rouge)')
+  assert.equal(ctx.d.querySelector(`[data-fb-etape-texte="${EB}"]`), champ, 'le champ en cours de saisie n’est pas remplacé')
   const bouton = ctx.d.querySelector(`[data-fb-etape-enregistrer="${EB}"]`)
-  assert.ok(bouton)
+  assert.equal(bouton.disabled, false)
+  await taper(champ, 'Allumer le chauffe-eau')
+  assert.equal(bouton.disabled, true, 'revenu au texte enregistré : éteint')
+  await taper(champ, 'Allumer le chauffe-eau (interrupteur rouge)')
   await cliquer(bouton)
   assert.deepEqual(posts(ctx).map(p => p.corps), [{ action: 'fiche_etape_texte', etape_id: EB, texte: 'Allumer le chauffe-eau (interrupteur rouge)', property_id: LA_BULLE }])
   assert.equal(ctx.c.fiches.rubriques.acces.etapes[1].texte, 'Allumer le chauffe-eau (interrupteur rouge)')
-  assert.equal(ctx.d.querySelector(`[data-fb-etape-enregistrer="${EB}"]`), null, 'enregistré : le bouton s’efface')
+  assert.equal(ctx.d.querySelector(`[data-fb-etape-enregistrer="${EB}"]`).disabled, true, 'enregistré : le bouton s’éteint')
 })
 
 test('DÉPLACER UNE ÉTAPE : la première ne monte pas, la dernière ne descend pas ; l’ordre du serveur fait foi', async () => {
@@ -454,7 +460,7 @@ test('UNE ÉTAPE AVEC SA PHOTO, DE BOUT EN BOUT (constat 3 de la review finale) 
                    { bien: LA_BULLE, rub: 'acces', texte: 'La boîte aux lettres' })
   assert.match(envoi.corps.data, /^data:image\/jpeg;base64,/, 'la forme que l’endpoint décode')
   assert.equal(JSON.stringify(ctx.c.fiches.rubriques.acces.etapes.map(e => e.id)), JSON.stringify([EA, EB, E_NEUVE]))
-  assert.equal(ctx.c.fiches.nouvellePhoto, null, 'la photo jointe est remise à zéro')
+  assert.equal(JSON.stringify(ctx.c.fiches.nouvelles), '{}', 'la carte et sa photo jointe sont refermées')
   assert.ok(ctx.d.querySelector(`[data-fb-etape="${E_NEUVE}"] img[src="https://s/9"]`), 'la photo est affichée')
 })
 
@@ -494,4 +500,76 @@ test('LE FOCUS SURVIT À LA FIN D’UN ENVOI (constat 5) : l’hôte qui tape pe
   assert.notEqual(actif, ta, 'c’est bien un champ REPEINT')
   assert.deepEqual([actif.selectionStart, actif.selectionEnd], [10, 12], 'avec le même curseur')
   assert.equal(actif.value, 'Version 1 et la suite')
+})
+
+test('UNE NOUVELLE ÉTAPE AVEC PHOTO, ET L’HÔTE TAPE PENDANT L’ENVOI (constats C2 et T3) : UNE seule étape créée ; ce qui est tapé devient le brouillon de CETTE étape, jamais une seconde', async () => {
+  const r = retenue()
+  const ctx = await page({ ecritureRetenue: r })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-ouvrir="acces"]'))
+  await taper(ctx.d.querySelector('[data-fb-nouvelle="acces"]'), 'Faire le lit')
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-photo="acces"]'))
+  await choisirFichier(ctx)
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-valider="acces"]'))
+  await taper(ctx.d.querySelector('[data-fb-nouvelle="acces"]'), 'Faire le lit avec les draps blancs')
+  r.lacher(); await souffler(20)
+  assert.equal(ctx.d.querySelector('[data-fb-nouvelle="acces"]'), null, 'la carte est fermée')
+  assert.equal(ctx.d.querySelector('[data-fb-nouvelle-valider="acces"]'), null, 'plus rien à revalider')
+  assert.equal(JSON.stringify(ctx.c.fiches.nouvelles), '{}', 'la photo jointe est partie avec l’étape')
+  assert.equal(ctx.d.querySelector(`[data-fb-etape-texte="${E_NEUVE}"]`).value, 'Faire le lit avec les draps blancs', 'ce qui a été tapé n’est pas perdu')
+  const enregistrer = ctx.d.querySelector(`[data-fb-etape-enregistrer="${E_NEUVE}"]`)
+  assert.equal(enregistrer.disabled, false, 'à enregistrer sur l’étape créée')
+  await cliquer(enregistrer)
+  assert.deepEqual(posts(ctx).map(p => p.corps.action), ['fiche_etape_ajouter', 'fiche_etape_texte'], 'une seule étape créée')
+  assert.equal(posts(ctx)[1].corps.etape_id, E_NEUVE)
+})
+
+test('LE TEXTE D’UNE ÉTAPE TAPÉ PENDANT SON ENREGISTREMENT RESTE (constat T3)', async () => {
+  const r = retenue()
+  const ctx = await page({ ecritureRetenue: r })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await taper(ctx.d.querySelector(`[data-fb-etape-texte="${EB}"]`), 'Version 1')
+  await cliquer(ctx.d.querySelector(`[data-fb-etape-enregistrer="${EB}"]`))
+  await taper(ctx.d.querySelector(`[data-fb-etape-texte="${EB}"]`), 'Version 2, tapée pendant l’envoi')
+  r.lacher(); await souffler()
+  assert.equal(ctx.c.fiches.rubriques.acces.etapes[1].texte, 'Version 1', 'le serveur a reçu la version 1')
+  assert.equal(ctx.c.fiches.brouillons['e:' + EB], 'Version 2, tapée pendant l’envoi')
+  assert.equal(ctx.d.querySelector(`[data-fb-etape-texte="${EB}"]`).value, 'Version 2, tapée pendant l’envoi')
+  assert.equal(ctx.d.querySelector(`[data-fb-etape-enregistrer="${EB}"]`).disabled, false)
+})
+
+test('UNE PHOTO JOINTE DANS UN BLOC SURVIT À L’OUVERTURE D’UNE CARTE DANS UN AUTRE (constat M1)', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-ouvrir="acces"]'))
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-photo="acces"]'))
+  await choisirFichier(ctx)
+  await cliquer(ctx.d.querySelector('[data-fb-ouvrir="deroule"]'))
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-ouvrir="deroule"]'))
+  assert.ok(ctx.c.fiches.nouvelles.acces && ctx.c.fiches.nouvelles.acces.photo, 'la photo jointe à Accès est gardée')
+  await cliquer(ctx.d.querySelector('[data-fb-ouvrir="acces"]'))
+  assert.ok(ctx.d.querySelector('.men-fb__etape.is-nouvelle img'), 'et toujours montrée dans sa carte')
+  await cliquer(ctx.d.querySelector('[data-bind="fermer-fiches"]'))
+  assert.equal(ctx.d.querySelector('[data-bind="fiches"]').hidden, false, 'fermer le volet le demande d’abord')
+  assert.ok(ctx.d.querySelector('[data-fb-quitter]'))
+})
+
+test('UNE ÉTAPE SUPPRIMÉE AILLEURS (404 « introuvable ») : le message dit de rouvrir la fiche, pas de réessayer (constat M6)', async () => {
+  const ctx = await page({ refusEcriture: { status: 404, code: 'introuvable' } })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await taper(ctx.d.querySelector(`[data-fb-etape-texte="${EB}"]`), 'Autre chose')
+  await cliquer(ctx.d.querySelector(`[data-fb-etape-enregistrer="${EB}"]`))
+  const err = ctx.d.querySelector('.men-fb__err')
+  assert.ok(err)
+  assert.match(err.textContent, /menages\.fiches\.refus\.conflit/)
+  assert.doesNotMatch(err.textContent, /menages\.fiches\.erreur\b/)
+})
+
+test('LE REPÈRE « photo » DÉSIGNE UN SEUL ÉLÉMENT PAR BLOC : la carte de nouvelle étape (constat M4)', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  assert.equal(ctx.d.querySelectorAll('[data-aide="menages.fiche-ajouter-photo"]').length, 0, 'pas sur les étapes déjà là')
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-ouvrir="acces"]'))
+  const r = [...ctx.d.querySelectorAll('[data-aide="menages.fiche-ajouter-photo"]')]
+  assert.deepEqual(r.map(e => [e.dataset.fbNouvellePhoto, e.dataset.aideCle]), [['acces', 'acces']])
 })

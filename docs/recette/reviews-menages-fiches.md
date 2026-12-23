@@ -501,3 +501,28 @@ Tests lancés dans l'arbre :
   - tests/aide-reperes-menages.test.js
   - migrations/2026-11-23-charges-adresses-email.sql (précédent du drop gardé)
 
+
+### Suite donnée (sans nouvelle review)
+
+Tous les constats sont corrigés dans le commit qui suit `79bb9765`. Contre une
+copie `git archive` de `8325c6c1` hors de l'arbre (`/tmp/ce4`), **9 tests
+neufs rougissent** (C1, C3, M1, M2, M3, M4, M6, C2, et le test de bout en bout
+dont l'assertion suit le nouvel état). Les tests des trois trous (T1 à T3)
+couvrent un code qui était juste : ils sont verts contre `8325c6c1` et
+**rouges contre les mutants de la review** (ligne insérée avant le fichier,
+fichier retiré avant la ligne, brouillon d'étape effacé sans condition).
+
+| constat | ce qui a été fait | tenu par |
+|---|---|---|
+| RE·C1 | la migration retire elle-même `menage_fiche_photos` et `menage_fiche_photos_max()` (table de staging seul ; en production ces deux lignes ne font rien ; ses fichiers restent orphelins dans le bucket privé de staging) ; spec à 8 lignes | `tests/fiches-menage.test.js` : une base à l'état de staging (table, fonction, trigger, une photo) reçoit la migration, le contrôle rend 8 « ok », la fonction a disparu |
+| RE·C2 | l'étape créée emporte sa photo et la carte se ferme toujours ; ce qui a été tapé pendant l'envoi devient le brouillon de l'étape créée | `tests/fiches-menage-dom.test.js` : une seule étape créée, puis `fiche_etape_texte` sur elle |
+| RE·C3 | `CACHE_VERSION` → `hotesmart-clean-v10-fiches-etapes` (`apps/menages/sw.js`, ajouté au diff du lot) | `tests/fiches-menage.test.js` |
+| RE·M1 | une carte « nouvelle étape » par bloc, chacune avec sa photo jointe | `tests/fiches-menage-dom.test.js` |
+| RE·M2 | la date d'un bloc est sa dernière modification, introduction ou étape | `tests/fiches-menage.test.js` |
+| RE·M3 | le bouton « Enregistrer » d'une étape est toujours là, allumé ou éteint sans repeindre le champ | `tests/fiches-menage-dom.test.js` (le champ en cours de saisie n'est pas remplacé) |
+| RE·M4 | le repère `menages.fiche-ajouter-photo` ne vit plus que sur « Joindre une photo » de la carte de nouvelle étape ; libellé du catalogue à jour | `tests/fiches-menage-dom.test.js` |
+| RE·M5 | spec (8 lignes, 7 repères, procédure de staging), KB (gestes de l'endpoint, retrait de l'ancienne table), commentaire de `pages/menages.html` | — |
+| RE·M6 | `introuvable` dit « rouvrez la fiche », comme `conflit` | `tests/fiches-menage-dom.test.js` |
+| RE·T1 | l'ordre fichier puis ligne est vérifié au moment même de l'insert | mutant : rouge |
+| RE·T2 | l'ordre ligne puis fichier est vérifié au moment du retrait ; branches `conflit` et `panne` traversées, aucun fichier effacé | mutant : rouge |
+| RE·T3 | le texte d'une étape tapé pendant son enregistrement reste ; la nouvelle étape avec photo est couverte par RE·C2 | mutant : rouge |

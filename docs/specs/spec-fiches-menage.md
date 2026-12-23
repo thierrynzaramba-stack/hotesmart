@@ -418,12 +418,12 @@ Il ne reste aucune question avant le code.
   - `pages/guide.html` porte une sous-section « La fiche ménage d'un
     logement » (section Ménages), avec un `data-repere` par étape, et un
     passage « La fiche du logement » dans la section 11.
-  - `shared/aide/reperes/menages.json` reçoit 6 repères.
+  - `shared/aide/reperes/menages.json` reçoit 7 repères.
 - **Tests** :
-  - `tests/fiches-menage.test.js` (55) : le module dont `biensConfies`, la
+  - `tests/fiches-menage.test.js` (60) : le module dont `biensConfies`, la
     migration sur PGlite avec les droits par défaut de Supabase, les deux
     endpoints (délégation, périmètre confié), et le balisage des écrans ;
-  - `tests/fiches-menage-dom.test.js` (22) : le volet de l'hôte, exécuté
+  - `tests/fiches-menage-dom.test.js` (27) : le volet de l'hôte, exécuté
     dans jsdom, texte piégé compris ;
   - `tests/fiches-menage-pwa-dom.test.js` (19) : la logique de l'app de la
     prestataire, exécutée dans jsdom — affichage échappé, hors ligne,
@@ -435,7 +435,11 @@ Il ne reste aucune question avant le code.
 ### Migration
 
 - `migrations/2026-12-22-menage-fiches.sql`, puis le contrôle
-  `2026-12-22-controle-menage-fiches.sql`, qui attend 7 lignes à `ok`.
+  `2026-12-22-controle-menage-fiches.sql`, qui attend 8 lignes à `ok`. La
+migration retire elle-même l'ancienne table des photos (`menage_fiche_photos`,
+qui n'a existé que sur staging) et sa fonction : sur staging, il n'y a rien
+d'autre à coller ; ses fichiers restent orphelins dans le bucket privé de
+staging.
 - **À coller avant de déployer le code**, sur staging comme en production :
   sans les tables, le volet répond « La fiche n'a pas pu être lue ».
 - Le script crée le bucket privé.

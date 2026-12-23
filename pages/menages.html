@@ -117,7 +117,8 @@
 </aside>
 
 <!-- Volet « Fiche ménage » d'un logement (spec fiches-menage §3) : quatre
-     blocs, chacun un texte et jusqu'à 8 photos. Ordinateur 460 px à droite,
+     blocs, chacun une introduction puis jusqu'à 12 étapes (texte, photo
+     facultative ; décision D13). Ordinateur 460 px à droite,
      téléphone plein écran. -->
 <aside class="men-volet men-fb" data-bind="fiches" hidden aria-labelledby="h-fiches" role="dialog" aria-modal="true">
   <div class="men-volet__tete">
@@ -1154,8 +1155,10 @@ const fiches = {
   // d'introduction), 'e:<id>' (le texte d'une étape), 'n:<rubrique>' (la
   // nouvelle étape en cours de saisie).
   brouillons: {},
-  nouvelle: null,      // rubrique où une nouvelle étape se saisit
-  nouvellePhoto: null, // { data } : la photo jointe à la nouvelle étape, pas encore envoyée
+  // Les cartes « nouvelle étape » ouvertes, UNE PAR BLOC : { rubrique: { photo } },
+  // `photo` = { data } jointe et pas encore envoyée, ou null. Par bloc, pour
+  // qu'ouvrir la carte d'un autre bloc ne jette pas la photo jointe ici (M1).
+  nouvelles: {},
   enCours: null,       // rubrique dont un geste est en vol (un seul à la fois)
   armer: null,         // 'photo:<id>' | 'etape:<id>' : le retrait qui attend son second toucher
   messages: {},        // { rubrique: { texte, erreur } }
@@ -1163,7 +1166,8 @@ const fiches = {
   quitterVers: null    // le logement demandé, si la barre vient d'un changement de logement
 }
 let ficheLecture = 0
-const ficheModifiee = () => Object.keys(fiches.brouillons).length > 0 || !!fiches.nouvellePhoto
+const ficheModifiee = () => Object.keys(fiches.brouillons).length > 0 ||
+  Object.values(fiches.nouvelles).some(n => n && n.photo)
 
 function texteRefusFiche (e) {
   const code = e instanceof PhotoRefusee ? (e.code === 'taille' ? 'taille' : 'type') : (e && e.code)
@@ -1172,7 +1176,8 @@ function texteRefusFiche (e) {
   if (code === 'trop_d_etapes') return t('menages.fiches.refus.trop_d_etapes')
   if (code === 'texte_trop_long') return t('menages.fiches.refus.texte_trop_long')
   if (code === 'texte_vide') return t('menages.fiches.refus.texte_vide')
-  if (code === 'conflit') return t('menages.fiches.refus.conflit')
+  // Une étape changée ou supprimée ailleurs : « réessayer » n'y ferait rien (M6).
+  if (code === 'conflit' || code === 'introuvable') return t('menages.fiches.refus.conflit')
   return t('menages.fiches.erreur')
 }
 
@@ -1180,7 +1185,7 @@ async function chargerFiche (ref) {
   const n = ++ficheLecture
   fiches.bien = ref
   fiches.rubriques = null
-  fiches.brouillons = {}; fiches.nouvelle = null; fiches.nouvellePhoto = null
+  fiches.brouillons = {}; fiches.nouvelles = {}
   fiches.messages = {}; fiches.armer = null; fiches.quitter = false
   renderFiches()
   if (!ref) return
@@ -1215,7 +1220,7 @@ function ouvrirFiches () {
 // `force` : l'hôte a confirmé « fermer sans enregistrer ».
 function fermerFiches (force) {
   if (!force && ficheModifiee()) { fiches.quitter = true; fiches.quitterVers = null; renderFiches(); return false }
-  fiches.brouillons = {}; fiches.nouvelle = null; fiches.nouvellePhoto = null; fiches.quitter = false
+  fiches.brouillons = {}; fiches.nouvelles = {}; fiches.quitter = false
   $('[data-bind="fiches"]').hidden = true
   $('[data-bind="voile"]').hidden = true
   document.body.classList.remove('men-volet-ouvert')
@@ -1252,9 +1257,8 @@ function htmlEtape (rub, e, n, total, ecrire) {
   const occupe = fiches.enCours ? 'disabled' : ''
   const arme = (k) => fiches.armer === k
   const gestes = ecrire ? `<div class="men-fb__gestes">
-      ${brouillon ? `<button type="button" class="btn btn--primary" data-fb-etape-enregistrer="${esc(e.id)}" data-fb-rub="${rub}" ${occupe}>${esc(t('menages.fiches.enregistrer'))}</button>` : ''}
-      <button type="button" class="men-fb__geste" data-fb-etape-photo="${esc(e.id)}" data-fb-rub="${rub}"
-        data-aide="menages.fiche-ajouter-photo" data-aide-cle="${rub}" ${occupe}>${icone('i-photo')}${esc(e.photo ? t('menages.fiches.changer_photo') : t('menages.fiches.ajouter_photo'))}</button>
+      <button type="button" class="btn ${brouillon ? 'btn--primary' : 'btn--secondary'}" data-fb-etape-enregistrer="${esc(e.id)}" data-fb-rub="${rub}" ${brouillon && !fiches.enCours ? '' : 'disabled'}>${esc(t('menages.fiches.enregistrer'))}</button>
+      <button type="button" class="men-fb__geste" data-fb-etape-photo="${esc(e.id)}" data-fb-rub="${rub}" ${occupe}>${icone('i-photo')}${esc(e.photo ? t('menages.fiches.changer_photo') : t('menages.fiches.ajouter_photo'))}</button>
       ${e.photo ? `<button type="button" class="men-fb__geste men-fb__geste--danger${arme('photo:' + e.id) ? ' is-confirmer' : ''}" data-fb-etape-sans-photo="${esc(e.id)}" data-fb-rub="${rub}" ${occupe}>${esc(arme('photo:' + e.id) ? t('menages.fiches.retirer_confirmer') : t('menages.fiches.retirer_photo'))}</button>` : ''}
       <button type="button" class="men-fb__geste" data-fb-etape-haut="${esc(e.id)}" data-fb-rub="${rub}" aria-label="${esc(t('menages.fiches.monter'))}" ${n === 1 || fiches.enCours ? 'disabled' : ''}>${icone('i-chevron', 'icon men-fb__chev-haut')}</button>
       <button type="button" class="men-fb__geste" data-fb-etape-bas="${esc(e.id)}" data-fb-rub="${rub}" aria-label="${esc(t('menages.fiches.descendre'))}" ${n === total || fiches.enCours ? 'disabled' : ''}>${icone('i-chevron', 'icon men-fb__chev-bas')}</button>
@@ -1277,7 +1281,7 @@ function htmlEtape (rub, e, n, total, ecrire) {
 function htmlNouvelleEtape (rub, n) {
   const texte = fiches.brouillons['n:' + rub] || ''
   const occupe = fiches.enCours ? 'disabled' : ''
-  const p = fiches.nouvellePhoto
+  const p = fiches.nouvelles[rub] && fiches.nouvelles[rub].photo
   return `<li class="men-fb__etape is-nouvelle">
     <span class="men-fb__num" aria-hidden="true">${n}</span>
     <div class="men-fb__etape-corps">
@@ -1301,7 +1305,7 @@ function htmlBlocFiche (rub, contenu, ecrire) {
   const texte = brouillon ? fiches.brouillons[rub] : (contenu.texte || '')
   const etapes = contenu.etapes || []
   const modifie = Object.keys(fiches.brouillons).some(k => k === rub || k === 'n:' + rub ||
-    (k.startsWith('e:') && etapes.some(e => 'e:' + e.id === k))) || (fiches.nouvelle === rub && !!fiches.nouvellePhoto)
+    (k.startsWith('e:') && etapes.some(e => 'e:' + e.id === k))) || !!(fiches.nouvelles[rub] && fiches.nouvelles[rub].photo)
   const vide = !texte.trim() && !etapes.length
   const resume = vide
     ? `<span class="men-fb__vide">${esc(t('menages.fiches.a_remplir'))}</span>`
@@ -1316,8 +1320,8 @@ function htmlBlocFiche (rub, contenu, ecrire) {
     </button>`
   if (!ouvert) return `<section class="men-fb__bloc">${tete}</section>`
   const liste = etapes.map((e, k) => htmlEtape(rub, e, k + 1, etapes.length, ecrire)).join('')
-  const saisie = fiches.nouvelle === rub && ecrire ? htmlNouvelleEtape(rub, etapes.length + 1) : ''
-  const peutAjouter = ecrire && fiches.nouvelle !== rub && etapes.length < ETAPES_MAX_FICHE
+  const saisie = fiches.nouvelles[rub] && ecrire ? htmlNouvelleEtape(rub, etapes.length + 1) : ''
+  const peutAjouter = ecrire && !fiches.nouvelles[rub] && etapes.length < ETAPES_MAX_FICHE
   return `<section class="men-fb__bloc is-ouvert">${tete}
     <div class="men-fb__contenu">
       <p class="caption muted">${esc(aideBloc(rub))}</p>
@@ -1451,15 +1455,23 @@ function enregistrerEtapeFiche (rub, id) {
   }, 'fiche etape texte')
 }
 
+// ⚠ L'ÉTAPE CRÉÉE EMPORTE SA PHOTO, et la carte se ferme TOUJOURS (constat C2
+// de la review des étapes) : laissée ouverte avec la photo jointe, un second
+// toucher recréait l'étape avec le même fichier. Ce qui a été tapé PENDANT
+// l'envoi (constat C3) devient le brouillon de l'étape créée, à enregistrer
+// sur elle — jamais une seconde étape.
 function ajouterEtapeFiche (rub) {
   const cle = 'n:' + rub
   const envoye = fiches.brouillons[cle] || ''
   if (!envoye.trim()) return
-  const photo = fiches.nouvellePhoto
+  const nv = fiches.nouvelles[rub]
+  const photo = nv && nv.photo
   return gesteFiche(rub, async () => ({ action: 'fiche_etape_ajouter', rubrique: rub, texte: envoye, ...(photo ? { data: photo.data } : {}) }), (r, c) => {
     c.etapes = [...(c.etapes || []), r.etape]
-    solderBrouillon(cle, envoye, r.etape.texte)
-    if (!(cle in fiches.brouillons)) { fiches.nouvelle = null; fiches.nouvellePhoto = null }
+    const tape = fiches.brouillons[cle]
+    delete fiches.brouillons[cle]
+    delete fiches.nouvelles[rub]
+    if (tape !== undefined && tape !== envoye && tape !== r.etape.texte) fiches.brouillons['e:' + r.etape.id] = tape
   }, 'fiche etape ajout', photo ? t('menages.fiches.envoi') : null)
 }
 
@@ -1505,8 +1517,8 @@ async function joindrePhotoNouvelle (rub, fichier) {
   if (fiches.enCours) return
   try {
     const data = await enJpeg(fichier)
-    if (fiches.nouvelle !== rub) return
-    fiches.nouvellePhoto = { data }
+    if (!fiches.nouvelles[rub]) return
+    fiches.nouvelles[rub].photo = { data }
     fiches.messages[rub] = null
   } catch (e) {
     logger.error('Menages', 'fiche photo jointe', e)
@@ -1551,11 +1563,16 @@ function brancherFiches () {
     else if (d.fbEtapeHaut) deplacerEtapeFiche(rub, d.fbEtapeHaut, 'haut')
     else if (d.fbEtapeBas) deplacerEtapeFiche(rub, d.fbEtapeBas, 'bas')
     else if (d.fbEtapeSuppr) deuxTouchers('etape:' + d.fbEtapeSuppr, () => supprimerEtapeFiche(rub, d.fbEtapeSuppr))
-    else if (d.fbNouvelleOuvrir) { fiches.nouvelle = d.fbNouvelleOuvrir; fiches.nouvellePhoto = null; renderFiches(); const ta = vol.querySelector(`[data-fb-nouvelle="${d.fbNouvelleOuvrir}"]`); if (ta) ta.focus() }
+    else if (d.fbNouvelleOuvrir) {
+      const r = d.fbNouvelleOuvrir
+      if (!fiches.nouvelles[r]) fiches.nouvelles[r] = { photo: null }
+      renderFiches()
+      const ta = vol.querySelector(`[data-fb-nouvelle="${r}"]`); if (ta) ta.focus()
+    }
     else if (d.fbNouvellePhoto) choisirPhoto({ rub: d.fbNouvellePhoto, nouvelle: true })
-    else if (d.fbNouvelleSansPhoto) { fiches.nouvellePhoto = null; renderFiches() }
+    else if (d.fbNouvelleSansPhoto) { if (fiches.nouvelles[d.fbNouvelleSansPhoto]) fiches.nouvelles[d.fbNouvelleSansPhoto].photo = null; renderFiches() }
     else if (d.fbNouvelleValider) ajouterEtapeFiche(d.fbNouvelleValider)
-    else if (d.fbNouvelleAnnuler) { delete fiches.brouillons['n:' + d.fbNouvelleAnnuler]; fiches.nouvelle = null; fiches.nouvellePhoto = null; renderFiches() }
+    else if (d.fbNouvelleAnnuler) { delete fiches.brouillons['n:' + d.fbNouvelleAnnuler]; delete fiches.nouvelles[d.fbNouvelleAnnuler]; renderFiches() }
     else if ('fbRelire' in d) chargerFiche(fiches.bien)
     else if ('fbRester' in d) { fiches.quitter = false; fiches.quitterVers = null; renderFiches() }
     else if ('fbQuitter' in d) {
@@ -1586,11 +1603,10 @@ function brancherFiches () {
     if (te) {
       const id = te.dataset.fbEtapeTexte, rub = te.dataset.fbRub, cle = 'e:' + id
       const e = ((fiches.rubriques[rub] && fiches.rubriques[rub].etapes) || []).find(x => x.id === id)
-      const avant = cle in fiches.brouillons
       if (e && te.value === e.texte) delete fiches.brouillons[cle]; else fiches.brouillons[cle] = te.value
-      // Le bouton « Enregistrer » d'une étape n'existe que pour un brouillon :
-      // il apparaît (ou disparaît) au premier changement, une seule fois.
-      if (avant !== (cle in fiches.brouillons)) renderFiches()
+      // ⚠ PAS DE REPEINT sous le curseur (constat M3) : le bouton est toujours
+      // là, on l'allume ou l'éteint — comme pour l'introduction.
+      allumer(vol.querySelector(`[data-fb-etape-enregistrer="${id}"]`), cle in fiches.brouillons)
       return
     }
     const tn = ev.target.closest('[data-fb-nouvelle]')

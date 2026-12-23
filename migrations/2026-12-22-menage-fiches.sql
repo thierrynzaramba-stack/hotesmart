@@ -50,6 +50,19 @@ alter table public.menage_fiches
 revoke all on public.menage_fiches
   from anon, authenticated;
 
+-- ── 1 bis. L'ancien modele, retire ────────────
+-- Avant la decision D13, chaque bloc portait une
+-- galerie de photos (`menage_fiche_photos`).
+-- Cette table n'a existe QUE sur staging, avec
+-- des donnees de recette, jamais en production :
+-- en production ces deux lignes ne font rien.
+-- Ses fichiers restent orphelins dans le bucket
+-- prive de staging (aucune ligne ne les montre).
+-- La supprimer emporte aussi son trigger.
+drop table if exists public.menage_fiche_photos;
+drop function if exists
+  public.menage_fiche_photos_max();
+
 -- ── 2. Les ETAPES d'un bloc ─────────────────
 -- Decision D13 de Thierry (23 decembre 2026) :
 -- chaque bloc = un texte d'introduction (la

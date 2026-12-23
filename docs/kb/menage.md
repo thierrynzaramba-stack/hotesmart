@@ -5617,8 +5617,9 @@ validées par Thierry : `https://claude.ai/artifact/HJdhoxHzv5zjP5pWhLmVsH`.
   `menage_fiche_etapes` (`texte`, `chemin` nul sans photo, `ordre`) ; `property_id` en TEXT
   (réf provider), comme `menages`. RLS active, aucun droit client. La borne des 12 étapes
   est tenue EN BASE (trigger `menage_fiche_etapes_max`, verrou par bloc), pas seulement par
-  le writer. Le contrôle de la migration (8 lignes) vérifie aussi que l'ancienne table
-  `menage_fiche_photos` a disparu (staging l'a portée).
+  le writer. La migration retire elle-même l'ancienne table `menage_fiche_photos` et sa
+  fonction (staging seul l'a portée ; ses fichiers y restent orphelins), et son contrôle
+  (8 lignes) le vérifie.
 - **Gestes sur une étape** : relue par `id` ET compte ET logement à chaque geste. Changer
   sa photo : nouveau fichier, puis la ligne SI elle désigne encore l'ancien (sinon
   `conflit` et le nouveau fichier part), puis l'ancien retiré. Déplacer : le bloc entier est
@@ -5632,8 +5633,9 @@ validées par Thierry : `https://claude.ai/artifact/HJdhoxHzv5zjP5pWhLmVsH`.
   `refus` (4xx), `panne` (503) — une panne lue comme fiche vide ferait réécrire ce qui existe.
   Fichier d'abord, ligne ensuite (ligne refusée → fichier retiré) ; au retrait, ligne
   d'abord, fichier ensuite.
-- **Hôte** (`/api/menages`) : `GET ?action=fiche&bien=`, `POST fiche_texte`, `fiche_photo`,
-  `fiche_photo_retirer`. Session, `menages` read/write, compte délégué, périmètre, bien
+- **Hôte** (`/api/menages`) : `GET ?action=fiche&bien=`, `POST fiche_texte` (l'introduction),
+  `fiche_etape_ajouter`, `fiche_etape_texte`, `fiche_etape_photo`, `fiche_etape_photo_retirer`,
+  `fiche_etape_retirer`, `fiche_etape_deplacer`. Session, `menages` read/write, compte délégué, périmètre, bien
   existant dans le compte. Lu à CHAQUE ouverture du volet « Fiches », et seulement là :
   les adresses des photos sont signées pour une heure (review finale, constat 4 ; côté PWA,
   replier un bloc après 50 minutes relit la fiche).

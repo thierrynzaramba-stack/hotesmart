@@ -186,7 +186,17 @@ test('ajouterEtape AVEC photo : le fichier dans le bucket PRIVÉ, nom aléatoire
   assert.deepStrictEqual({ chemin: ins.charge.chemin, ordre: ins.charge.ordre, texte: ins.charge.texte, u: ins.charge.user_id, b: ins.charge.property_id, r: ins.charge.rubrique, par: ins.charge.maj_par },
                          { chemin: up.args[0], ordre: 5, texte: 'Faire le lit', u: U, b: BIEN, r: 'mise_en_place', par: MEMBRE })
   assert.deepStrictEqual({ id: r.etape.id, texte: r.etape.texte, photo: r.etape.photo.id }, { id: ins.charge.id, texte: 'Faire le lit', photo: up.args[0].replace('.jpg', '') })
-  assert.ok(gestes.findIndex(g => g.nom === 'upload') < gestes.length, 'le fichier part avant la ligne')
+})
+
+test('ajouterEtape : LE FICHIER PART AVANT LA LIGNE — vérifié au moment même de l’insert (constat T1 de la review des étapes)', async () => {
+  let base = null
+  let fichierDejaLa = null
+  base = baseEnregistreuse((r) => {
+    if (r.op === 'insert') fichierDejaLa = base.gestes.some(g => g.nom === 'upload')
+    return r.op === 'select' ? { data: [] } : { data: null }
+  })
+  assert.ok((await fiche.ajouterEtape(base.client, { userId: U, propertyId: BIEN, rubrique: 'acces', texte: 'a', octets: JPEG })).ok)
+  assert.strictEqual(fichierDejaLa, true)
 })
 
 test('ajouterEtape SANS photo : aucune écriture au stockage, `chemin` nul, et l’étape rendue sans photo', async () => {
@@ -284,6 +294,36 @@ test('retirerPhotoEtape : la ligne d’abord (chemin nul, si c’est encore le m
   assert.ok(u.filtres.some(f => f[0] === 'eq' && f[1] === 'chemin' && f[2] === F1))
   assert.deepStrictEqual(gestes.find(g => g.nom === 'remove').args[0], [F1])
   cloisonnee(requetes)
+})
+
+test('retirerPhotoEtape : LA LIGNE AVANT LE FICHIER — vérifié au moment du retrait ; ligne qui a changé = `conflit`, panne = panne, et aucun fichier effacé (constat T2)', async () => {
+  let base = null
+  let ligneDejaEcrite = null
+  base = baseEnregistreuse((r) => {
+    if (r.op === 'select') return { data: [etapeEnBase()] }
+    if (r.op === 'update') return { data: [{ id: E1 }] }
+    return { data: null }
+  }, { remove: (chemins) => { ligneDejaEcrite = base.requetes.some(q => q.op === 'update'); return { data: [], error: null } } })
+  assert.ok((await fiche.retirerPhotoEtape(base.client, { userId: U, propertyId: BIEN, etapeId: E1 })).ok)
+  assert.strictEqual(ligneDejaEcrite, true)
+  for (const [rep, attendu] of [[{ data: [] }, { refus: 'conflit' }], [{ error: { message: 'x' } }, { panne: true }]]) {
+    const b = baseEnregistreuse((r) => r.op === 'select' ? { data: [etapeEnBase()] } : rep)
+    assert.deepStrictEqual(await fiche.retirerPhotoEtape(b.client, { userId: U, propertyId: BIEN, etapeId: E1 }), attendu)
+    assert.ok(!b.gestes.some(g => g.nom === 'remove'), 'la photo reste en place')
+  }
+})
+
+test('lireFiche : la date d’un bloc est sa DERNIÈRE modification, introduction ou étape (constat M2)', async () => {
+  const { client } = baseEnregistreuse((r) => {
+    if (r.table === 'menage_fiches') return { data: [{ rubrique: 'acces', texte: 'a', maj_le: '2026-12-01T10:00:00Z' }] }
+    if (r.table === 'menage_fiche_etapes') return { data: [
+      { id: E1, rubrique: 'acces', texte: 'x', chemin: null, ordre: 1, maj_le: '2026-12-23T09:00:00Z' },
+      { id: E2, rubrique: 'deroule', texte: 'y', chemin: null, ordre: 1, maj_le: '2026-12-20T09:00:00Z' }] }
+  })
+  const r = await fiche.lireFiche(client, { userId: U, propertyId: BIEN })
+  assert.strictEqual(r.rubriques.acces.maj_le, '2026-12-23T09:00:00Z', 'l’étape est plus récente que l’introduction')
+  assert.strictEqual(r.rubriques.deroule.maj_le, '2026-12-20T09:00:00Z', 'un bloc sans introduction prend la date de ses étapes')
+  assert.strictEqual(r.rubriques.equipements.maj_le, null)
 })
 
 test('supprimerEtape : la ligne d’abord, cloisonnée ; son fichier ensuite ; une étape d’ailleurs est introuvable', async () => {
@@ -441,6 +481,28 @@ test('LE CONTRÔLE VOIT L’ANCIENNE TABLE DES PHOTOS (staging l’a portée) : 
   await autre.exec('create table public.menage_fiche_photos (id uuid primary key)')
   const r = await autre.query(lire('migrations', '2026-12-22-controle-menage-fiches.sql'))
   assert.strictEqual(r.rows.find(l => l.point === 'ancienne table photos retiree').etat, 'ENCORE LA')
+})
+
+test('SUR UNE BASE QUI A PORTÉ L’ANCIENNE GALERIE (staging), LA MIGRATION LA RETIRE : table, fonction, et le contrôle rend 8 « ok » (constat C1 de la review des étapes)', async () => {
+  const { PGlite } = await import('@electric-sql/pglite')
+  const staging = new PGlite()
+  await staging.exec(SOCLE)
+  await staging.query('insert into auth.users values ($1)', [U])
+  // L'état de staging avant la décision D13 : la table, sa fonction, son trigger, une photo de recette.
+  await staging.exec(`
+    create table public.menage_fiches (user_id uuid, property_id text, rubrique text, texte text, maj_le timestamptz, maj_par uuid,
+      primary key (user_id, property_id, rubrique));
+    create table public.menage_fiche_photos (id uuid primary key default gen_random_uuid(), user_id uuid,
+      property_id text, rubrique text, chemin text unique, legende text, ordre int, cree_le timestamptz default now());
+    create function public.menage_fiche_photos_max() returns trigger language plpgsql as $$ begin return new; end $$;
+    create trigger menage_fiche_photos_max before insert on public.menage_fiche_photos
+      for each row execute function public.menage_fiche_photos_max();`)
+  await staging.query(`insert into public.menage_fiche_photos (user_id, property_id, rubrique, chemin) values ($1, $2, 'acces', 'vieux.jpg')`, [U, BIEN])
+  await staging.exec(lire('migrations', '2026-12-22-menage-fiches.sql'))
+  const r = await staging.query(lire('migrations', '2026-12-22-controle-menage-fiches.sql'))
+  assert.deepStrictEqual(r.rows.map(l => l.etat), Array(8).fill('ok'))
+  const fn = await staging.query(`select count(*)::int n from pg_proc where proname = 'menage_fiche_photos_max'`)
+  assert.strictEqual(fn.rows[0].n, 0, 'la fonction de l’ancienne borne est retirée')
 })
 
 test('LA BASE TIENT LA BORNE : une 13e étape dans un bloc est refusée, un autre bloc reste libre ; une photo est facultative, un texte non', async () => {
@@ -818,6 +880,13 @@ test('APP DE LA PRESTATAIRE : le planning CÂBLE les effacements (M1 de la re-re
   assert.match(corps, /catch \(err\) \{[\s\S]*?peindreCarteFiches\(lireGarde\(\)\.liste\)[\s\S]*?return \{ ok: false, reseau: true \}/, 'sans réseau, la carte gardée')
   const json = corps.indexOf('await res.json()')
   assert.ok(json > 0 && json < corps.lastIndexOf('appliquerFichesDuServeur(data.fiches)'))
+})
+
+test('LE SERVICE WORKER DE LA PRESTATAIRE A CHANGÉ DE VERSION AVEC LE MODÈLE DES ÉTAPES (constat C3) : une ancienne coquille hors ligne n’afficherait aucune étape', () => {
+  const sw = lire('apps', 'menages', 'sw.js')
+  const version = sw.match(/const CACHE_VERSION = '([^']+)'/)[1]
+  assert.notStrictEqual(version, 'hotesmart-clean-v9-fiches', 'la coquille du modèle « galerie »')
+  assert.match(version, /etapes/)
 })
 
 test('LE SERVICE WORKER DE LA PRESTATAIRE GARDE LES PHOTOS DES FICHES à chaque mise à jour', () => {
