@@ -1,13 +1,15 @@
 // tests/fiches-menage.test.js
 // Lot 1 du chantier fiches ménage (spec docs/specs/spec-fiches-menage.md §3) :
-// la fiche d'un logement — quatre blocs, un texte et jusqu'à 8 photos chacun —
-// écrite par l'hôte (/api/menages), lue par la prestataire (/api/menages-public).
+// la fiche d'un logement — quatre blocs, chacun un texte d'introduction puis
+// jusqu'à 12 ÉTAPES (texte de l'action, photo facultative ; décision D13 de
+// Thierry, 23 décembre 2026) — écrite par l'hôte (/api/menages), lue par la
+// prestataire (/api/menages-public).
 //
 // Quatre étages, chacun prouvé où il vit :
 //   1. le module (lib/cleaning/fiche.js) : cloisonnement, bornes, ordre fichier
 //      puis ligne, trois issues (ok / refus / panne) ;
 //   2. la migration, APPLIQUÉE à un vrai Postgres (PGlite) : la borne des
-//      8 photos tenue en base, la RLS, le contrôle ;
+//      12 étapes tenue en base, la RLS, le contrôle ;
 //   3. les deux endpoints, avec leurs gardes ;
 //   4. les écrans : ce qui ne doit jamais y être (un champ de code), et ce qui
 //      doit y être (les portes, la garde de l'aperçu, le cache préservé).
@@ -33,10 +35,13 @@ const MEMBRE = '22222222-2222-4222-8222-222222222222'
 const BIEN = '209413'
 const JPEG = Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0]), Buffer.alloc(200, 1)])
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47]), Buffer.alloc(200, 1)])
-const PHOTO_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const E1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const E2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const E3 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+const F1 = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd.jpg'   // un fichier en place
 
 // Chaque requête sur une table de la fiche porte le compte ET le bien.
-function cloisonnee (requetes, tables = ['menage_fiches', 'menage_fiche_photos']) {
+function cloisonnee (requetes, tables = ['menage_fiches', 'menage_fiche_etapes']) {
   const vues = requetes.filter(r => tables.includes(r.table) && r.op !== 'insert' && r.op !== 'upsert')
   for (const r of vues) {
     assert.strictEqual(filtre(r, 'user_id'), U, `${r.table} ${r.op} sans le compte`)
@@ -44,19 +49,23 @@ function cloisonnee (requetes, tables = ['menage_fiches', 'menage_fiche_photos']
   }
   return vues.length
 }
+const etapeEnBase = (extra = {}) => ({ id: E1, rubrique: 'deroule', chemin: F1, ordre: 1, ...extra })
 
 // ─── 1. Le module ───────────────────────────────────────────────────────────
 
-test('QUATRE BLOCS FIXES, dans l’ordre de l’écran, et la migration tient la même liste', () => {
+test('QUATRE BLOCS FIXES, dans l’ordre de l’écran, et la migration tient les mêmes bornes', () => {
   assert.deepStrictEqual(fiche.RUBRIQUES, ['acces', 'deroule', 'equipements', 'mise_en_place'])
   assert.deepStrictEqual(Object.keys(fiche.ficheVide()), fiche.RUBRIQUES)
+  assert.deepStrictEqual(fiche.ficheVide().acces, { texte: '', maj_le: null, etapes: [] })
   const sql = lire('migrations', '2026-12-22-menage-fiches.sql')
   for (const r of fiche.RUBRIQUES) assert.ok(sql.includes(`'${r}'`), `${r} dans la contrainte`)
-  assert.ok(sql.includes(`char_length(texte) <= ${fiche.TEXTE_MAX}`), 'la borne du texte est la même')
-  assert.ok(sql.includes(`n >= ${fiche.PHOTOS_MAX}`), 'la borne des photos est la même')
+  assert.ok(sql.includes(`char_length(texte) <= ${fiche.TEXTE_MAX}`), 'la borne de l’introduction est la même')
+  assert.match(sql, new RegExp(`char_length\\(texte\\) between 1\\s+and ${fiche.ETAPE_TEXTE_MAX}\\)`), 'la borne d’une étape est la même')
+  assert.ok(sql.includes(`n >= ${fiche.ETAPES_MAX}`), 'la borne des étapes est la même')
+  assert.ok(!/create table[^;]*menage_fiche_photos/.test(sql), 'plus de table de galerie (décision D13)')
   for (const l of sql.split('\n')) assert.ok(l.length < 60, `ligne trop longue (collage manuel) : ${l}`)
   // Constat 6 de la review finale : la fonction fixe son search_path.
-  const fonction = sql.match(/create or replace function\s+public\.menage_fiche_photos_max\(\)[\s\S]*?as \$\$/)[0]
+  const fonction = sql.match(/create or replace function\s+public\.menage_fiche_etapes_max\(\)[\s\S]*?as \$\$/)[0]
   assert.match(fonction, /\n\s*set search_path = public\s*\n/)
 })
 
@@ -66,56 +75,70 @@ test('AUCUN CODE D’ACCÈS (décision D2) : ni colonne, ni champ, dans la base 
   assert.ok(!fiche.RUBRIQUES.some(r => /code/.test(r)))
 })
 
-test('lireFiche : les quatre blocs TOUJOURS présents, cloisonnés par compte ET bien, photos signées', async () => {
+test('lireFiche : les quatre blocs TOUJOURS présents, cloisonnés ; l’introduction, puis les étapes dans l’ordre, photo signée ou rien', async () => {
   const { client, requetes, gestes } = baseEnregistreuse((r) => {
     if (r.table === 'menage_fiches') return { data: [{ rubrique: 'acces', texte: 'Porte vitrée à droite', maj_le: '2026-12-22T10:00:00Z' }] }
-    if (r.table === 'menage_fiche_photos') return { data: [
-      { id: 'p1', rubrique: 'mise_en_place', chemin: `${U}/p1.jpg`, legende: 'Le lit', ordre: 1 },
-      { id: 'p2', rubrique: 'inconnue', chemin: `${U}/p2.jpg`, legende: '', ordre: 2 }
+    if (r.table === 'menage_fiche_etapes') return { data: [
+      { id: E1, rubrique: 'deroule', texte: 'Ouvrir les fenêtres', chemin: null, ordre: 1 },
+      { id: E2, rubrique: 'deroule', texte: 'Changer les draps', chemin: F1, ordre: 2 },
+      { id: E3, rubrique: 'inconnue', texte: 'x', chemin: null, ordre: 3 }
     ] }
   })
   const r = await fiche.lireFiche(client, { userId: U, propertyId: BIEN })
   assert.ok(r.ok)
   assert.deepStrictEqual(Object.keys(r.rubriques), fiche.RUBRIQUES)
   assert.strictEqual(r.rubriques.acces.texte, 'Porte vitrée à droite')
-  assert.strictEqual(r.rubriques.deroule.texte, '')
-  assert.deepStrictEqual(r.rubriques.mise_en_place.photos.map(p => p.id), ['p1'], 'une rubrique inconnue ne sort pas')
-  assert.match(r.rubriques.mise_en_place.photos[0].url, /lire/)
+  assert.deepStrictEqual(r.rubriques.acces.etapes, [])
+  const d = r.rubriques.deroule.etapes
+  assert.deepStrictEqual(d.map(e => e.id), [E1, E2], 'dans l’ordre ; une rubrique inconnue ne sort pas')
+  assert.strictEqual(d[0].photo, null, 'une étape sans photo est une consigne')
+  assert.strictEqual(d[1].photo.id, F1.replace('.jpg', ''), 'l’identifiant de la photo est celui de son fichier')
+  assert.match(d[1].photo.url, /lire/)
+  assert.ok(!JSON.stringify(r).includes('"chemin"'), 'jamais le chemin comme champ')
   assert.strictEqual(cloisonnee(requetes), 2)
+  const et = requetes.find(q => q.table === 'menage_fiche_etapes')
+  assert.deepStrictEqual(et.ordre.map(o => o[0]), ['ordre', 'cree_le'])
   const s = gestes.find(g => g.nom === 'createSignedUrls')
   assert.strictEqual(s.bucket, 'menage-fiches')
+  assert.deepStrictEqual(s.args[0], [F1], 'seules les étapes AVEC photo sont signées')
   assert.ok(s.args[1] <= 3600, 'une URL signée vit une heure au plus')
 })
 
-test('lireFiche : une photo SANS URL signée n’est pas montrée (pas d’image cassée chez elle)', async () => {
+test('lireFiche : une photo SANS URL signée n’est pas inventée — l’étape reste, sans photo', async () => {
   const { client } = baseEnregistreuse((r) => {
-    if (r.table === 'menage_fiche_photos') return { data: [
-      { id: 'p1', rubrique: 'acces', chemin: `${U}/p1.jpg`, legende: '', ordre: 1 },
-      { id: 'p2', rubrique: 'acces', chemin: `${U}/p2.jpg`, legende: '', ordre: 2 }] }
+    if (r.table === 'menage_fiche_etapes') return { data: [
+      { id: E1, rubrique: 'acces', texte: 'a', chemin: 'f1.jpg', ordre: 1 },
+      { id: E2, rubrique: 'acces', texte: 'b', chemin: 'f2.jpg', ordre: 2 }] }
     return { data: [] }
   }, { createSignedUrls: (chemins) => ({ data: [{ path: chemins[0], signedUrl: 'https://s/1', error: null },
                                                 { path: chemins[1], signedUrl: null, error: 'absent' }], error: null }) })
   const r = await fiche.lireFiche(client, { userId: U, propertyId: BIEN })
-  assert.deepStrictEqual(r.rubriques.acces.photos.map(p => p.id), ['p1'])
+  assert.deepStrictEqual(r.rubriques.acces.etapes.map(e => [e.id, e.photo && e.photo.id]), [[E1, 'f1'], [E2, null]])
 })
 
-test('lireFiche : UNE PANNE N’EST PAS UNE FICHE VIDE — base ou stockage', async () => {
+test('lireFiche : UNE PANNE N’EST PAS UNE FICHE VIDE — base ou stockage ; aucune photo = aucun appel au stockage', async () => {
   const base = baseEnregistreuse((r) => r.table === 'menage_fiches' ? { error: { message: 'timeout' } } : { data: [] })
   assert.deepStrictEqual(await fiche.lireFiche(base.client, { userId: U, propertyId: BIEN }), { panne: true })
-  const stock = baseEnregistreuse((r) => r.table === 'menage_fiche_photos'
-    ? { data: [{ id: 'p1', rubrique: 'acces', chemin: 'x', ordre: 1 }] } : { data: [] },
+  const etapes = baseEnregistreuse((r) => r.table === 'menage_fiche_etapes' ? { error: { message: 'timeout' } } : { data: [] })
+  assert.deepStrictEqual(await fiche.lireFiche(etapes.client, { userId: U, propertyId: BIEN }), { panne: true })
+  const stock = baseEnregistreuse((r) => r.table === 'menage_fiche_etapes'
+    ? { data: [{ id: E1, rubrique: 'acces', texte: 'a', chemin: 'x.jpg', ordre: 1 }] } : { data: [] },
   { createSignedUrls: () => ({ data: null, error: { message: '503' } }) })
   assert.deepStrictEqual(await fiche.lireFiche(stock.client, { userId: U, propertyId: BIEN }), { panne: true })
+  const sansPhoto = baseEnregistreuse((r) => r.table === 'menage_fiche_etapes'
+    ? { data: [{ id: E1, rubrique: 'acces', texte: 'a', chemin: null, ordre: 1 }] } : { data: [] })
+  assert.ok((await fiche.lireFiche(sansPhoto.client, { userId: U, propertyId: BIEN })).ok)
+  assert.strictEqual(sansPhoto.gestes.length, 0)
 })
 
-test('ecrireTexte : refus d’un bloc inconnu et d’un texte trop long, sans rien écrire', async () => {
+test('ecrireTexte (l’introduction) : refus d’un bloc inconnu et d’un texte trop long, sans rien écrire', async () => {
   const { client, requetes } = baseEnregistreuse()
   assert.deepStrictEqual(await fiche.ecrireTexte(client, { userId: U, propertyId: BIEN, rubrique: 'code', texte: 'x' }), { refus: 'rubrique' })
   assert.deepStrictEqual(await fiche.ecrireTexte(client, { userId: U, propertyId: BIEN, rubrique: 'acces', texte: 'x'.repeat(2001) }), { refus: 'texte_trop_long' })
   assert.strictEqual(requetes.length, 0)
 })
 
-test('ecrireTexte : un upsert sur (compte, bien, bloc), retours à la ligne unifiés, auteur gardé', async () => {
+test('ecrireTexte (l’introduction) : un upsert sur (compte, bien, bloc), retours à la ligne unifiés, auteur gardé', async () => {
   const { client, requetes } = baseEnregistreuse()
   const r = await fiche.ecrireTexte(client, { userId: U, propertyId: BIEN, rubrique: 'deroule', texte: 'Salle de bain\r\nPuis la cuisine  \n\n', par: MEMBRE })
   assert.ok(r.ok)
@@ -129,60 +152,179 @@ test('ecrireTexte : un upsert sur (compte, bien, bloc), retours à la ligne unif
   assert.deepStrictEqual(await fiche.ecrireTexte(panne.client, { userId: U, propertyId: BIEN, rubrique: 'acces', texte: 'a' }), { panne: true })
 })
 
-test('ajouterPhoto : le CONTENU décide (JPEG), la taille est bornée, et rien n’est envoyé sur un refus', async () => {
-  const { client, gestes } = baseEnregistreuse(() => ({ data: [] }))
-  assert.deepStrictEqual(await fiche.ajouterPhoto(client, { userId: U, propertyId: BIEN, rubrique: 'acces', octets: PNG }), { refus: 'type' })
-  const gros = Buffer.concat([JPEG, Buffer.alloc(fiche.TAILLE_MAX)])
-  assert.deepStrictEqual(await fiche.ajouterPhoto(client, { userId: U, propertyId: BIEN, rubrique: 'acces', octets: gros }), { refus: 'taille' })
-  assert.deepStrictEqual(await fiche.ajouterPhoto(client, { userId: U, propertyId: BIEN, rubrique: 'x', octets: JPEG }), { refus: 'rubrique' })
-  assert.strictEqual(gestes.length, 0)
+test('ajouterEtape : refus PROPRES — bloc, texte vide ou trop long, photo qui n’est pas un JPEG ou trop lourde — sans rien écrire ni envoyer', async () => {
+  const { client, requetes, gestes } = baseEnregistreuse(() => ({ data: [] }))
+  const a = (o) => fiche.ajouterEtape(client, { userId: U, propertyId: BIEN, rubrique: 'deroule', texte: 'Ouvrir', ...o })
+  assert.deepStrictEqual(await a({ rubrique: 'x' }), { refus: 'rubrique' })
+  assert.deepStrictEqual(await a({ texte: '  \n\t ' }), { refus: 'texte_vide' }, 'une étape est d’abord une consigne')
+  assert.deepStrictEqual(await a({ texte: 'x'.repeat(fiche.ETAPE_TEXTE_MAX + 1) }), { refus: 'texte_trop_long' })
+  assert.deepStrictEqual(await a({ octets: PNG }), { refus: 'type' })
+  assert.deepStrictEqual(await a({ octets: Buffer.concat([JPEG, Buffer.alloc(fiche.TAILLE_MAX)]) }), { refus: 'taille' })
+  assert.strictEqual(requetes.length + gestes.length, 0)
 })
 
-test('ajouterPhoto : 8 photos déjà là → refus PROPRE avant tout envoi', async () => {
-  const { client, gestes } = baseEnregistreuse((r) => r.table === 'menage_fiche_photos' && r.op === 'select'
-    ? { data: Array.from({ length: 8 }, (_, i) => ({ ordre: i + 1 })) } : { data: null })
-  assert.deepStrictEqual(await fiche.ajouterPhoto(client, { userId: U, propertyId: BIEN, rubrique: 'acces', octets: JPEG }), { refus: 'trop_de_photos' })
+test('ajouterEtape : 12 étapes déjà là → refus PROPRE avant tout envoi', async () => {
+  const { client, gestes, requetes } = baseEnregistreuse((r) => r.table === 'menage_fiche_etapes' && r.op === 'select'
+    ? { data: Array.from({ length: 12 }, (_, i) => ({ ordre: i + 1 })) } : { data: null })
+  assert.deepStrictEqual(await fiche.ajouterEtape(client, { userId: U, propertyId: BIEN, rubrique: 'acces', texte: 'a', octets: JPEG }), { refus: 'trop_d_etapes' })
   assert.strictEqual(gestes.length, 0)
+  assert.ok(!requetes.some(q => q.op === 'insert'))
 })
 
-test('ajouterPhoto : le fichier dans le bucket PRIVÉ, nom aléatoire SANS compte ni bien ; puis la ligne, à la suite', async () => {
-  const { client, requetes, gestes } = baseEnregistreuse((r) => r.table === 'menage_fiche_photos' && r.op === 'select'
+test('ajouterEtape AVEC photo : le fichier dans le bucket PRIVÉ, nom aléatoire SANS compte ni bien ; puis la ligne, à la suite', async () => {
+  const { client, requetes, gestes } = baseEnregistreuse((r) => r.table === 'menage_fiche_etapes' && r.op === 'select'
     ? { data: [{ ordre: 1 }, { ordre: 4 }] } : { data: null })
-  const r = await fiche.ajouterPhoto(client, { userId: U, propertyId: BIEN, rubrique: 'mise_en_place', octets: JPEG, legende: '  Le   lit ' })
-  assert.ok(r.ok)
+  const r = await fiche.ajouterEtape(client, { userId: U, propertyId: BIEN, rubrique: 'mise_en_place', texte: '\n  Faire le lit  \n', octets: JPEG, par: MEMBRE })
+  assert.ok(r.ok, JSON.stringify(r))
   const up = gestes.find(g => g.nom === 'upload')
   assert.strictEqual(up.bucket, 'menage-fiches')
   assert.match(up.args[0], /^[0-9a-f-]{36}\.jpg$/)
   assert.ok(!up.args[0].includes(BIEN) && !up.args[0].includes(U), 'le chemin ne révèle ni le bien ni le compte (il voyage dans l’URL signée)')
   assert.strictEqual(up.args[2].upsert, false)
   const ins = requetes.find(q => q.op === 'insert')
-  assert.deepStrictEqual({ chemin: ins.charge.chemin, ordre: ins.charge.ordre, legende: ins.charge.legende, u: ins.charge.user_id, b: ins.charge.property_id },
-                         { chemin: up.args[0], ordre: 5, legende: 'Le lit', u: U, b: BIEN })
-  assert.strictEqual(r.photo.legende, 'Le lit')
+  assert.strictEqual(ins.table, 'menage_fiche_etapes')
+  assert.deepStrictEqual({ chemin: ins.charge.chemin, ordre: ins.charge.ordre, texte: ins.charge.texte, u: ins.charge.user_id, b: ins.charge.property_id, r: ins.charge.rubrique, par: ins.charge.maj_par },
+                         { chemin: up.args[0], ordre: 5, texte: 'Faire le lit', u: U, b: BIEN, r: 'mise_en_place', par: MEMBRE })
+  assert.deepStrictEqual({ id: r.etape.id, texte: r.etape.texte, photo: r.etape.photo.id }, { id: ins.charge.id, texte: 'Faire le lit', photo: up.args[0].replace('.jpg', '') })
+  assert.ok(gestes.findIndex(g => g.nom === 'upload') < gestes.length, 'le fichier part avant la ligne')
 })
 
-test('ajouterPhoto : la ligne refusée → le fichier est RETIRÉ ; la borne de la base devient un refus propre', async () => {
-  for (const [msg, attendu] of [['timeout', { panne: true }], ['menage_fiche_photos_max', { refus: 'trop_de_photos' }]]) {
+test('ajouterEtape SANS photo : aucune écriture au stockage, `chemin` nul, et l’étape rendue sans photo', async () => {
+  const { client, requetes, gestes } = baseEnregistreuse((r) => r.op === 'select' ? { data: [] } : { data: null })
+  const r = await fiche.ajouterEtape(client, { userId: U, propertyId: BIEN, rubrique: 'deroule', texte: 'Aérer', octets: null })
+  assert.ok(r.ok)
+  assert.strictEqual(gestes.length, 0)
+  const ins = requetes.find(q => q.op === 'insert')
+  assert.deepStrictEqual({ chemin: ins.charge.chemin, ordre: ins.charge.ordre }, { chemin: null, ordre: 1 })
+  assert.strictEqual(r.etape.photo, null)
+})
+
+test('ajouterEtape : la ligne refusée → le fichier est RETIRÉ ; la borne de la base devient un refus propre', async () => {
+  for (const [msg, attendu] of [['timeout', { panne: true }], ['menage_fiche_etapes_max', { refus: 'trop_d_etapes' }]]) {
     const { client, gestes } = baseEnregistreuse((r) => r.op === 'insert' ? { error: { message: msg } } : { data: [] })
-    assert.deepStrictEqual(await fiche.ajouterPhoto(client, { userId: U, propertyId: BIEN, rubrique: 'acces', octets: JPEG }), attendu)
+    assert.deepStrictEqual(await fiche.ajouterEtape(client, { userId: U, propertyId: BIEN, rubrique: 'acces', texte: 'a', octets: JPEG }), attendu)
     const up = gestes.find(g => g.nom === 'upload'); const rm = gestes.find(g => g.nom === 'remove')
     assert.ok(rm, `aucun retrait du fichier après « ${msg} »`)
     assert.deepStrictEqual(rm.args[0], [up.args[0]])
   }
 })
 
-test('retirerPhoto : la ligne d’abord, cloisonnée ; le fichier ensuite ; une photo d’ailleurs est introuvable', async () => {
-  const { client } = baseEnregistreuse()
-  assert.deepStrictEqual(await fiche.retirerPhoto(client, { userId: U, propertyId: BIEN, photoId: 'pas-un-uuid' }), { refus: 'photo' })
-  const vide = baseEnregistreuse((r) => r.op === 'delete' ? { data: [] } : { data: null })
-  assert.deepStrictEqual(await fiche.retirerPhoto(vide.client, { userId: U, propertyId: BIEN, photoId: PHOTO_ID }), { refus: 'introuvable' })
-  assert.strictEqual(vide.gestes.length, 0, 'aucun fichier touché pour une photo introuvable')
-  const ok = baseEnregistreuse((r) => r.op === 'delete' ? { data: [{ chemin: `${U}/x.jpg` }] } : { data: null })
-  assert.deepStrictEqual(await fiche.retirerPhoto(ok.client, { userId: U, propertyId: BIEN, photoId: PHOTO_ID }), { ok: true })
-  const del = ok.requetes.find(q => q.op === 'delete')
-  assert.strictEqual(filtre(del, 'id'), PHOTO_ID)
+test('modifierEtape : identifiant et texte contrôlés ; un update cloisonné ; une étape d’ailleurs est introuvable', async () => {
+  const { client, requetes } = baseEnregistreuse()
+  assert.deepStrictEqual(await fiche.modifierEtape(client, { userId: U, propertyId: BIEN, etapeId: 'pas-un-uuid', texte: 'a' }), { refus: 'etape' })
+  assert.deepStrictEqual(await fiche.modifierEtape(client, { userId: U, propertyId: BIEN, etapeId: E1, texte: ' ' }), { refus: 'texte_vide' })
+  assert.strictEqual(requetes.length, 0)
+  const vide = baseEnregistreuse(() => ({ data: [] }))
+  assert.deepStrictEqual(await fiche.modifierEtape(vide.client, { userId: U, propertyId: BIEN, etapeId: E1, texte: 'a' }), { refus: 'introuvable' })
+  const ok = baseEnregistreuse((r) => r.op === 'update' ? { data: [{ id: E1 }] } : { data: null })
+  const r = await fiche.modifierEtape(ok.client, { userId: U, propertyId: BIEN, etapeId: E1, texte: 'Changer les draps\r\n', par: MEMBRE })
+  assert.deepStrictEqual(r, { ok: true, etape: { id: E1, texte: 'Changer les draps' } })
+  const u = ok.requetes.find(q => q.op === 'update')
+  assert.strictEqual(filtre(u, 'id'), E1)
+  assert.strictEqual(u.charge.maj_par, MEMBRE)
+  assert.ok(!('chemin' in u.charge), 'le texte seulement')
   cloisonnee(ok.requetes)
-  assert.deepStrictEqual(ok.gestes.find(g => g.nom === 'remove').args[0], [`${U}/x.jpg`])
+})
+
+test('photoEtape : le NOUVEAU fichier, puis la ligne si elle désigne encore l’ANCIEN, puis l’ancien retiré', async () => {
+  const { client, requetes, gestes } = baseEnregistreuse((r) => {
+    if (r.op === 'select') return { data: [etapeEnBase()] }
+    if (r.op === 'update') return { data: [{ id: E1 }] }
+    return { data: null }
+  })
+  const r = await fiche.photoEtape(client, { userId: U, propertyId: BIEN, etapeId: E1, octets: JPEG, par: MEMBRE })
+  assert.ok(r.ok, JSON.stringify(r))
+  const noms = gestes.map(g => g.nom)
+  assert.ok(noms.indexOf('upload') < noms.indexOf('remove'), 'le nouveau d’abord, l’ancien ensuite')
+  const neuf = gestes.find(g => g.nom === 'upload').args[0]
+  assert.deepStrictEqual(gestes.find(g => g.nom === 'remove').args[0], [F1], 'c’est l’ANCIEN qui part')
+  const u = requetes.find(q => q.op === 'update')
+  assert.strictEqual(u.charge.chemin, neuf)
+  assert.ok(u.filtres.some(f => f[0] === 'eq' && f[1] === 'chemin' && f[2] === F1), 'à condition qu’elle désigne encore l’ancien')
+  assert.strictEqual(r.photo.id, neuf.replace('.jpg', ''))
+  cloisonnee(requetes)
+})
+
+test('photoEtape : une étape SANS photo se compare à `chemin is null` ; rien d’ancien à retirer', async () => {
+  const { client, requetes, gestes } = baseEnregistreuse((r) => {
+    if (r.op === 'select') return { data: [etapeEnBase({ chemin: null })] }
+    if (r.op === 'update') return { data: [{ id: E1 }] }
+    return { data: null }
+  })
+  assert.ok((await fiche.photoEtape(client, { userId: U, propertyId: BIEN, etapeId: E1, octets: JPEG })).ok)
+  assert.ok(requetes.find(q => q.op === 'update').filtres.some(f => f[0] === 'is' && f[1] === 'chemin' && f[2] === null))
+  assert.ok(!gestes.some(g => g.nom === 'remove'))
+})
+
+test('photoEtape : refus avant tout envoi (type, étape introuvable) ; la ligne qui a changé entre-temps → le NOUVEAU fichier part, `conflit`', async () => {
+  const a = baseEnregistreuse(() => ({ data: [etapeEnBase()] }))
+  assert.deepStrictEqual(await fiche.photoEtape(a.client, { userId: U, propertyId: BIEN, etapeId: E1, octets: PNG }), { refus: 'type' })
+  assert.strictEqual(a.gestes.length, 0)
+  const absente = baseEnregistreuse(() => ({ data: [] }))
+  assert.deepStrictEqual(await fiche.photoEtape(absente.client, { userId: U, propertyId: BIEN, etapeId: E1, octets: JPEG }), { refus: 'introuvable' })
+  assert.strictEqual(absente.gestes.length, 0)
+  const change = baseEnregistreuse((r) => r.op === 'select' ? { data: [etapeEnBase()] } : { data: [] })
+  assert.deepStrictEqual(await fiche.photoEtape(change.client, { userId: U, propertyId: BIEN, etapeId: E1, octets: JPEG }), { refus: 'conflit' })
+  const neuf = change.gestes.find(g => g.nom === 'upload').args[0]
+  assert.deepStrictEqual(change.gestes.filter(g => g.nom === 'remove').map(g => g.args[0]), [[neuf]], 'l’ancienne photo reste intacte')
+})
+
+test('retirerPhotoEtape : la ligne d’abord (chemin nul, si c’est encore le même), le fichier ensuite ; sans photo, rien', async () => {
+  const sans = baseEnregistreuse(() => ({ data: [etapeEnBase({ chemin: null })] }))
+  assert.deepStrictEqual(await fiche.retirerPhotoEtape(sans.client, { userId: U, propertyId: BIEN, etapeId: E1 }), { ok: true })
+  assert.ok(!sans.requetes.some(q => q.op === 'update') && !sans.gestes.length)
+  const { client, requetes, gestes } = baseEnregistreuse((r) => {
+    if (r.op === 'select') return { data: [etapeEnBase()] }
+    if (r.op === 'update') return { data: [{ id: E1 }] }
+    return { data: null }
+  })
+  assert.deepStrictEqual(await fiche.retirerPhotoEtape(client, { userId: U, propertyId: BIEN, etapeId: E1 }), { ok: true })
+  const u = requetes.find(q => q.op === 'update')
+  assert.strictEqual(u.charge.chemin, null)
+  assert.ok(u.filtres.some(f => f[0] === 'eq' && f[1] === 'chemin' && f[2] === F1))
+  assert.deepStrictEqual(gestes.find(g => g.nom === 'remove').args[0], [F1])
+  cloisonnee(requetes)
+})
+
+test('supprimerEtape : la ligne d’abord, cloisonnée ; son fichier ensuite ; une étape d’ailleurs est introuvable', async () => {
+  const { client } = baseEnregistreuse()
+  assert.deepStrictEqual(await fiche.supprimerEtape(client, { userId: U, propertyId: BIEN, etapeId: 'pas-un-uuid' }), { refus: 'etape' })
+  const vide = baseEnregistreuse((r) => r.op === 'delete' ? { data: [] } : { data: null })
+  assert.deepStrictEqual(await fiche.supprimerEtape(vide.client, { userId: U, propertyId: BIEN, etapeId: E1 }), { refus: 'introuvable' })
+  assert.strictEqual(vide.gestes.length, 0, 'aucun fichier touché pour une étape introuvable')
+  const ok = baseEnregistreuse((r) => r.op === 'delete' ? { data: [{ chemin: F1 }] } : { data: null })
+  assert.deepStrictEqual(await fiche.supprimerEtape(ok.client, { userId: U, propertyId: BIEN, etapeId: E1 }), { ok: true })
+  assert.strictEqual(filtre(ok.requetes.find(q => q.op === 'delete'), 'id'), E1)
+  cloisonnee(ok.requetes)
+  assert.deepStrictEqual(ok.gestes.find(g => g.nom === 'remove').args[0], [F1])
+  const sansPhoto = baseEnregistreuse((r) => r.op === 'delete' ? { data: [{ chemin: null }] } : { data: null })
+  assert.ok((await fiche.supprimerEtape(sansPhoto.client, { userId: U, propertyId: BIEN, etapeId: E1 })).ok)
+  assert.strictEqual(sansPhoto.gestes.length, 0)
+})
+
+test('deplacerEtape : le bloc est RENUMÉROTÉ dans le nouvel ordre, seules les étapes qui changent sont écrites ; l’ordre obtenu est rendu', async () => {
+  const { client } = baseEnregistreuse()
+  assert.deepStrictEqual(await fiche.deplacerEtape(client, { userId: U, propertyId: BIEN, etapeId: E1, sens: 'gauche' }), { refus: 'sens' })
+  const liste = [{ id: E1, ordre: 1 }, { id: E2, ordre: 2 }, { id: E3, ordre: 3 }]
+  const b = baseEnregistreuse((r) => {
+    if (r.op === 'select' && r.unique) return { data: [etapeEnBase({ id: E3 })] }
+    if (r.op === 'select') return { data: liste }
+    return { data: null }
+  })
+  const r = await fiche.deplacerEtape(b.client, { userId: U, propertyId: BIEN, etapeId: E3, sens: 'haut' })
+  assert.deepStrictEqual(r, { ok: true, ordre: [E1, E3, E2] })
+  const lu = b.requetes.find(q => q.op === 'select' && !q.unique)
+  assert.strictEqual(filtre(lu, 'rubrique'), 'deroule', 'le bloc de l’étape, et lui seul')
+  const ecrits = b.requetes.filter(q => q.op === 'update').map(q => [filtre(q, 'id'), q.charge.ordre])
+  assert.deepStrictEqual(ecrits, [[E3, 2], [E2, 3]])
+  cloisonnee(b.requetes)
+  // Déjà en tête : rien ne bouge, rien n'est écrit.
+  const tete = baseEnregistreuse((q) => q.op === 'select' && q.unique ? { data: [etapeEnBase()] } : { data: liste })
+  assert.deepStrictEqual(await fiche.deplacerEtape(tete.client, { userId: U, propertyId: BIEN, etapeId: E1, sens: 'haut' }), { ok: true, ordre: [E1, E2, E3] })
+  assert.ok(!tete.requetes.some(q => q.op === 'update'))
+  // Une panne au milieu : panne, pas un ordre inventé.
+  const panne = baseEnregistreuse((q) => q.op === 'update' ? { error: { message: 'x' } } : (q.unique ? { data: [etapeEnBase({ id: E3 })] } : { data: liste }))
+  assert.deepStrictEqual(await fiche.deplacerEtape(panne.client, { userId: U, propertyId: BIEN, etapeId: E3, sens: 'haut' }), { panne: true })
 })
 
 test('biensConfies : liaison ACTIVE ou ménage qu’elle porte, bornés par le périmètre du lien ; panne = panne', async () => {
@@ -242,7 +384,7 @@ test('UNE RUBRIQUE EST UNE CHAÎNE (constat 8 de la review finale) : un tableau 
   assert.strictEqual(fiche.estRubrique('acces'), true)
   const { client, requetes } = baseEnregistreuse(() => ({ data: null }))
   assert.deepStrictEqual(await fiche.ecrireTexte(client, { userId: U, propertyId: BIEN, rubrique: ['acces'], texte: 'x', par: U }), { refus: 'rubrique' })
-  assert.deepStrictEqual(await fiche.ajouterPhoto(client, { userId: U, propertyId: BIEN, rubrique: ['acces'], octets: JPEG }), { refus: 'rubrique' })
+  assert.deepStrictEqual(await fiche.ajouterEtape(client, { userId: U, propertyId: BIEN, rubrique: ['acces'], texte: 'x', octets: JPEG }), { refus: 'rubrique' })
   assert.strictEqual(requetes.length, 0)
 })
 
@@ -268,15 +410,15 @@ test.before(async () => {
 
 test('LA CONTRÔLE ÉCHOUE sur une base qui n’a pas reçu la migration', async () => {
   const r = await db.query(lire('migrations', '2026-12-22-controle-menage-fiches.sql'))
-  assert.strictEqual(r.rows.length, 7)
+  assert.strictEqual(r.rows.length, 8)
   assert.ok(r.rows.some(l => l.etat !== 'ok'))
 })
 
-test('la migration s’applique, se rejoue, et le contrôle rend 7 lignes « ok »', async () => {
+test('la migration s’applique, se rejoue, et le contrôle rend 8 lignes « ok »', async () => {
   await db.exec(lire('migrations', '2026-12-22-menage-fiches.sql'))
   await db.exec(lire('migrations', '2026-12-22-menage-fiches.sql'))
   const r = await db.query(lire('migrations', '2026-12-22-controle-menage-fiches.sql'))
-  assert.deepStrictEqual(r.rows.map(l => l.etat), Array(7).fill('ok'))
+  assert.deepStrictEqual(r.rows.map(l => l.etat), Array(8).fill('ok'))
   const b = (await db.query(`select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'menage-fiches'`)).rows[0]
   assert.deepStrictEqual({ ...b, file_size_limit: Number(b.file_size_limit) }, { public: false, file_size_limit: 2097152, allowed_mime_types: ['image/jpeg'] })
 })
@@ -291,15 +433,28 @@ test('CONTRE-ÉPREUVE : la même migration SANS ses `revoke` fait dire « DROIT 
   assert.strictEqual(r.rows.find(l => l.point === 'aucun droit client').etat, 'DROIT CLIENT')
 })
 
-test('LA BASE TIENT LA BORNE : une 9e photo dans un bloc est refusée, un autre bloc reste libre', async () => {
-  const ins = (rub, i) => db.query(
-    'insert into menage_fiche_photos (user_id, property_id, rubrique, chemin) values ($1, $2, $3, $4)',
-    [U, BIEN, rub, `${U}/${rub}-${i}.jpg`])
-  for (let i = 0; i < 8; i++) await ins('acces', i)
-  await assert.rejects(ins('acces', 8), /menage_fiche_photos_max/)
+test('LE CONTRÔLE VOIT L’ANCIENNE TABLE DES PHOTOS (staging l’a portée) : « ENCORE LA » tant qu’elle n’est pas retirée', async () => {
+  const { PGlite } = await import('@electric-sql/pglite')
+  const autre = new PGlite()
+  await autre.exec(SOCLE)
+  await autre.exec(lire('migrations', '2026-12-22-menage-fiches.sql'))
+  await autre.exec('create table public.menage_fiche_photos (id uuid primary key)')
+  const r = await autre.query(lire('migrations', '2026-12-22-controle-menage-fiches.sql'))
+  assert.strictEqual(r.rows.find(l => l.point === 'ancienne table photos retiree').etat, 'ENCORE LA')
+})
+
+test('LA BASE TIENT LA BORNE : une 13e étape dans un bloc est refusée, un autre bloc reste libre ; une photo est facultative, un texte non', async () => {
+  const ins = (rub, i, chemin = null, texte = `Étape ${i}`) => db.query(
+    'insert into menage_fiche_etapes (user_id, property_id, rubrique, texte, chemin, ordre) values ($1, $2, $3, $4, $5, $6)',
+    [U, BIEN, rub, texte, chemin, i])
+  for (let i = 0; i < 12; i++) await ins('acces', i, i % 2 ? `f-${i}.jpg` : null)
+  await assert.rejects(ins('acces', 12), /menage_fiche_etapes_max/)
   await ins('deroule', 0)
-  const n = (await db.query(`select count(*)::int n from menage_fiche_photos where rubrique = 'acces'`)).rows[0].n
-  assert.strictEqual(n, 8)
+  const n = (await db.query(`select count(*)::int n from menage_fiche_etapes where rubrique = 'acces'`)).rows[0].n
+  assert.strictEqual(n, 12)
+  await assert.rejects(ins('equipements', 0, null, ''), 'un texte vide')
+  await assert.rejects(ins('equipements', 1, null, 'x'.repeat(501)), 'un texte de plus de 500 caractères')
+  await assert.rejects(ins('equipements', 2, 'f-1.jpg'), 'un même fichier pour deux étapes')
 })
 
 test('la base refuse un bloc inconnu et un texte de plus de 2 000 caractères', async () => {
@@ -396,8 +551,12 @@ test('HÔTE · un membre `menages: read` lit, mais n’ÉCRIT pas : 403, rien é
   await handler(get({ action: 'fiche', bien: BIEN }, { 'x-compte': U }), lu)
   assert.strictEqual(lu.code, 200)
   for (const corps of [{ action: 'fiche_texte', property_id: BIEN, rubrique: 'acces', texte: 'x' },
-                       { action: 'fiche_photo', property_id: BIEN, rubrique: 'acces', data: JPEG.toString('base64') },
-                       { action: 'fiche_photo_retirer', property_id: BIEN, photo_id: PHOTO_ID }]) {
+                       { action: 'fiche_etape_ajouter', property_id: BIEN, rubrique: 'acces', texte: 'x', data: JPEG.toString('base64') },
+                       { action: 'fiche_etape_texte', property_id: BIEN, etape_id: E1, texte: 'x' },
+                       { action: 'fiche_etape_photo', property_id: BIEN, etape_id: E1, data: JPEG.toString('base64') },
+                       { action: 'fiche_etape_photo_retirer', property_id: BIEN, etape_id: E1 },
+                       { action: 'fiche_etape_retirer', property_id: BIEN, etape_id: E1 },
+                       { action: 'fiche_etape_deplacer', property_id: BIEN, etape_id: E1, sens: 'haut' }]) {
     const res = reponse()
     await handler(post(corps, { 'x-compte': U }), res)
     assert.strictEqual(res.code, 403, corps.action)
@@ -425,21 +584,69 @@ test('HÔTE · un membre délégué `menages: write` écrit sur le compte du TIT
   assert.deepStrictEqual({ u: up.charge.user_id, par: up.charge.maj_par }, { u: U, par: MEMBRE })
 })
 
-test('HÔTE · UNE PHOTO TELLE QUE LA PAGE L’ENVOIE (adresse `data:image/jpeg;base64,`) : décodée, déposée, inscrite, rendue (constat 3 de la review finale)', async () => {
+test('HÔTE · UNE ÉTAPE AVEC SA PHOTO TELLE QUE LA PAGE L’ENVOIE (adresse `data:image/jpeg;base64,`) : décodée, déposée, inscrite, rendue (constat 3 de la review finale)', async () => {
   const { handler, gestes, requetes } = hote()
   const res = reponse()
-  await handler(post({ action: 'fiche_photo', property_id: BIEN, rubrique: 'acces',
-    data: 'data:image/jpeg;base64,' + JPEG.toString('base64'), legende: 'Porte' }), res)
+  await handler(post({ action: 'fiche_etape_ajouter', property_id: BIEN, rubrique: 'acces', texte: 'La boîte à clés',
+    data: 'data:image/jpeg;base64,' + JPEG.toString('base64') }), res)
   assert.strictEqual(res.code, 200, JSON.stringify(res.body))
   const up = gestes.find(g => g.nom === 'upload')
   assert.ok(up, 'le fichier est déposé')
   assert.deepStrictEqual([...up.args[1].subarray(0, 3)], [0xff, 0xd8, 0xff], 'ce sont les octets du JPEG, pas ceux du préfixe')
-  assert.ok(requetes.some(q => q.table === 'menage_fiche_photos' && q.op === 'insert'), 'puis la ligne')
-  assert.ok(res.body.photo && res.body.photo.id, 'la photo est rendue')
-  assert.strictEqual(res.body.photo.legende, 'Porte')
+  const ins = requetes.find(q => q.table === 'menage_fiche_etapes' && q.op === 'insert')
+  assert.ok(ins, 'puis la ligne')
+  assert.deepStrictEqual({ u: ins.charge.user_id, par: ins.charge.maj_par, chemin: ins.charge.chemin }, { u: U, par: U, chemin: up.args[0] })
+  assert.deepStrictEqual({ texte: res.body.etape.texte, photo: res.body.etape.photo.id }, { texte: 'La boîte à clés', photo: up.args[0].replace('.jpg', '') })
   // Le chemin voyage DANS l'adresse signée (d'où `<uuid>.jpg`, sans compte) ;
   // la réponse, elle, ne le donne pas comme champ.
-  assert.ok(!('chemin' in res.body.photo), 'pas de champ chemin')
+  assert.ok(!JSON.stringify(res.body).includes('"chemin"'), 'pas de champ chemin')
+})
+
+test('HÔTE · une étape SANS photo (champ absent ou vide) : aucune écriture au stockage', async () => {
+  for (const data of [undefined, '', null]) {
+    const { handler, gestes, requetes } = hote()
+    const res = reponse()
+    await handler(post({ action: 'fiche_etape_ajouter', property_id: BIEN, rubrique: 'deroule', texte: 'Aérer', data }), res)
+    assert.strictEqual(res.code, 200, String(data))
+    assert.strictEqual(gestes.length, 0)
+    assert.strictEqual(requetes.find(q => q.op === 'insert').charge.chemin, null)
+  }
+})
+
+test('HÔTE · les gestes sur une étape passent par la garde, et visent l’étape DU compte et DU logement', async () => {
+  const cas = [
+    [{ action: 'fiche_etape_texte', etape_id: E1, texte: 'Nouveau' }, 'update'],
+    [{ action: 'fiche_etape_photo', etape_id: E1, data: JPEG.toString('base64') }, 'update'],
+    [{ action: 'fiche_etape_photo_retirer', etape_id: E1 }, 'update'],
+    [{ action: 'fiche_etape_retirer', etape_id: E1 }, 'delete'],
+    [{ action: 'fiche_etape_deplacer', etape_id: E1, sens: 'bas' }, 'select']
+  ]
+  for (const [corps, op] of cas) {
+    const { handler, requetes } = hote({ repondre: (r) => {
+      if (r.table !== 'menage_fiche_etapes') return null
+      if (r.op === 'select') return { data: r.unique ? [etapeEnBase()] : [{ id: E1, ordre: 1 }, { id: E2, ordre: 2 }] }
+      return { data: [{ id: E1, chemin: F1 }] }
+    } })
+    const res = reponse()
+    await handler(post({ ...corps, property_id: BIEN }), res)
+    assert.strictEqual(res.code, 200, `${corps.action} : ${JSON.stringify(res.body)}`)
+    const vues = requetes.filter(q => q.table === 'menage_fiche_etapes')
+    assert.ok(vues.some(q => q.op === op), corps.action)
+    cloisonnee(requetes)
+  }
+})
+
+test('HÔTE · une étape d’un autre compte ou d’un autre logement est INTROUVABLE (404), rien touché', async () => {
+  for (const action of ['fiche_etape_texte', 'fiche_etape_photo', 'fiche_etape_photo_retirer', 'fiche_etape_retirer', 'fiche_etape_deplacer']) {
+    // La base rend la ligne d'un AUTRE compte : le filtre `user_id` du double l'écarte.
+    const { handler, requetes, gestes } = hote({ repondre: (r) => r.table === 'menage_fiche_etapes'
+      ? { data: r.op === 'select' ? [{ ...etapeEnBase(), user_id: MEMBRE }] : [] } : null })
+    const res = reponse()
+    await handler(post({ action, property_id: BIEN, etape_id: E1, texte: 'x', sens: 'haut', data: JPEG.toString('base64') }), res)
+    assert.strictEqual(res.code, 404, action)
+    assert.strictEqual(res.body.code, 'introuvable')
+    assert.ok(!gestes.some(g => g.nom === 'remove'), action)
+  }
 })
 
 test('HÔTE · une rubrique envoyée en TABLEAU : 400 « rubrique », rien écrit (constat 8)', async () => {
@@ -451,13 +658,21 @@ test('HÔTE · une rubrique envoyée en TABLEAU : 400 « rubrique », rien écri
   assert.ok(!requetes.some(q => q.op === 'upsert'))
 })
 
-test('HÔTE · un fichier qui n’est pas un JPEG : 400 avec son code, rien envoyé', async () => {
-  const { handler, gestes } = hote()
+test('HÔTE · un fichier qui n’est pas un JPEG : 400 avec son code, rien envoyé ; une étape sans texte : 400 « texte_vide »', async () => {
+  for (const corps of [{ action: 'fiche_etape_ajouter', rubrique: 'acces', texte: 'x', data: PNG.toString('base64') },
+                       { action: 'fiche_etape_photo', etape_id: E1, data: PNG.toString('base64') }]) {
+    const { handler, gestes } = hote({ repondre: (r) => r.table === 'menage_fiche_etapes' ? { data: [etapeEnBase()] } : null })
+    const res = reponse()
+    await handler(post({ ...corps, property_id: BIEN }), res)
+    assert.strictEqual(res.code, 400, corps.action)
+    assert.strictEqual(res.body.code, 'type')
+    assert.strictEqual(gestes.length, 0)
+  }
+  const { handler, requetes } = hote()
   const res = reponse()
-  await handler(post({ action: 'fiche_photo', property_id: BIEN, rubrique: 'acces', data: PNG.toString('base64') }), res)
-  assert.strictEqual(res.code, 400)
-  assert.strictEqual(res.body.code, 'type')
-  assert.strictEqual(gestes.length, 0)
+  await handler(post({ action: 'fiche_etape_ajouter', property_id: BIEN, rubrique: 'acces', texte: '   ' }), res)
+  assert.deepStrictEqual([res.code, res.body.code], [400, 'texte_vide'])
+  assert.ok(!requetes.some(q => q.op === 'insert'))
 })
 
 // ── Côté prestataire ──
@@ -513,10 +728,10 @@ test('PRESTATAIRE · un logement absent du compte : 404', async () => {
   assert.strictEqual(res.code, 404)
 })
 
-test('PRESTATAIRE · la fiche : le texte, les photos signées, le nom du logement — ni auteur, ni compte', async () => {
+test('PRESTATAIRE · la fiche : l’introduction, les étapes et leurs photos signées, le nom du logement — ni auteur, ni compte', async () => {
   const { handler, requetes } = presta({ repondre: (r) => {
     if (r.table === 'menage_fiches') return { data: [{ rubrique: 'acces', texte: 'Porte vitrée', maj_le: '2026-12-22T10:00:00Z', maj_par: MEMBRE }] }
-    if (r.table === 'menage_fiche_photos') return { data: [{ id: 'p1', rubrique: 'acces', chemin: 'f0e1d2c3-0000-4000-8000-000000000001.jpg', legende: 'Porte', ordre: 1 }] }
+    if (r.table === 'menage_fiche_etapes') return { data: [{ id: E1, rubrique: 'acces', texte: 'La boîte à clés', chemin: 'f0e1d2c3-0000-4000-8000-000000000001.jpg', ordre: 1, maj_par: MEMBRE }] }
     return null
   } })
   const res = reponse()
@@ -524,7 +739,7 @@ test('PRESTATAIRE · la fiche : le texte, les photos signées, le nom du logemen
   assert.strictEqual(res.code, 200)
   assert.strictEqual(res.body.nom, 'La bulle')
   assert.strictEqual(res.body.rubriques.acces.texte, 'Porte vitrée')
-  assert.strictEqual(res.body.rubriques.acces.photos[0].legende, 'Porte')
+  assert.deepStrictEqual(res.body.rubriques.acces.etapes.map(e => [e.texte, e.photo.id]), [['La boîte à clés', 'f0e1d2c3-0000-4000-8000-000000000001']])
   const brut = JSON.stringify(res.body)
   assert.ok(!brut.includes(MEMBRE) && !brut.includes(U), 'ni l’auteur ni le compte ne sortent')
   assert.ok(!brut.includes('chemin'), 'le chemin dans le bucket ne sort pas')

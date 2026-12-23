@@ -8,8 +8,9 @@
 --
 -- QUOI. Quatre rubriques fixes par logement
 -- (Acces, Deroule du menage, Equipements, Mise
--- en place), chacune un texte et jusqu'a 8
--- photos. L'hote ecrit depuis l'app Menages, la
+-- en place), chacune un texte d'introduction et
+-- jusqu'a 12 etapes (texte, photo facultative).
+-- L'hote ecrit depuis l'app Menages, la
 -- prestataire lit dans son app.
 --
 -- ⚠ AUCUN CODE D'ACCES (decision D2 de Thierry) :
@@ -49,9 +50,14 @@ alter table public.menage_fiches
 revoke all on public.menage_fiches
   from anon, authenticated;
 
--- ── 2. Les photos d'une rubrique ─────────────
+-- ── 2. Les ETAPES d'un bloc ─────────────────
+-- Decision D13 de Thierry (23 decembre 2026) :
+-- chaque bloc = un texte d'introduction (la
+-- table ci-dessus) PUIS une suite d'etapes, dans
+-- l'ordre. Une etape = un texte d'action
+-- (obligatoire) et une photo FACULTATIVE.
 create table if not exists
-  public.menage_fiche_photos (
+  public.menage_fiche_etapes (
   id uuid primary key
     default gen_random_uuid(),
   user_id uuid not null
@@ -61,36 +67,41 @@ create table if not exists
   rubrique text not null
     check (rubrique in ('acces', 'deroule',
       'equipements', 'mise_en_place')),
-  -- Le chemin DANS le bucket prive
+  texte text not null
+    check (char_length(texte) between 1
+      and 500),
+  -- La photo, dans le bucket prive
   -- `menage-fiches` : <uuid>.jpg, sans le
   -- compte (l'URL signee le montrerait).
-  chemin text not null unique,
-  legende text not null default ''
-    check (char_length(legende) <= 120),
+  -- NULL : etape sans photo.
+  chemin text unique,
   ordre int not null default 0,
-  cree_le timestamptz not null default now()
+  cree_le timestamptz not null default now(),
+  maj_le timestamptz not null default now(),
+  -- Qui a ecrit : l'identite de session.
+  maj_par uuid
 );
 
 create index if not exists
-  idx_menage_fiche_photos_bien
-  on public.menage_fiche_photos
+  idx_menage_fiche_etapes_bien
+  on public.menage_fiche_etapes
   (user_id, property_id, rubrique, ordre);
 
-alter table public.menage_fiche_photos
+alter table public.menage_fiche_etapes
   enable row level security;
-revoke all on public.menage_fiche_photos
+revoke all on public.menage_fiche_etapes
   from anon, authenticated;
 
--- ── 3. Huit photos au plus par rubrique ──────
+-- ── 3. Douze etapes au plus par bloc ─────────
 -- ⚠ TENU EN BASE, PAS SEULEMENT PAR LE WRITER :
 -- deux ajouts simultanes (deux onglets) liraient
--- chacun 7 et ecriraient chacun la 8e. Le verrou
--- par rubrique serialise les ajouts.
--- `search_path` FIXÉ, comme toutes les fonctions
+-- chacun 11 et ecriraient chacun la 12e. Le
+-- verrou par bloc serialise les ajouts.
+-- `search_path` FIXE, comme toutes les fonctions
 -- du depot (avertissement Supabase
 -- function_search_path_mutable sinon).
 create or replace function
-  public.menage_fiche_photos_max()
+  public.menage_fiche_etapes_max()
 returns trigger
 language plpgsql
 set search_path = public
@@ -102,29 +113,29 @@ begin
       || new.property_id || '|'
       || new.rubrique));
   select count(*) into n
-    from public.menage_fiche_photos
+    from public.menage_fiche_etapes
    where user_id = new.user_id
      and property_id = new.property_id
      and rubrique = new.rubrique;
-  if n >= 8 then
-    raise exception 'menage_fiche_photos_max'
+  if n >= 12 then
+    raise exception 'menage_fiche_etapes_max'
       using errcode = 'check_violation';
   end if;
   return new;
 end $$;
 
 revoke execute on function
-  public.menage_fiche_photos_max()
+  public.menage_fiche_etapes_max()
   from public, anon, authenticated;
 
 drop trigger if exists
-  menage_fiche_photos_max
-  on public.menage_fiche_photos;
-create trigger menage_fiche_photos_max
+  menage_fiche_etapes_max
+  on public.menage_fiche_etapes;
+create trigger menage_fiche_etapes_max
   before insert
-  on public.menage_fiche_photos
+  on public.menage_fiche_etapes
   for each row execute function
-  public.menage_fiche_photos_max();
+  public.menage_fiche_etapes_max();
 
 -- ── 4. Le bucket des photos ──────────────────
 -- PRIVE, et AUCUNE policy storage : seule la cle

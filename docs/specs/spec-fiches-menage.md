@@ -34,6 +34,7 @@ d'une remplaçante, et la confiance dans un ménage qu'il ne voit pas.
 | D9 | Prévenir l'hôte d'un contrôle fait | **L'hôte choisit dans ses notifications** : un événement « Contrôle photo fait » rejoint le tableau « Quand vous prévenir » de Réglages → Notifications. |
 | D10 | Ménages sans réservation | **Fiche et contrôle photo comme un ménage de départ**, tirage aléatoire compris. |
 | D11 | Tâche périodique non cochée au « Fait » | **Pas bloquante** : le ménage est validé, la tâche est notée « pas faite », l'hôte le voit, et elle revient au ménage suivant. |
+| D13 | Une suite d'étapes (23 décembre 2026, en recette, avant la mise en production) | **Les quatre blocs, Accès compris, = un texte d'introduction PUIS une suite d'ÉTAPES**, dans l'ordre où elles se font. Une étape = **le texte de l'action** (obligatoire) et **une photo facultative** (Thierry : « une photo avec légende, un texte pour décrire une action, et un autre bloc photo texte »). Les étapes se modifient, se réordonnent et se suppriment. Défauts posés par Claude, à confirmer en recette : **12 étapes** au plus par bloc, **500 caractères** par étape. Remplace la galerie de 8 photos légendées de D1. |
 | D12 | Organisation | **Les informations sont organisées en BLOCS, et chaque bloc se configure** (Thierry, 22 décembre 2026, après la maquette V1 : « on organise les informations par bloc comme ça on peut configurer chaque bloc ; on y paramétrera des contrôles photo par exemple »). Les quatre rubriques sont ces blocs. Le contrôle photo se règle **dans** le bloc, pas à part. |
 
 ## 2. Découpage en trois lots
@@ -66,12 +67,16 @@ Quatre rubriques fixes, dans cet ordre :
 | **Équipements** | Le mode d'emploi : lave-linge, jacuzzi, chaudière, aspirateur, produits. |
 | **Mise en place** | Ce que le voyageur trouve à son arrivée : le lit fait, les serviettes, le kit d'accueil. Une photo modèle par élément. |
 
-Chaque rubrique porte :
+Chaque rubrique porte (décision D13, qui remplace la galerie de photos de D1) :
 
-- **un texte** (2 000 caractères au plus, retours à la ligne gardés) ;
-- **jusqu'à 8 photos**, chacune avec une courte légende facultative.
+- **un texte d'introduction** (2 000 caractères au plus, retours à la ligne
+  gardés), facultatif ;
+- **jusqu'à 12 étapes**, dans l'ordre où elles se font. Une étape = **le texte
+  de l'action** (obligatoire, 500 caractères au plus) et **une photo
+  facultative**.
 
-Une rubrique vide ne s'affiche pas chez la prestataire.
+Une rubrique vide (ni introduction, ni étape) ne s'affiche pas chez la
+prestataire.
 
 ⚠ **Aucun code dans la fiche (D2).** Sous le champ Accès, une phrase le
 rappelle à l'hôte : « N'écrivez pas de code ici. » Le texte reste libre : rien
@@ -98,7 +103,15 @@ Un bouton **« Fiches »** dans l'en-tête, à côté d'« Équipe », ouvre un 
 - au téléphone, il occupe tout l'écran.
 
 Le volet a un **sélecteur de logement** en haut et les quatre rubriques
-dessous. Chaque rubrique a son propre bouton « Enregistrer ».
+dessous. Dans une rubrique ouverte :
+
+- l'**introduction**, avec son compteur et son propre bouton « Enregistrer » ;
+- les **étapes**, numérotées : chacune avec sa photo (s'il y en a une), sa
+  consigne, et ses gestes — « Enregistrer » (dès que la consigne change),
+  « Ajouter / Changer la photo » (envoyée aussitôt), « Retirer la photo » et
+  « Supprimer » (deux touchers), monter et descendre ;
+- **« Ajouter une étape »** ouvre une carte de saisie : la consigne, une photo
+  jointe si l'hôte le veut (montrée avant l'envoi), puis « Ajouter l'étape ».
 
 ### 3.3 Ce que voit la prestataire
 
@@ -109,8 +122,9 @@ Dans son app (`apps/menages/public.html`) :
 - un bouton **« Fiche du logement »** dans la fiche de chacun de ses ménages,
   seulement quand ce logement est dans la liste (un ménage « à prendre » sur un
   logement non confié n'y mène pas à un refus) ;
-- la fiche s'ouvre en plein écran, avec les quatre rubriques repliables et les
-  photos agrandissables au toucher.
+- la fiche s'ouvre en plein écran, avec les quatre rubriques repliables :
+  l'introduction, puis les étapes numérotées, la photo au-dessus de sa
+  consigne ; une photo s'agrandit au toucher, sa consigne écrite dessous.
 
 Elle voit la fiche **des logements qui lui sont confiés**, à tout moment, et pas
 seulement le jour d'un ménage : une remplaçante doit pouvoir se préparer avant.
@@ -148,11 +162,27 @@ logements confiés est **paginée** et rend une panne plutôt qu'une liste tronq
 | Table | Colonnes | Rôle |
 |---|---|---|
 | `menage_fiches` | `user_id`, `property_id` (texte, réf provider, comme `menages`), `rubrique` (`acces` · `deroule` · `equipements` · `mise_en_place`), `texte`, `maj_le`, `maj_par` | Une ligne par logement et par rubrique ; unique (`user_id`, `property_id`, `rubrique`). |
-| `menage_fiche_photos` | `id`, `user_id`, `property_id`, `rubrique`, `chemin`, `legende`, `ordre`, `cree_le` | Les photos d'une rubrique. |
+| `menage_fiche_etapes` | `id`, `user_id`, `property_id`, `rubrique`, `texte` (1 à 500), `chemin` (nul : pas de photo ; unique), `ordre`, `cree_le`, `maj_le`, `maj_par` | Les étapes d'une rubrique (D13). 12 au plus par rubrique, tenu par le writer ET par un trigger à verrou. |
 
 **Writer unique** : `lib/cleaning/fiche.js`, appelé par un seul endpoint côté
 hôte (garde `requirePermission`, domaine `menages`, niveau `write`, compte
 délégué accepté). **RLS active** sur les deux tables.
+
+Les gestes, tous `POST /api/menages` : `fiche_texte` (l'introduction),
+`fiche_etape_ajouter` (texte, photo facultative), `fiche_etape_texte`,
+`fiche_etape_photo` (poser ou changer), `fiche_etape_photo_retirer`,
+`fiche_etape_retirer`, `fiche_etape_deplacer` (`haut` / `bas` ; le bloc est
+renuméroté, l'ordre obtenu est rendu). Chaque geste sur une étape la relit par
+`id` ET compte ET logement : l'étape d'ailleurs est introuvable.
+
+- **Fichier d'abord, ligne ensuite** à l'ajout (ligne refusée → fichier retiré).
+- **Changer la photo** : le nouveau fichier, puis la ligne **à condition
+  qu'elle désigne encore l'ancien** (sinon `conflit`, et c'est le nouveau
+  fichier qui part), puis l'ancien retiré.
+- **Retirer** : la ligne d'abord, le fichier ensuite.
+- **L'identifiant d'une photo est le nom de son fichier** : il change avec la
+  photo, si bien que l'app de la prestataire ne ressert jamais une ancienne
+  image gardée hors ligne sous une étape.
 
 **Photos** : bucket **privé** `menage-fiches`. Le chemin est `<uuid>.jpg`,
 sans le compte : l'adresse signée remise à la prestataire contient ce chemin.
@@ -185,13 +215,13 @@ le texte et des URL signées.
    refus.
 5. **Statiques.** Pas de nouveau fichier statique partagé. Le service worker
    de la prestataire change de version (`CACHE_VERSION`).
-6. **Lecture tronquée.** La fiche : sans objet (4 rubriques et 32 photos au
+6. **Lecture tronquée.** La fiche : sans objet (4 rubriques et 48 étapes au
    plus par logement). Les logements confiés (`biensConfies`, une ligne par
    ménage) : **paginés** par ordre stable, 10 pages au plus ; au-delà, ou sur
    erreur, c'est une panne — jamais une liste tronquée.
 7. **Budget.** Aucun appel HTTP ajouté au premier affichage des deux écrans.
 8. **Mesure avant / après**, sur l'arbre du lot comparé à `main`
-   (remesurée après la review finale, constat 7) :
+   (remesurée après la décision D13, 23 décembre 2026) :
    - au chargement de `/menages` : **0 appel, 0 requête de plus** ;
    - au chargement de l'app de la prestataire (et à chaque relecture du
      planning) : **0 appel de plus, 2 requêtes Supabase de plus**, lancées en
@@ -201,12 +231,15 @@ le texte et des URL signées.
      prestataire : 1 appel, qui fait 3 requêtes (le logement, les blocs, les
      photos) et 1 lot d'URL signées — plus les 2 requêtes de `biensConfies`
      côté prestataire, en parallèle du logement ;
-   - `pages/menages.html` : 179 130 → 200 615 octets, soit 56 177 → 61 710
+   - `pages/menages.html` : 179 130 → 209 370 octets, soit 56 177 → 64 031
      compressés (gzip -9) ;
-   - `shared/ui.css` : 205 379 → 209 952 octets, soit 50 920 → 51 609
+   - `shared/ui.css` : 205 379 → 210 608 octets, soit 50 920 → 51 763
      compressés ;
-   - `apps/menages/public.html` : 350 874 → 373 604 octets, soit 111 401 →
-     118 031 compressés.
+   - `apps/menages/public.html` : 350 874 → 374 671 octets, soit 111 401 →
+     118 317 compressés.
+   - chaque geste sur une étape : 1 appel ; l'ajout, la modification, la
+     suppression et le retrait de photo font 1 à 3 requêtes, le déplacement
+     2 lectures plus une écriture par étape renumérotée (2 d'ordinaire).
 
 ### 3.6 Guide et repères (lot 1)
 
@@ -214,8 +247,10 @@ le texte et des URL signées.
   « La fiche ménage d'un logement ». Elle dit quoi mettre dans chaque rubrique
   et rappelle qu'on n'y écrit pas de code.
 - **Repères** : `menages.bouton-fiches`, `menages.fiche-selecteur-logement`,
-  et, avec la rubrique pour clé, `menages.fiche-bloc`, `menages.fiche-texte`,
-  `menages.fiche-ajouter-photo`, `menages.fiche-enregistrer`.
+  et, avec la rubrique pour clé, `menages.fiche-bloc`, `menages.fiche-texte`
+  (l'introduction), `menages.fiche-enregistrer` (celui de l'introduction),
+  `menages.fiche-ajouter-etape` et `menages.fiche-ajouter-photo` (la photo
+  d'une étape, ou celle jointe à une nouvelle étape).
 
 ---
 
@@ -364,8 +399,10 @@ Il ne reste aucune question avant le code.
 
 - **Hôte** (`pages/menages.html`) : un bouton « Fiches » ouvre le volet. On y
   choisit le logement, et les quatre blocs sont repliables.
-  - Chaque bloc a un texte avec son compteur, des photos avec une légende et
-    un retrait en deux touchers, et son propre bouton « Enregistrer ».
+  - Chaque bloc a une introduction avec son compteur et son bouton
+    « Enregistrer », puis ses étapes (D13) : consigne, photo facultative,
+    modification, photo posée / changée / retirée, montée, descente,
+    suppression ; retrait et suppression en deux touchers.
   - Le bloc Accès rappelle de ne pas écrire de code.
   - Le texte non enregistré est protégé : changer de logement ou fermer le
     volet demande d'abord.
@@ -373,8 +410,8 @@ Il ne reste aucune question avant le code.
     serveur refuse ses écritures.
 - **Prestataire** (`apps/menages/public.html`) :
   - Deux portes mènent à la fiche : la carte « Fiches des logements » et la
-    fiche d'un ménage. La vue a son retour, ses blocs repliables, et les
-    photos s'agrandissent au toucher.
+    fiche d'un ménage. La vue a son retour, ses blocs repliables, les étapes
+    numérotées, et les photos s'agrandissent au toucher avec leur consigne.
   - Hors ligne, elle relit la dernière fiche gardée, carte comprise. Ce qui
     est gardé s'efface selon les règles du §3.3. Rien n'est gardé en aperçu.
 - **Guide et repères** :
@@ -383,12 +420,12 @@ Il ne reste aucune question avant le code.
     passage « La fiche du logement » dans la section 11.
   - `shared/aide/reperes/menages.json` reçoit 6 repères.
 - **Tests** :
-  - `tests/fiches-menage.test.js` (44) : le module dont `biensConfies`, la
+  - `tests/fiches-menage.test.js` (55) : le module dont `biensConfies`, la
     migration sur PGlite avec les droits par défaut de Supabase, les deux
     endpoints (délégation, périmètre confié), et le balisage des écrans ;
-  - `tests/fiches-menage-dom.test.js` (17) : le volet de l'hôte, exécuté
+  - `tests/fiches-menage-dom.test.js` (22) : le volet de l'hôte, exécuté
     dans jsdom, texte piégé compris ;
-  - `tests/fiches-menage-pwa-dom.test.js` (17) : la logique de l'app de la
+  - `tests/fiches-menage-pwa-dom.test.js` (19) : la logique de l'app de la
     prestataire, exécutée dans jsdom — affichage échappé, hors ligne,
     effacements, course des photos, stockage plein, aperçu ;
   - le champ `fiches` du planning est tenu dans

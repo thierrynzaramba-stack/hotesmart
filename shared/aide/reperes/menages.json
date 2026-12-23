@@ -20,17 +20,22 @@
     },
     {
       "id": "menages.fiche-texte",
-      "libelle": "la zone de texte d'un bloc de la fiche",
+      "libelle": "le texte d'introduction d'un bloc de la fiche",
+      "cle": "bloc"
+    },
+    {
+      "id": "menages.fiche-ajouter-etape",
+      "libelle": "le bouton « Ajouter une étape », sous les étapes d'un bloc de la fiche",
       "cle": "bloc"
     },
     {
       "id": "menages.fiche-ajouter-photo",
-      "libelle": "la case « Ajouter une photo » d'un bloc de la fiche",
+      "libelle": "le bouton « Ajouter une photo » (ou « Joindre une photo ») d'une étape de la fiche",
       "cle": "bloc"
     },
     {
       "id": "menages.fiche-enregistrer",
-      "libelle": "le bouton « Enregistrer » d'un bloc de la fiche",
+      "libelle": "le bouton « Enregistrer » sous le texte d'introduction d'un bloc de la fiche",
       "cle": "bloc"
     },
     {

@@ -5601,18 +5601,30 @@ ou pas ».
 
 ## La fiche ménage d'un logement (lot 1 du chantier fiches ménage, 22 décembre 2026)
 
-Spec : `docs/specs/spec-fiches-menage.md` (décisions D1 à D12, trois lots). Maquettes
+Spec : `docs/specs/spec-fiches-menage.md` (décisions D1 à D13, trois lots). Maquettes
 validées par Thierry : `https://claude.ai/artifact/HJdhoxHzv5zjP5pWhLmVsH`.
 
 - **Quatre blocs fixes** (D1, D12) : Accès, Déroulé du ménage, Équipements, Mise en place.
-  Chacun un texte (2 000 caractères) et jusqu'à 8 photos avec légende. Chaque bloc se
-  configurera (le contrôle photo, lot 2, se règle DANS le bloc).
+  Chaque bloc se configurera (le contrôle photo, lot 2, se règle DANS le bloc).
+- ⚠ **Une introduction PUIS des ÉTAPES** (D13, décidée par Thierry en recette le
+  23 décembre 2026, avant toute mise en production) : chaque bloc a un texte
+  d'introduction (2 000 caractères, facultatif), puis jusqu'à 12 étapes ordonnées — le
+  texte de l'action (obligatoire, 500 caractères) et une photo FACULTATIVE. La première
+  version (une galerie de 8 photos légendées par bloc) n'a jamais servi en production.
 - **Aucun code d'accès** (D2) : aucune colonne, et le bloc Accès porte « N'écrivez pas de
   code ici ». La phrase est le seul garde-fou sur le texte libre.
-- **Données** : `menage_fiches` (une ligne par compte, bien, bloc) et `menage_fiche_photos`
-  ; `property_id` en TEXT (réf provider), comme `menages`. RLS active, aucun droit client.
-  La borne des 8 photos est tenue EN BASE (trigger `menage_fiche_photos_max`, verrou par
-  bloc), pas seulement par le writer.
+- **Données** : `menage_fiches` (l'introduction : une ligne par compte, bien, bloc) et
+  `menage_fiche_etapes` (`texte`, `chemin` nul sans photo, `ordre`) ; `property_id` en TEXT
+  (réf provider), comme `menages`. RLS active, aucun droit client. La borne des 12 étapes
+  est tenue EN BASE (trigger `menage_fiche_etapes_max`, verrou par bloc), pas seulement par
+  le writer. Le contrôle de la migration (8 lignes) vérifie aussi que l'ancienne table
+  `menage_fiche_photos` a disparu (staging l'a portée).
+- **Gestes sur une étape** : relue par `id` ET compte ET logement à chaque geste. Changer
+  sa photo : nouveau fichier, puis la ligne SI elle désigne encore l'ancien (sinon
+  `conflit` et le nouveau fichier part), puis l'ancien retiré. Déplacer : le bloc entier est
+  renuméroté, l'ordre obtenu est rendu et l'écran l'applique tel quel.
+- **L'identifiant d'une photo est le nom de son fichier** (sans `.jpg`) : il change avec la
+  photo, donc la PWA ne ressert jamais une ancienne image gardée sous une étape.
 - **Photos** : bucket PRIVÉ `menage-fiches`, URL signées d'une heure. Le chemin est
   `<uuid>.jpg` seul : un préfixe de compte serait passé dans l'adresse signée remise à la
   prestataire (trouvé par `tests/fiches-menage.test.js`).
@@ -5657,5 +5669,5 @@ validées par Thierry : `https://claude.ai/artifact/HJdhoxHzv5zjP5pWhLmVsH`.
   quadratique) ; une rubrique est une chaîne (constat 8).
 - `biensConfies` est paginée et ne lève jamais : au-delà de 10 pages ou sur erreur, panne
   (503 pour la fiche, `fiches: null` pour le planning) — jamais une liste tronquée.
-- **Suppression de compte** : les photos du bucket restent (dette 171). `menage_fiche_photos`
+- **Suppression de compte** : les photos du bucket restent (dette 171). `menage_fiche_etapes`
   part en cascade, donc une purge doit lire les `chemin` avant `deleteUser`.

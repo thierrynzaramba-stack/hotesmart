@@ -79,9 +79,7 @@ module.exports = async function handler(req, res) {
     if (action === 'fait' || action === 'defaire') return await marquerDepuisLHote(req, res, action === 'fait')
     if (action === 'note') return await ecrireNote(req, res)
     if (action === 'reglages_lien') return await ecrireReglagesLien(req, res)
-    if (action === 'fiche_texte' || action === 'fiche_photo' || action === 'fiche_photo_retirer') {
-      return await ecrireFiche(req, res, action)
-    }
+    if (ACTIONS_FICHE.includes(action)) return await ecrireFiche(req, res, action)
     return await reassigner(req, res)
   }
   if (req.method !== 'GET') return res.status(405).json({ error: 'Méthode non autorisée' })
@@ -917,19 +915,25 @@ async function fichePrestataire (req, res, garde, userId, profilId) {
 //   - le bien EXISTANT dans le compte (une référence inventée ne crée rien).
 // ⚠ Un refus de la fiche est un 4xx, une panne un 503 : jamais une fiche vide
 // rendue à la place d'une lecture ratée.
+// Le texte d'introduction d'un bloc, puis les ÉTAPES (décision D13 de Thierry,
+// 23 décembre 2026 : texte de l'action, photo facultative).
+const ACTIONS_FICHE = ['fiche_texte', 'fiche_etape_ajouter', 'fiche_etape_texte',
+  'fiche_etape_photo', 'fiche_etape_photo_retirer', 'fiche_etape_retirer', 'fiche_etape_deplacer']
 const STATUT_REFUS_FICHE = {
-  rubrique: 400, texte_trop_long: 400, type: 400, legende_trop_longue: 400,
-  taille: 413, trop_de_photos: 409, photo: 400, introuvable: 404, bien: 404
+  rubrique: 400, texte_trop_long: 400, texte_vide: 400, type: 400, taille: 413,
+  trop_d_etapes: 409, etape: 400, sens: 400, introuvable: 404, conflit: 409, bien: 404
 }
 const MESSAGE_REFUS_FICHE = {
   rubrique: 'Rubrique inconnue',
-  texte_trop_long: `Texte trop long (${fiche.TEXTE_MAX} caractères)`,
+  texte_trop_long: 'Texte trop long',
+  texte_vide: 'Une étape a besoin d’un texte',
   type: 'Seul le JPEG est accepté',
-  legende_trop_longue: `Légende trop longue (${fiche.LEGENDE_MAX} caractères)`,
   taille: 'Image trop lourde (2 Mo max)',
-  trop_de_photos: `${fiche.PHOTOS_MAX} photos au plus par rubrique`,
-  photo: 'Photo invalide',
-  introuvable: 'Photo introuvable',
+  trop_d_etapes: `${fiche.ETAPES_MAX} étapes au plus par bloc`,
+  etape: 'Étape invalide',
+  sens: 'Sens invalide',
+  introuvable: 'Étape introuvable',
+  conflit: 'L’étape a changé entre-temps : rechargez la fiche',
   bien: 'Logement introuvable'
 }
 function repondreFiche (res, r, corps) {
@@ -966,28 +970,52 @@ async function lireFicheHote (req, res) {
   return repondreFiche(res, r, { ok: true, bien: g.ref, rubriques: r.rubriques })
 }
 
+// La photo arrive comme la page l'envoie : une adresse `data:image/jpeg;base64,`
+// (ou du base64 nu). Décodée APRÈS les gardes. Le writer juge le CONTENU (JPEG,
+// 2 Mo) : le préfixe ne prouve rien.
+function octetsDe (data) {
+  const brut = typeof data === 'string' ? data : ''
+  if (!brut) return null
+  return Buffer.from(brut.replace(/^data:image\/jpeg;base64,/, ''), 'base64')
+}
+
 async function ecrireFiche (req, res, action) {
   const corps = req.body || {}
   const g = await gardeFiche(req, res, 'write', corps.property_id)
   if (!g) return
+  const base = { userId: g.userId, propertyId: g.ref, par: g.appelant }
+  const etapeId = corps.etape_id
   if (action === 'fiche_texte') {
-    const r = await fiche.ecrireTexte(supabase, { userId: g.userId, propertyId: g.ref,
-      rubrique: corps.rubrique, texte: corps.texte, par: g.appelant })
+    const r = await fiche.ecrireTexte(supabase, { ...base, rubrique: corps.rubrique, texte: corps.texte })
     return repondreFiche(res, r, { ok: true, texte: r.texte, maj_le: r.maj_le })
   }
-  if (action === 'fiche_photo') {
-    const brut = String(corps.data || '')
-    if (!brut) return res.status(400).json({ error: 'Photo requise' })
-    let octets
-    try { octets = Buffer.from(brut.replace(/^data:image\/jpeg;base64,/, ''), 'base64') }
-    catch { return res.status(400).json({ error: 'Photo illisible' }) }
-    const r = await fiche.ajouterPhoto(supabase, { userId: g.userId, propertyId: g.ref,
-      rubrique: corps.rubrique, octets, legende: corps.legende })
+  if (action === 'fiche_etape_ajouter') {
+    // Photo FACULTATIVE : absente, l'étape n'est qu'une consigne.
+    const octets = corps.data == null || corps.data === '' ? null : octetsDe(corps.data)
+    if (corps.data != null && corps.data !== '' && !octets) return res.status(400).json({ error: 'Photo illisible', code: 'type' })
+    const r = await fiche.ajouterEtape(supabase, { ...base, rubrique: corps.rubrique, texte: corps.texte, octets })
+    return repondreFiche(res, r, { ok: true, etape: r.etape })
+  }
+  if (action === 'fiche_etape_texte') {
+    const r = await fiche.modifierEtape(supabase, { ...base, etapeId, texte: corps.texte })
+    return repondreFiche(res, r, { ok: true, etape: r.etape })
+  }
+  if (action === 'fiche_etape_photo') {
+    const octets = octetsDe(corps.data)
+    if (!octets) return res.status(400).json({ error: 'Photo requise', code: 'type' })
+    const r = await fiche.photoEtape(supabase, { ...base, etapeId, octets })
     return repondreFiche(res, r, { ok: true, photo: r.photo })
   }
-  const r = await fiche.retirerPhoto(supabase, { userId: g.userId, propertyId: g.ref,
-    photoId: corps.photo_id })
-  return repondreFiche(res, r, { ok: true })
+  if (action === 'fiche_etape_photo_retirer') {
+    const r = await fiche.retirerPhotoEtape(supabase, { ...base, etapeId })
+    return repondreFiche(res, r, { ok: true })
+  }
+  if (action === 'fiche_etape_retirer') {
+    const r = await fiche.supprimerEtape(supabase, { ...base, etapeId })
+    return repondreFiche(res, r, { ok: true })
+  }
+  const r = await fiche.deplacerEtape(supabase, { ...base, etapeId, sens: corps.sens })
+  return repondreFiche(res, r, { ok: true, ordre: r.ordre })
 }
 
 // ===== LA NOTE POUR LA PRESTATAIRE (fiche menage V5, etape 3) =====

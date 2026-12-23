@@ -848,11 +848,15 @@
     .fiche-bloc-tete[aria-expanded="true"]::after { transform: rotate(-90deg); }
     .fiche-bloc-corps { padding: 0 14px 14px; }
     .fiche-texte { margin: 0 0 10px; font-size: 15px; line-height: 1.55; white-space: pre-line; color: var(--ink); }
-    .fiche-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-    .fiche-photos figure { margin: 0; display: flex; flex-direction: column; gap: 4px; }
-    .fiche-photos button { padding: 0; border: 0; background: var(--surface-2); border-radius: 12px; overflow: hidden; cursor: zoom-in; aspect-ratio: 4 / 3; }
-    .fiche-photos img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .fiche-photos figcaption { font-size: 12px; color: var(--muted); }
+    /* Les ÉTAPES (décision D13) : numérotées, photo facultative au-dessus de la consigne. */
+    .fiche-etapes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+    .fiche-etape { display: flex; gap: 10px; }
+    .fiche-num { width: 26px; height: 26px; flex: none; border-radius: 50%; background: var(--ink); color: var(--surface);
+      font-size: 13px; font-weight: var(--fw-black); display: flex; align-items: center; justify-content: center; }
+    .fiche-etape-corps { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+    .fiche-etape-corps button { padding: 0; border: 0; background: var(--surface-2); border-radius: 12px; overflow: hidden; cursor: zoom-in; aspect-ratio: 4 / 3; }
+    .fiche-etape-corps img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .fiche-etape-texte { margin: 0; font-size: 15px; line-height: 1.5; white-space: pre-line; color: var(--ink); }
     .fiche-vide { padding: 16px; border: 1px dashed var(--border); border-radius: var(--radius-card); font-size: 14px; color: var(--muted); }
     .fiche-zoom { position: fixed; inset: 0; z-index: 400; background: rgba(0, 0, 0, .88); display: flex; flex-direction: column;
                   align-items: center; justify-content: center; gap: 10px; padding: 16px; }
@@ -3821,7 +3825,11 @@ if ("serviceWorker" in navigator && !APERCU) {
   // (Les 12 derniers caractères du jeton : une étiquette, pas un secret — le
   // jeton entier est déjà gardé par cette page.)
   const porteurFiches = () => String(currentToken || '').slice(-12)
-  const idsPhotosFiche = (fiche) => ORDRE_FICHE.flatMap(r => ((fiche && fiche.rubriques && fiche.rubriques[r] && fiche.rubriques[r].photos) || []).map(p => p.id))
+  const etapesDe = (fiche, r) => (fiche && fiche.rubriques && fiche.rubriques[r] && fiche.rubriques[r].etapes) || []
+  // L'identifiant d'une photo est celui de son FICHIER : il change quand
+  // l'hôte change la photo d'une étape, donc l'ancienne image gardée n'est
+  // jamais resservie sous la nouvelle.
+  const idsPhotosFiche = (fiche) => ORDRE_FICHE.flatMap(r => etapesDe(fiche, r).filter(e => e.photo && e.photo.id).map(e => e.photo.id))
   // { porteur, liste: [{ id, nom }], fiches: { <bien>: fiche sans adresses } }
   // ⚠ CE QUI EST GARDÉ POUR UN AUTRE LIEN EST EFFACÉ, photos comprises : sur
   // un téléphone passé d'une prestataire à une autre, rien ne se transmet.
@@ -3929,7 +3937,9 @@ if ("serviceWorker" in navigator && !APERCU) {
       const maintenant = new Set(idsPhotosFiche(fiche))
       for (const id of idsPhotosFiche(avant)) if (!maintenant.has(id)) await cache.delete('/__fiche-photo/' + id)
       for (const r of ORDRE_FICHE) {
-        for (const p of ((fiche.rubriques[r] && fiche.rubriques[r].photos) || [])) {
+        for (const e of etapesDe(fiche, r)) {
+          const p = e.photo
+          if (!p) continue
           if (!encoreGardee()) return
           const cle = '/__fiche-photo/' + p.id
           if (!p.url || await cache.match(cle)) continue
@@ -3966,12 +3976,13 @@ if ("serviceWorker" in navigator && !APERCU) {
       const d = await res.json()
       const fiche = { nom: d.nom || '', rubriques: d.rubriques || {}, lu_le: new Date().toISOString() }
       peindreFiche(fiche, 'ok')
-      // Le texte et les légendes seulement : une adresse signée périme en une heure.
+      // Les textes et l'identifiant de chaque photo seulement : une adresse
+      // signée périme en une heure.
       const sansAdresses = { nom: fiche.nom, lu_le: fiche.lu_le, rubriques: {} }
       for (const r of ORDRE_FICHE) {
         const c = fiche.rubriques[r] || {}
         sansAdresses.rubriques[r] = { texte: c.texte || '', maj_le: c.maj_le || null,
-          photos: (c.photos || []).map(p => ({ id: p.id, legende: p.legende || '' })) }
+          etapes: etapesDe(fiche, r).map(e => ({ id: e.id, texte: e.texte || '', photo: e.photo ? { id: e.photo.id } : null })) }
       }
       // ⚠ GARDÉE SEULEMENT SI ELLE EST ENCORE CONFIÉE : une réponse arrivée
       // après le retrait du logement ne le remet pas sur le téléphone. Le
@@ -4017,7 +4028,7 @@ if ("serviceWorker" in navigator && !APERCU) {
     // ⚠ UN BLOC VIDE N'EST PAS MONTRÉ (spec §3.1) : ni titre, ni « rien ».
     const blocs = ORDRE_FICHE.filter(r => {
       const c = fiche.rubriques[r]
-      return c && ((c.texte || '').trim() || (c.photos || []).length)
+      return c && ((c.texte || '').trim() || etapesDe(fiche, r).length)
     })
     if (!blocs.length) {
       contenu.innerHTML = `<div class="fiche-vide">Votre hôte n’a pas encore rempli cette fiche.</div>`
@@ -4026,25 +4037,29 @@ if ("serviceWorker" in navigator && !APERCU) {
     if (!ficheEnCours.premierOuvert) { ficheEnCours.ouverts.add(blocs[0]); ficheEnCours.premierOuvert = true }
     contenu.innerHTML = blocs.map(r => {
       const c = fiche.rubriques[r]
-      const photos = c.photos || []
+      const etapes = etapesDe(fiche, r)
       const ouvert = ficheEnCours.ouverts.has(r)
       return `<section class="fiche-bloc">
         <button type="button" class="fiche-bloc-tete" data-fiche-bloc="${r}" aria-expanded="${ouvert}">
-          <b>${echapper(TITRES_FICHE[r])}</b>${photos.length ? `<span>${photos.length} photo${photos.length > 1 ? 's' : ''}</span>` : ''}
+          <b>${echapper(TITRES_FICHE[r])}</b>${etapes.length ? `<span>${etapes.length} étape${etapes.length > 1 ? 's' : ''}</span>` : ''}
         </button>
         ${ouvert ? `<div class="fiche-bloc-corps">
           ${(c.texte || '').trim() ? `<p class="fiche-texte">${echapper(c.texte)}</p>` : ''}
-          ${photos.length ? `<div class="fiche-photos">${photos.map(p => `<figure>
-            <button type="button" data-fiche-photo="${echapper(p.id)}" aria-label="Agrandir${p.legende ? ' : ' + echapper(p.legende) : ''}">
-              <img ${p.url ? `src="${echapper(p.url)}"` : ''} data-fiche-img="${echapper(p.id)}" alt="${echapper(p.legende || '')}" loading="lazy">
-            </button>
-            ${p.legende ? `<figcaption>${echapper(p.legende)}</figcaption>` : ''}
-          </figure>`).join('')}</div>` : ''}
+          ${etapes.length ? `<ol class="fiche-etapes">${etapes.map((e, k) => `<li class="fiche-etape">
+            <span class="fiche-num" aria-hidden="true">${k + 1}</span>
+            <div class="fiche-etape-corps">
+              ${e.photo ? `<button type="button" data-fiche-photo="${echapper(e.photo.id)}" aria-label="Agrandir la photo de l’étape ${k + 1}">
+                <img ${e.photo.url ? `src="${echapper(e.photo.url)}"` : ''} data-fiche-img="${echapper(e.photo.id)}" alt="" loading="lazy">
+              </button>` : ''}
+              <p class="fiche-etape-texte">${echapper(e.texte)}</p>
+            </div>
+          </li>`).join('')}</ol>` : ''}
         </div>` : ''}
       </section>`
     }).join('')
+    // Sous une photo agrandie, la consigne de son étape.
     ficheEnCours.photos = {}
-    for (const r of blocs) for (const p of (fiche.rubriques[r].photos || [])) ficheEnCours.photos[p.id] = p
+    for (const r of blocs) for (const e of etapesDe(fiche, r)) if (e.photo) ficheEnCours.photos[e.photo.id] = { texte: e.texte || '' }
     // Sans adresse (fiche gardée), l'image vient du cache à part.
     remplirPhotosGardees()
   }
@@ -4067,8 +4082,8 @@ if ("serviceWorker" in navigator && !APERCU) {
     if (!img || !img.src) return
     const p = ficheEnCours.photos[id] || {}
     document.getElementById('fiche-zoom-img').src = img.src
-    document.getElementById('fiche-zoom-img').alt = p.legende || ''
-    document.getElementById('fiche-zoom-legende').textContent = p.legende || ''
+    document.getElementById('fiche-zoom-img').alt = ''
+    document.getElementById('fiche-zoom-legende').textContent = p.texte || ''
     document.getElementById('fiche-zoom').style.display = ''
     document.getElementById('fiche-zoom-fermer').focus()
   }
@@ -4097,7 +4112,7 @@ if ("serviceWorker" in navigator && !APERCU) {
       const ph = e.target.closest('[data-fiche-photo]')
       if (ph) agrandirPhotoFiche(ph.dataset.fichePhoto)
     })
-    // Les deux portes : « Biens affichés » et la fiche d'un ménage.
+    // Les deux portes : la carte « Fiches des logements » et la fiche d'un ménage.
     document.addEventListener('click', (e) => {
       const lien = e.target.closest('[data-fiche-bien]')
       if (!lien) return
