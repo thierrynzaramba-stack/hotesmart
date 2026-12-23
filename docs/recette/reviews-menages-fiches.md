@@ -351,3 +351,153 @@ endpoint, `readAsText` à la place de `readAsDataURL` côté page).
 
 La note de test sur la borne des 8 photos sous concurrence reste une note :
 PGlite n'a qu'une connexion, et le raisonnement de la review tient.
+
+## Review du passage aux étapes (décision D13) — 23 décembre 2026
+
+En recette staging, Thierry a changé le modèle de la fiche AVANT la mise en
+production (décision D13, spec §1) : chaque bloc = un texte d'introduction
+puis des étapes (texte, photo facultative). Le commit `8325c6c1` remplace la
+galerie de photos. Le chef de file en a été prévenu : la limite de deux
+reviews comptées est atteinte sur ce lot, et **c'est à lui de dire comment
+cette review se compte**. Ses constats se corrigent sans nouvelle review.
+
+- Lancée sur : worktree `/home/claude/hotesmart-fiches`, branche
+  `menages-fiches`, plage
+  `3088c55c4ffd5e2313ef9bebd3e2ee5357566d50..8325c6c155f12665d1f79695eb2be55ccd7fa41b`
+  (un seul commit).
+- Contrôle d'arbre : l'arbre, la branche, le HEAD (`8325c6c1`, arbre propre)
+  et la plage déclarés par la review sont ceux du brief.
+- Contrôle des fichiers cités : les douze fichiers « dans le diff » sont tous
+  dans `git diff --name-only 3088c55c..8325c6c1` ; les cinq « contexte hors
+  diff » sont déclarés comme tels (dont `apps/menages/sw.js`, porteur du
+  constat C3, et `api/menages-public.js`, que mon brief disait à tort touché
+  par des commentaires — la review l'a relevé).
+
+### Rapport
+
+## Arbre, branche, HEAD, plage
+
+- Arbre lu : `/home/claude/hotesmart-fiches`. Il n'a pas été modifié (`git status --short` vide en fin de review). Les mutants et sondes ont tourné dans `/tmp/rd-fiches` (copie faite par `git archive`).
+- Branche (`git branch --show-current`) : `menages-fiches`.
+- HEAD (`git rev-parse HEAD`) : `8325c6c155f12665d1f79695eb2be55ccd7fa41b`.
+- Plage : `3088c55c4ffd5e2313ef9bebd3e2ee5357566d50..8325c6c155f12665d1f79695eb2be55ccd7fa41b`, un seul commit (« Fiches ménage, lot 1 : chaque bloc = une introduction puis des étapes (D13) »).
+- `git diff --name-only` sur la plage :
+  - api/menages.js
+  - apps/menages/public.html
+  - docs/kb/dettes-v1.md
+  - docs/kb/menage.md
+  - docs/specs/spec-fiches-menage.md
+  - lib/cleaning/fiche.js
+  - migrations/2026-12-22-controle-menage-fiches.sql
+  - migrations/2026-12-22-menage-fiches.sql
+  - pages/guide.html
+  - pages/menages.html
+  - shared/aide/reperes/menages.json
+  - shared/i18n/en.json
+  - shared/i18n/es.json
+  - shared/i18n/fr.json
+  - shared/ui.css
+  - tests/fiches-menage-dom.test.js
+  - tests/fiches-menage-pwa-dom.test.js
+  - tests/fiches-menage.test.js
+
+Remarque sur le brief : `api/menages-public.js` n'est pas dans le diff, même pour des commentaires. Je ne le cite que comme contexte.
+
+Tests lancés dans l'arbre :
+- Les cinq fichiers indiqués : 146/146 verts.
+- `aide-reperes`, `menages-rang-et-vu`, `masquage-hidden` : 61/61 verts.
+- Les trois fichiers fiches à J+60 (horloge décalée) : 96/96 verts.
+- `node scripts/i18n-check.js` : 4081 clés en fr, en et es.
+
+## Sécurité
+
+**Aucun constat de sécurité.**
+- Chaque requête du writer sur `menage_fiche_etapes` porte `user_id` et `property_id` : lecture, update, delete, renumérotation, et l'étape relue par `lireEtape`.
+- Une étape d'un autre compte ou d'un autre logement rend 404 `introuvable`, sans moyen de savoir si elle existe ailleurs. Le déplacement reste dans le bloc de l'étape.
+- Les réponses ne portent ni compte, ni auteur, ni champ `chemin`.
+- Le base64 n'est décodé qu'après `gardeFiche`. Le contenu est jugé côté serveur (JPEG, 2 Mo).
+- Un membre `menages: read` reçoit 403 sur les 7 actions (testé).
+- Pas de XSS : tout est échappé dans les deux écrans (textes, URL, identifiants, `data-*`), et `rub` vient d'une liste fixe.
+- La migration garde la RLS, les `revoke`, un trigger à verrou, un `search_path` fixe, et `chemin unique` qui accepte plusieurs NULL.
+
+## Correction
+
+**C1 — La migration ne retire pas l'ancienne galerie : sur staging, le contrôle ne peut jamais rendre 8 « ok ».**
+- Où : `migrations/2026-12-22-menage-fiches.sql` (en entier), `migrations/2026-12-22-controle-menage-fiches.sql:55`, `docs/specs/spec-fiches-menage.md:438`, `docs/kb/menage.md:5620-5621`.
+- Le contrôle exige que `menage_fiche_photos` ait disparu. Le KB dit que staging l'a portée, et la spec demande de coller la migration « sur staging comme en production ». Pourtant rien ne supprime la table, ni sa fonction `menage_fiche_photos_max`, ni ses fichiers dans le bucket.
+- Mesuré sur PGlite (ancienne migration de 3088c55c, puis la nouvelle) : 7 « ok » et `ancienne table photos retiree = ENCORE LA`. Les deux fonctions sont présentes.
+- La spec dit encore « attend 7 lignes ».
+- Correctif : ajouter à la migration un bloc gardé comme `charges_adresses` (`do $$ … drop table public.menage_fiche_photos …`) et `drop function if exists public.menage_fiche_photos_max()`. Dire ce qu'on fait des fichiers de staging : effacer leurs `chemin` avant le drop, ou les déclarer orphelins. Passer la spec à 8 lignes.
+
+**C2 — Une nouvelle étape envoyée avec photo laisse la photo jointe : un second clic crée un doublon.**
+- Où : `pages/menages.html:1454-1466`, en particulier 1462.
+- Scénario (sonde jsdom) : l'hôte tape « Faire le lit », joint une photo, touche « Ajouter l'étape », puis continue de taper pendant l'envoi.
+- Le serveur crée l'étape avec sa photo. Mais comme le brouillon a changé, la carte reste ouverte avec `nouvellePhoto` toujours joint et visible.
+- Le clic suivant envoie un second `fiche_etape_ajouter` avec la même photo. Mesuré : `[["Faire le lit",true],["Faire le lit avec les draps blancs",true]]`, soit deux étapes et deux fichiers.
+- Correctif : une fois l'étape acceptée, vider `nouvellePhoto` dans tous les cas (elle est partie). Mieux : faire du surplus tapé le brouillon `e:<id>` de l'étape créée, plutôt qu'une nouvelle étape.
+
+**C3 — Le service worker de la prestataire n'est pas re-bumpé, alors que `public.html` change de modèle.**
+- Où : `apps/menages/public.html` (dans le diff) et `apps/menages/sw.js:31` (contexte, hors diff), resté à `hotesmart-clean-v9-fiches`.
+- C'est la valeur posée par la base 3088c55c, donc celle de staging, d'après le merge 1af4d8fa annoncé par le chef de file. Je n'ai pas pu le vérifier ici : l'objet 1af4d8fa est absent du dépôt local.
+- Le service worker est network-first, mais une navigation avec jeton n'est jamais remise en cache. Hors ligne, le repli sert donc le `./public.html` mis en cache à l'installation, c'est-à-dire la version galerie.
+- Ce code lit `rubriques[r].photos` dans une fiche désormais gardée en `etapes`. Résultat en mode avion : aucune étape affichée. Et son balayage, quand il tourne, ne désigne plus aucune photo gardée.
+- Or le test « mode avion » est au plan de recette. La production n'est pas touchée : `origin/main` est en `v8-etoiles`.
+- Correctif : bumper `CACHE_VERSION` (par exemple `hotesmart-clean-v10-fiches-etapes`) avant le merge staging.
+
+## Mineur
+
+- **M1** `pages/menages.html:1554` : une photo jointe à la nouvelle étape du bloc A est perdue sans avertissement si l'hôte ouvre « Ajouter une étape » dans le bloc B (`nouvellePhoto = null`). Le volet se ferme ensuite sans rien demander (sondé). Correctif : une photo jointe par bloc, ou refuser d'ouvrir une seconde carte non vide.
+- **M2** `lib/cleaning/fiche.js:96-117` et `apps/menages/public.html:4024` : la date « mise à jour le » de la PWA ne lit que l'introduction, et `maj_le` des étapes n'est pas renvoyé. Une étape changée aujourd'hui affiche une date ancienne, ou aucune. Correctif : renvoyer par bloc le plus récent des `maj_le` (introduction et étapes).
+- **M3** `pages/menages.html:1593` : la première frappe dans une étape repeint tout le volet et remplace le champ en cours de saisie. Le focus est rendu, mais la saisie prédictive d'un téléphone peut casser. L'introduction, elle, évite ce repeint. Non vérifié sur appareil. Correctif : rendre le bouton « Enregistrer » de l'étape toujours présent, désactivé, et l'allumer avec `allumer`.
+- **M4** `pages/menages.html:1257` et `1289`, `shared/aide/reperes/menages.json` : `menages.fiche-ajouter-photo` est posé sur N+1 éléments du même bloc avec la même clé `${rub}`. La cible est ambiguë pour le surlignage, et absente quand un bloc n'a aucune étape. Correctif : clé `bloc|etape`, ou le repère sur la seule carte de nouvelle étape.
+- **M5** Docs périmées :
+  - `docs/specs/spec-fiches-menage.md:438` dit « 7 lignes » (il y en a 8) ;
+  - `docs/specs/spec-fiches-menage.md:421` dit « 6 repères » (il y en a 7) ;
+  - `docs/kb/menage.md:5635-5636` cite `fiche_photo` et `fiche_photo_retirer`, qui n'existent plus ;
+  - le commentaire de `pages/menages.html:120` dit encore « jusqu'à 8 photos ».
+- **M6** `pages/menages.html`, `texteRefusFiche` : `introuvable` (étape supprimée ailleurs) affiche « réessayez », ce qui ne peut pas aboutir. Correctif : le même message que `conflit` (« rouvrez la fiche »).
+
+## Tests
+
+- **T1** `tests/fiches-menage.test.js:189` : l'assertion `gestes.findIndex(...) < gestes.length` est toujours vraie. L'ordre « fichier d'abord, ligne ensuite » à l'ajout n'est tenu par rien : un mutant qui insère la ligne avant l'envoi du fichier reste vert (55/55). Correctif : dans `repondre`, au moment de l'insert, exiger que l'envoi du fichier soit déjà enregistré.
+- **T2** `tests/fiches-menage.test.js:272` : « la ligne d'abord, le fichier ensuite » n'est pas tenu. Un mutant qui efface le fichier avant l'update reste vert (55/55). Les branches `conflit` et `panne` de `retirerPhotoEtape` (`lib/cleaning/fiche.js:263`) ne sont traversées par aucun test. Correctif : dans le rappel `remove` du double, exiger l'update déjà enregistré, et ajouter un cas où l'update rend `[]` (aucun fichier effacé).
+- **T3** `tests/fiches-menage-dom.test.js` : le constat C3 (« ce qui est tapé pendant l'envoi reste ») n'est testé que pour l'introduction. Un mutant qui efface sans condition le brouillon d'une étape dans `enregistrerEtapeFiche` (`pages/menages.html:1442`) reste vert (22/22). Le cas de la nouvelle étape (C2) n'est pas testé non plus. Correctif : reprendre le test C3 pour le texte d'une étape et pour une nouvelle étape avec photo.
+
+## Vérifié sans constat
+
+- Cloisonnement `user_id` + `property_id` de chaque requête, et étape introuvable ailleurs (testé, filtres appliqués par le double).
+- Membre `menages: read` en 403, et gestes d'écriture absents du DOM.
+- Gardes de l'endpoint inchangées ; décodage après la garde ; correspondance des codes vers 400/404/409/413/503.
+- Changement de photo conditionné à l'ancien chemin (`conflit`, nouveau fichier retiré).
+- Renumérotation au déplacement limitée au bloc, réparation des doublons d'`ordre`.
+- Borne de 12 étapes dans le writer et par trigger à verrou (PGlite).
+- Deux touchers, et toucher ailleurs désarme ; un seul geste à la fois (`enCours`) ; réponse ignorée après un changement de logement ou de lecture.
+- Fermer ou changer de logement avec un brouillon demande d'abord (nouvelle étape et photo jointe comprises).
+- Focus rendu au repeint (champs d'étape inclus) ; relecture à l'ouverture du volet.
+- PWA : affichage échappé ; garde sans adresses ; cache par identifiant de fichier (photo changée ou retirée : l'ancienne sort) ; balayage ; effacements 401/403/404 ; rien en aperçu ; course des photos ; relecture après 50 minutes ; zoom avec la consigne.
+- Une fiche gardée à l'ancien format (`photos`) dans le nouveau code s'affiche sans erreur, et ses photos sont balayées.
+- Correctifs précédents intacts : `biensConfies`, `trimEnd`, rubrique en chaîne.
+- i18n complète en trois langues, aucune clé supprimée encore utilisée ; icônes présentes ; repères et guide cohérents avec le test ; tailles d'octets de la spec exactes (le gzip diffère de quelques octets selon l'outil) ; comptes de tests de la spec exacts (55/22/19).
+
+## Fichiers cités
+
+- Dans le diff :
+  - lib/cleaning/fiche.js
+  - api/menages.js
+  - pages/menages.html
+  - apps/menages/public.html
+  - migrations/2026-12-22-menage-fiches.sql
+  - migrations/2026-12-22-controle-menage-fiches.sql
+  - docs/specs/spec-fiches-menage.md
+  - docs/kb/menage.md
+  - shared/aide/reperes/menages.json
+  - tests/fiches-menage.test.js
+  - tests/fiches-menage-dom.test.js
+  - tests/fiches-menage-pwa-dom.test.js
+- Contexte, hors diff :
+  - apps/menages/sw.js (C3)
+  - api/menages-public.js (lecture de la prestataire)
+  - tests/outils/base-enregistreuse.js
+  - tests/aide-reperes-menages.test.js
+  - migrations/2026-11-23-charges-adresses-email.sql (précédent du drop gardé)
+
