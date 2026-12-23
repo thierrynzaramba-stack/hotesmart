@@ -55,6 +55,9 @@ test('QUATRE BLOCS FIXES, dans l’ordre de l’écran, et la migration tient la
   assert.ok(sql.includes(`char_length(texte) <= ${fiche.TEXTE_MAX}`), 'la borne du texte est la même')
   assert.ok(sql.includes(`n >= ${fiche.PHOTOS_MAX}`), 'la borne des photos est la même')
   for (const l of sql.split('\n')) assert.ok(l.length < 60, `ligne trop longue (collage manuel) : ${l}`)
+  // Constat 6 de la review finale : la fonction fixe son search_path.
+  const fonction = sql.match(/create or replace function\s+public\.menage_fiche_photos_max\(\)[\s\S]*?as \$\$/)[0]
+  assert.match(fonction, /\n\s*set search_path = public\s*\n/)
 })
 
 test('AUCUN CODE D’ACCÈS (décision D2) : ni colonne, ni champ, dans la base comme dans le module', () => {
@@ -220,6 +223,27 @@ test('biensConfies PAGINE (M4 de la re-review) : une page pleine fait lire la su
   assert.deepStrictEqual(await fiche.biensConfies(sansFin.client, { userId: U, profilId: 'pp', perimetre: [], depuis: '2026-12-01' }), { panne: true })
   const leve = { from () { throw new Error('client cassé') } }
   assert.deepStrictEqual(await fiche.biensConfies(leve, { userId: U, profilId: 'pp', perimetre: [], depuis: '2026-12-01' }), { panne: true })
+})
+
+test('normaliserTexte est LINÉAIRE (constat 2 de la review finale) : 300 000 blancs puis un caractère, refusés en moins d’une seconde', async () => {
+  const { client, requetes } = baseEnregistreuse(() => ({ data: null }))
+  const debut = Date.now()
+  const r = await fiche.ecrireTexte(client, { userId: U, propertyId: BIEN, rubrique: 'acces', texte: ' '.repeat(300000) + 'x', par: U })
+  const duree = Date.now() - debut
+  assert.deepStrictEqual(r, { refus: 'texte_trop_long' })
+  assert.ok(duree < 1000, `${duree} ms`)
+  assert.strictEqual(requetes.length, 0, 'rien écrit')
+  // Les mêmes blancs qu'avant (`\s`) : espaces, tabulations, insécables, fins de ligne.
+  assert.strictEqual(fiche.normaliserTexte('Porte\r\nà droite \t\u00a0\u2028\ufeff\n'), 'Porte\nà droite')
+})
+
+test('UNE RUBRIQUE EST UNE CHAÎNE (constat 8 de la review finale) : un tableau est refusé, pas envoyé à la base', async () => {
+  assert.strictEqual(fiche.estRubrique(['acces']), false)
+  assert.strictEqual(fiche.estRubrique('acces'), true)
+  const { client, requetes } = baseEnregistreuse(() => ({ data: null }))
+  assert.deepStrictEqual(await fiche.ecrireTexte(client, { userId: U, propertyId: BIEN, rubrique: ['acces'], texte: 'x', par: U }), { refus: 'rubrique' })
+  assert.deepStrictEqual(await fiche.ajouterPhoto(client, { userId: U, propertyId: BIEN, rubrique: ['acces'], octets: JPEG }), { refus: 'rubrique' })
+  assert.strictEqual(requetes.length, 0)
 })
 
 // ─── 2. La migration, sur un vrai Postgres ──────────────────────────────────
@@ -399,6 +423,32 @@ test('HÔTE · un membre délégué `menages: write` écrit sur le compte du TIT
   assert.strictEqual(res.code, 200)
   const up = requetes.find(r => r.op === 'upsert')
   assert.deepStrictEqual({ u: up.charge.user_id, par: up.charge.maj_par }, { u: U, par: MEMBRE })
+})
+
+test('HÔTE · UNE PHOTO TELLE QUE LA PAGE L’ENVOIE (adresse `data:image/jpeg;base64,`) : décodée, déposée, inscrite, rendue (constat 3 de la review finale)', async () => {
+  const { handler, gestes, requetes } = hote()
+  const res = reponse()
+  await handler(post({ action: 'fiche_photo', property_id: BIEN, rubrique: 'acces',
+    data: 'data:image/jpeg;base64,' + JPEG.toString('base64'), legende: 'Porte' }), res)
+  assert.strictEqual(res.code, 200, JSON.stringify(res.body))
+  const up = gestes.find(g => g.nom === 'upload')
+  assert.ok(up, 'le fichier est déposé')
+  assert.deepStrictEqual([...up.args[1].subarray(0, 3)], [0xff, 0xd8, 0xff], 'ce sont les octets du JPEG, pas ceux du préfixe')
+  assert.ok(requetes.some(q => q.table === 'menage_fiche_photos' && q.op === 'insert'), 'puis la ligne')
+  assert.ok(res.body.photo && res.body.photo.id, 'la photo est rendue')
+  assert.strictEqual(res.body.photo.legende, 'Porte')
+  // Le chemin voyage DANS l'adresse signée (d'où `<uuid>.jpg`, sans compte) ;
+  // la réponse, elle, ne le donne pas comme champ.
+  assert.ok(!('chemin' in res.body.photo), 'pas de champ chemin')
+})
+
+test('HÔTE · une rubrique envoyée en TABLEAU : 400 « rubrique », rien écrit (constat 8)', async () => {
+  const { handler, requetes } = hote()
+  const res = reponse()
+  await handler(post({ action: 'fiche_texte', property_id: BIEN, rubrique: ['acces'], texte: 'x' }), res)
+  assert.strictEqual(res.code, 400)
+  assert.strictEqual(res.body.code, 'rubrique')
+  assert.ok(!requetes.some(q => q.op === 'upsert'))
 })
 
 test('HÔTE · un fichier qui n’est pas un JPEG : 400 avec son code, rien envoyé', async () => {

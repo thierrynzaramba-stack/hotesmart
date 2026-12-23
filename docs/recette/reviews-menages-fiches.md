@@ -1,10 +1,12 @@
 # Reviews du lot « Fiches ménage — lot 1 » (branche `menages-fiches`)
 
-Lot qui ne touche PAS l'envoi au voyageur : deux reviews au plus. La review 1 a
-trouvé deux constats de SÉCURITÉ (S1, S2) ; leurs correctifs ont été relus UNE
-fois (review 2, limitée à leur diff), qui n'a trouvé aucun constat de sécurité.
-Ce que la review 2 a relevé est corrigé sans nouvelle review (CLAUDE.md, « une
-review par commit »).
+Lot qui ne touche PAS l'envoi au voyageur : deux reviews COMPTÉES au plus.
+
+| review | plage | comptée |
+|---|---|---|
+| Review 1 | `33d6878e..67080e61` | **NON TRACÉE, NON COMPTÉE** (décision du chef de file, 23 décembre 2026 : rapport brut perdu, même cas qu'`accueil-voyageur` §9) |
+| Review 2 (correctifs de sécurité) | `67080e61..e33d0e8e` | comptée (1re), ne relit que les correctifs |
+| Review finale (tout le lot) | `33d6878e..744b8007` | comptée (2e), **la dernière** : ses constats se corrigent sans nouvelle review |
 
 ⚠ **Trace écrite le 23 décembre 2026, après coup**, à la demande du chef de
 file (remise de `60196d78` refusée : trace absente). Le **rapport de la
@@ -17,8 +19,8 @@ d'`accueil-voyageur` (`docs/specs/spec-accueil-voyageur.md` §9, « Review 1 —
 NON TRACÉE, NON COMPTÉE »). Ce qui en est sûr :
 le brief (recopié de l'historique), et le commit qui a corrigé chaque constat.
 Ce qui ne l'est pas : la formulation des constats, et la déclaration d'arbre
-faite par la review elle-même. **Le chef de file décide si cette review 1 se
-compte.**
+faite par la review elle-même. **Le chef de file ne la compte pas** (23
+décembre 2026) : d'où la review finale, plus bas.
 
 Commits du lot, base `main` `33d6878eb82b6bbf46711e6596ba34c434f939c4` :
 
@@ -27,8 +29,9 @@ Commits du lot, base `main` `33d6878eb82b6bbf46711e6596ba34c434f939c4` :
 | `67080e61d861fd431c17e369cd59befed004f170` | tête relue par la review 1 (lot complet) |
 | `e33d0e8ef041f8b2602dc2dbbe91a44828a14c86` | correctifs de la review 1, relus par la review 2 |
 | `60196d789dfd3920e20dc24d30835e2d4c6ecffe` | constats de la review 2, sans nouvelle review |
+| `744b80076569a6dd4b8d6886fe3d039fbb66fb12` | tête relue par la review finale (trace ajoutée, aucun code) |
 
-## Review 1 — 22-23 décembre 2026 (rapport brut perdu, constats reconstitués)
+## Review 1 — 22-23 décembre 2026 — NON TRACÉE, NON COMPTÉE (rapport brut perdu, constats reconstitués)
 
 - Lancée sur (recopié du brief) : worktree `/home/claude/hotesmart-fiches`,
   branche `menages-fiches`, plage
@@ -324,3 +327,27 @@ S1, S2, C1, C2 et M1 à M5 sont fermés, chacun vérifié dans le code. C2 est a
 - **Contexte hors diff** (lus, non cités comme constat) : lib/require-permission.js, lib/permissions.js, lib/photo-bien.js, shared/photo-bien-client.js, migrations/2026-09-03-menages-entite.sql, migrations/0000-schema-initial.sql, migrations/2026-11-09-compte-de-charges.sql, vercel.json, CLAUDE.md, tests/pwa-mes-jours-dom.test.js (harnais repris pour la sonde B), tests/aide-reperes.test.js.
 
 Rien de neuf à retenir en mémoire.
+
+### Suite donnée (sans nouvelle review : c'était la dernière)
+
+Tous les constats sont corrigés dans le commit qui suit `744b8007`. Chaque
+test neuf a été lancé contre une copie `git archive` de `744b8007` hors de
+l'arbre (`/tmp/ce3`) : **8 rouges sur 8** pour les constats 1, 2, 4, 5, 6 et 8.
+Les deux tests du constat 3 couvrent un chemin que le code d'avant suivait
+juste mais qu'aucun test ne traversait : ils sont verts contre `744b8007` par
+construction, et **rouges contre les mutants** (le mutant de la review côté
+endpoint, `readAsText` à la place de `readAsDataURL` côté page).
+
+| constat | ce qui a été fait | tenu par |
+|---|---|---|
+| RF·1 | `appliquerFichesDuServeur` lit la garde AVANT de poser la liste en mémoire | `tests/fiches-menage-pwa-dom.test.js` « UN NOUVEAU LIEN SUR UN TÉLÉPHONE QUI GARDAIT L'ANCIEN » (contre `744b8007` : « Cannot read properties of null (reading 'map') ») |
+| RF·2 | `normaliserTexte` par `trimEnd()` (linéaire, mêmes blancs que `\s`) | `tests/fiches-menage.test.js` : 300 000 blancs + « x » refusés en moins d'une seconde, sans rien écrire ; mêmes blancs retirés qu'avant |
+| RF·3 | aucun changement de code (le chemin était juste) | `tests/fiches-menage.test.js` : envoi `data:image/jpeg;base64,` déposé (octets `ff d8 ff`), inscrit, rendu ; `tests/fiches-menage-dom.test.js` : `ajouterPhotoFiche` exécuté de bout en bout |
+| RF·4 | hôte : la fiche est relue à CHAQUE ouverture du volet ; PWA : replier ou déplier un bloc au-delà de 50 minutes relit la fiche, blocs ouverts et position gardés | `tests/fiches-menage-dom.test.js` (2 lectures pour 2 ouvertures) ; `tests/fiches-menage-pwa-dom.test.js` (horloge avancée de 51 minutes) |
+| RF·5 | `renderFiches` retrouve le champ qui avait le focus par son attribut, et son curseur | `tests/fiches-menage-dom.test.js` : champ repeint, même curseur `[10, 12]` |
+| RF·6 | `set search_path = public` sur la fonction du trigger ; le contrôle est inchangé | `tests/fiches-menage.test.js` (migration) ; sur staging, la ligne `alter function … set search_path` est à coller par Thierry |
+| RF·7 | spec §3.4 (bien CONFIÉ), §3.5 points 1, 6, 7 et 8 remesurés, comptes de tests ; KB à jour | — |
+| RF·8 | `estRubrique` exige une chaîne | `tests/fiches-menage.test.js` : module et endpoint (400 `rubrique`, rien écrit) |
+
+La note de test sur la borne des 8 photos sous concurrence reste une note :
+PGlite n'a qu'une connexion, et le raisonnement de la review tient.

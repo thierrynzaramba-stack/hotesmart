@@ -258,3 +258,31 @@ test('« CONFIÉ » = LA LISTE DU SERVEUR : en mémoire d’abord, la liste gard
   ctx.f.appliquerFichesDuServeur(null)
   assert.equal(ctx.f.estConfie('B2'), true, 'une panne du planning ne retire rien')
 })
+
+test('UN NOUVEAU LIEN SUR UN TÉLÉPHONE QUI GARDAIT L’ANCIEN : le planning applique sa liste sans lever (constat 1 de la review finale)', async () => {
+  const ctx = monter({ garde: GARDE('autre-porteur') })
+  assert.doesNotThrow(() => ctx.f.appliquerFichesDuServeur(LISTE))
+  await souffler()
+  assert.equal(ctx.d.getElementById('carte-fiches').style.display, '', 'la carte est visible')
+  assert.equal(ctx.f.estConfie('B1'), true)
+  assert.equal(JSON.stringify(ctx.lu().liste), JSON.stringify(LISTE))
+  assert.equal(ctx.lu().porteur, JETON.slice(-12), 'la garde est celle du NOUVEAU lien')
+  assert.equal(JSON.stringify(ctx.lu().fiches), '{}', 'rien de l’ancien lien')
+})
+
+test('DES ADRESSES PRÈS DE PÉRIMER : replier un bloc après 50 minutes RELIT la fiche, blocs ouverts gardés (constat 4 de la review finale)', async () => {
+  const ctx = monter()
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  await ctx.f.montrerFiche('B1'); await souffler()
+  const lectures = () => ctx.appels.filter(u => u.includes('action=fiche')).length
+  assert.equal(lectures(), 1)
+  const tete = () => ctx.d.querySelector('[data-fiche-bloc="acces"]')
+  tete().dispatchEvent(new ctx.w.Event('click', { bubbles: true })); await souffler()
+  assert.equal(lectures(), 1, 'avant 50 minutes : on repeint, sans relire')
+  assert.equal(tete().getAttribute('aria-expanded'), 'false')
+  const vrai = ctx.w.Date.now
+  ctx.w.Date.now = () => vrai() + 51 * 60 * 1000
+  tete().dispatchEvent(new ctx.w.Event('click', { bubbles: true })); await souffler(40)
+  assert.equal(lectures(), 2, 'après 50 minutes : relue')
+  assert.equal(tete().getAttribute('aria-expanded'), 'true', 'le geste de la prestataire est appliqué')
+})

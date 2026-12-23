@@ -1196,8 +1196,10 @@ function ouvrirFiches () {
   document.body.classList.add('men-volet-ouvert')
   const biens = biensDeFiche()
   const ref = fiches.bien && biens.some(b => String(b.id) === String(fiches.bien)) ? fiches.bien : (biens[0] && String(biens[0].id))
-  if (ref !== fiches.bien || fiches.rubriques === null || fiches.rubriques === 'panne' || fiches.rubriques === 'refus') chargerFiche(ref || null)
-  else renderFiches()
+  // ⚠ RELUE À CHAQUE OUVERTURE (constat 4 de la review finale) : les adresses
+  // des photos sont signées pour une heure ; rouvrir le volet plus tard sur le
+  // même logement réaffichait des adresses périmées. Un appel, au geste.
+  chargerFiche(ref || null)
   $('[data-bind="fermer-fiches"]').focus()
 }
 // `force` : l'hôte a confirmé « fermer sans enregistrer ».
@@ -1281,9 +1283,38 @@ function htmlBlocFiche (rub, contenu, ecrire) {
   </section>`
 }
 
+// ⚠ LE FOCUS SURVIT AU REPEINT (constat 5 de la review finale) : la fin d'un
+// envoi repeint tout le volet ; l'hôte qui tapait dans un autre champ perdait
+// le focus en pleine frappe, et ce qu'il tapait ensuite n'allait nulle part.
+// On retrouve le champ par son attribut, avec son curseur.
+const CHAMPS_FICHE = ['data-fb-texte', 'data-fb-legende', 'data-fb-bien']
+function focusFiche (corps) {
+  const a = document.activeElement
+  if (!a || !corps.contains(a)) return null
+  const attr = CHAMPS_FICHE.find(n => a.hasAttribute(n))
+  if (!attr) return null
+  const sel = typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null
+  return { attr, val: a.getAttribute(attr), sel }
+}
+function rendreFocusFiche (corps, f) {
+  if (!f) return
+  const el = [...corps.querySelectorAll(`[${f.attr}]`)].find(e => e.getAttribute(f.attr) === f.val)
+  if (!el || el.disabled) return
+  el.focus()
+  if (f.sel && typeof el.setSelectionRange === 'function') {
+    try { el.setSelectionRange(f.sel[0], f.sel[1]) } catch (e) {}
+  }
+}
+
 function renderFiches () {
   const corps = $('[data-bind="fiches-corps"]')
   if (!corps) return
+  const focus = focusFiche(corps)
+  peindreFiches(corps)
+  rendreFocusFiche(corps, focus)
+}
+
+function peindreFiches (corps) {
   const biens = biensDeFiche()
   const ecrire = peutEcrire('menages')
   if (!biens.length) { corps.innerHTML = `<p class="caption muted">${esc(t('menages.fiches.aucun_bien'))}</p>`; return }

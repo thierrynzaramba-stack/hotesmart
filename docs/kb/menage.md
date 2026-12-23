@@ -5622,7 +5622,9 @@ validées par Thierry : `https://claude.ai/artifact/HJdhoxHzv5zjP5pWhLmVsH`.
   d'abord, fichier ensuite.
 - **Hôte** (`/api/menages`) : `GET ?action=fiche&bien=`, `POST fiche_texte`, `fiche_photo`,
   `fiche_photo_retirer`. Session, `menages` read/write, compte délégué, périmètre, bien
-  existant dans le compte. Lu à l'ouverture du volet « Fiches » seulement.
+  existant dans le compte. Lu à CHAQUE ouverture du volet « Fiches », et seulement là :
+  les adresses des photos sont signées pour une heure (review finale, constat 4 ; côté PWA,
+  replier un bloc après 50 minutes relit la fiche).
 - **Prestataire** (`/api/menages-public`, `GET ?action=fiche&bien=`) : jeton, personne
   active, bien CONFIÉ, bien existant. À tout moment, pas seulement le jour d'un ménage. Ni
   auteur, ni compte, ni chemin dans la réponse.
@@ -5646,6 +5648,13 @@ validées par Thierry : `https://claude.ai/artifact/HJdhoxHzv5zjP5pWhLmVsH`.
   gardée, relue après chaque dépôt ; texte gardé AVANT les photos (stockage plein = aucune
   photo). Une réponse arrivée après le retrait ne regarde que si le logement est confié
   (`estConfie`, la liste du serveur, en mémoire même en aperçu).
+- ⚠ **Garde d'abord, liste ensuite** (review finale, constat 1) : `lireGarde()` d'un AUTRE
+  lien appelle `oublierFiches(null)`, qui remet la liste en mémoire à `null`. Posée avant,
+  la liste servie était effacée sous `appliquerFichesDuServeur`, qui levait — et l'app ne
+  démarrait plus au premier lancement d'un nouveau lien (le cas même que S2 vise).
+- Le volet de l'hôte garde le FOCUS et le curseur à chaque repeint (constat 5) ; le texte
+  se normalise par `trimEnd()`, linéaire (constat 2 : l'expression `\s+$` était
+  quadratique) ; une rubrique est une chaîne (constat 8).
 - `biensConfies` est paginée et ne lève jamais : au-delà de 10 pages ou sur erreur, panne
   (503 pour la fiche, `fiches: null` pour le planning) — jamais une liste tronquée.
 - **Suppression de compte** : les photos du bucket restent (dette 171). `menage_fiche_photos`

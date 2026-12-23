@@ -86,10 +86,14 @@ revoke all on public.menage_fiche_photos
 -- deux ajouts simultanes (deux onglets) liraient
 -- chacun 7 et ecriraient chacun la 8e. Le verrou
 -- par rubrique serialise les ajouts.
+-- `search_path` FIXÉ, comme toutes les fonctions
+-- du depot (avertissement Supabase
+-- function_search_path_mutable sinon).
 create or replace function
   public.menage_fiche_photos_max()
 returns trigger
 language plpgsql
+set search_path = public
 as $$
 declare n int;
 begin

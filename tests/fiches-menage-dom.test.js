@@ -52,6 +52,9 @@ function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServe
       if (lectureRefusee) return { ok: false, status: 403, json: async () => ({ error: 'Logement hors de votre périmètre' }) }
       return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(ficheServeur)) }
     }
+    if (String(url) === '/api/menages' && corps && corps.action === 'fiche_photo') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, photo: { id: 'ph9', legende: corps.legende || '', url: 'https://s/9' } }) }
+    }
     if (String(url) === '/api/menages' && corps && corps.action === 'fiche_texte') {
       // Une réponse RETENUE : le test décide quand elle arrive (et si elle échoue).
       if (ecritureRetenue) await ecritureRetenue.promesse
@@ -333,4 +336,51 @@ test('UN ÉCHEC SUR UN LOGEMENT ne s’affiche pas dans la fiche d’un AUTRE (M
   r.lacher(); await souffler()
   assert.equal(ctx.d.querySelector('.men-fb__err'), null, 'aucun message d’échec dans la fiche de Cœur de vie 23')
   assert.equal(ctx.c.fiches.messages.acces || null, null)
+})
+
+test('AJOUTER UNE PHOTO, DE BOUT EN BOUT (constat 3 de la review finale) : le fichier part en adresse `data:image/jpeg`, la photo s’affiche', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  if (!ctx.d.querySelector('[data-fb-ajouter="acces"]')) await cliquer(ctx.d.querySelector('[data-fb-ouvrir="acces"]'))
+  await taper(ctx.d.querySelector('[data-fb-legende="acces"]'), 'Boîte à clés')
+  await cliquer(ctx.d.querySelector('[data-fb-ajouter="acces"]'))
+  const entree = ctx.d.querySelector('[data-bind="fiches-fichier"]')
+  Object.defineProperty(entree, 'files', { configurable: true, value: [new ctx.w.File(['x'], 'cle.jpg', { type: 'image/jpeg' })] })
+  entree.dispatchEvent(new ctx.w.Event('change', { bubbles: true }))
+  await souffler(60)
+  const envoi = posts(ctx).find(p => p.corps.action === 'fiche_photo')
+  assert.ok(envoi, 'un envoi de photo')
+  assert.deepEqual({ bien: envoi.corps.property_id, rub: envoi.corps.rubrique, leg: envoi.corps.legende },
+                   { bien: LA_BULLE, rub: 'acces', leg: 'Boîte à clés' })
+  assert.match(envoi.corps.data, /^data:image\/jpeg;base64,/, 'la forme que l’endpoint décode')
+  assert.equal(JSON.stringify(ctx.c.fiches.rubriques.acces.photos.map(p => p.id)), '["ph1","ph9"]')
+  assert.equal(ctx.c.fiches.legendes.acces, '', 'la légende est remise à zéro')
+  assert.ok(ctx.d.querySelector('[data-bind="fiches-corps"] img[src="https://s/9"]'), 'la photo est affichée')
+})
+
+test('ROUVRIR LE VOLET RELIT LA FICHE, même logement (constat 4 : des adresses signées pour une heure)', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await cliquer(ctx.d.querySelector('[data-bind="fermer-fiches"]'))
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  const lus = ctx.appels.filter(a => a.url.includes('action=fiche')).map(a => a.url)
+  assert.deepEqual(lus, ['/api/menages?action=fiche&bien=' + LA_BULLE, '/api/menages?action=fiche&bien=' + LA_BULLE])
+})
+
+test('LE FOCUS SURVIT À LA FIN D’UN ENVOI (constat 5) : l’hôte qui tape pendant l’enregistrement garde son champ et son curseur', async () => {
+  const r = retenue()
+  const ctx = await page({ ecritureRetenue: r })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await taper(ctx.d.querySelector('[data-fb-texte="acces"]'), 'Version 1')
+  await cliquer(ctx.d.querySelector('[data-fb-enregistrer="acces"]'))
+  const ta = ctx.d.querySelector('[data-fb-texte="acces"]')
+  ta.focus()
+  await taper(ta, 'Version 1 et la suite')
+  ta.setSelectionRange(10, 12)
+  r.lacher(); await souffler()
+  const actif = ctx.d.activeElement
+  assert.equal(actif && actif.getAttribute('data-fb-texte'), 'acces', 'le focus est sur le même champ')
+  assert.notEqual(actif, ta, 'c’est bien un champ REPEINT')
+  assert.deepEqual([actif.selectionStart, actif.selectionEnd], [10, 12], 'avec le même curseur')
+  assert.equal(actif.value, 'Version 1 et la suite')
 })

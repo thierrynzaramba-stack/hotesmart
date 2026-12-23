@@ -167,14 +167,17 @@ sans le compte : l'adresse signée remise à la prestataire contient ce chemin.
 
 **Lecture prestataire** : `api/menages-public.js`, nouvelle action
 `fiche&bien=<id>`, derrière les gardes du lien. Elle exige un profil actif,
-`access_mode = 'lien'` et un bien dans le périmètre. La réponse porte le texte
-et des URL signées.
+`access_mode = 'lien'` et un bien **CONFIÉ** (§3.3 : liaison active ou ménage
+qu'elle porte, borné par le périmètre du lien s'il est posé). La réponse porte
+le texte et des URL signées.
 
 ### 3.5 Case performance (lot 1)
 
 1. **Endpoint d'écran.** La fiche est lue en un appel (rubriques et URL
-   signées ensemble). Côté hôte, l'appel n'est fait qu'à l'ouverture du
-   volet : rien n'est ajouté au chargement de `/menages`.
+   signées ensemble). Côté hôte, l'appel est fait à CHAQUE ouverture du
+   volet (les adresses sont signées pour une heure, review finale constat 4) :
+   rien n'est ajouté au chargement de `/menages`. Côté prestataire, la liste
+   des fiches arrive avec le planning, sans appel de plus.
 2. **Donnée non urgente.** Sans objet : c'est un contenu saisi, pas un calcul.
 3. **Cache navigateur.** Oui côté prestataire, pour le hors-ligne. La fiche
    n'a ni code, ni paiement, ni surréservation.
@@ -182,21 +185,28 @@ et des URL signées.
    refus.
 5. **Statiques.** Pas de nouveau fichier statique partagé. Le service worker
    de la prestataire change de version (`CACHE_VERSION`).
-6. **Lecture tronquée.** Sans objet : 4 rubriques et 32 photos au plus par
-   logement.
-7. **Budget.** Aucun appel ajouté au premier affichage des deux écrans. Un
-   test le compte.
-8. **Mesure avant / après**, sur l'arbre du lot comparé à `main` :
-   - au chargement de `/menages` et de l'app de la prestataire : **0 appel,
-     0 requête de plus** ;
-   - à l'ouverture du volet : 1 appel, qui fait 3 requêtes (le logement, les
-     blocs, les photos) et 1 lot d'URL signées ;
-   - `pages/menages.html` : 179 130 → 196 993 octets, soit 56 291 → 60 845
+6. **Lecture tronquée.** La fiche : sans objet (4 rubriques et 32 photos au
+   plus par logement). Les logements confiés (`biensConfies`, une ligne par
+   ménage) : **paginés** par ordre stable, 10 pages au plus ; au-delà, ou sur
+   erreur, c'est une panne — jamais une liste tronquée.
+7. **Budget.** Aucun appel HTTP ajouté au premier affichage des deux écrans.
+8. **Mesure avant / après**, sur l'arbre du lot comparé à `main`
+   (remesurée après la review finale, constat 7) :
+   - au chargement de `/menages` : **0 appel, 0 requête de plus** ;
+   - au chargement de l'app de la prestataire (et à chaque relecture du
+     planning) : **0 appel de plus, 2 requêtes Supabase de plus**, lancées en
+     parallèle des lectures existantes (liaisons actives et ménages portés,
+     `biensConfies`) ; une page de plus par tranche de 1 000 lignes ;
+   - à l'ouverture du volet de l'hôte, et à la lecture d'une fiche par la
+     prestataire : 1 appel, qui fait 3 requêtes (le logement, les blocs, les
+     photos) et 1 lot d'URL signées — plus les 2 requêtes de `biensConfies`
+     côté prestataire, en parallèle du logement ;
+   - `pages/menages.html` : 179 130 → 200 615 octets, soit 56 177 → 61 710
+     compressés (gzip -9) ;
+   - `shared/ui.css` : 205 379 → 209 952 octets, soit 50 920 → 51 609
      compressés ;
-   - `shared/ui.css` : 205 379 → 209 952 octets, soit 51 209 → 51 912
-     compressés ;
-   - `apps/menages/public.html` : 350 874 → 366 299 octets, soit 111 703 →
-     116 120 compressés.
+   - `apps/menages/public.html` : 350 874 → 373 604 octets, soit 111 401 →
+     118 031 compressés.
 
 ### 3.6 Guide et repères (lot 1)
 
@@ -373,12 +383,12 @@ Il ne reste aucune question avant le code.
     passage « La fiche du logement » dans la section 11.
   - `shared/aide/reperes/menages.json` reçoit 6 repères.
 - **Tests** :
-  - `tests/fiches-menage.test.js` (40) : le module dont `biensConfies`, la
+  - `tests/fiches-menage.test.js` (44) : le module dont `biensConfies`, la
     migration sur PGlite avec les droits par défaut de Supabase, les deux
     endpoints (délégation, périmètre confié), et le balisage des écrans ;
-  - `tests/fiches-menage-dom.test.js` (14) : le volet de l'hôte, exécuté
+  - `tests/fiches-menage-dom.test.js` (17) : le volet de l'hôte, exécuté
     dans jsdom, texte piégé compris ;
-  - `tests/fiches-menage-pwa-dom.test.js` (15) : la logique de l'app de la
+  - `tests/fiches-menage-pwa-dom.test.js` (17) : la logique de l'app de la
     prestataire, exécutée dans jsdom — affichage échappé, hors ligne,
     effacements, course des photos, stockage plein, aperçu ;
   - le champ `fiches` du planning est tenu dans

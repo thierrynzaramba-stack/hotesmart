@@ -3800,6 +3800,10 @@ if ("serviceWorker" in navigator && !APERCU) {
   const LS_FICHES = 'menages-fiches-v1'
   const CACHE_PHOTOS_FICHE = 'menages-fiches-photos-v1'
   const ORDRE_FICHE = ['acces', 'deroule', 'equipements', 'mise_en_place']
+  // Les adresses des photos sont signées pour UNE HEURE par le serveur ; au-delà
+  // de 50 minutes, un repli de bloc relit la fiche au lieu de repeindre des
+  // adresses qui vont périmer (constat 4 de la review finale).
+  const ADRESSES_FRAICHES_MS = 50 * 60 * 1000
   const TITRES_FICHE = { acces: 'Accès', deroule: 'Déroulé du ménage', equipements: 'Équipements', mise_en_place: 'Mise en place' }
   let vueFiche = false
   let ficheEnCours = { bien: null, lecture: 0, ouverts: new Set(), photos: {} }
@@ -3896,8 +3900,12 @@ if ("serviceWorker" in navigator && !APERCU) {
   // qu'on avait. Un tableau fait foi : ce qui n'y est plus est OUBLIÉ.
   function appliquerFichesDuServeur (liste) {
     if (!Array.isArray(liste)) { peindreCarteFiches(listeFiches || lireGarde().liste); return }
-    listeFiches = liste.map(f => ({ id: String(f.id), nom: String(f.nom || '') }))
+    // ⚠ LA GARDE D'ABORD, la liste ensuite (constat 1 de la review finale) :
+    // `lireGarde` d'un AUTRE lien appelle `oublierFiches(null)`, qui remet
+    // `listeFiches` à null — posée avant, la liste était effacée sous nos
+    // pieds, et le démarrage de l'app levait (écran figé sur « Chargement »).
     const o = lireGarde()
+    listeFiches = liste.map(f => ({ id: String(f.id), nom: String(f.nom || '') }))
     const confies = new Set(listeFiches.map(f => f.id))
     for (const b of Object.keys(o.fiches || {})) if (!confies.has(b)) delete o.fiches[b]
     o.liste = listeFiches
@@ -3934,15 +3942,17 @@ if ("serviceWorker" in navigator && !APERCU) {
     } catch (e) { console.warn('[Fiche] photos non gardées', e) }
   }
 
-  async function montrerFiche (bien) {
+  // `ouverts` : une RELECTURE en place (adresses périmées) garde les blocs
+  // ouverts et la position dans la page.
+  async function montrerFiche (bien, { ouverts = null } = {}) {
     vueFiche = true
     vueAvis = false
     document.getElementById('fiche-vue').style.display = ''
     document.getElementById('dispo-vue').style.display = 'none'
     document.getElementById('avis-vue').style.display = 'none'
-    window.scrollTo(0, 0)
+    if (!ouverts) window.scrollTo(0, 0)
     const n = ficheEnCours.lecture + 1
-    ficheEnCours = { bien, lecture: n, ouverts: new Set(), photos: {} }
+    ficheEnCours = { bien, lecture: n, ouverts: new Set(ouverts || []), photos: {}, premierOuvert: !!ouverts }
     const gardee = fichesGardees()[bien] || null
     // ⚠ EN LIGNE, LE SERVEUR D'ABORD (constat S2) : la copie gardée ne
     // s'affiche que sans réseau, jamais avant la réponse — sinon un logement
@@ -4073,8 +4083,15 @@ if ("serviceWorker" in navigator && !APERCU) {
       if (tete) {
         const r = tete.dataset.ficheBloc
         if (ficheEnCours.ouverts.has(r)) ficheEnCours.ouverts.delete(r); else ficheEnCours.ouverts.add(r)
-        // On repeint ce qui est AFFICHÉ (en ligne ou gardé), sans relire.
-        if (ficheEnCours.derniere) peindreFiche(ficheEnCours.derniere.fiche, ficheEnCours.derniere.etat)
+        const d = ficheEnCours.derniere
+        // Des adresses signées près de périmer : on RELIT, blocs ouverts gardés.
+        if (d && d.etat === 'ok' && navigator.onLine && d.fiche && d.fiche.lu_le &&
+            Date.now() - Date.parse(d.fiche.lu_le) > ADRESSES_FRAICHES_MS) {
+          montrerFiche(ficheEnCours.bien, { ouverts: ficheEnCours.ouverts })
+          return
+        }
+        // Sinon on repeint ce qui est AFFICHÉ (en ligne ou gardé), sans relire.
+        if (d) peindreFiche(d.fiche, d.etat)
         return
       }
       const ph = e.target.closest('[data-fiche-photo]')
