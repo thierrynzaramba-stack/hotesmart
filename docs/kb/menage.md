@@ -5598,3 +5598,64 @@ ou pas ».
   par sa porteuse (à la place du pouce, qui ne vit que sur un ménage fait), légende au survol ;
   l'infobulle de la case dit « vu par … le … », « pas encore vu par … » ou « pas encore montré
   à … ».
+
+## La fiche ménage d'un logement (lot 1 du chantier fiches ménage, 22 décembre 2026)
+
+Spec : `docs/specs/spec-fiches-menage.md` (décisions D1 à D12, trois lots). Maquettes
+validées par Thierry : `https://claude.ai/artifact/HJdhoxHzv5zjP5pWhLmVsH`.
+
+- **Quatre blocs fixes** (D1, D12) : Accès, Déroulé du ménage, Équipements, Mise en place.
+  Chacun un texte (2 000 caractères) et jusqu'à 8 photos avec légende. Chaque bloc se
+  configurera (le contrôle photo, lot 2, se règle DANS le bloc).
+- **Aucun code d'accès** (D2) : aucune colonne, et le bloc Accès porte « N'écrivez pas de
+  code ici ». La phrase est le seul garde-fou sur le texte libre.
+- **Données** : `menage_fiches` (une ligne par compte, bien, bloc) et `menage_fiche_photos`
+  ; `property_id` en TEXT (réf provider), comme `menages`. RLS active, aucun droit client.
+  La borne des 8 photos est tenue EN BASE (trigger `menage_fiche_photos_max`, verrou par
+  bloc), pas seulement par le writer.
+- **Photos** : bucket PRIVÉ `menage-fiches`, URL signées d'une heure. Le chemin est
+  `<uuid>.jpg` seul : un préfixe de compte serait passé dans l'adresse signée remise à la
+  prestataire (trouvé par `tests/fiches-menage.test.js`).
+- **Writer unique** : `lib/cleaning/fiche.js`. Trois issues, jamais deux : `ok`,
+  `refus` (4xx), `panne` (503) — une panne lue comme fiche vide ferait réécrire ce qui existe.
+  Fichier d'abord, ligne ensuite (ligne refusée → fichier retiré) ; au retrait, ligne
+  d'abord, fichier ensuite.
+- **Hôte** (`/api/menages`) : `GET ?action=fiche&bien=`, `POST fiche_texte`, `fiche_photo`,
+  `fiche_photo_retirer`. Session, `menages` read/write, compte délégué, périmètre, bien
+  existant dans le compte. Lu à CHAQUE ouverture du volet « Fiches », et seulement là :
+  les adresses des photos sont signées pour une heure (review finale, constat 4 ; côté PWA,
+  replier un bloc après 50 minutes relit la fiche).
+- **Prestataire** (`/api/menages-public`, `GET ?action=fiche&bien=`) : jeton, personne
+  active, bien CONFIÉ, bien existant. À tout moment, pas seulement le jour d'un ménage. Ni
+  auteur, ni compte, ni chemin dans la réponse.
+- ⚠ **Confié n'est pas le périmètre du lien** (review du 23 décembre 2026, constat S1).
+  `property_ids` vide veut dire « tous les biens » : la première version ouvrait ainsi
+  l'entrée de logements où elle ne travaille pas. Règle unique, `biensConfies` : liaison
+  active, OU ménage non annulé qu'elle porte depuis 14 jours ou à venir ; le périmètre du
+  lien, s'il est posé, borne en plus. Le planning la lit aussi et sert `fiches` (la liste
+  de la carte « Fiches des logements » ; `null` sur panne, jamais une liste vide).
+- **Hors ligne** : la PWA garde le texte et la liste (`menages-fiches-v1`, lié à une
+  empreinte du jeton) et les photos dans un cache à part (`menages-fiches-photos-v1`) que
+  `apps/menages/sw.js` ne purge pas à ses mises à jour. Rien n'est gardé en aperçu.
+- ⚠ **Ce qui est gardé s'efface** (constat S2) : en ligne, la fiche se relit au serveur
+  AVANT tout affichage — la copie ne sert que sans réseau ; 403/404 efface ce logement,
+  401 ou un autre jeton efface tout, un logement sorti de `fiches` est oublié ; une panne
+  n'efface rien. Tenu par `tests/fiches-menage-pwa-dom.test.js`, qui EXÉCUTE le bloc de
+  la PWA dans jsdom : les tests par expression régulière avaient laissé passer S2.
+- ⚠ **Les photos se BALAIENT contre ce qui reste gardé** (re-review, C1) : effacer les
+  seules photos d'une fiche retirée laissait celles qu'un téléchargement en cours remettait
+  après coup, et plus rien ne les désignait. Une photo n'entre que pour une fiche encore
+  gardée, relue après chaque dépôt ; texte gardé AVANT les photos (stockage plein = aucune
+  photo). Une réponse arrivée après le retrait ne regarde que si le logement est confié
+  (`estConfie`, la liste du serveur, en mémoire même en aperçu).
+- ⚠ **Garde d'abord, liste ensuite** (review finale, constat 1) : `lireGarde()` d'un AUTRE
+  lien appelle `oublierFiches(null)`, qui remet la liste en mémoire à `null`. Posée avant,
+  la liste servie était effacée sous `appliquerFichesDuServeur`, qui levait — et l'app ne
+  démarrait plus au premier lancement d'un nouveau lien (le cas même que S2 vise).
+- Le volet de l'hôte garde le FOCUS et le curseur à chaque repeint (constat 5) ; le texte
+  se normalise par `trimEnd()`, linéaire (constat 2 : l'expression `\s+$` était
+  quadratique) ; une rubrique est une chaîne (constat 8).
+- `biensConfies` est paginée et ne lève jamais : au-delà de 10 pages ou sur erreur, panne
+  (503 pour la fiche, `fiches: null` pour le planning) — jamais une liste tronquée.
+- **Suppression de compte** : les photos du bucket restent (dette 171). `menage_fiche_photos`
+  part en cascade, donc une purge doit lire les `chemin` avant `deleteUser`.

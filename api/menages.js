@@ -36,6 +36,7 @@ const { colonneAbsente } = require('../lib/colonne-absente')
 const { ratioProprete } = require('../lib/stats-avis')
 const abonnementsPrestataires = require('../lib/push/abonnements-prestataires')
 const { adressePublique } = require('../lib/adresse-publique')
+const fiche = require('../lib/cleaning/fiche')
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -78,9 +79,15 @@ module.exports = async function handler(req, res) {
     if (action === 'fait' || action === 'defaire') return await marquerDepuisLHote(req, res, action === 'fait')
     if (action === 'note') return await ecrireNote(req, res)
     if (action === 'reglages_lien') return await ecrireReglagesLien(req, res)
+    if (action === 'fiche_texte' || action === 'fiche_photo' || action === 'fiche_photo_retirer') {
+      return await ecrireFiche(req, res, action)
+    }
     return await reassigner(req, res)
   }
   if (req.method !== 'GET') return res.status(405).json({ error: 'Méthode non autorisée' })
+  // La fiche ménage d'UN logement (spec fiches ménage §3) : lue à l'ouverture
+  // du volet « Fiches », jamais au chargement du planning.
+  if (req.query && req.query.action === 'fiche') return await lireFicheHote(req, res)
   const t = chrono()
 
   // ===== DROITS =====
@@ -900,6 +907,87 @@ async function fichePrestataire (req, res, garde, userId, profilId) {
             : (peutLire(garde.contexte, 'avis', null) ? 'read' : 'none')
     }
   })
+}
+
+// ─── La fiche ménage d'un logement (spec docs/specs/spec-fiches-menage.md §3) ─
+// Writer unique : lib/cleaning/fiche.js. Ici, les GARDES seulement :
+//   - session, puis `menages` (lecture pour lire, écriture pour écrire), compte
+//     délégué accepté — un membre limité à certains biens n'en voit pas d'autre ;
+//   - le bien dans le PÉRIMÈTRE de l'appelant ;
+//   - le bien EXISTANT dans le compte (une référence inventée ne crée rien).
+// ⚠ Un refus de la fiche est un 4xx, une panne un 503 : jamais une fiche vide
+// rendue à la place d'une lecture ratée.
+const STATUT_REFUS_FICHE = {
+  rubrique: 400, texte_trop_long: 400, type: 400, legende_trop_longue: 400,
+  taille: 413, trop_de_photos: 409, photo: 400, introuvable: 404, bien: 404
+}
+const MESSAGE_REFUS_FICHE = {
+  rubrique: 'Rubrique inconnue',
+  texte_trop_long: `Texte trop long (${fiche.TEXTE_MAX} caractères)`,
+  type: 'Seul le JPEG est accepté',
+  legende_trop_longue: `Légende trop longue (${fiche.LEGENDE_MAX} caractères)`,
+  taille: 'Image trop lourde (2 Mo max)',
+  trop_de_photos: `${fiche.PHOTOS_MAX} photos au plus par rubrique`,
+  photo: 'Photo invalide',
+  introuvable: 'Photo introuvable',
+  bien: 'Logement introuvable'
+}
+function repondreFiche (res, r, corps) {
+  if (r.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
+  if (r.refus) {
+    return res.status(STATUT_REFUS_FICHE[r.refus] || 400)
+      .json({ error: MESSAGE_REFUS_FICHE[r.refus] || 'Demande refusée', code: r.refus })
+  }
+  return res.status(200).json(corps)
+}
+
+async function gardeFiche (req, res, niveau, propertyId) {
+  const appelant = await verifierSession(req, res)
+  if (!appelant) return null
+  const garde = await requirePermission(req, res, {
+    domaine: 'menages', niveau, userId: appelant, compteDelegue: true })
+  if (!garde.ok) return null
+  const ref = String(propertyId || '').trim()
+  if (!ref || ref.length > 64) { res.status(400).json({ error: 'Logement requis' }); return null }
+  const refs = refsDuPerimetre(garde.contexte)
+  if (Array.isArray(refs) && !refs.map(String).includes(ref)) {
+    res.status(403).json({ error: 'Bien hors périmètre' }); return null
+  }
+  const userId = garde.accountUserId
+  const b = await fiche.bienDuCompte(supabase, { userId, propertyId: ref })
+  if (b.panne || b.refus) { repondreFiche(res, b); return null }
+  return { appelant, userId, ref }
+}
+
+async function lireFicheHote (req, res) {
+  const g = await gardeFiche(req, res, 'read', req.query.bien)
+  if (!g) return
+  const r = await fiche.lireFiche(supabase, { userId: g.userId, propertyId: g.ref })
+  return repondreFiche(res, r, { ok: true, bien: g.ref, rubriques: r.rubriques })
+}
+
+async function ecrireFiche (req, res, action) {
+  const corps = req.body || {}
+  const g = await gardeFiche(req, res, 'write', corps.property_id)
+  if (!g) return
+  if (action === 'fiche_texte') {
+    const r = await fiche.ecrireTexte(supabase, { userId: g.userId, propertyId: g.ref,
+      rubrique: corps.rubrique, texte: corps.texte, par: g.appelant })
+    return repondreFiche(res, r, { ok: true, texte: r.texte, maj_le: r.maj_le })
+  }
+  if (action === 'fiche_photo') {
+    const brut = String(corps.data || '')
+    if (!brut) return res.status(400).json({ error: 'Photo requise' })
+    let octets
+    try { octets = Buffer.from(brut.replace(/^data:image\/jpeg;base64,/, ''), 'base64') }
+    catch { return res.status(400).json({ error: 'Photo illisible' }) }
+    const r = await fiche.ajouterPhoto(supabase, { userId: g.userId, propertyId: g.ref,
+      rubrique: corps.rubrique, octets, legende: corps.legende })
+    return repondreFiche(res, r, { ok: true, photo: r.photo })
+  }
+  const r = await fiche.retirerPhoto(supabase, { userId: g.userId, propertyId: g.ref,
+    photoId: corps.photo_id })
+  return repondreFiche(res, r, { ok: true })
 }
 
 // ===== LA NOTE POUR LA PRESTATAIRE (fiche menage V5, etape 3) =====
