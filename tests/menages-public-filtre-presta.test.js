@@ -250,7 +250,11 @@ test('un ménage ANNULÉ ne revient pas au planning', async () => {
   const journal = preparer({ menages: [MENAGE('b1', REGINA, DEP_A)] })
   const handler = require('../api/menages-public')
   await handler(req(), reponse())
-  const q = journal.find(a => a.table === 'menages')
+  // ⚠ LA LECTURE DE SA LISTE, celle qui porte le `.or()` (constat C2 de la
+  // re-review du 23 décembre 2026) : la première lecture de `menages` est
+  // désormais celle des fiches (`biensConfies`), et ce test ne vérifiait plus
+  // qu'elle — retirer le `neq` du planning le laissait vert.
+  const q = journal.find(a => a.table === 'menages' && a.or)
   assert.ok(q, 'les ménages doivent être lus')
   assert.deepStrictEqual(q.neq, { c: 'status', v: 'cancelled' })
 })

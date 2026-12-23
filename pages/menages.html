@@ -1324,7 +1324,9 @@ async function enregistrerTexteFiche (rub) {
   } catch (e) {
     logger.error('Menages', 'fiche texte', e)
     // ⚠ LE TEXTE TAPÉ RESTE dans le brouillon : un échec ne perd rien.
-    fiches.messages[rub] = { texte: texteRefusFiche(e), erreur: true }
+    // ⚠ L'ÉCHEC APPARTIENT AU LOGEMENT QUI L'A ENVOYÉ, comme le succès (M5 de la
+    // re-review) : il ne s'affiche pas dans la rubrique d'un autre logement.
+    if (bien === fiches.bien && lecture === ficheLecture) fiches.messages[rub] = { texte: texteRefusFiche(e), erreur: true }
   } finally { fiches.enCours = null; renderFiches() }
 }
 
@@ -1347,7 +1349,9 @@ async function ajouterPhotoFiche (rub, fichier) {
     fiches.messages[rub] = null
   } catch (e) {
     logger.error('Menages', 'fiche photo', e)
-    fiches.messages[rub] = { texte: texteRefusFiche(e), erreur: true }
+    // ⚠ L'ÉCHEC APPARTIENT AU LOGEMENT QUI L'A ENVOYÉ, comme le succès (M5 de la
+    // re-review) : il ne s'affiche pas dans la rubrique d'un autre logement.
+    if (bien === fiches.bien && lecture === ficheLecture) fiches.messages[rub] = { texte: texteRefusFiche(e), erreur: true }
   } finally { fiches.enCours = null; renderFiches() }
 }
 
@@ -1363,7 +1367,9 @@ async function retirerPhotoFiche (rub, id) {
     fiches.messages[rub] = null
   } catch (e) {
     logger.error('Menages', 'fiche retrait', e)
-    fiches.messages[rub] = { texte: texteRefusFiche(e), erreur: true }
+    // ⚠ L'ÉCHEC APPARTIENT AU LOGEMENT QUI L'A ENVOYÉ, comme le succès (M5 de la
+    // re-review) : il ne s'affiche pas dans la rubrique d'un autre logement.
+    if (bien === fiches.bien && lecture === ficheLecture) fiches.messages[rub] = { texte: texteRefusFiche(e), erreur: true }
   } finally { fiches.enCours = null; fiches.aRetirer = null; renderFiches() }
 }
 

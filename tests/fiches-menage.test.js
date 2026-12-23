@@ -194,12 +194,32 @@ test('biensConfies : liaison ACTIVE ou ménage qu’elle porte, bornés par le p
   assert.deepStrictEqual([filtre(l, 'user_id'), filtre(l, 'provider_id'), filtre(l, 'active')], [U, PROF, true])
   const m = base.requetes.find(q => q.table === 'menages')
   assert.deepStrictEqual([filtre(m, 'user_id'), filtre(m, 'provider_id')], [U, PROF])
+  // M1 (ii) de la re-review : sans cette borne, elle garderait À VIE la fiche
+  // de tout logement où elle a fait un ménage.
+  assert.ok(m.filtres.some(f => f[0] === 'gte' && f[1] === 'departure_date' && f[2] === '2026-12-01'), 'depuis : la borne basse')
   assert.ok(m.filtres.some(f => f[0] === 'neq' && f[1] === 'status' && f[2] === 'cancelled'), 'un ménage annulé ne confie rien')
   const borne = await fiche.biensConfies(base.client, { userId: U, profilId: PROF, perimetre: [BIEN], depuis: '2026-12-01' })
   assert.deepStrictEqual(borne.refs, [BIEN])
   const panne = baseEnregistreuse((r) => r.table === 'menages' ? { error: { message: 'x' } } : { data: [] })
   assert.deepStrictEqual(await fiche.biensConfies(panne.client, { userId: U, profilId: PROF, perimetre: [], depuis: '2026-12-01' }), { panne: true })
   assert.deepStrictEqual(await fiche.biensConfies(base.client, { userId: U, profilId: null, perimetre: [], depuis: '2026-12-01' }), { ok: true, refs: [] })
+})
+
+test('biensConfies PAGINE (M4 de la re-review) : une page pleine fait lire la suivante ; au-delà du plafond, ou sur exception, c’est une panne', async () => {
+  const pleine = (n, ref) => Array.from({ length: n }, () => ({ property_id: ref }))
+  const base = baseEnregistreuse((r) => {
+    if (r.table === 'menages') return { data: r.plage && r.plage[0] === 0 ? pleine(1000, 'A') : pleine(3, 'B') }
+    return { data: [] }
+  })
+  const r = await fiche.biensConfies(base.client, { userId: U, profilId: 'pp', perimetre: [], depuis: '2026-12-01' })
+  assert.deepStrictEqual(r.refs.sort(), ['A', 'B'], 'la seconde page est lue')
+  const pages = base.requetes.filter(q => q.table === 'menages').map(q => q.plage[0])
+  assert.deepStrictEqual(pages, [0, 1000])
+  assert.ok(base.requetes.filter(q => q.table === 'menages').every(q => q.ordre.length), 'une page sans ordre rend des doublons et des trous')
+  const sansFin = baseEnregistreuse((r2) => r2.table === 'menages' ? { data: pleine(1000, 'A') } : { data: [] })
+  assert.deepStrictEqual(await fiche.biensConfies(sansFin.client, { userId: U, profilId: 'pp', perimetre: [], depuis: '2026-12-01' }), { panne: true })
+  const leve = { from () { throw new Error('client cassé') } }
+  assert.deepStrictEqual(await fiche.biensConfies(leve, { userId: U, profilId: 'pp', perimetre: [], depuis: '2026-12-01' }), { panne: true })
 })
 
 // ─── 2. La migration, sur un vrai Postgres ──────────────────────────────────
@@ -520,6 +540,19 @@ test('APP DE LA PRESTATAIRE : deux portes vers la fiche, une vue avec son retour
   const photos = code.match(/async function garderPhotosFiche[\s\S]*?\n {2}\}/)[0]
   assert.match(photos, /APERCU/)
   assert.ok(!/data-aide=/.test(p), 'l’aide sert l’hôte, pas la prestataire')
+  // M3 de la re-review : le bouton de la fiche d'un ménage seulement pour un logement confié.
+  assert.match(code, /m\.propId && estConfie\(m\.propId\)\s*\?\s*`<div class="modal-fiche">/)
+})
+
+test('APP DE LA PRESTATAIRE : le planning CÂBLE les effacements (M1 de la re-review — le test DOM n’extrait que le bloc de la fiche)', () => {
+  const code = sansCommentaires(lire('apps', 'menages', 'public.html'))
+  const charger = code.match(/async function loadData\(token[\s\S]*?\n {4}appliquerFichesDuServeur\(data\.fiches\)/)
+  assert.ok(charger, 'loadData applique la liste servie, juste après avoir lu la réponse')
+  const corps = charger[0]
+  assert.match(corps, /if \(!res\.ok\) \{[\s\S]*?if \(res\.status === 401\) oublierFiches\(null\)/, 'un lien invalide oublie tout')
+  assert.match(corps, /catch \(err\) \{[\s\S]*?peindreCarteFiches\(lireGarde\(\)\.liste\)[\s\S]*?return \{ ok: false, reseau: true \}/, 'sans réseau, la carte gardée')
+  const json = corps.indexOf('await res.json()')
+  assert.ok(json > 0 && json < corps.lastIndexOf('appliquerFichesDuServeur(data.fiches)'))
 })
 
 test('LE SERVICE WORKER DE LA PRESTATAIRE GARDE LES PHOTOS DES FICHES à chaque mise à jour', () => {

@@ -5640,5 +5640,13 @@ validées par Thierry : `https://claude.ai/artifact/HJdhoxHzv5zjP5pWhLmVsH`.
   401 ou un autre jeton efface tout, un logement sorti de `fiches` est oublié ; une panne
   n'efface rien. Tenu par `tests/fiches-menage-pwa-dom.test.js`, qui EXÉCUTE le bloc de
   la PWA dans jsdom : les tests par expression régulière avaient laissé passer S2.
+- ⚠ **Les photos se BALAIENT contre ce qui reste gardé** (re-review, C1) : effacer les
+  seules photos d'une fiche retirée laissait celles qu'un téléchargement en cours remettait
+  après coup, et plus rien ne les désignait. Une photo n'entre que pour une fiche encore
+  gardée, relue après chaque dépôt ; texte gardé AVANT les photos (stockage plein = aucune
+  photo). Une réponse arrivée après le retrait ne regarde que si le logement est confié
+  (`estConfie`, la liste du serveur, en mémoire même en aperçu).
+- `biensConfies` est paginée et ne lève jamais : au-delà de 10 pages ou sur erreur, panne
+  (503 pour la fiche, `fiches: null` pour le planning) — jamais une liste tronquée.
 - **Suppression de compte** : les photos du bucket restent (dette 171). `menage_fiche_photos`
   part en cascade, donc une purge doit lire les `chemin` avant `deleteUser`.

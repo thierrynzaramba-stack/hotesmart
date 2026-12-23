@@ -3191,7 +3191,7 @@ if ("serviceWorker" in navigator && !APERCU) {
     const noteEl = document.getElementById('modal-note')
     noteEl.innerHTML = (m.comment
       ? `<div class="admin-note"><div class="admin-note-title">📝 Note de votre hôte</div>${echapper(m.comment).replace(/\n/g, '<br>')}</div>`
-      : '') + (m.propId
+      : '') + (m.propId && estConfie(m.propId)
       ? `<div class="modal-fiche"><button type="button" class="fiche-lien" data-fiche-bien="${echapper(m.propId)}">Fiche du logement</button></div>`
       : '')
 
@@ -3803,6 +3803,13 @@ if ("serviceWorker" in navigator && !APERCU) {
   const TITRES_FICHE = { acces: 'Accès', deroule: 'Déroulé du ménage', equipements: 'Équipements', mise_en_place: 'Mise en place' }
   let vueFiche = false
   let ficheEnCours = { bien: null, lecture: 0, ouverts: new Set(), photos: {} }
+  // La dernière liste servie par le planning, EN MÉMOIRE : elle vaut aussi en
+  // aperçu, où rien n'est gardé. `null` = pas encore lue (on retombe sur la
+  // liste gardée).
+  let listeFiches = null
+  // ⚠ UN SEUL TEST « CONFIÉ » CÔTÉ APP, et c'est la liste du serveur : la
+  // carte, le bouton de la fiche d'un ménage et la garde le lisent tous.
+  const estConfie = (bien) => (listeFiches || lireGarde().liste || []).some(f => String(f.id) === String(bien))
 
   // ⚠ LA FICHE GARDÉE EST LIÉE AU LIEN QUI L'A LUE : sur un téléphone partagé,
   // une autre prestataire n'hérite pas de celle d'une collègue. Une empreinte
@@ -3838,22 +3845,42 @@ if ("serviceWorker" in navigator && !APERCU) {
   // `null` = tout (lien invalide, ou autre lien sur ce téléphone).
   async function oublierFiches (biens) {
     if (APERCU) return
-    let ids = []
     if (biens === null) {
+      listeFiches = null
       try { localStorage.removeItem(LS_FICHES) } catch (e) {}
-    } else {
-      let o = null
-      try { o = JSON.parse(localStorage.getItem(LS_FICHES) || 'null') } catch (e) { o = null }
-      if (o && o.fiches) {
-        for (const b of biens) { ids = ids.concat(idsPhotosFiche(o.fiches[b])); delete o.fiches[b] }
-        try { localStorage.setItem(LS_FICHES, JSON.stringify(o)) } catch (e) {}
-      }
+      if (!('caches' in window)) return
+      try { await caches.delete(CACHE_PHOTOS_FICHE) } catch (e) { console.warn('[Fiche] photos non effacées', e) }
+      return
     }
-    if (!('caches' in window)) return
+    const retires = new Set(biens.map(String))
+    if (listeFiches) listeFiches = listeFiches.filter(f => !retires.has(String(f.id)))
+    let o = null
+    try { o = JSON.parse(localStorage.getItem(LS_FICHES) || 'null') } catch (e) { o = null }
+    if (o) {
+      for (const b of retires) if (o.fiches) delete o.fiches[b]
+      if (Array.isArray(o.liste)) o.liste = o.liste.filter(f => !retires.has(String(f.id)))
+      try { localStorage.setItem(LS_FICHES, JSON.stringify(o)) } catch (e) {}
+    }
+    peindreCarteFiches(listeFiches || (o && o.liste) || [])
+    await balayerPhotosFiche()
+  }
+
+  // ⚠ LES PHOTOS SE BALAIENT CONTRE CE QUI RESTE GARDÉ (constat C1 de la
+  // re-review) : effacer seulement les photos d'une fiche retirée laissait
+  // celles qu'un téléchargement en cours y remettait APRÈS l'effacement — et
+  // plus rien ne les désignait pour les effacer un jour. Toute photo qu'aucune
+  // fiche gardée ne désigne sort du cache.
+  async function balayerPhotosFiche () {
+    if (APERCU || !('caches' in window)) return
     try {
-      if (biens === null) await caches.delete(CACHE_PHOTOS_FICHE)
-      else if (ids.length) { const c = await caches.open(CACHE_PHOTOS_FICHE); for (const id of ids) await c.delete('/__fiche-photo/' + id) }
-    } catch (e) { console.warn('[Fiche] photos non effacées', e) }
+      const cache = await caches.open(CACHE_PHOTOS_FICHE)
+      const designees = new Set(Object.values(fichesGardees()).flatMap(idsPhotosFiche).map(String))
+      for (const req of await cache.keys()) {
+        const chemin = new URL(typeof req === 'string' ? req : req.url, location.href).pathname
+        const id = decodeURIComponent(chemin.replace(/^\/__fiche-photo\//, ''))
+        if (!designees.has(id)) await cache.delete(req)
+      }
+    } catch (e) { console.warn('[Fiche] photos non balayées', e) }
   }
 
   // La carte « Fiches des logements ».
@@ -3868,39 +3895,40 @@ if ("serviceWorker" in navigator && !APERCU) {
   // La liste du planning : `null` = le serveur n'a pas pu la lire, on garde ce
   // qu'on avait. Un tableau fait foi : ce qui n'y est plus est OUBLIÉ.
   function appliquerFichesDuServeur (liste) {
-    if (!Array.isArray(liste)) { peindreCarteFiches(lireGarde().liste); return }
+    if (!Array.isArray(liste)) { peindreCarteFiches(listeFiches || lireGarde().liste); return }
+    listeFiches = liste.map(f => ({ id: String(f.id), nom: String(f.nom || '') }))
     const o = lireGarde()
-    const confies = new Set(liste.map(f => String(f.id)))
-    const retires = Object.keys(o.fiches || {}).filter(b => !confies.has(b))
-    o.liste = liste.map(f => ({ id: String(f.id), nom: String(f.nom || '') }))
-    for (const b of retires) delete o.fiches[b]
-    if (retires.length) {
-      // Les photos des fiches retirées d'abord (leur liste est dans l'ancienne copie).
-      const avant = fichesGardees()
-      const ids = retires.flatMap(b => idsPhotosFiche(avant[b]))
-      if (!APERCU && ids.length && 'caches' in window) {
-        caches.open(CACHE_PHOTOS_FICHE).then(c => Promise.all(ids.map(id => c.delete('/__fiche-photo/' + id)))).catch(() => {})
-      }
-    }
+    const confies = new Set(listeFiches.map(f => f.id))
+    for (const b of Object.keys(o.fiches || {})) if (!confies.has(b)) delete o.fiches[b]
+    o.liste = listeFiches
     ecrireGarde(o)
-    peindreCarteFiches(o.liste)
+    peindreCarteFiches(listeFiches)
+    balayerPhotosFiche()
   }
 
   // Les photos, une par une, dans le cache à part ; celles que l'hôte a
   // retirées de CE logement en sortent. Un échec ne casse rien : en ligne,
   // l'image vient de son adresse signée.
-  async function garderPhotosFiche (fiche, avant) {
+  // ⚠ UNE PHOTO N'ENTRE QUE POUR UNE FICHE ENCORE GARDÉE, et on le relit
+  // APRÈS chaque dépôt (constat C1 de la re-review) : les téléchargements sont
+  // longs, et le logement peut être retiré entre-temps. Une fiche que le
+  // stockage plein n'a pas pu garder ne fait entrer aucune photo non plus.
+  async function garderPhotosFiche (bien, fiche, avant) {
     if (APERCU || !('caches' in window)) return
+    const encoreGardee = () => !!fichesGardees()[bien]
     try {
       const cache = await caches.open(CACHE_PHOTOS_FICHE)
       const maintenant = new Set(idsPhotosFiche(fiche))
       for (const id of idsPhotosFiche(avant)) if (!maintenant.has(id)) await cache.delete('/__fiche-photo/' + id)
       for (const r of ORDRE_FICHE) {
         for (const p of ((fiche.rubriques[r] && fiche.rubriques[r].photos) || [])) {
+          if (!encoreGardee()) return
           const cle = '/__fiche-photo/' + p.id
           if (!p.url || await cache.match(cle)) continue
           const rep = await fetch(p.url)
-          if (rep.ok) await cache.put(cle, rep)
+          if (!rep.ok) continue
+          await cache.put(cle, rep)
+          if (!encoreGardee()) { await cache.delete(cle); return }
         }
       }
     } catch (e) { console.warn('[Fiche] photos non gardées', e) }
@@ -3935,8 +3963,13 @@ if ("serviceWorker" in navigator && !APERCU) {
         sansAdresses.rubriques[r] = { texte: c.texte || '', maj_le: c.maj_le || null,
           photos: (c.photos || []).map(p => ({ id: p.id, legende: p.legende || '' })) }
       }
-      garderPhotosFiche(fiche, gardee)
-      garderFiche(bien, sansAdresses)
+      // ⚠ GARDÉE SEULEMENT SI ELLE EST ENCORE CONFIÉE : une réponse arrivée
+      // après le retrait du logement ne le remet pas sur le téléphone. Le
+      // texte d'abord : les photos ne suivent qu'une fiche gardée.
+      if (estConfie(bien)) {
+        garderFiche(bien, sansAdresses)
+        garderPhotosFiche(bien, fiche, gardee)
+      }
     } catch (e) {
       if (n !== ficheEnCours.lecture) return
       console.warn('[Fiche] lecture impossible', e)

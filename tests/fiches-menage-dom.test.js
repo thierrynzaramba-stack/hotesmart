@@ -53,9 +53,9 @@ function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServe
       return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(ficheServeur)) }
     }
     if (String(url) === '/api/menages' && corps && corps.action === 'fiche_texte') {
-      if (ecrituresEnPanne) return { ok: false, status: 503, json: async () => ({ error: 'x' }) }
-      // Une réponse RETENUE : le test décide quand elle arrive.
+      // Une réponse RETENUE : le test décide quand elle arrive (et si elle échoue).
       if (ecritureRetenue) await ecritureRetenue.promesse
+      if (ecrituresEnPanne) return { ok: false, status: 503, json: async () => ({ error: 'x' }) }
       return { ok: true, status: 200, json: async () => ({ ok: true, texte: corps.texte, maj_le: '2026-12-22T22:00:00Z' }) }
     }
     if (String(url).startsWith('/api/menages?equipe=1')) {
@@ -314,4 +314,23 @@ test('UN TEXTE PIÉGÉ RESTE DU TEXTE (constat T5) : ni balise ni script dans le
   assert.equal([...corps.querySelectorAll('b')].filter(b => b.textContent === 'gras').length, 0, 'aucune balise venue du texte')
   assert.equal(corps.querySelectorAll('img').length, 1, 'la seule image est la photo')
   assert.equal(ctx.w.__pwn, undefined)
+})
+
+test('UN ÉCHEC SUR UN LOGEMENT ne s’affiche pas dans la fiche d’un AUTRE (M5 de la re-review)', async () => {
+  // Le chemin réel : texte tapé sur La bulle, l'hôte choisit Cœur de vie 23
+  // (la barre « quitter » s'ouvre), enregistre quand même La bulle, puis
+  // touche « Quitter sans enregistrer » pendant l'envoi.
+  const r = retenue()
+  const ctx = await page({ ecritureRetenue: r, ecrituresEnPanne: true })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await taper(ctx.d.querySelector('[data-fb-texte="acces"]'), 'Envoi qui échouera')
+  const sel = ctx.d.querySelector('[data-fb-bien]')
+  sel.value = CDV23
+  sel.dispatchEvent(new ctx.w.Event('change', { bubbles: true })); await souffler()
+  await cliquer(ctx.d.querySelector('[data-fb-enregistrer="acces"]'))
+  await cliquer(ctx.d.querySelector('[data-fb-quitter]'))
+  assert.equal(ctx.c.fiches.bien, CDV23)
+  r.lacher(); await souffler()
+  assert.equal(ctx.d.querySelector('.men-fb__err'), null, 'aucun message d’échec dans la fiche de Cœur de vie 23')
+  assert.equal(ctx.c.fiches.messages.acces || null, null)
 })

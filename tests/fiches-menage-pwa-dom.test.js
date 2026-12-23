@@ -29,6 +29,10 @@ const FICHE = { ok: true, bien: 'B1', nom: 'La bulle', rubriques: {
   equipements: { texte: '', maj_le: null, photos: [] },
   mise_en_place: { texte: '', maj_le: null, photos: [] } } }
 
+// Le cache rend des `Request` (url ABSOLUE) à `keys()`, et `delete` accepte
+// l'une ou l'autre forme : c'est ce que fait le vrai.
+const ORIGINE = 'https://hotesmart.vercel.app'
+const chemin = (cle) => typeof cle === 'string' ? cle : new URL(cle.url).pathname
 function fauxCaches () {
   const magasins = new Map()
   const api = {
@@ -37,9 +41,10 @@ function fauxCaches () {
       if (!magasins.has(nom)) magasins.set(nom, new Map())
       const m = magasins.get(nom)
       return {
-        match: async (cle) => m.get(cle) || undefined,
-        put: async (cle, rep) => { m.set(cle, rep) },
-        delete: async (cle) => { api.supprimes.push(cle); return m.delete(cle) }
+        match: async (cle) => m.get(chemin(cle)) || undefined,
+        put: async (cle, rep) => { m.set(chemin(cle), rep) },
+        keys: async () => [...m.keys()].map(c => ({ url: ORIGINE + c })),
+        delete: async (cle) => { api.supprimes.push(chemin(cle)); return m.delete(chemin(cle)) }
       }
     },
     async delete (nom) { api.supprimes.push('*' + nom); return magasins.delete(nom) },
@@ -48,7 +53,10 @@ function fauxCaches () {
   return api
 }
 
-function monter ({ enLigne = true, apercu = false, reponse = { ok: true, status: 200, json: FICHE }, token = JETON, garde = null } = {}) {
+function retenue () { let lacher; const promesse = new Promise(r => { lacher = r }); return { promesse, lacher } }
+
+function monter ({ enLigne = true, apercu = false, reponse = { ok: true, status: 200, json: FICHE }, token = JETON, garde = null,
+                   ficheRetenue = null, photoRetenue = null, stockagePlein = false } = {}) {
   const dom = new JSDOM(`<!doctype html><body>
     <section id="dispo-vue"></section><section id="avis-vue"></section>
     <section id="fiche-vue" style="display:none"><button id="fiche-retour"></button>
@@ -65,9 +73,17 @@ function monter ({ enLigne = true, apercu = false, reponse = { ok: true, status:
   w.scrollTo = () => {}
   w.URL.createObjectURL = () => 'blob:garde'
   if (garde) w.localStorage.setItem('menages-fiches-v1', JSON.stringify(garde))
+  if (stockagePlein) {
+    Object.defineProperty(w.Storage.prototype, 'setItem', { configurable: true,
+      value () { throw new w.DOMException('plein', 'QuotaExceededError') } })
+  }
   w.fetch = async (url) => {
     appels.push(String(url))
-    if (String(url).startsWith('https://s/')) return { ok: true, blob: async () => new w.Blob(['x']) }
+    if (String(url).startsWith('https://s/')) {
+      if (photoRetenue) await photoRetenue.promesse
+      return { ok: true, blob: async () => new w.Blob(['x']) }
+    }
+    if (ficheRetenue) await ficheRetenue.promesse
     if (reponse === 'reseau') throw new TypeError('Failed to fetch')
     return { ok: reponse.ok, status: reponse.status, json: async () => JSON.parse(JSON.stringify(reponse.json)) }
   }
@@ -81,7 +97,7 @@ function monter ({ enLigne = true, apercu = false, reponse = { ok: true, status:
     function closeModal () {}
     ${BLOC}
     brancherFiche()
-    globalThis.__f = { montrerFiche, appliquerFichesDuServeur, lireGarde, peindreCarteFiches }
+    globalThis.__f = { montrerFiche, appliquerFichesDuServeur, lireGarde, peindreCarteFiches, estConfie, oublierFiches }
   })()`)
   return { w, d: w.document, appels, caches, f: w.__f, lu: () => JSON.parse(w.localStorage.getItem('menages-fiches-v1') || 'null') }
 }
@@ -89,8 +105,11 @@ function monter ({ enLigne = true, apercu = false, reponse = { ok: true, status:
 const GARDE = (porteur = JETON.slice(-12)) => ({ porteur, liste: [{ id: 'B1', nom: 'La bulle' }],
   fiches: { B1: { nom: 'La bulle', lu_le: '2026-12-21T08:00:00Z', rubriques: { acces: { texte: 'Copie gardée', photos: [{ id: 'ph1', legende: '' }] } } } } })
 
+const LISTE = [{ id: 'B1', nom: 'La bulle' }]
+
 test('EN LIGNE : la fiche s’affiche (texte échappé, bloc vide absent) et reste sur le téléphone, sans adresse signée', async () => {
   const ctx = monter()
+  ctx.f.appliquerFichesDuServeur(LISTE)
   await ctx.f.montrerFiche('B1'); await souffler()
   assert.equal(ctx.d.getElementById('fiche-vue').style.display, '')
   const contenu = ctx.d.getElementById('fiche-contenu')
@@ -134,7 +153,9 @@ test('LE TEST QUI COMPTE (constat S2) : un logement qui ne lui est plus confié 
   await ctx.f.montrerFiche('B1'); await souffler()
   assert.match(ctx.d.getElementById('fiche-contenu').textContent, /pas disponible/)
   assert.equal(ctx.lu().fiches.B1, undefined)
-  assert.ok(ctx.caches.supprimes.includes('/__fiche-photo/ph1'))
+  assert.equal(JSON.stringify(ctx.lu().liste), '[]', 'et il sort de la carte')
+  assert.equal(ctx.d.getElementById('carte-fiches').style.display, 'none')
+  assert.deepEqual(ctx.caches.cles('menages-fiches-photos-v1'), [])
 })
 
 test('UN LIEN INVALIDE (401) EFFACE TOUT ce qui est gardé', async () => {
@@ -163,8 +184,10 @@ test('UN AUTRE LIEN SUR LE MÊME TÉLÉPHONE n’hérite de rien : tout ce qui �
   assert.ok(ctx.caches.supprimes.includes('*menages-fiches-photos-v1'))
 })
 
-test('EN APERÇU (le cadre de l’hôte), rien n’est gardé ni effacé sur sa machine', async () => {
+test('EN APERÇU (le cadre de l’hôte), rien n’est gardé ni effacé sur sa machine — mais la liste vaut, en mémoire', async () => {
   const ctx = monter({ apercu: true })
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  assert.equal(ctx.f.estConfie('B1'), true, 'le bouton de la fiche d’un ménage s’affiche aussi en aperçu')
   await ctx.f.montrerFiche('B1'); await souffler()
   assert.match(ctx.d.getElementById('fiche-contenu').textContent, /Porte vitrée/)
   assert.equal(ctx.lu(), null)
@@ -182,4 +205,56 @@ test('LA PORTE : un bouton de la carte ouvre la fiche, et les blocs se replient'
   assert.equal(tete.getAttribute('aria-expanded'), 'true')
   tete.dispatchEvent(new ctx.w.Event('click', { bubbles: true })); await souffler()
   assert.equal(ctx.d.querySelector('[data-fiche-bloc="acces"]').getAttribute('aria-expanded'), 'false')
+})
+
+test('LA COURSE (constat C1 de la re-review) : un logement retiré PENDANT le téléchargement des photos n’en laisse aucune', async () => {
+  const deux = JSON.parse(JSON.stringify(FICHE))
+  deux.rubriques.acces.photos.push({ id: 'ph2', legende: '', url: 'https://s/ph2' })
+  const photo = retenue()
+  const ctx = monter({ reponse: { ok: true, status: 200, json: deux }, photoRetenue: photo })
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  await ctx.f.montrerFiche('B1'); await souffler()
+  assert.ok(ctx.lu().fiches.B1, 'gardée pendant que les photos descendent')
+  ctx.f.appliquerFichesDuServeur([]); await souffler()
+  photo.lacher(); await souffler(60)
+  assert.equal(ctx.lu().fiches.B1, undefined)
+  assert.deepEqual(ctx.caches.cles('menages-fiches-photos-v1'), [], 'aucune photo remise après le retrait')
+})
+
+test('UNE RÉPONSE ARRIVÉE APRÈS LE RETRAIT ne remet pas la fiche sur le téléphone', async () => {
+  const fiche = retenue()
+  const ctx = monter({ ficheRetenue: fiche })
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  const p = ctx.f.montrerFiche('B1'); await souffler()
+  ctx.f.appliquerFichesDuServeur([]); await souffler()
+  fiche.lacher(); await p; await souffler(40)
+  assert.equal((ctx.lu() || { fiches: {} }).fiches.B1, undefined)
+  assert.deepEqual(ctx.caches.cles('menages-fiches-photos-v1'), [])
+})
+
+test('LE BALAYAGE : une photo qu’aucune fiche gardée ne désigne sort du cache à la relecture du planning', async () => {
+  const ctx = monter({ garde: GARDE() })
+  const c = await ctx.caches.open('menages-fiches-photos-v1')
+  await c.put('/__fiche-photo/ph1', {}); await c.put('/__fiche-photo/orpheline', {})
+  ctx.f.appliquerFichesDuServeur(LISTE); await souffler()
+  assert.deepEqual(ctx.caches.cles('menages-fiches-photos-v1'), ['/__fiche-photo/ph1'])
+})
+
+test('STOCKAGE PLEIN : la fiche n’a pas pu être gardée, donc aucune photo n’entre au cache', async () => {
+  const ctx = monter({ stockagePlein: true })
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  await ctx.f.montrerFiche('B1'); await souffler(40)
+  assert.match(ctx.d.getElementById('fiche-contenu').textContent, /Porte vitrée/, 'lisible en ligne quand même')
+  assert.deepEqual(ctx.caches.cles('menages-fiches-photos-v1'), [])
+})
+
+test('« CONFIÉ » = LA LISTE DU SERVEUR : en mémoire d’abord, la liste gardée sinon (hors ligne), rien d’autre', async () => {
+  const ctx = monter({ garde: GARDE() })
+  assert.equal(ctx.f.estConfie('B1'), true, 'avant le planning : la liste gardée')
+  assert.equal(ctx.f.estConfie('B9'), false)
+  ctx.f.appliquerFichesDuServeur([{ id: 'B2', nom: 'Cœur de vie 23' }]); await souffler()
+  assert.equal(ctx.f.estConfie('B1'), false)
+  assert.equal(ctx.f.estConfie('B2'), true)
+  ctx.f.appliquerFichesDuServeur(null)
+  assert.equal(ctx.f.estConfie('B2'), true, 'une panne du planning ne retire rien')
 })

@@ -106,7 +106,9 @@ Dans son app (`apps/menages/public.html`) :
 
 - une carte **« Fiches des logements »**, qui liste les logements qui lui sont
   confiés ;
-- un bouton **« Fiche du logement »** dans la fiche de chacun de ses ménages ;
+- un bouton **« Fiche du logement »** dans la fiche de chacun de ses ménages,
+  seulement quand ce logement est dans la liste (un ménage « à prendre » sur un
+  logement non confié n'y mène pas à un refus) ;
 - la fiche s'ouvre en plein écran, avec les quatre rubriques repliables et les
   photos agrandissables au toucher.
 
@@ -136,6 +138,10 @@ copie gardée ne sert que sans réseau) ; un refus (403, 404) efface ce
 logement ; un lien invalide (401) ou un autre lien sur le même téléphone efface
 tout ; un logement absent de la liste servie par le planning est oublié. Une
 panne n'efface rien. En aperçu (le cadre de l'hôte), rien n'est gardé.
+Les photos se **balaient** contre ce qui reste gardé (re-review, C1) : un
+téléchargement en cours ne remet rien après un retrait, et une fiche que le
+stockage plein n'a pas pu garder ne fait entrer aucune photo. La lecture des
+logements confiés est **paginée** et rend une panne plutôt qu'une liste tronquée.
 
 ### 3.4 Données
 
@@ -367,14 +373,17 @@ Il ne reste aucune question avant le code.
     passage « La fiche du logement » dans la section 11.
   - `shared/aide/reperes/menages.json` reçoit 6 repères.
 - **Tests** :
-  - `tests/fiches-menage.test.js` (38) : le module dont `biensConfies`, la
+  - `tests/fiches-menage.test.js` (40) : le module dont `biensConfies`, la
     migration sur PGlite avec les droits par défaut de Supabase, les deux
     endpoints (délégation, périmètre confié), et le balisage des écrans ;
-  - `tests/fiches-menage-dom.test.js` (13) : le volet de l'hôte, exécuté
+  - `tests/fiches-menage-dom.test.js` (14) : le volet de l'hôte, exécuté
     dans jsdom, texte piégé compris ;
-  - `tests/fiches-menage-pwa-dom.test.js` (10) : la logique de l'app de la
+  - `tests/fiches-menage-pwa-dom.test.js` (15) : la logique de l'app de la
     prestataire, exécutée dans jsdom — affichage échappé, hors ligne,
-    effacements, aperçu.
+    effacements, course des photos, stockage plein, aperçu ;
+  - le champ `fiches` du planning est tenu dans
+    `tests/menages-rang-et-vu.test.js` (id et nom seulement, nom vide, `null`
+    sur panne).
 
 ### Migration
 

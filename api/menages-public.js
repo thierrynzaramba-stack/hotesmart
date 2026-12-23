@@ -1233,7 +1233,10 @@ module.exports = async function handler(req, res) {
       // Les fiches qu'elle peut lire : id et nom seulement. `null` = on ne sait
       // pas (panne), ce qui n'est pas « aucune ».
       fiches: confies.panne ? null
-        : confies.refs.filter(r => propNameById[r]).map(r => ({ id: r, nom: propNameById[r] })),
+        // ⚠ LA PRÉSENCE DE LA CLÉ, pas sa valeur (M2) : un logement au nom vide
+        // reste confié, sinon la PWA oublierait sa fiche à chaque chargement.
+        : confies.refs.filter(r => Object.prototype.hasOwnProperty.call(propNameById, r))
+          .map(r => ({ id: r, nom: propNameById[r] || '' })),
       comments, events: eventsData || [],
       done: doneList,
       // Le statut de chaque menage assigne : `offered` = a confirmer (suppleant),
@@ -1927,13 +1930,18 @@ async function ficheDuLogement (req, res, token) {
   // ⚠ CONFIÉ, PAS SEULEMENT DANS LE PÉRIMÈTRE DU LIEN (constat S1 de la
   // review) : voir `biensConfies`. Un lien en portée « tous les biens » ne lit
   // pas pour autant la fiche Accès de tous les logements du compte.
-  const confies = await fiche.biensConfies(supabase, { userId: pt.user_id, profilId: porteur.profil.id,
-    perimetre: pt.property_ids || [], depuis: jourMoins(todayInParis(), JOURS_PASSES_FICHE) })
+  // Les deux lectures en parallèle (M4) ; l'ORDRE DES REFUS, lui, ne change
+  // pas : « non confié » est jugé avant « introuvable », et rien de la fiche
+  // n'est lu avant les deux.
+  const [confies, b] = await Promise.all([
+    fiche.biensConfies(supabase, { userId: pt.user_id, profilId: porteur.profil.id,
+      perimetre: pt.property_ids || [], depuis: jourMoins(todayInParis(), JOURS_PASSES_FICHE) }),
+    fiche.bienDuCompte(supabase, { userId: pt.user_id, propertyId: bien })
+  ])
   if (confies.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
   if (!confies.refs.includes(bien)) {
     return res.status(403).json({ error: 'Ce logement ne vous est pas confié' })
   }
-  const b = await fiche.bienDuCompte(supabase, { userId: pt.user_id, propertyId: bien })
   if (b.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
   if (b.refus) return res.status(404).json({ error: 'Logement introuvable' })
 
