@@ -180,3 +180,147 @@ complète 11930/11930, horloge décalée J+5/60/400 sur les fichiers touchés :
 | R2·M3 | bouton seulement si `estConfie(m.propId)` — liste en mémoire (vaut aussi en aperçu), sinon la liste gardée ; un 403 retire aussi le logement de la carte | `tests/fiches-menage.test.js`, `tests/fiches-menage-pwa-dom.test.js` |
 | R2·M4 | `biensConfies` paginée (ordre stable, 10 pages au plus), ne lève jamais : au-delà, ou sur erreur, panne ; dans la fiche, `biensConfies` et `bienDuCompte` en parallèle, ordre des refus inchangé | `tests/fiches-menage.test.js` (pagination, plafond, exception) |
 | R2·M5 | garde logement/lecture dans les trois `catch` | `tests/fiches-menage-dom.test.js` (échec sur La bulle après « Quitter » vers Cœur de vie 23) |
+
+## Review finale (tout le lot) — 23 décembre 2026 — COMPTÉE, la dernière
+
+Demandée par le chef de file le 23 décembre 2026 : la review 1 n'étant pas
+comptée, la review 2 ne relisait que les correctifs, et le code du lot n'avait
+donc aucune review comptée sur tout son diff. Celle-ci est la **deuxième
+review comptée, donc la dernière** : ses constats se corrigent sans nouvelle
+review, chacun avec un test qui rougit contre le code d'avant.
+
+- Lancée sur : worktree `/home/claude/hotesmart-fiches`, branche
+  `menages-fiches`, plage
+  `33d6878eb82b6bbf46711e6596ba34c434f939c4..744b80076569a6dd4b8d6886fe3d039fbb66fb12`,
+  en priorité le code de `33d6878e..67080e61`.
+- Contrôle d'arbre : l'arbre, la branche, le HEAD (`744b8007`, arbre propre)
+  et la plage déclarés par la review en tête de son rapport sont ceux du
+  brief.
+- Contrôle des fichiers cités : les dix-neuf fichiers « dans le diff » sont
+  tous dans `git diff --name-only 33d6878e..744b8007` ; les onze « contexte
+  hors diff » sont déclarés comme tels par la review (lus, pas porteurs de
+  constat). Les essais ont été faits dans des copies `git archive` sous
+  `/tmp/rf-*`.
+
+### Rapport
+
+**Arbre lu** : /home/claude/hotesmart-fiches · **branche** (`git branch --show-current`) : menages-fiches · **HEAD** (`git rev-parse HEAD`) : 744b80076569a6dd4b8d6886fe3d039fbb66fb12 · arbre propre (`git status --short` vide), rien n'y a été modifié · **plage** : 33d6878eb82b6bbf46711e6596ba34c434f939c4..744b80076569a6dd4b8d6886fe3d039fbb66fb12. J'ai relu toute la plage, en commençant par le code de 33d6878e..67080e61.
+
+`git diff --name-only 33d6878eb82b6bbf46711e6596ba34c434f939c4..744b80076569a6dd4b8d6886fe3d039fbb66fb12` :
+api/menages-public.js, api/menages.js, apps/menages/public.html, apps/menages/sw.js, docs/kb/dettes-v1.md, docs/kb/menage.md, docs/recette/reviews-menages-fiches.md, docs/specs/spec-fiches-menage.md, lib/cleaning/fiche.js, migrations/2026-12-22-controle-menage-fiches.sql, migrations/2026-12-22-menage-fiches.sql, pages/guide.html, pages/menages.html, shared/aide/reperes/menages.json, shared/i18n/en.json, shared/i18n/es.json, shared/i18n/fr.json, shared/ui.css, tests/aide-reperes-menages.test.js, tests/fiches-menage-dom.test.js, tests/fiches-menage-pwa-dom.test.js, tests/fiches-menage.test.js, tests/menages-public-filtre-presta.test.js, tests/menages-rang-et-vu.test.js
+
+Essais faits hors de l'arbre, dans des copies `git archive` de 744b8007 : /tmp/rf-fiches (les sondes), /tmp/rf-mut1 et /tmp/rf-mut2 (les mutants), /tmp/rf-fix (l'essai du correctif proposé).
+
+Tests lancés :
+- **Dans l'arbre**, les 6 fichiers du brief : 153/153.
+- **Dans /tmp**, voisins non modifiés par le lot : i18n (3 fichiers), masquage-hidden, menages-v5, contrat-front-api, pages-ids, pwa-nav, soit 119/119. Puis aide-reperes : 11/11.
+- **Horloge décalée** à J+60 et J+400 sur les 5 fichiers de tests du lot : 144/144.
+
+## Verdict : aucun constat de SÉCURITÉ
+
+S1, S2, C1, C2 et M1 à M5 sont fermés, chacun vérifié dans le code. C2 est aussi vérifié par mutant : saboter le `neq('status','cancelled')` du planning fait rougir « un ménage ANNULÉ ne revient pas au planning ». Mais le correctif de S2 a introduit un défaut de démarrage de la PWA (constat 1).
+
+## CORRECTION
+
+**1. La PWA de la prestataire ne démarre plus au premier lancement avec un nouveau lien, sur un téléphone qui gardait une fiche d'un autre lien.**
+- Où :
+  - `apps/menages/public.html:3897-3901` (`appliquerFichesDuServeur`) ;
+  - avec `:3830` (`lireGarde` appelle `oublierFiches(null)`) et `:3849` (`listeFiches = null`, posé AVANT le premier `await`) ;
+  - appelée depuis `loadData` (`:2117`), elle-même attendue par `init()` (`:1729`), lancé sans `catch` (`:6425`).
+- Mécanisme : `listeFiches = liste.map(...)` vient d'être posé. `lireGarde()` voit un autre porteur et appelle `oublierFiches(null)`, qui remet `listeFiches` à `null` de façon synchrone. La ligne suivante, `new Set(listeFiches.map(...))`, lève alors `TypeError`.
+- Scénario : c'est le cas même que S2 vise. L'hôte régénère le lien et la prestataire ouvre le nouveau lien sur le même téléphone. Ou bien deux prestataires partagent un téléphone et alternent leurs liens.
+- Conséquence : `init` est rejeté, l'écran reste sur « Chargement... », et rien n'est branché (ni filtres, ni relecture, ni boutons). Le stockage a été vidé entre-temps, donc le lancement suivant marche. Sur un téléphone partagé, la casse revient à CHAQUE alternance.
+- Mesuré :
+  - sonde A (harnais de `tests/fiches-menage-pwa-dom.test.js`, `appliquerFichesDuServeur(LISTE)` sur une garde d'un autre porteur) : « Cannot read properties of null (reading 'map') » ;
+  - sonde B (vrai script de la page dans jsdom) : sans garde, `init` ok et l'en-tête dit « Regina » ; avec la garde d'un autre lien, `init` rejeté et l'en-tête reste « Chargement... ».
+- Trou de test : le test existant « UN AUTRE LIEN SUR LE MÊME TÉLÉPHONE » (`tests/fiches-menage-pwa-dom.test.js:179`) appelle `lireGarde()` seul, jamais `appliquerFichesDuServeur`.
+- Correctif : appeler `lireGarde()` AVANT d'affecter `listeFiches`, en intervertissant les lignes 3899 et 3900. Essayé dans /tmp/rf-fix : les sondes A et B passent au vert, et `fiches-menage-pwa-dom` + `fiches-menage` donnent 56/56.
+- Test qui rougit contre 744b8007 : `monter({ garde: GARDE('autre-porteur') })`, puis `appliquerFichesDuServeur(LISTE)` ne lève pas, la carte est visible, `estConfie('B1') === true` et `lu().liste` vaut `LISTE`.
+
+## MINEUR
+
+**2. Le texte de la fiche se normalise en temps quadratique, AVANT le contrôle de longueur** — `lib/cleaning/fiche.js:36-37` et `:95-96`.
+- `replace(/\s+$/, '')` sur une longue suite d'espaces suivie d'un caractère coûte un temps quadratique.
+- Mesuré : `ecrireTexte` sur 120 000 espaces + « x » prend **5,8 s** de CPU, puis rend `texte_trop_long`. Le corps peut atteindre environ 4,5 Mo, ce qui bloque la fonction jusqu'à son délai maximal.
+- Il faut être authentifié, avoir `menages: write` et un bien existant dans le compte : ce n'est donc pas une fuite. Mais c'est un blocage de fonction à la portée de tout hôte.
+- Correctif : `trimEnd()` (linéaire, mêmes blancs que `\s`), ou refuser la longueur brute avant de normaliser.
+- Test : `' '.repeat(300000) + 'x'` est refusé en moins d'une seconde. Contre 744b8007, il prend plusieurs dizaines de secondes.
+
+**3. L'ajout d'une photo n'est traversé par aucun test de bout en bout** — `api/menages.js:982`, `pages/menages.html:1333`.
+- Mutant (/tmp/rf-mut1) : retirer `replace(/^data:image\/jpeg;base64,/, '')` casse TOUT envoi réel, car la page envoie une adresse `data:` et le décodage rend `75 ab 5a 8a` au lieu de `ff d8 ff`, donc un refus « type ». Pourtant `fiches-menage` + `fiches-menage-dom` restent à 54/54.
+- Ce qui manque :
+  - côté endpoint, seul un PNG en base64 nu est testé (`tests/fiches-menage.test.js:404`) ;
+  - côté page, `ajouterPhotoFiche` n'est jamais exécuté.
+- Correctif : un test d'endpoint « succès » avec le préfixe `data:image/jpeg;base64,` (upload puis insert, photo rendue), et un test DOM de l'ajout avec `preparerJpeg` doublé.
+
+**4. Des adresses signées périmées sont réaffichées** — `pages/menages.html:1199`, `apps/menages/public.html:4077`, `lib/cleaning/fiche.js:30` (une heure).
+- Côté hôte : `ouvrirFiches` ne relit pas la fiche quand on rouvre le volet sur le même logement.
+- Côté PWA : replier ou déplier un bloc repeint les mêmes URL.
+- Au-delà d'une heure, les images peuvent être cassées, selon le cache du navigateur (non mesuré en navigateur).
+- Correctif : toujours relire à l'ouverture du volet (un appel), et côté PWA relire la fiche si `lu_le` dépasse environ 50 minutes.
+
+**5. Le focus est perdu pendant la saisie** — `pages/menages.html:1330` et `:1355`.
+- Le `finally` des envois (texte, photo) repeint tout le volet. Un hôte qui tape dans un bloc pendant qu'un envoi termine perd le focus en pleine frappe.
+- Ce qui a déjà été tapé reste dans le brouillon (aucune perte de données). Ce qui est tapé après le repeint ne va nulle part.
+- Correctif : ne repeindre que le bloc concerné, ou restaurer le focus et le curseur.
+
+**6. La fonction trigger n'a pas de `set search_path`** — `migrations/2026-12-22-menage-fiches.sql:89-110`.
+- La convention du dépôt (32 migrations) n'est pas suivie, et l'avertissement `function_search_path_mutable` de Supabase se lèvera.
+- Pas de risque réel : la fonction n'est pas `security definer` et seule la clé service insère.
+- Correctif : `set search_path = public` (le contrôle n'a pas à changer).
+
+**7. Spec et KB décalés du code** — `docs/specs/spec-fiches-menage.md`.
+- `:190-191` : « au chargement … de l'app de la prestataire : 0 appel, 0 requête de plus » est faux depuis e33d0e8e. Le GET du planning lance `biensConfies`, soit au moins 2 requêtes Supabase de plus, en parallèle, à chaque relecture.
+- `:185` : « Lecture tronquée : sans objet » ignore la pagination de `biensConfies`.
+- `:170` : « un bien dans le périmètre » devrait dire « un bien CONFIÉ ».
+- Correctif : remesurer et réécrire ces trois points.
+
+**8. Robustesse d'entrée (anecdotique)** — `lib/cleaning/fiche.js:32`, `:94`, `:114`.
+- `estRubrique` compare `String(r)`. Une rubrique envoyée en tableau (`['acces']`) passe donc le contrôle puis échoue en base : on rend une panne 503 au lieu d'un 400.
+- Correctif : exiger `typeof r === 'string'`.
+
+**Note de test, sans correctif exigé** : la borne des 8 photos sous concurrence (verrou advisory dans le trigger) n'est prouvée que par raisonnement, car PGlite n'a qu'une connexion. Le raisonnement tient : en READ COMMITTED, le `count` pris après le verrou voit l'insertion validée de l'autre transaction.
+
+## Vérifié sans constat
+
+- **Gardes hôte** (`api/menages.js`, `gardeFiche`) :
+  - ordre : session, puis `requirePermission` (`menages` read/write, `compteDelegue: true`), puis référence 400, puis périmètre 403, puis `bienDuCompte` 404/503 ;
+  - un membre `menages: read` est refusé en 403 sur les trois écritures ;
+  - un délégué écrit sur le compte du titulaire (`accountUserId`), avec l'auteur = la session ;
+  - sans X-Compte, il n'écrit que sur son propre compte et ses propres biens ;
+  - la lecture admin est refusée en écriture ;
+  - `private, no-store` est posé avant tout refus, 405 compris.
+- **Cloisonnement du writer** :
+  - chaque select, delete et upsert porte `user_id` ET `property_id` ;
+  - une photo d'un autre compte ou d'un autre logement rend « introuvable » ;
+  - aucun `maj_par`, `user_id` ni `chemin` dans les réponses ;
+  - chemin `<uuid>.jpg` sans compte ; JPEG vérifié par signature ; 2 Mo ;
+  - décodage base64 seulement après les gardes.
+- **Lecture prestataire** (`ficheDuLogement`) :
+  - jeton (503/401), personne active `access_mode = 'lien'`, puis « non confié » (403) jugé avant « introuvable » (404), donc pas d'énumération ;
+  - `biensConfies` : compte + personne + `active` / `neq cancelled` (`status` NOT NULL) + `gte depuis`, paginée par ordre stable, panne et jamais liste tronquée ;
+  - champ `fiches` du planning : id et nom seulement, `null` sur panne, sans casser le planning.
+- **Migration** :
+  - RLS active et `revoke` des droits par défaut de Supabase (avec contre-épreuve) ;
+  - trigger BEFORE INSERT : verrou advisory puis comptage, rejouable ;
+  - bucket privé, JPEG, 2 Mo, aucune policy storage dans le dépôt (les policies de la base réelle ne sont pas vérifiables d'ici) ;
+  - le contrôle rend 7 lignes.
+- **Ordre fichier / ligne** : à l'ajout, fichier puis ligne, et le fichier est retiré si la ligne échoue (la borne de la base devient un 409) ; au retrait, ligne puis fichier.
+- **XSS** : toutes les interpolations des deux pages passent par `esc` / `echapper` (texte, légende, nom, id, URL, attributs) ; les rubriques viennent de listes fixes.
+- **PWA hors ligne** :
+  - en ligne, le serveur passe avant la copie gardée ;
+  - un 403/404 oublie le logement, un 401 oublie tout ;
+  - les photos sont balayées et relues après chaque dépôt ; stockage plein, aucune photo ;
+  - rien n'est écrit ni effacé en aperçu ;
+  - le service worker ne met en cache ni `/api/` ni `supabase.co`, et préserve `menages-fiches-photos-v1`.
+- **Cohabitation** : vues Avis/calendrier (`vueFiche`, `masquerOngletAvis`), fermeture de la fenêtre d'un ménage avant d'ouvrir la fiche, Échap (zoom ; côté hôte, l'ordre cfg > fiche > fiches > équipe), voile, barre « Quitter sans enregistrer », C3/C4/M5.
+- **Correctifs précédents** : C2 (mutant rouge) et M1(ii) (le test exige `gte departure_date`) tiennent.
+- **Aide** : guide, 6 repères, clé `${rub}` technique, i18n en trois langues (`i18n-check` : 4066 clés de chaque côté).
+- **Performance** : rien n'est ajouté au chargement de `/menages`, et la fiche n'est lue qu'à l'ouverture du volet.
+
+## Fichiers cités
+
+- **Dans le diff** : apps/menages/public.html, lib/cleaning/fiche.js, api/menages.js, api/menages-public.js, pages/menages.html, apps/menages/sw.js, migrations/2026-12-22-menage-fiches.sql, migrations/2026-12-22-controle-menage-fiches.sql, docs/specs/spec-fiches-menage.md, docs/kb/menage.md, pages/guide.html, shared/aide/reperes/menages.json, tests/fiches-menage.test.js, tests/fiches-menage-dom.test.js, tests/fiches-menage-pwa-dom.test.js, tests/menages-public-filtre-presta.test.js, tests/menages-rang-et-vu.test.js, tests/aide-reperes-menages.test.js, docs/recette/reviews-menages-fiches.md.
+- **Contexte hors diff** (lus, non cités comme constat) : lib/require-permission.js, lib/permissions.js, lib/photo-bien.js, shared/photo-bien-client.js, migrations/2026-09-03-menages-entite.sql, migrations/0000-schema-initial.sql, migrations/2026-11-09-compte-de-charges.sql, vercel.json, CLAUDE.md, tests/pwa-mes-jours-dom.test.js (harnais repris pour la sonde B), tests/aide-reperes.test.js.
+
+Rien de neuf à retenir en mémoire.
