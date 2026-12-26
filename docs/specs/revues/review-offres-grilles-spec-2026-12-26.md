@@ -7,7 +7,36 @@ Fil « abonnements ». Review par un agent distinct, en lecture seule.
 - **Plage :** `33d6878eb82b6bbf46711e6596ba34c434f939c4..cbb55aee8cec077c256d4e3418ef43856c7429b7`
 - **Fichiers du diff :** `docs/specs/spec-offres-grilles.md`, et lui seul. Tous les fichiers cités par la review hors de ce diff le sont comme **preuves** de l'existant, pas comme objets relus.
 
-Ce document est le **relevé des constats par le fil**, un par un, avec la suite
+Les lignes ci-dessus sont celles du **brief** du fil. Ce que la review a
+**déclaré elle-même** avoir lu, recopié mot pour mot de l'en-tête de son
+rapport (rapport brut conservé dans la session du fil, non perdu) :
+
+> REVIEW — spec « Offres et grilles tarifaires »
+>
+> Arbre lu : /home/claude/hs-offres
+> Branche : offres-grilles-spec
+> SHA lu (HEAD) : cbb55aee8cec077c256d4e3418ef43856c7429b7
+> Plage : 33d6878eb82b6bbf46711e6596ba34c434f939c4..cbb55aee8cec077c256d4e3418ef43856c7429b7 — un commit, un fichier : docs/specs/spec-offres-grilles.md (374 lignes). La base est bien la tête d'origin/main.
+> Lecture seule : rien modifié, rien commité, rien poussé. Rien lu hors de l'arbre.
+
+**Fichiers cités par cette review.** Le seul fichier relu est
+`docs/specs/spec-offres-grilles.md`, qui est le diff entier de la plage
+(`git diff --name-only` : ce fichier seul). Tous les autres fichiers qu'elle
+cite (`api/`, `lib/`, `components/`, `pages/`, `migrations/`, `scripts/`,
+`index.html`, `docs/specs/spec-reglages-v5.md`, `docs/specs/spec-super-admin.md`,
+`docs/specs/spec-garde-environnement.md`, `docs/kb/dettes-v1.md`) sont cités
+comme **preuves de l'existant** que la spec décrit — c'était sa demande A,
+« vérifier chaque affirmation dans le code de cet arbre » — et non comme du
+code relu.
+
+⚠ **Un écart, déclaré.** En fin de rapport, la review écrit avoir lu
+`areas/hotesmart-positionnement.md`, un fichier de la mémoire du Projet, donc
+**hors de l'arbre**, alors que son en-tête dit « rien lu hors de l'arbre ».
+Elle dit s'en être servie pour recouper, et qu'un seul constat s'appuie dessus
+(C6, le plan de lancement à 50 comptes). Aucun autre constat n'en dépend ; C6
+est devenu une question posée à Thierry (ab), pas un fait de la spec.
+
+Les constats ci-dessous sont le **relevé du fil**, un par un, avec la suite
 donnée. Ce n'est pas le rapport mot pour mot.
 
 **Verdict de la review :** la spec couvre les cinq demandes et l'inventaire est
@@ -94,10 +123,32 @@ précédent du CA ; les huit points de performance répondus ; aucune branche
 
 ## Relecture des correctifs (dernière review)
 
-Agent distinct, lecture seule. Arbre `/home/claude/hs-offres`, branche
-`offres-grilles-spec`, plage
-`cbb55aee8cec077c256d4e3418ef43856c7429b7..de74f0129ecc4f2075c1b06725ffea0b0c3b3eff`,
-deux fichiers (la spec et cette trace). Relevé par le fil, pas mot pour mot.
+Agent distinct, lecture seule. Brief du fil : arbre `/home/claude/hs-offres`,
+branche `offres-grilles-spec`, plage
+`cbb55aee8cec077c256d4e3418ef43856c7429b7..de74f0129ecc4f2075c1b06725ffea0b0c3b3eff`.
+
+Ce que la relecture a **déclaré elle-même** avoir lu, recopié mot pour mot de
+l'en-tête de son rapport (rapport brut conservé dans la session du fil, non
+perdu) :
+
+> RELECTURE DES CORRECTIFS — spec « Offres et grilles » (lecture seule, rien modifié)
+>
+> Arbre : /home/claude/hs-offres — branche : offres-grilles-spec (HEAD = de74f0129ecc4f2075c1b06725ffea0b0c3b3eff, arbre propre)
+> Plage lue : cbb55aee8cec077c256d4e3418ef43856c7429b7..de74f0129ecc4f2075c1b06725ffea0b0c3b3eff (1 commit, de74f012)
+> Fichiers du diff : les deux attendus, et eux seuls (docs/specs/spec-offres-grilles.md, docs/specs/revues/review-offres-grilles-spec-2026-12-26.md).
+> Limite : tout est lu dans le dépôt ; rien en base ni chez Stripe.
+
+**Fichiers cités par cette relecture.** Ses constats portent tous sur des
+lignes de `docs/specs/spec-offres-grilles.md` et, pour une remarque, sur cette
+trace : les deux fichiers de son diff. Les autres fichiers cités (`api/stripe.js`,
+`lib/billing.js`, `api/grok.js`, `api/marche-comparables.js`,
+`lib/require-permission.js`, `migrations/`, `index.html`,
+`scripts/create-stripe-product.js`, `pages/login.html`, `pages/onboarding.html`,
+`docs/specs/spec-super-admin.md`) le sont comme **preuves** des affirmations
+nouvelles de la spec (sa demande 2), non comme du code relu. Aucun fichier
+hors de l'arbre n'est cité.
+
+Les constats ci-dessous sont le relevé du fil, pas mot pour mot.
 
 - **S1 à S6 : fermés**, S1 avec une réserve (défaut 1 ci-dessous). **Aucun constat de sécurité nouveau.**
 - **Affirmations sur le code : aucune fausse** (inscription sans ligne `accounts`, `is_beta` jamais écrit à vrai, `api/grok.js`, règles d'écriture de `properties` et `profiles`, `index.html`, script des prix, `pages/login.html`).
@@ -116,3 +167,9 @@ deux fichiers (la spec et cette trace). Relevé par le fil, pas mot pour mot.
 
 Ces correctifs ne sont pas relus : la règle du dépôt arrête là (une review,
 puis une seule relecture des correctifs de sécurité).
+
+## Ce que les deux reviews n'ont pas lu
+
+Le dernier commit de la spec (`de74f0129ecc4f2075c1b06725ffea0b0c3b3eff..ba0add47e50dd15dd6658007b7065c67de1fae54`,
+les correctifs de la relecture) et les compléments de cette trace ne sont
+relus par personne, par application de la règle ci-dessus.
