@@ -1,4 +1,4 @@
-# Spec — Fiches ménage, contrôle photo et nettoyages périodiques
+# Spec — Fiches ménage, contrôle de fin de ménage et nettoyages périodiques
 
 Chantier demandé par Thierry le 22 décembre 2026 :
 
@@ -25,17 +25,21 @@ d'une remplaçante, et la confiance dans un ménage qu'il ne voit pas.
 |---|---|---|
 | D1 | Forme de la fiche ménage | **Rubriques fixes**, chacune avec un texte et des photos : Accès, Déroulé du ménage, Équipements, Mise en place. |
 | D2 | Codes d'accès | **Pas de code d'accès pour le moment.** La rubrique Accès décrit le chemin et l'emplacement des clés, sans code. |
-| D3 | Contrôle photo : quand | L'hôte choisit, par logement : **systématique** (à chaque ménage) ou **aléatoire**. |
+| D3 | Contrôle photo : quand | ~~L'hôte choisit, par logement : **systématique** (à chaque ménage) ou **aléatoire**.~~ **Remplacée par D16** (27 décembre 2026). |
 | D4 | Contrôle photo : le geste | **Le contrôle devient une étape du « Fait »**. Quand un contrôle est demandé, toucher « Fait » ouvre l'étape photos, et le ménage n'est fait qu'une fois les photos prises. |
-| D5 | Aléatoire : réglage | **Un pourcentage** (ex. 25 % des ménages). |
+| D5 | Aléatoire : réglage | ~~**Un pourcentage** (ex. 25 % des ménages).~~ **Remplacée par D16** : la fréquence se dit en toutes lettres. |
 | D6 | Nettoyages périodiques | **Tous les X** (jours, semaines ou mois), au choix de l'hôte : **soit dans un ménage**, soit en **ménage dédié**. |
 | D7 | Ménage dédié : qui | **L'hôte choisit la personne**, fixée dans la règle, comme pour un ménage sans réservation aujourd'hui. |
 | D8 | Conservation des photos de contrôle | **6 mois**, puis effacées automatiquement. |
-| D9 | Prévenir l'hôte d'un contrôle fait | **L'hôte choisit dans ses notifications** : un événement « Contrôle photo fait » rejoint le tableau « Quand vous prévenir » de Réglages → Notifications. |
+| D9 | Prévenir l'hôte d'un contrôle fait | **L'hôte choisit dans ses notifications** : un événement « Contrôle photo fait » rejoint le tableau « Quand vous prévenir » de Réglages → Notifications. Renommé « Contrôle de fin de ménage fait » avec D14. |
 | D10 | Ménages sans réservation | **Fiche et contrôle photo comme un ménage de départ**, tirage aléatoire compris. |
 | D11 | Tâche périodique non cochée au « Fait » | **Pas bloquante** : le ménage est validé, la tâche est notée « pas faite », l'hôte le voit, et elle revient au ménage suivant. |
 | D13 | Une suite d'étapes (23 décembre 2026, en recette, avant la mise en production) | **Les quatre blocs, Accès compris, = un texte d'introduction PUIS une suite d'ÉTAPES**, dans l'ordre où elles se font. Une étape = **le texte de l'action** (obligatoire) et **une photo facultative** (Thierry : « une photo avec légende, un texte pour décrire une action, et un autre bloc photo texte »). Les étapes se modifient, se réordonnent et se suppriment. Défauts posés par Claude, à confirmer en recette : **12 étapes** au plus par bloc, **500 caractères** par étape. Remplace la galerie de 8 photos légendées de D1. |
 | D12 | Organisation | **Les informations sont organisées en BLOCS, et chaque bloc se configure** (Thierry, 22 décembre 2026, après la maquette V1 : « on organise les informations par bloc comme ça on peut configurer chaque bloc ; on y paramétrera des contrôles photo par exemple »). Les quatre rubriques sont ces blocs. Le contrôle photo se règle **dans** le bloc, pas à part. |
+| D14 | Le contrôle de fin de ménage (27 décembre 2026) | **Chaque bloc peut être contrôlé à la fin du ménage, quand la prestataire touche « Fait ».** Deux formes : une **case à cocher** (« Fait » ou « Pas fait ») et une **photo de contrôle**. Étend D4 : le contrôle reste une étape du « Fait ». |
+| D15 | Ce qui est contrôlé | **Les étapes du bloc ET des points de contrôle ajoutés par l'hôte.** La forme se choisit **ligne par ligne** : une étape peut être cochée, photographiée, ou pas contrôlée (Thierry : « on fait alors par étape »). |
+| D16 | La fréquence, en toutes lettres | **Par bloc** : Jamais · À chaque ménage · 1 ménage sur 2 · 1 ménage sur 3 · Tous les jours · Tous les 2 jours · Toutes les semaines. « 1 sur 2 » et « 1 sur 3 » sont **tirés au hasard** (la prestataire ne peut pas deviner). « Tous les jours », « tous les 2 jours », « toutes les semaines » : le contrôle tombe sur le **premier ménage qui a lieu au moins 1, 2 ou 7 jours après le dernier contrôle du bloc**. Remplace D3 et D5. |
+| D17 | Une case « Pas fait » | **Permise et signalée** : la prestataire répond « Fait » ou « Pas fait » à chaque ligne à cocher, le ménage est validé, et l'hôte voit les « Pas fait ». |
 
 ## 2. Découpage en trois lots
 
@@ -43,8 +47,9 @@ Chaque lot est livrable seul, dans cet ordre :
 
 1. **Lot 1 — La fiche ménage du logement.** L'hôte la remplit ; la
    prestataire la lit dans son app.
-2. **Lot 2 — Le contrôle photo.** Il comprend les points de vue, le mode
-   systématique ou aléatoire, l'étape photos du « Fait » et les photos chez
+2. **Lot 2 — Le contrôle de fin de ménage** (D14 à D17). Il comprend, bloc par
+   bloc, la fréquence et les lignes contrôlées (étapes et points ajoutés, à
+   cocher ou en photo), l'étape « Contrôle » du « Fait », et les réponses chez
    l'hôte.
 3. **Lot 3 — Les nettoyages périodiques.** Il couvre les règles « tous les X »,
    la tâche ajoutée à un ménage et le ménage dédié.
@@ -264,91 +269,169 @@ le texte et des URL signées.
 
 ---
 
-## 4. Lot 2 — Le contrôle photo
+## 4. Lot 2 — Le contrôle de fin de ménage
 
-### 4.1 Réglages de l'hôte, BLOC PAR BLOC (D12)
+Décisions D14 à D17 (Thierry, 27 décembre 2026), qui reprennent D4, D8, D9 et
+D10. Le contrôle se règle **dans chaque bloc** de la fiche (D12) : il porte
+sur ce que le bloc demande de faire.
 
-Chaque bloc de la fiche a deux volets : **« Consignes et photos »** (le lot 1)
-et **« Contrôle photo »**. Le contrôle se règle donc par bloc et par logement.
-Par exemple, Mise en place est contrôlée au hasard sur 25 % des ménages,
-Déroulé du ménage à chaque ménage, et Accès jamais.
+### 4.1 Réglages de l'hôte, bloc par bloc
 
-- **Quand** : Jamais · À chaque ménage · Au hasard (D3).
-- **Pourcentage**, pour « au hasard » seulement : de 5 % à 95 %, par pas de
-  5 (D5).
-- **Points de vue** : une liste ordonnée, de 1 à 12 points par bloc. Chaque
-  point a :
-  - un libellé (« Salle de bain depuis la porte ») ;
-  - une **photo modèle** facultative, prise par l'hôte. La prestataire voit
-    ainsi le cadrage attendu.
+Chaque bloc de la fiche a deux volets : **« Consignes »** (le lot 1) et
+**« Contrôle »**. Le volet « Contrôle » porte deux réglages.
 
-### 4.2 Le tirage aléatoire
+**1. La fréquence du bloc (D16)**, en toutes lettres :
 
-- Il est fait **une seule fois par ménage et par bloc**, par le serveur, **le jour du
-  ménage**, au premier passage sur ce ménage. Ce passage est le premier « Fait »
-  ou la première lecture du jour par la prestataire. Le résultat est enregistré
+| Choix | Quand le contrôle est demandé |
+|---|---|
+| Jamais | jamais (défaut) |
+| À chaque ménage | à chaque ménage |
+| 1 ménage sur 2 | au hasard, une chance sur deux à chaque ménage |
+| 1 ménage sur 3 | au hasard, une chance sur trois à chaque ménage |
+| Tous les jours | au premier ménage qui a lieu au moins 1 jour après le dernier contrôle du bloc |
+| Tous les 2 jours | au premier ménage qui a lieu au moins 2 jours après le dernier contrôle du bloc |
+| Toutes les semaines | au premier ménage qui a lieu au moins 7 jours après le dernier contrôle du bloc |
+
+Les jours se comptent en **dates** (heure de Paris), pas en heures : un ménage
+le 3 et un contrôle le 1er font 2 jours. Le « dernier contrôle du bloc » est
+le dernier ménage **fait** de ce logement où ce bloc a été contrôlé. Sans
+contrôle passé, le premier ménage est contrôlé.
+
+Par exemple : Mise en place contrôlée 1 ménage sur 3, Déroulé du ménage à
+chaque ménage, Équipements toutes les semaines, Accès jamais.
+
+**2. Les lignes contrôlées (D15)** — la liste de ce que la prestataire coche
+ou photographie. Elle a deux sources :
+
+- **Les étapes du bloc.** Chacune reçoit un réglage : **Pas contrôlée**
+  (défaut), **À cocher** ou **Photo**. Pour une étape en « Photo », la photo de
+  l'étape, si elle en a une, sert de **modèle** : la prestataire voit le
+  cadrage attendu.
+- **Les points de contrôle ajoutés par l'hôte**, pour ce qui n'est pas une
+  étape (« Le chauffage est sur 17 °C », « La porte-fenêtre est fermée à
+  clé »). Chaque point a un libellé (200 caractères au plus), une forme
+  (**À cocher** ou **Photo**) et, pour une photo, une **photo modèle**
+  facultative. Les points se réordonnent et se suppriment ; ils viennent après
+  les étapes.
+
+Défauts posés par Claude, à confirmer en recette : **12 points ajoutés** au
+plus par bloc ; les points ajoutés **ne s'affichent pas** dans la fiche que la
+prestataire lit, seulement au contrôle.
+
+Un bloc dont la fréquence n'est pas « Jamais » mais qui n'a **aucune ligne
+contrôlée** ne demande rien : le volet le dit (« Aucune ligne à contrôler :
+choisissez des étapes ou ajoutez un point »).
+
+Une étape supprimée emporte son réglage. Une étape dont le texte change garde
+son réglage ; les contrôles déjà faits gardent le texte d'alors (§4.5).
+
+### 4.2 Le tirage
+
+- Il est fait **une seule fois par ménage et par bloc**, par le serveur, **le
+  jour du ménage**, au premier passage sur ce ménage : le premier « Fait » ou
+  la première lecture du jour par la prestataire. Le résultat est enregistré
   et ne se rejoue pas.
+- Il vaut pour « 1 sur 2 » et « 1 sur 3 » (hasard), comme pour les fréquences
+  en jours (comparaison des dates) et « À chaque ménage » : une seule règle,
+  un seul moment.
 - **La prestataire ne le connaît pas avant d'avoir touché « Fait »**. Sinon le
   contrôle ne contrôle plus rien.
 - **Il vaut pour tous les ménages du logement**, ménages sans réservation
   compris (D10).
-- Le tirage enregistre le pourcentage en vigueur. Si l'hôte change le réglage
+- Le tirage enregistre la fréquence en vigueur. Si l'hôte change le réglage
   ensuite, un tirage déjà fait ne bouge pas.
 
-### 4.3 L'étape photos du « Fait » (D4)
+### 4.3 L'étape « Contrôle » du « Fait » (D4, D14)
 
-Quand un contrôle est demandé sur ce ménage, toucher « Fait » ouvre l'étape
-**« Photos de contrôle »**. Les points de vue y sont regroupés par bloc, et
-seuls les blocs demandés ce jour-là y figurent :
+Quand au moins un bloc est contrôlé sur ce ménage, toucher « Fait » ouvre
+l'étape **« Contrôle de fin de ménage »**. Seuls les blocs demandés ce jour-là y
+figurent, chacun avec ses lignes dans l'ordre :
 
-- Chaque point de vue s'affiche avec son libellé et sa photo modèle. Un bouton
-  ouvre l'appareil photo du téléphone ; la galerie n'est pas proposée.
-- Une photo prise peut être reprise tant que le ménage n'est pas validé.
-- **« Valider le ménage » reste gris tant qu'il manque une photo.** Une fois la
-  dernière photo prise, le ménage est fait. Le « Fait » d'aujourd'hui ne change
-  pas : c'est le même writer (`marquerFait`), appelé après les photos.
+- **Ligne à cocher** : deux boutons, **« Fait »** et **« Pas fait »**. Chaque
+  ligne demande une réponse. « Pas fait » ouvre un champ facultatif « Pourquoi ? »
+  (200 caractères) — **il n'empêche pas de valider (D17)**.
+- **Ligne photo** : le libellé et le modèle, et un bouton qui ouvre l'appareil
+  photo du téléphone ; la galerie n'est pas proposée. Une photo prise peut
+  être reprise tant que le ménage n'est pas validé. **La photo reste
+  obligatoire** (D4).
+- **« Valider le ménage » reste gris tant qu'une ligne à cocher est sans
+  réponse ou qu'une photo manque.** Une fois validé, le ménage est fait : c'est
+  le même writer (`marquerFait`), appelé après le contrôle.
 
 Sans contrôle demandé, « Fait » marche comme aujourd'hui, en un toucher.
 
-**Sans réseau** (logement en montagne, cave). Les photos restent sur le
+**Sans réseau** (logement en montagne, cave). Réponses et photos restent sur le
 téléphone et partent dès que le réseau revient. Le « Fait » attend dans la
-file d'attente de l'app, qui existe déjà, et ne part qu'après les photos.
-L'écran dit « En attente d'envoi ».
+file d'attente de l'app, qui existe déjà, et ne part qu'après elles. L'écran
+dit « En attente d'envoi ».
 
 ### 4.4 Ce que voit l'hôte
 
-Sur la **fiche du ménage** (`/menages`), une section **« Contrôle photo »** :
+Sur la **fiche du ménage** (`/menages`), une section **« Contrôle de fin de
+ménage »**, bloc par bloc :
 
-- les photos, chacune à côté de son modèle ;
-- l'heure de la prise.
+- chaque ligne à cocher avec sa réponse ; un **« Pas fait »** est mis en
+  évidence, avec son « Pourquoi ? » s'il a été écrit ;
+- chaque photo à côté de son modèle, avec l'heure de la prise.
 
-Sur le planning, une petite marque signale un ménage contrôlé. Elle reprend
-la forme de l'encoche « Vu ».
+Sur le planning, une petite marque signale un ménage contrôlé. Elle reprend la
+forme de l'encoche « Vu », et passe en couleur d'alerte quand une ligne est
+« Pas fait ».
 
-**Prévenir l'hôte (D9).** L'événement **« Contrôle photo fait »** entre dans
-le tableau « Quand vous prévenir » (Réglages → Notifications). Il suit les
-règles du tableau : canaux au choix, heures calmes, droits. Ce n'est pas une
-urgence.
-Proposé par défaut : **notification seule**, sans e-mail ni SMS. C'est une
-information à consulter, pas une intervention.
+**Prévenir l'hôte (D9).** L'événement **« Contrôle de fin de ménage fait »**
+entre dans le tableau « Quand vous prévenir » (Réglages → Notifications). Il
+suit les règles du tableau : canaux au choix, heures calmes, droits. Son texte
+dit combien de lignes sont « Pas fait ». Proposé par défaut : **notification
+seule**, sans e-mail ni SMS.
 
 **Conservation (D8).** Les photos de contrôle sont effacées **6 mois** après
-leur prise, par le cron quotidien. Les lignes de `controle_photos` restent,
-marquées effacées, pour que la fiche du ménage dise « photos effacées après
-6 mois » plutôt que rien.
-Les **photos modèles** de l'hôte ne sont pas concernées : elles vivent tant que
-le point de vue existe.
+leur prise, par le cron quotidien. Les réponses restent, la photo marquée
+effacée, pour que la fiche du ménage dise « photo effacée après 6 mois »
+plutôt que rien. Les **photos modèles** des points ajoutés ne sont pas
+concernées : elles vivent tant que le point existe.
 
 ### 4.5 Données (lot 2)
 
 | Table | Rôle |
 |---|---|
-| `controle_reglages` | Une ligne par logement ET par bloc (`rubrique`) : `mode` (`aucun` · `systematique` · `aleatoire`) et `pourcentage`. |
-| `controle_points` | Les points de vue d'un bloc : `rubrique`, `libelle`, `photo_modele_chemin`, `ordre`, `actif`. |
-| `controle_tirages` | Une ligne par ménage et par bloc : `menage_id`, `rubrique`, `demande` (vrai/faux), `mode` et `pourcentage` au moment du tirage, `tire_le`. |
-| `controle_photos` | Une ligne par photo : `menage_id`, `point_id`, `chemin`, `prise_le`, le jeton de la prestataire qui l'a prise. |
+| `controle_reglages` | Une ligne par logement ET par bloc (`rubrique`) : `frequence` (`jamais` · `chaque` · `un_sur_2` · `un_sur_3` · `jour` · `deux_jours` · `semaine`). |
+| `controle_lignes` | Les lignes contrôlées d'un bloc : `source` (`etape` avec `etape_id`, supprimée avec l'étape · `point` avec `libelle` et `photo_modele_chemin`), `forme` (`case` · `photo`), `ordre`. Une étape « Pas contrôlée » n'a pas de ligne. |
+| `controle_tirages` | Une ligne par ménage et par bloc : `menage_id`, `rubrique`, `demande` (vrai/faux), la `frequence` au moment du tirage, `tire_le`. |
+| `controle_reponses` | Une ligne par ligne contrôlée d'un ménage : `menage_id`, `ligne_id`, le **libellé et la forme copiés** au moment du contrôle (l'historique ne bouge pas si l'hôte réécrit l'étape), `reponse` (`fait` · `pas_fait`, pour une case), `pourquoi`, `chemin` (pour une photo), `repondu_le`, la prestataire (`provider_id`). |
+
+Tout passe par la clé service, derrière les gardes des deux endpoints, comme
+au lot 1 : RLS active, aucun droit client.
 
 **Photos** : bucket **privé** `menage-controles`, avec URL signées.
+
+### 4.6 Case performance (lot 2)
+
+1. **Un écran, un endpoint** : le volet « Contrôle » est servi par la lecture
+   de fiche du lot 1 (`fiche_lire`, même appel) ; l'étape « Contrôle » du
+   « Fait » par l'endpoint prestataire existant (un appel pour le tirage et
+   les lignes).
+2. **Donnée non urgente** : sans objet — réponses et photos sont du temps réel.
+3. **Cache navigateur** : aucun pour le tirage ni pour les réponses (un
+   contrôle se relit au serveur) ; la file hors ligne existante garde ce qui
+   attend l'envoi.
+4. **`private, no-store`** sur toutes les réponses, posé avant le premier refus.
+5. **Fichiers statiques** : `pages/menages.html` et `apps/menages/public.html`,
+   déjà versionnés ; le service worker change de version.
+6. **Lectures bornées** : au plus 4 blocs × (12 étapes + 12 points) par
+   ménage, aucune lecture ouverte ; le « dernier contrôle du bloc » se lit
+   par une requête bornée à 1 ligne.
+7. **Budget** : le « Fait » sans contrôle ne fait pas d'appel de plus ; avec
+   contrôle, un appel pour ouvrir l'étape, un par photo, un pour valider.
+8. **Mesure avant / après** : appels, requêtes, octets des deux pages, à
+   relever au codage.
+
+### 4.7 Guide et repères (lot 2)
+
+- Guide, section Ménages : le volet « Contrôle » d'un bloc (fréquence, lignes,
+  points ajoutés) ; section prestataire : l'étape « Contrôle de fin de
+  ménage ».
+- Repères prévus : `menages.fiche-controle-frequence`,
+  `menages.fiche-controle-ligne`, `menages.fiche-controle-ajouter-point`.
 
 ---
 
