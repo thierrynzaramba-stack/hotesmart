@@ -24,10 +24,13 @@ const BLOC = SRC.slice(debut, fin)
 const souffler = async (n = 20) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)) }
 const JETON = 'jeton-de-regina-0123456789ab'
 const FICHE = { ok: true, bien: 'B1', nom: 'La bulle', rubriques: {
-  acces: { texte: 'Porte vitrée à droite <b>gras</b>', maj_le: '2026-12-20T10:00:00Z', photos: [{ id: 'ph1', legende: 'Porte "vitrée"', url: 'https://s/ph1' }] },
-  deroule: { texte: '', maj_le: null, photos: [] },
-  equipements: { texte: '', maj_le: null, photos: [] },
-  mise_en_place: { texte: '', maj_le: null, photos: [] } } }
+  // Décision D13 : une introduction, puis des étapes (texte, photo facultative).
+  acces: { texte: 'Porte vitrée à droite <b>gras</b>', maj_le: '2026-12-20T10:00:00Z', etapes: [
+    { id: 'e1', texte: 'La boîte "grise" <i>à gauche</i>', photo: { id: 'ph1', url: 'https://s/ph1' } },
+    { id: 'e2', texte: 'Tirer la porte', photo: null }] },
+  deroule: { texte: '', maj_le: null, etapes: [] },
+  equipements: { texte: '', maj_le: null, etapes: [] },
+  mise_en_place: { texte: '', maj_le: null, etapes: [] } } }
 
 // Le cache rend des `Request` (url ABSOLUE) à `keys()`, et `delete` accepte
 // l'une ou l'autre forme : c'est ce que fait le vrai.
@@ -103,7 +106,7 @@ function monter ({ enLigne = true, apercu = false, reponse = { ok: true, status:
 }
 
 const GARDE = (porteur = JETON.slice(-12)) => ({ porteur, liste: [{ id: 'B1', nom: 'La bulle' }],
-  fiches: { B1: { nom: 'La bulle', lu_le: '2026-12-21T08:00:00Z', rubriques: { acces: { texte: 'Copie gardée', photos: [{ id: 'ph1', legende: '' }] } } } } })
+  fiches: { B1: { nom: 'La bulle', lu_le: '2026-12-21T08:00:00Z', rubriques: { acces: { texte: 'Copie gardée', etapes: [{ id: 'e1', texte: 'Étape gardée', photo: { id: 'ph1' } }] } } } } })
 
 const LISTE = [{ id: 'B1', nom: 'La bulle' }]
 
@@ -117,11 +120,19 @@ test('EN LIGNE : la fiche s’affiche (texte échappé, bloc vide absent) et res
   const texte = contenu.querySelector('.fiche-texte')
   assert.equal(texte.textContent, 'Porte vitrée à droite <b>gras</b>')
   assert.equal(texte.querySelector('b'), null, 'aucune balise injectée par le texte de l’hôte')
-  assert.match(contenu.querySelector('figcaption').textContent, /Porte "vitrée"/)
+  // Les étapes, numérotées, dans l'ordre ; la photo au-dessus de sa consigne.
+  const etapes = [...contenu.querySelectorAll('.fiche-etape')]
+  assert.deepEqual(etapes.map(e => e.querySelector('.fiche-num').textContent), ['1', '2'])
+  assert.equal(etapes[0].querySelector('.fiche-etape-texte').textContent, 'La boîte "grise" <i>à gauche</i>')
+  assert.equal(etapes[0].querySelector('i'), null, 'la consigne est du TEXTE')
+  assert.equal(etapes[0].querySelector('img').getAttribute('src'), 'https://s/ph1')
+  assert.equal(etapes[1].querySelector('img'), null, 'une étape sans photo n’en montre pas')
   assert.deepEqual([...contenu.querySelectorAll('[data-fiche-bloc]')].map(b => b.dataset.ficheBloc), ['acces'], 'un bloc vide n’est pas montré')
   const g = ctx.lu()
   assert.equal(g.porteur, JETON.slice(-12))
   assert.equal(g.fiches.B1.rubriques.acces.texte, 'Porte vitrée à droite <b>gras</b>')
+  assert.equal(JSON.stringify(g.fiches.B1.rubriques.acces.etapes),
+    JSON.stringify([{ id: 'e1', texte: 'La boîte "grise" <i>à gauche</i>', photo: { id: 'ph1' } }, { id: 'e2', texte: 'Tirer la porte', photo: null }]))
   assert.ok(!JSON.stringify(g).includes('https://s/'), 'aucune adresse signée gardée')
   assert.deepEqual(ctx.caches.cles('menages-fiches-photos-v1'), ['/__fiche-photo/ph1'])
 })
@@ -209,7 +220,7 @@ test('LA PORTE : un bouton de la carte ouvre la fiche, et les blocs se replient'
 
 test('LA COURSE (constat C1 de la re-review) : un logement retiré PENDANT le téléchargement des photos n’en laisse aucune', async () => {
   const deux = JSON.parse(JSON.stringify(FICHE))
-  deux.rubriques.acces.photos.push({ id: 'ph2', legende: '', url: 'https://s/ph2' })
+  deux.rubriques.acces.etapes[1].photo = { id: 'ph2', url: 'https://s/ph2' }
   const photo = retenue()
   const ctx = monter({ reponse: { ok: true, status: 200, json: deux }, photoRetenue: photo })
   ctx.f.appliquerFichesDuServeur(LISTE)
@@ -285,4 +296,29 @@ test('DES ADRESSES PRÈS DE PÉRIMER : replier un bloc après 50 minutes RELIT l
   tete().dispatchEvent(new ctx.w.Event('click', { bubbles: true })); await souffler(40)
   assert.equal(lectures(), 2, 'après 50 minutes : relue')
   assert.equal(tete().getAttribute('aria-expanded'), 'true', 'le geste de la prestataire est appliqué')
+})
+
+test('LA PHOTO D’UNE ÉTAPE CHANGE : l’ancienne image gardée sort du cache, la nouvelle y entre (identifiant = le fichier)', async () => {
+  const ctx = monter({ garde: GARDE() })
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  const c = await ctx.caches.open('menages-fiches-photos-v1'); await c.put('/__fiche-photo/ph1', {})
+  const changee = JSON.parse(JSON.stringify(FICHE))
+  changee.rubriques.acces.etapes[0].photo = { id: 'ph-neuve', url: 'https://s/ph-neuve' }
+  // Le serveur rend désormais la fiche avec la NOUVELLE photo de l'étape e1.
+  ctx.w.fetch = async (url) => {
+    ctx.appels.push(String(url))
+    if (String(url).startsWith('https://s/')) return { ok: true, blob: async () => new ctx.w.Blob(['x']) }
+    return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(changee)) }
+  }
+  await ctx.f.montrerFiche('B1'); await souffler(40)
+  assert.deepEqual(ctx.caches.cles('menages-fiches-photos-v1'), ['/__fiche-photo/ph-neuve'])
+})
+
+test('AGRANDIR LA PHOTO D’UNE ÉTAPE : sa consigne est écrite dessous', async () => {
+  const ctx = monter()
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  await ctx.f.montrerFiche('B1'); await souffler()
+  ctx.d.querySelector('[data-fiche-photo="ph1"]').dispatchEvent(new ctx.w.Event('click', { bubbles: true }))
+  assert.equal(ctx.d.getElementById('fiche-zoom').style.display, '')
+  assert.equal(ctx.d.getElementById('fiche-zoom-legende').textContent, 'La boîte "grise" <i>à gauche</i>')
 })

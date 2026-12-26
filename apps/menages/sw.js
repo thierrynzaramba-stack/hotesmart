@@ -28,7 +28,11 @@
 // ⚠ REBUMPE LE 20 DECEMBRE 2026 (étoiles de propreté dans l'onglet Avis,
 // spec-avis-proprete-etoiles.md) : `public.html` a changé, et plusieurs lots
 // l'avaient modifiée depuis le 18 novembre sans bump — celui-ci les couvre.
-const CACHE_VERSION = 'hotesmart-clean-v9-fiches';
+// ⚠ REBUMPE LE 23 DECEMBRE 2026 (fiches ménage, décision D13 : des étapes à la
+// place d'une galerie) : hors ligne, la coquille gardée sert `public.html` ; une
+// ancienne coquille lirait les fiches gardées au nouveau format et n'en
+// afficherait aucune étape (review des étapes, constat C3).
+const CACHE_VERSION = 'hotesmart-clean-v10-fiches-etapes';
 // ⚠ LES PHOTOS DES FICHES MÉNAGE (spec fiches-menage §3.3) vivent dans leur
 // PROPRE cache, rempli par la page pour la lecture hors ligne. Il survit aux
 // versions de la coquille : une mise à jour de l'app ne doit pas effacer ce

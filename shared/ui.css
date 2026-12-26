@@ -1262,16 +1262,25 @@ body.men-volet-ouvert { overflow: hidden; }
 .men-fb__texte { width: 100%; box-sizing: border-box; min-height: 120px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-tile); font: inherit; font-size: var(--fs-small); line-height: 1.5; color: var(--ink); resize: vertical; }
 .men-fb__ligne { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .men-fb__avert { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-caption); font-weight: var(--fw-semibold); color: var(--warn); }
-.men-fb__photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.men-fb__photo { position: relative; margin: 0; display: flex; flex-direction: column; gap: 4px; }
-.men-fb__photo img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: var(--radius-tile); background: var(--surface-2); }
-.men-fb__photo figcaption { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.men-fb__retirer { position: absolute; top: 4px; inset-inline-end: 4px; min-width: 32px; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-pill); background: var(--surface); color: var(--danger); font: inherit; font-size: 12px; font-weight: var(--fw-bold); display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 4px rgba(0, 0, 0, .15); cursor: pointer; }
-.men-fb__retirer.is-confirmer { background: var(--danger); color: var(--surface); }
-.men-fb__ajouter { aspect-ratio: 1 / 1; border: 1.5px dashed var(--info); border-radius: var(--radius-tile); background: var(--surface); color: var(--info); font: inherit; font-size: 12px; font-weight: var(--fw-bold); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 4px; text-align: center; cursor: pointer; }
+/* Les ÉTAPES d'un bloc (décision D13) : numéro, photo facultative, consigne,
+   gestes. Une nouvelle étape se saisit dans la même carte, en pointillés. */
+.men-fb__soustitre { margin: 4px 0 0; font-size: var(--fs-caption); font-weight: var(--fw-bold); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.men-fb__etapes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.men-fb__etape { display: flex; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-tile); background: var(--surface); }
+.men-fb__etape.is-nouvelle { border: 1.5px dashed var(--info); }
+.men-fb__num { width: 26px; height: 26px; flex: none; border-radius: 50%; background: var(--ink); color: var(--surface); font-size: 12px; font-weight: var(--fw-bold); display: flex; align-items: center; justify-content: center; }
+.men-fb__etape-corps { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.men-fb__etape-photo { width: 100%; max-height: 220px; object-fit: cover; border-radius: var(--radius-tile); background: var(--surface-2); }
+.men-fb__etape .men-fb__texte { min-height: 72px; }
+.men-fb__gestes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.men-fb__geste { min-height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface); color: var(--ink); font: inherit; font-size: 12px; font-weight: var(--fw-semibold); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.men-fb__geste:disabled { opacity: .45; cursor: default; }
+.men-fb__geste.is-confirmer { background: var(--danger); border-color: var(--danger); color: var(--surface); }
+.men-fb__geste--danger { color: var(--danger); }
+.men-fb__chev-haut { transform: rotate(-90deg); }
+.men-fb__chev-bas { transform: rotate(90deg); }
+.men-fb__ajouter { min-height: 48px; border: 1.5px dashed var(--info); border-radius: var(--radius-tile); background: var(--surface); color: var(--info); font: inherit; font-size: var(--fs-small); font-weight: var(--fw-bold); display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px; cursor: pointer; }
 .men-fb__ajouter:disabled { opacity: .5; cursor: default; }
-.men-fb__legende { display: flex; flex-direction: column; gap: 4px; }
-.men-fb__legende input { min-height: 40px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius-tile); font: inherit; font-size: var(--fs-small); }
 .men-fb__pied { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .men-fb__err { color: var(--danger); margin: 0; }
 .men-fb__quitter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--ink); border-radius: var(--radius-tile); background: var(--surface-2); font-size: var(--fs-small); font-weight: var(--fw-semibold); }
