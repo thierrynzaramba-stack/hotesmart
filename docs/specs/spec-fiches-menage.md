@@ -1,4 +1,4 @@
-# Spec — Fiches ménage, contrôle de fin de ménage et nettoyages périodiques
+# Spec — Fiches ménage : la fiche, le contrôle de fin de ménage, les blocs périodiques et le relevé d'heures
 
 Chantier demandé par Thierry le 22 décembre 2026 :
 
@@ -40,8 +40,12 @@ d'une remplaçante, et la confiance dans un ménage qu'il ne voit pas.
 | D15 | Ce qui est contrôlé | **Les étapes du bloc ET des points de contrôle ajoutés par l'hôte.** La forme se choisit **ligne par ligne** : une étape peut être cochée, photographiée, ou pas contrôlée (Thierry : « on fait alors par étape »). |
 | D16 | La fréquence, en toutes lettres | **Par bloc** : Jamais · À chaque ménage · 1 ménage sur 2 · 1 ménage sur 3 · Tous les jours · Tous les 2 jours · Toutes les semaines. « 1 sur 2 » et « 1 sur 3 » sont **tirés au hasard** (la prestataire ne peut pas deviner). « Tous les jours », « tous les 2 jours », « toutes les semaines » : le contrôle tombe sur le **premier ménage qui a lieu au moins 1, 2 ou 7 jours après le dernier contrôle du bloc**. Remplace D3 et D5. |
 | D17 | Une case « Pas fait » | **Permise et signalée** : la prestataire répond « Fait » ou « Pas fait » à chaque ligne à cocher, le ménage est validé, et l'hôte voit les « Pas fait ». |
+| D18 | Un bloc en tâche périodique (27 décembre 2026) | **Tout bloc peut devenir périodique** — l'un des quatre blocs fixes, ou un bloc ajouté par l'hôte (« Vitres », « Grand ménage ») — pour le **sortir du ménage classique**. Mode au choix : **inclus dans un ménage** ou **à part** (ménage dédié). Remplace les « tâches » séparées du lot 3. |
+| D19 | Un bloc « à part » pendant un séjour | **Au choix de l'hôte**, une case par bloc : « Aussi pendant un séjour » (ménage d'un long séjour). Décochée, le ménage attend que le logement soit libre. |
+| D20 | Le temps passé | **L'hôte active ou non le relevé d'heures** ; s'il est actif, la prestataire remplit son temps à la fin, au « Fait ». Vaut pour les ménages et pour les blocs périodiques. |
+| D21 | L'historique des heures | **Dans l'app de la prestataire, un total d'heures par mois.** |
 
-## 2. Découpage en trois lots
+## 2. Découpage en quatre lots
 
 Chaque lot est livrable seul, dans cet ordre :
 
@@ -51,11 +55,16 @@ Chaque lot est livrable seul, dans cet ordre :
    bloc, la fréquence et les lignes contrôlées (étapes et points ajoutés, à
    cocher ou en photo), l'étape « Contrôle » du « Fait », et les réponses chez
    l'hôte.
-3. **Lot 3 — Les nettoyages périodiques.** Il couvre les règles « tous les X »,
-   la tâche ajoutée à un ménage et le ménage dédié.
+3. **Lot 3 — Les blocs périodiques** (D18, D19). Tout bloc, fixe ou ajouté,
+   peut sortir du ménage classique et revenir tous les X jours, semaines ou
+   mois, inclus dans un ménage ou à part.
+4. **Lot 4 — Le relevé d'heures** (D20, D21). Le temps passé saisi au « Fait »
+   quand l'hôte l'active, et le total d'heures par mois dans l'app de la
+   prestataire. Il peut passer avant les lots 2 et 3.
 
-Le lot 2 et le lot 3 ajoutent chacun une étape au « Fait ». Ils partagent donc
-le même déroulé d'étapes, posé au lot 2 et étendu au lot 3.
+Les lots 2, 3 et 4 ajoutent chacun une étape au « Fait » : contrôle, blocs
+périodiques, temps passé, dans cet ordre. Ils partagent donc le même déroulé
+d'étapes, posé par le premier livré et étendu par les suivants.
 
 ---
 
@@ -435,58 +444,130 @@ au lot 1 : RLS active, aucun droit client.
 
 ---
 
-## 5. Lot 3 — Les nettoyages périodiques
+## 5. Lot 3 — Les blocs périodiques
 
-### 5.1 Une règle
+Décisions D6, D7, D11, D18 et D19. Le lot 3 ne porte plus de « tâches »
+séparées de la fiche : **une tâche périodique est un bloc** (D18), avec ses
+étapes, ses photos et son contrôle.
 
-Par logement, l'hôte crée des règles :
+### 5.1 Un bloc périodique
 
-- **Tâche** : un libellé (« Vitres », « Four », « Dessous du lit ») et une
-  consigne facultative.
-- **Fréquence** : tous les X jours, semaines ou mois (D6).
-- **Mode** (D6), au choix :
-  - **Dans un ménage** : la tâche s'ajoute au **premier ménage de départ**
-    qui tombe à l'échéance ou après ;
-  - **Ménage dédié** : un ménage sans réservation est créé à l'échéance,
-    pour la personne fixée dans la règle (D7). Il porte l'étiquette
-    « Périodique » et la tâche en consigne.
+- **Tout bloc peut devenir périodique** (D18) : l'un des quatre blocs fixes,
+  ou un **bloc ajouté** par l'hôte (« Vitres », « Four », « Grand ménage »).
+  Un bloc ajouté se remplit comme les autres : une introduction, des étapes
+  (photo facultative), et son volet « Contrôle » (lot 2).
+- **Un bloc périodique sort du ménage classique** : il ne figure plus dans
+  tous les ménages, seulement dans ceux où il tombe. Décocher la périodicité
+  d'un bloc fixe le remet dans tous les ménages.
+- Son troisième volet, **« Périodicité »**, porte :
+  - **la fréquence** : tous les X jours, semaines ou mois (D6) ;
+  - **le mode** (D6) :
+    - **Inclus dans un ménage** : le bloc s'ajoute au **premier ménage de
+      départ** qui tombe à l'échéance ou après ;
+    - **À part** : un ménage sans réservation est créé à l'échéance, pour la
+      personne fixée dans le réglage (D7). Il porte l'étiquette
+      « Périodique » et le bloc en consigne ;
+  - pour le mode « À part » seulement, la case **« Aussi pendant un
+    séjour »** (D19) :
+    - **cochée** : le ménage tombe à son échéance, même si des voyageurs
+      sont dans le logement (le ménage de la semaine d'un long séjour) ;
+    - **décochée** (défaut) : il tombe au premier jour, à l'échéance ou
+      après, où aucun séjour n'est en cours. Un jour de départ compte : le
+      ménage se fait après le départ.
+- L'échéance part de la **dernière fois où le bloc a été fait**. À la création
+  du réglage, elle part de la date de création.
 
-L'échéance part de la **dernière fois où la tâche a été faite**. À la création
-de la règle, elle part de la date de création.
+Défauts posés par Claude, à confirmer en recette : **8 blocs ajoutés** au plus
+par logement, **60 caractères** pour leur titre.
 
 ### 5.2 Chez la prestataire
 
-- **Dans un ménage** : la tâche est visible **à l'avance** sur le ménage,
-  comme une consigne (« À faire aussi : vitres »). Au « Fait », une étape
-  **« Tâches périodiques »** demande de cocher chaque tâche.
-  Une tâche non cochée ne bloque pas (D11) : le ménage est validé, la tâche
-  est notée « pas faite » et revient au ménage suivant.
-- **Ménage dédié** : c'est un ménage sans réservation ordinaire, déjà connu
-  de l'app, avec sa tâche en consigne.
+- **Inclus dans un ménage** : le bloc est visible **à l'avance** sur le ménage
+  (« À faire aussi : Vitres »), et ses étapes s'ajoutent à la fiche de ce
+  jour-là. Au « Fait », une étape **« Blocs périodiques »** demande de cocher
+  chaque bloc. Un bloc non coché ne bloque pas (D11) : le ménage est validé, le
+  bloc est noté « pas fait » et revient au ménage suivant.
+- **À part** : c'est un ménage sans réservation ordinaire, déjà connu de
+  l'app, avec le bloc en consigne. Pendant un séjour, le ménage dit
+  **« Voyageurs présents »**.
+- **Le contrôle** (lot 2) d'un bloc périodique n'est tiré que les jours où le
+  bloc tombe.
 
 ### 5.3 Chez l'hôte
 
-- La liste des règles du logement montre, pour chaque tâche, la **dernière
-  fois** et la **prochaine échéance**.
-- La fiche du ménage dit quelles tâches y étaient prévues et lesquelles ont
-  été cochées.
+- La liste des blocs périodiques du logement montre, pour chacun, le
+  **mode**, la **dernière fois** et la **prochaine échéance**.
+- La fiche du ménage dit quels blocs périodiques y étaient prévus et lesquels
+  ont été cochés.
 
 ### 5.4 Données (lot 3)
 
 | Table | Rôle |
 |---|---|
-| `taches_periodiques` | Les règles : `property_id`, `libelle`, `consigne`, `intervalle_n`, `intervalle_unite`, `mode`, `provider_id` (ménage dédié), `derniere_fois`, `actif`. |
-| `taches_periodiques_suivi` | Une ligne par tâche et par ménage : `tache_id`, `menage_id`, `statut` (`prevue` · `faite` · `pas_faite`), `le`. |
+| `menage_fiche_blocs` | Les blocs ajoutés par l'hôte : `user_id`, `property_id`, `titre`, `ordre`. Leur introduction et leurs étapes vivent dans les tables du lot 1 (`menage_fiches`, `menage_fiche_etapes`), dont la contrainte sur `rubrique` s'élargit à l'identifiant d'un bloc ajouté. |
+| `blocs_periodiques` | Le réglage d'un bloc périodique : `property_id`, le bloc (`rubrique` fixe ou bloc ajouté), `intervalle_n`, `intervalle_unite`, `mode` (`inclus` · `a_part`), `pendant_sejour`, `provider_id` (mode « À part »), `derniere_fois`, `actif`. |
+| `blocs_periodiques_suivi` | Une ligne par bloc et par ménage : `bloc_periodique_id`, `menage_id`, `statut` (`prevu` · `fait` · `pas_fait`), `le`. |
 
-Le rattachement d'une tâche à un ménage et la création d'un ménage dédié sont
-faits par le **cron quotidien**, en un seul writer.
+Le rattachement d'un bloc à un ménage et la création d'un ménage « À part »
+sont faits par le **cron quotidien**, en un seul writer.
+
+---
+
+## 5 bis. Lot 4 — Le relevé d'heures
+
+Décisions D20 et D21. Il ne dépend que du « Fait » d'aujourd'hui : il peut
+être livré avant les lots 2 et 3 si Thierry le préfère.
+
+### 5 bis.1 Le réglage de l'hôte (D20)
+
+L'hôte choisit, **pour chaque prestataire**, dans sa fenêtre de configuration
+(volet Équipe de `/menages`) : **« Relevé d'heures : oui / non »** (non par
+défaut). Défaut posé par Claude, à confirmer en recette : le réglage vit sur
+la prestataire, parce qu'il sert à la payer.
+
+### 5 bis.2 Au « Fait »
+
+Si le relevé est actif pour elle, la **dernière étape du « Fait »** est
+**« Temps passé »** : heures et minutes, par pas de 5 minutes, obligatoire. Elle
+vaut pour tout ménage : de départ, sans réservation, « À part » (lot 3). Le
+temps d'un bloc périodique inclus est compris dans celui du ménage.
+
+Sans relevé, rien ne change. Sans réseau, le temps part avec le « Fait », par
+la même file d'attente.
+
+### 5 bis.3 Dans l'app de la prestataire (D21)
+
+Une carte **« Mes heures »** : le **total d'heures du mois en cours** et des
+mois passés (12 mois au plus), calculé sur ses ménages faits avec un temps
+saisi. Pas de montant, pas de détail par ménage.
+
+### 5 bis.4 Chez l'hôte
+
+Le temps passé s'affiche sur la fiche du ménage. Défaut posé par Claude, à
+confirmer : **l'hôte peut le corriger** ; la correction garde qui et quand. La
+prestataire ne le modifie plus une fois le ménage validé.
+
+### 5 bis.5 Données et catégorie (lot 4)
+
+- `menages.temps_passe_min` (entier, `null` sans relevé), `temps_saisi_le`,
+  `temps_corrige_par`, `temps_corrige_le`.
+- `releve_heures` (vrai/faux) sur la fiche de la prestataire.
+- **Catégorie de l'affichage** (règle « donnée non urgente ») : le total du
+  mois est de la **donnée temps réel** — il change à chaque « Fait », et la
+  prestataire le regarde juste après. Il se lit à la demande, par une
+  requête agrégée bornée à 13 mois et à une prestataire, pas par un résumé.
 
 ---
 
 ## 6. Points tranchés
 
-Le 22 décembre 2026, Thierry a tranché tous les points ouverts (D8 à D11).
-Il ne reste aucune question avant le code.
+Le 22 décembre 2026, Thierry a tranché tous les points ouverts (D8 à D11),
+puis D13 le 23 et D14 à D21 le 27 décembre. Restent les **défauts posés par
+Claude, à confirmer en recette** : 12 étapes et 500 caractères par étape
+(lot 1) ; 12 points ajoutés par bloc, points ajoutés absents de la fiche lue,
+photo de contrôle obligatoire, « Pourquoi ? » facultatif (lot 2) ; 8 blocs
+ajoutés et 60 caractères de titre (lot 3) ; relevé d'heures réglé par
+prestataire, au pas de 5 minutes, corrigible par l'hôte (lot 4).
 
 ## 7. Lot 1 — ce qui est livré
 
