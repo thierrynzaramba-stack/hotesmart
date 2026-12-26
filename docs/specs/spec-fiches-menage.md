@@ -125,6 +125,14 @@ Dans son app (`apps/menages/public.html`) :
 - la fiche s'ouvre en plein écran, avec les quatre rubriques repliables :
   l'introduction, puis les étapes numérotées, la photo au-dessus de sa
   consigne ; une photo s'agrandit au toucher, sa consigne écrite dessous.
+- **sur ordinateur** (au-delà de 720 px, recette du 26 décembre 2026, demande
+  de Thierry) : la fiche tient dans une colonne de lecture de 860 px au
+  centre, les étapes sont séparées d'un filet, et une étape illustrée met sa
+  photo en vignette de 240 px **à droite** de sa consigne, agrandie au clic.
+  Une étape sans photo garde toute la largeur. Avant, la règle du téléphone
+  donnait sur un écran de 1440 px une photo de 1340 px de large (1000 px de
+  haut pour une seule étape) : la fiche remplie de recette mesurait 11 880 px
+  de haut, 4 071 après. Le téléphone ne change pas (capture identique au pixel).
 
 Elle voit la fiche **des logements qui lui sont confiés**, à tout moment, et pas
 seulement le jour d'un ménage : une remplaçante doit pouvoir se préparer avant.
@@ -236,7 +244,9 @@ le texte et des URL signées.
    - `shared/ui.css` : 205 379 → 210 608 octets, soit 50 920 → 51 763
      compressés ;
    - `apps/menages/public.html` : 350 874 → 374 671 octets, soit 111 401 →
-     118 317 compressés.
+     118 317 compressés ; 376 288 octets (118 847 compressés) après la mise
+     en page ordinateur de la recette du 26 décembre 2026 (règle CSS seule,
+     aucun appel ni requête de plus).
    - chaque geste sur une étape : 1 appel ; l'ajout, la modification, la
      suppression et le retrait de photo font 1 à 3 requêtes, le déplacement
      2 lectures plus une écriture par étape renumérotée (2 d'ordinaire).
