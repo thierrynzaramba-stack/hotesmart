@@ -52,6 +52,17 @@ Ce que le lot **ne change pas** :
 - `api/stripe.js` (paiement par module, depuis Réglages › Abonnement) n'est **pas** touché : un hôte peut toujours y démarrer un essai de module à la main. Hors de la question t ; à traiter avec la grille (spec des offres, lot 4), ou plus tôt si Thierry le demande.
 - Le site public annonce toujours « 19 € par bien, essai gratuit 15 jours » (`index.html`) : hors de ce lot.
 
+## 4 bis. Limites connues, préexistantes, non corrigées par ce lot
+
+Relevées par la review ; sans effet tant qu'aucun abonnement de ce modèle
+n'existe en production (§3). À reprendre au lot Stripe de la grille, qui
+réécrit ce fichier.
+
+- `syncAccountBilling` ne lit pas l'erreur de la lecture de `accounts`. Si elle échoue sur un compte qui **a** un abonnement, l'alignement est sauté sans que rien le dise (le retour dit `creation_neutralisee`, ou `sans_abonnement` à l'archivage). Une lecture en échec ne peut en revanche plus mener à une création, ce que l'ancien code permettait.
+- Pour un abonnement existant, le prix est encore lu chez Stripe (`prices.list`) à chaque alignement alors qu'il ne sert plus : « aucune lecture de prix » n'est vrai que pour un compte sans abonnement. Aucun test ne l'affirme.
+- Le cas « lecture de `accounts` en échec » n'est prouvé par aucun test, seulement par lecture du code.
+- Dans `lib/billing.js`, l'ancien bloc de commentaire « STATUT : creation + increment implementes » n'est pas mis à jour, et le commentaire de la garde cite `docs/specs/spec-offres-grilles.md` sans dire qu'il vit sur la branche `offres-grilles-spec` tant qu'elle n'est pas mergée.
+
 ## 5. Tests
 
 `tests/billing-creation-neutralisee.test.js`, 7 tests, harnais de
@@ -66,8 +77,9 @@ c'est leur rôle : ils tiennent ce qui ne doit pas changer.
 ## 6. Case performance
 
 Sans objet : aucun écran, aucun endpoint d'écran, aucune donnée affichée. Le
-seul effet mesurable est en moins : un appel Stripe (`prices.list`) et jusqu'à
-deux écritures de moins à la première activation d'un logement.
+seul effet mesurable est en moins, à la première activation d'un logement :
+trois appels Stripe (`prices.list`, `customers.create`, `subscriptions.create`)
+et jusqu'à deux écritures dans `accounts`.
 
 ## 7. Guide et repères
 
