@@ -137,6 +137,25 @@ test('EN LIGNE : la fiche s’affiche (texte échappé, bloc vide absent) et res
   assert.deepEqual(ctx.caches.cles('menages-fiches-photos-v1'), ['/__fiche-photo/ph1'])
 })
 
+test('SUR ORDINATEUR, LA PHOTO PASSE EN VIGNETTE À CÔTÉ DE SA CONSIGNE (recette du 26 décembre 2026) : seule une étape illustrée en porte la marque, et le téléphone ne change pas', async () => {
+  const ctx = monter()
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  await ctx.f.montrerFiche('B1'); await souffler()
+  const etapes = [...ctx.d.querySelectorAll('#fiche-contenu .fiche-etape')]
+  assert.deepEqual(etapes.map(e => e.classList.contains('fiche-etape--photo')), [true, false],
+    'une étape sans photo garde toute la largeur')
+  // La règle elle-même : au-delà de 720 px, une colonne de lecture au centre
+  // et la vignette à droite de la consigne.
+  const m = SRC.match(/@media \(min-width: 720px\) \{([\s\S]*?)\n {4}\}/)
+  assert.ok(m, 'la règle ordinateur de la fiche')
+  assert.match(m[1], /#fiche-vue \{ max-width: 860px; margin: 0 auto; \}/)
+  assert.match(m[1], /\.fiche-etape--photo \.fiche-etape-corps \{ display: grid; grid-template-columns: minmax\(0, 1fr\) 240px;/)
+  assert.match(m[1], /\.fiche-etape--photo \.fiche-etape-corps button \{ grid-column: 2; grid-row: 1; \}/)
+  // Hors de cette règle, le téléphone garde la photo pleine largeur, au-dessus
+  // de la consigne.
+  assert.match(SRC, /\n {4}\.fiche-etape-corps button \{ padding: 0;[^}]*aspect-ratio: 4 \/ 3; \}/)
+})
+
 test('EN LIGNE, LE SERVEUR D’ABORD (constat S2) : la copie gardée ne s’affiche pas avant la réponse', async () => {
   const ctx = monter({ garde: GARDE() })
   const p = ctx.f.montrerFiche('B1')

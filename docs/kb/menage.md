@@ -5648,6 +5648,11 @@ validées par Thierry : `https://claude.ai/artifact/HJdhoxHzv5zjP5pWhLmVsH`.
   active, OU ménage non annulé qu'elle porte depuis 14 jours ou à venir ; le périmètre du
   lien, s'il est posé, borne en plus. Le planning la lit aussi et sert `fiches` (la liste
   de la carte « Fiches des logements » ; `null` sur panne, jamais une liste vide).
+- **Sur ordinateur** (au-delà de 720 px, recette du 26 décembre 2026) : colonne de 860 px
+  au centre, étapes séparées d'un filet, et la photo d'une étape en vignette de 240 px à
+  droite de sa consigne (`fiche-etape--photo`, posée seulement sur une étape illustrée).
+  La règle du téléphone (photo pleine largeur au-dessus) donnait 1000 px de haut par étape
+  sur un écran de 1440 px. Le téléphone ne change pas.
 - **Hors ligne** : la PWA garde le texte et la liste (`menages-fiches-v1`, lié à une
   empreinte du jeton) et les photos dans un cache à part (`menages-fiches-photos-v1`) que
   `apps/menages/sw.js` ne purge pas à ses mises à jour. Rien n'est gardé en aperçu.
