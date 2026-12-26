@@ -42,6 +42,11 @@ const TACHES = [
   'detection_messages', 'rattacher_menages', 'sync_menages', 'expirer_offres',
   'propositions_dues', 'relance_validation', 'tentatives_bloquees',
   'purge_tentatives',
+  // ⚠ AJOUTEE LE 27 DECEMBRE 2026 (lot 2 du chantier fiches menage) : les
+  // photos de controle de fin de menage de plus de six mois (decision D8). Une
+  // fois par jour, marqueur `purge-controles` pose apres le travail. Juste
+  // apres l'autre purge quotidienne : meme nature, meme cadence.
+  'purge_controles',
   // ⚠ AJOUTEE LE 7 DECEMBRE 2026 (sous-lot 4d, etape 2) : le retour seul des
   // evenements a date fixe, une fois par jour de Paris. JUSTE AVANT le pilote,
   // et c'est voulu : l'edition creee le matin est tarifee dans le meme passage.

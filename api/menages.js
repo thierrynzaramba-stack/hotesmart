@@ -37,6 +37,7 @@ const { ratioProprete } = require('../lib/stats-avis')
 const abonnementsPrestataires = require('../lib/push/abonnements-prestataires')
 const { adressePublique } = require('../lib/adresse-publique')
 const fiche = require('../lib/cleaning/fiche')
+const controle = require('../lib/cleaning/controle')
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -80,12 +81,16 @@ module.exports = async function handler(req, res) {
     if (action === 'note') return await ecrireNote(req, res)
     if (action === 'reglages_lien') return await ecrireReglagesLien(req, res)
     if (ACTIONS_FICHE.includes(action)) return await ecrireFiche(req, res, action)
+    if (ACTIONS_CONTROLE.includes(action)) return await ecrireControle(req, res, action)
     return await reassigner(req, res)
   }
   if (req.method !== 'GET') return res.status(405).json({ error: 'Méthode non autorisée' })
   // La fiche ménage d'UN logement (spec fiches ménage §3) : lue à l'ouverture
   // du volet « Fiches », jamais au chargement du planning.
   if (req.query && req.query.action === 'fiche') return await lireFicheHote(req, res)
+  // Le contrôle RENDU d'un ménage (spec fiches ménage §4.4) : lu à l'ouverture
+  // de sa fiche, jamais au chargement du planning (qui ne porte que la marque).
+  if (req.query && req.query.action === 'controle_menage') return await lireControleMenage(req, res)
   const t = chrono()
 
   // ===== DROITS =====
@@ -966,8 +971,16 @@ async function gardeFiche (req, res, niveau, propertyId) {
 async function lireFicheHote (req, res) {
   const g = await gardeFiche(req, res, 'read', req.query.bien)
   if (!g) return
-  const r = await fiche.lireFiche(supabase, { userId: g.userId, propertyId: g.ref })
-  return repondreFiche(res, r, { ok: true, bien: g.ref, rubriques: r.rubriques })
+  // Les réglages du CONTRÔLE (lot 2) se lisent avec la fiche, en parallèle :
+  // un écran, un appel. ⚠ Leur panne ne fait pas tomber la fiche — elle rend
+  // `controle: null`, et l'écran dit « contrôle indisponible » au lieu de
+  // proposer des réglages vides qu'il écraserait.
+  const [r, c] = await Promise.all([
+    fiche.lireFiche(supabase, { userId: g.userId, propertyId: g.ref }),
+    controle.lireControle(supabase, { userId: g.userId, propertyId: g.ref })
+      .catch(() => ({ panne: true }))
+  ])
+  return repondreFiche(res, r, { ok: true, bien: g.ref, rubriques: r.rubriques, controle: c.ok ? c.blocs : null })
 }
 
 // La photo arrive comme la page l'envoie : une adresse `data:image/jpeg;base64,`
@@ -1016,6 +1029,112 @@ async function ecrireFiche (req, res, action) {
   }
   const r = await fiche.deplacerEtape(supabase, { ...base, etapeId, sens: corps.sens })
   return repondreFiche(res, r, { ok: true, ordre: r.ordre })
+}
+
+// ===== LE CONTRÔLE DE FIN DE MÉNAGE (lot 2 du chantier fiches ménage) =====
+// Spec docs/specs/spec-fiches-menage.md §4, décisions D14 à D17 de Thierry.
+// Les RÉGLAGES (fréquence d'un bloc, forme d'une étape, points ajoutés) suivent
+// les gardes de la fiche : session, `menages: write` (compte délégué accepté),
+// périmètre, bien existant. Les lignes viennent toujours de la base : une
+// étape d'un autre logement ou d'un autre compte est introuvable.
+const ACTIONS_CONTROLE = ['controle_frequence', 'controle_etape', 'controle_point_ajouter',
+  'controle_point_modifier', 'controle_point_photo', 'controle_point_photo_retirer',
+  'controle_point_retirer', 'controle_point_deplacer']
+const STATUT_REFUS_CONTROLE = {
+  rubrique: 400, frequence: 400, forme: 400, etape: 400, point: 400, libelle_vide: 400,
+  libelle_trop_long: 400, modele: 400, type: 400, taille: 413, trop_de_points: 409,
+  introuvable: 404, conflit: 409, sens: 400, menage: 400, bien: 404
+}
+const MESSAGE_REFUS_CONTROLE = {
+  rubrique: 'Rubrique inconnue',
+  frequence: 'Fréquence inconnue',
+  forme: 'Forme de contrôle inconnue',
+  etape: 'Étape invalide',
+  point: 'Point invalide',
+  libelle_vide: 'Un point de contrôle a besoin d’un texte',
+  libelle_trop_long: 'Texte trop long',
+  modele: 'Une photo modèle ne va qu’avec un point « Photo »',
+  type: 'Seul le JPEG est accepté',
+  taille: 'Image trop lourde (2 Mo max)',
+  trop_de_points: `${controle.POINTS_MAX} points de contrôle au plus par bloc`,
+  introuvable: 'Introuvable',
+  conflit: 'Le point a changé entre-temps : rechargez la fiche',
+  sens: 'Sens invalide',
+  menage: 'Ménage invalide',
+  bien: 'Logement introuvable'
+}
+function repondreControle (res, r, corps) {
+  if (r.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
+  if (r.refus) {
+    return res.status(STATUT_REFUS_CONTROLE[r.refus] || 400)
+      .json({ error: MESSAGE_REFUS_CONTROLE[r.refus] || 'Demande refusée', code: r.refus })
+  }
+  return res.status(200).json(corps)
+}
+
+async function ecrireControle (req, res, action) {
+  const corps = req.body || {}
+  const g = await gardeFiche(req, res, 'write', corps.property_id)
+  if (!g) return
+  const base = { userId: g.userId, propertyId: g.ref, par: g.appelant }
+  const pointId = corps.point_id
+  if (action === 'controle_frequence') {
+    const r = await controle.ecrireFrequence(supabase, { ...base, rubrique: corps.rubrique, frequence: corps.frequence })
+    return repondreControle(res, r, { ok: true, frequence: r.frequence })
+  }
+  if (action === 'controle_etape') {
+    const r = await controle.formeEtape(supabase, { ...base, etapeId: corps.etape_id, forme: corps.forme })
+    return repondreControle(res, r, { ok: true, forme: r.forme })
+  }
+  if (action === 'controle_point_ajouter') {
+    // Photo modèle FACULTATIVE, et seulement pour un point « Photo ».
+    const avec = corps.data != null && corps.data !== ''
+    const octets = avec ? octetsDe(corps.data) : null
+    if (avec && !octets) return res.status(400).json({ error: 'Photo illisible', code: 'type' })
+    const r = await controle.ajouterPoint(supabase, { ...base, rubrique: corps.rubrique, libelle: corps.libelle, forme: corps.forme, octets })
+    return repondreControle(res, r, { ok: true, point: r.point })
+  }
+  if (action === 'controle_point_modifier') {
+    const r = await controle.modifierPoint(supabase, { ...base, pointId, libelle: corps.libelle, forme: corps.forme })
+    return repondreControle(res, r, { ok: true, point: r.point })
+  }
+  if (action === 'controle_point_photo') {
+    const octets = octetsDe(corps.data)
+    if (!octets) return res.status(400).json({ error: 'Photo requise', code: 'type' })
+    const r = await controle.photoPoint(supabase, { ...base, pointId, octets })
+    return repondreControle(res, r, { ok: true, modele: r.modele })
+  }
+  if (action === 'controle_point_photo_retirer') {
+    const r = await controle.retirerPhotoPoint(supabase, { ...base, pointId })
+    return repondreControle(res, r, { ok: true })
+  }
+  if (action === 'controle_point_retirer') {
+    const r = await controle.supprimerPoint(supabase, { ...base, pointId })
+    return repondreControle(res, r, { ok: true })
+  }
+  const r = await controle.deplacerPoint(supabase, { ...base, pointId, sens: corps.sens })
+  return repondreControle(res, r, { ok: true, ordre: r.ordre })
+}
+
+// Le contrôle RENDU d'un ménage, pour sa fiche (§4.4). Le ménage est désigné
+// par sa clé (bien, réservation, jour), relu dans le COMPTE : une clé d'un
+// autre compte ne trouve rien.
+async function lireControleMenage (req, res) {
+  const q = req.query || {}
+  const g = await gardeFiche(req, res, 'read', q.bien)
+  if (!g) return
+  const booking = String(q.booking || '').trim()
+  const jour = String(q.jour || '').trim()
+  if (!booking || booking.length > 128 || !/^\d{4}-\d{2}-\d{2}$/.test(jour)) {
+    return res.status(400).json({ error: 'Ménage requis', code: 'menage' })
+  }
+  const { data: m, error } = await supabase.from('menages').select('id')
+    .eq('user_id', g.userId).eq('property_id', g.ref).eq('booking_id', booking)
+    .eq('departure_date', jour).maybeSingle()
+  if (error) return res.status(503).json({ error: 'Service temporairement indisponible' })
+  if (!m) return res.status(200).json({ ok: true, blocs: [] })
+  const r = await controle.lireReponses(supabase, { userId: g.userId, menageId: m.id })
+  return repondreControle(res, r, { ok: true, blocs: r.blocs })
 }
 
 // ===== LA NOTE POUR LA PRESTATAIRE (fiche menage V5, etape 3) =====

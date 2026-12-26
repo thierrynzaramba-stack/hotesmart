@@ -95,7 +95,8 @@ test('LE TEST QUI COMPTE : le tableau vient du serveur, et « Enregistrer » ren
   assert.equal(e.$('n-quand').hidden, false)
   assert.equal(e.$('n-calme').hidden, false)
   const lignes = e.w.document.querySelectorAll('#n-tableau tbody tr:not(.n-groupe)')
-  assert.equal(lignes.length, 16, 'les seize événements')
+  // Dix-sept depuis le 27 décembre 2026 : « Contrôle de fin de ménage fait » (D9).
+  assert.equal(lignes.length, 17, 'les dix-sept événements')
   assert.equal(e.w.document.querySelectorAll('#n-tableau tr.n-groupe').length, 5)
   // Les défauts de Q23, tels que l'écran les montre.
   assert.equal(e.caseDe('avis', 'push').checked, true)

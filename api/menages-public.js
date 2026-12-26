@@ -44,6 +44,7 @@ const { validerRegle, remplacerRegles,
 const { apresChangementDeRegles, unBienDElle } = require('../lib/cleaning/apres-changement-regles')
 const { adressePublique } = require('../lib/adresse-publique')
 const fiche = require('../lib/cleaning/fiche')
+const controle = require('../lib/cleaning/controle')
 // ⚠ LE MEME PLAFOND QUE `api/disponibilites.js`, et pour la meme raison : l'ecran
 // regle jusqu'a un an devant. Une plage au-dela n'est pas un conge, c'est une
 // saisie qui a derape — et surtout une ligne que l'ecran ne montrera jamais,
@@ -526,6 +527,13 @@ module.exports = async function handler(req, res) {
       })
     }
 
+    // ─── Le contrôle de fin de ménage (lot 2 du chantier fiches ménage) ────
+    // Ouvrir (le tirage, fait ici s'il manque), envoyer une photo, valider —
+    // valider MARQUE le ménage fait, par le même writer que `markDone`.
+    if (action === 'controleOuvrir' || action === 'controlePhoto' || action === 'controleValider') {
+      return await gesteControle(req, res, token, action)
+    }
+
     // --- markDone : nouveau, avec table menage_done + garde-fous ---
     if (action === 'markDone') {
       if (!booking_id || !property_id || !departure_date) {
@@ -580,6 +588,25 @@ module.exports = async function handler(req, res) {
           return res.status(403).json({ error: droit.motif === 'offre'
             ? 'Acceptez d\'abord ce ménage'
             : 'Ce ménage ne vous est pas attribué' })
+        }
+
+        // ⚠ UN CONTRÔLE DEMANDÉ SE REND AVANT LE « FAIT » (décision D4 de
+        // Thierry, spec fiches ménage §4.3). Le tirage se fait ici s'il manque :
+        // un `markDone` direct — ancienne version de l'app, appel à la main —
+        // ne contourne pas le contrôle. 409 : l'app ouvre l'étape « Contrôle ».
+        // Une panne coupe en 503 (l'action reste dans la file hors ligne) :
+        // ne pas savoir n'est pas « rien de demandé ».
+        const { data: mCtl, error: eCtl } = await supabase.from('menages')
+          .select('id, property_id, departure_date').eq('user_id', userId)
+          .eq('property_id', String(property_id)).eq('booking_id', String(booking_id))
+          .eq('departure_date', departure_date).maybeSingle()
+        if (eCtl) return res.status(503).json({ error: 'Service temporairement indisponible' })
+        if (mCtl) {
+          const ctl = await controle.controleDuMenage(supabase, { userId, menage: mCtl, aujourdhui: todayStr })
+          if (!ctl.ok) return res.status(503).json({ error: 'Service temporairement indisponible' })
+          if (ctl.attente.length) {
+            return res.status(409).json({ error: 'Contrôle de fin de ménage à faire', controle: true, code: 'controle' })
+          }
         }
 
         // ⚠ LE WRITER PARTAGE (lib/cleaning/menage-fait) : la PWA et l'ecran
@@ -1204,9 +1231,43 @@ module.exports = async function handler(req, res) {
       aPrendre = (aPrendre || []).filter(m => !biensEpuises.has(String(m.propId || m.property_id)))
     }
 
+    // ─── LE CONTRÔLE DE FIN DE MÉNAGE QUI L'ATTEND (lot 2, spec §4.2-4.3) ───
+    // Pour SES ménages du jour ou en retard, pas encore faits : le tirage (fait
+    // ici à la première lecture du jour, une fois) et, quand un bloc est
+    // demandé, ses lignes — pour que l'étape « Contrôle » s'ouvre aussi SANS
+    // RÉSEAU dans le logement. ⚠ L'app ne le montre qu'au « Fait » (la
+    // prestataire ne doit pas savoir d'avance qu'elle sera contrôlée).
+    // `null` = on ne sait pas (panne) : l'app redemandera au « Fait ».
+    let controles = {}
+    try {
+      const aujourd = todayInParis()
+      const faitsCles = new Set(doneList.map(d => `${String(d.property_id)}|${String(d.booking_id)}|${String(d.departure_date).slice(0, 10)}`))
+      const aControler = menagesAssignes.filter(m => String(m.provider_id || '') === String(profilPresta.id) &&
+        m.status !== 'cancelled' && String(m.departure_date).slice(0, 10) <= aujourd &&
+        !faitsCles.has(`${String(m.property_id)}|${String(m.booking_id)}|${String(m.departure_date).slice(0, 10)}`))
+        .slice(0, 10)
+      if (aControler.length) {
+        const t = await controle.tirerControles(supabase, { userId, menages: aControler, aujourdhui: aujourd })
+        if (!t.ok) controles = null
+        else {
+          for (const m of aControler) {
+            const attente = controle.blocsEnAttente(t.tirages.get(String(m.id)))
+            if (!attente.length) continue
+            const l = await controle.lignesDuControle(supabase, { userId, propertyId: m.property_id, menageId: m.id, rubriques: attente })
+            if (!l.ok) { controles = null; break }
+            if (l.blocs.length) controles[`${String(m.property_id)}|${String(m.booking_id)}|${String(m.departure_date).slice(0, 10)}`] = { attente, blocs: l.blocs }
+          }
+        }
+      }
+    } catch (eCtl) {
+      console.error('[menages-public] controles illisibles :', eCtl && eCtl.message)
+      controles = null
+    }
+
     const push = etatPush(await pushLu)
     const confies = await confiesLu
     return res.json({
+      controles,
       push,
       bookings: allBookings, label: tokenData.label,
       // Les menages que personne ne porte, sur ses biens. Voir le bloc plus haut
@@ -1912,6 +1973,129 @@ const JOURS_PASSES_FICHE = 14
 function jourMoins (iso, n) {
   const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - n)
   return d.toISOString().slice(0, 10)
+}
+
+// ─── LE CONTRÔLE DE FIN DE MÉNAGE (lot 2 du chantier fiches ménage) ──────────
+// Spec docs/specs/spec-fiches-menage.md §4, décisions D14 à D17 de Thierry.
+// ⚠ LES GARDES DU « FAIT », À L'IDENTIQUE : jeton, profil actif, ménage à elle
+// (ou périmètre du lien quand le ménage n'existe pas encore), jamais un ménage
+// futur. Le contrôle est rattaché au MÉNAGE (`menages.id`), relu dans le compte.
+const STATUT_REFUS_CONTROLE = {
+  ligne: 400, type: 400, taille: 413, introuvable: 404, forme: 400,
+  non_demande: 409, deja_valide: 409, reponses_incompletes: 409, photo_manquante: 409
+}
+const MESSAGE_REFUS_CONTROLE = {
+  ligne: 'Ligne de contrôle invalide',
+  type: 'Seul le JPEG est accepté',
+  taille: 'Image trop lourde (2 Mo max)',
+  introuvable: 'Cette ligne de contrôle n’existe plus',
+  forme: 'Cette ligne ne demande pas de photo',
+  non_demande: 'Aucun contrôle n’est demandé sur ce ménage',
+  deja_valide: 'Le contrôle de ce ménage est déjà rendu',
+  reponses_incompletes: 'Répondez à chaque ligne : Fait ou Pas fait',
+  photo_manquante: 'Il manque une photo de contrôle'
+}
+function refuserControle (res, r) {
+  if (r.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
+  return res.status(STATUT_REFUS_CONTROLE[r.refus] || 400).json({
+    error: MESSAGE_REFUS_CONTROLE[r.refus] || 'Demande refusée', code: r.refus,
+    ...(r.manquantes ? { manquantes: r.manquantes } : {}),
+    ...(r.photosManquantes ? { photos_manquantes: r.photosManquantes } : {})
+  })
+}
+
+async function porteuseDuMenage (res, token, corps) {
+  const { booking_id, property_id, departure_date } = corps || {}
+  if (!booking_id || !property_id || !departure_date) {
+    res.status(400).json({ error: 'Champs requis manquants (booking_id, property_id, departure_date)' }); return null
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(departure_date))) {
+    res.status(400).json({ error: 'Format departure_date invalide, attendu YYYY-MM-DD' }); return null
+  }
+  const aujourd = todayInParis()
+  if (departure_date > aujourd) {
+    res.status(400).json({ error: 'Impossible de contrôler un ménage futur.' }); return null
+  }
+  const { data: tokenData, error: errTok } = await supabase
+    .from('public_tokens').select('user_id').eq('token', token).maybeSingle()
+  if (errTok) { res.status(503).json({ error: 'Service temporairement indisponible' }); return null }
+  if (!tokenData) { res.status(401).json({ error: 'Token invalide' }); return null }
+  const userId = tokenData.user_id
+  const droit = await menageDeCePorteur(userId, token, {
+    propertyId: property_id, bookingId: booking_id, departureDate: departure_date })
+  if (droit.erreur) { res.status(503).json({ error: 'Service temporairement indisponible' }); return null }
+  if (droit.refus) { refuserPorteur(res, droit.refus); return null }
+  if (droit.autorise === 'perimetre') {
+    const p = await bienDansLePerimetre(userId, token, property_id)
+    if (p.erreur) { res.status(503).json({ error: 'Service temporairement indisponible' }); return null }
+    if (!p.autorise) { res.status(403).json({ error: 'Ce ménage ne vous est pas attribué' }); return null }
+  } else if (!droit.autorise) {
+    res.status(403).json({ error: droit.motif === 'offre' ? 'Acceptez d\'abord ce ménage' : 'Ce ménage ne vous est pas attribué' })
+    return null
+  }
+  const porteur = await profilActifDuJeton(userId, token)
+  if (porteur.statut) { refuserPorteur(res, porteur.statut); return null }
+  const { data: menage, error: errMen } = await supabase.from('menages')
+    .select('id, property_id, booking_id, departure_date').eq('user_id', userId)
+    .eq('property_id', String(property_id)).eq('booking_id', String(booking_id))
+    .eq('departure_date', departure_date).maybeSingle()
+  if (errMen) { res.status(503).json({ error: 'Service temporairement indisponible' }); return null }
+  return { userId, profil: porteur.profil, menage: menage || null, aujourd }
+}
+
+async function gesteControle (req, res, token, action) {
+  const corps = req.body || {}
+  const p = await porteuseDuMenage(res, token, corps)
+  if (!p) return
+  const { userId, profil, menage, aujourd } = p
+
+  if (action === 'controleOuvrir') {
+    // Sans ligne `menages`, aucun contrôle ne peut être rattaché : rien n'est demandé.
+    if (!menage) return res.json({ success: true, controle: { attente: [], blocs: [] } })
+    const r = await controle.controleDuMenage(supabase, { userId, menage, aujourdhui: aujourd })
+    if (!r.ok) return refuserControle(res, r)
+    return res.json({ success: true, controle: { attente: r.attente, blocs: r.blocs } })
+  }
+
+  if (action === 'controlePhoto') {
+    if (!menage) return refuserControle(res, { refus: 'non_demande' })
+    const brut = typeof corps.data === 'string' ? corps.data : ''
+    const octets = brut ? Buffer.from(brut.replace(/^data:image\/jpeg;base64,/, ''), 'base64') : null
+    if (!octets || !octets.length) return refuserControle(res, { refus: 'type' })
+    const r = await controle.photoReponse(supabase, { userId, menage, ligneId: corps.ligne_id, octets, providerId: profil.id })
+    if (!r.ok) return refuserControle(res, r)
+    return res.json({ success: true, photo: r.photo })
+  }
+
+  // controleValider : le contrôle rendu, PUIS le ménage marqué fait — par le
+  // MÊME writer que `markDone`. ⚠ Idempotent de bout en bout : la file hors
+  // ligne rejoue ; un contrôle déjà rendu répond `deja`, et `marquerFait` ne
+  // duplique rien.
+  let v = { ok: true, rien: true, pasFait: 0 }
+  if (menage) {
+    v = await controle.validerControle(supabase, { userId, menage, reponses: corps.reponses, providerId: profil.id })
+    if (!v.ok) return refuserControle(res, v)
+  }
+  const fait = await marquerFait(supabase, {
+    userId, propertyId: corps.property_id, bookingId: corps.booking_id,
+    departureDate: corps.departure_date, parToken: token, majStatut: true
+  })
+  if (!fait.ok) {
+    console.error('[Controle] Erreur insert menage_done:', fait.message)
+    return res.status(500).json({ error: 'Erreur enregistrement menage' })
+  }
+  // D9 : l'hôte choisit d'être prévenu. Une fois : seulement quand CE geste a
+  // rendu le contrôle (ni `deja`, ni `rien`). Ne lève jamais, et ATTENDUE avant
+  // la réponse (une fonction serverless peut être coupée après).
+  if (!v.rien && !v.deja) {
+    await require('../lib/notifications/evenements-menages').notifierControleFait({
+      compte: userId, propertyId: String(corps.property_id), jour: corps.departure_date,
+      prestataire: profil.first_name || null, pasFait: v.pasFait || 0, db: supabase
+    })
+  }
+  console.log(`[Controle] ${corps.property_id} booking ${corps.booking_id} dep ${corps.departure_date} rendu` +
+              (v.pasFait ? ` (${v.pasFait} pas fait)` : '') + (fait.statutMaj ? ' -> ready' : ''))
+  return res.json({ success: true, pas_fait: v.pasFait || 0 })
 }
 
 async function ficheDuLogement (req, res, token) {

@@ -129,6 +129,7 @@ const { checkMessageVolume, checkEventProduction, checkTableGrowth } = require('
 const { checkOverbooking } = require('../lib/cron-overbooking')
 const { dispatchBookingChanges } = require('../lib/booking-changes-dispatch')
 const { purgerSiDue } = require('../lib/cron-purge-tentatives')
+const { purgerPhotosSiDue: purgerPhotosDeControle } = require('../lib/cleaning/controle')
 const { rattraperBloquees } = require('../lib/moteur-creation')
 const { piloterLesBiens } = require('../lib/pilote-quotidien')
 const { releverSiDu: releverComparables, PLAFOND_RELEVE_90J_USD } = require('../lib/marche/comparables-releves')
@@ -614,6 +615,24 @@ module.exports = async function handler(req, res) {
     catch (err) {
       console.error('[Cron] Erreur purge tentatives:', err.message)
       results.errors.push({ context: 'purge_tentatives', error: err.message })
+    }
+
+    // 4duodecies-b. LES PHOTOS DE CONTROLE DE FIN DE MENAGE DE PLUS DE SIX MOIS
+    // (decision D8 de Thierry, spec-fiches-menage.md §4.4). Le fichier est
+    // efface, la reponse reste marquee « photo effacee ». Cadence quotidienne :
+    // le module porte son marqueur cron_logs `purge-controles`, pose APRES le
+    // travail (une purge ratee repart au passage suivant).
+    try {
+      await chrono.mesure('purge_controles', async () => {
+        const bilanCtl = await purgerPhotosDeControle(supabase)
+        // Le module ne lève pas : sa panne se dit ici, pour qu'elle se voie.
+        if (bilanCtl && bilanCtl.panne) throw new Error('purge des photos de controle en panne')
+        results.totalPhotosControleEffacees = bilanCtl?.effacees || 0
+      })
+    }
+    catch (err) {
+      console.error('[Cron] Erreur purge photos de controle:', err.message)
+      results.errors.push({ context: 'purge_controles', error: err.message })
     }
 
     // 4terdecies-a. LE RETOUR SEUL DES EVENEMENTS A DATE FIXE (sous-lot 4d,
