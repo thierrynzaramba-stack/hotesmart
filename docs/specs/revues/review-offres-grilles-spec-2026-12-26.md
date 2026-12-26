@@ -92,7 +92,27 @@ dettes 5, 188, 193, 195 ; décision Q7 ; gardes de l'espace fondateur et
 précédent du CA ; les huit points de performance répondus ; aucune branche
 « staging » ; guide et repères « sans objet ».
 
-## Relecture des correctifs
+## Relecture des correctifs (dernière review)
 
-Six constats de sécurité : une seule relecture, limitée au diff des correctifs
-(règle « une review par commit »). Résultat en fin de fichier.
+Agent distinct, lecture seule. Arbre `/home/claude/hs-offres`, branche
+`offres-grilles-spec`, plage
+`cbb55aee8cec077c256d4e3418ef43856c7429b7..de74f0129ecc4f2075c1b06725ffea0b0c3b3eff`,
+deux fichiers (la spec et cette trace). Relevé par le fil, pas mot pour mot.
+
+- **S1 à S6 : fermés**, S1 avec une réserve (défaut 1 ci-dessous). **Aucun constat de sécurité nouveau.**
+- **Affirmations sur le code : aucune fausse** (inscription sans ligne `accounts`, `is_beta` jamais écrit à vrai, `api/grok.js`, règles d'écriture de `properties` et `profiles`, `index.html`, script des prix, `pages/login.html`).
+
+| # | Constat | Suite donnée (sans nouvelle review) |
+|---|---|---|
+| Défaut 1 | Le lot 0 ne faisait qu'« inventorier » `properties` et `profiles` ; aucun lot ne portait leur fermeture, et les lots 4 et 5 n'en dépendaient pas. | **Corrigé** : §3.3, le lot 0 ferme nommément ; lots 4 et 5 bloqués par le lot 0. |
+| Défaut 2 | §9 renvoyait encore au « lot 3 » pour le guide §36. | **Corrigé** : lot 4, et lot 5 pour ses écrans. |
+| Défaut 3 | Qui reçoit une ligne de compte (membres invités) : tranché en §4.2, différent en M3, posé nulle part. | **Posé** : question ac ; §4.2 marqué proposition ; M3 aligné. |
+| Mineur 1 | `api/grok.js` ne passe pas par la garde qui rend le compte. | **Dit** en §4.3. |
+| Mineur 2 | Un membre qui a le droit `reglages` en écriture écrit aussi `properties`. | **Corrigé** : §3.3. |
+| Mineur 3 | Le mois de Paris affirmé en §4.4 alors que w le pose. | **Corrigé** : marqué proposition. |
+| Mineur 4 | Le lot 0 entier bloqué par t. | **Corrigé** : t ne bloque que la neutralisation. |
+| Mineur 5 | La question k ne bloque aucun lot. | **Dit**. |
+| Mineur 6 | Relevés payants d'un compte qui quitte le Pro. | **Ajouté** à la question r. |
+
+Ces correctifs ne sont pas relus : la règle du dépôt arrête là (une review,
+puis une seule relecture des correctifs de sécurité).

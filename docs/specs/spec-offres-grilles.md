@@ -133,11 +133,11 @@ d'**écriture** ouverte au titulaire (`accounts_write`, `subscriptions_write` :
 - Si la base de production est conforme aux migrations, un titulaire peut écrire lui-même `is_beta = true` sur son compte, ou une ligne `subscriptions` « active », **sans passer par le serveur**.
 - Il peut aussi y écrire `stripe_customer_id` et `stripe_subscription_id`, que le serveur utilise ensuite avec sa clé (alignement de la quantité, ouverture du portail). Ces identifiants ne se devinent pas : risque faible, mais le serveur agit sur une valeur qu'il n'a pas écrite.
 - Un second commentaire dit « non falsifiable » à tort : `components/onboarding-banner.js`.
-- Aucune écriture de ces deux tables depuis `pages`, `apps`, `shared` ou `components` : les fermer ne casse aucun écran connu.
+- Aucune écriture de ces deux tables depuis `pages`, `apps`, `shared` ou `components` : fermer **ces deux-là** ne casse aucun écran connu. Ce n'est pas établi pour `properties` ni `profiles`.
 - **Non mesuré en base** : ni les règles réellement en place, ni d'éventuels droits par colonne.
 
 **Le même défaut vaut pour ce que le contrôle va lire.** Dans les migrations,
-le titulaire écrit aussi directement `properties` (toutes colonnes, donc
+le titulaire — et tout membre qui a le droit `reglages` en écriture — écrit aussi directement `properties` (toutes colonnes, donc
 `active_at` et l'archivage : la quantité du Pro et la limite de logements) et
 `profiles` (donc un membre d'équipe sans passer par `api/membres.js`).
 
@@ -151,6 +151,13 @@ ou une quantité gardés** (`properties`, `profiles`, `profile_permissions`).
 Règle posée pour la suite : **un geste gardé passe par un endpoint, ou la
 règle d'accès de sa table est fermée au navigateur.** Sans cela, le point de
 contrôle unique se contourne par une écriture directe en base.
+
+Le lot 0 **ferme** aussi, nommément, l'écriture directe de ce qui fixe une
+quantité ou un droit : l'activation et l'archivage d'un logement
+(`properties`), l'ajout d'un membre (`profiles`, `profile_permissions`) —
+soit par la règle d'accès, soit en faisant passer le geste par son endpoint,
+après inventaire des écrans qui écrivent ces tables. Les lots 4 et 5 ne
+démarrent pas sans lui.
 
 ---
 
@@ -179,7 +186,7 @@ seulement », `tarif_droits` sort de la grille et devient un contenu commun.
 - **`comptes_offres_journal`** : chaque changement (inscription, passage à une offre, retour au Gratuit, bascule de grille) avec la date, l'ancien et le nouvel état, et qui l'a déclenché (hôte, Stripe, fondateur). Jamais modifié.
 - Un compte **sans ligne** n'a droit à rien de payant : l'absence n'est jamais lue comme « tout inclus ».
 - Les comptes existants reçoivent leur ligne par la migration du lot 1 (question h).
-- **Ce qu'est « un compte »** : aujourd'hui chaque utilisateur créé a le sien, membres invités compris (spec-super-admin, A9). La ligne est posée pour le **titulaire d'un compte qui a au moins un logement ou qui s'est inscrit lui-même** ; ce que le compteur du fondateur compte est précisé au lot 1, après lecture de la création d'un membre dans `api/membres.js` (non lue ici).
+- **Ce qu'est « un compte »** : aujourd'hui chaque utilisateur créé a le sien, membres invités compris (spec-super-admin, A9). La ligne est posée pour le **titulaire d'un compte qui a au moins un logement ou qui s'est inscrit lui-même** ; ce que le compteur du fondateur compte est précisé au lot 1, après lecture de la création d'un membre dans `api/membres.js` (non lue ici). C'est une **proposition** : question ac.
 
 ### 4.3 Le point de contrôle serveur unique
 
@@ -193,7 +200,7 @@ verifier(compte, cle, { consommer })
   → { ok: false, motif: 'indisponible' }                  // lecture en panne
 ```
 
-- **Le compte vérifié est celui que rend la garde d'accès** (`accountUserId`), jamais un champ de la requête.
+- **Le compte vérifié est celui que rend la garde d'accès** (`accountUserId`), jamais un champ de la requête. `api/grok.js` ne passe pas par cette garde et retombe sur l'identité de l'appelant : le lot qui y pose le contrôle dit sur quel compte le quota est compté.
 - **Un endpoint refuse en 403**, avec le motif. Jamais un 200 vide, jamais un refus de validation à la place.
 - **La lecture du fondateur** (compte d'un hôte en lecture seule) ne consomme jamais de quota.
 - **Une lecture en panne refuse** (`indisponible`), elle n'ouvre pas. Exception à trancher : question l.
@@ -223,7 +230,7 @@ l'offre **et** le membre doit avoir le droit.
 
 ### 4.4 Les quotas, comptés par compte
 
-- **`quotas_consommes`** : compte, clé, période, compteur. Période = le mois (`2027-01`, **jour de Paris**) ou `une_fois`.
+- **`quotas_consommes`** : compte, clé, période, compteur. Période = le mois ou `une_fois`. Mois civil à l'heure de Paris : **proposition**, question w.
 - **On réserve à l'entrée, on libère à l'échec.** Réserver est une seule opération en base : « ajoute 1 si le compteur est sous le plafond », qui répond oui ou non. Deux gestes simultanés ne peuvent pas dépasser le plafond.
 - Un geste long (une vente en direct : la création, puis le paiement du voyageur plus tard) **réserve à la création**. Sans cela, un compte à 2 sur 3 ouvrirait dix ventes en parallèle et le voyageur aurait payé avant le refus. La réservation est rendue si la vente est abandonnée ou expire.
 - Le dépôt fait déjà ainsi pour les appels payants des comparables (`api/marche-comparables.js`).
@@ -322,7 +329,7 @@ pas depuis l'application installée » : conservé (question q).
 
 ---
 
-## 6. Points ouverts (a à ab) — à trancher par Thierry, un par un
+## 6. Points ouverts (a à ac) — à trancher par Thierry, un par un
 
 Ce fil ne tranche aucun de ces points.
 
@@ -345,14 +352,14 @@ Ce fil ne tranche aucun de ces points.
 | **h** | Les comptes actuels, en bêta ou non (répartition non mesurée) : sur quelle offre de la grille n° 1 entrent-ils, et paient-ils ? |
 | **i** | L'essai gratuit de 15 jours (modèles A et B) disparaît-il, le Gratuit en tenant lieu ? |
 | **j** | La signature « — propulsé par GuestFlow » sur les messages des comptes sans abonnement : gardée en Gratuit, ou retirée ? |
-| **k** | Créer une grille : par une migration relue (proposition), ou par un écran du fondateur ? |
+| **k** | Créer une grille : par une migration relue (proposition), ou par un écran du fondateur ? Ne bloque aucun lot : la grille n° 1 se crée par migration dans les deux cas. |
 | **l** | Lecture de l'offre en panne : tout refuser (proposition), ou laisser passer le socle commun aux trois offres ? |
 | **m** | « 3 offertes, une seule fois » : après un passage en Starter puis un retour au Gratuit, le compteur repart-il de zéro ? (Proposition : non.) |
 | **n** | À l'inscription en Gratuit : l'hôte accepte-t-il les CGV (case et version enregistrée), ou seulement au passage au payant ? Question pour l'avocat aussi. |
 | **o** | Nouvelle version des CGV : les abonnés en place doivent-ils la ré-accepter, et que se passe-t-il s'ils ne le font pas ? Question pour l'avocat. |
 | **p** | Pro : un logement ajouté en cours de mois est-il facturé au prorata tout de suite ? Un logement retiré donne-t-il un avoir ? (Aujourd'hui : prorata à l'ajout, rien au retrait.) |
 | **q** | Passer à une offre payante depuis l'application installée (Android) : toujours renvoyé vers le navigateur ? |
-| **r** | Retour d'une offre payante au Gratuit (arrêt, impayé) : que deviennent les membres de l'équipe, les codes automatiques et les prix automatiques au-delà de 2 mois déjà en place ? |
+| **r** | Retour d'une offre payante au Gratuit (arrêt, impayé) : que deviennent les membres de l'équipe, les codes automatiques, les prix automatiques au-delà de 2 mois déjà en place, et les relevés payants des comparables ? |
 | **s** | Paiement en échec : combien de temps le compte garde-t-il son offre avant de revenir au Gratuit ? |
 | **t** | Le modèle B (19 / 15 / 10 par logement, essai de 15 jours) s'applique aujourd'hui à tout nouvel inscrit qui active un logement. Le neutraliser tout de suite, dans le lot 0, sans attendre la grille ? |
 | **u** | Un hôte de 1 ou 2 logements peut-il prendre le Pro (équipe, comparables) ? Un Pro qui redescend à 2 logements reste-t-il à 49 € ? |
@@ -363,6 +370,7 @@ Ce fil ne tranche aucun de ces points.
 | **z** | Un compte Gratuit n'a pas de renouvellement : à quelle date une nouvelle grille s'applique-t-elle à lui ? |
 | **aa** | Le nombre de comptes par grille : lu en direct à l'ouverture de ta page (proposition, §5.1), ou calculé une fois par jour comme les autres statistiques ? |
 | **ab** | Le plan de lancement du 23 décembre prévoit « 50 comptes gratuits ». Faut-il une limite technique des inscriptions, ou le suis-tu à la main avec le compteur ? (D10 exclut un plafond par grille.) |
+| **ac** | Un membre invité a aujourd'hui son propre compte, vide. Compte-t-il dans le nombre de comptes par grille ? (Proposition : non — seuls les comptes inscrits par eux-mêmes ou qui ont un logement.) |
 
 ---
 
@@ -374,12 +382,12 @@ les questions qui bloquent un lot sont nommées.
 
 | Lot | Contenu | Ce que l'hôte voit | Bloqué par |
 |---|---|---|---|
-| **0** | Sécurité : mesurer en base, fermer l'écriture du navigateur sur `accounts` et `subscriptions`, inventorier les tables qui portent un droit ou une quantité gardés. Mesurer les comptes en bêta, hors bêta, sans ligne. Selon t : neutraliser le modèle B. | rien | t |
-| **1** | Grilles figées, grille n° 1 en données, grille et offre de chaque compte, journal. Compteur dans l'espace fondateur. | rien | a, b, e, h, u, aa |
+| **0** | Sécurité : mesurer en base, fermer l'écriture du navigateur sur `accounts` et `subscriptions`, inventorier les tables qui portent un droit ou une quantité gardés. Mesurer les comptes en bêta, hors bêta, sans ligne. Selon t : neutraliser le modèle B. | rien | — (t ne bloque que la neutralisation du modèle B) |
+| **1** | Grilles figées, grille n° 1 en données, grille et offre de chaque compte, journal. Compteur dans l'espace fondateur. | rien | a, b, e, h, u, aa, ac |
 | **2** | Point de contrôle et quotas, **en observation** : il journalise ce qu'il refuserait, il ne refuse rien, et il compte dans des **compteurs d'observation à part** — aucun quota réel n'est entamé. Mesure AVANT / APRÈS. | rien | m, v, w |
 | **3** | CGV : versions, acceptation, pages consultables. | rien tant que le lot 4 n'est pas là | texte de l'avocat, n, o |
-| **4** | Stripe : prix par ligne de grille, passage à une offre, webhook, quantité qui suit les logements, client unique. Réglages › Abonnement et guide §36 réécrits. Remplace `lib/billing.js` (modèle B) ; le paiement par module (modèle A) est **refusé par le serveur** dans ce même lot. Dettes 5 et 188. | les offres, le paiement, la case des CGV | i, p, q, s, dette 193, lot 3 |
-| **5** | Le contrôle **refuse**. Écrans : masquage, proposition de l'offre supérieure, quotas restants. Guide et repères des écrans touchés. | les limites | d, j, l, r, x, et h appliquée |
+| **4** | Stripe : prix par ligne de grille, passage à une offre, webhook, quantité qui suit les logements, client unique. Réglages › Abonnement et guide §36 réécrits. Remplace `lib/billing.js` (modèle B) ; le paiement par module (modèle A) est **refusé par le serveur** dans ce même lot. Dettes 5 et 188. | les offres, le paiement, la case des CGV | i, p, q, s, dette 193, lots 0 et 3 |
+| **5** | Le contrôle **refuse**. Écrans : masquage, proposition de l'offre supérieure, quotas restants. Guide et repères des écrans touchés. | les limites | d, j, l, r, x, lot 0, et h appliquée |
 | **6** | Retrait de l'ancien : `subscriptions` plus lue ni écrite, lectures du navigateur retirées. | rien | lot 4 en production |
 | **7** | Bascule de grille avec préavis. | l'e-mail d'annonce | une grille n° 2 ; y, z |
 
@@ -403,7 +411,7 @@ puis production.
 | M0 | 0 | Fermer l'écriture du navigateur sur `accounts` et `subscriptions` (et ce que l'inventaire aura trouvé) | la mesure en base |
 | M1 | 1 | `tarif_grilles`, `tarif_offres`, `tarif_droits`, déclencheurs de gel, réglage « grille des nouveaux comptes » | — |
 | M2 | 1 | Données : la grille n° 1, publiée | M1 ; a, b, e, u |
-| M3 | 1 | `comptes_offres`, `comptes_offres_journal` ; une ligne par compte existant ; **et, dans la même migration**, la ligne d'un compte qui s'inscrit | M2 ; h |
+| M3 | 1 | `comptes_offres`, `comptes_offres_journal` ; une ligne par compte existant (lesquels : question ac) ; **et, dans la même migration**, la ligne d'un compte qui s'inscrit | M2 ; h |
 | M4 | 2 | `quotas_consommes`, compteurs d'observation, opérations « réserver » et « libérer » | M3 |
 | M5 | 3 | `cgv_versions`, `cgv_acceptations` | M3 |
 | M6 | 4 | `tarif_prix_stripe` (ajout seul) et les prix de test de la grille n° 1 | M2 |
@@ -430,5 +438,5 @@ Aucune migration ne supprime de table ni de colonne dans ce chantier.
 ## 9. Guide et repères
 
 **Sans objet pour cette remise** : rien n'est codé, aucun écran ne change. Le
-lot 3 réécrira `pages/guide.html` §36 et posera les repères de la rubrique
-Abonnement (`shared/aide/reperes/`).
+lot 4 réécrira `pages/guide.html` §36 et posera les repères de la rubrique
+Abonnement (`shared/aide/reperes/`) ; le lot 5, ceux des écrans qu'il touche.
