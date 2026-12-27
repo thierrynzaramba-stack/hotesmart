@@ -261,6 +261,6 @@ test('la migration ferme l agregat au navigateur et borne la taille des colonnes
   assert.match(m, /revoke all on function public\.ventes_par_source\(uuid, date, date\)\s+from public, anon, authenticated/)
   assert.match(m, /grant execute on function public\.ventes_par_source\(uuid, date, date\)\s+to service_role/)
   assert.match(m, /length\(provenance::text\) <= 1200/)
-  assert.match(m, /a\.status = 'booked'/)
+  assert.match(m, /a\.status = 'booked' and a\.cancelled_at is null/)
   assert.match(m, /g\.livemode is true/)
 })

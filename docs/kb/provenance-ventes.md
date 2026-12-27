@@ -32,7 +32,7 @@ sans paramètre, le nom d'hôte du référent. Caractères : lettres, chiffres,
 - E-mail « Carte cadeau vendue » : `libelleProvenance` (lib/bons-cadeaux/contenu.js).
 - Bilan : `GET /api/booking-links?vue=sources&debut=&fin=` (titulaire seul,
   400 jours au plus) → fonction SQL `ventes_par_source` (service_role seul).
-  Réservations : statut `booked`, montant = part carte bancaire
+  Réservations : statut `booked` et `cancelled_at` nul, montant = part carte bancaire
   (`amount_cents - gift_card_cents`). Cartes : `livemode` vrai, non annulées.
 
 ## Pièges
@@ -47,3 +47,6 @@ sans paramètre, le nom d'hôte du référent. Caractères : lettres, chiffres,
   domaines HôteSmart sont écartés par le serveur (`NEUTRES`).
 - La migration doit être appliquée AVANT le déploiement : le webhook relit
   `gift_cards.provenance`.
+- Carte d'avant le lot : `source` est relue par la même liste blanche ; une
+  valeur hors règle (majuscules remises en minuscules, espace, caractère
+  refusé) retombe sur « Direct / inconnu ».

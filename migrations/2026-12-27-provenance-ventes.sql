@@ -42,11 +42,11 @@ create index if not exists booking_attempts_resa_idx
 -- Le bilan : les ventes d'un compte sur une periode.
 create index if not exists booking_attempts_compte_date_idx
   on public.booking_attempts (user_id, created_at)
-  where status = 'booked';
+  where status = 'booked' and cancelled_at is null;
 
 -- ─── L'agregat ───────────────────────────────────────────────────────────────
 -- Une ligne par (type, provenance) : `resa` = reservation du moteur creee
--- (`booked`), montant = la part PAYEE PAR CARTE BANCAIRE (amount_cents moins
+-- (`booked`, non annulee : `cancelled_at` nul), montant = la part PAYEE PAR CARTE BANCAIRE (amount_cents moins
 -- gift_card_cents : la part carte cadeau a deja ete comptee a la vente de la
 -- carte) ; `carte` = carte cadeau vendue en mode reel (livemode), non annulee.
 -- Dates en heure de Paris, bornes incluses.
@@ -67,7 +67,10 @@ as $$
     sum(greatest(a.amount_cents - coalesce(a.gift_card_cents, 0), 0))::bigint,
     upper(coalesce(a.currency, 'EUR'))
   from public.booking_attempts a
-  where a.user_id = p_user and a.status = 'booked'
+  where a.user_id = p_user and a.status = 'booked' and a.cancelled_at is null
+    -- bornes brutes d'abord (index), puis le jour de Paris exact
+    and a.created_at >= (p_debut::timestamp at time zone 'Europe/Paris') - interval '1 day'
+    and a.created_at < ((p_fin + 1)::timestamp at time zone 'Europe/Paris') + interval '1 day'
     and (a.created_at at time zone 'Europe/Paris')::date between p_debut and p_fin
   group by 2, 3, 4, 5, 6, 9
   union all

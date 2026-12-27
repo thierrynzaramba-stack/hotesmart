@@ -393,11 +393,12 @@ async function payer (ev) {
   // La case est un confort : le serveur refuse de toute facon sans elle.
   var cv = conditionsCourantes();
   if (cv && !$('accepte').checked) { erreur('conditions_non_acceptees'); $('accepte').focus(); return; }
+  var prov = provenanceDeLaVente(); // lue UNE fois pour les deux champs
   var corps = {
     action: 'acheter', token: jeton, montant: montantActuel(), debut: $('debut').value,
     acheteur: { nom: $('nom').value, email: $('email').value },
     beneficiaires: $('beneficiaires').value, de_la_part: $('de-la-part').value, message: $('message').value,
-    lang: langue, utm_source: provenanceSimple(provenanceDeLaVente()), provenance: provenanceDeLaVente()
+    lang: langue, utm_source: provenanceSimple(prov), provenance: prov
   };
   if (cv) corps.conditions = { acceptees: $('accepte').checked, version: cv.version, empreinte: cv.empreinte };
   $('payer').disabled = true; $('payer').textContent = t('redirection');

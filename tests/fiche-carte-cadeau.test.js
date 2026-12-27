@@ -317,14 +317,31 @@ const appelSeul = async (o = {}, m = {}) => {
   try { return { r: await x.appeler(o), etat: x.etat } } finally { x.fini() }
 }
 
+// La tentative lue POUR LA CARTE (filtre `gift_card_cents > 0`) ; la lecture de
+// la PROVENANCE (lot du 27 decembre 2026) est l'autre, et elle ne lit qu'une
+// colonne, bornee au compte, a la reservation et aux biens.
+const lecturesCarte = (etat) => lectures(etat, 'booking_attempts').filter(q => (q.sup || []).length)
+function verifierLectureProvenance (etat, resa) {
+  const autres = lectures(etat, 'booking_attempts').filter(q => !(q.sup || []).length)
+  assert.equal(autres.length, 1, 'une seule lecture de provenance')
+  const [p] = autres
+  assert.equal(p.cols, 'provenance')
+  assert.deepEqual(p.f.find(([c]) => c === 'user_id'), ['user_id', A])
+  assert.deepEqual(p.f.find(([c]) => c === 'provider_booking_id'), ['provider_booking_id', resa])
+  assert.deepEqual(p.dans, [['property_id', [BIEN]]])
+}
+
 test('LE TEST QUI COMPTE : la fiche du TITULAIRE reçoit les deux parts et la fin du code, DANS la réponse existante', async () => {
   const { r, etat } = await appelSeul()
   assert.equal(r.code, 200, JSON.stringify(r.corps))
   assert.deepEqual(r.corps.carteCadeau, { carte_cents: 5000, banque_cents: 5900, devise: 'EUR', recredit: null, code_fin: 'AB12' })
   // La tentative : bornée au compte, à la réservation, aux biens de la garde,
   // et seulement si elle porte une carte (l'index partiel du lot B2).
-  const [q] = lectures(etat, 'booking_attempts')
-  assert.equal(lectures(etat, 'booking_attempts').length, 1)
+  // Deux lectures de la tentative, EN PARALLELE : la carte (index partiel) et,
+  // depuis le 27 decembre 2026, la provenance (colonne seule, memes bornes).
+  const [q] = lecturesCarte(etat)
+  assert.equal(lecturesCarte(etat).length, 1)
+  verifierLectureProvenance(etat, 'R1')
   assert.deepEqual(q.f.find(([c]) => c === 'user_id'), ['user_id', A])
   assert.deepEqual(q.f.find(([c]) => c === 'provider_booking_id'), ['provider_booking_id', 'R1'])
   assert.deepEqual(q.sup, [['gift_card_cents', 0]])
@@ -345,7 +362,8 @@ test('LE TEST QUI COMPTE : une fiche Airbnb ne paie qu\'UNE requête de plus, et
   const { r, etat } = await appelSeul({ booking: 'R_AIRBNB' })
   assert.equal(r.code, 200)
   assert.equal(r.corps.carteCadeau, null)
-  assert.equal(lectures(etat, 'booking_attempts').length, 1)
+  assert.equal(lecturesCarte(etat).length, 1)
+  verifierLectureProvenance(etat, 'R_AIRBNB')
   for (const t of ['gift_cards', 'gift_card_movements', 'booking_change_events']) assert.equal(lectures(etat, t).length, 0, t)
   // Le compte de requêtes porté par Server-Timing : la carte en ajoute 2 au
   // titulaire (fin du code, recrédit), 3 après une annulation.
