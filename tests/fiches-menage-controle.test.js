@@ -790,8 +790,9 @@ test('C2 · VALIDER UN SECOND BLOC N’EFFACE PAS LES PHOTOS D’UN BLOC DÉJÀ 
   await tirer(b, [menage(1)])
   await controle.photoReponse(b.client, { userId: U, menage: menage(1), ligneId: l.photo, octets: JPEG })
   await controle.photoReponse(b.client, { userId: U, menage: menage(1), ligneId: p.point.id, octets: JPEG })
-  // Le Déroulé est rendu le premier (le tirage le permet bloc par bloc : on le simule).
-  b.lignes('controle_tirages').find(t => t.rubrique === 'mise_en_place').valide_le = null
+  // État SIMULÉ : le Déroulé rendu le premier, la Mise en place encore en
+  // attente (un tirage des quatre blocs d'un coup ne le produit plus que par
+  // une validation interrompue ; le correctif reste une protection).
   const photoDeroule = b.lignes('controle_reponses').find(r => r.ligne_id === l.photo).chemin
   // L'hôte supprime l'étape photo du Déroulé APRÈS le rendu : sa réponse garde
   // sa photo (historique), sa ligne n'existe plus.
@@ -899,4 +900,37 @@ test('C1 et M2 · LE PLANNING DE LA PRESTATAIRE : le ménage le plus RÉCENT d�
   const bloc = src.slice(src.indexOf('LE CONTRÔLE DE FIN DE MÉNAGE QUI L\'ATTEND'), src.indexOf('controles,\n'))
   assert.match(bloc, /\.sort\(\(a, b\) => String\(b\.departure_date\)\.localeCompare\(String\(a\.departure_date\)\)\)\s*\.slice\(0, 10\)/)
   assert.ok(bloc.indexOf('if (enApercu(req))') < bloc.indexOf('tirerControles'), 'l’aperçu sort avant le tirage')
+})
+
+test('M14 · PRESTATAIRE · UN MÉNAGE DÉJÀ MARQUÉ FAIT (par l’hôte) NE SE TIRE PLUS : le « Fait » rejoué par la file passe, rien n’est tiré ni demandé', async () => {
+  const b = base({ menage_done: [] })
+  await deroule(b, 'chaque')
+  const { handler } = presta(b)
+  b.lignes('menage_done').push({ id: crypto.randomUUID(), user_id: U, property_id: BIEN, booking_id: 'b1', departure_date: AVANT_HIER, done_by_token: null })
+  let res = reponse()
+  await handler(postP('markDone'), res)
+  assert.strictEqual(res.code, 200, JSON.stringify(res.body))
+  res = reponse()
+  await handler(postP('controleOuvrir'), res)
+  assert.deepStrictEqual(res.body.controle, { attente: [], blocs: [] })
+  res = reponse()
+  await handler(postP('controleValider', { reponses: [] }), res)
+  assert.strictEqual(res.code, 200)
+  assert.strictEqual(b.lignes('controle_tirages').length, 0)
+  assert.strictEqual(faits(b).length, 1)
+})
+
+test('M14 · PRESTATAIRE · un contrôle TIRÉ AVANT que l’hôte marque le ménage fait reste à rendre : sa validation passe, et ne retire rien', async () => {
+  const b = base({ menage_done: [] })
+  const l = await deroule(b, 'chaque')
+  const { handler, appels } = presta(b)
+  await handler(postP('controleOuvrir'), reponse())
+  await handler(postP('controlePhoto', { ligne_id: l.photo, data: JPEG.toString('base64') }), reponse())
+  b.lignes('menage_done').push({ id: crypto.randomUUID(), user_id: U, property_id: BIEN, booking_id: 'b1', departure_date: AVANT_HIER, done_by_token: null })
+  const res = reponse()
+  await handler(postP('controleValider', { reponses: [{ ligne_id: l.poubelles, reponse: 'fait' }, { ligne_id: l.chauffage, reponse: 'fait' }] }), res)
+  assert.strictEqual(res.code, 200)
+  assert.ok(tirage(b, M(1)).valide_le)
+  assert.strictEqual(b.lignes('controle_tirages').length, 4)
+  assert.strictEqual(appels.filter(a => a.nom === 'notifierControleFait').length, 1)
 })

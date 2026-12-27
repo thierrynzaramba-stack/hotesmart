@@ -107,6 +107,10 @@ function monter ({ enLigne = true, apercu = false, repondre = () => ({ status: 2
     function renderSyncBanner () { __monde.bandeau++ }
     function proposerQuestionsAvis (a) { __monde.avis.push(a) }
     ${BLOC}
+    // ⚠ L'ORDRE DU DÉMARRAGE DE LA PAGE (review 2, M13) : \`loadLocalState\`
+    // relit ce qui est gardé, PUIS \`loadData\` applique le planning du serveur
+    // (option \`planning\`, plus bas), puis l'écran se branche.
+    relireControlesGardes()
     brancherControle()
     globalThis.__c = { appliquerControlesDuServeur, controleAttendu, ouvrirEtapeControle, envoyerPhotosEnFile,
       oublierPhotosControle, oublierControles, estRefusDeControle, noterControleARefaire, controlesARefaire: () => controlesARefaire,
@@ -309,16 +313,29 @@ test('C1 · CE QU’UN AUTRE LIEN A LAISSÉ SUR CE TÉLÉPHONE est ignoré ; un 
   const autre = monter({ enLigne: false, garde: { porteur: 'autre-porteur', controles: { [CLE]: CTL }, aRefaire: [{ booking_id: 'b1', departure_date: '2026-12-26' }] } })
   assert.equal(await autre.c.controleAttendu(MENAGE), null)
   assert.deepEqual(JSON.parse(JSON.stringify(autre.c.controlesARefaire())), [])
+  assert.equal(autre.garde(), null, 'effacé, pas seulement ignoré (review 2, M12)')
   const meme = monter({ planning: { [CLE]: CTL } })
   meme.c.appliquerControlesDuServeur(null)
   assert.deepEqual(Object.keys(meme.garde().controles), [CLE])
 })
 
-test('C1 · UN « FAIT » REFUSÉ POUR UN CONTRÔLE RESTE NOTÉ SUR LE TÉLÉPHONE : le bandeau survit au rechargement', async () => {
+test('C1 et C5 · UN « FAIT » REFUSÉ POUR UN CONTRÔLE RESTE NOTÉ SUR LE TÉLÉPHONE : le bandeau survit à une réouverture AVEC RÉSEAU, qui réécrit le planning', async () => {
   const avant = monter()
   avant.c.noterControleARefaire({ action: 'markDone', booking_id: 'b1', departure_date: '2026-12-26' })
-  const apres = monter({ garde: avant.garde() })
-  assert.deepEqual(JSON.parse(JSON.stringify(apres.c.controlesARefaire())), [{ booking_id: 'b1', departure_date: '2026-12-26' }])
+  // Réouverture avec réseau : le planning frais est appliqué APRÈS la relecture.
+  const apres = monter({ garde: avant.garde(), planning: {} })
+  const attendu = [{ booking_id: 'b1', departure_date: '2026-12-26' }]
+  assert.deepEqual(JSON.parse(JSON.stringify(apres.c.controlesARefaire())), attendu)
+  assert.deepEqual(apres.garde().aRefaire, attendu, 'et toujours sur le téléphone')
+})
+
+test('C5 · DANS LA PAGE, la relecture de ce qui est gardé précède la lecture du serveur', () => {
+  const init = SRC.slice(SRC.indexOf('async function init()'), SRC.indexOf('brancherControle()'))
+  assert.ok(init.indexOf('loadLocalState()') > 0 && init.indexOf('loadLocalState()') < init.indexOf('await loadData('))
+  const local = SRC.slice(SRC.indexOf('function loadLocalState()'), SRC.indexOf('function saveServerDoneSet()'))
+  assert.match(local, /relireControlesGardes\(\)/)
+  const brancher = SRC.slice(SRC.indexOf('function brancherControle ()'), SRC.indexOf('function brancherControle ()') + 400)
+  assert.doesNotMatch(brancher, /lireControlesGardes/, 'plus de relecture après la lecture du serveur')
 })
 
 test('M3 · LE PLANNING N’ANNONCE AUCUN CONTRÔLE : le « Fait » part sans appel de plus (s’il s’est trompé, le serveur répond 409 et l’étape s’ouvre)', async () => {

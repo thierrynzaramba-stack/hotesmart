@@ -601,7 +601,13 @@ module.exports = async function handler(req, res) {
           .eq('property_id', String(property_id)).eq('booking_id', String(booking_id))
           .eq('departure_date', departure_date).maybeSingle()
         if (eCtl) return res.status(503).json({ error: 'Service temporairement indisponible' })
-        if (mCtl) {
+        // ⚠ UN MÉNAGE DÉJÀ FAIT NE SE TIRE PLUS (review 2, M14) : un « Fait »
+        // rejoué par la file après que l'hôte a marqué le ménage fait tirait
+        // alors pour la première fois — 409, et « attendu » à jamais sur le
+        // planning de l'hôte.
+        const df = mCtl ? await dejaFaitEnBase(userId, property_id, booking_id, departure_date) : { fait: false }
+        if (df.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
+        if (mCtl && !df.fait) {
           const ctl = await controle.controleDuMenage(supabase, { userId, menage: mCtl, aujourdhui: todayStr })
           if (!ctl.ok) return res.status(503).json({ error: 'Service temporairement indisponible' })
           if (ctl.blocs.length) {
@@ -2073,15 +2079,28 @@ async function porteuseDuMenage (res, token, corps) {
   return { userId, profil: porteur.profil, menage: menage || null, aujourd }
 }
 
+async function dejaFaitEnBase (userId, propertyId, bookingId, departureDate) {
+  const { data, error } = await supabase.from('menage_done').select('id')
+    .eq('user_id', userId).eq('property_id', String(propertyId)).eq('booking_id', String(bookingId))
+    .eq('departure_date', departureDate).maybeSingle()
+  if (error) return { panne: true }
+  return { fait: !!data }
+}
+
 async function gesteControle (req, res, token, action) {
   const corps = req.body || {}
   const p = await porteuseDuMenage(res, token, corps)
   if (!p) return
   const { userId, profil, menage, aujourd } = p
 
+  // Un ménage déjà fait ne se tire plus (review 2, M14) ; un contrôle tiré
+  // avant reste, lui, à rendre.
+  const df = menage ? await dejaFaitEnBase(userId, corps.property_id, corps.booking_id, corps.departure_date) : { fait: false }
+  if (df.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
+
   if (action === 'controleOuvrir') {
     // Sans ligne `menages`, aucun contrôle ne peut être rattaché : rien n'est demandé.
-    if (!menage) return res.json({ success: true, controle: { attente: [], blocs: [] } })
+    if (!menage || df.fait) return res.json({ success: true, controle: { attente: [], blocs: [] } })
     const r = await controle.controleDuMenage(supabase, { userId, menage, aujourdhui: aujourd })
     if (!r.ok) return refuserControle(res, r)
     return res.json({ success: true, controle: { attente: r.attente, blocs: r.blocs } })
@@ -2107,8 +2126,10 @@ async function gesteControle (req, res, token, action) {
   // `markDone` impose.
   let v = { ok: true, rien: true, pasFait: 0 }
   if (menage) {
-    const t = await controle.tirerControles(supabase, { userId, menages: [menage], aujourdhui: aujourd })
-    if (!t.ok) return refuserControle(res, t)
+    if (!df.fait) {
+      const t = await controle.tirerControles(supabase, { userId, menages: [menage], aujourdhui: aujourd })
+      if (!t.ok) return refuserControle(res, t)
+    }
     v = await controle.validerControle(supabase, { userId, menage, reponses: corps.reponses, providerId: profil.id })
     if (!v.ok) return refuserControle(res, v)
   }

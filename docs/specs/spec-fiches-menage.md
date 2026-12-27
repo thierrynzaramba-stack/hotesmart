@@ -353,6 +353,13 @@ son réglage ; les contrôles déjà faits gardent le texte d'alors (§4.5).
   C3) : un bloc « Jamais », ou sans ligne contrôlée, s'enregistre « non » avec
   sa fréquence. Tirer bloc par bloc laissait un bloc réglé dans la journée se
   faire tirer sur un ménage déjà fait.
+- **Un ménage déjà marqué fait n'est plus tiré** (review 2, M14) — par l'hôte,
+  par exemple, avant que le « Fait » de la prestataire, parti hors ligne, ne
+  revienne. Un contrôle tiré AVANT reste à rendre.
+- ⚠ **Conséquence à connaître en recette** (review 2, M16) : les quatre blocs
+  se tirent à la première lecture du planning par la prestataire, souvent le
+  matin. Un contrôle que l'hôte active ensuite dans la journée vaut pour les
+  ménages suivants, pas pour celui du jour.
 
 ### 4.3 L'étape « Contrôle » du « Fait » (D4, D14)
 

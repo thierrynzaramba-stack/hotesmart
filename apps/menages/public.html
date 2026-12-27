@@ -1902,6 +1902,10 @@ if ("serviceWorker" in navigator && !APERCU) {
     try { const raw = localStorage.getItem(LS_DONE_SERVER); if (raw) serverDoneSet = new Set(JSON.parse(raw)) } catch(e) {}
     try { const raw = localStorage.getItem(LS_PENDING);     if (raw) pendingQueue  = JSON.parse(raw)         } catch(e) {}
     try { const raw = localStorage.getItem(LS_READ);        if (raw) readSet       = new Set(JSON.parse(raw)) } catch(e) {}
+    // ⚠ AVANT `loadData` (review 2 du lot 2, constat C5) : la lecture du
+    // planning RÉÉCRIT ce qui est gardé ; relu après elle, les « Fait » à
+    // refaire étaient déjà effacés à chaque réouverture avec réseau.
+    relireControlesGardes()
   }
   function saveServerDoneSet() { localStorage.setItem(LS_DONE_SERVER, JSON.stringify([...serverDoneSet])) }
   function savePendingQueue()  { localStorage.setItem(LS_PENDING,     JSON.stringify(pendingQueue))       }
@@ -3786,12 +3790,22 @@ if ("serviceWorker" in navigator && !APERCU) {
   // refaire : le bandeau doit survivre au rechargement. Lié à une empreinte du
   // lien (comme la fiche), effacé sur un lien invalide, rien en aperçu.
   const LS_CONTROLES = 'menages-controles-v1'
+  // ⚠ CE QU'UN AUTRE LIEN A LAISSÉ EST EFFACÉ, pas seulement ignoré (review 2,
+  // M12) : il porte le texte des étapes, Accès compris — comme la fiche
+  // (`oublierFiches(null)` quand l'empreinte diffère).
   function lireControlesGardes () {
     if (APERCU) return null
     try {
       const o = JSON.parse(localStorage.getItem(LS_CONTROLES) || 'null')
-      return o && o.porteur === porteurFiches() ? o : null
+      if (o && o.porteur !== porteurFiches()) { localStorage.removeItem(LS_CONTROLES); return null }
+      return o
     } catch (e) { return null }
+  }
+  function relireControlesGardes () {
+    const g = lireControlesGardes()
+    if (!g) return
+    controlesServeur = g.controles && typeof g.controles === 'object' ? g.controles : null
+    controlesARefaire = Array.isArray(g.aRefaire) ? g.aRefaire : []
   }
   function garderControles () {
     if (APERCU) return
@@ -4124,11 +4138,6 @@ if ("serviceWorker" in navigator && !APERCU) {
   }
 
   function brancherControle () {
-    const g = lireControlesGardes()
-    if (g) {
-      controlesServeur = g.controles && typeof g.controles === 'object' ? g.controles : null
-      controlesARefaire = Array.isArray(g.aRefaire) ? g.aRefaire : []
-    }
     const vue = document.getElementById('controle-vue')
     if (!vue) return
     const fichier = document.getElementById('ctl-fichier')

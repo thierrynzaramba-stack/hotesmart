@@ -148,3 +148,134 @@ vert après (contre-épreuve par `git archive`, hors de l'arbre).
   - M10 (reste) — photos modèles et photos d'étapes du contrôle non gardées hors ligne.
   - M11 (reste) — `lignesDuControle` appelée ménage par ménage (dix au plus) ; aucune
     contrainte de cohérence `forme` / `reponse` / `chemin` en base.
+
+## Review 2 (dernière) — plage `e3a9ec1d201b8bb36b13fec88060c2386cc6349c..e16c3852558ee5feed7ba4f627111b8b630db470`, diff des correctifs (27 décembre 2026)
+
+Arbre relu : `/home/claude/hotesmart-fiches-lot2`, branche `menages-fiches-lot2`, HEAD `e16c3852558ee5feed7ba4f627111b8b630db470`. Plage relue : `e3a9ec1d201b8bb36b13fec88060c2386cc6349c..e16c3852558ee5feed7ba4f627111b8b630db470` (11 fichiers, un commit). Je n'ai rien modifié dans l'arbre.
+
+J'ai lancé les trois fichiers de tests touchés : 123 sur 123 verts. `tests/outils/base-memoire.js` n'est utilisé que par `tests/fiches-menage-controle.test.js`, donc la nouvelle coupe à 1000 lignes ne change aucun autre fichier.
+
+Deux choses ont été faites hors de l'arbre :
+- une reproduction, dans `/tmp/repro-ctl2/ordre.js` ;
+- une contre-épreuve, dans `/tmp/ctr-old-lot2` (code de `e3a9ec1d` extrait par `git archive`, avec les tests de `e16c3852`).
+
+### 1. Les correctifs ferment-ils S1, C1, C2, C3, C4 ?
+
+**S1 — fermé** pour les trois gestes.
+- `porteuseDuMenage` (`api/menages-public.js` l. 2058-2072) appelle `biensConfies` avant toute lecture ou écriture du contrôle, sur les deux cas que laisse passer `menageDeCePorteur` : un ménage sans ligne, et un ménage que personne ne porte.
+- Une panne donne 503. Le refus vient avant le tirage, comme le vérifie le test.
+- La réponse 409 de `markDone` ne contient ni texte ni photo.
+- Reste ouvert, et déjà déclaré : `markDone` et `markUndone` sur un ménage que personne ne porte.
+
+**C1 — partiellement ouvert.**
+- Côté serveur, c'est fermé : le tri par date décroissante est bien fait avant la coupe à dix.
+- Côté app, un contrôle annoncé survit bien à une réouverture sans réseau.
+- Mais la liste des « Fait » à refaire est effacée à chaque réouverture avec réseau : voir **C5**.
+
+**C2 — fermé.** Les photos orphelines ne sont cherchées que dans les blocs en attente (`lib/cleaning/controle.js` l. 655-656). La colonne `rubrique` existe bien en base (non nulle). Depuis C3, le cas « second bloc validé après un premier » n'arrive presque plus : le correctif est surtout une protection.
+
+**C3 — fermé pour un nouveau tirage.**
+- Les quatre blocs sont enregistrés d'un coup, et un ménage déjà tiré n'est plus tiré à nouveau (`if (tirages.has(id)) continue`, l. 425).
+- `frequence` est une colonne texte libre, donc la valeur `'jamais'` est acceptée.
+- Reste un cas : un **premier** tirage sur un ménage déjà fait. Voir M14 : défaut antérieur au lot, de la même famille que M8.
+
+**C4 — fermé.**
+- **Doublon :** `update … .is('valide_le', null).select('rubrique')`. Postgres relit la condition sous le verrou de ligne : la seconde validation trouve 0 ligne et répond `deja`. Si deux validations se croisent dans un ordre différent, Postgres en interrompt une (blocage mutuel) : 503, puis rejeu, puis `deja`.
+- **Perte :** la notification part avant `marquerFait`. En ligne, un 500 renvoie l'action dans la file (`mettreEnFileControle`). Au rejeu : `deja`, pas de deuxième notification, puis `marquerFait`.
+- Le prix accepté : pendant le court délai avant le rejeu, l'hôte est prévenu alors que le ménage n'est pas encore marqué fait.
+
+**Variables utilisées avant leur déclaration dans `public.html` : aucune.** `init()` n'est appelée qu'en l. 6986, après toutes les déclarations du module. `LS_CONTROLES` (l. 3788), `porteurFiches` (l. 4356) et `controlesARefaire` (l. 3771) ne sont lus qu'à l'exécution.
+
+### 2. Défauts nouveaux
+
+#### SÉCURITÉ
+Aucun constat nouveau.
+
+#### CORRECTION
+
+**C5 — Une réouverture avec réseau efface les « Fait » à refaire (C1 reste ouvert dans le cas le plus courant).**
+- **Où :** `apps/menages/public.html` :
+  - l. 3818-3822 : `appliquerControlesDuServeur` appelle `garderControles()` ;
+  - l. 4126-4131 : la relecture de ce qui est gardé ne se fait que dans `brancherControle` ;
+  - ordre de démarrage : `await loadData` en l. 1797 (qui appelle `appliquerControlesDuServeur` en l. 2212), puis `brancherControle()` seulement en l. 1868.
+- **Scénario :**
+  1. Un « Fait » envoyé hors ligne est refusé (409). Il est noté dans `menages-controles-v1.aRefaire`.
+  2. Le téléphone ferme l'app. Elle la rouvre avec du réseau.
+  3. `loadData` réussit. `garderControles()` écrit `{ controles: <planning frais>, aRefaire: [] }` : à ce moment, la liste en mémoire n'a pas encore été relue.
+  4. `brancherControle` relit ensuite cette liste vide. Le bandeau disparaît, et le ménage redevient « à faire » sans explication.
+- C'est exactement l'effet que C1 devait fermer. Le code d'arrivée du voyageur suivant reste retenu.
+- **Reproduit** (`/tmp/repro-ctl2/ordre.js`, ordre réel du démarrage) :
+  - `aRefaire` après un démarrage en ligne : `[]` ;
+  - sur le téléphone : `{"porteur":"0123456789ab","controles":{},"aRefaire":[]}`.
+- **Variante :** si l'écriture en `localStorage` échoue (stockage plein), `brancherControle` remet par-dessus le planning frais un planning plus ancien.
+- **Correction :**
+  - Relire `menages-controles-v1` dans `loadLocalState()` (l. 1901), qui s'exécute avant `await loadData`, et retirer cette relecture de `brancherControle`.
+  - Ajouter un test qui suit l'ordre réel : appliquer le planning, **puis** brancher (voir M13).
+  - Corriger ensuite la phrase de la spec « ce bandeau survit au rechargement » (`docs/specs/spec-fiches-menage.md` l. 393) et la « Suite donnée » de `docs/recette/reviews-menages-fiches-lot2.md`, qui annonce C1 corrigé.
+
+#### MINEURS
+
+**M12 — Ce qui reste sur le téléphone quand le lien change.**
+- **Où :** `apps/menages/public.html` l. 3789-3795 (`lireControlesGardes`).
+- **Ce qui se passe :** une sauvegarde laissée par un autre lien est ignorée, mais pas effacée. Elle reste en `localStorage` jusqu'à la première lecture réussie du nouveau lien. Elle contient le texte des étapes, bloc Accès compris.
+- La fiche du logement, elle, efface dans ce cas (`oublierFiches(null)` quand l'empreinte du lien diffère).
+- **Correction :** `localStorage.removeItem(LS_CONTROLES)` quand l'empreinte du lien diffère.
+
+**M14 — Premier tirage sur un ménage déjà fait (défaut antérieur, reste de C3, même famille que M8).**
+- **Où :** `api/menages-public.js` l. 598-606 : `markDone` appelle `controleDuMenage`, qui tire, sans regarder `menage_done`.
+- **Scénario :**
+  1. Elle touche « Fait » hors ligne à 9 h. L'action part en file.
+  2. L'hôte marque le ménage fait à 10 h. Aucun tirage n'a encore eu lieu.
+  3. Le réseau revient à 18 h. Le rejeu de `markDone` fait le tirage, qui demande un contrôle (bloc « À chaque ménage »).
+  4. Résultat : un 409, et la marque « attendu » à jamais sur le planning de l'hôte.
+- **Correction :** ne pas tirer un ménage déjà présent dans `menage_done` (la seconde option proposée en C3). Cela fermerait aussi M8.
+
+**M15 — Le test C2 contient une ligne sans effet.**
+- **Où :** `tests/fiches-menage-controle.test.js` l. 793-794.
+- La ligne remet à `null` une valeur qui l'est déjà, et le commentaire « le tirage le permet bloc par bloc » n'est plus vrai depuis C3.
+- **Correction :** retirer la ligne et dire que l'état est simulé.
+
+**M16 — À dire à Thierry avant la recette.**
+- Depuis C3, les quatre « non » s'enregistrent dès la première lecture du planning, en général le matin.
+- Un contrôle activé par l'hôte dans la journée ne vaut donc pas pour le ménage du jour si l'app de la prestataire a déjà été ouverte.
+- C'est conforme à la spec §4.2, mais cela se lira facilement comme une panne en recette.
+
+### 3. Les tests prouvent-ils ce qu'ils annoncent ?
+
+Contre-épreuve sur le code de `e3a9ec1d` : 25 rouges sur 123.
+
+- **Tests qui échouent bien contre l'ancien code, sur ce qu'ils vérifient :** S1 (×2), C4 (×2), C2, C3 (×2), M5, M11. M11 n'est probant que grâce à la nouvelle coupe à 1000 lignes du double de base.
+- **Les tests de l'app (fichier `fiches-menage-controle-pwa-dom`) :** contre l'ancien code, les 15 échouaient, mais à cause d'une erreur au montage : le banc de test appelle `oublierControles`, qui n'existait pas. Leur rouge ne prouvait donc rien. Une fois ce montage neutralisé, les 10 anciens passent et les 5 nouveaux (C1 ×3, M3, M10) restent rouges : ils échouent donc bien sur ce qu'ils vérifient.
+- **M13 — un test ne prouve pas ce qu'il annonce.** Le test « C1 · … le bandeau survit au rechargement » (`tests/fiches-menage-controle-pwa-dom.test.js` l. 317) passe, alors que l'affirmation est fausse dans la vraie page (C5). Le banc de test fait `brancherControle()` (l. 110) **avant** `appliquerControlesDuServeur` (l. 115), soit l'ordre inverse de `init()`. **Correction :** monter dans l'ordre de la page, ou vérifier dans le source que la relecture précède `await loadData`.
+- **M17 — tests qui ne vérifient que le texte du code.** « C1 et M2 · LE PLANNING… » (`tests/fiches-menage-controle.test.js` l. 897), ainsi que la vérification du branchement du 401 dans `tests/fiches-menage.test.js`, cherchent une chaîne dans le source sans rien exécuter. Aucun test ne lance la lecture du planning de la prestataire. **Correction :** l'exécuter avec onze ménages, dont celui du jour en dernier, et avec `apercu=1`, puis vérifier les clés de `controles` et qu'aucune ligne de `controle_tirages` n'a été écrite.
+
+### Fichiers lus
+- **Dans la plage :** `api/menages-public.js`, `apps/menages/public.html`, `lib/cleaning/controle.js`, `lib/notifications/catalogue.js`, `tests/fiches-menage-controle.test.js`, `tests/fiches-menage-controle-pwa-dom.test.js`, `tests/fiches-menage.test.js`, `tests/outils/base-memoire.js`, `docs/recette/reviews-menages-fiches-lot2.md`, `docs/specs/spec-fiches-menage.md` (diff), `docs/kb/menage.md` (diff).
+- **Hors plage, lus pour le contexte seulement, aucun constat n'y porte :**
+  - `lib/cleaning/fiche.js` (`biensConfies`) ;
+  - `migrations/2026-12-27-menage-controles.sql` (colonnes `rubrique` et `frequence`) ;
+  - `apps/menages/sw.js` (les appels `/api` ne sont pas mis en cache).
+
+### Suite donnée à la review 2
+
+Aucun constat de sécurité : selon la règle du dépôt, les correctifs passent **sans
+nouvelle review**. Contre-épreuve sur `e16c3852` : les tests de M12, C5 (dans le
+source de la page) et M14 rougissent ; le test de comportement C5 passe des deux côtés
+parce que le banc de `e16c3852` branchait avant d'appliquer le planning — c'est le test
+sur l'ordre de `init()` qui tient le constat.
+
+- **C5 — corrigé.** La relecture de `menages-controles-v1` est faite par
+  `loadLocalState()`, avant `await loadData`, et retirée de `brancherControle`. Le banc du
+  test suit désormais l'ordre de la page (relecture, planning, branchement), et un test
+  vérifie cet ordre dans `init()`. C1 est donc fermé.
+- **M12 — corrigé.** Une sauvegarde d'un autre lien est effacée, pas seulement ignorée.
+- **M13 — corrigé** avec C5 (ordre du banc).
+- **M14 — corrigé.** `markDone`, `controleOuvrir` et `controleValider` ne tirent plus un
+  ménage déjà présent dans `menage_done` ; un contrôle tiré avant reste à rendre. Ferme
+  aussi le chemin principal de M8 (le reste de M8 — l'hôte marque fait APRÈS le tirage du
+  matin et personne ne rend le contrôle — demeure, voir la liste des reports).
+- **M15 — corrigé** (ligne sans effet retirée, état simulé dit comme tel).
+- **M16 — écrit dans la spec (§4.2) et dit à Thierry avant la recette.**
+- **M17 — reporté** (dette à inscrire) : le tri avant la coupe à dix et l'absence de tirage
+  en aperçu sont vérifiés dans le source, pas en exécutant la lecture du planning de la
+  prestataire.
