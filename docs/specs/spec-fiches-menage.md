@@ -349,6 +349,10 @@ son réglage ; les contrôles déjà faits gardent le texte d'alors (§4.5).
   compris (D10).
 - Le tirage enregistre la fréquence en vigueur. Si l'hôte change le réglage
   ensuite, un tirage déjà fait ne bouge pas.
+- **Il se fait pour les quatre blocs d'un coup** (review 1 du lot 2, constat
+  C3) : un bloc « Jamais », ou sans ligne contrôlée, s'enregistre « non » avec
+  sa fréquence. Tirer bloc par bloc laissait un bloc réglé dans la journée se
+  faire tirer sur un ménage déjà fait.
 
 ### 4.3 L'étape « Contrôle » du « Fait » (D4, D14)
 
@@ -375,13 +379,25 @@ file d'attente de l'app, qui existe déjà, et ne part qu'après elles. L'écran
 dit « Hors ligne : contrôle enregistré. Il partira au retour de la
 connexion. », et chaque photo pas encore envoyée le porte en légende.
 
+**Ce que le planning a annoncé reste sur le téléphone** (review 1, constat
+C1) : l'app rouverte sans réseau dans le logement, après que le téléphone l'a
+fermée en arrière-plan, sait encore qu'un contrôle est demandé. Le planning
+retient le ménage le plus récent d'abord : une prestataire qui a beaucoup de
+ménages non marqués ne perd pas celui du jour.
+
 **Ce qui se passe au retour du réseau, si le serveur refuse** (constaté au
 codage). Un « Fait » envoyé hors ligne alors qu'un contrôle était demandé —
 l'app ne le savait pas encore —, ou un contrôle validé hors ligne pendant que
 l'hôte ajoutait une ligne, est refusé. Le ménage redevient « à faire » et le
 bandeau de l'app le dit : « Contrôle de fin de ménage demandé pour le ménage
-du JJ/MM : ouvrez-le et touchez « Marquer fait » ». Les photos déjà parties
-restent au serveur ; elles se reprennent à la réouverture.
+du JJ/MM : ouvrez-le et touchez « Marquer fait » », et ce bandeau survit au
+rechargement de l'app. Les photos déjà parties restent au serveur ; elles se
+reprennent à la réouverture.
+
+⚠ **Conséquence à connaître (review 1, constat C1)** : tant que le ménage n'est
+pas fait, le code d'arrivée du voyageur suivant reste retenu. Une prestataire
+qui a touché « Fait » hors ligne sans que l'app connaisse le contrôle, et qui
+est partie, doit revenir — ou l'hôte marque le ménage fait lui-même.
 
 **Un bloc tiré, puis vidé par l'hôte** (toutes ses lignes retirées depuis le
 tirage) n'a rien à rendre : il se valide vide au « Fait », sans arrêter la
@@ -456,11 +472,15 @@ au lot 1 : RLS active, aucun droit client.
      planning de la prestataire (un appel). La fiche d'un ménage contrôlé fait
      un appel de plus, à son ouverture seulement.
    - **Requêtes serveur** : un ménage du jour sans aucun contrôle réglé coûte
-     **3 lectures**, lancées ensemble (un aller-retour) ; le premier passage
-     sur un ménage dont un bloc est demandé, **8 requêtes et 1 signature
-     d'adresses** ; les passages suivants, **6 et 1** ; une fréquence en
-     jours ajoute **une** lecture bornée à une ligne par bloc. Le planning de
-     la prestataire borne ce calcul à **10 ménages**.
+     **3 lectures** lancées ensemble (un aller-retour), plus, la première
+     fois seulement, l'écriture des quatre « non » et sa relecture (**5**) ;
+     le premier passage sur un ménage dont un bloc est demandé, **8 requêtes
+     et 1 signature d'adresses** ; les passages suivants, **6 et 1** ; une
+     fréquence en jours ajoute **une** lecture bornée à une ligne par bloc. Le
+     planning de la prestataire borne ce calcul à **10 ménages**, les plus
+     récents d'abord, et ne tire rien en aperçu.
+   - **Le « Fait »** (review 1, M3) : sans contrôle annoncé par le planning,
+     aucun appel de plus ; annoncé, un appel pour relire les lignes.
    - **Octets** : `apps/menages/public.html` 376 288 → 401 829 (118 835 →
      125 465 compressés) ; `pages/menages.html` 210 204 → 235 275 (64 393 →
      69 258) ; `shared/ui.css` 210 608 → 213 338 (51 763 → 52 306).
@@ -493,7 +513,8 @@ au lot 1 : RLS active, aucun droit client.
   `controleOuvrir`, `controlePhoto`, `controleValider`. **« Marquer fait »
   refuse (409) un ménage dont un contrôle est demandé**, et `controleValider`
   fait le tirage s'il manque : ni un appel direct ni une ancienne version de
-  l'app ne contournent le contrôle. Service worker en `v11`, cache des photos
+  l'app ne contournent le contrôle. Un ménage qui n'est pas le sien ne s'ouvre
+  que sur un logement **confié** (`biensConfies`, review 1, constat S1). Service worker en `v11`, cache des photos
   de contrôle préservé à chaque mise à jour.
 - **Hôte prévenu** : événement `controle_fait` (lettre `q`), canaux par défaut
   du tableau.

@@ -12,11 +12,14 @@
 // remplacée dont l'ancien fichier part. Les deux se complètent ; aucun ne
 // remplace la migration appliquée à un vrai Postgres (PGlite).
 //
+// Comme PostgREST, une lecture rend 1000 lignes au plus, sans erreur.
+//
 // Ce qu'il ne fait pas, et qu'un test ne doit donc pas lui demander : `or`
 // (refusé, pour que l'oubli se voie), les jointures, la RLS.
 
 const crypto = require('node:crypto')
 
+const MAX_LIGNES = 1000
 const copie = (x) => (x && typeof x === 'object') ? JSON.parse(JSON.stringify(x)) : x
 
 function baseMemoire ({ tables = {}, uniques = {}, defauts = {}, declencheurs = {} } = {}) {
@@ -82,6 +85,10 @@ function baseMemoire ({ tables = {}, uniques = {}, defauts = {}, declencheurs = 
         }
         if (r.plage) res = res.slice(r.plage[0], r.plage[1] + 1)
         if (r.limite !== null) res = res.slice(0, r.limite)
+        // ⚠ COMME POSTGREST : 1000 lignes au plus, SANS ERREUR (CLAUDE.md,
+        // chargement rapide point 6). Sans cette coupe, un test d'une lecture
+        // non paginée passerait contre le code qui tronque.
+        res = res.slice(0, MAX_LIGNES)
         return { data: res.map(l => projeter(l, r.colonnes)), error: null }
       }
       if (r.op === 'insert' || r.op === 'upsert') {

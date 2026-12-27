@@ -1939,7 +1939,9 @@ if ("serviceWorker" in navigator && !APERCU) {
     }
     // Un « Fait » refusé pour un contrôle : il disparaît dès que le ménage
     // est fait. Il passe avant « Pas à jour » : il demande un geste.
+    const avantFiltre = controlesARefaire.length
     controlesARefaire = controlesARefaire.filter(c => !serverDoneSet.has(`${c.booking_id}|${c.departure_date}`))
+    if (controlesARefaire.length !== avantFiltre) garderControles()
     if (controlesARefaire.length) {
       const c = controlesARefaire[0]
       const [, mm, jj] = String(c.departure_date).split('-')
@@ -2194,7 +2196,7 @@ if ("serviceWorker" in navigator && !APERCU) {
     if (!res.ok) {
       // ⚠ UN LIEN INVALIDE OUBLIE LES FICHES GARDÉES (constat S2) : le lien a
       // pu être régénéré parce que le téléphone est perdu.
-      if (res.status === 401) oublierFiches(null)
+      if (res.status === 401) { oublierFiches(null); oublierControles() }
       if (silencieux) { console.warn('[Menages] rechargement impossible', res.status); return { ok: false, statut: res.status } }
       document.querySelector('.content').innerHTML = '<div style="text-align:center;padding:40px;color:var(--text2)">❌ Token invalide</div>'
       return { ok: false, statut: res.status }
@@ -3771,7 +3773,38 @@ if ("serviceWorker" in navigator && !APERCU) {
     const cle = `${action.booking_id}|${action.departure_date}`
     if (!controlesARefaire.some(c => `${c.booking_id}|${c.departure_date}` === cle)) {
       controlesARefaire.push({ booking_id: action.booking_id, departure_date: action.departure_date })
+      garderControles()
     }
+  }
+
+  // ⚠ CE QUE LE PLANNING A DIT DU CONTRÔLE RESTE SUR LE TÉLÉPHONE (review 1,
+  // constat C1). En mémoire seulement, il disparaissait quand le téléphone
+  // fermait l'app en arrière-plan : rouverte sans réseau dans le logement, elle
+  // ne savait plus qu'un contrôle était demandé, le « Fait » partait en file, et
+  // le serveur le refusait au retour du réseau — après son départ, code
+  // d'arrivée du voyageur suivant retenu. Même chose pour les « Fait » à
+  // refaire : le bandeau doit survivre au rechargement. Lié à une empreinte du
+  // lien (comme la fiche), effacé sur un lien invalide, rien en aperçu.
+  const LS_CONTROLES = 'menages-controles-v1'
+  function lireControlesGardes () {
+    if (APERCU) return null
+    try {
+      const o = JSON.parse(localStorage.getItem(LS_CONTROLES) || 'null')
+      return o && o.porteur === porteurFiches() ? o : null
+    } catch (e) { return null }
+  }
+  function garderControles () {
+    if (APERCU) return
+    try {
+      localStorage.setItem(LS_CONTROLES, JSON.stringify({ porteur: porteurFiches(), controles: controlesServeur, aRefaire: controlesARefaire }))
+    } catch (e) { /* plein : le serveur redira au « Fait » */ }
+  }
+  async function oublierControles () {
+    controlesServeur = null
+    controlesARefaire = []
+    try { localStorage.removeItem(LS_CONTROLES) } catch (e) {}
+    if (APERCU || !('caches' in window)) return
+    try { await caches.delete(CACHE_PHOTOS_CONTROLE) } catch (e) { /* rien à effacer */ }
   }
   const estRefusDeControle = (action, payload) => !!payload && (
     (action.action === 'markDone' && payload.controle === true) ||
@@ -3780,8 +3813,12 @@ if ("serviceWorker" in navigator && !APERCU) {
   const cleCtl = (m) => `${m.propId}|${m.bookId}|${m.dateStr}`
   const clePhotoCtl = (cle, ligneId) => `/__controle-photo/${encodeURIComponent(cle)}/${encodeURIComponent(ligneId)}`
 
+  // `null` (le serveur n'a pas su) ne remplace pas ce qui est gardé : sans
+  // réseau ensuite, mieux vaut la liste du matin que rien.
   function appliquerControlesDuServeur (c) {
-    controlesServeur = c && typeof c === 'object' ? c : null
+    if (!c || typeof c !== 'object') return
+    controlesServeur = c
+    garderControles()
   }
 
   async function ouvrirControleServeur (menage) {
@@ -3795,22 +3832,28 @@ if ("serviceWorker" in navigator && !APERCU) {
     return (data && data.controle) || { attente: [], blocs: [] }
   }
 
-  // Le contrôle que CE ménage attend. En ligne, le serveur d'abord (il tire
-  // s'il le faut) ; sur une coupure ou une panne, ce que le planning a servi.
-  // `null` = rien de demandé — ou rien de connu hors ligne : le « Fait » part
-  // alors comme avant, et le serveur le refusera s'il attend un contrôle.
+  // Le contrôle que CE ménage attend. `null` = rien de demandé — ou rien de
+  // connu hors ligne : le « Fait » part alors comme avant, et le serveur le
+  // refusera (409) s'il attend un contrôle ; l'étape s'ouvre à ce moment-là.
+  // ⚠ UN APPEL DE PLUS SEULEMENT QUAND UN CONTRÔLE EST ANNONCÉ (review 1, M3 ;
+  // spec §4.6 point 7) : le planning a déjà dit ce qui est demandé. Annoncé, on
+  // relit les lignes au serveur (l'hôte a pu les changer depuis le matin) ; pas
+  // annoncé, le « Fait » part tel quel. Planning inconnu : on demande.
   async function controleAttendu (menage) {
     // L'aperçu de l'hôte n'ouvre rien : ouvrir fait le tirage, une écriture.
     if (APERCU) return null
-    const garde = controlesServeur && controlesServeur[cleCtl(menage)]
-    if (navigator.onLine === false) return (garde && garde.blocs && garde.blocs.length) ? garde : null
+    const connus = controlesServeur && typeof controlesServeur === 'object' ? controlesServeur : null
+    const garde = connus && connus[cleCtl(menage)]
+    const annonce = (garde && garde.blocs && garde.blocs.length) ? garde : null
+    if (navigator.onLine === false) return annonce
+    if (connus && !annonce) return null
     try {
       const c = await ouvrirControleServeur(menage)
       return (c.blocs && c.blocs.length) ? c : null
     } catch (e) {
       // Le serveur a TRANCHÉ (lien, ménage pas à elle) : on le dit.
       if (e.status && e.status >= 400 && e.status < 500) throw e
-      return (garde && garde.blocs && garde.blocs.length) ? garde : null
+      return annonce
     }
   }
 
@@ -4081,6 +4124,11 @@ if ("serviceWorker" in navigator && !APERCU) {
   }
 
   function brancherControle () {
+    const g = lireControlesGardes()
+    if (g) {
+      controlesServeur = g.controles && typeof g.controles === 'object' ? g.controles : null
+      controlesARefaire = Array.isArray(g.aRefaire) ? g.aRefaire : []
+    }
     const vue = document.getElementById('controle-vue')
     if (!vue) return
     const fichier = document.getElementById('ctl-fichier')

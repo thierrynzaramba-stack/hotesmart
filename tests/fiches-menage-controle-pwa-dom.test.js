@@ -47,12 +47,13 @@ function fauxCaches () {
         delete: async (c) => m.delete(ch(c))
       }
     },
+    async delete (nom) { return magasins.delete(nom) },
     cles: (nom) => [...((magasins.get(nom) || new Map()).keys())]
   }
 }
 
 // `repondre(corps)` rend { status, json } ; `'reseau'` lève comme une coupure.
-function monter ({ enLigne = true, apercu = false, repondre = () => ({ status: 200, json: { success: true } }), planning = null } = {}) {
+function monter ({ enLigne = true, apercu = false, repondre = () => ({ status: 200, json: { success: true } }), planning = null, garde = null, jeton = JETON } = {}) {
   const dom = new JSDOM(`<!doctype html><body>
     <section id="dispo-vue"></section><section id="avis-vue"></section><section id="fiche-vue"></section>
     <section id="calendrier"></section>
@@ -65,6 +66,8 @@ function monter ({ enLigne = true, apercu = false, repondre = () => ({ status: 2
   let ligne = enLigne
   Object.defineProperty(w.navigator, 'onLine', { configurable: true, get: () => ligne })
   w.caches = caches
+  // Ce qu'une ouverture précédente a laissé sur le téléphone.
+  if (garde) w.localStorage.setItem('menages-controles-v1', JSON.stringify(garde))
   // jsdom n'a pas de `Response` : le cache n'en lit que le corps.
   w.Response = class { constructor (corps) { this.corps = corps } async blob () { return this.corps } }
   w.CSS = { escape: (s) => String(s) }
@@ -87,8 +90,9 @@ function monter ({ enLigne = true, apercu = false, repondre = () => ({ status: 2
   w.__monde = { file: [], faits: new Set(), fermetures: 0, avis: [], bandeau: 0 }
   w.eval(`(() => {
     const APERCU = ${apercu}
-    let currentToken = ${JSON.stringify(JETON)}
+    let currentToken = ${JSON.stringify(jeton)}
     let properties = [{ id: 'B1', name: 'La bulle' }]
+    const porteurFiches = () => String(currentToken || '').slice(-12)
     const TITRES_FICHE = { acces: 'Accès', deroule: 'Déroulé du ménage', equipements: 'Équipements', mise_en_place: 'Mise en place' }
     let pendingQueue = __monde.file
     const serverDoneSet = __monde.faits
@@ -105,11 +109,12 @@ function monter ({ enLigne = true, apercu = false, repondre = () => ({ status: 2
     ${BLOC}
     brancherControle()
     globalThis.__c = { appliquerControlesDuServeur, controleAttendu, ouvrirEtapeControle, envoyerPhotosEnFile,
-      oublierPhotosControle, estRefusDeControle, noterControleARefaire, controlesARefaire: () => controlesARefaire,
+      oublierPhotosControle, oublierControles, estRefusDeControle, noterControleARefaire, controlesARefaire: () => controlesARefaire,
       session: () => ctlSession }
   })()`)
   if (planning) w.__c.appliquerControlesDuServeur(planning)
-  return { w, d: w.document, posts, caches, c: w.__c, monde: w.__monde, couper: () => { ligne = false }, retablir: () => { ligne = true } }
+  return { w, d: w.document, posts, caches, c: w.__c, monde: w.__monde, couper: () => { ligne = false }, retablir: () => { ligne = true },
+           garde: () => JSON.parse(w.localStorage.getItem('menages-controles-v1') || 'null') }
 }
 const cliquer = async (el) => { el.dispatchEvent(new el.ownerDocument.defaultView.Event('click', { bubbles: true })); await souffler() }
 async function photographier (ctx, ligneId) {
@@ -283,4 +288,60 @@ test('LE « FAIT » DE LA PAGE PASSE PAR LE CONTRÔLE : demandé → l’étape 
   assert.ok(faire.indexOf('controleAttendu(menage)') < faire.indexOf("action: 'markDone'"), 'le contrôle avant le « Fait »')
   assert.match(faire, /if \(ctl\) \{ btn\.disabled = false; ouvrirEtapeControle\(menage, ctl\); return \}/)
   assert.match(faire, /res\.status === 409 && corpsErr && corpsErr\.controle/)
+})
+
+// ─── Correctifs de la review 1 (docs/recette/reviews-menages-fiches-lot2.md) ──
+const PORTEUR = JETON.slice(-12)
+
+test('C1 · LE CONTRÔLE ANNONCÉ PAR LE PLANNING RESTE SUR LE TÉLÉPHONE : l’app rouverte SANS RÉSEAU dans le logement l’ouvre encore au « Fait »', async () => {
+  const avant = monter({ planning: { [CLE]: CTL } })
+  const garde = avant.garde()
+  assert.equal(garde.porteur, PORTEUR)
+  assert.deepEqual(Object.keys(garde.controles), [CLE])
+  // Le téléphone a fermé l'app ; elle la rouvre dans le logement, sans réseau.
+  const apres = monter({ enLigne: false, garde })
+  const c = await apres.c.controleAttendu(MENAGE)
+  assert.equal(c.blocs[0].lignes.length, 3)
+  assert.equal(apres.posts.length, 0)
+})
+
+test('C1 · CE QU’UN AUTRE LIEN A LAISSÉ SUR CE TÉLÉPHONE est ignoré ; un planning en panne (`null`) n’efface pas ce qui est gardé', async () => {
+  const autre = monter({ enLigne: false, garde: { porteur: 'autre-porteur', controles: { [CLE]: CTL }, aRefaire: [{ booking_id: 'b1', departure_date: '2026-12-26' }] } })
+  assert.equal(await autre.c.controleAttendu(MENAGE), null)
+  assert.deepEqual(JSON.parse(JSON.stringify(autre.c.controlesARefaire())), [])
+  const meme = monter({ planning: { [CLE]: CTL } })
+  meme.c.appliquerControlesDuServeur(null)
+  assert.deepEqual(Object.keys(meme.garde().controles), [CLE])
+})
+
+test('C1 · UN « FAIT » REFUSÉ POUR UN CONTRÔLE RESTE NOTÉ SUR LE TÉLÉPHONE : le bandeau survit au rechargement', async () => {
+  const avant = monter()
+  avant.c.noterControleARefaire({ action: 'markDone', booking_id: 'b1', departure_date: '2026-12-26' })
+  const apres = monter({ garde: avant.garde() })
+  assert.deepEqual(JSON.parse(JSON.stringify(apres.c.controlesARefaire())), [{ booking_id: 'b1', departure_date: '2026-12-26' }])
+})
+
+test('M3 · LE PLANNING N’ANNONCE AUCUN CONTRÔLE : le « Fait » part sans appel de plus (s’il s’est trompé, le serveur répond 409 et l’étape s’ouvre)', async () => {
+  const ctx = monter({ planning: {} })
+  assert.equal(await ctx.c.controleAttendu(MENAGE), null)
+  assert.equal(ctx.posts.length, 0)
+  // Planning inconnu (jamais lu) : on demande au serveur.
+  const inconnu = monter({ repondre: () => ({ status: 200, json: { success: true, controle: CTL } }) })
+  assert.equal((await inconnu.c.controleAttendu(MENAGE)).blocs.length, 1)
+  assert.deepEqual(actions(inconnu), ['controleOuvrir'])
+})
+
+test('M10 · L’APERÇU NE GARDE RIEN ; un lien invalide efface les contrôles gardés ET les photos en attente', async () => {
+  const ap = monter({ apercu: true, planning: { [CLE]: CTL } })
+  assert.equal(ap.garde(), null)
+  const ctx = monter({ planning: { [CLE]: CTL } })
+  ctx.c.noterControleARefaire({ action: 'markDone', booking_id: 'b1', departure_date: '2026-12-26' })
+  const cache = await ctx.caches.open(CACHE)
+  await cache.put('/__controle-photo/x/y', new ctx.w.Response(new ctx.w.Blob(['jpeg'])))
+  await ctx.c.oublierControles()
+  assert.equal(ctx.garde(), null)
+  assert.deepEqual(ctx.caches.cles(CACHE), [])
+  ctx.couper()
+  assert.equal(await ctx.c.controleAttendu(MENAGE), null, 'plus rien d’annoncé')
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.c.controlesARefaire())), [])
 })

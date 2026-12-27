@@ -5693,7 +5693,9 @@ Chaque bloc de la fiche peut être contrôlé au « Fait » : des lignes à coch
 - **Le tirage** se fait le jour du ménage, une fois, au premier passage (lecture du
   planning par la prestataire, ou son « Fait ») — jamais avant : la prestataire ne doit pas
   savoir d'avance qu'elle sera contrôlée. Un « non » s'enregistre aussi, sinon « 1 sur 2 »
-  se retirerait jusqu'à tomber sur oui. Insertion sans écraser (`ignoreDuplicates`), puis
+  se retirerait jusqu'à tomber sur oui. ⚠ **Les quatre blocs d'un coup** (review 1, C3) :
+  un bloc « Jamais » ou sans ligne s'enregistre « non », et un ménage tiré ne se retire
+  plus — sinon un bloc réglé dans la journée se tirait sur un ménage déjà fait. Insertion sans écraser (`ignoreDuplicates`), puis
   RELECTURE : la base tranche une course. Les fréquences en jours se comptent depuis le
   dernier contrôle RENDU du bloc, daté au plus le jour du ménage.
 - ⚠ **Le « Fait » ne contourne pas le contrôle.** `markDone` tire s'il le faut et répond 409
@@ -5704,16 +5706,30 @@ Chaque bloc de la fiche peut être contrôlé au « Fait » : des lignes à coch
 - **Un bloc tiré puis vidé par l'hôte** se valide vide au « Fait » : sinon la prestataire
   restait bloquée sur une étape sans ligne, et l'hôte lisait « attendu » sur un ménage fait.
 - **La validation est idempotente** (la file hors ligne rejoue) : un contrôle rendu répond
-  `deja` sans rien réécrire, et l'hôte n'est prévenu qu'une fois (`controle_fait`, lettre
-  `q`). Une ligne supprimée par l'hôte entre la photo et la validation n'est plus demandée,
-  et sa photo orpheline part, fichier compris.
+  `deja` sans rien réécrire. ⚠ L'hôte n'est prévenu qu'une fois, et jamais zéro (review 1,
+  C4) : seulement si la mise à jour de CET appel a posé `valide_le` (relue par `.select`),
+  et AVANT `marquerFait` — un « Fait » qui échoue ensuite est rejoué par la file, qui lit
+  « déjà rendu ». Une ligne supprimée par l'hôte entre la photo et la validation n'est plus
+  demandée, et sa photo orpheline part, fichier compris — ⚠ seulement dans les blocs validés
+  par cet appel (review 1, C2 : sinon les photos d'un bloc rendu plus tôt partaient).
+- ⚠ **Un ménage qui n'est pas le sien ne s'ouvre au contrôle que sur un logement CONFIÉ**
+  (review 1, S1) : `menageDeCePorteur` laisse passer un ménage que personne ne porte, et le
+  contrôle rend le texte des étapes (Accès compris) et leurs photos. Même règle que la
+  fiche : `biensConfies`.
 - **App de la prestataire** : « Marquer fait » ouvre l'étape quand un contrôle est demandé ;
   la photo, réduite en JPEG sur le téléphone, part aussitôt prise. Sans réseau, les photos
   attendent dans `menages-controles-photos-v1` (préservé par `apps/menages/sw.js`, `v11`) et
   la validation dans la file, qui envoie les photos d'abord. Un refus au retour du réseau
   (contrôle demandé, ligne ajoutée) est dit par le bandeau, au lieu de laisser le ménage
   redevenir « à faire » en silence. L'aperçu de l'hôte n'ouvre rien : ouvrir fait le
-  tirage, une écriture.
+  tirage, une écriture — et le planning servi en aperçu ne tire rien non plus.
+- ⚠ **Ce que le planning a annoncé reste sur le téléphone** (`menages-controles-v1`, lié à
+  l'empreinte du lien ; review 1, C1) : en mémoire seulement, il disparaissait quand le
+  téléphone fermait l'app, et l'app rouverte sans réseau dans le logement envoyait un
+  « Fait » que le serveur refusait après le départ de la prestataire — code d'arrivée du
+  voyageur suivant retenu. Les « Fait » à refaire y sont gardés aussi. Un lien invalide
+  efface tout, photos en attente comprises. Le « Fait » n'appelle le serveur que si le
+  planning annonce un contrôle (M3).
 - **Hôte** : le volet « Contrôle » sous chaque bloc de la fiche (réglage enregistré au
   geste, sans bouton) ; une marque sur le planning (`api/garde.js` : « attendu », « fait »,
   nombre de « Pas fait » ; une panne retire les marques, pas le planning) ; la section

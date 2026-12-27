@@ -1248,11 +1248,18 @@ module.exports = async function handler(req, res) {
     // `null` = on ne sait pas (panne) : l'app redemandera au « Fait ».
     let controles = {}
     try {
+      // ⚠ L'APERÇU DE L'HÔTE NE TIRE RIEN (review 1, M2) : tirer est une
+      // écriture, et l'app en aperçu n'ouvre jamais le contrôle.
+      if (enApercu(req)) throw Object.assign(new Error('apercu'), { apercu: true })
       const aujourd = todayInParis()
       const faitsCles = new Set(doneList.map(d => `${String(d.property_id)}|${String(d.booking_id)}|${String(d.departure_date).slice(0, 10)}`))
       const aControler = menagesAssignes.filter(m => String(m.provider_id || '') === String(profilPresta.id) &&
         m.status !== 'cancelled' && String(m.departure_date).slice(0, 10) <= aujourd &&
         !faitsCles.has(`${String(m.property_id)}|${String(m.booking_id)}|${String(m.departure_date).slice(0, 10)}`))
+        // ⚠ LE PLUS RÉCENT D'ABORD (review 1, constat C1) : la liste arrive sans
+        // ordre, et une prestataire qui touche rarement « Fait » en cumule plus
+        // de dix — le ménage du jour sortait de la coupe, donc de l'app hors ligne.
+        .sort((a, b) => String(b.departure_date).localeCompare(String(a.departure_date)))
         .slice(0, 10)
       if (aControler.length) {
         const t = await controle.tirerControles(supabase, { userId, menages: aControler, aujourdhui: aujourd })
@@ -1268,7 +1275,7 @@ module.exports = async function handler(req, res) {
         }
       }
     } catch (eCtl) {
-      console.error('[menages-public] controles illisibles :', eCtl && eCtl.message)
+      if (!(eCtl && eCtl.apercu)) console.error('[menages-public] controles illisibles :', eCtl && eCtl.message)
       controles = null
     }
 
@@ -2025,7 +2032,7 @@ async function porteuseDuMenage (res, token, corps) {
     res.status(400).json({ error: 'Impossible de contrôler un ménage futur.' }); return null
   }
   const { data: tokenData, error: errTok } = await supabase
-    .from('public_tokens').select('user_id').eq('token', token).maybeSingle()
+    .from('public_tokens').select('user_id, property_ids').eq('token', token).maybeSingle()
   if (errTok) { res.status(503).json({ error: 'Service temporairement indisponible' }); return null }
   if (!tokenData) { res.status(401).json({ error: 'Token invalide' }); return null }
   const userId = tokenData.user_id
@@ -2044,10 +2051,25 @@ async function porteuseDuMenage (res, token, corps) {
   const porteur = await profilActifDuJeton(userId, token)
   if (porteur.statut) { refuserPorteur(res, porteur.statut); return null }
   const { data: menage, error: errMen } = await supabase.from('menages')
-    .select('id, property_id, booking_id, departure_date').eq('user_id', userId)
+    .select('id, property_id, booking_id, departure_date, provider_id').eq('user_id', userId)
     .eq('property_id', String(property_id)).eq('booking_id', String(booking_id))
     .eq('departure_date', departure_date).maybeSingle()
   if (errMen) { res.status(503).json({ error: 'Service temporairement indisponible' }); return null }
+  // ⚠ UN MÉNAGE QUI N'EST PAS LE SIEN NE S'OUVRE QUE SUR UN LOGEMENT CONFIÉ
+  // (review 1 du lot 2, constat S1). `menageDeCePorteur` laisse passer un
+  // ménage que personne ne porte, et un ménage absent de la table au seul
+  // périmètre du lien — qui veut dire « tous les biens » quand il est vide.
+  // Le contrôle, lui, rend le texte des étapes (Accès compris) et leurs photos :
+  // même règle que la fiche du logement (`ficheDuLogement`, constat S1 du
+  // lot 1), `biensConfies`.
+  if (!menage || String(menage.provider_id || '') !== String(porteur.profil.id)) {
+    const confies = await fiche.biensConfies(supabase, { userId, profilId: porteur.profil.id,
+      perimetre: tokenData.property_ids || [], depuis: jourMoins(aujourd, JOURS_PASSES_FICHE) })
+    if (confies.panne) { res.status(503).json({ error: 'Service temporairement indisponible' }); return null }
+    if (!confies.refs.includes(String(property_id))) {
+      res.status(403).json({ error: 'Ce logement ne vous est pas confié' }); return null
+    }
+  }
   return { userId, profil: porteur.profil, menage: menage || null, aujourd }
 }
 
@@ -2090,6 +2112,19 @@ async function gesteControle (req, res, token, action) {
     v = await controle.validerControle(supabase, { userId, menage, reponses: corps.reponses, providerId: profil.id })
     if (!v.ok) return refuserControle(res, v)
   }
+  // D9 : l'hôte choisit d'être prévenu. ⚠ UNE FOIS, ET PAS UNE DE MOINS
+  // (review 1, constat C4) : seulement quand CE geste a rendu le contrôle —
+  // `validerControle` le sait par les lignes que SA mise à jour a changées, donc
+  // deux validations simultanées n'en préviennent qu'une. Et AVANT `marquerFait` :
+  // si le « Fait » échoue ensuite, la file rejoue, lit « déjà rendu », et l'hôte
+  // aurait sinon perdu la nouvelle. Ne lève jamais ; attendue avant la réponse
+  // (une fonction serverless peut être coupée après).
+  if (!v.rien && !v.deja) {
+    await require('../lib/notifications/evenements-menages').notifierControleFait({
+      compte: userId, propertyId: String(corps.property_id), jour: corps.departure_date,
+      prestataire: profil.first_name || null, pasFait: v.pasFait || 0, db: supabase
+    })
+  }
   const fait = await marquerFait(supabase, {
     userId, propertyId: corps.property_id, bookingId: corps.booking_id,
     departureDate: corps.departure_date, parToken: token, majStatut: true
@@ -2097,15 +2132,6 @@ async function gesteControle (req, res, token, action) {
   if (!fait.ok) {
     console.error('[Controle] Erreur insert menage_done:', fait.message)
     return res.status(500).json({ error: 'Erreur enregistrement menage' })
-  }
-  // D9 : l'hôte choisit d'être prévenu. Une fois : seulement quand CE geste a
-  // rendu le contrôle (ni `deja`, ni `rien`). Ne lève jamais, et ATTENDUE avant
-  // la réponse (une fonction serverless peut être coupée après).
-  if (!v.rien && !v.deja) {
-    await require('../lib/notifications/evenements-menages').notifierControleFait({
-      compte: userId, propertyId: String(corps.property_id), jour: corps.departure_date,
-      prestataire: profil.first_name || null, pasFait: v.pasFait || 0, db: supabase
-    })
   }
   console.log(`[Controle] ${corps.property_id} booking ${corps.booking_id} dep ${corps.departure_date} rendu` +
               (v.pasFait ? ` (${v.pasFait} pas fait)` : '') + (fait.statutMaj ? ' -> ready' : ''))

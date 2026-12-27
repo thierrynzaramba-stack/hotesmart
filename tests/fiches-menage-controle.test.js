@@ -113,21 +113,32 @@ test('SEPT FRÉQUENCES EN TOUTES LETTRES (D16), dans l’ordre de l’écran, et
   assert.match(fonction, /\n\s*set search_path = public\s*\n/)
 })
 
-test('TIRAGE « À chaque ménage » : demandé, ENREGISTRÉ une fois (jour, fréquence) ; « Jamais » ou un bloc sans ligne ne tirent rien', async () => {
+test('TIRAGE : LES QUATRE BLOCS D’UN COUP, une fois — « À chaque ménage » demandé ; « Jamais » et un bloc sans ligne enregistrés « non » avec leur fréquence (review 1, C3)', async () => {
   const b = base()
   await deroule(b, 'chaque')
-  // Accès : une fréquence, mais aucune ligne contrôlée → rien.
+  // Accès : une fréquence, mais aucune ligne contrôlée → « non ».
   await controle.ecrireFrequence(b.client, { ...ctx, rubrique: 'acces', frequence: 'chaque' })
   const r = await tirer(b, [menage(1)])
   assert.ok(r.ok)
-  assert.deepStrictEqual(r.tirages.get(M(1)), { deroule: { demande: true, valide_le: null } })
+  const non = { demande: false, valide_le: null }
+  assert.deepStrictEqual(r.tirages.get(M(1)), { acces: non, deroule: { demande: true, valide_le: null }, equipements: non, mise_en_place: non })
   assert.deepStrictEqual({ ...tirage(b, M(1)), tire_le: null }, { menage_id: M(1), rubrique: 'deroule', user_id: U, property_id: BIEN, jour: AUJ, demande: true, frequence: 'chaque', tire_le: null, valide_le: null })
+  assert.deepStrictEqual([tirage(b, M(1), 'acces').frequence, tirage(b, M(1), 'equipements').frequence], ['chaque', 'jamais'])
   await tirer(b, [menage(1)])
-  assert.strictEqual(b.lignes('controle_tirages').length, 1, 'une seule fois')
-  await controle.ecrireFrequence(b.client, { ...ctx, rubrique: 'deroule', frequence: 'jamais' })
-  const r2 = await tirer(b, [menage(2)])
-  assert.strictEqual(r2.tirages.get(M(2)), undefined)
-  assert.strictEqual(b.lignes('controle_tirages').length, 1)
+  assert.strictEqual(b.lignes('controle_tirages').length, 4, 'une seule fois')
+})
+
+test('UN MÉNAGE TIRÉ NE SE RETIRE PLUS (review 1, C3) : l’hôte qui règle un bloc dans la journée ne fait pas demander un contrôle sur un ménage déjà passé', async () => {
+  const b = base()
+  await tirer(b, [menage(1)])
+  assert.deepStrictEqual(b.lignes('controle_tirages').map(t => [t.rubrique, t.demande, t.frequence]),
+    [['acces', false, 'jamais'], ['deroule', false, 'jamais'], ['equipements', false, 'jamais'], ['mise_en_place', false, 'jamais']])
+  await deroule(b, 'chaque')
+  const r = await tirer(b, [menage(1), menage(2)])
+  assert.strictEqual(r.tirages.get(M(1)).deroule.demande, false, 'le tirage du matin ne bouge pas')
+  assert.strictEqual(r.tirages.get(M(2)).deroule.demande, true, 'le ménage suivant, si')
+  const c = await controle.controleDuMenage(b.client, { userId: U, menage: menage(1), aujourdhui: AUJ })
+  assert.deepStrictEqual(c.attente, [])
 })
 
 test('TIRAGE « 1 sur 2 », « 1 sur 3 » AU HASARD, et un « non » ENREGISTRÉ ne se retire pas (sinon on retirerait jusqu’à tomber sur oui)', async () => {
@@ -148,7 +159,7 @@ test('JAMAIS AVANT LE JOUR DU MÉNAGE : un ménage de demain n’est pas tiré (
   const r = await tirer(b, [menage(1, '2026-12-28'), menage(2, AUJ)])
   assert.strictEqual(r.tirages.get(M(1)), undefined)
   assert.strictEqual(r.tirages.get(M(2)).deroule.demande, true)
-  assert.deepStrictEqual(b.lignes('controle_tirages').map(t => t.menage_id), [M(2)])
+  assert.deepStrictEqual([...new Set(b.lignes('controle_tirages').map(t => t.menage_id))], [M(2)])
 })
 
 test('FRÉQUENCE EN JOURS : le premier ménage au moins N jours après le DERNIER CONTRÔLE RENDU du bloc — ni un tirage non rendu, ni un contrôle postérieur ne comptent', async () => {
@@ -191,7 +202,7 @@ test('UNE COURSE ENTRE DEUX LECTURES : la base tranche (insertion sans écraser)
   })
   const r = await tirer(b, [menage(1)], { aleatoire: () => 0 })
   assert.strictEqual(r.tirages.get(M(1)).deroule.demande, false, 'le « oui » de ce passage a perdu')
-  assert.strictEqual(b.lignes('controle_tirages').length, 1)
+  assert.strictEqual(b.lignes('controle_tirages').filter(t => t.rubrique === 'deroule').length, 1)
   const ups = b.requetes.find(q => q.table === 'controle_tirages' && q.op === 'upsert')
   assert.deepStrictEqual(ups.options, { onConflict: 'menage_id,rubrique', ignoreDuplicates: true })
 })
@@ -767,4 +778,125 @@ test('HÔTE · le contrôle rendu d’un ménage : relu DANS LE COMPTE (un ména
   await h.handler(getH({ action: 'controle_menage', bien: BIEN, booking: 'b1', jour: AUJ }, { 'x-compte': U }), res)
   assert.strictEqual(res.code, 403)
   assert.ok(!h.requetes.some(r => r.table === 'menages' || r.table.startsWith('controle_')))
+})
+
+// ─── Correctifs de la review 1 (docs/recette/reviews-menages-fiches-lot2.md) ──
+
+test('C2 · VALIDER UN SECOND BLOC N’EFFACE PAS LES PHOTOS D’UN BLOC DÉJÀ RENDU : seules les photos orphelines des blocs validés ICI partent', async () => {
+  const b = base()
+  const l = await deroule(b)
+  await controle.ecrireFrequence(b.client, { ...ctx, rubrique: 'mise_en_place', frequence: 'chaque' })
+  const p = await controle.ajouterPoint(b.client, { ...ctx, rubrique: 'mise_en_place', libelle: 'Le kit d’accueil', forme: 'photo' })
+  await tirer(b, [menage(1)])
+  await controle.photoReponse(b.client, { userId: U, menage: menage(1), ligneId: l.photo, octets: JPEG })
+  await controle.photoReponse(b.client, { userId: U, menage: menage(1), ligneId: p.point.id, octets: JPEG })
+  // Le Déroulé est rendu le premier (le tirage le permet bloc par bloc : on le simule).
+  b.lignes('controle_tirages').find(t => t.rubrique === 'mise_en_place').valide_le = null
+  const photoDeroule = b.lignes('controle_reponses').find(r => r.ligne_id === l.photo).chemin
+  // L'hôte supprime l'étape photo du Déroulé APRÈS le rendu : sa réponse garde
+  // sa photo (historique), sa ligne n'existe plus.
+  b.lignes('controle_tirages').find(t => t.rubrique === 'deroule').valide_le = '2026-12-27T10:00:00Z'
+  await controle.formeEtape(b.client, { ...ctx, etapeId: E1, forme: 'aucune' })
+  const v = await controle.validerControle(b.client, { userId: U, menage: menage(1), reponses: [] })
+  assert.deepStrictEqual(v, { ok: true, pasFait: 0, rubriques: ['mise_en_place'] })
+  assert.ok(b.lignes('controle_reponses').some(r => r.chemin === photoDeroule), 'la photo du Déroulé rendu reste')
+  assert.ok(b.fichiers(controle.BUCKET).has(photoDeroule))
+})
+
+test('C4 · DEUX VALIDATIONS SIMULTANÉES : une seule pose `valide_le`, l’autre répond « déjà rendu » — l’hôte n’est prévenu qu’une fois', async () => {
+  const b = base()
+  const l = await deroule(b)
+  await tirer(b, [menage(1)])
+  await controle.photoReponse(b.client, { userId: U, menage: menage(1), ligneId: l.photo, octets: JPEG })
+  // Juste avant SA mise à jour, l'autre validation est passée.
+  b.crochet((r) => {
+    if (r.table === 'controle_tirages' && r.op === 'update' && r.charge.valide_le) {
+      for (const t of b.lignes('controle_tirages')) if (t.menage_id === M(1) && t.demande && !t.valide_le) t.valide_le = '2026-12-27T09:59:59Z'
+    }
+  })
+  const v = await controle.validerControle(b.client, { userId: U, menage: menage(1), reponses: [{ ligne_id: l.poubelles, reponse: 'fait' }, { ligne_id: l.chauffage, reponse: 'pas_fait' }] })
+  assert.deepStrictEqual(v, { ok: true, deja: true, pasFait: 0 })
+})
+
+test('M5 · UNE PURGE QUI A REMPLI SON LOT NE POSE PAS LE MARQUEUR : le passage suivant reprend le retard', async () => {
+  const maintenant = Date.parse('2027-07-01T12:00:00Z')
+  const vieux = new Date(maintenant - 200 * 86400000).toISOString()
+  const reponses = Array.from({ length: 501 }, (_, i) => ({ id: crypto.randomUUID(), menage_id: M(1), user_id: U, property_id: BIEN, rubrique: 'deroule', ligne_id: null, libelle: 'x', forme: 'photo', reponse: null, chemin: `p${i}.jpg`, photo_efface_le: null, repondu_le: vieux }))
+  const b = base({ controle_reponses: reponses, cron_logs: [] })
+  const r1 = await controle.purgerPhotosSiDue(b.client, { maintenant })
+  assert.deepStrictEqual([r1.effacees, r1.reste], [500, true])
+  assert.strictEqual(b.lignes('cron_logs').length, 0)
+  const r2 = await controle.purgerPhotosSiDue(b.client, { maintenant: maintenant + 300000 })
+  assert.strictEqual(r2.effacees, 1)
+  assert.strictEqual(b.lignes('cron_logs').length, 1, 'le retard est rattrapé : marqueur posé')
+})
+
+test('M11 · LES « PAS FAIT » SE COMPTENT EN PAGES : au-delà de 1000 lignes, le compte reste juste', async () => {
+  const b = base({
+    controle_tirages: [{ menage_id: M(1), rubrique: 'deroule', user_id: U, property_id: BIEN, jour: AUJ, demande: true, frequence: 'chaque', valide_le: 'x' }],
+    controle_reponses: Array.from({ length: 1003 }, () => ({ id: crypto.randomUUID(), menage_id: M(1), user_id: U, reponse: 'pas_fait' }))
+  })
+  const e = await controle.etatsControles(b.client, { userId: U, menageIds: [M(1)] })
+  assert.deepStrictEqual([...e.etats], [[M(1), { etat: 'fait', pasFait: 1003 }]])
+})
+
+test('S1 · PRESTATAIRE · un ménage QUE PERSONNE NE PORTE ne s’ouvre que sur un logement CONFIÉ : sans liaison ni ménage à elle, 403 sur les trois gestes, rien lu ni écrit', async () => {
+  const b = base({ menage_done: [], property_cleaning_providers: [] })
+  await deroule(b, 'chaque')
+  const { handler } = presta(b)
+  b.lignes('menages')[0].provider_id = null
+  for (const [action, extra] of [['controleOuvrir', {}], ['controlePhoto', { ligne_id: E1, data: JPEG.toString('base64') }], ['controleValider', { reponses: [] }]]) {
+    const res = reponse()
+    await handler(postP(action, extra), res)
+    assert.strictEqual(res.code, 403, action)
+    assert.match(res.body.error, /pas confié/)
+  }
+  assert.strictEqual(b.lignes('controle_tirages').length, 0)
+  assert.strictEqual(faits(b).length, 0)
+  // Le même ménage, sur un logement où une liaison active la place : il s'ouvre.
+  b.lignes('property_cleaning_providers').push({ user_id: U, property_id: BIEN, provider_id: PP, active: true })
+  const res = reponse()
+  await handler(postP('controleOuvrir'), res)
+  assert.strictEqual(res.code, 200)
+})
+
+test('S1 · PRESTATAIRE · une panne en lisant les logements confiés est un 503, jamais une ouverture', async () => {
+  const b = base({ menage_done: [], property_cleaning_providers: [] })
+  await deroule(b, 'chaque')
+  const { handler } = presta(b)
+  b.lignes('menages')[0].provider_id = null
+  b.panne('property_cleaning_providers:select')
+  const res = reponse()
+  await handler(postP('controleOuvrir'), res)
+  assert.strictEqual(res.code, 503)
+  assert.strictEqual(b.lignes('controle_tirages').length, 0)
+})
+
+test('C4 · PRESTATAIRE · le « Fait » qui échoue APRÈS la validation ne fait pas perdre la nouvelle à l’hôte : prévenu une fois, le rejeu ne repréviens pas', async () => {
+  const b = base({ menage_done: [] })
+  const l = await deroule(b, 'chaque')
+  const { handler, appels } = presta(b)
+  await handler(postP('controleOuvrir'), reponse())
+  const ph = reponse()
+  await handler(postP('controlePhoto', { ligne_id: l.photo, data: JPEG.toString('base64') }), ph)
+  assert.strictEqual(ph.code, 200)
+  const reponses = [{ ligne_id: l.poubelles, reponse: 'fait' }, { ligne_id: l.chauffage, reponse: 'fait' }]
+  b.panne('menage_done:upsert')
+  let res = reponse()
+  await handler(postP('controleValider', { reponses }), res)
+  assert.strictEqual(res.code, 500)
+  assert.strictEqual(appels.filter(a => a.nom === 'notifierControleFait').length, 1)
+  b.reparer()
+  res = reponse()
+  await handler(postP('controleValider', { reponses }), res)
+  assert.strictEqual(res.code, 200)
+  assert.strictEqual(faits(b).length, 1)
+  assert.strictEqual(appels.filter(a => a.nom === 'notifierControleFait').length, 1)
+})
+
+test('C1 et M2 · LE PLANNING DE LA PRESTATAIRE : le ménage le plus RÉCENT d’abord avant la coupe à dix, et rien n’est tiré en aperçu', () => {
+  const src = lire('api', 'menages-public.js')
+  const bloc = src.slice(src.indexOf('LE CONTRÔLE DE FIN DE MÉNAGE QUI L\'ATTEND'), src.indexOf('controles,\n'))
+  assert.match(bloc, /\.sort\(\(a, b\) => String\(b\.departure_date\)\.localeCompare\(String\(a\.departure_date\)\)\)\s*\.slice\(0, 10\)/)
+  assert.ok(bloc.indexOf('if (enApercu(req))') < bloc.indexOf('tirerControles'), 'l’aperçu sort avant le tirage')
 })
