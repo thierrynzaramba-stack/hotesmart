@@ -436,7 +436,10 @@ export function connecterHtml (fiche, outils, { peutModifier = false, inviter = 
   const relie = !!(noms && noms.length)
   const cle = relie ? 'fiche.connexions_gerer' : 'fiche.connecter'
   const id = encodeURIComponent((fiche.bien || {}).id || '')
-  const invite = inviter && !relie
+  // ⚠ L'INVITATION NE SE FAIT QUE SUR DES CANAUX LUS (review du lot accueil,
+  // constat 5) : sur une lecture en panne, « reliez ce logement » se poserait
+  // sous « canaux non lus », peut-être sur un bien déjà relié.
+  const invite = inviter && !relie && Array.isArray(fiche.canaux)
   const phrase = invite ? `<p class="fic-relier" data-bind="relier-invite">${esc(t('fiche.relier_invite'))}</p>` : ''
   return `${phrase}<p class="fic-liens"><a class="btn ${invite ? 'btn--primary' : 'btn--secondary'}" data-bind="connecter" data-aide="logement.relier"
     href="/settings?onglet=connexions&amp;bien=${esc(id)}">${icone('i-link', 'icon')}<span>${esc(t(cle))}</span></a></p>`

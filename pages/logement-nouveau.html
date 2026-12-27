@@ -366,13 +366,34 @@ if (!estTitulaire()) {
 // anciennes pages lit ce drapeau pour proposer l'abonnement, et l'accueil ne
 // doit pas l'y faire entrer. Un échec d'écriture ne bloque pas l'hôte : au pire
 // l'accueil revient une fois sur un autre appareil.
+// ⚠ RIEN NE S'ATTEND AVANT LE PREMIER AFFICHAGE (review du lot, constat 2) :
+// la note et la lecture partent en arrière-plan, le formulaire est déjà là.
+// ⚠ LA NOTE NE S'ÉCRIT QUE SUR UN PARCOURS JAMAIS COMMENCÉ (`current_step` à 0,
+// constat 3) : elle ne fait jamais reculer un état plus avancé.
+// ⚠ UN HÔTE QUI A DÉJÀ UN LOGEMENT N'EST PAS UN NOUVEL HÔTE (constat 4) : un
+// compte d'avant le lot peut être resté à l'étape 0 sans avoir jamais vu
+// l'ancien assistant. On note l'accueil et on le renvoie à l'accueil du site,
+// sauf s'il a déjà lancé une création.
 const BIENVENUE = new URLSearchParams(location.search).get('bienvenue') === '1' && estTitulaire()
 if (BIENVENUE) {
   $('[data-bind="bienvenue"]').hidden = false
+  accueillir()
+}
+async function accueillir () {
   try {
-    const { error } = await supabase.from('onboarding_state')
-      .update({ current_step: 1 }).eq('user_id', user.id)
-    if (error) logger.warn('logement-nouveau', 'accueil non noté', { message: error.message })
+    const [note, biens] = await Promise.all([
+      supabase.from('onboarding_state')
+        .update({ current_step: 1 }).eq('user_id', user.id).eq('current_step', 0),
+      supabase.from('properties').select('id').eq('user_id', user.id).limit(1)
+    ])
+    if (note && note.error) logger.warn('logement-nouveau', 'accueil non noté', { message: note.error.message })
+    if (!biens || biens.error) {
+      logger.warn('logement-nouveau', 'logements non lus', { message: biens && biens.error && biens.error.message })
+      return
+    }
+    if (Array.isArray(biens.data) && biens.data.length > 0 && !enVol) {
+      window.location.replace('/pages/aujourdhui')
+    }
   } catch (e) {
     logger.warn('logement-nouveau', 'accueil non noté', { message: e && e.message })
   }

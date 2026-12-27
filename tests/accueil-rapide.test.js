@@ -515,6 +515,29 @@ test('premier login : l accueil d un nouvel hote est force une fois (le cas nomi
   assert.ok(r.appels.includes('onboarding:insert'), 'la ligne onboarding_state n est plus creee au 1er login')
 })
 
+test('LE TEST QUI COMPTE : sur l accueil d un nouvel hote, la garde ne renvoie pas (pas de boucle)', async () => {
+  // Review du lot accueil, constat 6 : le test de source ne suffit pas, il
+  // faut l'EXECUTION. Sur la page d'accueil elle-meme, l'etat est encore
+  // « jamais commence » (la page ne l'a pas encore note) : sans l'exception,
+  // la garde la rechargerait en boucle. Les deux formes du chemin comptent :
+  // l'URL propre et le fichier.
+  for (const pathname of ['/logements/nouveau', '/pages/logement-nouveau.html']) {
+    const r = lancerRequireAuth({
+      contexte: Promise.resolve({ comptes: [{ user_id: 'u1' }] }),
+      onboarding: Promise.resolve({ data: { current_step: 0, completed: false }, error: null })
+    }, { pathname, search: '?bienvenue=1' })
+    await r.promesse
+    assert.deepEqual(r.redirections, [], `${pathname} : la garde renvoie l hote vers la page ou il est deja`)
+  }
+  // Et ailleurs, le meme etat renvoie bien : l'exception ne vaut que la.
+  const ailleurs = lancerRequireAuth({
+    contexte: Promise.resolve({ comptes: [{ user_id: 'u1' }] }),
+    onboarding: Promise.resolve({ data: { current_step: 0, completed: false }, error: null })
+  }, { pathname: '/logements' })
+  await ailleurs.promesse
+  assert.deepEqual(ailleurs.redirections, ['/logements/nouveau?bienvenue=1'])
+})
+
 test('LE TEST QUI COMPTE : une lecture onboarding en ECHEC ne force pas l assistant', async () => {
   // Un builder PostgREST ne REJETTE pas : sans `.throwOnError()`, un 503, un
   // refus RLS ou un navigateur hors ligne RESOLVENT en

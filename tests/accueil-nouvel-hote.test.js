@@ -27,11 +27,19 @@ const lire = f => fs.readFileSync(path.join(racine, f), 'utf8')
 const DICO = Object.fromEntries(['fr', 'en', 'es'].map(l => [l, JSON.parse(lire(`shared/i18n/${l}.json`))]))
 
 // ─── 1. La création, montée ─────────────────────────────────────────────────
-async function monterCreation ({ url, titulaire = true, langue = 'fr', echecNote = false } = {}) {
+async function monterCreation ({ url, titulaire = true, langue = 'fr', echecNote = false, noteEnSuspens = false, biens = [], echecBiens = false } = {}) {
   const cree = []
   const p = await monterPage('pages/logement-nouveau.html', {
     url, langue,
-    tables: { onboarding_state: echecNote ? { data: null, error: { message: 'refus' } } : { data: null, error: null } },
+    // `noteEnSuspens` : une écriture qui ne répond jamais (réseau lent) — la
+    // page ne doit pas l'attendre pour se rendre utilisable.
+    attenteMax: noteEnSuspens ? 300 : undefined,
+    tables: {
+      onboarding_state: noteEnSuspens
+        ? () => new Promise(() => {})
+        : (echecNote ? { data: null, error: { message: 'refus' } } : { data: null, error: null }),
+      properties: echecBiens ? { data: null, error: { message: 'refus' } } : { data: biens, error: null }
+    },
     injecter: (w, journal, supabase) => {
       // Le module finit par une liste `export { … }` : elle devient son retour.
       const src = lire('shared/logement-nouveau.js').replace(/^export \{([^}]*)\}\s*$/m, 'return {$1}')
@@ -85,7 +93,10 @@ test('LE TEST QUI COMPTE : `?bienvenue=1` montre le mot de bienvenue, note l acc
   assert.equal(n.length, 1)
   // (Comparés en JSON : les objets viennent de la fenêtre du banc, un autre realm.)
   assert.equal(JSON.stringify(n[0].corps), JSON.stringify({ current_step: 1 }), '`completed` n est pas touché : le bandeau d abonnement ne s ouvre pas')
-  assert.equal(JSON.stringify(n[0].filtres), JSON.stringify([['eq', 'user_id', 'u-moi']]))
+  // ⚠ Sur un parcours JAMAIS COMMENCÉ seulement (review, constat 3) : la note
+  // ne fait jamais reculer un état plus avancé.
+  assert.equal(JSON.stringify(n[0].filtres), JSON.stringify([['eq', 'user_id', 'u-moi'], ['eq', 'current_step', 0]]))
+  assert.equal(p.journal.navigations.length, 0, 'un hôte sans logement reste sur l accueil')
   // La création, puis la fiche.
   await remplirEtCreer(p)
   assert.equal(cree.length, 1)
@@ -117,6 +128,38 @@ test('une note qui échoue ne bloque pas l hôte : le formulaire reste là', asy
   assert.deepEqual(p.journal.erreurs, [], p.journal.erreurs.join('\n'))
   assert.equal(p.$('[data-bind="form"]').hidden, false)
   assert.equal(p.$('[data-bind="bienvenue"]').hidden, false)
+  p.fermer()
+})
+
+test('LE TEST QUI COMPTE : un hôte qui a déjà un logement n est pas un nouvel hôte — accueil noté, renvoi à l accueil du site', async () => {
+  // Review du lot, constat 4 : un compte d'avant le lot peut être resté à
+  // l'étape 0 avec des logements. Il ne doit pas lire « Commencez par créer
+  // votre logement ».
+  const { p } = await monterCreation({ url: 'https://hs.test/logements/nouveau?bienvenue=1', biens: [{ id: 'b-ancien' }] })
+  assert.deepEqual(p.journal.erreurs, [], p.journal.erreurs.join('\n'))
+  const lecture = p.journal.supabase.filter(r => r.table === 'properties')
+  assert.equal(lecture.length, 1)
+  assert.equal(JSON.stringify(lecture[0].filtres), JSON.stringify([['eq', 'user_id', 'u-moi']]), 'ses logements à lui, pas ceux d un autre compte')
+  assert.equal(notes(p).length, 1, 'l accueil est noté : il ne revient plus')
+  assert.equal(p.journal.navigations.length, 1, 'il repart vers l accueil du site')
+  p.fermer()
+})
+
+test('une lecture des logements en échec ne déplace pas l hôte : l accueil reste', async () => {
+  const { p } = await monterCreation({ url: 'https://hs.test/logements/nouveau?bienvenue=1', echecBiens: true })
+  assert.deepEqual(p.journal.erreurs, [], p.journal.erreurs.join('\n'))
+  assert.equal(p.$('[data-bind="bienvenue"]').hidden, false)
+  assert.equal(p.journal.navigations.length, 0)
+  p.fermer()
+})
+
+test('LE TEST QUI COMPTE : la page n attend pas la note pour être utilisable (constat 2)', async () => {
+  // Une écriture qui ne répond pas ne doit retenir ni la fin du chargement,
+  // ni la navigation, ni le formulaire.
+  const { p, cree } = await monterCreation({ url: 'https://hs.test/logements/nouveau?bienvenue=1', noteEnSuspens: true })
+  assert.equal(p.$('[data-bind="chargement"]').hidden, true, '« Chargement… » reste affiché tant que la note n a pas répondu')
+  await remplirEtCreer(p)
+  assert.equal(cree.length, 1, 'le formulaire n est pas encore branché : la création ne part pas')
   p.fermer()
 })
 
@@ -159,6 +202,13 @@ test('LE TEST QUI COMPTE : la fiche ouverte sur « Relier » le dit, tant qu auc
   assert.ok(!relie.includes('relier-invite'))
   assert.match(relie, /class="btn btn--secondary" data-bind="connecter"/)
   assert.equal(M.connecterHtml(fiche, outils, { peutModifier: false, inviter: true }), '', 'sans le droit, rien')
+  // Des canaux NON LUS (review, constat 5) : pas d'invitation — elle se
+  // poserait sous « canaux non lus », peut-être sur un bien déjà relié.
+  for (const canaux of [null, undefined, {}]) {
+    const nonLus = M.connecterHtml({ bien: { id: 'b-1' }, canaux }, outils, { peutModifier: true, inviter: true })
+    assert.ok(!nonLus.includes('relier-invite'), 'canaux ' + JSON.stringify(canaux))
+    assert.match(nonLus, /class="btn btn--secondary" data-bind="connecter"/, 'le lien reste là, secondaire')
+  }
 })
 
 test('la fiche passe l invitation de `?relier=1` jusqu au bloc, et ne ramène l écran qu une fois', () => {

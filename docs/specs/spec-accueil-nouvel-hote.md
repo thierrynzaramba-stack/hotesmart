@@ -39,14 +39,20 @@ latérale, proposait ensuite « Finalisez la configuration de votre compte ».
 - **`pages/logement-nouveau.html`, `?bienvenue=1`**, titulaire seulement :
   - un mot de bienvenue au-dessus du formulaire, et « Plus tard » vers l'accueil ;
   - dès l'affichage, `onboarding_state.current_step` passe à 1 : la garde ne
-    renvoie plus jamais, sur aucun appareil. `completed` n'est pas touché :
-    l'ancien bandeau lit ce drapeau pour proposer l'abonnement, et l'accueil ne
-    doit pas l'y faire entrer. Un échec d'écriture ne bloque pas l'hôte ;
+    renvoie plus jamais, sur aucun appareil. La note ne s'écrit que sur un
+    parcours jamais commencé (`current_step` à 0) et part en arrière-plan : la
+    page ne l'attend pas. `completed` n'est pas touché (voir §8, le bandeau
+    d'abonnement). Un échec d'écriture ne bloque pas l'hôte ;
+  - un compte qui a **déjà un logement** n'est pas un nouvel hôte (un compte
+    d'avant le lot peut être resté à l'étape 0) : l'accueil est noté et l'hôte
+    repart vers l'accueil du site, sauf s'il a déjà lancé une création. Une
+    lecture des logements en échec ne le déplace pas ;
   - une fois le logement créé : « Logement créé. Reliez-le maintenant à Airbnb
     ou Booking.com… », puis la fiche `/logements/<id>?relier=1`. La règle vit
     dans `shared/logement-nouveau.js` (`suiteApresCreation`).
   - Sans `?bienvenue=1`, la page ne change pas (retour à la liste).
-- **La fiche, `?relier=1`** : tant qu'aucun canal n'est relié, le bloc « Où il
+- **La fiche, `?relier=1`** : tant qu'aucun canal n'est relié — et seulement
+  quand les canaux ont pu être lus —, le bloc « Où il
   est en vente » porte « Étape suivante : reliez ce logement à Airbnb ou
   Booking.com… », le lien « Connecter mes plateformes » passe en bouton
   principal, et l'écran s'y place une seule fois (pas à chaque relecture de la
@@ -56,7 +62,8 @@ latérale, proposait ensuite « Finalisez la configuration de votre compte ».
   ancienne page des biens) mènent à `/logements/nouveau`.
 - **Le bandeau des anciennes pages** ne propose plus « Finalisez la
   configuration » : il menait à la page supprimée. La proposition d'abonnement
-  (onboarding fini) ne change pas.
+  (onboarding fini) ne change pas dans le code — mais plus aucun nouveau compte
+  ne la verra (§8).
 
 ## 4. Inventaire de l'ancien assistant — rien du fond ne se perd
 
@@ -82,22 +89,23 @@ migration.
 2. Donnée non urgente : sans objet.
 3. Cache : sans objet.
 4. `private, no-store` : sans objet (aucun endpoint).
-5. Fichiers statiques, `main` `1eab6ca3` → la branche (octets ; gzip -9) :
+5. Fichiers statiques, `main` `1eab6ca3` → la branche après relecture (octets ; gzip -9) :
 
    | | avant | après | gzip avant → après |
    |---|---|---|---|
-   | `pages/logement-nouveau.html` | 22 197 | 24 591 | 8 004 → 8 821 |
+   | `pages/logement-nouveau.html` | 22 197 | 25 690 | 8 004 → 9 245 |
    | `pages/logement.html` | 59 380 | 60 434 | 19 346 → 19 744 |
-   | `shared/logement-fiche.js` | 80 332 | 81 092 | 26 118 → 26 402 |
+   | `shared/logement-fiche.js` | 80 332 | 81 354 | 26 118 → 26 495 |
    | `shared/logement-nouveau.js` | 7 543 | 8 232 | 3 281 → 3 614 |
    | `components/auth-guard.js` | 17 580 | 18 257 | 7 175 → 7 436 |
-   | `components/onboarding-banner.js` | 8 604 | 8 574 | 3 894 → 3 950 |
+   | `components/onboarding-banner.js` | 8 604 | 8 698 | 3 894 → 4 004 |
    | `fr.json` / `en.json` / `es.json` | +598 / +547 / +564 | | +184 / +169 / +180 |
    | `pages/onboarding.html` | 87 343 | supprimée | |
 
 6. Lecture tronquée : sans objet.
-7. Budget : une seule écriture Supabase de plus, une fois dans la vie d'un
-   compte (la note de l'accueil) ; la fiche, rien.
+7. Budget : une écriture et une lecture Supabase de plus (la note de
+   l'accueil, `properties` limité à une ligne), en parallèle, **une fois dans
+   la vie d'un compte**, et **après** le premier affichage ; la fiche, rien.
 8. Mesure avant / après : à la recette, sur staging.
 
 ## 6. Mobile
@@ -118,6 +126,16 @@ bouton « Connecter mes plateformes ».
 
 ## 8. Hors champ, et dit
 
+- **Le bandeau « Activez votre abonnement … Voir les offres »**
+  (`components/onboarding-banner.js`) ne s'affiche que si
+  `onboarding_state.completed` est vrai. Aucun nouveau compte ne termine plus
+  l'ancien parcours : **plus aucun nouvel hôte ne verra ce bandeau.** Thierry a
+  d'abord répondu « ne plus le montrer », sur une question
+  qui le justifiait par la stratégie du 18 décembre — périmée depuis la grille
+  Gratuit / Starter / Pro. **Décision suspendue** : question posée au chef de
+  file sur le lot « offres et grilles tarifaires » (affichage des offres prévu
+  ou non). Le code de ce lot ne change pas le bandeau ; si la réponse le
+  confirme, dette à numéroter.
 - `api/agent-config.js` garde ouvert le chemin « blob legacy » (`POST` de la
   configuration entière) **parce que l'ancien assistant l'utilisait**. Il n'a
   plus d'appelant connu dans le dépôt : le fermer est un lot de la messagerie.
@@ -125,12 +143,18 @@ bouton « Connecter mes plateformes ».
 
 ## 9. Preuves
 
-- `tests/accueil-nouvel-hote.test.js` (10 tests) : la création montée avec
+- `tests/accueil-nouvel-hote.test.js` (13 tests ; 10 au commit relu) : la création montée avec
   `?bienvenue=1` (mot de bienvenue, note `current_step: 1` sur le bon
   utilisateur, message et départ vers la fiche), sans `?bienvenue=1` (rien ne
   change), pour un membre (rien), note en échec (l'hôte n'est pas bloqué), en
   anglais et en espagnol ; `suiteApresCreation` ; l'invitation de la fiche (avec,
-  sans, logement déjà relié, sans droit) ; la garde ; le bandeau.
+  sans, logement déjà relié, sans droit, canaux non lus) ; la garde ; le
+  bandeau. Après la relecture : la note filtrée sur `current_step` 0, l'hôte
+  qui a déjà un logement, la lecture des logements en échec, la page utilisable
+  pendant une note qui ne répond pas.
+- `tests/accueil-rapide.test.js` : la garde **exécutée** sur la page d'accueil
+  (`/logements/nouveau` et `/pages/logement-nouveau.html`) ne renvoie pas, et
+  renvoie ailleurs.
 - Tests adaptés à la suppression : `accueil-rapide` (cible de la garde),
   `app-android` (les quatre tests de l'ancien assistant remplacés par ceux de
   l'accueil ; le bandeau d'onboarding n'existe plus), `notifications-reprise-listes`,
@@ -138,3 +162,31 @@ bouton « Connecter mes plateformes ».
   déclarations), `aide-reperes` (la fiche porte un repère AVEC valeur).
   `tests/onboarding-heures.test.js` est supprimé avec la page : les heures de la
   création sont tenues par `tests/logement-nouveau-dom.test.js`.
+
+## 10. Relecture
+
+Relecture par un agent distinct, arbre `/home/claude/hotesmart-accueil`,
+branche `accueil-nouvel-hote`, plage
+`1eab6ca38f3d0ac1435995a88063a661f6e7501e..cc68c589f0a71d3c21c49b2df19093be43afca83`.
+Archive : `/home/claude/revues/revue-accueil-nouvel-hote-cc68c589.md`.
+**Aucun constat de sécurité.** Suite mesurée par la relecture sur `cc68c589` :
+11 850 / 11 850.
+
+| constat | nature | suite |
+|---|---|---|
+| 1. Plus aucun nouvel hôte n'atteint `completed` : le bandeau d'abonnement ne s'affiche plus pour eux | défaut | décision suspendue (§8) |
+| 2. La note est attendue avant le premier affichage | mineur | corrigé : arrière-plan |
+| 3. La note s'écrit quel que soit l'état | mineur | corrigé : `.eq('current_step', 0)` |
+| 4. Un hôte d'avant le lot, à l'étape 0 avec des logements, peut voir l'accueil une fois | mineur, préexistant | corrigé : accueil noté, retour à l'accueil du site |
+| 5. L'invitation à relier s'affiche sur des canaux non lus | mineur | corrigé : `Array.isArray(fiche.canaux)` |
+| 6. La garde sur la page d'accueil n'est tenue que par un test de source | mineur (tests) | corrigé : test d'exécution |
+| 7. Commentaires périmés et colonne `data` inutile dans le bandeau | mineur | corrigé |
+
+**Contre-épreuve** (`git archive cc68c589`, nouveaux tests copiés) : rouges
+contre le commit relu — la note filtrée, l'hôte qui a déjà un logement, la page
+utilisable pendant la note, l'invitation sur canaux non lus. Le test de la garde
+(constat 6) reste vert contre `cc68c589`, puisque le comportement y était déjà
+juste : c'est un test de non-régression, et il rougit si l'exception de la
+garde est retirée (mesuré). Le test « lecture des logements en échec » est de
+même nature.
+

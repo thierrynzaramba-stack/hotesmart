@@ -48,10 +48,12 @@ export async function renderOnboardingBanner() {
 
   let banner = null
   try {
-    // 1) Onboarding non termine -> priorite absolue.
+    // 1) Le parcours d'accueil : seul un parcours TERMINE ouvre l'incitation.
+    //    Depuis le lot « accueil nouvel hote », aucun nouveau compte ne le
+    //    termine (docs/specs/spec-accueil-nouvel-hote.md §8).
     const { data: ob } = await supabase
       .from('onboarding_state')
-      .select('completed, data')
+      .select('completed')
       .eq('user_id', user.id)
       .maybeSingle()
 
@@ -71,7 +73,7 @@ export async function renderOnboardingBanner() {
       //    Beta : aucune incitation au paiement.
       //    ⚠ Application Android : aucune non plus (PWA lot 5, Q3). « Voir les
       //    offres » est un appel à acheter, et l'application ne vend rien
-      //    (shared/app-android.js). Le bandeau d'onboarding, lui, reste.
+      //    (shared/app-android.js).
       const { data: gf } = await supabase
         .from('subscriptions')
         .select('status')
