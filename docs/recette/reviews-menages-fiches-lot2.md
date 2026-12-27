@@ -279,3 +279,9 @@ sur l'ordre de `init()` qui tient le constat.
 - **M17 — reporté** (dette à inscrire) : le tri avant la coupe à dix et l'absence de tirage
   en aperçu sont vérifiés dans le source, pas en exécutant la lecture du planning de la
   prestataire.
+
+### Dettes inscrites (numéros donnés par le chef de file, 27 décembre 2026)
+
+`docs/kb/dettes-v1.md` : 211 (M1), 212 (M6), 213 (M8, reste), 214 (M9), 215 (M10, reste),
+216 (M11, reste), 217 (M17), 218 (partie antérieure de S1 : `markDone` / `markUndone` sur
+un ménage sans porteur). M4 est rattaché à la dette 171.
