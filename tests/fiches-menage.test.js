@@ -886,7 +886,10 @@ test('LE SERVICE WORKER DE LA PRESTATAIRE A CHANGÉ DE VERSION AVEC LE MODÈLE D
   const sw = lire('apps', 'menages', 'sw.js')
   const version = sw.match(/const CACHE_VERSION = '([^']+)'/)[1]
   assert.notStrictEqual(version, 'hotesmart-clean-v9-fiches', 'la coquille du modèle « galerie »')
-  assert.match(version, /etapes/)
+  // Rebumpé depuis par le lot 2 (le contrôle de fin de ménage) : la version
+  // doit être celle des étapes ou une plus récente, jamais la galerie.
+  const n = Number((version.match(/-v(\d+)-/) || [])[1])
+  assert.ok(n >= 10, `version ${version}`)
 })
 
 test('LE SERVICE WORKER DE LA PRESTATAIRE GARDE LES PHOTOS DES FICHES à chaque mise à jour', () => {

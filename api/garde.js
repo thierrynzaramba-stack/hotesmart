@@ -47,6 +47,7 @@ const { archivesEpuisees } = require('../lib/biens-vivants')
 const { isActiveStatus } = require('../lib/bookings-snapshot-status')
 const traductionAvis = require('../lib/avis/traduction')
 const { etoilesProprete } = require('../lib/avis/etoiles-proprete')
+const controle = require('../lib/cleaning/controle')
 let repliTraductionDit = false
 
 // ⚠ UNE VALIDATION NE VAUT QUE POUR QUI L'A POSEE. Un menage change de main —
@@ -566,6 +567,24 @@ module.exports = async function handler (req, res) {
       }
     }
 
+    // ===== LE CONTROLE DE FIN DE MENAGE (lot 2 du chantier fiches menage) =====
+    // La MARQUE du planning seulement (spec §4.4) : demande, rendu, combien de
+    // « Pas fait ». Le detail (reponses, photos) se lit a l'ouverture de la
+    // fiche, jamais ici. Seulement les menages du jour et passes : un menage a
+    // venir n'a pas encore ete tire.
+    // ⚠ UNE PANNE NE COUPE PAS LE PLANNING : les marques manquent, c'est tout
+    // — et elles manquent en silence plutot que d'afficher « pas de controle ».
+    let controles = new Map()
+    {
+      const tires = (menagesRows || []).filter(m => String(m.departure_date).slice(0, 10) <= todayEnParis())
+      if (tires.length) {
+        const e = await controle.etatsControles(supabase, { userId, menageIds: tires.map(m => m.id) })
+          .catch(() => ({ panne: true }))
+        if (e.ok) controles = e.etats
+        else console.error('[garde] etats des controles illisibles')
+      }
+    }
+
     // ===== LA REPONSE =====
     // ⚠ L'ECRAN NE RECOIT QUE CE QU'IL AFFICHE. Les identifiants de prestataires
     // sortent (l'ecran doit rapprocher garde et menages), mais aucune coordonnee,
@@ -711,6 +730,9 @@ module.exports = async function handler (req, res) {
       // ⚠ ABSENT quand il n'y a rien à dire : un ménage sans retour n'affiche
       // rien, et surtout pas « pas encore d'avis ».
       retour: avisParMenage[String(m.id)] || null,
+      // ⚠ ABSENT quand aucun contrôle n'a été demandé sur ce ménage (spec
+      // fiches ménage §4.4) : `{ etat: 'attendu' | 'fait', pasFait }`.
+      ...(controles.has(String(m.id)) ? { controle: controles.get(String(m.id)) } : {}),
       // ⚠ « PERSONNE » ET « PAS ENCORE PROPOSE » NE SONT PAS LA MEME CHOSE.
       // Au-dela de la fenetre de proposition (§12.9b), un menage dont la
       // responsable doit confirmer reste `unassigned` SANS offre : le moteur dit

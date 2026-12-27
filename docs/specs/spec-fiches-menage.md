@@ -390,8 +390,13 @@ forme de l'encoche « Vu », et passe en couleur d'alerte quand une ligne est
 **Prévenir l'hôte (D9).** L'événement **« Contrôle de fin de ménage fait »**
 entre dans le tableau « Quand vous prévenir » (Réglages → Notifications). Il
 suit les règles du tableau : canaux au choix, heures calmes, droits. Son texte
-dit combien de lignes sont « Pas fait ». Proposé par défaut : **notification
-seule**, sans e-mail ni SMS.
+dit combien de lignes sont « Pas fait ». Par défaut, il prend **les canaux
+communs du tableau** — notification et e-mail, sans SMS (Q23). Une exception à
+cette règle n'appartient qu'à Thierry : le catalogue n'en connaît que deux
+(Q26, Q28), et `tests/notifications-reglages.test.js` les compte. La première
+version de cette spec proposait « notification seule » ; c'était une troisième
+exception que personne n'avait décidée, retirée au codage du lot 2. À confirmer
+en recette.
 
 **Conservation (D8).** Les photos de contrôle sont effacées **6 mois** après
 leur prise, par le cron quotidien. Les réponses restent, la photo marquée
@@ -562,10 +567,13 @@ prestataire ne le modifie plus une fois le ménage validé.
 ## 6. Points tranchés
 
 Le 22 décembre 2026, Thierry a tranché tous les points ouverts (D8 à D11),
-puis D13 le 23 et D14 à D21 le 27 décembre. Restent les **défauts posés par
+puis D13 le 23 et D14 à D21 le 27 décembre. Le même jour, il a fixé l'ordre :
+« on fait dans l'ordre » — lots 2, 3 puis 4, chacun remis au chef de file
+avant que le suivant commence. Restent les **défauts posés par
 Claude, à confirmer en recette** : 12 étapes et 500 caractères par étape
 (lot 1) ; 12 points ajoutés par bloc, points ajoutés absents de la fiche lue,
-photo de contrôle obligatoire, « Pourquoi ? » facultatif (lot 2) ; 8 blocs
+photo de contrôle obligatoire, « Pourquoi ? » facultatif, notification et
+e-mail par défaut pour « Contrôle de fin de ménage fait » (lot 2) ; 8 blocs
 ajoutés et 60 caractères de titre (lot 3) ; relevé d'heures réglé par
 prestataire, au pas de 5 minutes, corrigible par l'hôte (lot 4).
 
