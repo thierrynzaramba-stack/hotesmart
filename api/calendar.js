@@ -6,6 +6,7 @@
 // POST { action:'save', property_id, segments:[ { params..., date_from, date_to, days:[...] } ] }
 //        -> upsert Supabase PUIS push channel manager (ARI). Synchrone.
 
+const { lirePourReservation } = require('../lib/provenance')
 const { createClient } = require('@supabase/supabase-js')
 const { canPushRates, RATE_PUSH_BLOCKED, estRelieAuCanal, CHANNEL_NOT_CONNECTED } = require('../lib/rate-sync')
 const { ecrireCalendrier, expandDays } = require('../lib/calendrier-writer')
@@ -288,6 +289,11 @@ module.exports = async function handler(req, res) {
       // biens de la garde, et seulement si elle porte une carte. Ne leve pas.
       requetesDetail++
       const carteLue = lireTentativeCarte(supabase, { compte: gardeGet.compte, bookingId: String(req.query.booking), biens: ownedIds })
+      // La PROVENANCE d'une vente du moteur (lot du 27 decembre 2026) : lue EN
+      // PARALLELE, bornee au compte et aux biens de la garde. Ne leve pas ; une
+      // panne rend « indisponible », jamais « Direct / inconnu ».
+      requetesDetail++
+      const provenanceLue = lirePourReservation(supabase, { compte: gardeGet.compte, bookingId: String(req.query.booking), biens: ownedIds })
       const lireDetail = (avecRaw) => supabase
         .from('bookings_snapshot')
         .select('booking_id, property_id, snapshot' + (avecRaw ? ', raw' : ''))
@@ -377,7 +383,12 @@ module.exports = async function handler(req, res) {
         })(),
         currency: s.currency || null,
         facture,
-        carteCadeau: carte.carteCadeau
+        carteCadeau: carte.carteCadeau,
+        provenance: await (async () => {
+          const p = await provenanceLue
+          if (!p.ok) return { etat: 'indisponible' }
+          return p.trouvee ? { etat: 'connue', libelle: p.libelle } : null
+        })()
       })
     }
 

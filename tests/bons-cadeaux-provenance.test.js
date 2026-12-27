@@ -116,13 +116,17 @@ const BON = {
 const OFFRE = { name: 'Rien que nous deux' }
 
 test('l\'e-mail « Carte cadeau vendue » dit la provenance, ou qu\'elle n\'est pas renseignée', () => {
-  assert.match(K.emailHote({ bon: { ...BON, source: 'instagram' }, offre: OFFRE }).html, /Provenance<\/td><td[^>]*>instagram</)
-  assert.match(K.emailHote({ bon: { ...BON, source: null }, offre: OFFRE }).html, /Provenance<\/td><td[^>]*>non renseignée</)
-  assert.match(K.emailHote({ bon: { ...BON }, offre: OFFRE }).html, /non renseignée/)
+  assert.match(K.emailHote({ bon: { ...BON, source: 'instagram' }, offre: OFFRE }).html, /Provenance<\/td><td[^>]*>Instagram</)
+  assert.match(K.emailHote({ bon: { ...BON, source: null }, offre: OFFRE }).html, /Provenance<\/td><td[^>]*>Direct \/ inconnu</)
+  assert.match(K.emailHote({ bon: { ...BON }, offre: OFFRE }).html, /Direct \/ inconnu/)
+  // Lot du 27 décembre 2026 : la provenance complète donne le libellé lisible.
+  assert.match(K.emailHote({ bon: { ...BON, provenance: { utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'c1' } }, offre: OFFRE }).html, /Provenance<\/td><td[^>]*>Google Ads \(c1\)</)
 })
 
 test('la provenance vient d\'une adresse tapée par n\'importe qui : elle est ÉCHAPPÉE dans l\'e-mail', () => {
   const html = K.emailHote({ bon: { ...BON, source: '<img src=x onerror=alert(1)>' }, offre: OFFRE }).html
   assert.ok(!html.includes('<img'), 'aucune balise injectée')
-  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/)
+  // Lot du 27 décembre 2026 : une valeur hors liste blanche n'est plus affichée.
+  assert.ok(!/onerror/.test(html), 'la valeur refusée ne passe pas, même échappée')
+  assert.match(html, /Provenance<\/td><td[^>]*>Direct \/ inconnu</)
 })

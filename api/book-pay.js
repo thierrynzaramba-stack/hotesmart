@@ -44,6 +44,7 @@ const {
 const U = require('../lib/bons-cadeaux/utilisation')
 const { creerDepuisTentative, alerterReveil } = require('../lib/moteur-creation')
 const { adressePublique } = require('../lib/adresse-publique')
+const { nettoyer: nettoyerProvenance } = require('../lib/provenance')
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 
@@ -388,6 +389,11 @@ module.exports = async function handler (req, res) {
       checkout_session_id: null,
       updated_at: new Date().toISOString()
     }
+    // PROVENANCE (lot du 27 decembre 2026) : re-validee ici, jamais crue. Une
+    // reprise de tentative sans provenance ne gomme pas celle du premier essai.
+    const provenance = nettoyerProvenance(body.provenance)
+    if (provenance) champs.provenance = provenance
+    else if (!tentative) champs.provenance = null
 
     // ⚠ PAS D'UPSERT AVEUGLE SUR LE STATUT. Constat de review : il remettait la
     // ligne a `pending` quoi qu'il arrive. Si le webhook ecrivait `paid` entre

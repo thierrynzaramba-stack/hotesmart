@@ -1,0 +1,7 @@
+{
+  "ecran": "reservation-directe",
+  "reperes": [
+    { "id": "reservation-directe.sources-periode", "libelle": "le choix de la période du bloc « Ventes par source »" },
+    { "id": "reservation-directe.sources-afficher", "libelle": "le bouton « Afficher » du bloc « Ventes par source »" }
+  ]
+}

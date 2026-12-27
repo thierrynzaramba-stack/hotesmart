@@ -1791,6 +1791,10 @@ de version), traité par l'ordre de mise en place (recette §1).
 
 ## 19. La provenance des ventes (14 décembre 2026)
 
+> **Étendu le 27 décembre 2026** : la provenance complète (utm_*, ref, ref_page,
+> référent) est écrite dans `gift_cards.provenance` et l'e-mail affiche un
+> libellé lisible. Voir `docs/specs/spec-provenance-ventes.md`.
+
 **Décision de Thierry du 14 décembre 2026** : pour compter les ventes de
 cartes selon leur provenance, « provenance seule » — HôteSmart garde la source
 de chaque vente, sans cookie, sans bandeau, sans outil tiers, et la montre dans

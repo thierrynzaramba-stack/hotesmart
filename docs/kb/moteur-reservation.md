@@ -944,3 +944,5 @@ spec `spec-moteur-reservation.md` §9.
   affichés ; les mois affichés sont annoncés au lecteur d'écran.
 - Mesure : 557 éléments rendus dans le calendrier pour une fenêtre de 365 nuits
   avant, 90 après ; aucun appel serveur de plus.
+
+> **Provenance des ventes (27 décembre 2026)** : voir `docs/kb/provenance-ventes.md`. `api/book-pay.js` écrit `booking_attempts.provenance` (lib/provenance.js `nettoyer`) ; `api/booking-links.js` sert le bilan `?vue=sources` (titulaire seul, agrégat SQL `ventes_par_source`).

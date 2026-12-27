@@ -52,6 +52,23 @@
   <p class="rd-message" data-bind="message" role="status" aria-live="polite" hidden></p>
   <p class="rd-etat" data-bind="etat" data-i18n="common.loading"></p>
   <div class="rd-biens" data-bind="biens"></div>
+  <!-- VENTES PAR SOURCE (lot du 27 décembre 2026, spec-provenance-ventes.md) :
+       lu SUR UN GESTE (« Afficher »), jamais au chargement. Titulaire seul,
+       comme le reste de la page ; le serveur le revérifie. -->
+  <section class="card rd-sources" data-bind="sources">
+    <h2 class="h2" data-i18n="directe.sources_titre"></h2>
+    <p class="muted" data-i18n="directe.sources_aide"></p>
+    <div class="rd-sources__barre">
+      <select class="rd-input rd-select" data-sources-periode data-aide="reservation-directe.sources-periode" data-i18n-attr="aria-label:directe.sources_periode">
+        <option value="30" data-i18n="directe.sources_30j"></option>
+        <option value="90" data-i18n="directe.sources_90j" selected></option>
+        <option value="365" data-i18n="directe.sources_12m"></option>
+        <option value="annee" data-i18n="directe.sources_annee"></option>
+      </select>
+      <button type="button" class="btn btn--secondary" data-sources-afficher data-aide="reservation-directe.sources-afficher" data-i18n="directe.sources_afficher"></button>
+    </div>
+    <div class="rd-sources__resultat" data-bind="sources-resultat" aria-live="polite"></div>
+  </section>
 </main>
 
 <nav class="bottombar" data-i18n-attr="aria-label:nav.menu"><!-- rempli par nav.js --></nav>
@@ -123,7 +140,9 @@ async function init () {
     api: {
       lister: () => appelAPI(API),
       envoyer: (methode, bien, corps) =>
-        appelAPI(`${API}?bien=${encodeURIComponent(bien)}`, methode, { ...corps, bien })
+        appelAPI(`${API}?bien=${encodeURIComponent(bien)}`, methode, { ...corps, bien }),
+      sources: (debut, fin) =>
+        appelAPI(`${API}?vue=sources&debut=${encodeURIComponent(debut)}&fin=${encodeURIComponent(fin)}`)
     },
     t,
     esc,

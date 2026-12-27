@@ -264,3 +264,5 @@ Les deux derniers partagent la traduction vers le cœur (`versLeCoeur`,
 `lib/channels/channex.js`) : un champ ajouté à l'un l'est à l'autre. Détail
 de la relecture : `docs/kb/guestflow.md`, « Le fil est relu chez Channex ».
 
+
+> **Provenance des ventes (27 décembre 2026)** : voir `docs/kb/provenance-ventes.md`. La fiche `GET /api/calendar?booking=` rend `provenance` (lue en parallèle dans `booking_attempts` par `provider_booking_id`) : `{etat:'connue',libelle}`, `{etat:'indisponible'}` ou `null` hors vente du moteur.
