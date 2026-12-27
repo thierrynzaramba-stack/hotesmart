@@ -85,7 +85,11 @@ create table if not exists
     (source = 'etape' and etape_id is not null
       and libelle is null
       and modele_chemin is null)
+    -- `libelle is not null` : sans lui, un
+    -- libelle nul passerait (char_length(null)
+    -- vaut null, et un check null est accepte).
     or (source = 'point' and etape_id is null
+      and libelle is not null
       and char_length(libelle) between 1
         and 200))
 );

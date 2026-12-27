@@ -1937,6 +1937,17 @@ if ("serviceWorker" in navigator && !APERCU) {
       el.style.display = 'flex'
       return
     }
+    // Un « Fait » refusé pour un contrôle : il disparaît dès que le ménage
+    // est fait. Il passe avant « Pas à jour » : il demande un geste.
+    controlesARefaire = controlesARefaire.filter(c => !serverDoneSet.has(`${c.booking_id}|${c.departure_date}`))
+    if (controlesARefaire.length) {
+      const c = controlesARefaire[0]
+      const [, mm, jj] = String(c.departure_date).split('-')
+      el.className = 'sync-banner'
+      el.textContent = `Contrôle de fin de ménage demandé pour le ménage du ${jj}/${mm} : ouvrez-le et touchez « Marquer fait ».`
+      el.style.display = 'flex'
+      return
+    }
     // ⚠ APRÈS « hors ligne » ET « en attente » : ces deux messages disent déjà
     // pourquoi l'écran peut dater, et en disent plus. Celui-ci couvre le reste —
     // réseau présent, mais la relecture a échoué (serveur en panne, lien refusé).
@@ -2095,6 +2106,7 @@ if ("serviceWorker" in navigator && !APERCU) {
           // Erreur 4xx : pas la peine de retenter (token, garde-fou departure futur...)
           const payload = await res.json().catch(() => ({}))
           console.error('[Sync] Erreur 4xx, action abandonnee:', action, payload.error)
+          if (estRefusDeControle(action, payload)) noterControleARefaire(action)
           removeFromPending(action)
           if (action.action === 'controleValider') oublierPhotosControle(action.cle)
           rebuildDoneSet()
@@ -3750,6 +3762,20 @@ if ("serviceWorker" in navigator && !APERCU) {
   const CACHE_PHOTOS_CONTROLE = 'menages-controles-photos-v1'
   let controlesServeur = null     // { 'bien|resa|jour': { attente, blocs } } ; null = on ne sait pas
   let ctlSession = null
+  // Les ménages dont le « Fait » envoyé hors ligne a été REFUSÉ au retour du
+  // réseau parce qu'un contrôle est demandé (ou qu'une ligne a été ajoutée
+  // entre-temps). Le ménage redevient « à faire » : le bandeau dit pourquoi,
+  // jusqu'à ce qu'il soit fait.
+  let controlesARefaire = []
+  function noterControleARefaire (action) {
+    const cle = `${action.booking_id}|${action.departure_date}`
+    if (!controlesARefaire.some(c => `${c.booking_id}|${c.departure_date}` === cle)) {
+      controlesARefaire.push({ booking_id: action.booking_id, departure_date: action.departure_date })
+    }
+  }
+  const estRefusDeControle = (action, payload) => !!payload && (
+    (action.action === 'markDone' && payload.controle === true) ||
+    (action.action === 'controleValider' && ['reponses_incompletes', 'photo_manquante'].includes(payload.code)))
   let ctlCible = null             // la ligne dont on prend la photo
   const cleCtl = (m) => `${m.propId}|${m.bookId}|${m.dateStr}`
   const clePhotoCtl = (cle, ligneId) => `/__controle-photo/${encodeURIComponent(cle)}/${encodeURIComponent(ligneId)}`
@@ -3774,6 +3800,8 @@ if ("serviceWorker" in navigator && !APERCU) {
   // `null` = rien de demandé — ou rien de connu hors ligne : le « Fait » part
   // alors comme avant, et le serveur le refusera s'il attend un contrôle.
   async function controleAttendu (menage) {
+    // L'aperçu de l'hôte n'ouvre rien : ouvrir fait le tirage, une écriture.
+    if (APERCU) return null
     const garde = controlesServeur && controlesServeur[cleCtl(menage)]
     if (navigator.onLine === false) return (garde && garde.blocs && garde.blocs.length) ? garde : null
     try {
@@ -3938,7 +3966,7 @@ if ("serviceWorker" in navigator && !APERCU) {
   // envoyer les cases).
   async function photoPrise (ligneId, fichier) {
     const s = ctlSession
-    if (!s) return
+    if (!s || APERCU) return
     let blob
     try { blob = await reduireEnJpeg(fichier) }
     catch (e) { s.message = { texte: 'Cette photo n’a pas pu être lue. Réessayez.', sorte: 'erreur' }; peindreControle(); return }
@@ -3969,7 +3997,7 @@ if ("serviceWorker" in navigator && !APERCU) {
 
   async function validerControleSession () {
     const s = ctlSession
-    if (!s || s.envoi) return
+    if (!s || s.envoi || APERCU) return
     if (lignesDe(s).some(l => !ligneComplete(l))) return
     s.envoi = true
     s.message = { texte: 'Envoi en cours…', sorte: 'info' }

@@ -5678,3 +5678,53 @@ validées par Thierry : `https://claude.ai/artifact/HJdhoxHzv5zjP5pWhLmVsH`.
   (503 pour la fiche, `fiches: null` pour le planning) — jamais une liste tronquée.
 - **Suppression de compte** : les photos du bucket restent (dette 171). `menage_fiche_etapes`
   part en cascade, donc une purge doit lire les `chemin` avant `deleteUser`.
+
+## Le contrôle de fin de ménage (lot 2 du chantier fiches ménage, 27 décembre 2026)
+
+Spec : `docs/specs/spec-fiches-menage.md` §4 (décisions D4 et D14 à D17 de Thierry).
+Chaque bloc de la fiche peut être contrôlé au « Fait » : des lignes à cocher
+(« Fait » / « Pas fait ») et des photos, à une fréquence réglée bloc par bloc.
+
+- **Tables** (`migrations/2026-12-27-menage-controles.sql`, contrôle à 9 « ok ») :
+  `controle_reglages` (la fréquence d'un bloc), `controle_lignes` (une étape du bloc ou un
+  point ajouté, et sa forme), `controle_tirages` (un par ménage et par bloc, clé primaire),
+  `controle_reponses` (le libellé et la forme COPIÉS au moment du contrôle). Bucket privé
+  `menage-controles`. Writer unique : `lib/cleaning/controle.js`.
+- **Le tirage** se fait le jour du ménage, une fois, au premier passage (lecture du
+  planning par la prestataire, ou son « Fait ») — jamais avant : la prestataire ne doit pas
+  savoir d'avance qu'elle sera contrôlée. Un « non » s'enregistre aussi, sinon « 1 sur 2 »
+  se retirerait jusqu'à tomber sur oui. Insertion sans écraser (`ignoreDuplicates`), puis
+  RELECTURE : la base tranche une course. Les fréquences en jours se comptent depuis le
+  dernier contrôle RENDU du bloc, daté au plus le jour du ménage.
+- ⚠ **Le « Fait » ne contourne pas le contrôle.** `markDone` tire s'il le faut et répond 409
+  `{ controle: true }` quand un bloc est demandé ; `controleValider` tire AVANT de valider
+  (constaté au codage : sans ce tirage, un `controleValider` envoyé à la main sur un ménage
+  pas encore tiré répondait « rien de demandé » et marquait le ménage fait). Une panne de
+  lecture coupe en 503 : ne pas savoir n'est pas « rien de demandé ».
+- **Un bloc tiré puis vidé par l'hôte** se valide vide au « Fait » : sinon la prestataire
+  restait bloquée sur une étape sans ligne, et l'hôte lisait « attendu » sur un ménage fait.
+- **La validation est idempotente** (la file hors ligne rejoue) : un contrôle rendu répond
+  `deja` sans rien réécrire, et l'hôte n'est prévenu qu'une fois (`controle_fait`, lettre
+  `q`). Une ligne supprimée par l'hôte entre la photo et la validation n'est plus demandée,
+  et sa photo orpheline part, fichier compris.
+- **App de la prestataire** : « Marquer fait » ouvre l'étape quand un contrôle est demandé ;
+  la photo, réduite en JPEG sur le téléphone, part aussitôt prise. Sans réseau, les photos
+  attendent dans `menages-controles-photos-v1` (préservé par `apps/menages/sw.js`, `v11`) et
+  la validation dans la file, qui envoie les photos d'abord. Un refus au retour du réseau
+  (contrôle demandé, ligne ajoutée) est dit par le bandeau, au lieu de laisser le ménage
+  redevenir « à faire » en silence. L'aperçu de l'hôte n'ouvre rien : ouvrir fait le
+  tirage, une écriture.
+- **Hôte** : le volet « Contrôle » sous chaque bloc de la fiche (réglage enregistré au
+  geste, sans bouton) ; une marque sur le planning (`api/garde.js` : « attendu », « fait »,
+  nombre de « Pas fait » ; une panne retire les marques, pas le planning) ; la section
+  « Contrôle de fin de ménage » de la fiche du ménage, lue à son ouverture seulement.
+- **Conservation** : photos effacées après 183 jours par le cron (`purge_controles`,
+  marqueur quotidien `purge-controles` posé APRÈS le travail) ; la réponse reste, marquée
+  « photo effacée ».
+- ⚠ **Un `char_length` ne refuse pas un `null`** (trouvé par le test de la migration) : un
+  `check (char_length(libelle) between 1 and 200)` accepte un libellé nul, parce qu'un check
+  qui vaut `null` passe. La contrainte des points porte donc `libelle is not null`.
+- Tests : `tests/fiches-menage-controle.test.js` (module sur base en mémoire, migration sur
+  PGlite, endpoints), `tests/fiches-menage-controle-pwa-dom.test.js` (l'étape EXÉCUTÉE
+  dans jsdom), `tests/fiches-menage-dom.test.js` (volet, marque, fiche du ménage),
+  `tests/garde-endpoint.test.js` (la marque servie).

@@ -51,7 +51,10 @@ function preparer ({ user = PROD, profil = null, permissions = null,
                      resas = [],
                      // La migration des traductions pas encore collee :
                      // PostgREST ne connait pas la relation embarquee.
-                     relationTraduction = true } = {}) {
+                     relationTraduction = true,
+                     // Le controle de fin de menage (fiches menage, lot 2) :
+                     // tirages et reponses, ou une panne de leur lecture.
+                     tirages = [], reponsesControle = [], erreurControles = null } = {}) {
   const etat = { lectures: [] }
   const client = {
     auth: { getUser: async () => (user ? { data: { user: { id: user } }, error: null }
@@ -111,6 +114,15 @@ function preparer ({ user = PROD, profil = null, permissions = null,
         if (table === 'conges_plages') return { data: conges, error: null }
         if (table === 'menage_comments') return { data: notes, error: null }
         if (table === 'public_tokens') return { data: erreurJetons ? null : jetons, error: erreurJetons }
+        // ⚠ `in('menage_id', …)` EST HONORE : seuls les menages demandes.
+        if (table === 'controle_tirages' || table === 'controle_reponses') {
+          if (erreurControles) return { data: null, error: erreurControles }
+          const ids = (a.f.in_menage_id || []).map(String)
+          const lignes = table === 'controle_tirages' ? tirages : reponsesControle
+          return { data: lignes.filter(x => ids.includes(String(x.menage_id)) &&
+            (a.f.demande === undefined || x.demande === a.f.demande) &&
+            (a.f.reponse === undefined || x.reponse === a.f.reponse)), error: null }
+        }
         return { data: [], error: null }
       }
       const chain = {
@@ -1762,4 +1774,46 @@ test('... et pas quand la personne au-dessus n\'a aucun jour réglé : personne 
   const res = reponse()
   await handler(get({ du: jourDans(30), au: jourDans(36) }), res)
   assert.strictEqual(res.body.menages[0].cacheALaPorteuse, false)
+})
+
+// ─── Le contrôle de fin de ménage (fiches ménage, lot 2, spec §4.4) ─────────
+const MEN_CTL = '0aaaaaaa-0000-4000-8000-000000000001'
+const MEN_FUTUR = '0aaaaaaa-0000-4000-8000-000000000002'
+const DEMAIN = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10)
+
+test('CONTRÔLE · la MARQUE seule part au planning : « attendu », puis « fait » avec le nombre de « Pas fait » — ni réponses ni photos', async () => {
+  const tirage = { menage_id: MEN_CTL, rubrique: 'deroule', demande: true, valide_le: null }
+  let p = preparer({ liaisons: [LIAISON()], menages: [MENAGE({ id: MEN_CTL, departure_date: HIER })], tirages: [tirage] })
+  let res = reponse()
+  await p.handler(get(PASSE), res)
+  assert.deepStrictEqual(res.body.menages[0].controle, { etat: 'attendu', pasFait: 0 })
+  p = preparer({ liaisons: [LIAISON()], menages: [MENAGE({ id: MEN_CTL, departure_date: HIER })],
+    tirages: [{ ...tirage, valide_le: `${HIER}T11:00:00Z` }],
+    reponsesControle: [{ menage_id: MEN_CTL, reponse: 'pas_fait' }, { menage_id: MEN_CTL, reponse: 'fait' }] })
+  res = reponse()
+  await p.handler(get(PASSE), res)
+  assert.deepStrictEqual(res.body.menages[0].controle, { etat: 'fait', pasFait: 1 })
+  assert.ok(!JSON.stringify(res.body).includes('pas_fait'), 'aucune réponse dans le planning')
+})
+
+test('CONTRÔLE · un ménage sans contrôle demandé n’a pas de marque ; un ménage À VENIR n’est même pas demandé (il n’est pas encore tiré)', async () => {
+  const p = preparer({ liaisons: [LIAISON()],
+    menages: [MENAGE({ id: MEN_CTL, departure_date: HIER }), MENAGE({ id: MEN_FUTUR, booking_id: 'b2', departure_date: DEMAIN })],
+    tirages: [{ menage_id: MEN_CTL, rubrique: 'acces', demande: false, valide_le: null }] })
+  const res = reponse()
+  await p.handler(get({ du: PASSE.du, au: DEMAIN }), res)
+  assert.strictEqual(res.code, 200)
+  for (const m of res.body.menages) assert.ok(!('controle' in m), m.booking_id)
+  const lu = p.etat.lectures.find(l => l.table === 'controle_tirages')
+  assert.deepStrictEqual(lu.f.in_menage_id, [MEN_CTL])
+})
+
+test('CONTRÔLE · une panne en lisant les contrôles NE COUPE PAS le planning : les marques manquent, rien d’autre', async () => {
+  const p = preparer({ liaisons: [LIAISON()], menages: [MENAGE({ id: MEN_CTL, departure_date: HIER })],
+    tirages: [{ menage_id: MEN_CTL, rubrique: 'deroule', demande: true, valide_le: null }], erreurControles: { message: 'timeout' } })
+  const res = reponse()
+  await p.handler(get(PASSE), res)
+  assert.strictEqual(res.code, 200)
+  assert.strictEqual(res.body.menages.length, 1)
+  assert.ok(!('controle' in res.body.menages[0]))
 })

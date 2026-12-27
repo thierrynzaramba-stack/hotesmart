@@ -372,7 +372,20 @@ Sans contrôle demandé, « Fait » marche comme aujourd'hui, en un toucher.
 **Sans réseau** (logement en montagne, cave). Réponses et photos restent sur le
 téléphone et partent dès que le réseau revient. Le « Fait » attend dans la
 file d'attente de l'app, qui existe déjà, et ne part qu'après elles. L'écran
-dit « En attente d'envoi ».
+dit « Hors ligne : contrôle enregistré. Il partira au retour de la
+connexion. », et chaque photo pas encore envoyée le porte en légende.
+
+**Ce qui se passe au retour du réseau, si le serveur refuse** (constaté au
+codage). Un « Fait » envoyé hors ligne alors qu'un contrôle était demandé —
+l'app ne le savait pas encore —, ou un contrôle validé hors ligne pendant que
+l'hôte ajoutait une ligne, est refusé. Le ménage redevient « à faire » et le
+bandeau de l'app le dit : « Contrôle de fin de ménage demandé pour le ménage
+du JJ/MM : ouvrez-le et touchez « Marquer fait » ». Les photos déjà parties
+restent au serveur ; elles se reprennent à la réouverture.
+
+**Un bloc tiré, puis vidé par l'hôte** (toutes ses lignes retirées depuis le
+tirage) n'a rien à rendre : il se valide vide au « Fait », sans arrêter la
+prestataire.
 
 ### 4.4 Ce que voit l'hôte
 
@@ -409,8 +422,8 @@ concernées : elles vivent tant que le point existe.
 | Table | Rôle |
 |---|---|
 | `controle_reglages` | Une ligne par logement ET par bloc (`rubrique`) : `frequence` (`jamais` · `chaque` · `un_sur_2` · `un_sur_3` · `jour` · `deux_jours` · `semaine`). |
-| `controle_lignes` | Les lignes contrôlées d'un bloc : `source` (`etape` avec `etape_id`, supprimée avec l'étape · `point` avec `libelle` et `photo_modele_chemin`), `forme` (`case` · `photo`), `ordre`. Une étape « Pas contrôlée » n'a pas de ligne. |
-| `controle_tirages` | Une ligne par ménage et par bloc : `menage_id`, `rubrique`, `demande` (vrai/faux), la `frequence` au moment du tirage, `tire_le`. |
+| `controle_lignes` | Les lignes contrôlées d'un bloc : `source` (`etape` avec `etape_id`, supprimée avec l'étape · `point` avec `libelle` et `modele_chemin`), `forme` (`case` · `photo`), `ordre`. Une étape « Pas contrôlée » n'a pas de ligne. Douze points au plus par bloc, tenus par un trigger. |
+| `controle_tirages` | Une ligne par ménage et par bloc (clé primaire) : `menage_id`, `rubrique`, `jour` (la date du ménage), `demande` (vrai/faux), la `frequence` au moment du tirage, `tire_le`, `valide_le` (le contrôle rendu). |
 | `controle_reponses` | Une ligne par ligne contrôlée d'un ménage : `menage_id`, `ligne_id`, le **libellé et la forme copiés** au moment du contrôle (l'historique ne bouge pas si l'hôte réécrit l'étape), `reponse` (`fait` · `pas_fait`, pour une case), `pourquoi`, `chemin` (pour une photo), `repondu_le`, la prestataire (`provider_id`). |
 
 Tout passe par la clé service, derrière les gardes des deux endpoints, comme
@@ -436,16 +449,56 @@ au lot 1 : RLS active, aucun droit client.
    par une requête bornée à 1 ligne.
 7. **Budget** : le « Fait » sans contrôle ne fait pas d'appel de plus ; avec
    contrôle, un appel pour ouvrir l'étape, un par photo, un pour valider.
-8. **Mesure avant / après** : appels, requêtes, octets des deux pages, à
-   relever au codage.
+8. **Mesure avant / après** (relevée au codage, 27 décembre 2026, sur la base
+   en mémoire de `tests/outils/base-memoire.js`) :
+   - **Appels du navigateur** : inchangés à l'ouverture du volet Fiches (un
+     appel, qui porte désormais les réglages du contrôle) et à l'ouverture du
+     planning de la prestataire (un appel). La fiche d'un ménage contrôlé fait
+     un appel de plus, à son ouverture seulement.
+   - **Requêtes serveur** : un ménage du jour sans aucun contrôle réglé coûte
+     **3 lectures**, lancées ensemble (un aller-retour) ; le premier passage
+     sur un ménage dont un bloc est demandé, **8 requêtes et 1 signature
+     d'adresses** ; les passages suivants, **6 et 1** ; une fréquence en
+     jours ajoute **une** lecture bornée à une ligne par bloc. Le planning de
+     la prestataire borne ce calcul à **10 ménages**.
+   - **Octets** : `apps/menages/public.html` 376 288 → 401 829 (118 835 →
+     125 465 compressés) ; `pages/menages.html` 210 204 → 235 275 (64 393 →
+     69 258) ; `shared/ui.css` 210 608 → 213 338 (51 763 → 52 306).
 
 ### 4.7 Guide et repères (lot 2)
 
 - Guide, section Ménages : le volet « Contrôle » d'un bloc (fréquence, lignes,
   points ajoutés) ; section prestataire : l'étape « Contrôle de fin de
   ménage ».
-- Repères prévus : `menages.fiche-controle-frequence`,
-  `menages.fiche-controle-ligne`, `menages.fiche-controle-ajouter-point`.
+- Repères posés : `menages.fiche-controle-frequence`,
+  `menages.fiche-controle-ligne`, `menages.fiche-controle-ajouter-point`
+  (clé : le bloc), et `menages.controle-menage` (la section de la fiche d'un
+  ménage). Pas de repère dans l'app de la prestataire : l'aide sert l'hôte.
+
+### 4.8 Lot 2 — ce qui est livré
+
+- **Base** : `migrations/2026-12-27-menage-controles.sql` (quatre tables, RLS,
+  aucun droit client, trigger des 12 points, bucket privé `menage-controles`),
+  contrôle `2026-12-27-controle-menage-controles.sql` à **9 « ok »**. Elle
+  suppose le lot 1 appliqué.
+- **Module** : `lib/cleaning/controle.js`, seul writer des quatre tables et du
+  bucket. Trois issues (ok, refus, panne), chaque requête cloisonnée par le
+  compte. Le tirage s'écrit sans écraser (`ignoreDuplicates`) puis se relit :
+  deux lectures simultanées ne rendent jamais deux tirages différents.
+- **Hôte** (`/api/menages`, `pages/menages.html`) : huit gestes de réglage,
+  derrière `menages: write` ; la lecture du contrôle rendu d'un ménage ; la
+  marque du planning servie par `api/garde.js` (une panne retire les marques,
+  pas le planning).
+- **Prestataire** (`/api/menages-public`, `apps/menages/public.html`) :
+  `controleOuvrir`, `controlePhoto`, `controleValider`. **« Marquer fait »
+  refuse (409) un ménage dont un contrôle est demandé**, et `controleValider`
+  fait le tirage s'il manque : ni un appel direct ni une ancienne version de
+  l'app ne contournent le contrôle. Service worker en `v11`, cache des photos
+  de contrôle préservé à chaque mise à jour.
+- **Hôte prévenu** : événement `controle_fait` (lettre `q`), canaux par défaut
+  du tableau.
+- **Conservation** : purge quotidienne des photos de plus de 183 jours par le
+  cron (tâche `purge_controles`, marqueur `purge-controles`).
 
 ---
 

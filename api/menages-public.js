@@ -604,8 +604,16 @@ module.exports = async function handler(req, res) {
         if (mCtl) {
           const ctl = await controle.controleDuMenage(supabase, { userId, menage: mCtl, aujourdhui: todayStr })
           if (!ctl.ok) return res.status(503).json({ error: 'Service temporairement indisponible' })
-          if (ctl.attente.length) {
+          if (ctl.blocs.length) {
             return res.status(409).json({ error: 'Contrôle de fin de ménage à faire', controle: true, code: 'controle' })
+          }
+          // Des blocs tirés dont l'hôte a retiré toutes les lignes depuis : ils
+          // se valident VIDES, et le ménage passe. Une ligne ajoutée entre-temps
+          // fait refuser la validation : l'étape « Contrôle » s'ouvre.
+          if (ctl.attente.length) {
+            const v = await controle.validerControle(supabase, { userId, menage: mCtl, reponses: [], providerId: null })
+            if (v.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
+            if (v.refus) return res.status(409).json({ error: 'Contrôle de fin de ménage à faire', controle: true, code: 'controle' })
           }
         }
 
@@ -2071,8 +2079,14 @@ async function gesteControle (req, res, token, action) {
   // MÊME writer que `markDone`. ⚠ Idempotent de bout en bout : la file hors
   // ligne rejoue ; un contrôle déjà rendu répond `deja`, et `marquerFait` ne
   // duplique rien.
+  // ⚠ LE TIRAGE D'ABORD, s'il manque : sans lui, `validerControle` ne voit
+  // aucun bloc demandé et répond « rien » — un `controleValider` envoyé à la
+  // main sur un ménage pas encore tiré contournerait le contrôle que
+  // `markDone` impose.
   let v = { ok: true, rien: true, pasFait: 0 }
   if (menage) {
+    const t = await controle.tirerControles(supabase, { userId, menages: [menage], aujourdhui: aujourd })
+    if (!t.ok) return refuserControle(res, t)
     v = await controle.validerControle(supabase, { userId, menage, reponses: corps.reponses, providerId: profil.id })
     if (!v.ok) return refuserControle(res, v)
   }
