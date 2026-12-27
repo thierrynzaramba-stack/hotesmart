@@ -331,10 +331,11 @@ test('des réglages illisibles ne rendent personne muet ; un événement sans te
   } finally { textes.rediger = rediger }
 })
 
-test('lot 2c-2 : chacun des seize événements du catalogue a son texte, dans les trois langues, et son essai', () => {
+test('lot 2c-2 : chacun des dix-sept événements du catalogue a son texte, dans les trois langues, et son essai', () => {
   const { EVENEMENTS } = require('../lib/notifications/catalogue')
   const codes = EVENEMENTS.map(e => e.code)
-  assert.strictEqual(codes.length, 16)
+  // Dix-sept depuis le 27 décembre 2026 : « Contrôle de fin de ménage fait » (D9).
+  assert.strictEqual(codes.length, 17)
   for (const code of codes) {
     for (const l of ['fr', 'en', 'es']) {
       const t = textes.rediger(code, l, textes.exemple(code, MIDI))

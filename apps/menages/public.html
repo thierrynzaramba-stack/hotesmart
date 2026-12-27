@@ -892,6 +892,32 @@
                   border: 1.5px solid var(--info); border-radius: var(--radius-pill); background: var(--surface);
                   color: var(--info); font-family: var(--font); font-size: 13px; font-weight: var(--fw-semibold); cursor: pointer; }
     .fiches-liste { display: flex; flex-wrap: wrap; gap: 8px; }
+    /* ─── LE CONTRÔLE DE FIN DE MÉNAGE (spec fiches-menage §4.3) : une ligne
+       à cocher = deux gros boutons Fait / Pas fait ; une ligne photo = son
+       modèle, la photo prise, et le bouton de l'appareil. */
+    .ctl-bloc { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); padding: 12px 14px; margin-bottom: 10px; }
+    .ctl-bloc h3 { margin: 0 0 8px; font-size: 16px; font-weight: var(--fw-black); color: var(--ink); }
+    .ctl-lignes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+    .ctl-ligne + .ctl-ligne { border-top: 1px solid var(--line); padding-top: 12px; }
+    .ctl-libelle { margin: 0 0 8px; font-size: 15px; line-height: 1.45; white-space: pre-line; color: var(--ink); }
+    .ctl-choix { display: flex; gap: 8px; }
+    .ctl-choix button { flex: 1; min-height: 48px; border: 1.5px solid var(--border); border-radius: var(--radius-pill); background: var(--surface);
+                        color: var(--ink); font-family: var(--font); font-size: 15px; font-weight: var(--fw-semibold); cursor: pointer; }
+    .ctl-choix button[aria-pressed="true"][data-ctl-rep="fait"] { background: var(--ok); border-color: var(--ok); color: var(--surface); }
+    .ctl-choix button[aria-pressed="true"][data-ctl-rep="pas_fait"] { background: var(--danger); border-color: var(--danger); color: var(--surface); }
+    .ctl-pourquoi { width: 100%; margin-top: 8px; min-height: 64px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px;
+                    font-family: var(--font); font-size: 14px; resize: vertical; box-sizing: border-box; }
+    .ctl-photos { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+    .ctl-photos figure { margin: 0; width: 140px; }
+    .ctl-photos img { width: 140px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; background: var(--surface-2); display: block; }
+    .ctl-photos figcaption { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .ctl-attente { font-size: 12px; color: var(--muted); margin-left: 8px; }
+    .ctl-pied { position: sticky; bottom: 0; background: var(--surface); padding: 12px 0; display: flex; flex-direction: column; gap: 8px; }
+    .ctl-pied .btn { min-height: 52px; font-size: 16px; }
+    .ctl-msg { margin: 0; font-size: 14px; color: var(--muted); }
+    .ctl-msg--erreur { color: var(--danger); }
+    .ctl-msg--ok { color: var(--ok); }
+    @media (min-width: 720px) { #controle-vue { max-width: 860px; margin: 0 auto; } }
     .modal-fiche { margin: 12px 0 0; }
     .avis-trad { margin-top: 6px; font-size: 12px; color: var(--muted); }
     .avis-trad-bascule { background: none; border: 0; padding: 0; color: inherit; font: inherit;
@@ -1250,6 +1276,20 @@
         <h2 class="fiche-titre" id="fiche-titre"></h2>
         <p class="fiche-sous" id="fiche-sous"></p>
         <div id="fiche-contenu"></div>
+      </section>
+      <!-- Le contrôle de fin de ménage (spec fiches-menage §4.3) : ouvert par
+           « Marquer fait » quand un bloc est demandé ce jour-là. Le ménage
+           n'est fait qu'une fois le contrôle validé. -->
+      <section id="controle-vue" style="display:none">
+        <button type="button" class="avis-retour" id="ctl-retour">‹ Retour</button>
+        <h2 class="fiche-titre">Contrôle de fin de ménage</h2>
+        <p class="fiche-sous" id="ctl-sous"></p>
+        <div id="ctl-contenu"></div>
+        <!-- L'astérisque de « accept » est écrit en entité : plusieurs tests retirent
+             les commentaires de style C de ce fichier, et liraient la barre suivie
+             de l'astérisque comme le début d'un commentaire. Le navigateur lit
+             la même valeur. -->
+        <input type="file" id="ctl-fichier" accept="image/&#42;" capture="environment" hidden>
       </section>
       <div class="fiche-zoom" id="fiche-zoom" style="display:none" role="dialog" aria-modal="true" aria-label="Photo agrandie">
         <img id="fiche-zoom-img" alt="">
@@ -1825,6 +1865,7 @@ if ("serviceWorker" in navigator && !APERCU) {
     document.getElementById('news-close').addEventListener('click', markAllNewsRead)
     document.getElementById('avis-retour').addEventListener('click', montrerCalendrier)
     brancherFiche()
+    brancherControle()
 
     // Sync au retour de connexion
     // ⚠ LE DELAI D'UNE OFFRE VIEILLIT DANS UNE LISTE QU'ON NE REFERME PAS.
@@ -1861,6 +1902,10 @@ if ("serviceWorker" in navigator && !APERCU) {
     try { const raw = localStorage.getItem(LS_DONE_SERVER); if (raw) serverDoneSet = new Set(JSON.parse(raw)) } catch(e) {}
     try { const raw = localStorage.getItem(LS_PENDING);     if (raw) pendingQueue  = JSON.parse(raw)         } catch(e) {}
     try { const raw = localStorage.getItem(LS_READ);        if (raw) readSet       = new Set(JSON.parse(raw)) } catch(e) {}
+    // ⚠ AVANT `loadData` (review 2 du lot 2, constat C5) : la lecture du
+    // planning RÉÉCRIT ce qui est gardé ; relu après elle, les « Fait » à
+    // refaire étaient déjà effacés à chaque réouverture avec réseau.
+    relireControlesGardes()
   }
   function saveServerDoneSet() { localStorage.setItem(LS_DONE_SERVER, JSON.stringify([...serverDoneSet])) }
   function savePendingQueue()  { localStorage.setItem(LS_PENDING,     JSON.stringify(pendingQueue))       }
@@ -1875,7 +1920,7 @@ if ("serviceWorker" in navigator && !APERCU) {
     }
     for (const action of pendingQueue) {
       const id = `${action.booking_id}-${action.departure_date}`
-      if (action.action === 'markDone')   s.add(id)
+      if (action.action === 'markDone' || action.action === 'controleValider') s.add(id)
       if (action.action === 'markUndone') s.delete(id)
     }
     doneSet = s
@@ -1893,6 +1938,19 @@ if ("serviceWorker" in navigator && !APERCU) {
     if (pendingQueue.length > 0) {
       el.className = 'sync-banner'
       el.innerHTML = `<span class="sync-banner-spinner">⏳</span> ${pendingQueue.length} action(s) en attente d envoi...`
+      el.style.display = 'flex'
+      return
+    }
+    // Un « Fait » refusé pour un contrôle : il disparaît dès que le ménage
+    // est fait. Il passe avant « Pas à jour » : il demande un geste.
+    const avantFiltre = controlesARefaire.length
+    controlesARefaire = controlesARefaire.filter(c => !serverDoneSet.has(`${c.booking_id}|${c.departure_date}`))
+    if (controlesARefaire.length !== avantFiltre) garderControles()
+    if (controlesARefaire.length) {
+      const c = controlesARefaire[0]
+      const [, mm, jj] = String(c.departure_date).split('-')
+      el.className = 'sync-banner'
+      el.textContent = `Contrôle de fin de ménage demandé pour le ménage du ${jj}/${mm} : ouvrez-le et touchez « Marquer fait ».`
       el.style.display = 'flex'
       return
     }
@@ -2023,6 +2081,13 @@ if ("serviceWorker" in navigator && !APERCU) {
     const queue = [...pendingQueue]
     for (const action of queue) {
       try {
+        // ⚠ UN CONTRÔLE EN FILE ENVOIE SES PHOTOS D'ABORD (spec fiches-menage
+        // §4.3) : elles attendent dans un cache à part, sur le téléphone. Une
+        // panne ou une coupure laisse l'action en file, photos comprises.
+        if (action.action === 'controleValider' && Array.isArray(action.photos) && action.photos.length) {
+          const envoi = await envoyerPhotosEnFile(action)
+          if (envoi === 'panne') break
+        }
         const res = await fetch(`/api/menages-public?token=${currentToken}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -2033,10 +2098,11 @@ if ("serviceWorker" in navigator && !APERCU) {
           const payload = await res.json().catch(() => ({}))
           if (!payload.error) {
             const key = `${action.booking_id}|${action.departure_date}`
-            if (action.action === 'markDone')   serverDoneSet.add(key)
+            if (action.action === 'markDone' || action.action === 'controleValider') serverDoneSet.add(key)
             if (action.action === 'markUndone') serverDoneSet.delete(key)
             saveServerDoneSet()
             removeFromPending(action)
+            if (action.action === 'controleValider') oublierPhotosControle(action.cle)
           } else {
             console.error('[Sync] Erreur metier, action retiree:', action, payload.error)
             removeFromPending(action)
@@ -2046,7 +2112,9 @@ if ("serviceWorker" in navigator && !APERCU) {
           // Erreur 4xx : pas la peine de retenter (token, garde-fou departure futur...)
           const payload = await res.json().catch(() => ({}))
           console.error('[Sync] Erreur 4xx, action abandonnee:', action, payload.error)
+          if (estRefusDeControle(action, payload)) noterControleARefaire(action)
           removeFromPending(action)
+          if (action.action === 'controleValider') oublierPhotosControle(action.cle)
           rebuildDoneSet()
         }
         // 5xx ou autre : on garde dans la file pour retry plus tard
@@ -2132,7 +2200,7 @@ if ("serviceWorker" in navigator && !APERCU) {
     if (!res.ok) {
       // ⚠ UN LIEN INVALIDE OUBLIE LES FICHES GARDÉES (constat S2) : le lien a
       // pu être régénéré parce que le téléphone est perdu.
-      if (res.status === 401) oublierFiches(null)
+      if (res.status === 401) { oublierFiches(null); oublierControles() }
       if (silencieux) { console.warn('[Menages] rechargement impossible', res.status); return { ok: false, statut: res.status } }
       document.querySelector('.content').innerHTML = '<div style="text-align:center;padding:40px;color:var(--text2)">❌ Token invalide</div>'
       return { ok: false, statut: res.status }
@@ -2143,6 +2211,9 @@ if ("serviceWorker" in navigator && !APERCU) {
     pushServeur = data.push && typeof data.push === 'object' ? data.push : null
     // Les fiches qu'elle peut lire (spec fiches-menage §3.3).
     appliquerFichesDuServeur(data.fiches)
+    // Le contrôle de fin de ménage qui l'attend (spec §4.3), gardé en mémoire
+    // pour s'ouvrir SANS RÉSEAU au « Fait ». Jamais montré avant.
+    appliquerControlesDuServeur(data.controles)
 
     document.getElementById('presta-label').textContent = data.label || 'Planning ménages'
     visibilityDays = data.visibility_days || 30
@@ -3581,6 +3652,16 @@ if ("serviceWorker" in navigator && !APERCU) {
       return
     }
 
+    // ⚠ LE CONTRÔLE DE FIN DE MÉNAGE D'ABORD (décision D4, spec §4.3) : quand
+    // un bloc est demandé ce jour-là, « Marquer fait » ouvre l'étape de
+    // contrôle, et c'est sa validation qui marque le ménage fait.
+    hideModalMessages()
+    btn.disabled = true
+    let ctl = null
+    try { ctl = await controleAttendu(menage) }
+    catch (e) { showModalError(e.message || 'Impossible de vérifier le contrôle de ce ménage.'); btn.disabled = false; return }
+    if (ctl) { btn.disabled = false; ouvrirEtapeControle(menage, ctl); return }
+
     btn.disabled = true
     btn.textContent = '⏳ Envoi en cours...'
     hideModalMessages()
@@ -3600,11 +3681,19 @@ if ("serviceWorker" in navigator && !APERCU) {
       }, 1)
 
       if (!res.ok) {
-        let serverMsg = ''
-        try { const errBody = await res.json(); serverMsg = errBody.error || '' } catch(e) {}
-        showModalError(serverMsg || `Erreur serveur ${res.status}`)
+        let serverMsg = '', corpsErr = null
+        try { corpsErr = await res.json(); serverMsg = corpsErr.error || '' } catch(e) {}
         btn.disabled = false
         btn.textContent = originalText
+        // Le serveur a tiré un contrôle que l'app ne connaissait pas encore :
+        // on l'ouvre, plutôt que d'annoncer une erreur.
+        if (res.status === 409 && corpsErr && corpsErr.controle) {
+          try {
+            const c = await ouvrirControleServeur(menage)
+            if (c && c.blocs && c.blocs.length) { ouvrirEtapeControle(menage, c); return }
+          } catch (e) { /* le message du serveur suffit */ }
+        }
+        showModalError(serverMsg || `Erreur serveur ${res.status}`)
         return
       }
 
@@ -3663,6 +3752,429 @@ if ("serviceWorker" in navigator && !APERCU) {
       // est fait — l'évaluation n'est pas une raison de le faire douter.
       console.warn('[avis] questions prestataire indisponibles', e)
     }
+  }
+
+  // ─── LE CONTRÔLE DE FIN DE MÉNAGE (spec docs/specs/spec-fiches-menage.md §4.3) ───
+  // Décisions D4, D14 à D17 de Thierry. Quand un bloc de la fiche est contrôlé
+  // ce jour-là, « Marquer fait » ouvre cette étape : chaque ligne à cocher
+  // reçoit « Fait » ou « Pas fait » (« Pas fait » n'empêche pas de valider), chaque
+  // ligne photo reçoit sa photo (obligatoire), et « Valider le ménage » marque
+  // le ménage fait — par le même writer que « Marquer fait », au serveur.
+  // ⚠ LE TIRAGE N'EST PAS MONTRÉ AVANT LE « FAIT » : le planning le sert pour
+  // le hors-ligne, l'écran ne s'en sert qu'ici.
+  // ⚠ SANS RÉSEAU : les photos attendent dans un cache à part
+  // (`menages-controles-photos-v1`, préservé par apps/menages/sw.js), la
+  // validation dans la file d'attente ; la file envoie les photos d'abord.
+  const CACHE_PHOTOS_CONTROLE = 'menages-controles-photos-v1'
+  let controlesServeur = null     // { 'bien|resa|jour': { attente, blocs } } ; null = on ne sait pas
+  let ctlSession = null
+  // Les ménages dont le « Fait » envoyé hors ligne a été REFUSÉ au retour du
+  // réseau parce qu'un contrôle est demandé (ou qu'une ligne a été ajoutée
+  // entre-temps). Le ménage redevient « à faire » : le bandeau dit pourquoi,
+  // jusqu'à ce qu'il soit fait.
+  let controlesARefaire = []
+  function noterControleARefaire (action) {
+    const cle = `${action.booking_id}|${action.departure_date}`
+    if (!controlesARefaire.some(c => `${c.booking_id}|${c.departure_date}` === cle)) {
+      controlesARefaire.push({ booking_id: action.booking_id, departure_date: action.departure_date })
+      garderControles()
+    }
+  }
+
+  // ⚠ CE QUE LE PLANNING A DIT DU CONTRÔLE RESTE SUR LE TÉLÉPHONE (review 1,
+  // constat C1). En mémoire seulement, il disparaissait quand le téléphone
+  // fermait l'app en arrière-plan : rouverte sans réseau dans le logement, elle
+  // ne savait plus qu'un contrôle était demandé, le « Fait » partait en file, et
+  // le serveur le refusait au retour du réseau — après son départ, code
+  // d'arrivée du voyageur suivant retenu. Même chose pour les « Fait » à
+  // refaire : le bandeau doit survivre au rechargement. Lié à une empreinte du
+  // lien (comme la fiche), effacé sur un lien invalide, rien en aperçu.
+  const LS_CONTROLES = 'menages-controles-v1'
+  // ⚠ CE QU'UN AUTRE LIEN A LAISSÉ EST EFFACÉ, pas seulement ignoré (review 2,
+  // M12) : il porte le texte des étapes, Accès compris — comme la fiche
+  // (`oublierFiches(null)` quand l'empreinte diffère).
+  function lireControlesGardes () {
+    if (APERCU) return null
+    try {
+      const o = JSON.parse(localStorage.getItem(LS_CONTROLES) || 'null')
+      if (o && o.porteur !== porteurFiches()) { localStorage.removeItem(LS_CONTROLES); return null }
+      return o
+    } catch (e) { return null }
+  }
+  function relireControlesGardes () {
+    const g = lireControlesGardes()
+    if (!g) return
+    controlesServeur = g.controles && typeof g.controles === 'object' ? g.controles : null
+    controlesARefaire = Array.isArray(g.aRefaire) ? g.aRefaire : []
+  }
+  function garderControles () {
+    if (APERCU) return
+    try {
+      localStorage.setItem(LS_CONTROLES, JSON.stringify({ porteur: porteurFiches(), controles: controlesServeur, aRefaire: controlesARefaire }))
+    } catch (e) { /* plein : le serveur redira au « Fait » */ }
+  }
+  async function oublierControles () {
+    controlesServeur = null
+    controlesARefaire = []
+    try { localStorage.removeItem(LS_CONTROLES) } catch (e) {}
+    if (APERCU || !('caches' in window)) return
+    try { await caches.delete(CACHE_PHOTOS_CONTROLE) } catch (e) { /* rien à effacer */ }
+  }
+  const estRefusDeControle = (action, payload) => !!payload && (
+    (action.action === 'markDone' && payload.controle === true) ||
+    (action.action === 'controleValider' && ['reponses_incompletes', 'photo_manquante'].includes(payload.code)))
+  let ctlCible = null             // la ligne dont on prend la photo
+  const cleCtl = (m) => `${m.propId}|${m.bookId}|${m.dateStr}`
+  const clePhotoCtl = (cle, ligneId) => `/__controle-photo/${encodeURIComponent(cle)}/${encodeURIComponent(ligneId)}`
+
+  // `null` (le serveur n'a pas su) ne remplace pas ce qui est gardé : sans
+  // réseau ensuite, mieux vaut la liste du matin que rien.
+  function appliquerControlesDuServeur (c) {
+    if (!c || typeof c !== 'object') return
+    controlesServeur = c
+    garderControles()
+  }
+
+  async function ouvrirControleServeur (menage) {
+    const res = await fetchWithRetry(`/api/menages-public?token=${currentToken}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'controleOuvrir', booking_id: String(menage.bookId),
+                             property_id: String(menage.propId), departure_date: menage.dateStr })
+    }, 1)
+    const data = await res.json().catch(() => null)
+    if (!res.ok) { const e = new Error((data && data.error) || ('Erreur serveur ' + res.status)); e.status = res.status; throw e }
+    return (data && data.controle) || { attente: [], blocs: [] }
+  }
+
+  // Le contrôle que CE ménage attend. `null` = rien de demandé — ou rien de
+  // connu hors ligne : le « Fait » part alors comme avant, et le serveur le
+  // refusera (409) s'il attend un contrôle ; l'étape s'ouvre à ce moment-là.
+  // ⚠ UN APPEL DE PLUS SEULEMENT QUAND UN CONTRÔLE EST ANNONCÉ (review 1, M3 ;
+  // spec §4.6 point 7) : le planning a déjà dit ce qui est demandé. Annoncé, on
+  // relit les lignes au serveur (l'hôte a pu les changer depuis le matin) ; pas
+  // annoncé, le « Fait » part tel quel. Planning inconnu : on demande.
+  async function controleAttendu (menage) {
+    // L'aperçu de l'hôte n'ouvre rien : ouvrir fait le tirage, une écriture.
+    if (APERCU) return null
+    const connus = controlesServeur && typeof controlesServeur === 'object' ? controlesServeur : null
+    const garde = connus && connus[cleCtl(menage)]
+    const annonce = (garde && garde.blocs && garde.blocs.length) ? garde : null
+    if (navigator.onLine === false) return annonce
+    if (connus && !annonce) return null
+    try {
+      const c = await ouvrirControleServeur(menage)
+      return (c.blocs && c.blocs.length) ? c : null
+    } catch (e) {
+      // Le serveur a TRANCHÉ (lien, ménage pas à elle) : on le dit.
+      if (e.status && e.status >= 400 && e.status < 500) throw e
+      return annonce
+    }
+  }
+
+  function ouvrirEtapeControle (menage, ctl) {
+    ctlSession = { menage: { bookId: menage.bookId, propId: menage.propId, dateStr: menage.dateStr },
+                   cle: cleCtl(menage), blocs: ctl.blocs || [], reponses: new Map(), photos: new Map(),
+                   envoi: false, message: null }
+    // Une photo déjà envoyée (session précédente) compte : elle se reprend.
+    for (const b of ctlSession.blocs) for (const l of b.lignes || []) {
+      if (l.forme === 'photo' && l.deja && l.deja.url) ctlSession.photos.set(l.id, { url: l.deja.url, envoyee: true })
+    }
+    closeModal()
+    document.getElementById('dispo-vue').style.display = 'none'
+    document.getElementById('avis-vue').style.display = 'none'
+    document.getElementById('fiche-vue').style.display = 'none'
+    document.getElementById('controle-vue').style.display = ''
+    window.scrollTo(0, 0)
+    peindreControle()
+    recupererPhotosGardees().catch(e => console.warn('[Controle] photos gardees', e))
+  }
+
+  function fermerEtapeControle () {
+    if (ctlSession) for (const p of ctlSession.photos.values()) if (p.objectUrl) URL.revokeObjectURL(p.objectUrl)
+    ctlSession = null
+    montrerCalendrier()
+  }
+
+  const lignesDe = (s) => s.blocs.flatMap(b => b.lignes || [])
+  function ligneComplete (l) {
+    if (l.forme === 'photo') return ctlSession.photos.has(l.id)
+    const r = ctlSession.reponses.get(l.id)
+    return !!(r && (r.reponse === 'fait' || r.reponse === 'pas_fait'))
+  }
+
+  function htmlLigneCtl (l) {
+    const s = ctlSession
+    if (l.forme === 'photo') {
+      const p = s.photos.get(l.id)
+      const src = p ? (p.objectUrl || p.url) : null
+      return `<li class="ctl-ligne">
+        <p class="ctl-libelle">${echapper(l.libelle)}</p>
+        <div class="ctl-photos">
+          ${l.modele && l.modele.url ? `<figure><img src="${echapper(l.modele.url)}" alt="Photo modèle"><figcaption>Modèle</figcaption></figure>` : ''}
+          ${src ? `<figure><img src="${echapper(src)}" alt="Votre photo"><figcaption>Votre photo${p && !p.envoyee ? ' · pas encore envoyée' : ''}</figcaption></figure>` : ''}
+        </div>
+        <button type="button" class="btn" data-ctl-photo="${echapper(l.id)}" ${s.envoi ? 'disabled' : ''}>📷 ${src ? 'Reprendre la photo' : 'Prendre la photo'}</button>
+      </li>`
+    }
+    const r = s.reponses.get(l.id) || {}
+    return `<li class="ctl-ligne">
+      <p class="ctl-libelle">${echapper(l.libelle)}</p>
+      <div class="ctl-choix">
+        <button type="button" data-ctl-rep="fait" data-ctl-id="${echapper(l.id)}" aria-pressed="${r.reponse === 'fait'}" ${s.envoi ? 'disabled' : ''}>Fait</button>
+        <button type="button" data-ctl-rep="pas_fait" data-ctl-id="${echapper(l.id)}" aria-pressed="${r.reponse === 'pas_fait'}" ${s.envoi ? 'disabled' : ''}>Pas fait</button>
+      </div>
+      ${r.reponse === 'pas_fait' ? `<textarea class="ctl-pourquoi" data-ctl-pourquoi="${echapper(l.id)}" maxlength="200"
+        placeholder="Pourquoi ? (facultatif)" ${s.envoi ? 'disabled' : ''}>${echapper(r.pourquoi || '')}</textarea>` : ''}
+    </li>`
+  }
+
+  function peindreControle () {
+    const s = ctlSession
+    if (!s) return
+    const nomBien = ((properties.find(p => String(p.id) === String(s.menage.propId)) || {}).name) || ''
+    const jour = new Date(`${s.menage.dateStr}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+    document.getElementById('ctl-sous').textContent = `${nomBien}${nomBien ? ' · ' : ''}${jour}`
+    const lignes = lignesDe(s)
+    const reste = lignes.filter(l => !ligneComplete(l)).length
+    const msg = s.message
+    document.getElementById('ctl-contenu').innerHTML = s.blocs.map(b => `<section class="ctl-bloc">
+        <h3>${echapper(TITRES_FICHE[b.rubrique] || '')}</h3>
+        <ol class="ctl-lignes">${(b.lignes || []).map(htmlLigneCtl).join('')}</ol>
+      </section>`).join('') + `<div class="ctl-pied">
+        ${msg ? `<p class="ctl-msg${msg.sorte === 'erreur' ? ' ctl-msg--erreur' : msg.sorte === 'ok' ? ' ctl-msg--ok' : ''}" role="status">${echapper(msg.texte)}</p>`
+              : (reste ? `<p class="ctl-msg">${reste === 1 ? 'Encore 1 ligne à remplir.' : `Encore ${reste} lignes à remplir.`}</p>` : '')}
+        <button type="button" class="btn btn-primary" id="ctl-valider" ${reste || s.envoi ? 'disabled' : ''}>✓ Valider le ménage</button>
+      </div>`
+  }
+
+  // ⚠ LA PHOTO EST RÉDUITE SUR LE TÉLÉPHONE (1600 px, JPEG) avant tout : le
+  // serveur refuse au-delà de 2 Mo, et une photo d'appareil en pèse souvent 5.
+  async function reduireEnJpeg (fichier) {
+    const adresse = URL.createObjectURL(fichier)
+    try {
+      const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error('illisible')); i.src = adresse })
+      const k = Math.min(1, 1600 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1))
+      const c = document.createElement('canvas')
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k))
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+      for (const q of [0.82, 0.7, 0.55]) {
+        const b = await new Promise(r => c.toBlob(r, 'image/jpeg', q))
+        if (b && b.size <= 1900000) return b
+      }
+      throw new Error('trop lourde')
+    } finally { URL.revokeObjectURL(adresse) }
+  }
+  const enDataUrl = (blob) => new Promise((ok, ko) => { const lr = new FileReader(); lr.onload = () => ok(String(lr.result)); lr.onerror = () => ko(new Error('illisible')); lr.readAsDataURL(blob) })
+
+  async function garderPhotoControle (cle, ligneId, blob) {
+    if (APERCU || !('caches' in window)) return
+    try {
+      const cache = await caches.open(CACHE_PHOTOS_CONTROLE)
+      await cache.put(clePhotoCtl(cle, ligneId), new Response(blob, { headers: { 'Content-Type': 'image/jpeg' } }))
+    } catch (e) { console.warn('[Controle] photo non gardee', e) }
+  }
+  async function lirePhotoGardee (cle, ligneId) {
+    if (!('caches' in window)) return null
+    try {
+      const cache = await caches.open(CACHE_PHOTOS_CONTROLE)
+      const rep = await cache.match(clePhotoCtl(cle, ligneId))
+      return rep ? await rep.blob() : null
+    } catch (e) { return null }
+  }
+  // Toutes les photos d'un ménage partent du téléphone une fois le contrôle
+  // rendu (ou refusé pour de bon) : rien ne s'y accumule.
+  async function oublierPhotosControle (cle) {
+    if (!cle || !('caches' in window)) return
+    try {
+      const cache = await caches.open(CACHE_PHOTOS_CONTROLE)
+      const prefixe = `/__controle-photo/${encodeURIComponent(cle)}/`
+      for (const req of await cache.keys()) {
+        const chemin = typeof req === 'string' ? req : new URL(req.url).pathname
+        if (chemin.startsWith(prefixe)) await cache.delete(req)
+      }
+    } catch (e) { console.warn('[Controle] photos non oubliees', e) }
+  }
+  // Les photos prises lors d'une ouverture précédente, restées sur le téléphone.
+  async function recupererPhotosGardees () {
+    const s = ctlSession
+    if (!s) return
+    let change = false
+    for (const l of lignesDe(s)) {
+      if (l.forme !== 'photo' || s.photos.has(l.id)) continue
+      const blob = await lirePhotoGardee(s.cle, l.id)
+      if (blob && ctlSession === s && !s.photos.has(l.id)) {
+        s.photos.set(l.id, { blob, objectUrl: URL.createObjectURL(blob), envoyee: false })
+        change = true
+      }
+    }
+    if (change && ctlSession === s) peindreControle()
+  }
+
+  async function envoyerPhotoControle (menage, ligneId, blob) {
+    return await fetch(`/api/menages-public?token=${currentToken}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'controlePhoto', booking_id: String(menage.bookId), property_id: String(menage.propId),
+                             departure_date: menage.dateStr, ligne_id: ligneId, data: await enDataUrl(blob) })
+    })
+  }
+
+  // La photo prise : réduite, gardée sur le téléphone, montrée, puis envoyée
+  // tout de suite si le réseau le permet (la validation n'aura plus qu'à
+  // envoyer les cases).
+  async function photoPrise (ligneId, fichier) {
+    const s = ctlSession
+    if (!s || APERCU) return
+    let blob
+    try { blob = await reduireEnJpeg(fichier) }
+    catch (e) { s.message = { texte: 'Cette photo n’a pas pu être lue. Réessayez.', sorte: 'erreur' }; peindreControle(); return }
+    if (ctlSession !== s) return
+    const avant = s.photos.get(ligneId)
+    if (avant && avant.objectUrl) URL.revokeObjectURL(avant.objectUrl)
+    const p = { blob, objectUrl: URL.createObjectURL(blob), envoyee: false }
+    s.photos.set(ligneId, p)
+    s.message = null
+    peindreControle()
+    await garderPhotoControle(s.cle, ligneId, blob)
+    if (navigator.onLine === false) return
+    try {
+      const res = await envoyerPhotoControle(s.menage, ligneId, blob)
+      if (res.ok && s.photos.get(ligneId) === p) { p.envoyee = true; if (ctlSession === s && !s.envoi) peindreControle() }
+    } catch (e) { /* elle partira à la validation, ou par la file */ }
+  }
+
+  function mettreEnFileControle (action) {
+    enqueuePending(action)
+    rebuildDoneSet()
+    if (ctlSession) {
+      ctlSession.message = { texte: 'Hors ligne : contrôle enregistré. Il partira au retour de la connexion.', sorte: 'ok' }
+      peindreControle()
+    }
+    setTimeout(() => { fermerEtapeControle(); renderSyncBanner() }, 1400)
+  }
+
+  async function validerControleSession () {
+    const s = ctlSession
+    if (!s || s.envoi || APERCU) return
+    if (lignesDe(s).some(l => !ligneComplete(l))) return
+    s.envoi = true
+    s.message = { texte: 'Envoi en cours…', sorte: 'info' }
+    peindreControle()
+    const reponses = lignesDe(s).filter(l => l.forme === 'case').map(l => {
+      const r = s.reponses.get(l.id)
+      return { ligne_id: l.id, reponse: r.reponse, pourquoi: r.reponse === 'pas_fait' ? String(r.pourquoi || '').slice(0, 200) : '' }
+    })
+    const action = { action: 'controleValider', booking_id: String(s.menage.bookId), property_id: String(s.menage.propId),
+                     departure_date: s.menage.dateStr, reponses, cle: s.cle,
+                     photos: [...s.photos.entries()].filter(([, p]) => !p.envoyee).map(([id]) => id) }
+    if (navigator.onLine === false) return mettreEnFileControle(action)
+    try {
+      for (const id of [...action.photos]) {
+        const p = s.photos.get(id)
+        if (!p || !p.blob) continue
+        const res = await envoyerPhotoControle(s.menage, id, p.blob)
+        if (res.status >= 500) throw new Error('panne')
+        if (!res.ok) {
+          const d = await res.json().catch(() => null)
+          s.envoi = false; s.message = { texte: (d && d.error) || 'Photo refusée.', sorte: 'erreur' }; peindreControle()
+          return
+        }
+        p.envoyee = true
+        action.photos = action.photos.filter(x => x !== id)
+      }
+      const res = await fetchWithRetry(`/api/menages-public?token=${currentToken}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action)
+      }, 0)
+      if (res.status >= 500) throw new Error('panne')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        s.envoi = false
+        // Une ligne ajoutée par l'hôte entre-temps : on relit le contrôle, en
+        // gardant ce qui est déjà répondu.
+        if (res.status === 409 && (data.code === 'reponses_incompletes' || data.code === 'photo_manquante')) {
+          try {
+            const c = await ouvrirControleServeur(s.menage)
+            if (ctlSession === s && c.blocs && c.blocs.length) s.blocs = c.blocs
+          } catch (e) { /* on garde l'écran tel quel */ }
+        }
+        s.message = { texte: data.error || 'Le contrôle n’a pas pu être validé.', sorte: 'erreur' }
+        peindreControle()
+        return
+      }
+      const key = `${action.booking_id}|${action.departure_date}`
+      serverDoneSet.add(key)
+      saveServerDoneSet()
+      rebuildDoneSet()
+      oublierPhotosControle(s.cle)
+      const n = Number(data.pas_fait) || 0
+      s.message = { texte: n ? `Ménage validé. ${n === 1 ? '1 ligne « Pas fait » est signalée' : `${n} lignes « Pas fait » sont signalées`} à votre hôte.` : 'Ménage validé.', sorte: 'ok' }
+      peindreControle()
+      setTimeout(() => { fermerEtapeControle(); renderSyncBanner(); proposerQuestionsAvis(action) }, 1000)
+    } catch (e) {
+      // Une coupure en route : tout attend sur le téléphone, la file reprendra.
+      console.warn('[Controle] envoi impossible, mise en file', e)
+      s.envoi = false
+      mettreEnFileControle(action)
+    }
+  }
+
+  // La file d'attente envoie les photos d'un contrôle AVANT sa validation.
+  // 'panne' : réseau ou serveur indisponible, l'action reste en file.
+  async function envoyerPhotosEnFile (action) {
+    const menage = { bookId: action.booking_id, propId: action.property_id, dateStr: action.departure_date }
+    for (const id of [...action.photos]) {
+      const blob = await lirePhotoGardee(action.cle, id)
+      if (blob) {
+        let res
+        try { res = await envoyerPhotoControle(menage, id, blob) } catch (e) { return 'panne' }
+        if (res.status >= 500) return 'panne'
+      }
+      // Envoyée, refusée pour de bon, ou disparue du téléphone : le serveur
+      // tranchera à la validation (une photo manquante y est refusée).
+      action.photos = action.photos.filter(x => x !== id)
+      const enFile = pendingQueue.find(a => a.action === 'controleValider' && a.booking_id === action.booking_id && a.departure_date === action.departure_date)
+      if (enFile) { enFile.photos = action.photos.slice(); savePendingQueue() }
+    }
+    return 'ok'
+  }
+
+  function brancherControle () {
+    const vue = document.getElementById('controle-vue')
+    if (!vue) return
+    const fichier = document.getElementById('ctl-fichier')
+    fichier.addEventListener('change', () => {
+      const f = fichier.files && fichier.files[0]
+      const id = ctlCible
+      fichier.value = ''
+      ctlCible = null
+      if (f && id) photoPrise(id, f)
+    })
+    vue.addEventListener('click', (ev) => {
+      if (ev.target.closest('#ctl-retour')) { fermerEtapeControle(); return }
+      if (!ctlSession || ctlSession.envoi) return
+      const rep = ev.target.closest('[data-ctl-rep]')
+      if (rep) {
+        const id = rep.dataset.ctlId
+        const avant = ctlSession.reponses.get(id) || {}
+        ctlSession.reponses.set(id, { reponse: rep.dataset.ctlRep, pourquoi: avant.pourquoi || '' })
+        ctlSession.message = null
+        peindreControle()
+        if (rep.dataset.ctlRep === 'pas_fait') {
+          const ta = vue.querySelector(`[data-ctl-pourquoi="${CSS.escape(id)}"]`)
+          if (ta) ta.focus()
+        }
+        return
+      }
+      const ph = ev.target.closest('[data-ctl-photo]')
+      if (ph) { ctlCible = ph.dataset.ctlPhoto; fichier.click(); return }
+      if (ev.target.closest('#ctl-valider')) validerControleSession()
+    })
+    // Le « Pourquoi ? » se tient sans repeindre (le curseur ne saute pas).
+    vue.addEventListener('input', (ev) => {
+      const ta = ev.target.closest('[data-ctl-pourquoi]')
+      if (!ta || !ctlSession) return
+      const r = ctlSession.reponses.get(ta.dataset.ctlPourquoi)
+      if (r) r.pourquoi = ta.value
+    })
   }
 
   // ─── markUndone : tente serveur, sinon enqueue ─────────────────────────────
@@ -3809,6 +4321,8 @@ if ("serviceWorker" in navigator && !APERCU) {
     vueFiche = false
     document.getElementById('avis-vue').style.display = 'none'
     document.getElementById('fiche-vue').style.display = 'none'
+    const vueCtl = document.getElementById('controle-vue')
+    if (vueCtl) vueCtl.style.display = 'none'
     document.getElementById('dispo-vue').style.display = ''
     // ⚠ ET ON REPEINT. `setTab('planning')` le faisait ; le calendrier n'est pas
     // detruit quand on le masque, mais `bookings` peut avoir bouge pendant

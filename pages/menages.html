@@ -500,7 +500,26 @@ function infobulle (m) {
   // le distingue d'un ménage de départ dans la case.
   const nature = m.hote && m.type ? t('menages.nature_' + m.type) + ' · ' : ''
   const vu = etatVu(m)
-  return `${nature}${t(cle)} · ${nomOu(qui, 'menages.sans_presta')} · ${dateLongue(m.date)}${retour}${vu ? ' · ' + vu : ''}`
+  const ctl = etatControle(m)
+  return `${nature}${t(cle)} · ${nomOu(qui, 'menages.sans_presta')} · ${dateLongue(m.date)}${retour}${vu ? ' · ' + vu : ''}${ctl ? ' · ' + ctl : ''}`
+}
+
+// ─── Le contrôle de fin de ménage sur le planning (lot 2, spec §4.4) ─────────
+// Une petite marque, de la même forme que l'encoche « Vu », dans l'angle
+// opposé : contrôle attendu, rendu, ou rendu avec des « Pas fait » (couleur
+// d'alerte). La légende dit la même chose en mots (jamais la couleur seule).
+function etatControle (m) {
+  const c = m && m.controle
+  if (!c) return ''
+  if (c.etat === 'attendu') return t('menages.controle.tt_attendu')
+  if (c.pasFait) return t('menages.controle.tt_pas_fait', { n: c.pasFait })
+  return t('menages.controle.tt_fait')
+}
+function coucheControle (m) {
+  const c = m && m.controle
+  if (!c) return ''
+  const sorte = c.etat === 'attendu' ? ' men-mk__ctl--attendu' : (c.pasFait ? ' men-mk__ctl--alerte' : '')
+  return `<span class="men-mk__ctl${sorte}" title="${esc(etatControle(m))}">${icone('i-shield')}</span>`
 }
 
 // ─── « Vu » sur le planning (décision de Thierry du 17 décembre 2026 :
@@ -762,6 +781,7 @@ function renderLignes (bien, g, menagesDuBien, trous) {
       // La coche « Vu » prend la place du pouce : l'un est sur un ménage fait,
       // l'autre sur un ménage à faire — jamais les deux sur la même pastille.
       const vu = coucheVu(m)
+      const ctl = coucheControle(m)
       const titres = ms.map(infobulle).join('\n—\n')
       // ⚠ TOUS LES MENAGES DE LA CASE sont atteignables : la pastille affiche
       // le plus grave, mais s'il y en a deux, le second doit aussi avoir sa
@@ -769,7 +789,7 @@ function renderLignes (bien, g, menagesDuBien, trous) {
       return `<button type="button" class="men-case" style="grid-column: ${i + 1}" title="${esc(titres)}"
         data-fiche="${esc(ms.map(x => x.bookingId).join('~'))}" data-fiche-bien="${esc(bien.id)}" data-fiche-date="${esc(iso)}"
         data-aide="menages.case-menage" data-aide-cle="${esc(bien.id)}|${esc(iso)}">
-        <span class="men-mk ${CLASSE_MK[e]}">${icone(ICONE_MK[e])}${retour}${vu}${n}</span>
+        <span class="men-mk ${CLASSE_MK[e]}">${icone(ICONE_MK[e])}${retour}${vu}${ctl}${n}</span>
       </button>`
     }).join('')
     return `<div class="men-ligne">
@@ -816,6 +836,9 @@ function frise (m) {
 
 function ouvrirFiche (m, bien, voisins = null) {
   etat.fiche = { ...m, bienNom: bien.name, bienId: String(bien.id) }
+  // Le contrôle rendu se relit à chaque ouverture : ses photos sont signées
+  // pour une heure.
+  etat.ficheControle = null
   etat.ficheVoisins = (voisins && voisins.length > 1) ? { bien, liste: voisins } : null
   $('[data-bind="fiche-titre"]').textContent = `${bien.name} · ${dateLongue(m.date)}`
   $('[data-bind="fiche"]').hidden = false
@@ -862,6 +885,57 @@ function blocRetourFiche (r) {
        </p>${ligneEtoiles}${r.extrait ? extraitDuRetour(r) : ''}</div>`
 }
 
+// ─── Le contrôle de fin de ménage dans la fiche du ménage (lot 2, §4.4) ──────
+// Lu à l'ouverture de la fiche, jamais avec le planning (qui ne porte que la
+// marque). Bloc par bloc : chaque ligne cochée avec sa réponse — un « Pas
+// fait » mis en évidence avec son « Pourquoi » —, chaque photo avec l'heure de
+// sa prise, ou « effacée après 6 mois ».
+const cleControle = (m) => `${m.bienId}|${m.bookingId}|${m.date}`
+async function chargerControleMenage (m) {
+  const cle = cleControle(m)
+  etat.ficheControle = { cle, etat: 'chargement' }
+  try {
+    const r = await appel(`/api/menages?action=controle_menage&bien=${encodeURIComponent(m.bienId)}&booking=${encodeURIComponent(m.bookingId)}&jour=${encodeURIComponent(m.date)}`)
+    if (!etat.fiche || cleControle(etat.fiche) !== cle) return
+    etat.ficheControle = { cle, etat: 'ok', blocs: r.blocs || [] }
+  } catch (e) {
+    logger.error('Menages', 'controle menage', e)
+    if (!etat.fiche || cleControle(etat.fiche) !== cle) return
+    etat.ficheControle = { cle, etat: 'panne' }
+  }
+  renderFiche()
+}
+function htmlLigneControle (l) {
+  if (l.forme === 'photo') {
+    const photo = l.photo && l.photo.url
+      ? `<a class="men-ctl__photo" href="${esc(l.photo.url)}" target="_blank" rel="noopener"><img src="${esc(l.photo.url)}" alt="" loading="lazy"></a>`
+      : `<span class="caption muted">${esc(t(l.efface ? 'menages.controle.photo_effacee' : 'menages.controle.photo_absente'))}</span>`
+    return `<li class="men-ctl__ligne">${icone('i-photo')}<span class="men-ctl__texte">${esc(l.libelle)}${l.le ? ` <span class="caption muted">· ${esc(heureIntl(l.le))}</span>` : ''}</span>${photo}</li>`
+  }
+  const pasFait = l.reponse === 'pas_fait'
+  return `<li class="men-ctl__ligne${pasFait ? ' is-pas-fait' : ''}">${icone(pasFait ? 'i-close' : 'i-check')}
+    <span class="men-ctl__texte"><b>${esc(t(pasFait ? 'menages.controle.pas_fait' : 'menages.controle.fait'))}</b> · ${esc(l.libelle)}${
+      pasFait && l.pourquoi ? `<span class="caption men-ctl__pourquoi">${esc(t('menages.controle.pourquoi', { texte: l.pourquoi }))}</span>` : ''}</span></li>`
+}
+function htmlControleMenage (m) {
+  if (!m.controle) return ''
+  const c = etat.ficheControle && etat.ficheControle.cle === cleControle(m) ? etat.ficheControle : null
+  let corps
+  if (!c || c.etat === 'chargement') corps = `<p class="caption muted" style="margin: 0">${esc(t('menages.controle.chargement'))}</p>`
+  else if (c.etat === 'panne') corps = `<p class="caption men-fb__err" style="margin: 0" role="alert">${esc(t('menages.controle.erreur'))}</p>`
+  else if (!c.blocs.length) corps = `<p class="caption muted" style="margin: 0">${esc(t('menages.controle.attendu'))}</p>`
+  else {
+    corps = c.blocs.map(b => `<div class="men-ctl__bloc">
+      <p class="men-ctl__titre"><b>${esc(titreBloc(b.rubrique))}</b> · <span class="caption muted">${esc(b.rendu
+        ? t('menages.controle.rendu_le', { quand: heureIntl(b.rendu_le) }) : t('menages.controle.attendu'))}</span></p>
+      ${b.lignes.length ? `<ul class="men-ctl__lignes">${b.lignes.map(htmlLigneControle).join('')}</ul>` : ''}
+    </div>`).join('')
+  }
+  return `<div class="men-fiche__bloc" data-aide="menages.controle-menage">
+    <p class="caption muted" style="margin: 0 0 4px">${esc(t('menages.controle.titre'))}</p>${corps}
+  </div>`
+}
+
 function renderFiche () {
   const m = etat.fiche
   if (!m) return
@@ -896,6 +970,7 @@ function renderFiche () {
       ${m.type === 'controle_qualite' ? `<p class="caption muted" style="margin: 4px 0 0" data-i18n="menages.nature_controle_qualite_aide"></p>` : ''}
     </div>` : ''}
     ${retour ? `<div class="men-fiche__bloc">${retour}</div>` : ''}
+    ${htmlControleMenage(m)}
     ${peutEcrire('menages') && etat.notesLues === false ? `<div class="men-fiche__bloc">
       <p class="caption muted" style="margin: 0" data-i18n="menages.note_illisible"></p>
     </div>` : ''}
@@ -916,6 +991,7 @@ function renderFiche () {
   I18n.apply(corps)
   const zoneHote = corps.querySelector('[data-fiche-hote]')
   if (zoneHote) brancherModifierHote(zoneHote, m)
+  if (m.controle && (!etat.ficheControle || etat.ficheControle.cle !== cleControle(m))) chargerControleMenage(m)
 
   corps.querySelectorAll('[data-voisin]').forEach(b => b.addEventListener('click', () => {
     const x = etat.ficheVoisins.liste[Number(b.dataset.voisin)]
@@ -1147,6 +1223,21 @@ const aideBloc = (r) => ({
 const TEXTE_MAX_FICHE = 2000
 const ETAPE_MAX_FICHE = 500
 const ETAPES_MAX_FICHE = 12
+// ─── Le contrôle de fin de ménage (lot 2, spec fiches ménage §4) ────────────
+// Les fréquences dans l'ordre de l'écran (D16), libellés EN TOUTES LETTRES.
+const FREQUENCES_CTL = ['jamais', 'chaque', 'un_sur_2', 'un_sur_3', 'jour', 'deux_jours', 'semaine']
+const libelleFrequence = (f) => ({
+  jamais: t('menages.fiches.ctl.f.jamais'), chaque: t('menages.fiches.ctl.f.chaque'),
+  un_sur_2: t('menages.fiches.ctl.f.un_sur_2'), un_sur_3: t('menages.fiches.ctl.f.un_sur_3'),
+  jour: t('menages.fiches.ctl.f.jour'), deux_jours: t('menages.fiches.ctl.f.deux_jours'),
+  semaine: t('menages.fiches.ctl.f.semaine')
+})[f] || ''
+const libelleForme = (f) => ({
+  aucune: t('menages.fiches.ctl.forme.aucune'), case: t('menages.fiches.ctl.forme.case'),
+  photo: t('menages.fiches.ctl.forme.photo')
+})[f] || ''
+const POINTS_MAX_CTL = 12
+const LIBELLE_MAX_CTL = 200
 const fiches = {
   bien: null,          // ref provider du logement affiché
   rubriques: null,     // null = pas encore lu ; 'panne' / 'refus' = lecture ratée
@@ -1163,11 +1254,20 @@ const fiches = {
   armer: null,         // 'photo:<id>' | 'etape:<id>' : le retrait qui attend son second toucher
   messages: {},        // { rubrique: { texte, erreur } }
   quitter: false,      // la barre « fermer sans enregistrer » est affichée
-  quitterVers: null    // le logement demandé, si la barre vient d'un changement de logement
+  quitterVers: null,   // le logement demandé, si la barre vient d'un changement de logement
+  // Les réglages du CONTRÔLE (lot 2) : { rubrique: { frequence, etapes, points } },
+  // null = pas encore lu, 'indispo' = la lecture du contrôle a échoué (la fiche,
+  // elle, est lue : on ne propose pas de réglages vides qu'on écraserait).
+  // Brouillons : 'p:<id>' (le libellé d'un point), 'np:<rubrique>' (le point en
+  // cours de saisie).
+  controle: null,
+  // Les cartes « nouveau point » ouvertes, une par bloc : { rubrique: { forme, photo } }.
+  nouveauxPoints: {}
 }
 let ficheLecture = 0
 const ficheModifiee = () => Object.keys(fiches.brouillons).length > 0 ||
-  Object.values(fiches.nouvelles).some(n => n && n.photo)
+  Object.values(fiches.nouvelles).some(n => n && n.photo) ||
+  Object.values(fiches.nouveauxPoints).some(n => n && n.photo)
 
 function texteRefusFiche (e) {
   const code = e instanceof PhotoRefusee ? (e.code === 'taille' ? 'taille' : 'type') : (e && e.code)
@@ -1178,6 +1278,10 @@ function texteRefusFiche (e) {
   if (code === 'texte_vide') return t('menages.fiches.refus.texte_vide')
   // Une étape changée ou supprimée ailleurs : « réessayer » n'y ferait rien (M6).
   if (code === 'conflit' || code === 'introuvable') return t('menages.fiches.refus.conflit')
+  if (code === 'trop_de_points') return t('menages.fiches.ctl.refus.trop_de_points')
+  if (code === 'libelle_vide') return t('menages.fiches.ctl.refus.libelle_vide')
+  if (code === 'libelle_trop_long') return t('menages.fiches.refus.texte_trop_long')
+  if (code === 'modele') return t('menages.fiches.ctl.refus.modele')
   return t('menages.fiches.erreur')
 }
 
@@ -1185,7 +1289,8 @@ async function chargerFiche (ref) {
   const n = ++ficheLecture
   fiches.bien = ref
   fiches.rubriques = null
-  fiches.brouillons = {}; fiches.nouvelles = {}
+  fiches.controle = null
+  fiches.brouillons = {}; fiches.nouvelles = {}; fiches.nouveauxPoints = {}
   fiches.messages = {}; fiches.armer = null; fiches.quitter = false
   renderFiches()
   if (!ref) return
@@ -1193,6 +1298,7 @@ async function chargerFiche (ref) {
     const r = await appel('/api/menages?action=fiche&bien=' + encodeURIComponent(ref))
     if (n !== ficheLecture) return
     fiches.rubriques = r.rubriques || null
+    fiches.controle = r.controle && typeof r.controle === 'object' ? r.controle : 'indispo'
   } catch (e) {
     if (n !== ficheLecture) return
     logger.error('Menages', 'fiche', e)
@@ -1220,7 +1326,7 @@ function ouvrirFiches () {
 // `force` : l'hôte a confirmé « fermer sans enregistrer ».
 function fermerFiches (force) {
   if (!force && ficheModifiee()) { fiches.quitter = true; fiches.quitterVers = null; renderFiches(); return false }
-  fiches.brouillons = {}; fiches.nouvelles = {}; fiches.quitter = false
+  fiches.brouillons = {}; fiches.nouvelles = {}; fiches.nouveauxPoints = {}; fiches.quitter = false
   $('[data-bind="fiches"]').hidden = true
   $('[data-bind="voile"]').hidden = true
   document.body.classList.remove('men-volet-ouvert')
@@ -1341,16 +1447,126 @@ function htmlBlocFiche (rub, contenu, ecrire) {
       ${liste || saisie ? `<ol class="men-fb__etapes">${liste}${saisie}</ol>` : `<p class="caption muted">${esc(t('menages.fiches.aucune_etape'))}</p>`}
       ${peutAjouter ? `<button type="button" class="men-fb__ajouter" data-fb-nouvelle-ouvrir="${rub}" data-aide="menages.fiche-ajouter-etape" data-aide-cle="${rub}"
         ${fiches.enCours ? 'disabled' : ''}>${icone('i-plus')}<span>${esc(t('menages.fiches.ajouter_etape'))}</span></button>` : ''}
+      ${htmlControle(rub, etapes, ecrire)}
       ${msg ? `<p class="caption ${msg.erreur ? 'men-fb__err' : 'muted'}" role="status">${esc(msg.texte)}</p>` : ''}
     </div>
   </section>`
+}
+
+// ─── Le volet « Contrôle » d'un bloc (lot 2, spec fiches ménage §4.1) ───────
+// La fréquence (D16), la forme de chaque étape (D15 : ligne par ligne), puis
+// les points ajoutés. Chaque réglage s'enregistre à son geste, comme une case :
+// pas de bouton « Enregistrer » pour un choix dans une liste.
+// ⚠ Sans le droit, tout est grisé ; la garde est au serveur (`menages: write`).
+function ctlDe (rub) {
+  if (!fiches.controle || typeof fiches.controle !== 'object') return null
+  return fiches.controle[rub] || (fiches.controle[rub] = { frequence: 'jamais', etapes: {}, points: [] })
+}
+function htmlPoint (rub, p, n, total, ecrire) {
+  const cle = 'p:' + p.id
+  const brouillon = cle in fiches.brouillons
+  const texte = brouillon ? fiches.brouillons[cle] : (p.libelle || '')
+  const occupe = fiches.enCours || !ecrire ? 'disabled' : ''
+  const arme = (k) => fiches.armer === k
+  return `<li class="men-fb__etape men-fb__point" data-fb-point="${esc(p.id)}">
+    <span class="men-fb__num" aria-hidden="true">${n}</span>
+    <div class="men-fb__etape-corps">
+      ${p.modele && p.modele.url ? `<img class="men-fb__etape-photo" src="${esc(p.modele.url)}" alt="" loading="lazy">` : ''}
+      <label class="sr-only" for="fb-p-${esc(p.id)}">${esc(t('menages.fiches.ctl.point_n', { n }))}</label>
+      <textarea id="fb-p-${esc(p.id)}" class="men-fb__texte" rows="2" maxlength="${LIBELLE_MAX_CTL}" data-fb-point-texte="${esc(p.id)}" data-fb-rub="${rub}"
+        ${ecrire ? '' : 'readonly'}>${esc(texte)}</textarea>
+      <div class="men-fb__gestes">
+        <select class="men-fb__forme" data-fb-point-forme="${esc(p.id)}" data-fb-rub="${rub}" aria-label="${esc(t('menages.fiches.ctl.forme_point'))}" ${occupe}>
+          <option value="case" ${p.forme === 'case' ? 'selected' : ''}>${esc(libelleForme('case'))}</option>
+          <option value="photo" ${p.forme === 'photo' ? 'selected' : ''}>${esc(libelleForme('photo'))}</option>
+        </select>
+        ${ecrire ? `<button type="button" class="btn ${brouillon ? 'btn--primary' : 'btn--secondary'}" data-fb-point-enregistrer="${esc(p.id)}" data-fb-rub="${rub}" ${brouillon && !fiches.enCours ? '' : 'disabled'}>${esc(t('menages.fiches.enregistrer'))}</button>
+        ${p.forme === 'photo' ? `<button type="button" class="men-fb__geste" data-fb-point-modele="${esc(p.id)}" data-fb-rub="${rub}" ${occupe}>${icone('i-photo')}${esc(p.modele ? t('menages.fiches.ctl.changer_modele') : t('menages.fiches.ctl.ajouter_modele'))}</button>` : ''}
+        ${p.modele ? `<button type="button" class="men-fb__geste men-fb__geste--danger${arme('modele:' + p.id) ? ' is-confirmer' : ''}" data-fb-point-sans-modele="${esc(p.id)}" data-fb-rub="${rub}" ${occupe}>${esc(arme('modele:' + p.id) ? t('menages.fiches.retirer_confirmer') : t('menages.fiches.ctl.retirer_modele'))}</button>` : ''}
+        <button type="button" class="men-fb__geste" data-fb-point-haut="${esc(p.id)}" data-fb-rub="${rub}" aria-label="${esc(t('menages.fiches.monter'))}" ${n === 1 || fiches.enCours ? 'disabled' : ''}>${icone('i-chevron', 'icon men-fb__chev-haut')}</button>
+        <button type="button" class="men-fb__geste" data-fb-point-bas="${esc(p.id)}" data-fb-rub="${rub}" aria-label="${esc(t('menages.fiches.descendre'))}" ${n === total || fiches.enCours ? 'disabled' : ''}>${icone('i-chevron', 'icon men-fb__chev-bas')}</button>
+        <button type="button" class="men-fb__geste men-fb__geste--danger${arme('point:' + p.id) ? ' is-confirmer' : ''}" data-fb-point-suppr="${esc(p.id)}" data-fb-rub="${rub}" ${occupe}>${esc(arme('point:' + p.id) ? t('menages.fiches.supprimer_confirmer') : t('menages.fiches.supprimer_etape'))}</button>` : ''}
+      </div>
+    </div>
+  </li>`
+}
+function htmlNouveauPoint (rub, n) {
+  const texte = fiches.brouillons['np:' + rub] || ''
+  const nv = fiches.nouveauxPoints[rub] || { forme: 'case', photo: null }
+  const occupe = fiches.enCours ? 'disabled' : ''
+  return `<li class="men-fb__etape is-nouvelle">
+    <span class="men-fb__num" aria-hidden="true">${n}</span>
+    <div class="men-fb__etape-corps">
+      ${nv.photo ? `<img class="men-fb__etape-photo" src="${esc(nv.photo.data)}" alt="">` : ''}
+      <label class="sr-only" for="fb-np-${rub}">${esc(t('menages.fiches.ctl.nouveau_point'))}</label>
+      <textarea id="fb-np-${rub}" class="men-fb__texte" rows="2" maxlength="${LIBELLE_MAX_CTL}" data-fb-nouveau-point="${rub}"
+        placeholder="${esc(t('menages.fiches.ctl.point_placeholder'))}">${esc(texte)}</textarea>
+      <div class="men-fb__gestes">
+        <select class="men-fb__forme" data-fb-nouveau-point-forme="${rub}" aria-label="${esc(t('menages.fiches.ctl.forme_point'))}" ${occupe}>
+          <option value="case" ${nv.forme === 'case' ? 'selected' : ''}>${esc(libelleForme('case'))}</option>
+          <option value="photo" ${nv.forme === 'photo' ? 'selected' : ''}>${esc(libelleForme('photo'))}</option>
+        </select>
+        ${nv.forme === 'photo' ? `<button type="button" class="men-fb__geste" data-fb-nouveau-point-modele="${rub}" ${occupe}>${icone('i-photo')}${esc(nv.photo ? t('menages.fiches.ctl.changer_modele') : t('menages.fiches.ctl.ajouter_modele'))}</button>` : ''}
+        ${nv.photo ? `<button type="button" class="men-fb__geste men-fb__geste--danger" data-fb-nouveau-point-sans-modele="${rub}" ${occupe}>${esc(t('menages.fiches.ctl.retirer_modele'))}</button>` : ''}
+        <button type="button" class="btn btn--primary" data-fb-nouveau-point-valider="${rub}" ${!texte.trim() || fiches.enCours ? 'disabled' : ''}>${esc(t('menages.fiches.ctl.ajouter_point_valider'))}</button>
+        <button type="button" class="btn btn--secondary" data-fb-nouveau-point-annuler="${rub}" ${occupe}>${esc(t('menages.fiches.annuler'))}</button>
+      </div>
+    </div>
+  </li>`
+}
+function htmlControle (rub, etapes, ecrire) {
+  if (fiches.controle === 'indispo') {
+    return `<div class="men-fb__ctl"><p class="men-fb__soustitre">${esc(t('menages.fiches.ctl.titre'))}</p>
+      <p class="caption men-fb__ctl-indispo" role="status">${esc(t('menages.fiches.ctl.indisponible'))}</p></div>`
+  }
+  const c = ctlDe(rub)
+  if (!c) return ''
+  const occupe = fiches.enCours || !ecrire ? 'disabled' : ''
+  const freq = FREQUENCES_CTL.includes(c.frequence) ? c.frequence : 'jamais'
+  const aideFreq = freq === 'un_sur_2' || freq === 'un_sur_3' ? t('menages.fiches.ctl.f_aide_hasard')
+    : (freq === 'jour' || freq === 'deux_jours' || freq === 'semaine') ? t('menages.fiches.ctl.f_aide_delai') : ''
+  const lignesEtapes = etapes.map((e, k) => {
+    const forme = c.etapes[e.id] || 'aucune'
+    return `<li class="men-fb__ctl-ligne">
+      <span class="men-fb__num" aria-hidden="true">${k + 1}</span>
+      <span class="men-fb__ctl-texte">${esc(premiereLigne(e.texte))}</span>
+      <select class="men-fb__forme" data-fb-ctl-etape="${esc(e.id)}" data-fb-rub="${rub}" aria-label="${esc(t('menages.fiches.ctl.forme_etape', { n: k + 1 }))}"
+        data-aide="menages.fiche-controle-ligne" data-aide-cle="${rub}" ${occupe}>
+        <option value="aucune" ${forme === 'aucune' ? 'selected' : ''}>${esc(libelleForme('aucune'))}</option>
+        <option value="case" ${forme === 'case' ? 'selected' : ''}>${esc(libelleForme('case'))}</option>
+        <option value="photo" ${forme === 'photo' ? 'selected' : ''}>${esc(libelleForme('photo'))}</option>
+      </select>
+    </li>`
+  }).join('')
+  const points = c.points || []
+  const liste = points.map((p, k) => htmlPoint(rub, p, k + 1, points.length, ecrire)).join('')
+  const saisie = fiches.nouveauxPoints[rub] && ecrire ? htmlNouveauPoint(rub, points.length + 1) : ''
+  const peutAjouter = ecrire && !fiches.nouveauxPoints[rub] && points.length < POINTS_MAX_CTL
+  const nbLignes = Object.keys(c.etapes).filter(id => etapes.some(e => e.id === id)).length + points.length
+  return `<div class="men-fb__ctl">
+    <p class="men-fb__soustitre">${esc(t('menages.fiches.ctl.titre'))}</p>
+    <p class="caption muted">${esc(t('menages.fiches.ctl.aide'))}</p>
+    <label class="men-fb__ctl-freq"><span class="caption muted">${esc(t('menages.fiches.ctl.frequence'))}</span>
+      <select data-fb-ctl-frequence="${rub}" data-aide="menages.fiche-controle-frequence" data-aide-cle="${rub}" ${occupe}>
+        ${FREQUENCES_CTL.map(f => `<option value="${f}" ${f === freq ? 'selected' : ''}>${esc(libelleFrequence(f))}</option>`).join('')}
+      </select></label>
+    ${aideFreq ? `<p class="caption muted">${esc(aideFreq)}</p>` : ''}
+    ${freq !== 'jamais' && !nbLignes ? `<p class="men-fb__avert">${icone('i-alert')}${esc(t('menages.fiches.ctl.aucune_ligne'))}</p>` : ''}
+    <p class="men-fb__soustitre">${esc(t('menages.fiches.ctl.etapes'))}</p>
+    ${lignesEtapes ? `<ol class="men-fb__ctl-lignes">${lignesEtapes}</ol>` : `<p class="caption muted">${esc(t('menages.fiches.ctl.aucune_etape'))}</p>`}
+    <p class="men-fb__soustitre">${esc(t('menages.fiches.ctl.points', { n: points.length, max: POINTS_MAX_CTL }))}</p>
+    ${liste || saisie ? `<ol class="men-fb__etapes">${liste}${saisie}</ol>` : ''}
+    ${peutAjouter ? `<button type="button" class="men-fb__ajouter" data-fb-nouveau-point-ouvrir="${rub}" data-aide="menages.fiche-controle-ajouter-point" data-aide-cle="${rub}"
+      ${fiches.enCours ? 'disabled' : ''}>${icone('i-plus')}<span>${esc(t('menages.fiches.ctl.ajouter_point'))}</span></button>` : ''}
+  </div>`
 }
 
 // ⚠ LE FOCUS SURVIT AU REPEINT (constat 5 de la review finale) : la fin d'un
 // envoi repeint tout le volet ; l'hôte qui tapait dans un autre champ perdait
 // le focus en pleine frappe, et ce qu'il tapait ensuite n'allait nulle part.
 // On retrouve le champ par son attribut, avec son curseur.
-const CHAMPS_FICHE = ['data-fb-texte', 'data-fb-etape-texte', 'data-fb-nouvelle', 'data-fb-bien']
+const CHAMPS_FICHE = ['data-fb-texte', 'data-fb-etape-texte', 'data-fb-nouvelle', 'data-fb-bien',
+  'data-fb-point-texte', 'data-fb-nouveau-point']
 function focusFiche (corps) {
   const a = document.activeElement
   if (!a || !corps.contains(a)) return null
@@ -1502,6 +1718,9 @@ function supprimerEtapeFiche (rub, id) {
   return gesteFiche(rub, async () => ({ action: 'fiche_etape_retirer', etape_id: id }), (r, c) => {
     c.etapes = (c.etapes || []).filter(x => x.id !== id)
     delete fiches.brouillons['e:' + id]
+    // La base a emporté sa ligne de contrôle (cascade) : l'écran aussi.
+    const ctl = ctlDe(rub)
+    if (ctl) delete ctl.etapes[id]
   }, 'fiche etape suppression')
 }
 
@@ -1527,7 +1746,111 @@ async function joindrePhotoNouvelle (rub, fichier) {
   renderFiches()
 }
 
-let ficheCiblePhoto = null   // { rub, etape: id } ou { rub, nouvelle: true }
+// ─── Les gestes du CONTRÔLE (lot 2) ─────────────────────────────────────────
+// Même discipline que `gesteFiche` : un geste à la fois, et la réponse comme
+// l'échec appartiennent au logement et à la lecture qui ont envoyé. Un échec
+// repeint depuis l'état : la liste déroulante revient d'elle-même à la valeur
+// enregistrée.
+async function gesteControle (rub, fabriquer, appliquer, etiquette, enAttente) {
+  if (fiches.enCours) return
+  fiches.enCours = rub; fiches.armer = null
+  fiches.messages[rub] = enAttente ? { texte: enAttente, erreur: false } : null
+  renderFiches()
+  const bien = fiches.bien, lecture = ficheLecture
+  try {
+    const corps = await fabriquer()
+    const r = await poster('/api/menages', { ...corps, property_id: bien })
+    if (bien !== fiches.bien || lecture !== ficheLecture || !ctlDe(rub)) return
+    fiches.messages[rub] = null
+    appliquer(r, ctlDe(rub))
+  } catch (e) {
+    logger.error('Menages', etiquette, e)
+    if (bien === fiches.bien && lecture === ficheLecture) fiches.messages[rub] = { texte: texteRefusFiche(e), erreur: true }
+  } finally { fiches.enCours = null; renderFiches() }
+}
+const pointDe = (c, id) => ((c && c.points) || []).find(x => x.id === id)
+
+function frequenceControle (rub, frequence) {
+  return gesteControle(rub, async () => ({ action: 'controle_frequence', rubrique: rub, frequence }), (r, c) => {
+    c.frequence = r.frequence
+  }, 'controle frequence')
+}
+function formeEtapeControle (rub, id, forme) {
+  return gesteControle(rub, async () => ({ action: 'controle_etape', etape_id: id, forme }), (r, c) => {
+    if (r.forme === 'aucune') delete c.etapes[id]; else c.etapes[id] = r.forme
+  }, 'controle etape')
+}
+// Le libellé envoyé est le BROUILLON s'il y en a un, sinon celui en base :
+// changer la forme d'un point ne jette pas ce qui est tapé dessous.
+function modifierPointControle (rub, id, forme) {
+  const cle = 'p:' + id
+  const p = pointDe(ctlDe(rub), id)
+  if (!p) return
+  const envoye = cle in fiches.brouillons ? fiches.brouillons[cle] : p.libelle
+  return gesteControle(rub, async () => ({ action: 'controle_point_modifier', point_id: id, libelle: envoye, forme: forme || p.forme }), (r, c) => {
+    const x = pointDe(c, id)
+    if (x) { x.libelle = r.point.libelle; x.forme = r.point.forme; if (x.forme !== 'photo') x.modele = null }
+    solderBrouillon(cle, envoye, r.point.libelle)
+    fiches.messages[rub] = { texte: t('menages.fiches.enregistre'), erreur: false }
+  }, 'controle point')
+}
+// ⚠ LA CARTE SE FERME TOUJOURS, comme la nouvelle étape (constat C2 de la
+// review des étapes) : laissée ouverte avec sa photo modèle, un second toucher
+// recréerait le point.
+function ajouterPointControle (rub) {
+  const cle = 'np:' + rub
+  const envoye = fiches.brouillons[cle] || ''
+  if (!envoye.trim()) return
+  const nv = fiches.nouveauxPoints[rub] || { forme: 'case', photo: null }
+  const photo = nv.forme === 'photo' ? nv.photo : null
+  return gesteControle(rub, async () => ({ action: 'controle_point_ajouter', rubrique: rub, libelle: envoye, forme: nv.forme,
+    ...(photo ? { data: photo.data } : {}) }), (r, c) => {
+    c.points = [...(c.points || []), r.point]
+    const tape = fiches.brouillons[cle]
+    delete fiches.brouillons[cle]
+    delete fiches.nouveauxPoints[rub]
+    if (tape !== undefined && tape !== envoye && tape !== r.point.libelle) fiches.brouillons['p:' + r.point.id] = tape
+  }, 'controle point ajout', photo ? t('menages.fiches.envoi') : null)
+}
+function modelePointControle (rub, id, fichier) {
+  return gesteControle(rub, async () => ({ action: 'controle_point_photo', point_id: id, data: await enJpeg(fichier) }), (r, c) => {
+    const x = pointDe(c, id)
+    if (x) x.modele = r.modele || null
+  }, 'controle point modele', t('menages.fiches.envoi'))
+}
+function retirerModelePointControle (rub, id) {
+  return gesteControle(rub, async () => ({ action: 'controle_point_photo_retirer', point_id: id }), (r, c) => {
+    const x = pointDe(c, id)
+    if (x) x.modele = null
+  }, 'controle point modele retrait')
+}
+function supprimerPointControle (rub, id) {
+  return gesteControle(rub, async () => ({ action: 'controle_point_retirer', point_id: id }), (r, c) => {
+    c.points = (c.points || []).filter(x => x.id !== id)
+    delete fiches.brouillons['p:' + id]
+  }, 'controle point suppression')
+}
+function deplacerPointControle (rub, id, sens) {
+  return gesteControle(rub, async () => ({ action: 'controle_point_deplacer', point_id: id, sens }), (r, c) => {
+    const rang = new Map((r.ordre || []).map((x, k) => [x, k]))
+    c.points = (c.points || []).slice().sort((a, b) => (rang.has(a.id) ? rang.get(a.id) : 1e6) - (rang.has(b.id) ? rang.get(b.id) : 1e6))
+  }, 'controle point deplacement')
+}
+async function joindreModeleNouveauPoint (rub, fichier) {
+  if (fiches.enCours) return
+  try {
+    const data = await enJpeg(fichier)
+    if (!fiches.nouveauxPoints[rub]) return
+    fiches.nouveauxPoints[rub].photo = { data }
+    fiches.messages[rub] = null
+  } catch (e) {
+    logger.error('Menages', 'controle modele joint', e)
+    fiches.messages[rub] = { texte: texteRefusFiche(e), erreur: true }
+  }
+  renderFiches()
+}
+
+let ficheCiblePhoto = null   // { rub, etape: id } | { rub, nouvelle: true } | { rub, point: id } | { rub, nouveauPoint: true }
 function brancherFiches () {
   $('[data-bind="ouvrir-fiches"]').addEventListener('click', ouvrirFiches)
   $('[data-bind="fermer-fiches"]').addEventListener('click', () => fermerFiches())
@@ -1540,6 +1863,8 @@ function brancherFiches () {
     ficheCiblePhoto = null
     if (!f || !cible) return
     if (cible.nouvelle) joindrePhotoNouvelle(cible.rub, f)
+    else if (cible.nouveauPoint) joindreModeleNouveauPoint(cible.rub, f)
+    else if (cible.point) modelePointControle(cible.rub, cible.point, f)
     else photoEtapeFiche(cible.rub, cible.etape, f)
   })
   const choisirPhoto = (cible) => { ficheCiblePhoto = cible; fichier.click() }
@@ -1548,13 +1873,16 @@ function brancherFiches () {
   const SELECTEUR = ['[data-fb-ouvrir]', '[data-fb-enregistrer]', '[data-fb-relire]', '[data-fb-rester]', '[data-fb-quitter]',
     '[data-fb-etape-enregistrer]', '[data-fb-etape-photo]', '[data-fb-etape-sans-photo]', '[data-fb-etape-haut]',
     '[data-fb-etape-bas]', '[data-fb-etape-suppr]', '[data-fb-nouvelle-ouvrir]', '[data-fb-nouvelle-photo]',
-    '[data-fb-nouvelle-sans-photo]', '[data-fb-nouvelle-valider]', '[data-fb-nouvelle-annuler]'].join(',')
+    '[data-fb-nouvelle-sans-photo]', '[data-fb-nouvelle-valider]', '[data-fb-nouvelle-annuler]',
+    '[data-fb-point-enregistrer]', '[data-fb-point-modele]', '[data-fb-point-sans-modele]', '[data-fb-point-haut]',
+    '[data-fb-point-bas]', '[data-fb-point-suppr]', '[data-fb-nouveau-point-ouvrir]', '[data-fb-nouveau-point-modele]',
+    '[data-fb-nouveau-point-sans-modele]', '[data-fb-nouveau-point-valider]', '[data-fb-nouveau-point-annuler]'].join(',')
   vol.addEventListener('click', (ev) => {
     const el = ev.target.closest(SELECTEUR)
     if (!el) { if (fiches.armer) { fiches.armer = null; renderFiches() } return }
     const d = el.dataset
     const rub = d.fbRub
-    if (!('fbEtapeSansPhoto' in d) && !('fbEtapeSuppr' in d)) fiches.armer = null
+    if (!('fbEtapeSansPhoto' in d) && !('fbEtapeSuppr' in d) && !('fbPointSansModele' in d) && !('fbPointSuppr' in d)) fiches.armer = null
     if (d.fbOuvrir) { fiches.ouvert = fiches.ouvert === d.fbOuvrir ? null : d.fbOuvrir; renderFiches() }
     else if (d.fbEnregistrer) enregistrerTexteFiche(d.fbEnregistrer)
     else if (d.fbEtapeEnregistrer) enregistrerEtapeFiche(rub, d.fbEtapeEnregistrer)
@@ -1573,6 +1901,22 @@ function brancherFiches () {
     else if (d.fbNouvelleSansPhoto) { if (fiches.nouvelles[d.fbNouvelleSansPhoto]) fiches.nouvelles[d.fbNouvelleSansPhoto].photo = null; renderFiches() }
     else if (d.fbNouvelleValider) ajouterEtapeFiche(d.fbNouvelleValider)
     else if (d.fbNouvelleAnnuler) { delete fiches.brouillons['n:' + d.fbNouvelleAnnuler]; delete fiches.nouvelles[d.fbNouvelleAnnuler]; renderFiches() }
+    else if (d.fbPointEnregistrer) modifierPointControle(rub, d.fbPointEnregistrer, null)
+    else if (d.fbPointModele) choisirPhoto({ rub, point: d.fbPointModele })
+    else if (d.fbPointSansModele) deuxTouchers('modele:' + d.fbPointSansModele, () => retirerModelePointControle(rub, d.fbPointSansModele))
+    else if (d.fbPointHaut) deplacerPointControle(rub, d.fbPointHaut, 'haut')
+    else if (d.fbPointBas) deplacerPointControle(rub, d.fbPointBas, 'bas')
+    else if (d.fbPointSuppr) deuxTouchers('point:' + d.fbPointSuppr, () => supprimerPointControle(rub, d.fbPointSuppr))
+    else if (d.fbNouveauPointOuvrir) {
+      const r = d.fbNouveauPointOuvrir
+      if (!fiches.nouveauxPoints[r]) fiches.nouveauxPoints[r] = { forme: 'case', photo: null }
+      renderFiches()
+      const ta = vol.querySelector(`[data-fb-nouveau-point="${r}"]`); if (ta) ta.focus()
+    }
+    else if (d.fbNouveauPointModele) choisirPhoto({ rub: d.fbNouveauPointModele, nouveauPoint: true })
+    else if (d.fbNouveauPointSansModele) { if (fiches.nouveauxPoints[d.fbNouveauPointSansModele]) fiches.nouveauxPoints[d.fbNouveauPointSansModele].photo = null; renderFiches() }
+    else if (d.fbNouveauPointValider) ajouterPointControle(d.fbNouveauPointValider)
+    else if (d.fbNouveauPointAnnuler) { delete fiches.brouillons['np:' + d.fbNouveauPointAnnuler]; delete fiches.nouveauxPoints[d.fbNouveauPointAnnuler]; renderFiches() }
     else if ('fbRelire' in d) chargerFiche(fiches.bien)
     else if ('fbRester' in d) { fiches.quitter = false; fiches.quitterVers = null; renderFiches() }
     else if ('fbQuitter' in d) {
@@ -1614,9 +1958,39 @@ function brancherFiches () {
       const cle = 'n:' + tn.dataset.fbNouvelle
       if (tn.value) fiches.brouillons[cle] = tn.value; else delete fiches.brouillons[cle]
       allumer(vol.querySelector(`[data-fb-nouvelle-valider="${tn.dataset.fbNouvelle}"]`), !!tn.value.trim())
+      return
+    }
+    // Le libellé d'un point ajouté, et le point en cours de saisie (lot 2).
+    const tp = ev.target.closest('[data-fb-point-texte]')
+    if (tp) {
+      const id = tp.dataset.fbPointTexte, rub = tp.dataset.fbRub, cle = 'p:' + id
+      const x = pointDe(ctlDe(rub), id)
+      if (x && tp.value === x.libelle) delete fiches.brouillons[cle]; else fiches.brouillons[cle] = tp.value
+      allumer(vol.querySelector(`[data-fb-point-enregistrer="${id}"]`), cle in fiches.brouillons)
+      return
+    }
+    const tnp = ev.target.closest('[data-fb-nouveau-point]')
+    if (tnp) {
+      const cle = 'np:' + tnp.dataset.fbNouveauPoint
+      if (tnp.value) fiches.brouillons[cle] = tnp.value; else delete fiches.brouillons[cle]
+      allumer(vol.querySelector(`[data-fb-nouveau-point-valider="${tnp.dataset.fbNouveauPoint}"]`), !!tnp.value.trim())
     }
   })
   vol.addEventListener('change', (ev) => {
+    // Les réglages du contrôle s'enregistrent à leur geste (lot 2).
+    const f = ev.target.closest('[data-fb-ctl-frequence]')
+    if (f) { frequenceControle(f.dataset.fbCtlFrequence, f.value); return }
+    const fe = ev.target.closest('[data-fb-ctl-etape]')
+    if (fe) { formeEtapeControle(fe.dataset.fbRub, fe.dataset.fbCtlEtape, fe.value); return }
+    const fp = ev.target.closest('[data-fb-point-forme]')
+    if (fp) { modifierPointControle(fp.dataset.fbRub, fp.dataset.fbPointForme, fp.value); return }
+    const fnp = ev.target.closest('[data-fb-nouveau-point-forme]')
+    if (fnp) {
+      const nv = fiches.nouveauxPoints[fnp.dataset.fbNouveauPointForme]
+      if (nv) { nv.forme = fnp.value; if (nv.forme !== 'photo') nv.photo = null }
+      renderFiches()
+      return
+    }
     const sel = ev.target.closest('[data-fb-bien]')
     if (!sel) return
     // ⚠ CHANGER DE LOGEMENT PERDRAIT CE QUI EST TAPÉ : on demande d'abord.

@@ -38,11 +38,14 @@ const NUIT = { debut: '22:00', fin: '07:00', jours: [1, 2, 3, 4, 5, 6, 7] }
 
 // ─── 1. Le catalogue ────────────────────────────────────────────────────────
 
-test('le catalogue : seize événements, codes et lettres uniques, chacun dans un groupe connu', () => {
+test('le catalogue : dix-sept événements, codes et lettres uniques, chacun dans un groupe connu', () => {
   const E = catalogue.EVENEMENTS
-  assert.equal(E.length, 16)
-  assert.equal(new Set(E.map(e => e.code)).size, 16)
-  assert.deepEqual(E.map(e => e.lettre).sort(), 'abcdefghijklmnop'.split(''))
+  assert.equal(E.length, 17)
+  assert.equal(new Set(E.map(e => e.code)).size, 17)
+  assert.deepEqual(E.map(e => e.lettre).sort(), 'abcdefghijklmnopq'.split(''))
+  // q (contrôle de fin de ménage, fiches ménage lot 2, 27 décembre 2026) :
+  // groupe Ménages, domaine ménages en lecture, non urgent, canaux par défaut.
+  assert.deepEqual(catalogue.evenement('controle_fait'), { ...catalogue.evenement('controle_fait'), lettre: 'q', groupe: 'menages', domaine: 'menages', ecriture: false, urgent: false })
   // p (étape 3 des événements yield, 8 décembre 2026) : groupe Prix, domaine
   // réglages EN ÉCRITURE (ceux qui peuvent resserrer), non urgent.
   assert.deepEqual(catalogue.evenement('dates_evenement'), { ...catalogue.evenement('dates_evenement'), lettre: 'p', groupe: 'prix', domaine: 'reglages', ecriture: true, urgent: false })
@@ -277,9 +280,9 @@ function baseReglages (lignes = []) {
 
 const toutCoche = () => Object.fromEntries(catalogue.EVENEMENTS.map(e => [e.code, { push: true, email: true, sms: true, urgent: false }]))
 
-test('effectifs : une personne sans ligne a les seize défauts ; une ligne partielle se fusionne', () => {
+test('effectifs : une personne sans ligne a les dix-sept défauts ; une ligne partielle se fusionne', () => {
   const vide = reglages.effectifs(null)
-  assert.equal(Object.keys(vide.evenements).length, 16)
+  assert.equal(Object.keys(vide.evenements).length, 17)
   assert.deepEqual(vide.evenements.surreservation, { push: true, email: true, sms: true, urgent: true })
   assert.deepEqual(vide.evenements.message_voyageur, { push: true, email: false, sms: false, urgent: false })
   assert.deepEqual(vide.plages, [])

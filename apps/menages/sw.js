@@ -32,12 +32,20 @@
 // place d'une galerie) : hors ligne, la coquille gardée sert `public.html` ; une
 // ancienne coquille lirait les fiches gardées au nouveau format et n'en
 // afficherait aucune étape (review des étapes, constat C3).
-const CACHE_VERSION = 'hotesmart-clean-v10-fiches-etapes';
+// ⚠ REBUMPE LE 27 DECEMBRE 2026 (fiches ménage, lot 2 : le contrôle de fin de
+// ménage) : `public.html` porte l'étape « Contrôle » du « Fait » ; une ancienne
+// coquille hors ligne enverrait « Marquer fait » sans le contrôle, que le
+// serveur refuse désormais (409).
+const CACHE_VERSION = 'hotesmart-clean-v11-controle';
 // ⚠ LES PHOTOS DES FICHES MÉNAGE (spec fiches-menage §3.3) vivent dans leur
 // PROPRE cache, rempli par la page pour la lecture hors ligne. Il survit aux
 // versions de la coquille : une mise à jour de l'app ne doit pas effacer ce
 // que la prestataire a gardé pour un logement sans réseau.
 const CACHE_FICHES = 'menages-fiches-photos-v1';
+// ⚠ LES PHOTOS DE CONTRÔLE PRISES SANS RÉSEAU (spec fiches-menage §4.3)
+// attendent leur envoi dans LEUR cache : une mise à jour de l'app pendant
+// qu'elle est hors ligne ne doit pas effacer un contrôle déjà fait.
+const CACHE_CONTROLES = 'menages-controles-photos-v1';
 // ⚠ LES DEUX FEUILLES DE STYLE SONT DANS LA COQUILLE DEPUIS LA CHARTE V5
 // (constat de la revue de 41d4afe). `public.html` remappe les seize variables
 // de `public/style.css` SUR les tokens de `theme.css` : sans `theme.css`, les
@@ -66,7 +74,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(
-        keys.filter((k) => k !== CACHE_VERSION && k !== CACHE_FICHES).map((k) => caches.delete(k))
+        keys.filter((k) => k !== CACHE_VERSION && k !== CACHE_FICHES && k !== CACHE_CONTROLES).map((k) => caches.delete(k))
       )
     )
   );
