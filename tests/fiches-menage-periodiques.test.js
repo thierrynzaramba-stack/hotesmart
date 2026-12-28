@@ -588,15 +588,16 @@ test('MIGRATION · lignes de moins de 60 caractères (collage manuel), pour la m
   }
 })
 
-test('MIGRATION · le contrôle ÉCHOUE avant elle, puis rend 7 « ok » ; elle se rejoue', async () => {
+test('MIGRATION · le contrôle ÉCHOUE avant elle, puis rend 8 « ok » ; elle se rejoue', async () => {
   const db = await pg()
   const avant = (await db.query(CTRL())).rows
-  assert.strictEqual(avant.length, 7)
+  assert.strictEqual(avant.length, 8)
   assert.deepStrictEqual(avant.filter(l => l.etat !== 'ok').map(l => l.point).sort(),
-    ['RLS sur les deux tables', 'table blocs_periodiques', 'table du suivi', 'type periodique des menages', 'un seul menage prevu par bloc'].sort())
+    ['RLS sur les deux tables', 'heure du reglage sur le suivi', 'table blocs_periodiques', 'table du suivi',
+      'type periodique des menages', 'un seul menage prevu par bloc'].sort())
   await db.exec(LOT3B())
   await db.exec(LOT3B())
-  assert.deepStrictEqual((await db.query(CTRL())).rows.map(l => l.etat), Array(7).fill('ok'))
+  assert.deepStrictEqual((await db.query(CTRL())).rows.map(l => l.etat), Array(8).fill('ok'))
 })
 
 test('MIGRATION · CONTRE-ÉPREUVE : sans ses `revoke`, « DROIT CLIENT » ; sans RLS, « RLS COUPEE »', async () => {
@@ -924,19 +925,23 @@ test('C2 · un bloc ajouté SUPPRIMÉ dont le réglage est resté actif : le pla
   assert.strictEqual((await per.ecrireReglage(b2.client, { ...ctx(b2), rubrique: R(B_VITRES), corps: CORPS() })).refus, 'bloc_introuvable', 'le recocher, non')
 })
 
-test('C3 · la libération EN PANNE laisse le réglage tel quel (le réessai refait tout) ; un réglage décoché garde-t-il un « prévu » ? le placement le libère', async () => {
-  const b = base({ blocs_periodiques: [aPart({ depuis: '2026-11-29', pendant_sejour: true })] })
+test('C3 / R2 · la libération EN PANNE : le réglage neuf est écrit, et le placement suivant retire le ménage de l’ancienne personne puis crée celui de la nouvelle ; un réglage décoché garde-t-il un « prévu » ? le placement le libère', async () => {
+  const b = base({ blocs_periodiques: [aPart({ depuis: '2026-11-29', pendant_sejour: true, maj_le: '2026-12-20T10:00:00Z' })] })
   await per.planifier(b.client, ctx(b))
   b.lignes('public_tokens')[1].property_ids = [BIEN, BIEN2]
   b.panne('blocs_periodiques_suivi:delete')
   const r = await per.ecrireReglage(b.client, { ...ctx(b), rubrique: R(B_VITRES), peutConfier: true,
     corps: CORPS({ mode: 'a_part', provider_id: LENA, pendant_sejour: true }) })
   assert.ok(r.panne)
-  assert.strictEqual(b.lignes('blocs_periodiques')[0].provider_id, ANNA, 'rien n’est écrit')
+  assert.strictEqual(b.lignes('blocs_periodiques')[0].provider_id, LENA, 'le réglage est écrit')
   b.reparer()
-  const r2 = await per.ecrireReglage(b.client, { ...ctx(b), rubrique: R(B_VITRES), peutConfier: true,
-    corps: CORPS({ mode: 'a_part', provider_id: LENA, pendant_sejour: true }) })
-  assert.deepStrictEqual([r2.ok, r2.change, r2.annules.length], [true, true, 1])
+  await per.planifier(b.client, ctx(b))
+  const actifs = b.lignes('menages').filter(m => m.status !== 'cancelled')
+  assert.deepStrictEqual(actifs.map(m => m.provider_id), [LENA])
+  assert.deepStrictEqual(b.envois.slice(-2).map(e => [e[0], e[1].providerId]), [['retrait', ANNA], ['assignation', LENA]])
+  // Le ménage annulé par nous n'est pas un report de l'hôte.
+  assert.deepStrictEqual(b.lignes('blocs_periodiques_suivi').filter(l => l.statut === 'annule'), [])
+  assert.strictEqual(b.lignes('blocs_periodiques')[0].dernier_passage || null, null)
   // Un placement qui a lu le réglage juste avant qu'il soit décoché.
   const b3 = base({ blocs_periodiques: [aPart({ depuis: '2026-11-29', pendant_sejour: true })] })
   await per.planifier(b3.client, ctx(b3))
@@ -975,4 +980,119 @@ test('C5 · deux passes qui libèrent le même ménage « Périodique » : UN se
   ])
   assert.deepStrictEqual(b.envois.map(e => [e[0], e[1].propertyName]), [['retrait', 'La bulle']])
   assert.strictEqual(b.lignes('menage_assignment_log').filter(x => x.event === 'cancelled').length, 1)
+})
+
+// ─── Review 2 : R1, R2, R3 ──────────────────────────────────────────────────
+// Une panne qui ne frappe qu'UNE requête, la première qui correspond.
+function panneUneFois (b, t, op, si = () => true) {
+  let fait = false; let active = false
+  b.crochet((r) => {
+    if (active) { b.reparer(`${t}:${op}`); active = false }
+    if (!fait && r.table === t && r.op === op && si(r)) { fait = true; active = true; b.panne(`${t}:${op}`) }
+  })
+}
+const T1 = '2026-12-20T10:00:00.000Z'
+const MAINTENANT = Date.parse('2026-12-28T15:00:00Z')
+const periodique = (jour, extra = {}) => menage(jour, { booking_id: `hote-${crypto.randomUUID()}`, type: 'periodique',
+  created_at: '2026-12-28T13:00:00Z', ...extra })
+
+test('R1 · l’ANNULATION en panne pendant un changement de personne : la ligne reste, et le réessai retire le ménage d’Anna — jamais deux ménages', async () => {
+  const b = base({ blocs_periodiques: [aPart({ depuis: '2026-11-29', pendant_sejour: true, maj_le: T1 })] })
+  await per.planifier(b.client, ctx(b))
+  b.lignes('public_tokens')[1].property_ids = [BIEN, BIEN2]
+  panneUneFois(b, 'menages', 'update', r => r.charge && r.charge.status === 'cancelled')
+  const corps = CORPS({ mode: 'a_part', provider_id: LENA, pendant_sejour: true })
+  const r = await per.ecrireReglage(b.client, { ...ctx(b), rubrique: R(B_VITRES), peutConfier: true, corps })
+  assert.ok(r.panne)
+  assert.strictEqual(prevus(b).length, 1, 'la ligne d’Anna n’est pas retirée tant que son ménage ne l’est pas')
+  const r2 = await per.ecrireReglage(b.client, { ...ctx(b), rubrique: R(B_VITRES), peutConfier: true, corps })
+  assert.ok(r2.ok)
+  await per.planifier(b.client, ctx(b))
+  const actifs = b.lignes('menages').filter(m => m.status !== 'cancelled')
+  assert.deepStrictEqual(actifs.map(m => m.provider_id), [LENA])
+  assert.deepStrictEqual(b.envois.filter(e => e[0] === 'retrait').map(e => e[1].providerId), [ANNA])
+})
+
+test('R1 · un ménage « Périodique » à venir resté SANS AUCUNE ligne « prévu » est annulé au placement, sa personne prévenue — pas s’il a moins de 5 minutes, pas s’il est passé, pas s’il porte un bloc', async () => {
+  const vide = periodique(J(3))
+  const frais = periodique(J(4), { created_at: '2026-12-28T14:58:00Z' })
+  const passe = periodique(J(-2))
+  const porte = periodique(J(5))
+  const g = aPart({ depuis: AUJ, maj_le: T1 })   // échéance dans un mois : rien à placer
+  const autre = aPart({ rubrique: R(B_FOUR), depuis: '2026-11-29', pendant_sejour: true, maj_le: T1 })
+  const b = base({ blocs_periodiques: [g, autre], menages: [vide, frais, passe, porte],
+    blocs_periodiques_suivi: [{ id: crypto.randomUUID(), user_id: U, property_id: BIEN, bloc_periodique_id: autre.id,
+      menage_id: porte.id, rubrique: autre.rubrique, mode: 'a_part', jour: J(5), statut: 'prevu', reglage_le: T1 }] })
+  const out = await per.planifier(b.client, ctx(b, { maintenant: MAINTENANT }))
+  assert.ok(out.ok)
+  const statut = (m) => b.lignes('menages').find(x => x.id === m.id).status
+  assert.deepStrictEqual([statut(vide), statut(frais), statut(passe), statut(porte)], ['cancelled', 'accepted', 'accepted', 'accepted'])
+  assert.deepStrictEqual(b.envois.map(e => [e[0], e[1].providerId, e[1].departureDate]), [['retrait', ANNA, J(3)]])
+})
+
+test('R2 · une ligne posée sous un RÉGLAGE ANTÉRIEUR se libère : le ménage de l’ancienne personne est retiré, la nouvelle a le sien ; le même réglage ne bouge rien', async () => {
+  const b = base({ blocs_periodiques: [aPart({ depuis: '2026-11-29', pendant_sejour: true, maj_le: T1 })] })
+  await per.planifier(b.client, ctx(b))
+  assert.strictEqual(prevus(b)[0].reglage_le, T1, 'la ligne porte l’heure de son réglage')
+  b.envois.length = 0
+  await per.planifier(b.client, ctx(b))
+  assert.strictEqual(b.envois.length, 0)
+  // Le réglage a changé pendant qu'une passe lisait l'ancien : la ligne d'Anna a survécu.
+  b.lignes('public_tokens')[1].property_ids = [BIEN, BIEN2]
+  Object.assign(b.lignes('blocs_periodiques')[0], { provider_id: LENA, maj_le: '2026-12-28T09:00:00.000Z' })
+  await per.planifier(b.client, ctx(b))
+  const actifs = b.lignes('menages').filter(m => m.status !== 'cancelled')
+  assert.deepStrictEqual(actifs.map(m => m.provider_id), [LENA])
+  assert.deepStrictEqual(b.envois.map(e => [e[0], e[1].providerId]), [['retrait', ANNA], ['assignation', LENA]])
+  assert.deepStrictEqual(prevus(b).map(p => p.reglage_le), ['2026-12-28T09:00:00.000Z'])
+})
+
+test('R2 · l’ÉCRITURE du réglage en panne : rien n’est libéré, Anna n’est pas prévenue, le réglage reste le sien', async () => {
+  const b = base({ blocs_periodiques: [aPart({ depuis: '2026-11-29', pendant_sejour: true, maj_le: T1 })] })
+  await per.planifier(b.client, ctx(b))
+  b.lignes('public_tokens')[1].property_ids = [BIEN, BIEN2]
+  b.envois.length = 0
+  b.panne('blocs_periodiques:update')
+  const r = await per.ecrireReglage(b.client, { ...ctx(b), rubrique: R(B_VITRES), peutConfier: true,
+    corps: CORPS({ mode: 'a_part', provider_id: LENA, pendant_sejour: true }) })
+  assert.ok(r.panne)
+  assert.strictEqual(b.envois.length, 0)
+  assert.deepStrictEqual(b.lignes('menages').map(m => [m.provider_id, m.status]), [[ANNA, 'accepted']])
+  assert.strictEqual(b.lignes('blocs_periodiques')[0].provider_id, ANNA)
+})
+
+test('R3 · une ligne posée par une autre passe ENTRE deux lectures du balayage n’est pas prise pour une orpheline', async () => {
+  const b = base()
+  let fait = false
+  b.crochet((r) => {
+    if (fait || r.table !== 'blocs_periodiques_suivi' || r.op !== 'select') return
+    fait = true
+    // Une autre passe coche le bloc, crée et confie son ménage.
+    const g = aPart({ depuis: '2026-11-29', pendant_sejour: true, maj_le: T1 })
+    const m = periodique(J(1))
+    b.lignes('blocs_periodiques').push(g)
+    b.lignes('menages').push(m)
+    b.lignes('blocs_periodiques_suivi').push({ id: crypto.randomUUID(), user_id: U, property_id: BIEN, bloc_periodique_id: g.id,
+      menage_id: m.id, rubrique: g.rubrique, mode: 'a_part', jour: J(1), statut: 'prevu', reglage_le: T1, par: null, le: null, titre: null })
+  })
+  await per.planifier(b.client, ctx(b, { maintenant: MAINTENANT }))
+  assert.deepStrictEqual(b.lignes('menages').map(m => m.status), ['accepted'])
+  assert.strictEqual(prevus(b).length, 1)
+  assert.strictEqual(b.envois.length, 0)
+})
+
+test('R3 · l’état du réglage est RELU juste avant de libérer : décoché puis recoché pendant la passe, il garde son ménage', async () => {
+  const b = base({ blocs_periodiques: [aPart({ depuis: '2026-11-29', pendant_sejour: true, maj_le: T1 })] })
+  await per.planifier(b.client, ctx(b))
+  b.envois.length = 0
+  const g = b.lignes('blocs_periodiques')[0]
+  b.crochet((r) => {
+    if (r.table !== 'blocs_periodiques' || r.op !== 'select') return
+    const parId = r.filtres.some(f => f[1] === 'id')
+    g.actif = parId
+  })
+  await per.planifier(b.client, ctx(b, { maintenant: MAINTENANT }))
+  assert.deepStrictEqual(b.lignes('menages').map(m => m.status), ['accepted'])
+  assert.strictEqual(prevus(b).length, 1)
+  assert.strictEqual(b.envois.length, 0)
 })

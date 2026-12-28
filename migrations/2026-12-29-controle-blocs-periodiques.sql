@@ -1,6 +1,6 @@
 -- CONTROLE de 2026-12-29-blocs-periodiques.sql
 -- LECTURE SEULE. A coller APRES la migration.
--- Attendu : 7 lignes, toutes a `ok`.
+-- Attendu : 8 lignes, toutes a `ok`.
 select 'table blocs_periodiques' as point,
   case when to_regclass(
     'public.blocs_periodiques') is not null
@@ -30,6 +30,14 @@ select 'aucun droit client',
          'blocs_periodiques_suivi')
        and grantee in ('anon', 'authenticated'))
   then 'ok' else 'DROIT CLIENT' end
+union all
+select 'heure du reglage sur le suivi',
+  case when exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public'
+       and table_name = 'blocs_periodiques_suivi'
+       and column_name = 'reglage_le')
+  then 'ok' else 'COLONNE ABSENTE' end
 union all
 select 'un seul menage prevu par bloc',
   case when exists (

@@ -6,7 +6,7 @@
 -- Lignes < 60 car. : collage manuel.
 -- Controle : 2026-12-29-controle-blocs-
 -- periodiques.sql (lecture seule, a coller
--- APRES ; 7 lignes a ok).
+-- APRES ; 8 lignes a ok).
 -- REJOUABLE : la recoller ne change rien.
 -- PREREQUIS : les migrations des lots 1, 2
 -- et 3a (2026-12-22-menage-fiches.sql,
@@ -97,7 +97,10 @@ revoke all on public.blocs_periodiques
 -- de reponse (un « pas fait » sans `par`
 -- cede a une reponse arrivee ensuite).
 -- `titre` : copie au rendu pour un bloc
--- ajoute (C9).
+-- ajoute (C9). `reglage_le` : l'heure du
+-- reglage (`maj_le`) sous lequel la ligne a
+-- ete posee ; une ligne d'un reglage modifie
+-- depuis se libere (review 2, R2).
 create table if not exists
   public.blocs_periodiques_suivi (
   id uuid primary key
@@ -130,10 +133,16 @@ create table if not exists
     check (titre is null
       or char_length(titre) between 1
         and 60),
+  reglage_le timestamptz,
   cree_le timestamptz not null default now(),
   constraint blocs_periodiques_suivi_un
     unique (menage_id, bloc_periodique_id)
 );
+
+-- Rejouable apres une version sans elle.
+alter table public.blocs_periodiques_suivi
+  add column if not exists reglage_le
+    timestamptz;
 
 -- ⚠ AU PLUS UN MENAGE PREVU PAR BLOC, TENU
 -- EN BASE : le cron et un enregistrement

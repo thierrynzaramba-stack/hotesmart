@@ -694,8 +694,20 @@ titre est traduit).
   pas encore fait ; un ménage « À part » qui ne porte plus rien est annulé, et
   la personne est prévenue (comme une suppression par l'hôte).
 - **Modifier** un réglage fait de même, puis replace le bloc tout de suite.
-  La libération se fait **avant** l'écriture du réglage : une panne laisse
-  tout comme avant, et le réessai refait tout (review 1, C3).
+  Le réglage s'écrit **d'abord**, puis la libération suit (review 2, R2) :
+  une panne de l'écriture ne touche à rien, et personne n'est prévenu.
+  Chaque ligne « prévu » porte l'**heure du réglage** sous lequel elle a été
+  posée (`reglage_le`) : le placement libère toute ligne posée sous un
+  réglage antérieur. Une libération restée à mi-chemin est donc reprise par
+  le placement suivant, et un placement qui a lu l'ancien réglage ne peut
+  plus laisser le ménage à l'ancienne personne. Un ménage déplacé par l'hôte
+  garde l'heure de son réglage : il reste où il est (C4).
+  Pour un ménage « Périodique », l'**annulation** se fait **avant** la
+  suppression de sa dernière ligne (review 2, R1) : une panne laisse la ligne,
+  et le réessai annule. Le placement annule aussi tout ménage « Périodique »
+  à venir resté sans aucune ligne « prévu », s'il a été créé il y a plus de
+  5 minutes (pour ne pas croiser une passe qui le crée), et sa personne est
+  prévenue.
   « Enregistrer » replace même sans changement : il répare ainsi une passe
   restée à moitié.
 - Un bloc ajouté **supprimé** perd sa périodicité ; si cette extinction a
@@ -708,7 +720,9 @@ de Paris : jamais de notification la nuit), et tout de suite après chaque
 enregistrement d'un réglage. Un logement en panne est noté au marqueur du
 cron, et seuls les logements en panne sont rejoués dans la journée (review 1,
 C8). Le placement libère aussi les ménages encore prévus d'un réglage décoché
-(C3) :
+(C3) — il lit ces lignes **avant** les réglages, et relit l'état d'un réglage
+juste avant de le libérer, pour ne jamais prendre pour orpheline la ligne
+qu'une autre passe vient de poser (review 2, R3) :
 
 - **Au plus UN ménage prévu par bloc** à un instant donné, tenu en base.
 - **Le prochain passage** commence au plus tard de trois jours : l'échéance,
@@ -810,6 +824,10 @@ logement montre les blocs périodiques avec leur étiquette.
    fiche d'un ménage une fois de plus que le contrôle, en parallèle. Le
    « Fait » d'un ménage qui porte des blocs lit le profil et le suivi, puis
    écrit une ligne par bloc répondu ; un « Fait » sans bloc ne change pas.
+   Le placement (cron, « Enregistrer ») lit en plus, par logement, les lignes
+   « prévu » de ses ménages « Périodique » à venir, s'il en a (review 2, R1),
+   et relit l'état d'un réglage avant chaque libération d'orpheline (R3) :
+   rien de cela n'est sur un écran.
 
 ---
 

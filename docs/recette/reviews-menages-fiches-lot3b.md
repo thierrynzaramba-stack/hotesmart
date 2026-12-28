@@ -84,3 +84,108 @@ Rapport recopié tel quel.
 Un constat de sécurité (C1) : il est corrigé, puis une seconde review relit
 les correctifs seulement (règle « une review par commit »). Les sept autres
 sont corrigés sans nouvelle review.
+
+## Review 2 — correctifs seuls, plage `d1426b83b46eafcfe90a89f7be82a7e9bb3e4145..cb0508b9984e0fbcc53a2917054a5d298ef70d71`
+
+Rapport recopié tel quel.
+
+> **Arbre lu : /home/claude/hotesmart-fiches-lot3b, branche menages-fiches-lot3b. Plage relue : d1426b83b46eafcfe90a89f7be82a7e9bb3e4145..cb0508b9984e0fbcc53a2917054a5d298ef70d71.** HEAD = cb0508b9984e0fbcc53a2917054a5d298ef70d71, arbre propre avant et après la relecture. Je n'ai rien modifié dans l'arbre. Chaque fichier cité ci-dessous figure dans `git diff --name-only` de cette plage.
+>
+> `tests/fiches-menage-periodiques.test.js` passe : 50 tests, 0 rouge. J'ai mesuré R1, R2 et R3 avec la base en mémoire de cette suite, par des scripts placés hors de l'arbre puis supprimés. Pour R2, j'ai fait une contre-épreuve sur le code d'avant les correctifs, extrait par `git archive d1426b83` hors de l'arbre.
+>
+> ---
+>
+> ## 1. Chaque correctif ferme-t-il son constat ?
+>
+> - **C1 — fermé.**
+>   - La garde lit le réglage avec la même chaîne que `supprimerBloc`. Les deux n'acceptent que la forme exacte `bloc-<uuid minuscule>` : aucun contournement par la casse ou par le type.
+>   - Une panne rend 503. Une table absente ne laisse rien à protéger.
+>   - Le refus 403 vient avant le marquage du bloc.
+>   - Aucun autre chemin n'éteint un « À part » sans le droit :
+>     - `ecrireReglage({actif:false})` sur un bloc supprimé refuse toujours `droit` (`aPart(avant)`) ;
+>     - l'extinction automatique de C2 ne se déclenche que sur un bloc dont la suppression a passé la garde.
+>   - Seule fenêtre restante : le titulaire pose « À part » entre la lecture de la garde et la suppression. Le membre ne peut pas la provoquer seul ; ce n'est pas un contournement.
+> - **C2 — fermé.** `planifierBien` éteint et libère le réglage d'un bloc ajouté supprimé (`lib/cleaning/periodiques.js:710-751`). Décocher un bloc supprimé est accepté.
+> - **C3 — partiellement fermé.**
+>   - Fermé : panne pendant la lecture ou la suppression des lignes, ménage fait sans réponse puis décoché, cron qui a lu le réglage juste avant qu'on le décoche.
+>   - Pas fermé : une panne entre la suppression de la ligne et l'annulation du ménage (R1).
+>   - Le nouvel ordre ouvre une course (R2), et le balayage en ouvre une autre (R3).
+> - **C4 — fermé** pour le déplacement par l'hôte. Contrepartie : un ménage « À part » n'est plus jamais comparé au réglage, la personne comprise, ce qui rend R2 définitif.
+> - **C5 — fermé.** Il ne reste qu'un retrait et une seule ligne au journal, mesuré avec deux libérations simultanées. La seule faiblesse est une panne entre la suppression et l'annulation, rattachée à R1.
+> - **C6 — fermé.** Le nom vient du placement, ou d'une lecture filtrée par compte. Le nom absent est sans conséquence.
+> - **C7 — fermé.**
+>   - `rendreAuFait` passe après toutes les gardes (jeton, droit, date future, ménage de la porteuse ou logement confié) et avant le 409. La réponse revalidée « toutes cases décochées » ne remplace plus les vraies réponses.
+>   - Si le ménage n'est finalement jamais marqué fait (la prestataire abandonne après le 409), le bloc reste noté fait ou pas fait par elle, et sa date avance au jour du ménage. Ce sont ses propres réponses, sur son ménage, dans son compte : la conséquence est limitée, ce n'est pas un défaut.
+> - **C8 — fermé.**
+>   - Mesuré : un logement qui n'a que des lignes orphelines tombe, il est noté au marqueur, il est rejoué seul et en sort.
+>   - Mesuré : rien à 21 h 30.
+>   - Le marqueur porte des clés `compte|logement` lues par ce seul module.
+>
+> ## 2. Défauts créés, ou laissés, par les correctifs
+>
+> **R1 — NON-SÉCURITÉ (C3 incomplètement fermé) : une panne entre la suppression de la ligne « prévu » et l'annulation laisse un ménage « Périodique » vide, confié, que plus rien ne retire.**
+> - **Où :** `lib/cleaning/periodiques.js:447-456` (`liberer` : la suppression, puis `annulerSiVide`) et `:462-472` (lecture `reste`, puis update du ménage). Même schéma en `:811-820`.
+> - **Scénario mesuré :** ménage « À part » confié à Anna. L'hôte passe la personne à Léna, et l'update du ménage tombe en panne.
+>   - L'hôte reçoit un 503 et le réglage est inchangé.
+>   - Au réessai, `liberer` ne relit que les lignes `statut = 'prevu'`. Celle d'Anna est déjà supprimée, donc rien n'est annulé (`annules: []`), puis le réglage est écrit.
+>   - Le placement crée le ménage de Léna.
+>   - **Résultat : deux ménages acceptés le même jour, Anna et Léna. Anna n'a jamais reçu de retrait.**
+>   - En décochant : le réglage est inactif, mais le ménage d'Anna reste accepté.
+> - **Ce qui ne rattrape rien :**
+>   - le balayage de C3, qui ne lit que des lignes « prévu » ;
+>   - le `continue` de C5 : une passe qui supprime 0 ligne ne tente plus l'annulation, même si la passe qui a supprimé est morte avant d'annuler.
+> - **Conséquence :** une prestataire se déplace pour une tâche retirée. La phrase de la spec (`docs/specs/spec-fiches-menage.md`, « une panne laisse tout comme avant, et le réessai refait tout ») est fausse dans ce cas.
+> - **Piste :** annuler avant de supprimer la dernière ligne, ou marquer la ligne « retirée » jusqu'à ce que l'annulation soit faite, ou balayer aussi les ménages « Périodique » à venir qui n'ont plus aucune ligne.
+>
+> **R2 — NON-SÉCURITÉ (créé par l'ordre « libérer puis écrire », rendu définitif par C4) : un placement qui passe pendant la libération recrée le ménage pour l'ANCIENNE personne, et aucune passe ne le corrige.**
+> - **Où :** `lib/cleaning/periodiques.js:374-383` (la libération, avec ses SMS de retrait attendus, avant l'update du réglage) et `:803-809` (`garder = true`, sans comparer la personne).
+> - **Scénario mesuré :** l'hôte change la personne, Anna vers Léna. Pendant le SMS de retrait d'Anna, un placement (le cron, ou l'« Enregistrer » d'un autre bloc du même logement) lit l'ancien réglage. La ligne vient d'être supprimée, donc il crée un nouveau ménage pour Anna. Puis le réglage passe à Léna, et le placement suivant garde le ménage d'Anna (C4).
+>   - Après les correctifs : réglage = Léna, ménage actif = Anna. Envois : « assignation Anna », puis « retrait Anna », le même jour.
+>   - **Contre-épreuve sur d1426b83, même enchaînement : ménage actif = Léna.** Le défaut est donc créé par le nouvel ordre.
+> - **Seconde face du même ordre :** une panne de l'update APRÈS une libération réussie. Anna est prévenue du retrait, mais le réglage reste « Anna ». Le placement suivant (le cron du lendemain si l'hôte ne réessaie pas) lui réassigne la tâche : retrait, puis assignation.
+> - **Décocher :** se rattrape par le balayage, mais la prestataire reçoit trois SMS (retrait, assignation, retrait).
+> - **Conséquence :** la mauvaise personne garde le ménage, Léna n'est jamais prévenue, et Anna reçoit des messages contradictoires. Probabilité faible : la fenêtre dure la libération, envoi des SMS compris.
+> - **Piste :** marquer la ligne « prévu » avec l'heure du réglage en vigueur (`maj_le`) quand elle est posée. `planifierBien` libérerait une ligne posée sous un réglage antérieur, ce qui laisse C4 intact puisque déplacer un ménage ne change pas `maj_le`. L'autre voie : revenir à « écrire puis libérer » et traiter la panne autrement.
+>
+> **R3 — NON-SÉCURITÉ (créé par le balayage de C3) : le ménage tout juste confié d'un réglage ACTIF peut être annulé comme « orphelin ».**
+> - **Où :** `lib/cleaning/periodiques.js:616-662`. Les réglages actifs (`r`) puis les lignes « prévu » (`rP`) sont deux lectures successives. `liberer` est appelé sans relire l'état du réglage.
+> - **Scénario mesuré :** entre les deux lectures d'une passe (le cron, ou le placement d'un « Enregistrer »), une autre passe coche un bloc, puis crée et confie son ménage. La première passe voit une ligne dont le réglage est absent de son instantané : elle la libère, annule le ménage et envoie le retrait.
+>   - Bilan mesuré : `annules: 1`, réglage toujours actif, envois « assignation Anna » puis « retrait Anna ».
+>   - Le cron pose ensuite son marqueur (`enPanne` vide) : rien n'est replacé avant le lendemain 8 h, sauf nouvel « Enregistrer ».
+> - **Conséquence :** un SMS d'assignation suivi d'un retrait, et une tâche décalée d'au moins un jour. La fenêtre est courte (deux lectures consécutives) : probabilité faible.
+> - **Piste :** lire les lignes « prévu » AVANT les réglages (une ligne déjà là dont le réglage est inactif à la lecture suivante est vraiment orpheline), ou relire `actif` juste avant chaque libération.
+>
+> **Points vérifiés, sans défaut :**
+> - Cloisonnement du balayage sans compte : chaque libération prend le `user_id` et le `property_id` de la ligne. Toutes les requêtes en aval (suivi, ménages, faits, `avancer`, annulation, nom du logement, profil notifié) filtrent par ce compte, et un réglage n'a qu'un logement.
+> - La garde C1 traite une panne comme une panne.
+> - Le marqueur C8 (`seulement`) couvre les logements sans réglage actif qui n'ont que des orphelins.
+> - C4 face à un changement de personne fait sur le ménage lui-même : c'est voulu.
+> - C7 : aucune écriture avant les gardes du jeton.
+>
+> Constats de sécurité : 0
+
+### Suite donnée
+
+Deux reviews, la seconde sans constat de sécurité : le lot peut partir
+(règle « une review par commit »). R1, R2 et R3 sont corrigés SANS nouvelle
+review :
+
+- **R2** : chaque ligne « prévu » porte l'heure du réglage sous lequel elle a
+  été posée (`blocs_periodiques_suivi.reglage_le`). Le placement libère une
+  ligne posée sous un réglage antérieur — un ménage déplacé par l'hôte, lui,
+  ne change pas cette heure (C4 tient). L'ordre redevient « écrire puis
+  libérer » : une panne de la libération est rattrapée par le placement
+  suivant, qui voit la ligne d'un réglage antérieur.
+- **R1** : pour un ménage « Périodique », l'annulation se fait AVANT la
+  suppression de sa dernière ligne ; et le placement annule tout ménage
+  « Périodique » à venir resté sans aucune ligne « prévu » (créé depuis plus
+  de 5 minutes, pour ne pas croiser une création en cours).
+- **R3** : le balayage lit les lignes « prévu » AVANT les réglages, et relit
+  l'état du réglage juste avant chaque libération.
+
+Six tests neufs (`tests/fiches-menage-periodiques.test.js`, « R1 » à « R3 »),
+tous rouges contre `cb0508b9984e0fbcc53a2917054a5d298ef70d71` (copie
+`git archive` hors de l'arbre), chacun pour sa propre raison. Le test C3 suit
+le nouvel ordre : une libération en panne laisse le réglage neuf écrit, et le
+placement suivant retire le ménage de l'ancienne personne avant de créer
+celui de la nouvelle.
