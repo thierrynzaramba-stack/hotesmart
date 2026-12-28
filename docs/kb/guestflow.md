@@ -1550,3 +1550,5 @@ comme « en attente ».
   coûté un code d'accès le 1er décembre (dette 162). Compteur :
   `results.relecturesFil`.
 
+
+> **Provenance des ventes (27 décembre 2026)** : voir `docs/kb/provenance-ventes.md`. L'e-mail « Nouvelle réservation » (lib/notif-hote-resa.js) porte une ligne « Provenance » pour une vente du moteur ; une lecture en échec n'empêche pas l'envoi.

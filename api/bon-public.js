@@ -27,6 +27,20 @@
 // (KB moteur §6) : une page d'un autre site ne lit pas leur reponse.
 
 const crypto = require('crypto')
+const P = require('../lib/provenance')
+
+// La provenance revient avec un paiement annule (spec bons cadeaux §19) : la
+// page la relit dans l'adresse. Le referent, que la page ne peut plus lire au
+// retour de Stripe, revient comme `ref`. Valeurs deja nettoyees.
+function retourProvenance (prov, utm) {
+  const q = new URLSearchParams()
+  const p = prov || {}
+  if (p.utm_source || utm) q.set('utm_source', p.utm_source || utm)
+  for (const k of ['utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'ref_page']) if (p[k]) q.set(k, p[k])
+  if (p.ref || p.referrer) q.set('ref', p.ref || p.referrer)
+  const t = q.toString()
+  return t ? `&${t}` : ''
+}
 const { createClient } = require('@supabase/supabase-js')
 const { cleDeLHote, API_VERSION } = require('../lib/stripe-hote')
 const { sansSecrets, dechiffrer } = require('../lib/chiffrement')
@@ -349,6 +363,9 @@ async function acheter (body, res) {
   const message = R.texte(body.message, R.BORNES.message)
   const lang = R.langueValide(body.lang)
   const utm = R.texte(body.utm_source, R.BORNES.source)
+  // Provenance complete (lot du 27 decembre 2026), re-validee : elle part dans
+  // les metadata (`prov_*`), et le webhook l'ecrit dans gift_cards.provenance.
+  const provenance = P.nettoyer(body.provenance)
   // ⚠ LES CONDITIONS DE VENTE, CONTROLEES ICI (spec §18) : la case de la page
   // est un confort, pas une preuve. L'acheteur doit avoir accepte le texte
   // COURANT de sa langue — version ET empreinte. Un texte change depuis
@@ -388,7 +405,8 @@ async function acheter (body, res) {
     from_name: deLaPart,
     message,
     lang,
-    utm_source: utm
+    utm_source: utm,
+    ...P.versMetadata(provenance)
   }
   // La PREUVE de l'acceptation, avec le paiement : la version et l'empreinte
   // du texte accepte (dans la langue `lang` ci-dessus).
@@ -436,7 +454,7 @@ async function acheter (body, res) {
       success_url: `${retour}?paiement=ok`,
       // La provenance revient avec un paiement annulé (spec §19) : la page la
       // relit dans l'adresse, sans rien stocker chez l'acheteur.
-      cancel_url: `${retour}?paiement=annule${utm ? `&utm_source=${encodeURIComponent(utm)}` : ''}`,
+      cancel_url: `${retour}?paiement=annule${retourProvenance(provenance, utm)}`,
       customer_email: email,
       locale: lang,
       metadata,
