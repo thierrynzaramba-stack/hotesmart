@@ -41,6 +41,7 @@ const B_AUTRE = 'b3b3b3b3-b3b3-4b3b-8b3b-b3b3b3b3b3b3'  // un bloc d'un autre co
 const B_BIEN2 = 'b4b4b4b4-b4b4-4b4b-8b4b-b4b4b4b4b4b4'  // un bloc d'un autre logement
 const B_SUPPR = 'b5b5b5b5-b5b5-4b5b-8b5b-b5b5b5b5b5b5'  // un bloc déjà supprimé
 const R = (id) => 'bloc-' + id
+const RUB_FIXES = ['acces', 'deroule', 'equipements', 'mise_en_place']
 const M = (n) => `0000000${n}-0000-4000-8000-00000000000${n}`
 const JPEG = Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0]), Buffer.alloc(200, 1)])
 const AUJ = '2026-12-28'
@@ -295,6 +296,25 @@ test('L’HISTORIQUE GARDE LE NOM : la fiche du ménage montre le contrôle rend
   assert.deepStrictEqual(r.blocs[1].lignes.map(l => [l.libelle, l.reponse, l.pourquoi]), [['Balcon balayé', 'pas_fait', 'Pluie']])
 })
 
+test('C9 · RENOMMER UN BLOC NE RÉÉTIQUETTE PAS L’HISTORIQUE : le titre est COPIÉ au rendu ; un contrôle pas encore rendu suit le titre courant (décision de Thierry du 28 décembre 2026)', async () => {
+  const L = crypto.randomUUID()
+  const b = base({
+    controle_reglages: [{ user_id: U, property_id: BIEN, rubrique: R(B_VITRES), frequence: 'chaque' }],
+    controle_lignes: [{ id: L, user_id: U, property_id: BIEN, rubrique: R(B_VITRES), source: 'point', libelle: 'Pas de traces', forme: 'case', ordre: 1, cree_le: '2026-12-20T10:00:00Z' }]
+  })
+  await controle.controleDuMenage(b.client, { userId: U, menage: menage(1), aujourdhui: AUJ })
+  await controle.controleDuMenage(b.client, { userId: U, menage: menage(2), aujourdhui: AUJ })
+  const v = await controle.validerControle(b.client, { userId: U, menage: menage(1), reponses: [{ ligne_id: L, reponse: 'fait' }], providerId: 'p' })
+  assert.ok(v.ok)
+  assert.strictEqual(b.lignes('controle_tirages').find(t => t.menage_id === M(1) && t.rubrique === R(B_VITRES)).titre, 'Vitres')
+  assert.ok(!b.lignes('controle_tirages').some(t => RUB_FIXES.includes(t.rubrique) && t.titre), 'un bloc fixe ne copie rien : son titre est traduit')
+  await fiche.renommerBloc(b.client, { userId: U, propertyId: BIEN, rubrique: R(B_VITRES), titre: 'Vitres et miroirs' })
+  const rendu = await controle.lireReponses(b.client, { userId: U, menageId: M(1) })
+  assert.deepStrictEqual(rendu.blocs.map(x => x.titre), ['Vitres'], 'le contrôle rendu garde le titre d’alors')
+  const pasRendu = await controle.lireReponses(b.client, { userId: U, menageId: M(2) })
+  assert.deepStrictEqual(pasRendu.blocs.map(x => x.titre), ['Vitres et miroirs'], 'pas encore rendu : le titre courant')
+})
+
 test('PANNES : une lecture des blocs en panne rend une PANNE (fiche, contrôle, tirage) — jamais une fiche à quatre blocs qui ferait croire les autres disparus', async () => {
   for (const lecture of [
     (b) => fiche.lireFiche(b.client, { userId: U, propertyId: BIEN }),
@@ -426,16 +446,25 @@ test('MIGRATION · lignes de moins de 60 caractères (collage manuel), pour la m
   }
 })
 
-test('MIGRATION · le contrôle ÉCHOUE avant elle (table absente, contraintes anciennes), puis rend 6 « ok » ; elle se rejoue', async () => {
+test('MIGRATION · le contrôle ÉCHOUE avant elle (table absente, contraintes anciennes, titre absent), puis rend 7 « ok » ; elle se rejoue', async () => {
   await db.exec(LOT1())
   await db.exec(LOT2())
   const avant = (await db.query(CTRL())).rows
-  assert.strictEqual(avant.length, 6)
+  assert.strictEqual(avant.length, 7)
+  assert.strictEqual(avant.find(l => l.point === 'titre copie au rendu').etat, 'COLONNE ABSENTE')
   assert.strictEqual(avant.find(l => l.point === 'table menage_fiche_blocs').etat, 'ABSENTE')
   assert.strictEqual(avant.find(l => l.point === 'six contraintes de bloc elargies').etat, 'CONTRAINTE ANCIENNE')
   await db.exec(LOT3())
   await db.exec(LOT3())
-  assert.deepStrictEqual((await db.query(CTRL())).rows.map(l => l.etat), Array(6).fill('ok'))
+  assert.deepStrictEqual((await db.query(CTRL())).rows.map(l => l.etat), Array(7).fill('ok'))
+  // Le titre copié : 1 à 60 caractères, ou rien (bloc fixe).
+  const m = crypto.randomUUID()
+  await db.query('insert into public.menages values ($1)', [m])
+  const tirage = (rub, titre) => db.query(`insert into controle_tirages (menage_id, rubrique, user_id, property_id, jour, demande, frequence, titre) values ($1, $2, $3, $4, '2026-12-28', true, 'chaque', $5)`, [m, rub, U, BIEN, titre])
+  await tirage('acces', null)
+  await tirage('bloc-' + crypto.randomUUID(), 'x'.repeat(60))
+  await assert.rejects(tirage('deroule', ''), /titre_check/)
+  await assert.rejects(tirage('equipements', 'x'.repeat(61)), /titre_check/)
 })
 
 test('MIGRATION · CONTRE-ÉPREUVE : sans ses `revoke`, le contrôle dit « DROIT CLIENT » ; sans RLS, « RLS COUPEE »', async () => {

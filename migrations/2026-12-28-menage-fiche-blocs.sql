@@ -3,7 +3,7 @@
 -- Spec : docs/specs/spec-fiches-menage.md §5.5
 -- Lignes < 60 car. : collage manuel.
 -- Controle : 2026-12-28-controle-menage-fiche-blocs.sql
--- (lecture seule, a coller APRES).
+-- (lecture seule, a coller APRES ; 7 lignes a ok).
 -- REJOUABLE : la recoller ne change rien.
 -- PREREQUIS : les migrations des lots 1 et 2
 -- (2026-12-22-menage-fiches.sql,
@@ -171,3 +171,25 @@ alter table public.controle_reponses
     or rubrique ~ ('^bloc-[0-9a-f]{8}-'
       || '[0-9a-f]{4}-[0-9a-f]{4}-'
       || '[0-9a-f]{4}-[0-9a-f]{12}$'));
+
+-- ── 3. Le titre d'un bloc, copie au rendu ────
+-- Decision de Thierry du 28 decembre 2026
+-- (review 1, C9) : renommer un bloc ne
+-- reetiquette pas les controles deja rendus.
+-- Ecrit au « Fait » pour un bloc ajoute ; null
+-- pour un bloc fixe (son titre est traduit).
+alter table public.controle_tirages
+  add column if not exists titre text;
+alter table public.controle_tirages
+  drop constraint if exists
+    controle_tirages_titre_check;
+alter table public.controle_tirages
+  add constraint controle_tirages_titre_check
+  check (titre is null
+    or char_length(titre) between 1 and 60);
+
+-- ── 4. L'API relit le schema ─────────────────
+-- Recette du 28 decembre 2026 sur staging : la
+-- table existait pour Postgres, pas pour l'API
+-- (PGRST205), donc toute fiche repondait 503.
+notify pgrst, 'reload schema';
