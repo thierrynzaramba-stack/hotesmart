@@ -536,8 +536,12 @@ test('LE TEST QUI COMPTE : la reprise n\'est OUVERTE que si plus rien n\'écrit 
   if (!reprise.REPRISE_OUVERTE) return
   const messages = sansCommentaires(lire('pages/messages.html'))
   assert.ok(!/alertes_ref|data-alerte|\/api\/alert-test/.test(messages), 'Messages n\'écrit ni ne teste plus de liste')
-  const onboarding = sansCommentaires(lire('pages/onboarding.html'))
-  assert.ok(!/email_lines|sms_lines|info_unknown|intervention/.test(onboarding), 'l\'onboarding ne préremplit plus de liste')
+  // L'ancien assistant d'accueil est SUPPRIMÉ (21 décembre 2026) : il ne peut
+  // plus rien préremplir. L'accueil d'un nouvel hôte qui le remplace ne touche
+  // pas aux alertes.
+  assert.ok(!fs.existsSync(path.join(__dirname, '..', 'pages/onboarding.html')), 'l\'ancien assistant d\'accueil est supprimé')
+  const accueil = sansCommentaires(lire('pages/logement-nouveau.html'))
+  assert.ok(!/email_lines|sms_lines|info_unknown|intervention|agent-config/.test(accueil), 'l\'accueil d\'un nouvel hôte ne préremplit aucune liste')
   const config = lire('api/agent-config.js')
   assert.match(config, /const CLES_RESERVEES_AUX_CIBLES = \[[^\]]*'intervention'[^\]]*'info_unknown'[^\]]*'listes_reprises'/, 'une liste apportée en legacy est refusée')
   const essai = sansCommentaires(lire('api/alert-test.js'))

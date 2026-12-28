@@ -4211,5 +4211,10 @@
   "directe.sources_cartes": "Gift cards",
   "directe.sources_montant": "Amount",
   "directe.sources_total": "Total",
-  "directe.sources_note": "Bookings: the part paid by bank card (the part paid by gift card is already counted when the card was sold). Sales before December 27, 2026 show as “Direct / inconnu”."
+  "directe.sources_note": "Bookings: the part paid by bank card (the part paid by gift card is already counted when the card was sold). Sales before December 27, 2026 show as “Direct / inconnu”.",
+  "nouveau.bienvenue_titre": "Welcome to HôteSmart",
+  "nouveau.bienvenue_texte": "Start by creating your property: it takes two minutes. You will then link it to Airbnb or Booking.com, so that your bookings, your calendar and your messages arrive in HôteSmart.",
+  "nouveau.plus_tard": "Later",
+  "nouveau.cree_relier": "Property created. Now link it to Airbnb or Booking.com…",
+  "fiche.relier_invite": "Next step: link this property to Airbnb or Booking.com. Your bookings, your calendar and your messages will then arrive in HôteSmart."
 }

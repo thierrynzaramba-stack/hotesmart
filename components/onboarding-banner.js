@@ -1,6 +1,10 @@
 // components/onboarding-banner.js
 // Bandeau persistant d'incitation, injecte en haut de chaque page (appele par
-// renderSidebar). Priorite : onboarding tant qu'il n'est pas fini, puis abonnement.
+// renderSidebar) : l'abonnement, une fois l'onboarding fini.
+// ⚠ PLUS DE BANDEAU « FINALISEZ LA CONFIGURATION » (21 decembre 2026) : il menait
+// a l'ancien assistant `pages/onboarding.html`, supprime. L'accueil d'un nouvel
+// hote se montre une fois et ne se reprend pas (decision de Thierry,
+// spec-accueil-nouvel-hote.md).
 // Auto-suffisant (styles inline) : ne depend pas de style.css.
 import { supabase, getUser } from '/shared/supabase.js'
 import { estAppAndroid } from '/shared/app-android.js'
@@ -44,10 +48,12 @@ export async function renderOnboardingBanner() {
 
   let banner = null
   try {
-    // 1) Onboarding non termine -> priorite absolue.
+    // 1) Le parcours d'accueil : seul un parcours TERMINE ouvre l'incitation.
+    //    Depuis le lot « accueil nouvel hote », aucun nouveau compte ne le
+    //    termine (docs/specs/spec-accueil-nouvel-hote.md §8).
     const { data: ob } = await supabase
       .from('onboarding_state')
-      .select('completed, data')
+      .select('completed')
       .eq('user_id', user.id)
       .maybeSingle()
 
@@ -62,18 +68,12 @@ export async function renderOnboardingBanner() {
       isBeta = acct?.is_beta === true
     } catch (e) { /* table absente : non-beta */ }
 
-    if (ob && !ob.completed) {
-      const step = (ob.data && ob.data.resume_label) ? ' — ' + ob.data.resume_label : ''
-      banner = {
-        text: 'Finalisez la configuration de votre compte' + step,
-        cta: 'Reprendre', href: '/pages/onboarding.html'
-      }
-    } else if (ob && ob.completed && !isBeta && !enApplication) {
+    if (ob && ob.completed && !isBeta && !enApplication) {
       // 2) Onboarding fini, hors beta, pas d'abonnement actif -> incitation abonnement.
       //    Beta : aucune incitation au paiement.
       //    ⚠ Application Android : aucune non plus (PWA lot 5, Q3). « Voir les
       //    offres » est un appel à acheter, et l'application ne vend rien
-      //    (shared/app-android.js). Le bandeau d'onboarding, lui, reste.
+      //    (shared/app-android.js).
       const { data: gf } = await supabase
         .from('subscriptions')
         .select('status')

@@ -644,7 +644,8 @@ Dit plutôt que deviné :
 - les hauteurs de ligne réelles au rendu (seules les déclarations ont été lues) ;
 - les rapports de contraste (aucun calcul fait ; la seule échelle qui déclare
   son texte est celle de §3 bis) ;
-- `pages/onboarding.html`, `apps/sms/*`, `apps/menages/prestataires.html` et
-  les écrans antérieurs non cités ;
+- l'ancien assistant d'accueil (supprimé le 21 décembre 2026,
+  `docs/specs/spec-accueil-nouvel-hote.md`), `apps/sms/*`,
+  `apps/menages/prestataires.html` et les écrans antérieurs non cités ;
 - la barre du bas mobile (`.bottombar`) au-delà de `display: none` au-dessus de
   899 px et du jeton `--fs-nav-mobile`.

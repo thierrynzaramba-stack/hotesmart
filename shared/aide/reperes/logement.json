@@ -1,0 +1,9 @@
+{
+  "ecran": "logement",
+  "reperes": [
+    {
+      "id": "logement.relier",
+      "libelle": "le bouton « Connecter mes plateformes », dans le bloc « Où il est en vente »"
+    }
+  ]
+}

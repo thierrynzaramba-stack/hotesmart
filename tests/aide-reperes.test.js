@@ -64,8 +64,10 @@ test('la collision du 20 décembre 2026 est soldée : les infobulles de Réglage
   assert.ok(/content:\s*attr\(data-infobulle\)/.test(html), 'la feuille lit data-infobulle')
   assert.equal((html.match(/data-infobulle="\$\{/g) || []).length, 2, 'les deux infobulles posent data-infobulle')
   assert.ok(!/data-aide/.test(html), 'plus aucun data-aide dans Réglages')
+  // ⚠ SANS VALEUR seulement : la fiche porte depuis le 21 décembre 2026 un vrai
+  // repère, `logement.relier` (spec-accueil-nouvel-hote.md).
   const fiche = fs.readFileSync(path.join(racine, 'shared/logement-fiche.js'), 'utf8')
-  assert.ok(!/data-aide/.test(fiche), 'le data-aide sans valeur de la fiche logement est retiré')
+  assert.ok(!/data-aide(?!(-cle)?=")/.test(fiche), 'le data-aide sans valeur de la fiche logement est retiré')
 })
 
 // ─── Les règles, une par une, sur des fixtures ──────────────────────────────

@@ -815,7 +815,7 @@ function renderBandeaux () {
     vide.innerHTML = beds.length
       ? `<p class="muted">${esc(t('cal.empty_beds24'))}</p>`
       : (peutEcrire('reservations') && !etat.lectureSeule
-        ? `<p class="muted">${esc(t('cal.empty_owner'))}</p><a class="btn btn--primary" href="/pages/onboarding.html">${esc(t('cal.connect'))}</a>`
+        ? `<p class="muted">${esc(t('cal.empty_owner'))}</p><a class="btn btn--primary" href="/logements/nouveau">${esc(t('cal.connect'))}</a>`
         : `<p class="muted">${esc(t('cal.empty_member'))}</p>`)
   }
 }

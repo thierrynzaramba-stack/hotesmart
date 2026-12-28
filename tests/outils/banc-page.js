@@ -104,10 +104,18 @@ function evaluerModule (w, rel, deps = {}) {
  * @param o.session     session (défaut : une session de titulaire)
  * @param o.injecter(w, journal, supabase) → symboles des `import` de la page
  * @param o.confirmer   réponse de `confirm` (vrai par défaut)
+ * @param o.suivreNavigations  enregistre la DESTINATION des départs écrits
+ *                     `window.location.replace(…)` et `window.location.href = …`
+ *                     dans `journal.destinations` (en plus de les compter dans
+ *                     `journal.navigations`). jsdom ne dit pas où une
+ *                     navigation allait ; compter un départ sans sa cible
+ *                     laisse passer un renvoi vers la mauvaise page (review 2
+ *                     du lot accueil, constat 5). Option : les autres bancs ne
+ *                     changent pas.
  */
 async function monterPage (rel, o = {}) {
   const html = lire(rel)
-  const journal = { fetch: [], supabase: [], auth: [], confirmations: [], erreurs: [], navigations: [] }
+  const journal = { fetch: [], supabase: [], auth: [], confirmations: [], erreurs: [], navigations: [], destinations: [] }
   const console_ = new VirtualConsole()
   console_.on('jsdomError', (e) => {
     if (/navigation/i.test(String(e && e.message))) journal.navigations.push(String(e.message))
@@ -182,11 +190,20 @@ async function monterPage (rel, o = {}) {
   const injectes = o.injecter ? o.injecter(w, journal, supabase) : {}
   Object.assign(w, injectes)
 
+  // Le départ enregistré : la destination, et le même compte que jsdom.
+  const partir = (u) => { journal.destinations.push(String(u)); journal.navigations.push('navigation vers ' + String(u)) }
+  w.__bancNav = { replace: partir, set href (u) { partir(u) } }
+
   w.__amorces = []
   for (const m of modules) {
     // Le corps tel quel, dans une fonction async (anciennes pages : `await` au
     // niveau du module). L'amorce `init().catch(...)` est attendue elle aussi.
-    const code = sansImports(m).replace(/^init\(\)\.catch\(/m, 'await init().catch(')
+    let code = sansImports(m).replace(/^init\(\)\.catch\(/m, 'await init().catch(')
+    if (o.suivreNavigations) {
+      code = code
+        .replace(/window\.location\.replace\(/g, 'window.__bancNav.replace(')
+        .replace(/window\.location\.href\s*=(?!=)/g, 'window.__bancNav.href =')
+    }
     w.eval(`window.__amorces.push((async () => {\n${code}\n})().catch(e => { window.__erreurBanc = e }))`)
   }
   // Borné : une page dont la garde ne se résout jamais (compte partagé) ne

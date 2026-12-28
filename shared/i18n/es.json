@@ -4211,5 +4211,10 @@
   "directe.sources_cartes": "Tarjetas regalo",
   "directe.sources_montant": "Importe",
   "directe.sources_total": "Total",
-  "directe.sources_note": "Reservas: la parte pagada con tarjeta bancaria (la parte pagada con tarjeta regalo ya se cuenta al vender la tarjeta). Las ventas anteriores al 27 de diciembre de 2026 aparecen como «Direct / inconnu»."
+  "directe.sources_note": "Reservas: la parte pagada con tarjeta bancaria (la parte pagada con tarjeta regalo ya se cuenta al vender la tarjeta). Las ventas anteriores al 27 de diciembre de 2026 aparecen como «Direct / inconnu».",
+  "nouveau.bienvenue_titre": "Bienvenido a HôteSmart",
+  "nouveau.bienvenue_texte": "Empiece creando su alojamiento: bastan dos minutos. Después lo vinculará con Airbnb o Booking.com, para que sus reservas, su calendario y sus mensajes lleguen a HôteSmart.",
+  "nouveau.plus_tard": "Más tarde",
+  "nouveau.cree_relier": "Alojamiento creado. Vincúlelo ahora con Airbnb o Booking.com…",
+  "fiche.relier_invite": "Siguiente paso: vincule este alojamiento con Airbnb o Booking.com. Sus reservas, su calendario y sus mensajes llegarán entonces a HôteSmart."
 }

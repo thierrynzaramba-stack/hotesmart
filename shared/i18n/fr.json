@@ -4211,5 +4211,10 @@
   "directe.sources_cartes": "Cartes cadeaux",
   "directe.sources_montant": "Montant",
   "directe.sources_total": "Total",
-  "directe.sources_note": "Réservations : part payée par carte bancaire (la part payée par carte cadeau est déjà comptée à la vente de la carte). Les ventes d’avant le 27 décembre 2026 apparaissent en « Direct / inconnu »."
+  "directe.sources_note": "Réservations : part payée par carte bancaire (la part payée par carte cadeau est déjà comptée à la vente de la carte). Les ventes d’avant le 27 décembre 2026 apparaissent en « Direct / inconnu ».",
+  "nouveau.bienvenue_titre": "Bienvenue sur HôteSmart",
+  "nouveau.bienvenue_texte": "Commencez par créer votre logement : deux minutes suffisent. Vous le relierez ensuite à Airbnb ou Booking.com, pour que vos réservations, votre calendrier et vos messages arrivent dans HôteSmart.",
+  "nouveau.plus_tard": "Plus tard",
+  "nouveau.cree_relier": "Logement créé. Reliez-le maintenant à Airbnb ou Booking.com…",
+  "fiche.relier_invite": "Étape suivante : reliez ce logement à Airbnb ou Booking.com. Vos réservations, votre calendrier et vos messages arriveront ensuite dans HôteSmart."
 }

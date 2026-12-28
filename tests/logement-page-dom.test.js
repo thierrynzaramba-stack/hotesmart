@@ -109,7 +109,7 @@ function monter ({ reponse = null, erreur = null, peutEcrireReglages = true, che
   const contexte = {
     window, document: window.document, location: window.location,
     I18n, api, logger: { error: () => {}, info: () => {} },
-    Date, decodeURIComponent, Number, Intl, String, JSON, setTimeout,
+    Date, decodeURIComponent, Number, Intl, String, JSON, setTimeout, URLSearchParams,
     ficheHtml: M.ficheHtml, etatHtml: M.etatHtml, etatDeLaPage: M.etatDeLaPage,
     accueilHtml: M.accueilHtml, enregistrerInfo: A.enregistrerInfo,
     etatBoutonHeure: A.etatBoutonHeure, cleRefusInfo: A.cleRefusInfo,
@@ -141,6 +141,8 @@ function monter ({ reponse = null, erreur = null, peutEcrireReglages = true, che
     ${ligneDeLaPage(/^let enVol = .*$/m, 'le verrou enVol')}
     ${ligneDeLaPage(/^let accueilEnEdition = .*$/m, 'l info en cours d écriture')}
     ${ligneDeLaPage(/^let accueilEnVol = .*$/m, 'le verrou de l accueil')}
+    ${ligneDeLaPage(/^const RELIER = .*$/m, 'l arrivée depuis la création du premier logement')}
+    ${ligneDeLaPage(/^let relierMontre = .*$/m, 'le retour sur « Relier », une seule fois')}
     ${fonctionDeLaPage('peindreAccueil')}
     ${fonctionDeLaPage('erreurAccueil')}
     ${fonctionDeLaPage('enregistrerAccueil')}
@@ -1376,3 +1378,50 @@ test('LE TEST QUI COMPTE : un refus d heure dit sa cause, la saisie reste, le bo
   await ctx.__enregistrerAccueil('checkin')
   assert.equal(doc.querySelector('[data-bind="accueil-erreur"]').textContent, '[fiche.accueil_echec]')
 })
+
+// ═══════════════════════════════════════════════════════════════════════════
+// L'arrivée depuis la création du premier logement (`?relier=1`)
+// spec-accueil-nouvel-hote.md ; review 2 du lot, constat 3 : la fiche MONTÉE,
+// pas seulement son source lu.
+// ═══════════════════════════════════════════════════════════════════════════
+
+test('LE TEST QUI COMPTE : `?relier=1` amène l écran sur « Connecter mes plateformes », une seule fois, bouton en main', async () => {
+  const { doc, window, ctx } = monter({ chemin: '/logements/b1?relier=1', reponse: fiche({ canaux: [] }) })
+  const defilements = []
+  window.HTMLElement.prototype.scrollIntoView = function (o) { defilements.push([this.getAttribute('data-bind'), o && o.block]) }
+  await ctx.__charger()
+  const bouton = doc.querySelector('[data-bind="connecter"]')
+  assert.ok(doc.querySelector('[data-bind="relier-invite"]'), 'la phrase de l étape suivante')
+  assert.ok(bouton && bouton.classList.contains('btn--primary'), 'le lien passe en bouton principal')
+  assert.deepEqual(defilements, [['connecter', 'center']])
+  assert.equal(doc.activeElement, bouton, 'le focus va sur le bouton')
+  // La fiche se relit après chaque enregistrement : l'écran n'y revient pas.
+  await ctx.__charger()
+  assert.equal(defilements.length, 1, 'une seule fois')
+})
+
+test('LE TEST QUI COMPTE : un défilement qui lève ne fait pas tomber la fiche en panne', async () => {
+  // jsdom n'a pas `scrollIntoView` : l'appel LÈVE, comme le ferait un
+  // navigateur qui ne le connaît pas. La fiche doit rester affichée.
+  const { doc, window, ctx } = monter({ chemin: '/logements/b1?relier=1', reponse: fiche({ canaux: [] }) })
+  assert.equal(typeof window.HTMLElement.prototype.scrollIntoView, 'undefined', 'le banc suppose un jsdom sans scrollIntoView')
+  await ctx.__charger()
+  assert.equal(doc.querySelector('[data-bind="etat"]').hidden, true, 'l état de panne ne remplace pas la fiche')
+  assert.ok(doc.querySelector('[data-bind="connecter"]'), 'la fiche est là')
+  assert.equal(doc.activeElement, doc.querySelector('[data-bind="connecter"]'), 'le focus passe quand même')
+})
+
+test('sans `?relier=1`, ou pour un logement déjà relié, ou sans le droit : l écran ne bouge pas', async () => {
+  for (const [chemin, f, droit] of [
+    ['/logements/b1', fiche({ canaux: [] }), true],
+    ['/logements/b1?relier=1', fiche(), true],
+    ['/logements/b1?relier=1', fiche({ canaux: [] }), false]
+  ]) {
+    const { window, ctx } = monter({ chemin, reponse: f, peutEcrireReglages: droit })
+    let n = 0
+    window.HTMLElement.prototype.scrollIntoView = function () { n++ }
+    await ctx.__charger()
+    assert.equal(n, 0, chemin + ' droit=' + droit)
+  }
+})
+

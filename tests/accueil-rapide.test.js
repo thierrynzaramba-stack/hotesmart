@@ -500,7 +500,7 @@ test('LE TEST QUI COMPTE : la DECISION d onboarding attend les deux resultats', 
   assert.deepEqual(r.redirections, [], 'un membre invite ailleurs est envoye dans l assistant')
 })
 
-test('premier login : l assistant est force une fois (le cas nominal tient)', async () => {
+test('premier login : l accueil d un nouvel hote est force une fois (le cas nominal tient)', async () => {
   // ⚠ TEST DE NON-REGRESSION, vert contre origin/main comme contre 5655e78 : il
   // existe pour que le durcissement d'`etatConnu` juste en dessous ne se paie
   // pas en supprimant le forcage pour tout le monde.
@@ -509,8 +509,33 @@ test('premier login : l assistant est force une fois (le cas nominal tient)', as
     onboarding: Promise.resolve({ data: null, error: null })
   })
   assert.strictEqual(await r.promesse, null)
-  assert.deepEqual(r.redirections, ['/pages/onboarding.html'])
+  // ⚠ VERS LA CREATION DU PREMIER LOGEMENT depuis le 21 decembre 2026
+  // (spec-accueil-nouvel-hote.md) : l'ancien assistant est supprime.
+  assert.deepEqual(r.redirections, ['/logements/nouveau?bienvenue=1'])
   assert.ok(r.appels.includes('onboarding:insert'), 'la ligne onboarding_state n est plus creee au 1er login')
+})
+
+test('LE TEST QUI COMPTE : sur l accueil d un nouvel hote, la garde ne renvoie pas (pas de boucle)', async () => {
+  // Review du lot accueil, constat 6 : le test de source ne suffit pas, il
+  // faut l'EXECUTION. Sur la page d'accueil elle-meme, l'etat est encore
+  // « jamais commence » (la page ne l'a pas encore note) : sans l'exception,
+  // la garde la rechargerait en boucle. Les deux formes du chemin comptent :
+  // l'URL propre et le fichier.
+  for (const pathname of ['/logements/nouveau', '/pages/logement-nouveau.html']) {
+    const r = lancerRequireAuth({
+      contexte: Promise.resolve({ comptes: [{ user_id: 'u1' }] }),
+      onboarding: Promise.resolve({ data: { current_step: 0, completed: false }, error: null })
+    }, { pathname, search: '?bienvenue=1' })
+    await r.promesse
+    assert.deepEqual(r.redirections, [], `${pathname} : la garde renvoie l hote vers la page ou il est deja`)
+  }
+  // Et ailleurs, le meme etat renvoie bien : l'exception ne vaut que la.
+  const ailleurs = lancerRequireAuth({
+    contexte: Promise.resolve({ comptes: [{ user_id: 'u1' }] }),
+    onboarding: Promise.resolve({ data: { current_step: 0, completed: false }, error: null })
+  }, { pathname: '/logements' })
+  await ailleurs.promesse
+  assert.deepEqual(ailleurs.redirections, ['/logements/nouveau?bienvenue=1'])
 })
 
 test('LE TEST QUI COMPTE : une lecture onboarding en ECHEC ne force pas l assistant', async () => {
