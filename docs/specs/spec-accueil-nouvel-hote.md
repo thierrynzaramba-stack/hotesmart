@@ -188,7 +188,7 @@ Rapport recopié mot pour mot dans la trace. **0 constat de sécurité, 0 défau
 | 3. Défilement et focus dans le `try` du rendu : s'ils lèvent, la fiche tombe en panne ; chemin tenu par un test de source seul | corrigé : chacun dans son `try` ; fiche montée avec `?relier=1` dans `logement-page-dom` |
 | 4. `accueillir()` lit `enVol`, déclaré plus bas | corrigé : déclaré avant l'appel |
 | 5. Deux redirections comptées sans leur destination | corrigé : le banc enregistre la destination (option `suivreNavigations`), tests sur `/pages/aujourdhui`, `/logements/b-1?relier=1`, `/logements` |
-| 6. Préexistant : sur panne de la liste des comptes, un membre peut être envoyé sur l'accueil | non corrigé ici (module partagé `shared/compte-courant.js`, hors du lot) : dette à numéroter par le chef de file |
+| 6. Préexistant : sur panne de la liste des comptes, un membre peut être envoyé sur l'accueil | non corrigé ici (module partagé `shared/compte-courant.js`, hors du lot) : **dette 221** |
 | Remarque : état vide de l'ancienne page `pages/biens.html` | sans suite : page plus liée nulle part |
 
 **Contre-épreuve** (`git archive bd369f1f`, tests et banc nouveaux copiés) :

@@ -189,7 +189,7 @@ Aucune modification, aucun commit, aucun changement de branche dans l'arbre.
 | 3 | défilement et focus dans le `try` du rendu | **corrigé** : chacun dans son `try`. Fiche montée avec `?relier=1` dans `tests/logement-page-dom.test.js` (défilement unique, focus, défilement qui lève, sans paramètre, déjà relié, sans droit) |
 | 4 | `enVol` lu avant sa déclaration | **corrigé** : déclaré avant `accueillir()`. Test d'ordre |
 | 5 | redirections comptées sans destination | **corrigé** : option `suivreNavigations` du banc (`tests/outils/banc-page.js`), destinations vérifiées |
-| 6 | préexistant : membre envoyé sur l'accueil sur panne de la liste des comptes | **non corrigé dans ce lot** (module partagé hors plage) : dette, numéro demandé au chef de file |
+| 6 | préexistant : membre envoyé sur l'accueil sur panne de la liste des comptes | **non corrigé dans ce lot** (module partagé hors plage) : **dette 221** |
 | — | remarque : `pages/biens.html`, état vide | sans suite (page plus liée) |
 | — | non vérifié : invité qui valide son e-mail avant d'accepter l'invitation | comportement inchangé par le lot (l'ancien assistant le recevait de même) ; à essayer en recette si possible |
 
