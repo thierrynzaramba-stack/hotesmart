@@ -187,3 +187,9 @@ alter table public.controle_tirages
   add constraint controle_tirages_titre_check
   check (titre is null
     or char_length(titre) between 1 and 60);
+
+-- ── 4. L'API relit le schema ─────────────────
+-- Recette du 28 decembre 2026 sur staging : la
+-- table existait pour Postgres, pas pour l'API
+-- (PGRST205), donc toute fiche repondait 503.
+notify pgrst, 'reload schema';
