@@ -22,6 +22,7 @@
 const crypto = require('crypto')
 const { createClient } = require('@supabase/supabase-js')
 const { requirePermission, posterEnTetesPrives } = require('../lib/require-permission')
+const { lireBilan } = require('../lib/provenance')
 const { compterRequetes, requetesJusquIci } = require('../lib/compte-requetes')
 const { raisonNonVendable } = require('../lib/moteur-reservation')
 const { POLITIQUES } = require('../lib/email-voyageur')
@@ -117,6 +118,28 @@ async function gerer (req, res, t0) {
 
   const body = req.method === 'GET' ? {} : corps(req)
   if (!body) return res.status(400).json({ error: 'corps_illisible' })
+
+  // ─── Ventes par source (lot du 27 decembre 2026) ───────────────────────────
+  // Lu SUR UN GESTE (jamais au chargement : tests/budget-ecran.test.js), pour UN
+  // compte et une periode bornee (400 jours au plus). Une requete : l'agregat
+  // SQL `ventes_par_source`, indexe. ⚠ TITULAIRE SEUL : un membre delegue
+  // limite a certains biens verrait les ventes de tout le compte (l'agregat
+  // n'est pas borne aux biens) ; la delegation se levera avec ce bornage.
+  if (req.method === 'GET' && req.query.vue === 'sources') {
+    const garde = await requirePermission(req, res, { domaine: 'reservations', niveau: 'read' })
+    if (!garde.ok) return
+    if (garde.userId !== garde.accountUserId) return res.status(403).json({ error: 'titulaire_uniquement' })
+    try {
+      const b = await lireBilan(supabase, { compte: garde.accountUserId, debut: String(req.query.debut || ''), fin: String(req.query.fin || '') })
+      if (!b.ok && b.raison === 'periode_invalide') return res.status(400).json({ error: 'periode_invalide' })
+      if (!b.ok) throw new Error(b.raison)
+      res.setHeader('Server-Timing', `db;desc="1 req";dur=${Date.now() - t0}`)
+      return res.status(200).json({ debut: b.debut, fin: b.fin, lignes: b.lignes })
+    } catch (e) {
+      console.error('[booking-links] ventes par source', e.message)
+      return res.status(500).json({ error: 'indisponible' })
+    }
+  }
 
   // ─── Liste : tous les biens du compte, avec leurs liens ────────────────────
   if (req.method === 'GET' && !req.query.bien) {

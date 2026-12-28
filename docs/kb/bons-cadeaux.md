@@ -481,3 +481,5 @@ voyageurs (D2).
    français. Sans effet aujourd'hui (l'offre « Rien que nous deux » porte
    `site` dans les trois langues). À traiter avec l'écran des offres (lot C) —
    review du lot A1-bis, constat 5.
+
+> **Provenance des ventes (27 décembre 2026)** : voir `docs/kb/provenance-ventes.md`. Le webhook écrit `gift_cards.provenance` (metadata `prov_*`, re-nettoyées) après la création, une fois ; l'e-mail « Carte cadeau vendue » affiche le libellé lisible (`libelleProvenance`, contenu.js), sinon `source`.

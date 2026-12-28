@@ -214,6 +214,7 @@ export function monter (o) {
       return
     }
     if (b.dataset.voir) { ouvrir(b.dataset.voir); return }
+    if (b.hasAttribute('data-sources-afficher')) { await afficherSources(); return }
     if (b.dataset.revoquer) {
       if (!confirmer(t('directe.confirmer_revoquer'))) return
       await envoyer('PATCH', bienDe(b), { id: b.dataset.revoquer, active: false }, 'directe.revoque')
@@ -226,6 +227,23 @@ export function monter (o) {
       await envoyer('POST', id, { label: label ? label.value : '', coefficient: coef ? coef.value : '100' }, 'directe.cree')
     }
   })
+
+  // ─── Ventes par source (lot du 27 decembre 2026) ───────────────────────────
+  // Sur un geste seulement. Les montants sont en centimes, affiches au centime
+  // pres dans la devise de la ligne. Le libelle du canal vient du serveur.
+  const zoneSources = racine.querySelector('[data-bind="sources-resultat"]')
+  async function afficherSources () {
+    if (!zoneSources || !api.sources) return
+    const choix = (racine.querySelector('[data-sources-periode]') || {}).value || '90'
+    const { debut, fin } = periodeDe(choix, new Date())
+    zoneSources.textContent = t('common.loading')
+    let d
+    try { d = await api.sources(debut, fin) } catch (e) {
+      zoneSources.textContent = t('directe.sources_erreur')
+      return
+    }
+    zoneSources.innerHTML = tableauSources(d && d.lignes, { t, esc })
+  }
 
   racine.addEventListener('change', async (ev) => {
     const el = ev.target
@@ -242,6 +260,41 @@ export function monter (o) {
   })
 
   return { charger, pret: charger() }
+}
+
+// La periode choisie, en jours calendaires locaux, bornes incluses.
+export function periodeDe (choix, maintenant) {
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const fin = new Date(maintenant.getFullYear(), maintenant.getMonth(), maintenant.getDate())
+  let debut
+  if (choix === 'annee') debut = new Date(fin.getFullYear(), 0, 1)
+  else {
+    const n = [30, 90, 365].includes(Number(choix)) ? Number(choix) : 90
+    debut = new Date(fin); debut.setDate(debut.getDate() - (n - 1))
+  }
+  return { debut: iso(debut), fin: iso(fin) }
+}
+
+// Le tableau : canal (et campagne), reservations, cartes cadeaux, total.
+export function tableauSources (lignes, { t, esc }) {
+  const l = Array.isArray(lignes) ? lignes : []
+  if (!l.length) return `<p class="muted">${esc(t('directe.sources_vide'))}</p>`
+  const argent = (c, dev) => {
+    try { return new Intl.NumberFormat(document.documentElement.lang || 'fr', { style: 'currency', currency: dev || 'EUR' }).format((Number(c) || 0) / 100) } catch { return ((Number(c) || 0) / 100).toFixed(2) + ' ' + (dev || 'EUR') }
+  }
+  const rangs = l.map(r => `<tr>
+      <th scope="row">${esc(r.canal)}${r.campagne ? ` <span class="muted">(${esc(r.campagne)})</span>` : ''}</th>
+      <td>${esc(String(r.reservations || 0))}</td><td>${esc(argent(r.reservations_cents, r.devise))}</td>
+      <td>${esc(String(r.cartes || 0))}</td><td>${esc(argent(r.cartes_cents, r.devise))}</td>
+      <td><strong>${esc(argent((r.reservations_cents || 0) + (r.cartes_cents || 0), r.devise))}</strong></td>
+    </tr>`).join('')
+  return `<div class="rd-sources__table"><table>
+    <thead><tr><th scope="col">${esc(t('directe.sources_canal'))}</th>
+      <th scope="col">${esc(t('directe.sources_resas'))}</th><th scope="col">${esc(t('directe.sources_montant'))}</th>
+      <th scope="col">${esc(t('directe.sources_cartes'))}</th><th scope="col">${esc(t('directe.sources_montant'))}</th>
+      <th scope="col">${esc(t('directe.sources_total'))}</th></tr></thead>
+    <tbody>${rangs}</tbody></table></div>
+    <p class="muted rd-sources__note">${esc(t('directe.sources_note'))}</p>`
 }
 
 // Les identifiants sont des UUID : rien à échapper dans un sélecteur

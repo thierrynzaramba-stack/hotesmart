@@ -2556,6 +2556,14 @@ select.avp-prop { padding-inline-end: 10px; cursor: pointer; }
 .rd-entete .h1 { margin: 0; }
 .rd-entete p { margin: 4px 0 0; }
 .rd-etat { margin: 0; padding: var(--gap-l) 0; text-align: center; color: var(--muted); }
+.rd-sources { margin-top: var(--gap-l); }
+.rd-sources .h2 { margin: 0; }
+.rd-sources__barre { display: flex; flex-wrap: wrap; gap: var(--gap-s); margin: var(--gap-m) 0; }
+.rd-sources__table { overflow-x: auto; }
+.rd-sources__table table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
+.rd-sources__table th, .rd-sources__table td { padding: 8px 6px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+.rd-sources__table th[scope="row"], .rd-sources__table thead th:first-child { text-align: left; white-space: normal; }
+.rd-sources__note { margin: var(--gap-s) 0 0; font-size: var(--fs-small); }
 /* Le message suit l'écran : un coefficient changé en bas d'une longue page ne
    doit pas répondre hors champ (constat de revue de l'ancienne page). */
 .rd-message { position: sticky; top: var(--gap-s); z-index: 5; margin: 0; padding: 10px 14px; border-radius: var(--radius-tile); font-size: var(--fs-small); border: 1px solid var(--border); background: var(--surface); }
