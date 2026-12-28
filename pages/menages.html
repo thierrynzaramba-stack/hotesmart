@@ -926,7 +926,7 @@ function htmlControleMenage (m) {
   else if (!c.blocs.length) corps = `<p class="caption muted" style="margin: 0">${esc(t('menages.controle.attendu'))}</p>`
   else {
     corps = c.blocs.map(b => `<div class="men-ctl__bloc">
-      <p class="men-ctl__titre"><b>${esc(titreBloc(b.rubrique))}</b> · <span class="caption muted">${esc(b.rendu
+      <p class="men-ctl__titre"><b>${esc(b.titre || titreBloc(b.rubrique))}</b> · <span class="caption muted">${esc(b.rendu
         ? t('menages.controle.rendu_le', { quand: heureIntl(b.rendu_le) }) : t('menages.controle.attendu'))}</span></p>
       ${b.lignes.length ? `<ul class="men-ctl__lignes">${b.lignes.map(htmlLigneControle).join('')}</ul>` : ''}
     </div>`).join('')
@@ -1299,7 +1299,7 @@ function texteRefusFiche (e) {
   if (code === 'titre_trop_long') return t('menages.fiches.bloc.refus.titre_trop_long')
   if (code === 'trop_de_blocs') return t('menages.fiches.bloc.refus.trop_de_blocs')
   // Un bloc supprimé ailleurs (un autre onglet) : relire, pas réessayer.
-  if (code === 'bloc_introuvable') return t('menages.fiches.refus.conflit')
+  if (code === 'bloc_introuvable') return t('menages.fiches.bloc.refus.supprime')
   return t('menages.fiches.erreur')
 }
 

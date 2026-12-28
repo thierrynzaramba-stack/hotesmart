@@ -1175,6 +1175,7 @@
   "menages.fiches.bloc.refus.titre_vide": "Un bloc a besoin d’un titre.",
   "menages.fiches.bloc.refus.titre_trop_long": "Titre trop long : 60 caractères au plus.",
   "menages.fiches.bloc.refus.trop_de_blocs": "8 blocs ajoutés au plus par logement.",
+  "menages.fiches.bloc.refus.supprime": "Ce bloc a été supprimé : rouvrez la fiche.",
   "menages.fiches.a_remplir": "À remplir",
   "menages.fiches.pas_de_code": "N’écrivez pas de code ici.",
   "menages.fiches.ajouter_photo": "Ajouter une photo",

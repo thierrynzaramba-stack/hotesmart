@@ -945,7 +945,7 @@ const MESSAGE_REFUS_FICHE = {
   titre_vide: 'Un bloc a besoin d’un titre',
   titre_trop_long: `Titre trop long (${fiche.TITRE_BLOC_MAX} caractères au plus)`,
   trop_de_blocs: `${fiche.BLOCS_MAX} blocs ajoutés au plus par logement`,
-  bloc_introuvable: 'Bloc introuvable : rechargez la fiche'
+  bloc_introuvable: 'Ce bloc a été supprimé : rouvrez la fiche'
 }
 function repondreFiche (res, r, corps) {
   if (r.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
@@ -1074,7 +1074,7 @@ const ACTIONS_CONTROLE = ['controle_frequence', 'controle_etape', 'controle_poin
 const STATUT_REFUS_CONTROLE = {
   rubrique: 400, frequence: 400, forme: 400, etape: 400, point: 400, libelle_vide: 400,
   libelle_trop_long: 400, modele: 400, type: 400, taille: 413, trop_de_points: 409,
-  introuvable: 404, conflit: 409, sens: 400, menage: 400, bien: 404
+  introuvable: 404, conflit: 409, sens: 400, menage: 400, bien: 404, bloc_introuvable: 404
 }
 const MESSAGE_REFUS_CONTROLE = {
   rubrique: 'Rubrique inconnue',
@@ -1092,7 +1092,8 @@ const MESSAGE_REFUS_CONTROLE = {
   conflit: 'Le point a changé entre-temps : rechargez la fiche',
   sens: 'Sens invalide',
   menage: 'Ménage invalide',
-  bien: 'Logement introuvable'
+  bien: 'Logement introuvable',
+  bloc_introuvable: 'Ce bloc a été supprimé : rouvrez la fiche'
 }
 function repondreControle (res, r, corps) {
   if (r.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })

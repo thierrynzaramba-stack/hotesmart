@@ -1175,6 +1175,7 @@
   "menages.fiches.bloc.refus.titre_vide": "Un bloque necesita un título.",
   "menages.fiches.bloc.refus.titre_trop_long": "Título demasiado largo: 60 caracteres como máximo.",
   "menages.fiches.bloc.refus.trop_de_blocs": "8 bloques añadidos como máximo por alojamiento.",
+  "menages.fiches.bloc.refus.supprime": "Este bloque se eliminó: vuelva a abrir la ficha.",
   "menages.fiches.a_remplir": "Por completar",
   "menages.fiches.pas_de_code": "No escriba ningún código aquí.",
   "menages.fiches.ajouter_photo": "Añadir una foto",

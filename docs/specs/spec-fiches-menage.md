@@ -661,6 +661,12 @@ Règles techniques de 3a :
    un aller-retour. `lignesDuControle` et `lireReponses` ne lisent les titres
    des blocs que si un bloc ajouté est en jeu. Les octets d'un logement avec
    blocs ajoutés croissent avec leur contenu, comme pour les blocs fixes.
+   Avec des blocs ajoutés (review 1, constats 4, 6 et 8) : un ménage porte
+   jusqu'à 12 tirages, donc les lectures des tirages sont **paginées** ; les
+   titres se lisent **par identifiants** (jamais tout l'historique des blocs
+   supprimés) ; et le dernier contrôle de chaque bloc en fréquence de jours se
+   lit **en parallèle** pour un même ménage, au lieu de 12 allers-retours en
+   série.
 
 ---
 

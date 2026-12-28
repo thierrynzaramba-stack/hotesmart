@@ -840,3 +840,27 @@ test('BLOCS AJOUTÉS · un membre en LECTURE voit les blocs ajoutés, mais ni ti
     assert.equal(ctx.d.querySelector(sel), null, sel)
   }
 })
+
+test('BLOCS AJOUTÉS · LA FICHE DU MÉNAGE titre le contrôle rendu d’un bloc ajouté par le titre SERVI — volet Fiches fermé, bloc supprimé depuis compris — et en texte', async () => {
+  const { c, w } = await page()
+  const m = { bienId: LA_BULLE, bookingId: 'b1', date: '2026-12-26', controle: { etat: 'fait', pasFait: 0 } }
+  c.etat.ficheControle = { cle: c.cleControle(m), etat: 'ok', blocs: [
+    { rubrique: 'deroule', titre: null, rendu: true, rendu_le: '2026-12-26T11:00:00Z', lignes: [] },
+    { rubrique: 'bloc-b5b5b5b5-b5b5-4b5b-8b5b-b5b5b5b5b5b5', titre: 'Balcon <i>sud</i>', rendu: true, rendu_le: '2026-12-26T11:00:00Z', lignes: [] }] }
+  const div = w.document.createElement('div')
+  div.innerHTML = c.htmlControleMenage(m)
+  const titres = [...div.querySelectorAll('.men-ctl__titre b')]
+  assert.deepEqual(titres.map(b => b.textContent), ['menages.fiches.r.deroule', 'Balcon <i>sud</i>'])
+  assert.equal(titres[1].querySelector('i'), null)
+})
+
+test('BLOCS AJOUTÉS · REVIEW 1 · C5 · un bloc supprimé dans un autre onglet : l’écran dit « supprimé, rouvrez la fiche », pas « réessayez » ni « l’étape a changé »', async () => {
+  const ctx = await page({ ficheServeur: FICHE_BLOCS(), refusEcriture: { status: 404, code: 'bloc_introuvable' } })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await ouvrirBloc(ctx, BLOC_VITRES)
+  await taper(ctx.d.querySelector(`[data-fb-texte="${BLOC_VITRES}"]`), 'Texte')
+  await cliquer(ctx.d.querySelector(`[data-fb-enregistrer="${BLOC_VITRES}"]`))
+  const texte = ctx.d.querySelector('[data-bind="fiches-corps"]').textContent
+  assert.match(texte, /menages\.fiches\.bloc\.refus\.supprime/)
+  assert.doesNotMatch(texte, /menages\.fiches\.refus\.conflit|menages\.fiches\.erreur/)
+})

@@ -132,12 +132,16 @@ test('AJOUTER · deux onglets qui passent tous deux le compte : la BASE refuse l
 test('UN BLOC N’EXISTE QUE S’IL EST EN BASE : un `bloc-<uuid>` bien formé mais inconnu, d’un autre compte, d’un autre logement ou supprimé est refusé par les QUATRE writers, et rien n’est écrit', async () => {
   const b = base()
   const inconnu = R(crypto.randomUUID())
+  // Bien formé mais pas (ou plus) à ce logement : `bloc_introuvable`, que
+  // l'écran dit « supprimé, rouvrez » (review 1, constat 5) ; mal formé :
+  // `rubrique`.
   for (const rub of [inconnu, R(B_AUTRE), R(B_BIEN2), R(B_SUPPR), 'bloc-pas-un-uuid']) {
     const base4 = { userId: U, propertyId: BIEN, rubrique: rub, par: U }
-    assert.deepStrictEqual(await fiche.ecrireTexte(b.client, { ...base4, texte: 'x' }), { refus: 'rubrique' }, rub)
-    assert.deepStrictEqual(await fiche.ajouterEtape(b.client, { ...base4, texte: 'x', octets: JPEG }), { refus: 'rubrique' }, rub)
-    assert.deepStrictEqual(await controle.ecrireFrequence(b.client, { ...base4, frequence: 'chaque' }), { refus: 'rubrique' }, rub)
-    assert.deepStrictEqual(await controle.ajouterPoint(b.client, { ...base4, libelle: 'x', forme: 'photo', octets: JPEG }), { refus: 'rubrique' }, rub)
+    const refus = { refus: rub === 'bloc-pas-un-uuid' ? 'rubrique' : 'bloc_introuvable' }
+    assert.deepStrictEqual(await fiche.ecrireTexte(b.client, { ...base4, texte: 'x' }), refus, rub)
+    assert.deepStrictEqual(await fiche.ajouterEtape(b.client, { ...base4, texte: 'x', octets: JPEG }), refus, rub)
+    assert.deepStrictEqual(await controle.ecrireFrequence(b.client, { ...base4, frequence: 'chaque' }), refus, rub)
+    assert.deepStrictEqual(await controle.ajouterPoint(b.client, { ...base4, libelle: 'x', forme: 'photo', octets: JPEG }), refus, rub)
   }
   for (const t of ['menage_fiches', 'menage_fiche_etapes', 'controle_reglages', 'controle_lignes']) assert.strictEqual(ecritures(b, t).length, 0, t)
   assert.strictEqual(b.fichiers('menage-fiches').size + b.fichiers('menage-controles').size, 0, 'aucun fichier déposé')
@@ -209,7 +213,7 @@ test('SUPPRIMER : le bloc est MARQUÉ, son introduction, ses étapes et leurs ph
   // Plus rien n'est servi, et plus rien ne s'y écrit.
   const f = await fiche.lireFiche(b.client, { userId: U, propertyId: BIEN })
   assert.ok(!(R(B_VITRES) in f.rubriques))
-  assert.deepStrictEqual(await fiche.ecrireTexte(b.client, { ...base4, texte: 'Revenir' }), { refus: 'rubrique' })
+  assert.deepStrictEqual(await fiche.ecrireTexte(b.client, { ...base4, texte: 'Revenir' }), { refus: 'bloc_introuvable' })
   assert.deepStrictEqual(await controle.oublierBloc(b.client, { userId: U, propertyId: BIEN, rubrique: 'acces' }), { refus: 'rubrique' }, 'un bloc fixe ne s’oublie pas')
 })
 
@@ -305,6 +309,90 @@ test('PANNES : une lecture des blocs en panne rend une PANNE (fiche, contrôle, 
   b.panne('menage_fiche_blocs:select')
   assert.deepStrictEqual(await fiche.ecrireTexte(b.client, { userId: U, propertyId: BIEN, rubrique: R(B_VITRES), texte: 'x' }), { panne: true })
   assert.ok((await fiche.ecrireTexte(b.client, { userId: U, propertyId: BIEN, rubrique: 'acces', texte: 'x' })).ok, 'un bloc fixe ne relit rien')
+})
+
+// ─── Les correctifs de la review 1 ──────────────────────────────────────────
+// Un bloc SUPPRIMÉ dont des lignes ont survécu (effacement en échec, ou course
+// avec la suppression), et un tirage encore en attente sur lui.
+const L_RESTE = 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1'
+const E_RESTE = 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2'
+const L_DEROULE = 'c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3'
+function baseAvecReste () {
+  const b = base({
+    menage_fiche_etapes: [{ id: E_RESTE, user_id: U, property_id: BIEN, rubrique: R(B_SUPPR), texte: 'Balcon', chemin: 'balcon.jpg', ordre: 1, cree_le: '2026-12-20T10:00:00Z' }],
+    controle_lignes: [
+      { id: L_RESTE, user_id: U, property_id: BIEN, rubrique: R(B_SUPPR), source: 'point', libelle: 'Balcon balayé', forme: 'photo', modele_chemin: null, ordre: 1, cree_le: '2026-12-20T10:00:00Z' },
+      { id: L_DEROULE, user_id: U, property_id: BIEN, rubrique: 'deroule', source: 'point', libelle: 'Lit fait', forme: 'case', modele_chemin: null, ordre: 1, cree_le: '2026-12-20T10:00:00Z' }],
+    controle_tirages: [
+      { menage_id: M(1), rubrique: R(B_SUPPR), user_id: U, property_id: BIEN, jour: AUJ, demande: true, frequence: 'chaque', valide_le: null },
+      { menage_id: M(1), rubrique: 'deroule', user_id: U, property_id: BIEN, jour: AUJ, demande: true, frequence: 'chaque', valide_le: null },
+      ...['acces', 'equipements', 'mise_en_place', R(B_VITRES), R(B_FOUR)].map(r => ({ menage_id: M(1), rubrique: r, user_id: U, property_id: BIEN, jour: AUJ, demande: false, frequence: 'jamais', valide_le: null }))]
+  })
+  b.fichiers('menage-fiches').set('balcon.jpg', JPEG)
+  return b
+}
+
+test('REVIEW 1 · C1 · UN BLOC SUPPRIMÉ N’EST PLUS EXIGÉ : ni servi à la prestataire, ni demandé à la validation, ni photographiable — et son tirage se valide avec les autres (pas de « attendu » à jamais)', async () => {
+  const b = baseAvecReste()
+  const c = await controle.controleDuMenage(b.client, { userId: U, menage: menage(1), aujourdhui: AUJ })
+  assert.ok(c.ok)
+  assert.deepStrictEqual(c.blocs.map(x => x.rubrique), ['deroule'])
+  assert.deepStrictEqual(c.vides, [R(B_SUPPR)], 'l’appelant le validera vide')
+  assert.deepStrictEqual(await controle.photoReponse(b.client, { userId: U, menage: menage(1), ligneId: L_RESTE, octets: JPEG, providerId: 'p' }), { refus: 'non_demande' })
+  assert.strictEqual(b.fichiers('menage-controles').size, 0)
+  const v = await controle.validerControle(b.client, { userId: U, menage: menage(1), reponses: [{ ligne_id: L_DEROULE, reponse: 'fait' }], providerId: 'p' })
+  assert.ok(v.ok, JSON.stringify(v))
+  assert.deepStrictEqual(v.rubriques.sort(), ['deroule', R(B_SUPPR)].sort())
+  const e = await controle.etatsControles(b.client, { userId: U, menageIds: [M(1)] })
+  assert.deepStrictEqual(e.etats.get(M(1)), { etat: 'fait', pasFait: 0 })
+})
+
+test('REVIEW 1 · C2 · UNE ÉTAPE OU UN POINT RESTÉS D’UN BLOC SUPPRIMÉ ne se modifient plus (texte, photo, rang) et ne reçoivent aucun fichier ; la suppression, elle, nettoie toujours', async () => {
+  const b = baseAvecReste()
+  const base3 = { userId: U, propertyId: BIEN, par: U }
+  const introuvable = { refus: 'introuvable' }
+  assert.deepStrictEqual(await fiche.modifierEtape(b.client, { ...base3, etapeId: E_RESTE, texte: 'x' }), introuvable)
+  assert.deepStrictEqual(await fiche.photoEtape(b.client, { ...base3, etapeId: E_RESTE, octets: JPEG }), introuvable)
+  assert.deepStrictEqual(await fiche.retirerPhotoEtape(b.client, { ...base3, etapeId: E_RESTE }), introuvable)
+  assert.deepStrictEqual(await fiche.deplacerEtape(b.client, { ...base3, etapeId: E_RESTE, sens: 'bas' }), introuvable)
+  assert.deepStrictEqual(await controle.modifierPoint(b.client, { ...base3, pointId: L_RESTE, libelle: 'x', forme: 'case' }), introuvable)
+  assert.deepStrictEqual(await controle.photoPoint(b.client, { ...base3, pointId: L_RESTE, octets: JPEG }), introuvable)
+  assert.deepStrictEqual(await controle.deplacerPoint(b.client, { ...base3, pointId: L_RESTE, sens: 'bas' }), introuvable)
+  assert.deepStrictEqual([...b.fichiers('menage-fiches').keys()], ['balcon.jpg'], 'aucun fichier déposé, l’ancien intact')
+  assert.strictEqual(b.fichiers('menage-controles').size, 0)
+  assert.strictEqual(b.lignes('menage_fiche_etapes')[0].texte, 'Balcon')
+  assert.ok((await fiche.supprimerEtape(b.client, { ...base3, etapeId: E_RESTE })).ok)
+  assert.ok((await controle.supprimerPoint(b.client, { ...base3, pointId: L_RESTE })).ok)
+  assert.strictEqual(b.fichiers('menage-fiches').size, 0, 'la suppression emporte la photo restée')
+})
+
+test('REVIEW 1 · C4 · LES MARQUES DU PLANNING TIENNENT AU-DELÀ DE 1000 TIRAGES : 150 ménages à 12 blocs (1800 lignes), chacun garde son état', async () => {
+  const rubs = ['acces', 'deroule', 'equipements', 'mise_en_place', ...Array.from({ length: 8 }, (_, k) => `bloc-0000000${k}-0000-4000-8000-000000000000`)]
+  const ids = Array.from({ length: 150 }, (_, k) => `00000000-0000-4000-8000-${String(k).padStart(12, '0')}`)
+  const tirages = ids.flatMap(id => rubs.map(r => ({ menage_id: id, rubrique: r, user_id: U, property_id: BIEN, jour: AUJ, demande: true, frequence: 'chaque', valide_le: r === 'acces' ? null : '2026-12-28T10:00:00Z' })))
+  const b = base({ controle_tirages: tirages })
+  const e = await controle.etatsControles(b.client, { userId: U, menageIds: ids })
+  assert.ok(e.ok)
+  assert.strictEqual(e.etats.size, 150, 'aucun ménage perdu à la coupe des 1000 lignes')
+  assert.ok([...e.etats.values()].every(x => x.etat === 'attendu'), 'le bloc Accès, encore attendu, est vu partout')
+  const t = await controle.tirerControles(b.client, { userId: U, menages: ids.map(id => ({ id, property_id: BIEN, departure_date: AUJ })), aujourdhui: AUJ })
+  assert.ok(t.ok)
+  assert.ok(ids.every(id => Object.keys(t.tirages.get(id)).length === 12), 'la relecture des tirages ne tronque rien non plus')
+  assert.strictEqual(b.lignes('controle_tirages').length, 1800, 'et rien n’est retiré une seconde fois')
+})
+
+test('REVIEW 1 · C6 · DES CENTAINES DE BLOCS SUPPRIMÉS sur un logement ne font tomber ni le contrôle de la prestataire, ni l’historique de l’hôte : la lecture des titres est bornée aux blocs en jeu', async () => {
+  const supprimes = Array.from({ length: 600 }, (_, k) => bloc(`d0000000-0000-4000-8000-${String(k).padStart(12, '0')}`, 'Ancien ' + k, 10 + k, { supprime_le: '2026-12-01T10:00:00Z' }))
+  const b = base({
+    menage_fiche_blocs: [...BLOCS(), ...supprimes],
+    controle_reglages: [{ user_id: U, property_id: BIEN, rubrique: R(B_VITRES), frequence: 'chaque' }],
+    controle_lignes: [{ id: crypto.randomUUID(), user_id: U, property_id: BIEN, rubrique: R(B_VITRES), source: 'point', libelle: 'Pas de traces', forme: 'case', ordre: 1, cree_le: '2026-12-20T10:00:00Z' }]
+  })
+  const c = await controle.controleDuMenage(b.client, { userId: U, menage: menage(1), aujourdhui: AUJ })
+  assert.ok(c.ok, JSON.stringify(c))
+  assert.deepStrictEqual(c.blocs.map(x => x.titre), ['Vitres'])
+  const lecture = b.requetes.filter(r => r.table === 'menage_fiche_blocs' && r.filtres.some(f => f[0] === 'in' && f[1] === 'id'))
+  assert.ok(lecture.length >= 1, 'les titres se lisent par identifiants')
 })
 
 // ─── 2. La migration, sur un vrai Postgres ──────────────────────────────────
@@ -502,6 +590,21 @@ test('HÔTE · SUPPRIMER marque le bloc PUIS oublie son contrôle (réglage et l
   await h.handler(postH({ action: 'fiche_bloc_supprimer', property_id: BIEN, rubrique: R(B_VITRES) }), res)
   assert.deepStrictEqual([res.code, res.body.code], [404, 'bloc_introuvable'])
   assert.ok(!h.requetes.some(r => r.op === 'delete'))
+})
+
+test('HÔTE · REVIEW 1 · C5 · écrire dans un bloc SUPPRIMÉ dans un autre onglet : 404 `bloc_introuvable` (« rouvrez la fiche »), pour la fiche comme pour le contrôle — jamais un 400 « Rubrique inconnue »', async () => {
+  const h = hote({ repondre: (r) => r.table === 'menage_fiche_blocs' ? { data: null } : null })
+  for (const corps of [
+    { action: 'fiche_texte', rubrique: R(B_VITRES), texte: 'x' },
+    { action: 'fiche_etape_ajouter', rubrique: R(B_VITRES), texte: 'x' },
+    { action: 'controle_frequence', rubrique: R(B_VITRES), frequence: 'chaque' },
+    { action: 'controle_point_ajouter', rubrique: R(B_VITRES), libelle: 'x', forme: 'case' }]) {
+    const res = reponse()
+    await h.handler(postH({ ...corps, property_id: BIEN }), res)
+    assert.deepStrictEqual([res.code, res.body.code], [404, 'bloc_introuvable'], corps.action)
+    assert.match(res.body.error, /supprimé/)
+  }
+  assert.ok(!h.requetes.some(r => r.op !== 'select'))
 })
 
 test('HÔTE · la fiche porte ses blocs ajoutés (`blocs`), et leurs réglages de contrôle', async () => {

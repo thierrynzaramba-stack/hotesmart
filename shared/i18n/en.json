@@ -1175,6 +1175,7 @@
   "menages.fiches.bloc.refus.titre_vide": "A section needs a title.",
   "menages.fiches.bloc.refus.titre_trop_long": "Title too long: 60 characters at most.",
   "menages.fiches.bloc.refus.trop_de_blocs": "8 added sections at most per property.",
+  "menages.fiches.bloc.refus.supprime": "This section was deleted: reopen the sheet.",
   "menages.fiches.a_remplir": "To fill in",
   "menages.fiches.pas_de_code": "Do not write any code here.",
   "menages.fiches.ajouter_photo": "Add a photo",
