@@ -72,7 +72,7 @@ as $$
     and a.created_at >= (p_debut::timestamp at time zone 'Europe/Paris') - interval '1 day'
     and a.created_at < ((p_fin + 1)::timestamp at time zone 'Europe/Paris') + interval '1 day'
     and (a.created_at at time zone 'Europe/Paris')::date between p_debut and p_fin
-  group by 2, 3, 4, 5, 6, 9
+  group by 2, 3, 4, 5, 6, 10
   union all
   select 'carte'::text,
     g.provenance->>'utm_source', g.provenance->>'utm_medium', g.provenance->>'utm_campaign',

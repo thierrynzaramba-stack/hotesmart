@@ -268,3 +268,19 @@ test('la migration ferme l agregat au navigateur et borne la taille des colonnes
   assert.match(m, /a\.status = 'booked' and a\.cancelled_at is null/)
   assert.match(m, /g\.livemode is true/)
 })
+
+test('migration : le group by de ventes_par_source ne regroupe jamais sur un agregat (vecu staging, 28 dec. 2026)', () => {
+  const sql = require('fs').readFileSync(require('path').join(__dirname, '..', 'migrations', '2026-12-27-provenance-ventes.sql'), 'utf8')
+  const branches = sql.slice(sql.indexOf('as $$'), sql.lastIndexOf('$$')).split('union all')
+  assert.equal(branches.length, 2)
+  for (const b of branches) {
+    const cols = b.slice(b.indexOf('select') + 6, b.indexOf('from public.')).split(/,\s*\n/).join(',').split(/,(?![^(]*\))/)
+    const groupe = b.match(/group by ([\d, ]+)/)[1].split(',').map(Number)
+    assert.equal(cols.length, 10)
+    assert.ok(groupe.includes(10), 'la devise est regroupee')
+    cols.forEach((c, i) => {
+      const agregat = /\b(count|sum)\(/.test(c)
+      if (agregat) assert.ok(!groupe.includes(i + 1), `group by sur l'agregat ${i + 1} : ${c.trim()}`)
+    })
+  }
+})
