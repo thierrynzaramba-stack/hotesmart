@@ -1178,6 +1178,7 @@
   "menages.fiches.bloc.refus.titre_trop_long": "Title too long: 60 characters at most.",
   "menages.fiches.bloc.refus.trop_de_blocs": "8 added sections at most per property.",
   "menages.fiches.bloc.refus.supprime": "This section was deleted: reopen the sheet.",
+  "menages.fiches.bloc.refus.droit_periodique": "This block assigns a “Recurring” cleaning to a cleaner: you need the right to manage cleaners to delete it.",
   "menages.fiches.perio.titre": "Recurrence",
   "menages.fiches.perio.aide": "A recurring task leaves the regular cleaning: it comes back every X days, weeks or months.",
   "menages.fiches.perio.case": "Make this block a recurring task",

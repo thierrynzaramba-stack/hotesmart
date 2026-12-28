@@ -1027,6 +1027,16 @@ async function ecrireFiche (req, res, action) {
     return repondreFiche(res, r, { ok: true, ordre: r.ordre })
   }
   if (action === 'fiche_bloc_supprimer') {
+    // ⚠ UN BLOC « À PART » CONFIE DES MÉNAGES À QUELQU'UN (lot 3b ; review 1,
+    // C1) : le supprimer annule son ménage « Périodique » et prévient la
+    // prestataire. Comme décocher sa périodicité ou supprimer ce ménage, il
+    // faut le droit de confier — refusé AVANT que le bloc soit marqué.
+    const rp = await periodiques.reglageDuBloc(supabase, { userId: base.userId, propertyId: base.propertyId, rubrique: corps.rubrique })
+    if (!rp.ok) return res.status(503).json({ error: 'Service temporairement indisponible' })
+    if (rp.reglage && rp.reglage.actif && rp.reglage.mode === 'a_part' &&
+        !peutEcrire(g.contexte, 'prestataires', { ref: g.ref })) {
+      return res.status(403).json({ error: MESSAGE_REFUS_PERIODIQUE.droit, code: 'droit' })
+    }
     // Le bloc est MARQUÉ d'abord (plus rien n'en est servi), son contrôle
     // ensuite. Un échec du second laisse des lignes que personne ne lit : il
     // est journalisé, le geste de l'hôte reste fait.
@@ -1210,13 +1220,13 @@ async function ecrirePeriodique (req, res) {
   }
   // Le réglage est écrit. Son placement immédiat peut échouer sans le
   // défaire : le cron le refera demain, et la réponse le DIT.
-  let placement = 'inchange'
-  if (r.change) {
-    const p = await periodiques.planifier(supabase, { userId: g.userId, propertyId: g.ref, aujourdhui, notifier: notificateur() })
-      .catch(() => ({ panne: true }))
-    placement = p.ok && !p.bilan.pannes ? 'fait' : 'differe'
-    if (placement === 'differe') console.error('[menages] placement periodique differe', g.ref, corps.rubrique)
-  }
+  // ⚠ REPLACÉ MÊME SANS CHANGEMENT (review 1, C3) : « Enregistrer » répare
+  // alors ce qu'une passe en panne aurait laissé à moitié — le placement est
+  // une réconciliation, le rejouer ne change rien quand tout est en ordre.
+  const p = await periodiques.planifier(supabase, { userId: g.userId, propertyId: g.ref, aujourdhui, notifier: notificateur() })
+    .catch(() => ({ panne: true }))
+  const placement = p.ok && !p.bilan.pannes ? (r.change ? 'fait' : 'inchange') : 'differe'
+  if (placement === 'differe') console.error('[menages] placement periodique differe', g.ref, corps.rubrique)
   const l = await periodiques.lireReglages(supabase, { userId: g.userId, propertyId: g.ref }).catch(() => ({ panne: true }))
   return res.status(200).json({ ok: true, placement, annules: (r.annules || []).length,
     periodiques: l.ok ? l.reglages : null })

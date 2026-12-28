@@ -687,15 +687,28 @@ titre est traduit).
   vieille « dernière fois ».
 - Le mode « À part » exige une personne, et le droit **`prestataires:
   write`** (c'est confier des ménages à quelqu'un, comme « Ajouter un
-  ménage ») ; le reste du réglage demande `menages: write`, comme la fiche.
+  ménage ») — pour le poser, le changer, le décocher, et pour **supprimer**
+  un bloc ajouté réglé « À part » (review 1, C1) ; le reste du réglage
+  demande `menages: write`, comme la fiche.
 - **Décocher** la périodicité retire le bloc des ménages où il était prévu et
   pas encore fait ; un ménage « À part » qui ne porte plus rien est annulé, et
   la personne est prévenue (comme une suppression par l'hôte).
 - **Modifier** un réglage fait de même, puis replace le bloc tout de suite.
+  La libération se fait **avant** l'écriture du réglage : une panne laisse
+  tout comme avant, et le réessai refait tout (review 1, C3).
+  « Enregistrer » replace même sans changement : il répare ainsi une passe
+  restée à moitié.
+- Un bloc ajouté **supprimé** perd sa périodicité ; si cette extinction a
+  échoué, le placement suivant la fait (review 1, C2), et décocher reste
+  possible sur un bloc supprimé.
 
 **Le placement** (`lib/cleaning/periodiques.js`, **seul writer** du suivi et
-des ménages « Périodique ») — une fois par jour à partir de **8 h** (heure de
-Paris), et tout de suite après chaque enregistrement d'un réglage :
+des ménages « Périodique ») — une fois par jour, **entre 8 h et 21 h** (heure
+de Paris : jamais de notification la nuit), et tout de suite après chaque
+enregistrement d'un réglage. Un logement en panne est noté au marqueur du
+cron, et seuls les logements en panne sont rejoués dans la journée (review 1,
+C8). Le placement libère aussi les ménages encore prévus d'un réglage décoché
+(C3) :
 
 - **Au plus UN ménage prévu par bloc** à un instant donné, tenu en base.
 - **Le prochain passage** commence au plus tard de trois jours : l'échéance,
@@ -714,8 +727,9 @@ Paris), et tout de suite après chaque enregistrement d'un réglage :
   **en cours** : un jour d'arrivée et un jour de départ comptent comme libres
   (le logement l'est le matin), cherché sur **60 jours**. Deux blocs « À part »
   tombant le même jour pour la même personne partagent un ménage.
-- Un ménage « Périodique » **créé reste où il est** : l'hôte peut le déplacer
-  ou changer la personne, le placement ne le défait pas. Une réservation
+- Un ménage « Périodique » **créé reste où il est**, quel que soit son jour :
+  l'hôte peut l'avancer, le retarder ou changer la personne, le placement ne
+  le défait pas (review 1, C4). Une réservation
   arrivée après sa création ne le déplace pas non plus : l'app de la
   prestataire dit « Voyageurs présents ».
 - **Supprimer un ménage « Périodique »** le **reporte** : la tâche reste due,
@@ -730,6 +744,8 @@ Paris), et tout de suite après chaque enregistrement d'un réglage :
 - L'app montre une étape **« Blocs périodiques »** après le contrôle (ou
   seule, s'il n'y a pas de contrôle) : une case par bloc prévu. Non cochée =
   **pas fait**, et le ménage est validé quand même.
+- Les réponses s'écrivent **avant** le contrôle et le « Fait » : un « Fait »
+  refusé parce qu'un contrôle est dû les garde (review 1, C7).
 - Le serveur n'écrit que les blocs **répondus** ; un bloc prévu sur un ménage
   marqué fait sans réponse (écran de l'hôte, ancienne version de l'app) passe
   « pas fait » au placement suivant, et une réponse arrivée ensuite de la
@@ -753,7 +769,7 @@ il est prévu ; un ménage « Périodique » ne tire **que** ses blocs périodiq
   fiche du logement.
 
 **À confirmer en recette** (défauts posés par Claude) : 7 jours d'avance pour
-un ménage « À part » ; 8 h pour le placement quotidien ; jour d'arrivée compté
+un ménage « À part » ; 8 h à 21 h pour le placement quotidien ; jour d'arrivée compté
 libre ; suppression d'un ménage « Périodique » = report ; la fiche du
 logement montre les blocs périodiques avec leur étiquette.
 

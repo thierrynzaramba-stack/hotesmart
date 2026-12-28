@@ -602,6 +602,20 @@ module.exports = async function handler(req, res) {
           .eq('property_id', String(property_id)).eq('booking_id', String(booking_id))
           .eq('departure_date', departure_date).maybeSingle()
         if (eCtl) return res.status(503).json({ error: 'Service temporairement indisponible' })
+        // ⚠ LES BLOCS PÉRIODIQUES RÉPONDUS (lot 3b, D11), AVANT le contrôle et
+        // le « Fait » : une panne coupe en 503 et la file hors ligne rejoue —
+        // ses réponses ne se perdent pas. Et un refus du contrôle (409) ne les
+        // emporte pas non plus (review 1, C7) : elles sont indépendantes, et
+        // leur écriture est idempotente. Sans `periodiques` dans le corps
+        // (ancienne version de l'app), rien n'est écrit : le placement dira
+        // « pas fait ».
+        if (mCtl && Array.isArray((req.body || {}).periodiques)) {
+          const porteuse = await profilActifDuJeton(userId, token)
+          if (porteuse.statut) return refuserPorteur(res, porteuse.statut)
+          const pr = await periodiques.rendreAuFait(supabase, { userId, menage: mCtl,
+            reponses: req.body.periodiques, providerId: porteuse.profil.id })
+          if (!pr.ok) return res.status(503).json({ error: 'Service temporairement indisponible' })
+        }
         // ⚠ UN MÉNAGE DÉJÀ FAIT NE SE TIRE PLUS (review 2, M14) : un « Fait »
         // rejoué par la file après que l'hôte a marqué le ménage fait tirait
         // alors pour la première fois — 409, et « attendu » à jamais sur le
@@ -622,18 +636,6 @@ module.exports = async function handler(req, res) {
             if (v.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
             if (v.refus) return res.status(409).json({ error: 'Contrôle de fin de ménage à faire', controle: true, code: 'controle' })
           }
-        }
-
-        // ⚠ LES BLOCS PÉRIODIQUES RÉPONDUS (lot 3b, D11), AVANT le « Fait » :
-        // une panne coupe en 503 et la file hors ligne rejoue — ses réponses
-        // ne se perdent pas. Sans `periodiques` dans le corps (ancienne
-        // version de l'app), rien n'est écrit : le placement dira « pas fait ».
-        if (mCtl && Array.isArray((req.body || {}).periodiques)) {
-          const porteuse = await profilActifDuJeton(userId, token)
-          if (porteuse.statut) return refuserPorteur(res, porteuse.statut)
-          const pr = await periodiques.rendreAuFait(supabase, { userId, menage: mCtl,
-            reponses: req.body.periodiques, providerId: porteuse.profil.id })
-          if (!pr.ok) return res.status(503).json({ error: 'Service temporairement indisponible' })
         }
 
         // ⚠ LE WRITER PARTAGE (lib/cleaning/menage-fait) : la PWA et l'ecran
@@ -2152,6 +2154,12 @@ async function gesteControle (req, res, token, action) {
   // main sur un ménage pas encore tiré contournerait le contrôle que
   // `markDone` impose.
   let v = { ok: true, rien: true, pasFait: 0 }
+  // Les blocs périodiques répondus à la même étape (lot 3b), AVANT le contrôle :
+  // un contrôle refusé (409, file hors ligne) ne les emporte pas (C7).
+  if (menage && Array.isArray(corps.periodiques)) {
+    const pr = await periodiques.rendreAuFait(supabase, { userId, menage, reponses: corps.periodiques, providerId: profil.id })
+    if (!pr.ok) return res.status(503).json({ error: 'Service temporairement indisponible' })
+  }
   if (menage) {
     if (!df.fait) {
       const t = await controle.tirerControles(supabase, { userId, menages: [menage], aujourdhui: aujourd })
@@ -2159,11 +2167,6 @@ async function gesteControle (req, res, token, action) {
     }
     v = await controle.validerControle(supabase, { userId, menage, reponses: corps.reponses, providerId: profil.id })
     if (!v.ok) return refuserControle(res, v)
-    // Les blocs périodiques répondus à la même étape (lot 3b), AVANT le « Fait ».
-    if (Array.isArray(corps.periodiques)) {
-      const pr = await periodiques.rendreAuFait(supabase, { userId, menage, reponses: corps.periodiques, providerId: profil.id })
-      if (!pr.ok) return res.status(503).json({ error: 'Service temporairement indisponible' })
-    }
   }
   // D9 : l'hôte choisit d'être prévenu. ⚠ UNE FOIS, ET PAS UNE DE MOINS
   // (review 1, constat C4) : seulement quand CE geste a rendu le contrôle —

@@ -1335,6 +1335,8 @@ function texteRefusFiche (e) {
   if (code === 'trop_de_blocs') return t('menages.fiches.bloc.refus.trop_de_blocs')
   // Un bloc supprimé ailleurs (un autre onglet) : relire, pas réessayer.
   if (code === 'bloc_introuvable') return t('menages.fiches.bloc.refus.supprime')
+  // Lot 3b (review 1, C1) : supprimer un bloc « À part » demande le droit de confier.
+  if (code === 'droit') return t('menages.fiches.bloc.refus.droit_periodique')
   return t('menages.fiches.erreur')
 }
 

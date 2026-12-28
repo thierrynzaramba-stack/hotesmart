@@ -207,7 +207,7 @@ test('INCLUS · le bloc va au PREMIER ménage de DÉPART à l’échéance ou ap
   const b = base({ blocs_periodiques: [g], menages: [apres, bon, ailleurs, fait, annule, hote, avant],
     menage_done: [{ user_id: U, property_id: BIEN, booking_id: fait.booking_id, departure_date: fait.departure_date }] })
   const r = await per.planifier(b.client, ctx(b))
-  assert.deepStrictEqual(r.bilan, { biens: 1, places: 1, crees: 0, retires: 0, pasFaits: 0, annules: 0, pannes: 0 })
+  assert.deepStrictEqual(r.bilan, { biens: 1, places: 1, crees: 0, retires: 0, pasFaits: 0, annules: 0, pannes: 0, enPanne: [] })
   assert.deepStrictEqual(prevus(b).map(p => [p.menage_id, p.jour, p.mode, p.rubrique]), [[bon.id, J(6), 'inclus', R(B_VITRES)]])
   const r2 = await per.planifier(b.client, ctx(b))
   assert.strictEqual(r2.bilan.places, 0)
@@ -368,7 +368,7 @@ test('À PART · un logement ARCHIVÉ ne reçoit plus de ménage', async () => {
 })
 
 test('PLACEMENT · CLOISONNÉ : le réglage d’un autre compte ne lit ni n’écrit rien de ce compte ; un logement en panne n’arrête pas les autres', async () => {
-  const b = base({ blocs_periodiques: [reglage({ depuis: '2026-11-25' }), reglage({ user_id: AUTRE, depuis: '2026-11-25' })],
+  const b = base({ blocs_periodiques: [reglage({ depuis: '2026-11-25' }), reglage({ user_id: AUTRE, rubrique: 'deroule', depuis: '2026-11-25' })],
     menages: [menage(J(2)), menage(J(2), { user_id: AUTRE })] })
   await per.planifier(b.client, ctx(b, { userId: null, propertyId: null }))
   const p = prevus(b)
@@ -378,10 +378,14 @@ test('PLACEMENT · CLOISONNÉ : le réglage d’un autre compte ne lit ni n’é
     assert.strictEqual(m.user_id, x.user_id)
   }
   for (const r of b.requetes.filter(q => ['menages', 'menage_done', 'blocs_periodiques_suivi', 'properties', 'bookings_snapshot'].includes(q.table))) {
+    // Le balayage du cron (les lignes « prévu » de TOUS les comptes, pour
+    // libérer celles des réglages décochés — C3) lit sans compte, par
+    // construction : chaque libération qui suit est cloisonnée.
+    if (r.table === 'blocs_periodiques_suivi' && r.op === 'select' && r.filtres.length === 1 && r.filtres[0][1] === 'statut') continue
     if (r.op === 'insert') assert.ok([U, AUTRE].includes(r.charge.user_id), `${r.table}:insert sans user_id`)
     else assert.ok(r.filtres.some(f => f[0] === 'eq' && f[1] === 'user_id'), `${r.table}:${r.op} sans user_id`)
   }
-  const b2 = base({ blocs_periodiques: [reglage({ depuis: '2026-11-25' }), reglage({ property_id: BIEN2, depuis: '2026-11-25' })],
+  const b2 = base({ blocs_periodiques: [reglage({ depuis: '2026-11-25' }), reglage({ property_id: BIEN2, rubrique: 'deroule', depuis: '2026-11-25' })],
     menages: [menage(J(2)), menage(J(2), { property_id: BIEN2 })] })
   b2.crochet((r) => { if (r.table === 'properties' && String((r.filtres.find(f => f[1] === 'provider_property_id') || [])[2]) === BIEN) b2.panne('menage_done:select') })
   b2.crochet((r) => { if (r.table === 'properties' && String((r.filtres.find(f => f[1] === 'provider_property_id') || [])[2]) === BIEN2) b2.reparer() })
@@ -506,12 +510,37 @@ test('CRON · rien avant 8 h de Paris ; une fois par jour de Paris ; le marqueur
   const r = await per.planifierSiDu(b.client, { maintenant: new Date('2026-12-28T07:05:00Z'), notifier: b.notifier })    // 8 h 05
   assert.strictEqual(r.bilan.places, 1)
   assert.strictEqual(b.lignes('cron_logs')[0].id, 'blocs-periodiques')
-  const ensuite = await per.planifierSiDu(b.client, { maintenant: new Date('2026-12-28T21:00:00Z'), notifier: b.notifier })
+  const ensuite = await per.planifierSiDu(b.client, { maintenant: new Date('2026-12-28T15:00:00Z'), notifier: b.notifier })
   assert.strictEqual(ensuite.saute, 'fait')
+  // Review 1, C8 : rien à partir de 21 h — aucune notification la nuit.
+  const b3 = base({ blocs_periodiques: [reglage({ depuis: '2026-11-25' })], menages: [menage(J(2))] })
+  assert.strictEqual((await per.planifierSiDu(b3.client, { maintenant: new Date('2026-12-28T20:05:00Z'), notifier: b3.notifier })).saute, 'heure')
+  assert.strictEqual(b3.lignes('blocs_periodiques_suivi').length, 0)
+  // Une panne GÉNÉRALE (les réglages illisibles) ne pose pas le marqueur.
   const b2 = base({ blocs_periodiques: [reglage({ depuis: '2026-11-25' })] })
-  b2.panne('menages:select')
+  b2.panne('blocs_periodiques:select')
   const r2 = await per.planifierSiDu(b2.client, { maintenant: new Date('2026-12-28T10:00:00Z'), notifier: b2.notifier })
-  assert.deepStrictEqual([r2.reste, b2.lignes('cron_logs').length], [true, 0])
+  assert.deepStrictEqual([!!r2.panne, b2.lignes('cron_logs').length], [true, 0])
+})
+
+test('CRON · review 1, C8 : un logement en panne est NOTÉ au marqueur, et seuls les logements en panne sont rejoués ensuite', async () => {
+  const b = base({ blocs_periodiques: [reglage({ depuis: '2026-11-25' }), reglage({ property_id: BIEN2, rubrique: 'deroule', depuis: '2026-11-25' })],
+    menages: [menage(J(2)), menage(J(2), { property_id: BIEN2 })] })
+  let enPanne = true
+  b.crochet((r) => { if (enPanne && r.table === 'menages' && r.op === 'select' && r.filtres.some(f => f[1] === 'property_id' && f[2] === BIEN2)) b.panne('menages:select') })
+  b.crochet((r) => { if (r.table === 'menages' && r.op === 'select' && r.filtres.some(f => f[1] === 'property_id' && f[2] === BIEN)) b.reparer() })
+  const r = await per.planifierSiDu(b.client, { maintenant: new Date('2026-12-28T09:00:00Z'), notifier: b.notifier })
+  assert.deepStrictEqual([r.reste, r.bilan.places, r.bilan.enPanne], [true, 1, [`${U}|${BIEN2}`]])
+  assert.deepStrictEqual(b.lignes('cron_logs')[0].errors, [`${U}|${BIEN2}`])
+  enPanne = false
+  b.reparer()
+  const avant = b.requetes.length
+  const r2 = await per.planifierSiDu(b.client, { maintenant: new Date('2026-12-28T09:05:00Z'), notifier: b.notifier })
+  assert.deepStrictEqual([r2.bilan.biens, r2.bilan.places, r2.bilan.enPanne], [1, 1, []])
+  assert.ok(!b.requetes.slice(avant).some(q => q.table === 'menages' && q.filtres.some(f => f[1] === 'property_id' && f[2] === BIEN)),
+    'le logement déjà placé n’est pas rejoué')
+  assert.deepStrictEqual(b.lignes('cron_logs')[0].errors, [])
+  assert.strictEqual((await per.planifierSiDu(b.client, { maintenant: new Date('2026-12-28T09:10:00Z'), notifier: b.notifier })).saute, 'fait')
 })
 
 test('BLOC SUPPRIMÉ · sa périodicité s’éteint : réglage inactif, prévu retiré, ménage « Périodique » vide annulé', async () => {
@@ -801,21 +830,24 @@ test('PRESTATAIRE · une PANNE en écrivant ses réponses : 503 et le ménage n�
   assert.strictEqual(b.lignes('menage_done').length, 0)
 })
 
-test('PRESTATAIRE · la validation du CONTRÔLE porte aussi ses blocs : le contrôle rendu, le bloc « pas fait », le ménage fait', async () => {
+test('PRESTATAIRE · la validation du CONTRÔLE porte aussi ses blocs ; un « Fait » refusé pour contrôle GARDE ses réponses (C7)', async () => {
   const b = base({ controle_reglages: [{ user_id: U, property_id: BIEN, rubrique: 'acces', frequence: 'chaque' }],
     controle_lignes: [{ id: crypto.randomUUID(), user_id: U, property_id: BIEN, rubrique: 'acces', source: 'point', libelle: 'Clés rangées', forme: 'case', ordre: 1 }],
     controle_tirages: [], controle_reponses: [] })
   const { m, handler } = prestataire(b)
   let res = reponse()
   await handler(postP(m, 'markDone', { periodiques: [{ rubrique: R(B_VITRES), fait: true }] }), res)
-  assert.strictEqual(res.code, 409, 'un contrôle est dû : rien n’est écrit, ni le bloc ni le ménage')
-  assert.strictEqual(b.lignes('blocs_periodiques_suivi')[0].statut, 'prevu')
+  assert.strictEqual(res.code, 409, 'un contrôle est dû : le ménage n’est pas marqué')
+  assert.strictEqual(b.lignes('menage_done').length, 0)
+  // Review 1, C7 : ses réponses sont GARDÉES malgré le refus (la file hors
+  // ligne retire l'action refusée) ; une seconde réponse ne les remplace pas.
+  assert.deepStrictEqual([b.lignes('blocs_periodiques_suivi')[0].statut, b.lignes('blocs_periodiques_suivi')[0].par], ['fait', ANNA])
   const ligne = b.lignes('controle_lignes')[0]
   res = reponse()
   await handler(postP(m, 'controleValider', { reponses: [{ ligne_id: ligne.id, reponse: 'fait' }],
     periodiques: [{ rubrique: R(B_VITRES), fait: false }] }), res)
   assert.strictEqual(res.code, 200, JSON.stringify(res.body))
-  assert.deepStrictEqual([b.lignes('blocs_periodiques_suivi')[0].statut, b.lignes('blocs_periodiques_suivi')[0].par], ['pas_fait', ANNA])
+  assert.strictEqual(b.lignes('blocs_periodiques_suivi')[0].statut, 'fait')
   assert.strictEqual(b.lignes('menage_done').length, 1)
 })
 
@@ -853,4 +885,94 @@ test('PLANNING · chaque ménage servi porte ses blocs PRÉVUS (titres compris) 
   // Le planning appelle bien ce module, sur ses lignes servies.
   const src = lire('api', 'menages-public.js')
   assert.match(src, /periodiques\.enrichirPlanning\(supabase, \{ userId, menages: menagesAssignes,\s+bookings: allBookings, sejours: sejoursDesBiens \}\)/)
+})
+
+// ─── Correctifs de la review 1 (docs/recette/reviews-menages-fiches-lot3b.md) ─
+
+test('C1 · SUPPRIMER un bloc « À part » sans le droit de confier : 403, et le bloc n’est PAS supprimé ; un bloc « inclus » se supprime', async () => {
+  const b = base({ blocs_periodiques: [reglage({ mode: 'a_part', provider_id: ANNA, depuis: jourParis(-31), pendant_sejour: true })] })
+  await per.planifier(b.client, { userId: U, propertyId: BIEN, aujourdhui: jourParis(0), notifier: b.notifier })
+  membre(b, { menages: 'write', prestataires: 'read' })
+  const handler = monter(b, '../api/menages', { user: MEMBRE })
+  let res = reponse()
+  await handler(postH({ action: 'fiche_bloc_supprimer', property_id: BIEN, rubrique: R(B_VITRES) }, { 'x-compte': U }), res)
+  assert.deepStrictEqual([res.code, res.body.code], [403, 'droit'])
+  assert.strictEqual(b.lignes('menage_fiche_blocs').find(x => x.id === B_VITRES).supprime_le, null)
+  assert.strictEqual(b.lignes('menages')[0].status, 'accepted')
+  assert.strictEqual(b.notifs.length, 0)
+  b.lignes('blocs_periodiques').push(reglage({ rubrique: R(B_FOUR), depuis: jourParis(-31) }))
+  res = reponse()
+  await handler(postH({ action: 'fiche_bloc_supprimer', property_id: BIEN, rubrique: R(B_FOUR) }, { 'x-compte': U }), res)
+  assert.strictEqual(res.code, 200, 'un bloc « inclus » ne confie rien à personne')
+})
+
+test('C2 · un bloc ajouté SUPPRIMÉ dont le réglage est resté actif : le placement l’éteint et annule son ménage ; le décocher reste possible', async () => {
+  const b = base({ blocs_periodiques: [aPart({ depuis: '2026-11-29', pendant_sejour: true })] })
+  await per.planifier(b.client, ctx(b))
+  assert.strictEqual(b.lignes('menages')[0].status, 'accepted')
+  b.lignes('menage_fiche_blocs').find(x => x.id === B_VITRES).supprime_le = '2026-12-28T12:00:00Z'
+  const r = await per.planifier(b.client, ctx(b))
+  assert.strictEqual(r.bilan.annules, 1)
+  assert.strictEqual(b.lignes('blocs_periodiques')[0].actif, false)
+  assert.strictEqual(b.lignes('menages')[0].status, 'cancelled')
+  await per.planifier(b.client, ctx(b))
+  assert.strictEqual(b.lignes('menages').length, 1, 'plus aucun ménage créé')
+  const b2 = base({ blocs_periodiques: [reglage()] })
+  b2.lignes('menage_fiche_blocs').find(x => x.id === B_VITRES).supprime_le = '2026-12-28T12:00:00Z'
+  const d = await per.ecrireReglage(b2.client, { ...ctx(b2), rubrique: R(B_VITRES), corps: { actif: false } })
+  assert.deepStrictEqual([d.ok, d.change], [true, true])
+  assert.strictEqual((await per.ecrireReglage(b2.client, { ...ctx(b2), rubrique: R(B_VITRES), corps: CORPS() })).refus, 'bloc_introuvable', 'le recocher, non')
+})
+
+test('C3 · la libération EN PANNE laisse le réglage tel quel (le réessai refait tout) ; un réglage décoché garde-t-il un « prévu » ? le placement le libère', async () => {
+  const b = base({ blocs_periodiques: [aPart({ depuis: '2026-11-29', pendant_sejour: true })] })
+  await per.planifier(b.client, ctx(b))
+  b.lignes('public_tokens')[1].property_ids = [BIEN, BIEN2]
+  b.panne('blocs_periodiques_suivi:delete')
+  const r = await per.ecrireReglage(b.client, { ...ctx(b), rubrique: R(B_VITRES), peutConfier: true,
+    corps: CORPS({ mode: 'a_part', provider_id: LENA, pendant_sejour: true }) })
+  assert.ok(r.panne)
+  assert.strictEqual(b.lignes('blocs_periodiques')[0].provider_id, ANNA, 'rien n’est écrit')
+  b.reparer()
+  const r2 = await per.ecrireReglage(b.client, { ...ctx(b), rubrique: R(B_VITRES), peutConfier: true,
+    corps: CORPS({ mode: 'a_part', provider_id: LENA, pendant_sejour: true }) })
+  assert.deepStrictEqual([r2.ok, r2.change, r2.annules.length], [true, true, 1])
+  // Un placement qui a lu le réglage juste avant qu'il soit décoché.
+  const b3 = base({ blocs_periodiques: [aPart({ depuis: '2026-11-29', pendant_sejour: true })] })
+  await per.planifier(b3.client, ctx(b3))
+  b3.lignes('blocs_periodiques')[0].actif = false
+  const r3 = await per.planifier(b3.client, ctx(b3, { userId: null, propertyId: null }))
+  assert.strictEqual(r3.bilan.annules, 1)
+  assert.strictEqual(prevus(b3).length, 0)
+  assert.strictEqual(b3.lignes('menages')[0].status, 'cancelled')
+  // Un ménage fait SANS réponse, puis le réglage décoché : « pas fait », pas « prévu » à jamais.
+  const { b: b4, m } = await prevuSur()
+  b4.lignes('menage_done').push({ user_id: U, property_id: BIEN, booking_id: m.booking_id, departure_date: m.departure_date })
+  await per.ecrireReglage(b4.client, { ...ctx(b4), rubrique: R(B_VITRES), corps: { actif: false } })
+  assert.deepStrictEqual(b4.lignes('blocs_periodiques_suivi').map(x => [x.statut, x.par]), [['pas_fait', null]])
+})
+
+test('C4 · un ménage « Périodique » AVANCÉ par l’hôte reste où il est : ni retrait, ni nouvelle assignation', async () => {
+  const b = base({ blocs_periodiques: [aPart({ depuis: plus(J(4), -30), intervalle_n: 30, intervalle_unite: 'jour', pendant_sejour: true })] })
+  await per.planifier(b.client, ctx(b))
+  const m = b.lignes('menages')[0]
+  assert.strictEqual(m.departure_date, J(4))
+  m.departure_date = J(2)
+  b.envois.length = 0
+  await per.planifier(b.client, ctx(b))
+  assert.deepStrictEqual(b.lignes('menages').map(x => [x.departure_date, x.status]), [[J(2), 'accepted']])
+  assert.strictEqual(b.envois.length, 0)
+})
+
+test('C5 · deux passes qui libèrent le même ménage « Périodique » : UN seul retrait ; C6 · le retrait porte le NOM du logement', async () => {
+  const b = base({ blocs_periodiques: [aPart({ depuis: '2026-11-29', pendant_sejour: true })] })
+  await per.planifier(b.client, ctx(b))
+  b.envois.length = 0
+  const g = b.lignes('blocs_periodiques')[0]
+  await Promise.all([
+    per.liberer(b.client, { userId: U, propertyId: BIEN, reglageId: g.id, aujourdhui: AUJ, notifier: b.notifier }),
+    per.liberer(b.client, { userId: U, propertyId: BIEN, reglageId: g.id, aujourdhui: AUJ, notifier: b.notifier })
+  ])
+  assert.deepStrictEqual(b.envois.map(e => [e[0], e[1].propertyName]), [['retrait', 'La bulle']])
+  assert.strictEqual(b.lignes('menage_assignment_log').filter(x => x.event === 'cancelled').length, 1)
 })

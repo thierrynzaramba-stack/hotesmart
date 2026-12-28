@@ -1178,6 +1178,7 @@
   "menages.fiches.bloc.refus.titre_trop_long": "Titre trop long : 60 caractères au plus.",
   "menages.fiches.bloc.refus.trop_de_blocs": "8 blocs ajoutés au plus par logement.",
   "menages.fiches.bloc.refus.supprime": "Ce bloc a été supprimé : rouvrez la fiche.",
+  "menages.fiches.bloc.refus.droit_periodique": "Ce bloc confie un ménage « Périodique » à une prestataire : il faut le droit de gérer les prestataires pour le supprimer.",
   "menages.fiches.perio.titre": "Périodicité",
   "menages.fiches.perio.aide": "Une tâche périodique sort du ménage classique : elle revient tous les X jours, semaines ou mois.",
   "menages.fiches.perio.case": "Faire de ce bloc une tâche périodique",
