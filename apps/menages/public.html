@@ -548,6 +548,8 @@
     .apercu .jvu[data-vu],
     .apercu #news-close { pointer-events: none; opacity: .45; cursor: default; }
     .jmarque { flex-shrink: 0; font-size: 11px; color: var(--muted); margin-left: 6px; }
+    /* Lot 3b : « + Vitres » (un bloc périodique à faire aussi), « Voyageurs présents ». */
+    .jmarque-perio { color: var(--info); font-weight: var(--fw-semibold); }
     /* ⚠ `var(--green)`, PAS `var(--ok)` : les deux valent la même couleur
        depuis le remappage du socle, mais `tests/pwa-mes-jours-dom.test.js`
        cherche ce nom-là dans le fichier. Le vert de « fait » est de toute
@@ -843,6 +845,7 @@
     .fiche-bloc-tete { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 10px 14px;
                        border: 0; background: transparent; font-family: var(--font); color: var(--ink); text-align: left; cursor: pointer; }
     .fiche-bloc-tete b { flex: 1; font-size: 16px; font-weight: var(--fw-black); }
+    .fiche-perio { display: block; font-style: normal; font-size: 12px; font-weight: var(--fw-semibold); color: var(--info); margin-top: 2px; }
     .fiche-bloc-tete span { font-size: 12px; color: var(--muted); white-space: nowrap; }
     .fiche-bloc-tete::after { content: '›'; font-size: 20px; color: var(--muted); transform: rotate(90deg); }
     .fiche-bloc-tete[aria-expanded="true"]::after { transform: rotate(-90deg); }
@@ -908,6 +911,11 @@
     .ctl-pourquoi { width: 100%; margin-top: 8px; min-height: 64px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px;
                     font-family: var(--font); font-size: 14px; resize: vertical; box-sizing: border-box; }
     .ctl-photos { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+    /* Lot 3b : l'étape « Blocs périodiques », une grande case par bloc. */
+    .ctl-perio { border-color: var(--info); }
+    .ctl-aide { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+    .ctl-perio-case { display: flex; align-items: center; gap: 12px; min-height: 48px; font-size: 15px; font-weight: var(--fw-semibold); color: var(--ink); cursor: pointer; }
+    .ctl-perio-case input { width: 24px; height: 24px; flex: none; accent-color: var(--ok); }
     .ctl-photos figure { margin: 0; width: 140px; }
     .ctl-photos img { width: 140px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; background: var(--surface-2); display: block; }
     .ctl-photos figcaption { font-size: 11px; color: var(--muted); margin-top: 2px; }
@@ -1282,7 +1290,7 @@
            n'est fait qu'une fois le contrôle validé. -->
       <section id="controle-vue" style="display:none">
         <button type="button" class="avis-retour" id="ctl-retour">‹ Retour</button>
-        <h2 class="fiche-titre">Contrôle de fin de ménage</h2>
+        <h2 class="fiche-titre" id="ctl-titre">Contrôle de fin de ménage</h2>
         <p class="fiche-sous" id="ctl-sous"></p>
         <div id="ctl-contenu"></div>
         <!-- L'astérisque de « accept » est écrit en entité : plusieurs tests retirent
@@ -2326,7 +2334,13 @@ if ("serviceWorker" in navigator && !APERCU) {
       arrival: b.arrival, departure: b.departure,
       numAdult: b.numAdult || 0, numChild: b.numChild || 0,
       bookId: b.id, done: doneSet.has(id), pending: isPending,
-      comment: commentsMap[`${b.id}-${b.departure}`] || ''
+      comment: commentsMap[`${b.id}-${b.departure}`] || '',
+      // Les blocs PÉRIODIQUES prévus sur ce ménage (lot 3b, spec §5.2) :
+      // « À faire aussi », et l'étape « Blocs périodiques » au « Fait ». Servis
+      // avec le planning, donc lisibles hors ligne.
+      periodiques: Array.isArray(b.periodiques) ? b.periodiques.filter(x => x && x.rubrique) : [],
+      // Un ménage « Périodique » pendant un séjour (D19).
+      voyageursPresents: !!b.voyageurs_presents
     }
   }
 
@@ -2760,6 +2774,8 @@ if ("serviceWorker" in navigator && !APERCU) {
   function marquesDuMenage (m, obs, fait) {
     // Un menage de l'hote dit ce qu'il est, sur la liste comme dans la feuille.
     return (m.hote ? `<span class="jmarque">${echapper(m.libelle || '')}</span>` : '') +
+      ((m.periodiques || []).length ? `<span class="jmarque jmarque-perio" title="À faire aussi">+ ${echapper(m.periodiques.map(titrePeriodique).join(', '))}</span>` : '') +
+      (m.voyageursPresents ? '<span class="jmarque jmarque-perio">Voyageurs présents</span>' : '') +
       badgeOffre(m) +
       (m.done ? fait : '') +
       (m.pending ? '<span class="jmarque" title="En attente d’envoi">⏳</span>' : '') +
@@ -3270,10 +3286,15 @@ if ("serviceWorker" in navigator && !APERCU) {
     // fiche dit ce qu'il est et le jour, rien d'autre — « Voyageur » ou
     // « Adultes : — » laisseraient chercher une reservation qui n'existe pas.
     const statut = `<div class="modal-row"><span>Statut</span><span>${m.done ? '✅ Effectué' : (m.pending ? '⏳ En attente d envoi' : '⏳ À faire')}</span></div>`
+    // « À faire aussi » : les blocs périodiques prévus sur ce ménage (lot 3b).
+    const aussi = (m.periodiques || []).length
+      ? `<div class="modal-row"><span>À faire aussi</span><span>${echapper(m.periodiques.map(titrePeriodique).join(', '))}</span></div>` : ''
     document.getElementById('modal-body').innerHTML = m.hote ? `
       <div class="modal-row"><span>Type</span><span>${echapper(m.libelle || '')}</span></div>
       <div class="modal-row"><span>Jour</span><span>${echapper(m.departure || '—')}</span></div>
       <div class="modal-row"><span>Origine</span><span>Ajouté par votre hôte, sans réservation</span></div>
+      ${m.voyageursPresents ? '<div class="modal-row"><span>Logement</span><span>Voyageurs présents</span></div>' : ''}
+      ${aussi}
       ${statut}
     ` : `
       <div class="modal-row"><span>Voyageur</span><span>${echapper(m.guestName)}</span></div>
@@ -3281,6 +3302,7 @@ if ("serviceWorker" in navigator && !APERCU) {
       <div class="modal-row"><span>Enfants</span><span>${m.numChild > 0 ? echapper(m.numChild) + ' enfant(s) 👶' : 'Aucun'}</span></div>
       <div class="modal-row"><span>Arrivée</span><span>${echapper(m.arrival || '—')}</span></div>
       <div class="modal-row"><span>Départ</span><span>${echapper(m.departure || '—')}</span></div>
+      ${aussi}
       ${statut}
     `
 
@@ -3661,6 +3683,13 @@ if ("serviceWorker" in navigator && !APERCU) {
     try { ctl = await controleAttendu(menage) }
     catch (e) { showModalError(e.message || 'Impossible de vérifier le contrôle de ce ménage.'); btn.disabled = false; return }
     if (ctl) { btn.disabled = false; ouvrirEtapeControle(menage, ctl); return }
+    // ⚠ LES BLOCS PÉRIODIQUES PRÉVUS (lot 3b, D11) ouvrent la même étape, même
+    // sans contrôle : la prestataire coche ce qu'elle a fait. Rien ne la bloque.
+    if (!APERCU && (menage.periodiques || []).length) {
+      btn.disabled = false
+      ouvrirEtapeControle(menage, { attente: [], blocs: [] })
+      return
+    }
 
     btn.disabled = true
     btn.textContent = '⏳ Envoi en cours...'
@@ -3874,6 +3903,9 @@ if ("serviceWorker" in navigator && !APERCU) {
   function ouvrirEtapeControle (menage, ctl) {
     ctlSession = { menage: { bookId: menage.bookId, propId: menage.propId, dateStr: menage.dateStr },
                    cle: cleCtl(menage), blocs: ctl.blocs || [], reponses: new Map(), photos: new Map(),
+                   // Les blocs PÉRIODIQUES prévus (lot 3b) : une case chacun,
+                   // décochée par défaut — non cochée = « pas fait » (D11).
+                   periodiques: (menage.periodiques || []).map(x => ({ rubrique: x.rubrique, titre: titrePeriodique(x), fait: false })),
                    envoi: false, message: null }
     // Une photo déjà envoyée (session précédente) compte : elle se reprend.
     for (const b of ctlSession.blocs) for (const l of b.lignes || []) {
@@ -3928,9 +3960,28 @@ if ("serviceWorker" in navigator && !APERCU) {
     </li>`
   }
 
+  // Le titre d'un bloc périodique : le serveur le sert (bloc fixe compris).
+  function titrePeriodique (x) { return (x && x.titre) || 'Bloc de la fiche' }
+
+  // L'étape « Blocs périodiques » (lot 3b, spec §5.2), APRÈS le contrôle :
+  // une case par bloc prévu. Aucune n'est obligatoire.
+  function htmlPeriodiquesCtl (s) {
+    if (!s.periodiques.length) return ''
+    return `<section class="ctl-bloc ctl-perio">
+      <h3>Blocs périodiques</h3>
+      <p class="ctl-aide">Cochez ce que vous avez fait. Ce qui n’est pas coché reviendra au prochain ménage.</p>
+      <ul class="ctl-lignes">${s.periodiques.map(x => `<li class="ctl-ligne">
+        <label class="ctl-perio-case"><input type="checkbox" data-ctl-perio="${echapper(x.rubrique)}" ${x.fait ? 'checked' : ''} ${s.envoi ? 'disabled' : ''}>
+          <span>${echapper(x.titre)}</span></label>
+      </li>`).join('')}</ul>
+    </section>`
+  }
+
   function peindreControle () {
     const s = ctlSession
     if (!s) return
+    const titre = document.getElementById('ctl-titre')
+    if (titre) titre.textContent = s.blocs.length ? 'Contrôle de fin de ménage' : 'Blocs périodiques'
     const nomBien = ((properties.find(p => String(p.id) === String(s.menage.propId)) || {}).name) || ''
     const jour = new Date(`${s.menage.dateStr}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
     document.getElementById('ctl-sous').textContent = `${nomBien}${nomBien ? ' · ' : ''}${jour}`
@@ -3940,7 +3991,7 @@ if ("serviceWorker" in navigator && !APERCU) {
     document.getElementById('ctl-contenu').innerHTML = s.blocs.map(b => `<section class="ctl-bloc">
         <h3>${echapper(TITRES_FICHE[b.rubrique] || b.titre || '')}</h3>
         <ol class="ctl-lignes">${(b.lignes || []).map(htmlLigneCtl).join('')}</ol>
-      </section>`).join('') + `<div class="ctl-pied">
+      </section>`).join('') + htmlPeriodiquesCtl(s) + `<div class="ctl-pied">
         ${msg ? `<p class="ctl-msg${msg.sorte === 'erreur' ? ' ctl-msg--erreur' : msg.sorte === 'ok' ? ' ctl-msg--ok' : ''}" role="status">${echapper(msg.texte)}</p>`
               : (reste ? `<p class="ctl-msg">${reste === 1 ? 'Encore 1 ligne à remplir.' : `Encore ${reste} lignes à remplir.`}</p>` : '')}
         <button type="button" class="btn btn-primary" id="ctl-valider" ${reste || s.envoi ? 'disabled' : ''}>✓ Valider le ménage</button>
@@ -4063,9 +4114,17 @@ if ("serviceWorker" in navigator && !APERCU) {
       const r = s.reponses.get(l.id)
       return { ligne_id: l.id, reponse: r.reponse, pourquoi: r.reponse === 'pas_fait' ? String(r.pourquoi || '').slice(0, 200) : '' }
     })
-    const action = { action: 'controleValider', booking_id: String(s.menage.bookId), property_id: String(s.menage.propId),
-                     departure_date: s.menage.dateStr, reponses, cle: s.cle,
-                     photos: [...s.photos.entries()].filter(([, p]) => !p.envoyee).map(([id]) => id) }
+    // ⚠ SANS CONTRÔLE DEMANDÉ, C'EST UN « Fait » ORDINAIRE (`markDone`) qui
+    // porte les blocs périodiques ; avec, la validation du contrôle les porte.
+    // Dans les deux cas : TOUS les blocs prévus, cochés ou non (D11).
+    // Absents quand aucun bloc n'est prévu : le corps reste celui d'avant.
+    const periodiques = s.periodiques.length ? { periodiques: s.periodiques.map(x => ({ rubrique: x.rubrique, fait: !!x.fait })) } : {}
+    const action = s.blocs.length
+      ? { action: 'controleValider', booking_id: String(s.menage.bookId), property_id: String(s.menage.propId),
+          departure_date: s.menage.dateStr, reponses, cle: s.cle, ...periodiques,
+          photos: [...s.photos.entries()].filter(([, p]) => !p.envoyee).map(([id]) => id) }
+      : { action: 'markDone', booking_id: String(s.menage.bookId), property_id: String(s.menage.propId),
+          departure_date: s.menage.dateStr, ...periodiques, photos: [] }
     if (navigator.onLine === false) return mettreEnFileControle(action)
     try {
       for (const id of [...action.photos]) {
@@ -4088,9 +4147,10 @@ if ("serviceWorker" in navigator && !APERCU) {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         s.envoi = false
-        // Une ligne ajoutée par l'hôte entre-temps : on relit le contrôle, en
-        // gardant ce qui est déjà répondu.
-        if (res.status === 409 && (data.code === 'reponses_incompletes' || data.code === 'photo_manquante')) {
+        // Une ligne ajoutée par l'hôte entre-temps — ou un contrôle tiré au
+        // serveur que l'app ne connaissait pas (« Fait » sans contrôle) : on
+        // relit le contrôle, en gardant ce qui est déjà répondu.
+        if (res.status === 409 && (data.code === 'reponses_incompletes' || data.code === 'photo_manquante' || data.controle === true)) {
           try {
             const c = await ouvrirControleServeur(s.menage)
             if (ctlSession === s && c.blocs && c.blocs.length) s.blocs = c.blocs
@@ -4162,6 +4222,12 @@ if ("serviceWorker" in navigator && !APERCU) {
           const ta = vue.querySelector(`[data-ctl-pourquoi="${CSS.escape(id)}"]`)
           if (ta) ta.focus()
         }
+        return
+      }
+      const pc = ev.target.closest('[data-ctl-perio]')
+      if (pc) {
+        const x = ctlSession.periodiques.find(y => y.rubrique === pc.dataset.ctlPerio)
+        if (x) x.fait = !!pc.checked
         return
       }
       const ph = ev.target.closest('[data-ctl-photo]')
@@ -4518,11 +4584,12 @@ if ("serviceWorker" in navigator && !APERCU) {
       if (n !== ficheEnCours.lecture) return
       if (!res.ok) { const e = new Error('HTTP ' + res.status); e.status = res.status; throw e }
       const d = await res.json()
-      const fiche = { nom: d.nom || '', rubriques: d.rubriques || {}, blocs: blocsAjoutesDe(d), lu_le: new Date().toISOString() }
+      const fiche = { nom: d.nom || '', rubriques: d.rubriques || {}, blocs: blocsAjoutesDe(d),
+        periodiques: d.periodiques && typeof d.periodiques === 'object' ? d.periodiques : {}, lu_le: new Date().toISOString() }
       peindreFiche(fiche, 'ok')
       // Les textes et l'identifiant de chaque photo seulement : une adresse
       // signée périme en une heure.
-      const sansAdresses = { nom: fiche.nom, lu_le: fiche.lu_le, rubriques: {},
+      const sansAdresses = { nom: fiche.nom, lu_le: fiche.lu_le, rubriques: {}, periodiques: fiche.periodiques,
         blocs: fiche.blocs.map(b => ({ id: b.id, titre: String(b.titre || '') })) }
       for (const r of ordreFiche(fiche)) {
         const c = fiche.rubriques[r] || {}
@@ -4545,6 +4612,18 @@ if ("serviceWorker" in navigator && !APERCU) {
       else if (e.status === 403 || e.status === 404) { oublierFiches([bien]); peindreFiche(null, 'refus') }
       else peindreFiche(gardee, gardee ? 'hors_ligne' : 'panne')
     }
+  }
+
+  // L'étiquette d'un bloc PÉRIODIQUE dans la fiche du logement (lot 3b) : il
+  // ne se fait pas à chaque ménage, seulement quand il est prévu.
+  function libellePeriodicite (fiche, r) {
+    const p = fiche && fiche.periodiques && fiche.periodiques[r]
+    if (!p) return ''
+    const n = Number(p.intervalle_n) || 1
+    const un = { jour: 'Tous les jours', semaine: 'Toutes les semaines', mois: 'Tous les mois' }
+    const plusieurs = { jour: `Tous les ${n} jours`, semaine: `Toutes les ${n} semaines`, mois: `Tous les ${n} mois` }
+    const f = (n === 1 ? un : plusieurs)[p.intervalle_unite]
+    return f ? `Périodique · ${f}${p.mode === 'a_part' ? ', à part' : ''}` : ''
   }
 
   function peindreFiche (fiche, etat) {
@@ -4586,7 +4665,7 @@ if ("serviceWorker" in navigator && !APERCU) {
       const ouvert = ficheEnCours.ouverts.has(r)
       return `<section class="fiche-bloc">
         <button type="button" class="fiche-bloc-tete" data-fiche-bloc="${r}" aria-expanded="${ouvert}">
-          <b>${echapper(titreFiche(fiche, r))}</b>${etapes.length ? `<span>${etapes.length} étape${etapes.length > 1 ? 's' : ''}</span>` : ''}
+          <b>${echapper(titreFiche(fiche, r))}${libellePeriodicite(fiche, r) ? `<em class="fiche-perio">${echapper(libellePeriodicite(fiche, r))}</em>` : ''}</b>${etapes.length ? `<span>${etapes.length} étape${etapes.length > 1 ? 's' : ''}</span>` : ''}
         </button>
         ${ouvert ? `<div class="fiche-bloc-corps">
           ${(c.texte || '').trim() ? `<p class="fiche-texte">${echapper(c.texte)}</p>` : ''}

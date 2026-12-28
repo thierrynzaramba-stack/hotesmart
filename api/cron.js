@@ -130,6 +130,7 @@ const { checkOverbooking } = require('../lib/cron-overbooking')
 const { dispatchBookingChanges } = require('../lib/booking-changes-dispatch')
 const { purgerSiDue } = require('../lib/cron-purge-tentatives')
 const { purgerPhotosSiDue: purgerPhotosDeControle } = require('../lib/cleaning/controle')
+const { planifierSiDu: placerBlocsPeriodiques } = require('../lib/cleaning/periodiques')
 const { rattraperBloquees } = require('../lib/moteur-creation')
 const { piloterLesBiens } = require('../lib/pilote-quotidien')
 const { releverSiDu: releverComparables, PLAFOND_RELEVE_90J_USD } = require('../lib/marche/comparables-releves')
@@ -633,6 +634,28 @@ module.exports = async function handler(req, res) {
     catch (err) {
       console.error('[Cron] Erreur purge photos de controle:', err.message)
       results.errors.push({ context: 'purge_controles', error: err.message })
+    }
+
+    // 4duodecies-bis. LES BLOCS PERIODIQUES DE LA FICHE MENAGE (lot 3b du
+    // chantier fiches menage, decisions D6, D7, D11, D18, D19 de Thierry ;
+    // spec-fiches-menage.md §5.7). Une fois par jour de Paris, a partir de
+    // 8 h : chaque bloc periodique est rattache au premier menage de depart a
+    // son echeance, ou un menage « Periodique » est cree pour la personne du
+    // reglage (7 jours avant). Le module porte son marqueur cron_logs
+    // `blocs-periodiques`, pose APRES le travail et seulement sans panne.
+    try {
+      await chrono.mesure('blocs_periodiques', async () => {
+        const bilanPer = await placerBlocsPeriodiques(supabase)
+        if (bilanPer && bilanPer.panne) throw new Error('placement des blocs periodiques en panne')
+        if (bilanPer && bilanPer.bilan && bilanPer.bilan.pannes) {
+          throw new Error(`placement des blocs periodiques : ${bilanPer.bilan.pannes} logement(s) en panne`)
+        }
+        results.blocsPeriodiques = bilanPer && bilanPer.bilan ? bilanPer.bilan : null
+      })
+    }
+    catch (err) {
+      console.error('[Cron] Erreur blocs periodiques:', err.message)
+      results.errors.push({ context: 'blocs_periodiques', error: err.message })
     }
 
     // 4terdecies-a. LE RETOUR SEUL DES EVENEMENTS A DATE FIXE (sous-lot 4d,

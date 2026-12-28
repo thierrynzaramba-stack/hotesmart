@@ -382,3 +382,29 @@ test('BLOCS AJOUTÉS : gardés sur le téléphone avec leur titre et l’identif
   assert.deepEqual([...hl.d.querySelectorAll('[data-fiche-bloc]')].map(b => b.dataset.ficheBloc), ['acces', BF, BV])
   assert.match(hl.d.getElementById('fiche-contenu').textContent, /Vitres/)
 })
+
+test('BLOCS PÉRIODIQUES (lot 3b) : l’étiquette dit la fréquence sous le titre du bloc, et elle reste SANS RÉSEAU', async () => {
+  const f = FICHE_BLOCS()
+  f.periodiques = { [BV]: { intervalle_n: 2, intervalle_unite: 'semaine', mode: 'a_part' }, acces: { intervalle_n: 1, intervalle_unite: 'mois', mode: 'inclus' } }
+  const ctx = monter({ reponse: { ok: true, status: 200, json: f } })
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  await ctx.f.montrerFiche('B1'); await souffler()
+  const contenu = ctx.d.getElementById('fiche-contenu')
+  assert.equal(contenu.querySelector(`[data-fiche-bloc="${BV}"] .fiche-perio`).textContent, 'Périodique · Toutes les 2 semaines, à part')
+  assert.equal(contenu.querySelector('[data-fiche-bloc="acces"] .fiche-perio').textContent, 'Périodique · Tous les mois')
+  assert.equal(contenu.querySelector(`[data-fiche-bloc="${BF}"] .fiche-perio`), null)
+  const hl = monter({ enLigne: false, garde: ctx.lu() })
+  await hl.f.montrerFiche('B1'); await souffler()
+  assert.equal(hl.d.querySelector(`[data-fiche-bloc="${BV}"] .fiche-perio`).textContent, 'Périodique · Toutes les 2 semaines, à part')
+})
+
+test('BLOCS PÉRIODIQUES (lot 3b) : « À faire aussi » sur le ménage — la liste, la fenêtre — et « Voyageurs présents » d’un ménage « Périodique », en texte', () => {
+  const marques = SRC.slice(SRC.indexOf('function marquesDuMenage'), SRC.indexOf('// ─── PRENDRE UN MENAGE QUE PERSONNE NE PORTE'))
+  assert.match(marques, /m\.periodiques \|\| \[\]\)\.length \? `<span class="jmarque jmarque-perio" title="À faire aussi">\+ \$\{echapper\(m\.periodiques\.map\(titrePeriodique\)\.join\(', '\)\)\}/)
+  assert.match(marques, /m\.voyageursPresents \? '<span class="jmarque jmarque-perio">Voyageurs présents<\/span>'/)
+  const modale = SRC.slice(SRC.indexOf('  function openModal(m) {'), SRC.indexOf('const noteEl = document.getElementById(\'modal-note\')'))
+  assert.match(modale, /<span>À faire aussi<\/span><span>\$\{echapper\(m\.periodiques\.map\(titrePeriodique\)\.join\(', '\)\)\}<\/span>/)
+  const enrichi = SRC.slice(SRC.indexOf('  function enrichirMenage (b) {'), SRC.indexOf('  function getMenages() {'))
+  assert.match(enrichi, /periodiques: Array\.isArray\(b\.periodiques\) \? b\.periodiques\.filter\(x => x && x\.rubrique\) : \[\]/)
+  assert.match(enrichi, /voyageursPresents: !!b\.voyageurs_presents/)
+})

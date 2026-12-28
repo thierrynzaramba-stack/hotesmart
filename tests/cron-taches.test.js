@@ -47,6 +47,11 @@ const TACHES = [
   // fois par jour, marqueur `purge-controles` pose apres le travail. Juste
   // apres l'autre purge quotidienne : meme nature, meme cadence.
   'purge_controles',
+  // ⚠ AJOUTEE LE 28 DECEMBRE 2026 (lot 3b du chantier fiches menage) : le
+  // placement des blocs periodiques, une fois par jour de Paris a partir de
+  // 8 h (il peut creer un menage « Periodique » et prevenir sa prestataire :
+  // jamais la nuit). Juste apres les purges quotidiennes, AVANT le dispatch.
+  'blocs_periodiques',
   // ⚠ AJOUTEE LE 7 DECEMBRE 2026 (sous-lot 4d, etape 2) : le retour seul des
   // evenements a date fixe, une fois par jour de Paris. JUSTE AVANT le pilote,
   // et c'est voulu : l'edition creee le matin est tarifee dans le meme passage.

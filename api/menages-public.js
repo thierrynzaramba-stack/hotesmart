@@ -45,6 +45,7 @@ const { apresChangementDeRegles, unBienDElle } = require('../lib/cleaning/apres-
 const { adressePublique } = require('../lib/adresse-publique')
 const fiche = require('../lib/cleaning/fiche')
 const controle = require('../lib/cleaning/controle')
+const periodiques = require('../lib/cleaning/periodiques')
 // ⚠ LE MEME PLAFOND QUE `api/disponibilites.js`, et pour la meme raison : l'ecran
 // regle jusqu'a un an devant. Une plage au-dela n'est pas un conge, c'est une
 // saisie qui a derape — et surtout une ligne que l'ecran ne montrera jamais,
@@ -601,6 +602,20 @@ module.exports = async function handler(req, res) {
           .eq('property_id', String(property_id)).eq('booking_id', String(booking_id))
           .eq('departure_date', departure_date).maybeSingle()
         if (eCtl) return res.status(503).json({ error: 'Service temporairement indisponible' })
+        // ⚠ LES BLOCS PÉRIODIQUES RÉPONDUS (lot 3b, D11), AVANT le contrôle et
+        // le « Fait » : une panne coupe en 503 et la file hors ligne rejoue —
+        // ses réponses ne se perdent pas. Et un refus du contrôle (409) ne les
+        // emporte pas non plus (review 1, C7) : elles sont indépendantes, et
+        // leur écriture est idempotente. Sans `periodiques` dans le corps
+        // (ancienne version de l'app), rien n'est écrit : le placement dira
+        // « pas fait ».
+        if (mCtl && Array.isArray((req.body || {}).periodiques)) {
+          const porteuse = await profilActifDuJeton(userId, token)
+          if (porteuse.statut) return refuserPorteur(res, porteuse.statut)
+          const pr = await periodiques.rendreAuFait(supabase, { userId, menage: mCtl,
+            reponses: req.body.periodiques, providerId: porteuse.profil.id })
+          if (!pr.ok) return res.status(503).json({ error: 'Service temporairement indisponible' })
+        }
         // ⚠ UN MÉNAGE DÉJÀ FAIT NE SE TIRE PLUS (review 2, M14) : un « Fait »
         // rejoué par la file après que l'hôte a marqué le ménage fait tirait
         // alors pour la première fois — 409, et « attendu » à jamais sur le
@@ -1284,6 +1299,20 @@ module.exports = async function handler(req, res) {
       if (!(eCtl && eCtl.apercu)) console.error('[menages-public] controles illisibles :', eCtl && eCtl.message)
       controles = null
     }
+
+    // ─── LES BLOCS PÉRIODIQUES PRÉVUS (lot 3b, spec fiches ménage §5.2) ───
+    // « À faire aussi : Vitres » se voit À L'AVANCE, sur chaque ménage où un
+    // bloc est prévu — servi ici, donc gardé hors ligne avec le planning.
+    // ⚠ UNE PANNE N'EFFACE RIEN : sans lecture, aucun ménage ne porte la
+    // liste, et l'étape du « Fait » ne la propose pas — le bloc reste prévu,
+    // le placement le dira « pas fait », et il revient (D11).
+    // Un ménage « Périodique » pendant un séjour dit « Voyageurs présents » :
+    // lu sur les séjours des biens du lien, jamais servi tel quel.
+    try {
+      const e = await periodiques.enrichirPlanning(supabase, { userId, menages: menagesAssignes,
+        bookings: allBookings, sejours: sejoursDesBiens })
+      if (!e.ok) console.error('[menages-public] blocs periodiques illisibles')
+    } catch (eP) { console.error('[menages-public] blocs periodiques :', eP && eP.message) }
 
     const push = etatPush(await pushLu)
     const confies = await confiesLu
@@ -2125,6 +2154,12 @@ async function gesteControle (req, res, token, action) {
   // main sur un ménage pas encore tiré contournerait le contrôle que
   // `markDone` impose.
   let v = { ok: true, rien: true, pasFait: 0 }
+  // Les blocs périodiques répondus à la même étape (lot 3b), AVANT le contrôle :
+  // un contrôle refusé (409, file hors ligne) ne les emporte pas (C7).
+  if (menage && Array.isArray(corps.periodiques)) {
+    const pr = await periodiques.rendreAuFait(supabase, { userId, menage, reponses: corps.periodiques, providerId: profil.id })
+    if (!pr.ok) return res.status(503).json({ error: 'Service temporairement indisponible' })
+  }
   if (menage) {
     if (!df.fait) {
       const t = await controle.tirerControles(supabase, { userId, menages: [menage], aujourdhui: aujourd })
@@ -2190,9 +2225,15 @@ async function ficheDuLogement (req, res, token) {
   if (b.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
   if (b.refus) return res.status(404).json({ error: 'Logement introuvable' })
 
-  const r = await fiche.lireFiche(supabase, { userId: pt.user_id, propertyId: bien })
+  // L'étiquette de périodicité de chaque bloc (lot 3b), en parallèle. Sa panne
+  // ne coupe pas la fiche : les blocs restent lisibles, sans étiquette.
+  const [r, p] = await Promise.all([
+    fiche.lireFiche(supabase, { userId: pt.user_id, propertyId: bien }),
+    periodiques.etiquettesDuBien(supabase, { userId: pt.user_id, propertyId: bien }).catch(() => ({ panne: true }))
+  ])
   if (r.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
-  return res.status(200).json({ ok: true, bien, nom: b.nom, rubriques: r.rubriques, blocs: r.blocs })
+  return res.status(200).json({ ok: true, bien, nom: b.nom, rubriques: r.rubriques, blocs: r.blocs,
+    periodiques: p.ok ? p.periodiques : {} })
 }
 
 async function avisDeLaPrestataire (req, res, token) {

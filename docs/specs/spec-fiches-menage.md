@@ -675,6 +675,160 @@ titre est traduit).
    lit **en parallèle** pour un même ménage, au lieu de 12 allers-retours en
    série.
 
+### 5.7 Règles techniques de 3b (décidé au codage, 28 décembre 2026)
+
+**Le réglage** (`blocs_periodiques`, une ligne par logement et par bloc) :
+
+- Fréquence : **1 à 365 jours, 1 à 52 semaines, 1 à 24 mois**. Un mois de plus
+  le 31 janvier tombe le dernier jour de février.
+- **L'échéance part du plus récent de deux jours** : la dernière fois où le
+  bloc a été **fait**, et le jour où la périodicité a été **cochée**
+  (`depuis`). Recocher un bloc repart donc du jour où on le recoche, pas d'une
+  vieille « dernière fois ».
+- Le mode « À part » exige une personne, et le droit **`prestataires:
+  write`** (c'est confier des ménages à quelqu'un, comme « Ajouter un
+  ménage ») — pour le poser, le changer, le décocher, et pour **supprimer**
+  un bloc ajouté réglé « À part » (review 1, C1) ; le reste du réglage
+  demande `menages: write`, comme la fiche.
+- **Décocher** la périodicité retire le bloc des ménages où il était prévu et
+  pas encore fait ; un ménage « À part » qui ne porte plus rien est annulé, et
+  la personne est prévenue (comme une suppression par l'hôte).
+- **Modifier** un réglage fait de même, puis replace le bloc tout de suite.
+  Le réglage s'écrit **d'abord**, puis la libération suit (review 2, R2) :
+  une panne de l'écriture ne touche à rien, et personne n'est prévenu.
+  Chaque ligne « prévu » porte l'**heure du réglage** sous lequel elle a été
+  posée (`reglage_le`) : le placement libère toute ligne posée sous un
+  réglage antérieur. Une libération restée à mi-chemin est donc reprise par
+  le placement suivant, et un placement qui a lu l'ancien réglage ne peut
+  plus laisser le ménage à l'ancienne personne. Un ménage déplacé par l'hôte
+  garde l'heure de son réglage : il reste où il est (C4).
+  Pour un ménage « Périodique », l'**annulation** se fait **avant** la
+  suppression de sa dernière ligne (review 2, R1) : une panne laisse la ligne,
+  et le réessai annule. Le placement annule aussi tout ménage « Périodique »
+  à venir resté sans aucune ligne « prévu », s'il a été créé il y a plus de
+  5 minutes (pour ne pas croiser une passe qui le crée), et sa personne est
+  prévenue.
+  « Enregistrer » replace même sans changement : il répare ainsi une passe
+  restée à moitié.
+- Un bloc ajouté **supprimé** perd sa périodicité ; si cette extinction a
+  échoué, le placement suivant la fait (review 1, C2), et décocher reste
+  possible sur un bloc supprimé.
+
+**Le placement** (`lib/cleaning/periodiques.js`, **seul writer** du suivi et
+des ménages « Périodique ») — une fois par jour, **entre 8 h et 21 h** (heure
+de Paris : jamais de notification la nuit), et tout de suite après chaque
+enregistrement d'un réglage. Un logement en panne est noté au marqueur du
+cron, et seuls les logements en panne sont rejoués dans la journée (review 1,
+C8). Le placement libère aussi les ménages encore prévus d'un réglage décoché
+(C3) — il lit ces lignes **avant** les réglages, et relit l'état d'un réglage
+juste avant de le libérer, pour ne jamais prendre pour orpheline la ligne
+qu'une autre passe vient de poser (review 2, R3) :
+
+- **Au plus UN ménage prévu par bloc** à un instant donné, tenu en base.
+- **Le prochain passage** commence au plus tard de trois jours : l'échéance,
+  aujourd'hui, et le lendemain du dernier passage (fait, pas fait, ou ménage
+  « À part » supprimé). Un bloc « pas fait » revient donc au ménage **suivant**,
+  jamais au même jour (D11).
+- **Inclus** : le premier ménage **de départ** (pas un ménage de l'hôte), non
+  annulé et pas encore fait, à partir de ce jour. Une réservation plus proche
+  qui arrive ensuite **reprend** le bloc ; un ménage du jour ou passé, pas
+  encore marqué fait, **le garde**. Sans ménage connu, le bloc attend — la
+  liste dit « en attente du prochain ménage ».
+- **À part** : un ménage sans réservation, type **« Périodique »**, créé **7
+  jours** avant son jour (la personne le voit venir), confié à la personne du
+  réglage, avec le bloc en consigne et la notification habituelle. Sans
+  « Aussi pendant un séjour », son jour est le premier où aucun séjour n'est
+  **en cours** : un jour d'arrivée et un jour de départ comptent comme libres
+  (le logement l'est le matin), cherché sur **60 jours**. Deux blocs « À part »
+  tombant le même jour pour la même personne partagent un ménage.
+- Un ménage « Périodique » **créé reste où il est**, quel que soit son jour :
+  l'hôte peut l'avancer, le retarder ou changer la personne, le placement ne
+  le défait pas (review 1, C4). Une réservation
+  arrivée après sa création ne le déplace pas non plus : l'app de la
+  prestataire dit « Voyageurs présents ».
+- **Supprimer un ménage « Périodique »** le **reporte** : la tâche reste due,
+  et un nouveau ménage est créé au premier jour libre suivant. Pour l'arrêter,
+  on décoche la périodicité.
+- Ce qui **bloque** se dit dans la liste du logement (`blocage`) : la personne
+  n'a plus accès au logement, ou aucun jour libre sur 60 jours. Un logement
+  archivé ne reçoit plus rien.
+
+**Au « Fait »** (D11) :
+
+- L'app montre une étape **« Blocs périodiques »** après le contrôle (ou
+  seule, s'il n'y a pas de contrôle) : une case par bloc prévu. Non cochée =
+  **pas fait**, et le ménage est validé quand même.
+- Les réponses s'écrivent **avant** le contrôle et le « Fait » : un « Fait »
+  refusé parce qu'un contrôle est dû les garde (review 1, C7).
+- Le serveur n'écrit que les blocs **répondus** ; un bloc prévu sur un ménage
+  marqué fait sans réponse (écran de l'hôte, ancienne version de l'app) passe
+  « pas fait » au placement suivant, et une réponse arrivée ensuite de la
+  prestataire (file hors ligne) l'emporte.
+- **Fait** avance la « dernière fois » au jour du ménage. Le titre d'un bloc
+  ajouté est **copié** au rendu, comme pour le contrôle (C9).
+
+**Le contrôle** (lot 2) : un bloc périodique ne se tire que sur les ménages où
+il est prévu ; un ménage « Périodique » ne tire **que** ses blocs périodiques.
+
+**Ce que voit chacun** :
+
+- **L'hôte** : dans chaque bloc, un volet « Périodicité » (case, fréquence,
+  mode, personne, « Aussi pendant un séjour », Enregistrer) ; en tête de la
+  fiche, la liste des blocs périodiques du logement (fréquence, mode, dernière
+  fois, prochaine échéance, ménage prévu, blocage) ; sur la fiche d'un
+  ménage, les blocs prévus et leur réponse.
+- **La prestataire** : « À faire aussi : Vitres » sur le ménage (liste et
+  fenêtre), l'étiquette « Périodique » d'un ménage à part, « Voyageurs
+  présents » s'il y a lieu, et l'étiquette de périodicité sur le bloc dans la
+  fiche du logement.
+
+**À confirmer en recette** (défauts posés par Claude) : 7 jours d'avance pour
+un ménage « À part » ; 8 h à 21 h pour le placement quotidien ; jour d'arrivée compté
+libre ; suppression d'un ménage « Périodique » = report ; la fiche du
+logement montre les blocs périodiques avec leur étiquette.
+
+### 5.8 Case performance (3b)
+
+1. **Un écran = un endpoint** : la liste et les réglages arrivent dans
+   `/api/menages?action=fiche` ; les blocs prévus d'un ménage dans les
+   lectures existantes (planning de la prestataire, `controle_menage` de
+   l'hôte, planning de l'hôte pour la marque). Écrire un réglage = un appel.
+2. **Donnée non urgente** : la « prochaine échéance » est une addition sur une
+   ligne, faite à la lecture (pas un agrégat) ; le placement, lui, est fait
+   par le cron quotidien et à l'enregistrement — jamais à la lecture.
+3. **Cache navigateur** : le planning de la prestataire (déjà gardé hors
+   ligne) porte les blocs prévus de chaque ménage ; rien de nouveau côté hôte.
+4. **`private, no-store`** : endpoints existants, déjà posés ; l'action
+   d'écriture neuve passe par le même `POST /api/menages`.
+5. **Statiques versionnés** : le service worker de la prestataire passe en
+   v13.
+6. **Lectures bornées** : réglages ≤ 12 par logement ; suivi lu par
+   identifiants de ménages, en paquets de 150 et en pages ; séjours lus sur
+   60 jours pour un logement.
+7. **Budget** : les lectures neuves partent en parallèle des existantes.
+8. **Mesure avant / après (3b, 28 décembre 2026)** — comptée sur la base en
+   mémoire de `tests/outils/base-memoire.js`, code d'avant (lot 3a,
+   `d7405a56`) contre le lot, logement sans réglage périodique :
+
+   | lecture | appels | requêtes avant → après | octets avant → après |
+   |---|---|---|---|
+   | volet Fiche de l'hôte (appel complet, garde comprise) | 1 → 1 | 8 → 10 | 505 → 522 |
+   | fiche servie à la prestataire | 1 → 1 | 3 → 4 | — |
+   | tirage du contrôle, 10 ménages | 0 → 0 | 6 → 8 | — |
+   | blocs prévus du planning de la prestataire, 30 ménages | — | 0 → 1 (2 si un bloc ajouté est prévu) | — |
+
+   Les deux lectures neuves du volet de l'hôte (réglages, ménages prévus) et
+   les deux du tirage (réglages actifs, blocs rattachés) partent **en
+   parallèle** des lectures existantes : aucun aller-retour de plus. Le
+   planning de l'hôte lit le suivi une fois (une marque, sans titres) ; la
+   fiche d'un ménage une fois de plus que le contrôle, en parallèle. Le
+   « Fait » d'un ménage qui porte des blocs lit le profil et le suivi, puis
+   écrit une ligne par bloc répondu ; un « Fait » sans bloc ne change pas.
+   Le placement (cron, « Enregistrer ») lit en plus, par logement, les lignes
+   « prévu » de ses ménages « Périodique » à venir, s'il en a (review 2, R1),
+   et relit l'état d'un réglage avant chaque libération d'orpheline (R3) :
+   rien de cela n'est sur un écran.
+
 ---
 
 ## 5 bis. Lot 4 — Le relevé d'heures
