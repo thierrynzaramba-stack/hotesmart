@@ -137,11 +137,11 @@ bouton « Connecter mes plateformes ».
   les offres de la nouvelle grille seront présentées par ce chantier
   (Réglages › Abonnement, offre supérieure proposée à la limite), et son lot 6
   retire les lectures du bandeau. Le code de ce lot ne change pas le bandeau.
-  **Dette à numéroter par le chef de file.**
+  **Dette 219.**
 - `api/agent-config.js` garde ouvert le chemin « blob legacy » (`POST` de la
   configuration entière) **parce que l'ancien assistant l'utilisait**. Il n'a
   plus d'appelant connu dans le dépôt : le fermer est un lot de la messagerie.
-  **Dette à numéroter par le chef de file.**
+  **Dette 220.**
 
 ## 9. Preuves
 
@@ -170,13 +170,16 @@ bouton « Connecter mes plateformes ».
 Relecture par un agent distinct, arbre `/home/claude/hotesmart-accueil`,
 branche `accueil-nouvel-hote`, plage
 `1eab6ca38f3d0ac1435995a88063a661f6e7501e..cc68c589f0a71d3c21c49b2df19093be43afca83`.
-Archive : `/home/claude/revues/revue-accueil-nouvel-hote-cc68c589.md`.
+Trace : `docs/recette/reviews-accueil-nouvel-hote.md` — ⚠ **ce n'est pas le
+texte du rapport**, perdu à une reprise de session avant d'être archivé ; la
+trace reprend ce qui en a été relevé à sa lecture. Les fichiers nommés par les
+constats sont tous dans la plage (mesuré).
 **Aucun constat de sécurité.** Suite mesurée par la relecture sur `cc68c589` :
 11 850 / 11 850.
 
 | constat | nature | suite |
 |---|---|---|
-| 1. Plus aucun nouvel hôte n'atteint `completed` : le bandeau d'abonnement ne s'affiche plus pour eux | défaut | Thierry : « ne plus le montrer » ; dette (§8) |
+| 1. Plus aucun nouvel hôte n'atteint `completed` : le bandeau d'abonnement ne s'affiche plus pour eux | défaut | Thierry : « ne plus le montrer » ; dette 219 (§8) |
 | 2. La note est attendue avant le premier affichage | mineur | corrigé : arrière-plan |
 | 3. La note s'écrit quel que soit l'état | mineur | corrigé : `.eq('current_step', 0)` |
 | 4. Un hôte d'avant le lot, à l'étape 0 avec des logements, peut voir l'accueil une fois | mineur, préexistant | corrigé : accueil noté, retour à l'accueil du site |
