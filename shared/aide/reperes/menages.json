@@ -53,6 +53,20 @@
       "cle": "bloc"
     },
     {
+      "id": "menages.fiche-periodicite",
+      "libelle": "la case « Faire de ce bloc une tâche périodique », dans le volet Périodicité d'un bloc de la fiche, sous le volet Contrôle",
+      "cle": "bloc"
+    },
+    {
+      "id": "menages.fiche-periodicite-enregistrer",
+      "libelle": "le bouton « Enregistrer » du volet Périodicité d'un bloc de la fiche",
+      "cle": "bloc"
+    },
+    {
+      "id": "menages.fiche-periodiques-liste",
+      "libelle": "la liste « Blocs périodiques de ce logement », en tête de la fiche ménage, au-dessus des blocs"
+    },
+    {
       "id": "menages.fiche-controle-frequence",
       "libelle": "la liste « Fréquence » du volet Contrôle d'un bloc de la fiche (jamais, à chaque ménage, 1 sur 2…)",
       "cle": "bloc"

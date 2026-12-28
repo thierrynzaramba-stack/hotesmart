@@ -376,3 +376,72 @@ test('BLOC AJOUTÉ : l’étape du contrôle l’affiche sous SON titre (servi p
   assert.equal(titres[1].querySelector('i'), null, 'le titre de l’hôte est du TEXTE')
 })
 
+
+// ─── Lot 3b : l'étape « Blocs périodiques » (spec §5.2, D11) ─────────────────
+const PERIO = [{ rubrique: 'bloc-b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1', titre: 'Vitres <b>sud</b>' }, { rubrique: 'deroule', titre: 'Déroulé du ménage' }]
+const cocher = async (el) => { el.checked = !el.checked; await cliquer(el) }
+
+test('BLOCS PÉRIODIQUES SEULS : l’étape s’ouvre sans contrôle, une case par bloc (décochée), « Valider » ALLUMÉ — non coché ne bloque pas (D11)', async () => {
+  const ctx = monter({ repondre: () => ({ status: 200, json: { success: true } }) })
+  ctx.c.ouvrirEtapeControle({ ...MENAGE, periodiques: PERIO }, { attente: [], blocs: [] })
+  const cases = [...ctx.d.querySelectorAll('[data-ctl-perio]')]
+  assert.deepEqual(cases.map(c => [c.dataset.ctlPerio, c.checked]), [[PERIO[0].rubrique, false], ['deroule', false]])
+  assert.match(ctx.d.getElementById('ctl-contenu').textContent, /Vitres <b>sud<\/b>/, 'le titre reste du texte')
+  assert.equal(ctx.d.querySelector('#ctl-contenu .ctl-perio b'), null)
+  assert.equal(valider(ctx).disabled, false)
+  await cocher(cases[0])
+  await cliquer(valider(ctx))
+  await souffler(60)
+  const envoi = ctx.posts.find(p => p.corps && p.corps.action === 'markDone')
+  assert.deepEqual(envoi.corps.periodiques, [{ rubrique: PERIO[0].rubrique, fait: true }, { rubrique: 'deroule', fait: false }])
+  assert.ok(!actions(ctx).includes('controleValider'))
+  assert.ok(ctx.monde.faits.has('b1|2026-12-26'))
+})
+
+test('AVEC UN CONTRÔLE : les blocs périodiques viennent APRÈS lui, et partent avec SA validation', async () => {
+  const ctx = monter({ repondre: (c) => c && c.action === 'controlePhoto' ? { status: 200, json: { success: true, photo: { id: 'p', url: 'https://s/p.jpg' } } } : { status: 200, json: { success: true } } })
+  ctx.c.ouvrirEtapeControle({ ...MENAGE, periodiques: PERIO }, CTL)
+  const sections = [...ctx.d.querySelectorAll('#ctl-contenu .ctl-bloc')]
+  assert.ok(sections[sections.length - 1].classList.contains('ctl-perio'), 'le dernier bloc de l’étape')
+  await photographier(ctx, L_PHOTO)
+  for (const id of [L_CASE1, L_CASE2]) await cliquer(ctx.d.querySelector(`[data-ctl-rep="fait"][data-ctl-id="${id}"]`))
+  await cocher(ctx.d.querySelector('[data-ctl-perio="deroule"]'))
+  await cliquer(valider(ctx))
+  await souffler(60)
+  const envoi = ctx.posts.find(p => p.corps && p.corps.action === 'controleValider')
+  assert.deepEqual(envoi.corps.periodiques, [{ rubrique: PERIO[0].rubrique, fait: false }, { rubrique: 'deroule', fait: true }])
+  assert.ok(!actions(ctx).includes('markDone'))
+})
+
+test('SANS RÉSEAU : le « Fait » et ses blocs attendent dans la file, ENSEMBLE', async () => {
+  const ctx = monter({ enLigne: false })
+  ctx.c.ouvrirEtapeControle({ ...MENAGE, periodiques: PERIO }, { attente: [], blocs: [] })
+  await cocher(ctx.d.querySelector('[data-ctl-perio="deroule"]'))
+  await cliquer(valider(ctx))
+  assert.equal(ctx.posts.length, 0)
+  assert.equal(ctx.monde.file.length, 1)
+  assert.deepEqual(JSON.parse(JSON.stringify([ctx.monde.file[0].action, ctx.monde.file[0].periodiques])),
+    ['markDone', [{ rubrique: PERIO[0].rubrique, fait: false }, { rubrique: 'deroule', fait: true }]])
+})
+
+test('UN CONTRÔLE QUE L’APP NE CONNAISSAIT PAS (409 au « Fait ») : il est relu et s’ajoute AVANT les blocs, rien n’est perdu', async () => {
+  let n = 0
+  const ctx = monter({ repondre: (c) => {
+    if (c && c.action === 'markDone') return { status: 409, json: { error: 'Contrôle de fin de ménage à faire', controle: true, code: 'controle' } }
+    if (c && c.action === 'controleOuvrir') { n++; return { status: 200, json: { success: true, controle: CTL } } }
+    return { status: 200, json: { success: true } }
+  } })
+  ctx.c.ouvrirEtapeControle({ ...MENAGE, periodiques: PERIO }, { attente: [], blocs: [] })
+  await cocher(ctx.d.querySelector('[data-ctl-perio="deroule"]'))
+  await cliquer(valider(ctx))
+  await souffler(60)
+  assert.equal(n, 1)
+  assert.equal(ctx.c.session().blocs.length, 1, 'le contrôle est dans l’étape')
+  assert.equal(ctx.d.querySelector('[data-ctl-perio="deroule"]').checked, true, 'la case cochée l’est restée')
+  assert.ok(!ctx.monde.faits.has('b1|2026-12-26'))
+})
+
+test('LE « Fait » DU PLANNING ouvre l’étape pour des blocs périodiques SEULS — jamais en aperçu', () => {
+  const corps = SRC.slice(SRC.indexOf('async function doMarkDone()'), SRC.indexOf('// ─── Après « Ménage fait »'))
+  assert.match(corps, /if \(!APERCU && \(menage\.periodiques \|\| \[\]\)\.length\) \{[\s\S]*?ouvrirEtapeControle\(menage, \{ attente: \[\], blocs: \[\] \}\)/)
+})

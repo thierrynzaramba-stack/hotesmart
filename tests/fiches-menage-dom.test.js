@@ -41,7 +41,7 @@ function chargerShared (w, fichier, noms) {
 const REGINA_R1 = { id: 'p-regina', prenom: 'Régina', actif: true,
                     confies: [{ bien: LA_BULLE, office: true, rang: 1 }] }
 
-function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServeur = null, ficheServeur = FICHE, lecturesEnPanne = false, lectureRefusee = false, ecrituresEnPanne = false, ecritureRetenue = null, refusEcriture = null, ecrire = true } = {}) {
+function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServeur = null, ficheServeur = FICHE, lecturesEnPanne = false, lectureRefusee = false, ecrituresEnPanne = false, ecritureRetenue = null, refusEcriture = null, ecrire = true, confier = true } = {}) {
   const dom = new JSDOM(HTML, { runScripts: 'outside-only',
                                 url: 'https://hotesmart.vercel.app/menages' })
   const w = dom.window
@@ -72,6 +72,12 @@ function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServe
     if (c.action === 'controle_frequence') return { ok: true, frequence: c.frequence }
     if (c.action === 'controle_etape') return { ok: true, forme: c.forme }
     if (c.action === 'controle_point_ajouter') return { ok: true, point: { id: P_NEUF, libelle: String(c.libelle).trim(), forme: c.forme, modele: c.data ? PHOTO_NEUVE : null } }
+    // Lot 3b : la périodicité d'un bloc (lib/cleaning/periodiques.js).
+    if (c.action === 'fiche_periodique') {
+      return { ok: true, placement: 'fait', annules: c.actif ? 0 : 1, periodiques: [{ rubrique: c.rubrique, actif: !!c.actif,
+        intervalle_n: c.intervalle_n, intervalle_unite: c.intervalle_unite, mode: c.mode, pendant_sejour: !!c.pendant_sejour,
+        provider_id: c.provider_id || null, derniere_fois: null, echeance: '2027-01-28', prevu_le: c.actif ? '2027-01-30' : null, blocage: null }] }
+    }
     return { ok: true }
   }
   const fiche = {
@@ -140,7 +146,7 @@ function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServe
   w.classesWEDuJour = () => ''
   w.compteCourant = () => null
   w.peutLire = () => true
-  w.peutEcrire = (d) => d === 'menages' ? ecrire : true
+  w.peutEcrire = (d) => d === 'menages' ? ecrire : (d === 'prestataires' ? confier : true)
   w.estTitulaire = () => true
   w.comptes = () => []
   w.basculerVers = async () => {}
@@ -178,7 +184,7 @@ function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServe
     .replace(/^\s*init\(\)[\s\S]*?$/gm, '')
   src += `
     globalThis.__c = { etat, fiches, ouvrirFiches, fermerFiches, brancherFiches, renderFiches,
-                       coucheControle, etatControle, htmlControleMenage, cleControle }
+                       coucheControle, etatControle, htmlControleMenage, cleControle, htmlPeriodiquesMenage }
   `
   w.eval(`(async () => {${src}})()`)
   return { w, appels, fiche, equipe, __c: () => w.__c }
@@ -863,4 +869,127 @@ test('BLOCS AJOUTÉS · REVIEW 1 · C5 · un bloc supprimé dans un autre onglet
   const texte = ctx.d.querySelector('[data-bind="fiches-corps"]').textContent
   assert.match(texte, /menages\.fiches\.bloc\.refus\.supprime/)
   assert.doesNotMatch(texte, /menages\.fiches\.refus\.conflit|menages\.fiches\.erreur/)
+})
+
+// ─── Lot 3b : la PÉRIODICITÉ d'un bloc (spec §5.1, §5.3 et §5.7) ────────────
+const changer = async (el, v) => {
+  if (el.type === 'checkbox' || el.type === 'radio') el.checked = v !== false
+  else el.value = v
+  el.dispatchEvent(new el.ownerDocument.defaultView.Event('change', { bubbles: true }))
+  await souffler()
+}
+const FICHE_PERIO = (periodiques = []) => ({ ...FICHE_BLOCS(), periodiques })
+async function voletPerio (o = {}, periodiques = []) {
+  const ctx = await page({ ficheServeur: FICHE_PERIO(periodiques), ...o })
+  ctx.c.etat.prestataires = [{ id: PROFIL, prenom: 'Ana' }, { id: 'p-lena', prenom: 'Léna' }]
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await ouvrirBloc(ctx, BLOC_VITRES)
+  return ctx
+}
+
+test('PÉRIODICITÉ · décochée par défaut, sans champ ; cochée : fréquence, mode, et « Enregistrer » envoie le réglage du BON bloc et du BON logement', async () => {
+  const ctx = await voletPerio()
+  const caseP = sel(ctx, `[data-fb-perio-actif="${BLOC_VITRES}"]`)
+  assert.ok(caseP)
+  assert.equal(caseP.getAttribute('data-aide'), 'menages.fiche-periodicite')
+  assert.equal(caseP.checked, false)
+  assert.equal(sel(ctx, `[data-fb-perio-n="${BLOC_VITRES}"]`), null)
+  assert.equal(sel(ctx, `[data-fb-perio-enregistrer="${BLOC_VITRES}"]`).disabled, true)
+  await changer(caseP, true)
+  await taper(sel(ctx, `[data-fb-perio-n="${BLOC_VITRES}"]`), '2')
+  await changer(sel(ctx, `[data-fb-perio-unite="${BLOC_VITRES}"]`), 'semaine')
+  assert.equal(Number(ctx.c.fiches.perio[BLOC_VITRES].n), 2, 'le nombre tapé survit au choix de l’unité')
+  const bouton = sel(ctx, `[data-fb-perio-enregistrer="${BLOC_VITRES}"]`)
+  assert.equal(bouton.disabled, false)
+  await cliquer(bouton)
+  const envoi = ctx.appels.find(a => a.corps && a.corps.action === 'fiche_periodique')
+  assert.deepEqual(envoi.corps, { action: 'fiche_periodique', property_id: LA_BULLE, rubrique: BLOC_VITRES, actif: true,
+    intervalle_n: 2, intervalle_unite: 'semaine', mode: 'inclus', provider_id: null, pendant_sejour: false })
+  assert.equal(Object.keys(ctx.c.fiches.perio).length, 0, 'le brouillon est soldé')
+  assert.match(sel(ctx, '[data-bind="fiches-corps"]').textContent, /menages\.fiches\.perio\.enregistre/)
+})
+
+test('PÉRIODICITÉ · « À part » GRISÉ sans le droit de confier (et le serveur refuse, 403 au test des endpoints) ; avec : la personne est requise, « pendant un séjour » part', async () => {
+  let ctx = await voletPerio({ confier: false })
+  await changer(sel(ctx, `[data-fb-perio-actif="${BLOC_VITRES}"]`), true)
+  const aPart = sel(ctx, `[data-fb-perio-mode="${BLOC_VITRES}"][value="a_part"]`)
+  assert.equal(aPart.disabled, true)
+  assert.match(sel(ctx, '[data-bind="fiches-corps"]').textContent, /menages\.fiches\.perio\.a_part_sans_droit/)
+  ctx = await voletPerio()
+  await changer(sel(ctx, `[data-fb-perio-actif="${BLOC_VITRES}"]`), true)
+  await changer(sel(ctx, `[data-fb-perio-mode="${BLOC_VITRES}"][value="a_part"]`), true)
+  assert.equal(sel(ctx, `[data-fb-perio-enregistrer="${BLOC_VITRES}"]`).disabled, true, 'sans personne, pas d’envoi')
+  await changer(sel(ctx, `[data-fb-perio-qui="${BLOC_VITRES}"]`), 'p-lena')
+  await changer(sel(ctx, `[data-fb-perio-sejour="${BLOC_VITRES}"]`), true)
+  await cliquer(sel(ctx, `[data-fb-perio-enregistrer="${BLOC_VITRES}"]`))
+  const envoi = ctx.appels.find(a => a.corps && a.corps.action === 'fiche_periodique')
+  assert.deepEqual([envoi.corps.mode, envoi.corps.provider_id, envoi.corps.pendant_sejour], ['a_part', 'p-lena', true])
+})
+
+test('PÉRIODICITÉ · un réglage ENREGISTRÉ se relit : la liste en tête dit fréquence, mode, échéance, ménage prévu et blocage ; le lien ouvre le bloc', async () => {
+  const ctx = await voletPerio({}, [
+    { rubrique: BLOC_VITRES, actif: true, intervalle_n: 2, intervalle_unite: 'semaine', mode: 'a_part', pendant_sejour: false,
+      provider_id: PROFIL, derniere_fois: '2026-12-20', echeance: '2027-01-03', prevu_le: null, blocage: 'personne' },
+    { rubrique: 'deroule', actif: false, intervalle_n: 1, intervalle_unite: 'mois', mode: 'inclus', pendant_sejour: false,
+      provider_id: null, derniere_fois: null, echeance: null, prevu_le: null, blocage: null }])
+  const liste = sel(ctx, '[data-aide="menages.fiche-periodiques-liste"]')
+  assert.ok(liste)
+  const lignes = [...liste.querySelectorAll('li')]
+  assert.equal(lignes.length, 1, 'un réglage décoché n’est pas listé')
+  const txt = lignes[0].textContent
+  for (const k of ['Vitres', 'menages.fiches.perio.frequence.semaine_n {"n":2}', 'menages.fiches.perio.mode.a_part',
+    'menages.fiches.perio.echeance', 'menages.fiches.perio.attente_a_part', 'menages.fiches.perio.blocage.personne']) {
+    assert.ok(txt.includes(k), k)
+  }
+  // Le volet du bloc relit le réglage enregistré.
+  assert.equal(sel(ctx, `[data-fb-perio-actif="${BLOC_VITRES}"]`).checked, true)
+  assert.equal(sel(ctx, `[data-fb-perio-n="${BLOC_VITRES}"]`).value, '2')
+  assert.equal(sel(ctx, `[data-fb-perio-qui="${BLOC_VITRES}"]`).value, PROFIL)
+  assert.equal(Object.keys(ctx.c.fiches.perio).length, 0, 'relire n’est pas modifier')
+  ctx.c.fiches.ouvert = null; ctx.c.renderFiches()
+  await cliquer(sel(ctx, `[data-fb-perio-ouvrir="${BLOC_VITRES}"]`))
+  assert.equal(ctx.c.fiches.ouvert, BLOC_VITRES)
+})
+
+test('PÉRIODICITÉ · un réglage TAPÉ et pas enregistré retient la fermeture du volet ; une lecture ratée dit « indisponible », sans case à cocher', async () => {
+  let ctx = await voletPerio()
+  await changer(sel(ctx, `[data-fb-perio-actif="${BLOC_VITRES}"]`), true)
+  assert.equal(ctx.c.fermerFiches(), false)
+  assert.equal(ctx.c.fiches.quitter, true)
+  ctx = await page({ ficheServeur: { ...FICHE_BLOCS(), periodiques: null } })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await ouvrirBloc(ctx, BLOC_VITRES)
+  assert.equal(sel(ctx, `[data-fb-perio-actif="${BLOC_VITRES}"]`), null)
+  assert.match(sel(ctx, '[data-bind="fiches-corps"]').textContent, /menages\.fiches\.perio\.indisponible/)
+})
+
+test('PÉRIODICITÉ · un refus du serveur se DIT dans le bloc (le texte de l’hôte reste) ; un membre en lecture ne voit pas de bouton', async () => {
+  let ctx = await voletPerio({ refusEcriture: { status: 403, code: 'droit' } })
+  await changer(sel(ctx, `[data-fb-perio-actif="${BLOC_VITRES}"]`), true)
+  await cliquer(sel(ctx, `[data-fb-perio-enregistrer="${BLOC_VITRES}"]`))
+  assert.match(sel(ctx, '[data-bind="fiches-corps"]').textContent, /menages\.fiches\.perio\.refus\.droit/)
+  assert.ok(ctx.c.fiches.perio[BLOC_VITRES], 'le réglage tapé reste')
+  ctx = await voletPerio({ ecrire: false })
+  assert.equal(sel(ctx, `[data-fb-perio-enregistrer="${BLOC_VITRES}"]`), null)
+  assert.equal(sel(ctx, `[data-fb-perio-actif="${BLOC_VITRES}"]`).disabled, true)
+})
+
+test('PÉRIODICITÉ · LA FICHE DU MÉNAGE : prévu, fait, pas fait — et « non coché » sur un ménage fait sans réponse ; les titres restent du texte', async () => {
+  const { c, w } = await page()
+  const m = { bienId: LA_BULLE, bookingId: 'b1', date: '2026-12-26', fait: true, periodiques: { prevus: 1, faits: 1, pasFaits: 1 } }
+  c.etat.ficheControle = { cle: c.cleControle(m), etat: 'ok', blocs: [], periodiques: [
+    { rubrique: 'deroule', titre: 'Déroulé du ménage', statut: 'fait', le: '2026-12-26T11:00:00Z' },
+    { rubrique: BLOC_VITRES, titre: 'Vitres <b>sud</b>', statut: 'pas_fait', le: '2026-12-26T11:00:00Z' },
+    { rubrique: BLOC_FOUR, titre: 'Four', statut: 'prevu', le: null }] }
+  const div = w.document.createElement('div')
+  div.innerHTML = c.htmlPeriodiquesMenage(m)
+  const lignes = [...div.querySelectorAll('li')].map(l => l.textContent.replace(/\s+/g, ' ').trim())
+  assert.match(lignes[0], /Déroulé du ménage · menages\.periodiques\.statut\.fait/)
+  assert.match(lignes[1], /Vitres <b>sud<\/b> · menages\.periodiques\.statut\.pas_fait/)
+  assert.match(lignes[2], /Four · menages\.periodiques\.statut\.non_coche/)
+  assert.equal(div.querySelector('li b b'), null)
+  assert.equal(c.htmlPeriodiquesMenage({ ...m, periodiques: undefined }), '', 'un ménage sans bloc périodique n’a pas la section')
+  c.etat.ficheControle = { cle: c.cleControle(m), etat: 'ok', blocs: [], periodiques: null }
+  div.innerHTML = c.htmlPeriodiquesMenage(m)
+  assert.match(div.textContent, /menages\.periodiques\.erreur/)
 })

@@ -1303,6 +1303,17 @@ body.men-volet-ouvert { overflow: hidden; }
 .men-fb__ctl-lignes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .men-fb__ctl-ligne { display: flex; align-items: center; gap: 8px; }
 .men-fb__ctl-texte { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-small); }
+/* ── La périodicité d'un bloc (lot 3b) : le volet sous « Contrôle », et la liste
+   des blocs périodiques en tête de la fiche du logement. */
+.men-fb__nombre { width: 88px; flex: none; }
+.men-fb__perio-modes { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.men-fb__perio-modes .caption { margin: 0 0 0 26px; }
+.men-fb__perio-liste { border-color: var(--info); }
+.men-fb__perio-lignes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.men-fb__perio-lignes li { display: flex; flex-direction: column; gap: 2px; }
+.men-fb__perio-lignes .caption { margin: 0; }
+.men-fb__perio-lien { all: unset; cursor: pointer; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.men-fb__perio-lien:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
 /* La marque du planning, dans l'angle opposé à l'encoche « Vu ». */
 .men-mk__ctl { position: absolute; bottom: -5px; inset-inline-start: -6px; width: 16px; height: 16px; border-radius: var(--radius-pill); display: flex; align-items: center; justify-content: center; background: var(--info); color: var(--surface); box-shadow: 0 0 0 2px var(--surface); }
 .men-mk__ctl .icon { width: 10px; height: 10px; }

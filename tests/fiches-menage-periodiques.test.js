@@ -524,3 +524,333 @@ test('BLOC SUPPRIMÉ · sa périodicité s’éteint : réglage inactif, prévu 
   assert.strictEqual(b.lignes('menages')[0].status, 'cancelled')
   assert.ok((await per.oublierBloc(b.client, { ...ctx(b), rubrique: 'acces' })).ok, 'un bloc jamais périodique : rien à faire')
 })
+
+// ─── 8. La migration, sur un vrai Postgres ──────────────────────────────────
+const SOCLE = `
+  create role anon; create role authenticated;
+  alter default privileges in schema public grant all on tables to anon, authenticated;
+  create schema auth; create table auth.users (id uuid primary key);
+  create schema storage;
+  create table storage.buckets (id text primary key, name text, public boolean,
+    file_size_limit bigint, allowed_mime_types text[]);
+  create table public.profiles (id uuid primary key);
+  create table public.menages (id uuid primary key, booking_id text, type text);
+  alter table public.menages add constraint menages_type_valide
+    check (type is null or type in ('controle', 'supplementaire', 'controle_qualite'));
+`
+const LOTS = () => ['2026-12-22-menage-fiches.sql', '2026-12-27-menage-controles.sql', '2026-12-28-menage-fiche-blocs.sql']
+  .map(f => lire('migrations', f))
+const LOT3B = () => lire('migrations', '2026-12-29-blocs-periodiques.sql')
+const CTRL = () => lire('migrations', '2026-12-29-controle-blocs-periodiques.sql')
+async function pg () {
+  const { PGlite } = await import('@electric-sql/pglite')
+  const db = new PGlite()
+  await db.exec(SOCLE)
+  await db.query('insert into auth.users values ($1), ($2)', [U, AUTRE])
+  await db.query('insert into public.profiles values ($1)', [ANNA])
+  for (const l of LOTS()) await db.exec(l)
+  return db
+}
+
+test('MIGRATION · lignes de moins de 60 caractères (collage manuel), pour la migration et son contrôle', () => {
+  for (const f of ['2026-12-29-blocs-periodiques.sql', '2026-12-29-controle-blocs-periodiques.sql']) {
+    const longues = lire('migrations', f).split('\n').filter(l => l.length >= 60)
+    assert.deepStrictEqual(longues, [], f)
+  }
+})
+
+test('MIGRATION · le contrôle ÉCHOUE avant elle, puis rend 7 « ok » ; elle se rejoue', async () => {
+  const db = await pg()
+  const avant = (await db.query(CTRL())).rows
+  assert.strictEqual(avant.length, 7)
+  assert.deepStrictEqual(avant.filter(l => l.etat !== 'ok').map(l => l.point).sort(),
+    ['RLS sur les deux tables', 'table blocs_periodiques', 'table du suivi', 'type periodique des menages', 'un seul menage prevu par bloc'].sort())
+  await db.exec(LOT3B())
+  await db.exec(LOT3B())
+  assert.deepStrictEqual((await db.query(CTRL())).rows.map(l => l.etat), Array(7).fill('ok'))
+})
+
+test('MIGRATION · CONTRE-ÉPREUVE : sans ses `revoke`, « DROIT CLIENT » ; sans RLS, « RLS COUPEE »', async () => {
+  const db = await pg()
+  await db.exec(LOT3B().replace(/revoke all on public\.blocs_periodiques_suivi\s+from anon, authenticated;/, ''))
+  assert.strictEqual((await db.query(CTRL())).rows.find(l => l.point === 'aucun droit client').etat, 'DROIT CLIENT')
+  await db.exec('alter table public.blocs_periodiques disable row level security')
+  assert.strictEqual((await db.query(CTRL())).rows.find(l => l.point === 'RLS sur les deux tables').etat, 'RLS COUPEE')
+})
+
+test('MIGRATION · les bornes du réglage, un réglage par bloc et logement ; UN SEUL « prévu » par bloc ; un ménage « periodique » accepté', async () => {
+  const db = await pg()
+  await db.exec(LOT3B())
+  const regler = (rub, n, unite, bien = BIEN, mode = 'inclus') => db.query(`insert into blocs_periodiques
+    (user_id, property_id, rubrique, intervalle_n, intervalle_unite, mode, depuis) values ($1, $2, $3, $4, $5, $6, '2026-12-28') returning id`,
+  [U, bien, rub, n, unite, mode])
+  const g = (await regler('acces', 365, 'jour')).rows[0].id
+  await regler(R(B_VITRES), 52, 'semaine')
+  await regler('deroule', 24, 'mois')
+  await assert.rejects(regler('equipements', 366, 'jour', '1'), /blocs_periodiques_intervalle/)
+  await assert.rejects(regler('equipements', 53, 'semaine', '2'), /blocs_periodiques_intervalle/)
+  await assert.rejects(regler('equipements', 25, 'mois', '3'), /blocs_periodiques_intervalle/)
+  await assert.rejects(regler('equipements', 0, 'mois', '4'), /blocs_periodiques_intervalle/)
+  await assert.rejects(regler('equipements', 1, 'an', '5'), /intervalle_unite_check|blocs_periodiques_intervalle/)
+  await assert.rejects(regler('equipements', 1, 'mois', '6', 'parfois'), /mode_check/)
+  await assert.rejects(regler('cuisine', 1, 'mois', '7'), /rubrique_check/)
+  await assert.rejects(regler('acces', 2, 'mois'), /blocs_periodiques_un_par_bloc/)
+  const m1 = crypto.randomUUID(); const m2 = crypto.randomUUID()
+  await db.query(`insert into public.menages values ($1, 'resa-1', null), ($2, 'hote-x', 'periodique')`, [m1, m2])
+  const suivre = (m, statut = 'prevu') => db.query(`insert into blocs_periodiques_suivi
+    (user_id, property_id, bloc_periodique_id, menage_id, rubrique, mode, jour, statut) values ($1, $2, $3, $4, 'acces', 'inclus', '2026-12-30', $5)`,
+  [U, BIEN, g, m, statut])
+  await suivre(m1)
+  await assert.rejects(suivre(m2), /blocs_periodiques_suivi_un_prevu/)
+  await db.query(`update blocs_periodiques_suivi set statut = 'fait' where menage_id = $1`, [m1])
+  await suivre(m2)
+  await assert.rejects(suivre(m1, 'pas_fait'), /blocs_periodiques_suivi_un/)
+  await assert.rejects(db.query(`update blocs_periodiques_suivi set statut = 'oublie' where menage_id = $1`, [m2]), /statut_check/)
+  await assert.rejects(db.query(`insert into public.menages values ($1, 'hote-y', 'autre')`, [crypto.randomUUID()]), /menages_type_valide/)
+})
+
+test('MIGRATION · supprimer le compte emporte réglages et suivi ; supprimer un réglage emporte son suivi', async () => {
+  const db = await pg()
+  await db.exec(LOT3B())
+  const g = (await db.query(`insert into blocs_periodiques (user_id, property_id, rubrique, intervalle_n, intervalle_unite, mode, depuis)
+    values ($1, $2, 'acces', 1, 'mois', 'inclus', '2026-12-28') returning id`, [AUTRE, BIEN])).rows[0].id
+  const m = crypto.randomUUID()
+  await db.query(`insert into public.menages values ($1, 'resa-1', null)`, [m])
+  await db.query(`insert into blocs_periodiques_suivi (user_id, property_id, bloc_periodique_id, menage_id, rubrique, mode, jour)
+    values ($1, $2, $3, $4, 'acces', 'inclus', '2026-12-30')`, [AUTRE, BIEN, g, m])
+  await db.query('delete from auth.users where id = $1', [AUTRE])
+  assert.strictEqual((await db.query('select count(*)::int n from blocs_periodiques')).rows[0].n, 0)
+  assert.strictEqual((await db.query('select count(*)::int n from blocs_periodiques_suivi')).rows[0].n, 0)
+})
+
+// ─── 9. Les endpoints ───────────────────────────────────────────────────────
+// Ils lisent l'horloge : dates RELATIVES, au jour de Paris.
+const Module = require('node:module')
+const jourParis = (n = 0) => {
+  const auj = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())
+  return plus(auj, n)
+}
+const MEMBRE = '22222222-2222-4222-8222-222222222222'
+const TOKEN = 'tok-anna'
+function remplacer (rel, exports) {
+  const abs = require.resolve(path.join(RACINE, rel))
+  const m = new Module(abs); m.exports = exports; m.loaded = true
+  require.cache[abs] = m
+}
+function monter (b, api, { user = U } = {}) {
+  b.client.auth = { getUser: async () => (user ? { data: { user: { id: user } }, error: null } : { data: null, error: { message: 'x' } }) }
+  remplacer('node_modules/@supabase/supabase-js', { createClient: () => b.client })
+  remplacer('lib/cron-property-status.js', { markReady: async () => {} })
+  b.notifs = []
+  remplacer('lib/cleaning/notifier-prestataire.js', new Proxy({}, {
+    get: (o, nom) => async (x) => { b.notifs.push([nom, x]); return { push: 0, sms: false, email: false } }
+  }))
+  remplacer('lib/notifications/evenements-menages.js', new Proxy({}, { get: () => async () => {} }))
+  for (const mod of [api, '../lib/require-permission', '../lib/permissions', '../lib/stats-avis', '../lib/attribution-prestataire']) {
+    try { delete require.cache[require.resolve(mod)] } catch {}
+  }
+  return require(api)
+}
+function reponse () {
+  const r = { code: 200, body: null }
+  r.status = c => { r.code = c; return r }
+  r.json = x => { r.body = x; return r }
+  r.setHeader = () => {}
+  r.end = () => r
+  return r
+}
+const postH = (body, entetes = {}) => ({ method: 'POST', query: {}, body, headers: { authorization: 'Bearer jeton', ...entetes } })
+const getH = (q, entetes = {}) => ({ method: 'GET', query: q, headers: { authorization: 'Bearer jeton', ...entetes } })
+function membre (b, droits) {
+  b.lignes('profiles').push({ id: 'pr-membre', account_user_id: U, member_user_id: MEMBRE, active: true, accepted_at: '2026-01-01' })
+  b.lignes('profile_permissions').push({ profile_id: 'pr-membre', property_scope: 'all', property_ids: [], ...droits })
+}
+const PERIO = (extra = {}) => ({ action: 'fiche_periodique', property_id: BIEN, rubrique: R(B_VITRES), actif: true,
+  intervalle_n: 2, intervalle_unite: 'jour', mode: 'inclus', ...extra })
+
+test('HÔTE · enregistrer place TOUT DE SUITE et rend la liste : prévu sur le premier ménage de départ à l’échéance', async () => {
+  const b = base({ menages: [menage(jourParis(1)), menage(jourParis(3)), menage(jourParis(6))] })
+  const handler = monter(b, '../api/menages')
+  const res = reponse()
+  await handler(postH(PERIO()), res)
+  assert.strictEqual(res.code, 200)
+  assert.strictEqual(res.body.placement, 'fait')
+  const r = res.body.periodiques.find(x => x.rubrique === R(B_VITRES))
+  assert.deepStrictEqual([r.echeance, r.prevu_le, r.mode], [jourParis(2), jourParis(3), 'inclus'])
+  assert.strictEqual(b.lignes('blocs_periodiques')[0].maj_par, U)
+})
+
+test('HÔTE · « À part » sans le droit de confier : 403 et RIEN d’écrit ; avec, 200 et le ménage « Périodique » est créé et sa personne prévenue', async () => {
+  let b = base()
+  membre(b, { menages: 'write', prestataires: 'read' })
+  let handler = monter(b, '../api/menages', { user: MEMBRE })
+  let res = reponse()
+  await handler(postH(PERIO({ mode: 'a_part', provider_id: ANNA, pendant_sejour: true }), { 'x-compte': U }), res)
+  assert.deepStrictEqual([res.code, res.body.code], [403, 'droit'])
+  assert.strictEqual(b.lignes('blocs_periodiques').length, 0)
+  res = reponse()
+  await handler(postH(PERIO(), { 'x-compte': U }), res)
+  assert.strictEqual(res.code, 200, 'le mode « inclus » ne confie rien à personne')
+  b = base()
+  membre(b, { menages: 'write', prestataires: 'write' })
+  handler = monter(b, '../api/menages', { user: MEMBRE })
+  res = reponse()
+  await handler(postH(PERIO({ mode: 'a_part', provider_id: ANNA, pendant_sejour: true }), { 'x-compte': U }), res)
+  assert.strictEqual(res.code, 200)
+  const m = b.lignes('menages')[0]
+  assert.deepStrictEqual([m.type, m.provider_id, m.departure_date, m.user_id], ['periodique', ANNA, jourParis(2), U])
+  assert.deepStrictEqual(b.notifs.map(n => [n[0], n[1].providerId]), [['notifierAssignation', ANNA]])
+  assert.match(b.notifs[0][1].lien, /\/apps\/menages\/public$/)
+})
+
+test('HÔTE · un membre `menages: read` : 403 avant toute écriture ; un logement hors du compte : 404', async () => {
+  const b = base()
+  membre(b, { menages: 'read', prestataires: 'write' })
+  let handler = monter(b, '../api/menages', { user: MEMBRE })
+  let res = reponse()
+  await handler(postH(PERIO(), { 'x-compte': U }), res)
+  assert.strictEqual(res.code, 403)
+  handler = monter(b, '../api/menages')
+  res = reponse()
+  await handler(postH(PERIO({ property_id: '000000' })), res)
+  assert.strictEqual(res.code, 404)
+  assert.ok(!b.requetes.some(r => r.table === 'blocs_periodiques' && r.op !== 'select'))
+})
+
+test('HÔTE · la FICHE porte les réglages ; leur panne rend `periodiques: null`, la fiche reste lisible', async () => {
+  const b = base({ blocs_periodiques: [reglage({ depuis: jourParis(-10) })] })
+  const handler = monter(b, '../api/menages')
+  let res = reponse()
+  await handler(getH({ action: 'fiche', bien: BIEN }), res)
+  assert.strictEqual(res.code, 200)
+  assert.deepStrictEqual(res.body.periodiques.map(x => [x.rubrique, x.actif]), [[R(B_VITRES), true]])
+  b.panne('blocs_periodiques:select')
+  res = reponse()
+  await handler(getH({ action: 'fiche', bien: BIEN }), res)
+  assert.deepStrictEqual([res.code, res.body.periodiques], [200, null])
+})
+
+test('HÔTE · un ménage « Périodique » GARDE son type (409) ; déplacé, son suivi suit le jour ; sa fiche dit ses blocs', async () => {
+  const b = base({ blocs_periodiques: [reglage({ mode: 'a_part', provider_id: ANNA, depuis: jourParis(-31), pendant_sejour: true })] })
+  await per.planifier(b.client, { userId: U, propertyId: BIEN, aujourdhui: jourParis(0), notifier: b.notifier })
+  const m = b.lignes('menages')[0]
+  const handler = monter(b, '../api/menages')
+  const corps = { property_id: BIEN, booking_id: m.booking_id, departure_date: m.departure_date }
+  let res = reponse()
+  await handler(postH({ action: 'modifier_hote', ...corps, type: 'supplementaire' }), res)
+  assert.strictEqual(res.code, 409)
+  res = reponse()
+  await handler(postH({ action: 'modifier_hote', ...corps, nouveau_jour: jourParis(4) }), res)
+  assert.strictEqual(res.code, 200)
+  assert.strictEqual(prevus(b)[0].jour, jourParis(4))
+  res = reponse()
+  await handler(getH({ action: 'controle_menage', bien: BIEN, booking: m.booking_id, jour: jourParis(4) }), res)
+  assert.deepStrictEqual(res.body.periodiques.map(x => [x.rubrique, x.statut, x.titre]), [[R(B_VITRES), 'prevu', 'Vitres']])
+})
+
+test('HÔTE · SUPPRIMER un bloc ajouté éteint sa périodicité : réglage inactif, ménage « Périodique » annulé, personne prévenue', async () => {
+  const b = base({ blocs_periodiques: [reglage({ mode: 'a_part', provider_id: ANNA, depuis: jourParis(-31), pendant_sejour: true })] })
+  await per.planifier(b.client, { userId: U, propertyId: BIEN, aujourdhui: jourParis(0), notifier: b.notifier })
+  const handler = monter(b, '../api/menages')
+  const res = reponse()
+  await handler(postH({ action: 'fiche_bloc_supprimer', property_id: BIEN, rubrique: R(B_VITRES) }), res)
+  assert.strictEqual(res.code, 200)
+  assert.strictEqual(b.lignes('blocs_periodiques')[0].actif, false)
+  assert.strictEqual(b.lignes('menages')[0].status, 'cancelled')
+  assert.deepStrictEqual(b.notifs.map(n => n[0]), ['notifierRetrait'])
+})
+
+// La prestataire : son lien, son profil, un ménage d'il y a deux jours.
+function prestataire (b) {
+  const m = menage(jourParis(-2), { booking_id: 'b1' })
+  b.lignes('menages').push(m)
+  const g = reglage({ depuis: jourParis(-40) })
+  b.lignes('blocs_periodiques').push(g)
+  b.lignes('blocs_periodiques_suivi').push({ id: crypto.randomUUID(), user_id: U, property_id: BIEN, bloc_periodique_id: g.id,
+    menage_id: m.id, rubrique: R(B_VITRES), mode: 'inclus', jour: m.departure_date, statut: 'prevu', par: null, le: null, titre: null })
+  return { m, g, handler: monter(b, '../api/menages-public') }
+}
+const postP = (m, action, extra = {}) => ({ method: 'POST', query: { token: TOKEN }, headers: {},
+  body: { action, booking_id: m.booking_id, property_id: BIEN, departure_date: m.departure_date, ...extra } })
+
+test('PRESTATAIRE · « Fait » avec ses blocs cochés : le bloc est FAIT (par elle), puis le ménage ; sans la liste, il reste prévu', async () => {
+  let b = base()
+  let { m, handler } = prestataire(b)
+  let res = reponse()
+  await handler(postP(m, 'markDone', { periodiques: [{ rubrique: R(B_VITRES), fait: true }] }), res)
+  assert.strictEqual(res.code, 200)
+  const s = b.lignes('blocs_periodiques_suivi')[0]
+  assert.deepStrictEqual([s.statut, s.par, s.titre], ['fait', ANNA, 'Vitres'])
+  assert.strictEqual(b.lignes('blocs_periodiques')[0].derniere_fois, m.departure_date)
+  assert.strictEqual(b.lignes('menage_done').length, 1)
+  b = base()
+  ;({ m, handler } = prestataire(b))
+  res = reponse()
+  await handler(postP(m, 'markDone'), res)
+  assert.strictEqual(res.code, 200)
+  assert.strictEqual(b.lignes('blocs_periodiques_suivi')[0].statut, 'prevu', 'une ancienne app ne répond rien : le placement dira « pas fait »')
+})
+
+test('PRESTATAIRE · une PANNE en écrivant ses réponses : 503 et le ménage n’est PAS marqué (la file hors ligne rejouera)', async () => {
+  const b = base()
+  const { m, handler } = prestataire(b)
+  b.panne('blocs_periodiques_suivi:update')
+  const res = reponse()
+  await handler(postP(m, 'markDone', { periodiques: [{ rubrique: R(B_VITRES), fait: true }] }), res)
+  assert.strictEqual(res.code, 503)
+  assert.strictEqual(b.lignes('menage_done').length, 0)
+})
+
+test('PRESTATAIRE · la validation du CONTRÔLE porte aussi ses blocs : le contrôle rendu, le bloc « pas fait », le ménage fait', async () => {
+  const b = base({ controle_reglages: [{ user_id: U, property_id: BIEN, rubrique: 'acces', frequence: 'chaque' }],
+    controle_lignes: [{ id: crypto.randomUUID(), user_id: U, property_id: BIEN, rubrique: 'acces', source: 'point', libelle: 'Clés rangées', forme: 'case', ordre: 1 }],
+    controle_tirages: [], controle_reponses: [] })
+  const { m, handler } = prestataire(b)
+  let res = reponse()
+  await handler(postP(m, 'markDone', { periodiques: [{ rubrique: R(B_VITRES), fait: true }] }), res)
+  assert.strictEqual(res.code, 409, 'un contrôle est dû : rien n’est écrit, ni le bloc ni le ménage')
+  assert.strictEqual(b.lignes('blocs_periodiques_suivi')[0].statut, 'prevu')
+  const ligne = b.lignes('controle_lignes')[0]
+  res = reponse()
+  await handler(postP(m, 'controleValider', { reponses: [{ ligne_id: ligne.id, reponse: 'fait' }],
+    periodiques: [{ rubrique: R(B_VITRES), fait: false }] }), res)
+  assert.strictEqual(res.code, 200, JSON.stringify(res.body))
+  assert.deepStrictEqual([b.lignes('blocs_periodiques_suivi')[0].statut, b.lignes('blocs_periodiques_suivi')[0].par], ['pas_fait', ANNA])
+  assert.strictEqual(b.lignes('menage_done').length, 1)
+})
+
+test('PRESTATAIRE · la fiche du logement porte l’étiquette de chaque bloc périodique', async () => {
+  const b = base()
+  const { handler } = prestataire(b)
+  const res = reponse()
+  await handler({ method: 'GET', query: { token: TOKEN, action: 'fiche', bien: BIEN }, headers: {} }, res)
+  assert.strictEqual(res.code, 200)
+  assert.deepStrictEqual(res.body.periodiques, { [R(B_VITRES)]: { intervalle_n: 1, intervalle_unite: 'mois', mode: 'inclus' } })
+})
+
+test('PLANNING · chaque ménage servi porte ses blocs PRÉVUS (titres compris) ; un ménage « Périodique » pendant un séjour dit « Voyageurs présents » — un jour d’arrivée, non', async () => {
+  const b = base()
+  const m1 = menage(J(1), { booking_id: 'r1' }); const m2 = menage(J(2), { booking_id: 'r2' })
+  const mp = menage(J(5), { booking_id: 'hote-p', type: 'periodique' })
+  const mq = menage(J(8), { booking_id: 'hote-q', type: 'periodique' })
+  b.lignes('menages').push(m1, m2, mp, mq)
+  const g = reglage(); const gf = reglage({ rubrique: 'deroule' })
+  b.lignes('blocs_periodiques').push(g, gf)
+  const suivi = (gg, mm, statut = 'prevu') => b.lignes('blocs_periodiques_suivi').push({ id: crypto.randomUUID(), user_id: U, property_id: BIEN,
+    bloc_periodique_id: gg.id, menage_id: mm.id, rubrique: gg.rubrique, mode: 'inclus', jour: mm.departure_date, statut, par: null, le: null, titre: null })
+  suivi(g, m1); suivi(gf, m1); suivi(gf, m2, 'fait')
+  const bookings = [
+    { id: 'r1', propId: BIEN, departure: J(1) }, { id: 'r2', propId: BIEN, departure: J(2) },
+    { id: 'hote-p', propId: BIEN, departure: J(5), origine: 'hote', type: 'periodique' },
+    { id: 'hote-q', propId: BIEN, departure: J(8), origine: 'hote', type: 'periodique' }]
+  const sejours = [{ id: 's1', propId: BIEN, arrival: J(3), departure: J(7) }, { id: 's2', propId: BIEN, arrival: J(8), departure: J(9) }]
+  const r = await per.enrichirPlanning(b.client, { userId: U, menages: [m1, m2, mp, mq], bookings, sejours })
+  assert.ok(r.ok)
+  assert.deepStrictEqual(bookings[0].periodiques, [{ rubrique: 'deroule', titre: 'Déroulé du ménage' }, { rubrique: R(B_VITRES), titre: 'Vitres' }])
+  assert.strictEqual(bookings[1].periodiques, undefined, 'un bloc déjà fait ne s’annonce plus')
+  assert.deepStrictEqual([bookings[2].voyageurs_presents, bookings[3].voyageurs_presents], [true, undefined])
+  assert.strictEqual(bookings[0].voyageurs_presents, undefined, 'seul un ménage « Périodique » porte le drapeau')
+  // Le planning appelle bien ce module, sur ses lignes servies.
+  const src = lire('api', 'menages-public.js')
+  assert.match(src, /periodiques\.enrichirPlanning\(supabase, \{ userId, menages: menagesAssignes,\s+bookings: allBookings, sejours: sejoursDesBiens \}\)/)
+})

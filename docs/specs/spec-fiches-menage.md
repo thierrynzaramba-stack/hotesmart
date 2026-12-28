@@ -776,8 +776,24 @@ logement montre les blocs périodiques avec leur étiquette.
    identifiants de ménages, en paquets de 150 et en pages ; séjours lus sur
    60 jours pour un logement.
 7. **Budget** : les lectures neuves partent en parallèle des existantes.
-8. **Mesure avant / après** : voir §5.9 (comptée sur la base en mémoire, à la
-   remise).
+8. **Mesure avant / après (3b, 28 décembre 2026)** — comptée sur la base en
+   mémoire de `tests/outils/base-memoire.js`, code d'avant (lot 3a,
+   `d7405a56`) contre le lot, logement sans réglage périodique :
+
+   | lecture | appels | requêtes avant → après | octets avant → après |
+   |---|---|---|---|
+   | volet Fiche de l'hôte (appel complet, garde comprise) | 1 → 1 | 8 → 10 | 505 → 522 |
+   | fiche servie à la prestataire | 1 → 1 | 3 → 4 | — |
+   | tirage du contrôle, 10 ménages | 0 → 0 | 6 → 8 | — |
+   | blocs prévus du planning de la prestataire, 30 ménages | — | 0 → 1 (2 si un bloc ajouté est prévu) | — |
+
+   Les deux lectures neuves du volet de l'hôte (réglages, ménages prévus) et
+   les deux du tirage (réglages actifs, blocs rattachés) partent **en
+   parallèle** des lectures existantes : aucun aller-retour de plus. Le
+   planning de l'hôte lit le suivi une fois (une marque, sans titres) ; la
+   fiche d'un ménage une fois de plus que le contrôle, en parallèle. Le
+   « Fait » d'un ménage qui porte des blocs lit le profil et le suivi, puis
+   écrit une ligne par bloc répondu ; un « Fait » sans bloc ne change pas.
 
 ---
 

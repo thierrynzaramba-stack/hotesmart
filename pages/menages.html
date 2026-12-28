@@ -897,7 +897,8 @@ async function chargerControleMenage (m) {
   try {
     const r = await appel(`/api/menages?action=controle_menage&bien=${encodeURIComponent(m.bienId)}&booking=${encodeURIComponent(m.bookingId)}&jour=${encodeURIComponent(m.date)}`)
     if (!etat.fiche || cleControle(etat.fiche) !== cle) return
-    etat.ficheControle = { cle, etat: 'ok', blocs: r.blocs || [] }
+    // `periodiques: null` = leur lecture a échoué (le contrôle, lui, est lu).
+    etat.ficheControle = { cle, etat: 'ok', blocs: r.blocs || [], periodiques: Array.isArray(r.periodiques) ? r.periodiques : null }
   } catch (e) {
     logger.error('Menages', 'controle menage', e)
     if (!etat.fiche || cleControle(etat.fiche) !== cle) return
@@ -936,6 +937,30 @@ function htmlControleMenage (m) {
   </div>`
 }
 
+// Les blocs PÉRIODIQUES du ménage (lot 3b, spec §5.3) : prévus, faits, pas
+// faits — et « non coché » pour un bloc prévu sur un ménage marqué fait sans
+// réponse. Lus avec le contrôle, à l'ouverture de la fiche.
+function htmlPeriodiquesMenage (m) {
+  if (!m.periodiques) return ''
+  const c = etat.ficheControle && etat.ficheControle.cle === cleControle(m) ? etat.ficheControle : null
+  let corps
+  if (!c || c.etat === 'chargement') corps = `<p class="caption muted" style="margin: 0">${esc(t('menages.controle.chargement'))}</p>`
+  else if (c.etat === 'panne' || !Array.isArray(c.periodiques)) corps = `<p class="caption men-fb__err" style="margin: 0" role="alert">${esc(t('menages.periodiques.erreur'))}</p>`
+  else if (!c.periodiques.length) corps = `<p class="caption muted" style="margin: 0">${esc(t('menages.periodiques.aucun'))}</p>`
+  else {
+    corps = `<ul class="men-ctl__lignes">${c.periodiques.map(x => {
+      const statut = x.statut === 'prevu' && m.fait ? 'non_coche' : x.statut
+      const ico = statut === 'fait' ? 'i-check' : (statut === 'prevu' ? 'i-scheduled' : 'i-close')
+      return `<li class="men-ctl__ligne${statut === 'pas_fait' || statut === 'non_coche' ? ' is-pas-fait' : ''}">${icone(ico)}
+        <span class="men-ctl__texte"><b>${esc(x.titre || titreBloc(x.rubrique))}</b> · ${esc(libelleStatutPerio(statut))}${
+          x.le && statut !== 'prevu' ? ` <span class="caption muted">· ${esc(heureIntl(x.le))}</span>` : ''}</span></li>`
+    }).join('')}</ul>`
+  }
+  return `<div class="men-fiche__bloc">
+    <p class="caption muted" style="margin: 0 0 4px">${esc(t('menages.periodiques.titre'))}</p>${corps}
+  </div>`
+}
+
 function renderFiche () {
   const m = etat.fiche
   if (!m) return
@@ -968,8 +993,10 @@ function renderFiche () {
       <p class="caption muted" style="margin: 0 0 4px" data-i18n="menages.hote_fiche"></p>
       <p style="margin: 0; font-weight: var(--fw-semibold)">${esc(m.type ? t('menages.nature_' + m.type) : '')}</p>
       ${m.type === 'controle_qualite' ? `<p class="caption muted" style="margin: 4px 0 0" data-i18n="menages.nature_controle_qualite_aide"></p>` : ''}
+      ${m.type === 'periodique' ? `<p class="caption muted" style="margin: 4px 0 0" data-i18n="menages.hote_periodique_aide"></p>` : ''}
     </div>` : ''}
     ${retour ? `<div class="men-fiche__bloc">${retour}</div>` : ''}
+    ${htmlPeriodiquesMenage(m)}
     ${htmlControleMenage(m)}
     ${peutEcrire('menages') && etat.notesLues === false ? `<div class="men-fiche__bloc">
       <p class="caption muted" style="margin: 0" data-i18n="menages.note_illisible"></p>
@@ -991,7 +1018,7 @@ function renderFiche () {
   I18n.apply(corps)
   const zoneHote = corps.querySelector('[data-fiche-hote]')
   if (zoneHote) brancherModifierHote(zoneHote, m)
-  if (m.controle && (!etat.ficheControle || etat.ficheControle.cle !== cleControle(m))) chargerControleMenage(m)
+  if ((m.controle || m.periodiques) && (!etat.ficheControle || etat.ficheControle.cle !== cleControle(m))) chargerControleMenage(m)
 
   corps.querySelectorAll('[data-voisin]').forEach(b => b.addEventListener('click', () => {
     const x = etat.ficheVoisins.liste[Number(b.dataset.voisin)]
@@ -1043,12 +1070,12 @@ function champsHote (m = null) {
     <label class="men-hote__champ"><span class="caption muted" data-i18n="menages.hote_qui"></span>
       <select data-hote="qui">${sansPorteuseListee ? option('', t('menages.hote_qui_choisir'), true) : ''}${
         personnes.map(p => option(p.id, p.prenom || '', String(p.id) === qui)).join('')}</select></label>
-    <fieldset class="men-hote__types"><legend class="caption muted" data-i18n="menages.hote_type"></legend>
+    ${m && m.type === 'periodique' ? '' : `<fieldset class="men-hote__types"><legend class="caption muted" data-i18n="menages.hote_type"></legend>
       ${etat.typesHote.map(x => `<label class="row" style="gap: 6px">
         <input type="radio" name="hote-type" value="${esc(x)}"${x === type ? ' checked' : ''}>
         <span>${esc(t('menages.nature_' + x))}</span></label>`).join('')}
       <p class="caption muted" style="margin: 4px 0 0" data-i18n="menages.nature_controle_qualite_aide"></p>
-    </fieldset>`
+    </fieldset>`}`
 }
 function lireChampsHote (zone) {
   const v = (k) => { const el = zone.querySelector(`[data-hote="${k}"]`); return el ? el.value : '' }
@@ -1275,10 +1302,18 @@ const fiches = {
   // Brouillons : 'bt:<id>' (le titre d'un bloc), 'nb' (le bloc en cours de
   // création, carte ouverte quand `nouveauBloc`).
   blocs: [],
-  nouveauBloc: false
+  nouveauBloc: false,
+  // Les blocs PÉRIODIQUES (lot 3b) : la liste du serveur ([{ rubrique, actif,
+  // intervalle_n, intervalle_unite, mode, pendant_sejour, provider_id,
+  // derniere_fois, echeance, prevu_le, blocage }]), null = pas encore lue,
+  // 'indispo' = lecture ratée. `perio` : le réglage en cours de saisie, par
+  // bloc, tant qu'il n'est pas enregistré.
+  periodiques: null,
+  perio: {}
 }
 let ficheLecture = 0
 const ficheModifiee = () => Object.keys(fiches.brouillons).length > 0 ||
+  Object.keys(fiches.perio).length > 0 ||
   Object.values(fiches.nouvelles).some(n => n && n.photo) ||
   Object.values(fiches.nouveauxPoints).some(n => n && n.photo)
 
@@ -1311,6 +1346,7 @@ async function chargerFiche (ref) {
   fiches.brouillons = {}; fiches.nouvelles = {}; fiches.nouveauxPoints = {}
   fiches.messages = {}; fiches.armer = null; fiches.quitter = false
   fiches.blocs = []; fiches.nouveauBloc = false
+  fiches.periodiques = null; fiches.perio = {}
   renderFiches()
   if (!ref) return
   try {
@@ -1319,6 +1355,7 @@ async function chargerFiche (ref) {
     fiches.blocs = Array.isArray(r.blocs) ? r.blocs.filter(b => b && estBlocAjoute(b.id)) : []
     fiches.rubriques = r.rubriques || null
     fiches.controle = r.controle && typeof r.controle === 'object' ? r.controle : 'indispo'
+    fiches.periodiques = Array.isArray(r.periodiques) ? r.periodiques : 'indispo'
   } catch (e) {
     if (n !== ficheLecture) return
     logger.error('Menages', 'fiche', e)
@@ -1347,7 +1384,7 @@ function ouvrirFiches () {
 function fermerFiches (force) {
   if (!force && ficheModifiee()) { fiches.quitter = true; fiches.quitterVers = null; renderFiches(); return false }
   fiches.brouillons = {}; fiches.nouvelles = {}; fiches.nouveauxPoints = {}; fiches.quitter = false
-  fiches.nouveauBloc = false
+  fiches.nouveauBloc = false; fiches.perio = {}
   $('[data-bind="fiches"]').hidden = true
   $('[data-bind="voile"]').hidden = true
   document.body.classList.remove('men-volet-ouvert')
@@ -1470,6 +1507,7 @@ function htmlBlocFiche (rub, contenu, ecrire) {
       ${peutAjouter ? `<button type="button" class="men-fb__ajouter" data-fb-nouvelle-ouvrir="${rub}" data-aide="menages.fiche-ajouter-etape" data-aide-cle="${rub}"
         ${fiches.enCours ? 'disabled' : ''}>${icone('i-plus')}<span>${esc(t('menages.fiches.ajouter_etape'))}</span></button>` : ''}
       ${htmlControle(rub, etapes, ecrire)}
+      ${htmlPeriodicite(rub, ecrire)}
       ${msg ? `<p class="caption ${msg.erreur ? 'men-fb__err' : 'muted'}" role="status">${esc(msg.texte)}</p>` : ''}
     </div>
   </section>`
@@ -1638,12 +1676,171 @@ function htmlControle (rub, etapes, ecrire) {
   </div>`
 }
 
+// ─── La PÉRIODICITÉ d'un bloc (lot 3b, spec §5.1 et §5.7) ────────────────────
+// Troisième volet du bloc, après « Contrôle ». Le réglage se SAISIT puis
+// s'ENREGISTRE (plusieurs champs liés : un geste par champ placerait le bloc
+// sur un réglage à moitié tapé). « À part » confie des ménages à quelqu'un :
+// grisé sans le droit `prestataires: write` — et refusé au SERVEUR (403).
+const UNITES_PERIO = ['jour', 'semaine', 'mois']
+const MAX_PERIO = { jour: 365, semaine: 52, mois: 24 }
+const reglagePerio = (rub) => Array.isArray(fiches.periodiques) ? (fiches.periodiques.find(x => x.rubrique === rub) || null) : null
+function brouillonPerio (rub) {
+  if (fiches.perio[rub]) return fiches.perio[rub]
+  const r = reglagePerio(rub)
+  return r && r.actif
+    ? { actif: true, n: r.intervalle_n, unite: r.intervalle_unite, mode: r.mode, qui: r.provider_id || '', sejour: !!r.pendant_sejour }
+    : { actif: false, n: 1, unite: 'mois', mode: 'inclus', qui: '', sejour: false }
+}
+// Le brouillon disparaît quand il redevient égal à l'enregistré : « Enregistrer »
+// s'éteint, et fermer le volet ne demande rien.
+function poserBrouillonPerio (rub, d) {
+  const r = reglagePerio(rub)
+  const enBase = r && r.actif
+  const egal = !d.actif ? !enBase : (enBase && Number(d.n) === r.intervalle_n && d.unite === r.intervalle_unite &&
+    d.mode === r.mode && (d.mode !== 'a_part' || (String(d.qui || '') === String(r.provider_id || '') && !!d.sejour === !!r.pendant_sejour)))
+  if (egal) delete fiches.perio[rub]; else fiches.perio[rub] = d
+}
+const jourCourt = (iso) => iso ? new Date(`${iso}T12:00:00`).toLocaleDateString(langue(), { day: 'numeric', month: 'short' }) : ''
+// ⚠ LES CLÉS EN TOUTES LETTRES (règle du dépôt) : une clé fabriquée échappe
+// au contrôle des trois langues.
+const libelleFrequencePerio = (n, unite) => (Number(n) === 1 ? {
+  jour: () => t('menages.fiches.perio.frequence.jour_1'), semaine: () => t('menages.fiches.perio.frequence.semaine_1'),
+  mois: () => t('menages.fiches.perio.frequence.mois_1')
+} : {
+  jour: () => t('menages.fiches.perio.frequence.jour_n', { n }), semaine: () => t('menages.fiches.perio.frequence.semaine_n', { n }),
+  mois: () => t('menages.fiches.perio.frequence.mois_n', { n })
+})[unite]?.() || ''
+const libelleUnitePerio = (u) => ({ jour: () => t('menages.fiches.perio.unite.jour'),
+  semaine: () => t('menages.fiches.perio.unite.semaine'), mois: () => t('menages.fiches.perio.unite.mois') })[u]?.() || ''
+const libelleModePerio = (m) => ({ inclus: () => t('menages.fiches.perio.mode.inclus'),
+  a_part: () => t('menages.fiches.perio.mode.a_part') })[m]?.() || ''
+const libelleBlocagePerio = (b) => ({ personne: () => t('menages.fiches.perio.blocage.personne'),
+  aucun_jour: () => t('menages.fiches.perio.blocage.aucun_jour') })[b]?.() || ''
+const libelleStatutPerio = (x) => ({ prevu: () => t('menages.periodiques.statut.prevu'),
+  fait: () => t('menages.periodiques.statut.fait'), pas_fait: () => t('menages.periodiques.statut.pas_fait'),
+  non_coche: () => t('menages.periodiques.statut.non_coche') })[x]?.() || ''
+function etatPerio (r) {
+  if (!r || !r.actif) return ''
+  const morceaux = [
+    r.derniere_fois ? t('menages.fiches.perio.derniere_fois', { date: jourCourt(r.derniere_fois) }) : t('menages.fiches.perio.jamais_fait'),
+    t('menages.fiches.perio.echeance', { date: jourCourt(r.echeance) }),
+    r.prevu_le ? t('menages.fiches.perio.prevu_le', { date: jourCourt(r.prevu_le) })
+      : t(r.mode === 'a_part' ? 'menages.fiches.perio.attente_a_part' : 'menages.fiches.perio.attente_inclus')
+  ]
+  return `<p class="caption muted">${esc(morceaux.join(' · '))}</p>${r.blocage
+    ? `<p class="men-fb__avert">${icone('i-alert')}${esc(libelleBlocagePerio(r.blocage))}</p>` : ''}`
+}
+
+function htmlPeriodicite (rub, ecrire) {
+  if (fiches.periodiques === null) return ''
+  if (fiches.periodiques === 'indispo') {
+    return `<div class="men-fb__ctl"><p class="men-fb__soustitre">${esc(t('menages.fiches.perio.titre'))}</p>
+      <p class="caption men-fb__ctl-indispo" role="status">${esc(t('menages.fiches.perio.indisponible'))}</p></div>`
+  }
+  const d = brouillonPerio(rub)
+  const r = reglagePerio(rub)
+  const occupe = fiches.enCours || !ecrire ? 'disabled' : ''
+  const peutConfier = peutEcrire('prestataires')
+  const personnes = etat.prestataires || []
+  const modifie = !!fiches.perio[rub]
+  const option = (v, texte, choisi) => `<option value="${esc(v)}"${choisi ? ' selected' : ''}>${esc(texte)}</option>`
+  const champs = !d.actif ? '' : `
+    <label class="men-fb__ctl-freq"><span class="caption muted">${esc(t('menages.fiches.perio.tous_les'))}</span>
+      <span class="row" style="gap: 6px">
+        <input class="men-fb__champ men-fb__nombre" type="number" min="1" max="${MAX_PERIO[d.unite] || 365}" step="1" inputmode="numeric"
+          data-fb-perio-n="${rub}" value="${esc(d.n)}" aria-label="${esc(t('menages.fiches.perio.nombre'))}" ${occupe}>
+        <select data-fb-perio-unite="${rub}" aria-label="${esc(t('menages.fiches.perio.unite_titre'))}" ${occupe}>
+          ${UNITES_PERIO.map(u => option(u, libelleUnitePerio(u), u === d.unite)).join('')}</select>
+      </span></label>
+    <fieldset class="men-fb__perio-modes"><legend class="caption muted">${esc(t('menages.fiches.perio.mode_titre'))}</legend>
+      <label class="row" style="gap: 6px"><input type="radio" name="perio-mode-${rub}" value="inclus" data-fb-perio-mode="${rub}"
+        ${d.mode === 'inclus' ? 'checked' : ''} ${occupe}><span>${esc(t('menages.fiches.perio.mode.inclus'))}</span></label>
+      <p class="caption muted">${esc(t('menages.fiches.perio.mode.inclus_aide'))}</p>
+      <label class="row" style="gap: 6px"><input type="radio" name="perio-mode-${rub}" value="a_part" data-fb-perio-mode="${rub}"
+        ${d.mode === 'a_part' ? 'checked' : ''} ${occupe || (!peutConfier ? 'disabled' : '')}><span>${esc(t('menages.fiches.perio.mode.a_part'))}</span></label>
+      <p class="caption muted">${esc(t(peutConfier ? 'menages.fiches.perio.mode.a_part_aide' : 'menages.fiches.perio.a_part_sans_droit'))}</p>
+    </fieldset>
+    ${d.mode === 'a_part' ? `
+      <label class="men-fb__ctl-freq"><span class="caption muted">${esc(t('menages.fiches.perio.qui'))}</span>
+        ${personnes.length ? `<select data-fb-perio-qui="${rub}" ${occupe || (!peutConfier ? 'disabled' : '')}>
+          ${!personnes.some(p => String(p.id) === String(d.qui)) ? option('', t('menages.fiches.perio.qui_choisir'), true) : ''}
+          ${personnes.map(p => option(p.id, p.prenom || '', String(p.id) === String(d.qui))).join('')}</select>`
+          : `<span class="caption muted">${esc(t('menages.fiches.perio.qui_vide'))}</span>`}</label>
+      <label class="row" style="gap: 6px"><input type="checkbox" data-fb-perio-sejour="${rub}" ${d.sejour ? 'checked' : ''}
+        ${occupe || (!peutConfier ? 'disabled' : '')}><span>${esc(t('menages.fiches.perio.sejour'))}</span></label>
+      <p class="caption muted">${esc(t('menages.fiches.perio.sejour_aide'))}</p>` : ''}`
+  const pret = modifie && !fiches.enCours && (!d.actif || (d.mode !== 'a_part' || (peutConfier && d.qui)))
+  return `<div class="men-fb__ctl men-fb__perio">
+    <p class="men-fb__soustitre">${esc(t('menages.fiches.perio.titre'))}</p>
+    <p class="caption muted">${esc(t('menages.fiches.perio.aide'))}</p>
+    <label class="row" style="gap: 6px"><input type="checkbox" data-fb-perio-actif="${rub}" data-aide="menages.fiche-periodicite"
+      data-aide-cle="${rub}" ${d.actif ? 'checked' : ''} ${occupe}><span>${esc(t('menages.fiches.perio.case'))}</span></label>
+    ${champs}
+    ${modifie ? '' : etatPerio(r)}
+    ${ecrire ? `<div class="men-fb__pied"><span></span>
+      <button type="button" class="btn ${modifie ? 'btn--primary' : 'btn--secondary'}" data-fb-perio-enregistrer="${rub}"
+        data-aide="menages.fiche-periodicite-enregistrer" data-aide-cle="${rub}" ${pret ? '' : 'disabled'}>${esc(t('menages.fiches.enregistrer'))}</button>
+    </div>` : ''}
+  </div>`
+}
+
+// En tête de la fiche : les blocs périodiques du LOGEMENT, d'un coup d'œil
+// (spec §5.3) — fréquence, mode, dernière fois, prochaine échéance.
+function htmlListePeriodiques () {
+  if (!Array.isArray(fiches.periodiques)) return ''
+  const actifs = fiches.periodiques.filter(r => r.actif && (!estBlocAjoute(r.rubrique) || blocAjoute(r.rubrique)))
+  if (!actifs.length) return ''
+  const rang = (rub) => ordreDesBlocs().indexOf(rub)
+  return `<section class="men-fb__bloc men-fb__perio-liste" data-aide="menages.fiche-periodiques-liste">
+    <div class="men-fb__contenu">
+      <p class="men-fb__soustitre">${esc(t('menages.fiches.perio.liste_titre'))}</p>
+      <ul class="men-fb__perio-lignes">${actifs.slice().sort((a, b) => rang(a.rubrique) - rang(b.rubrique)).map(r => `<li>
+        <button type="button" class="men-fb__perio-lien" data-fb-perio-ouvrir="${r.rubrique}"><b>${esc(titreBloc(r.rubrique))}</b></button>
+        <span class="caption">${esc(libelleFrequencePerio(r.intervalle_n, r.intervalle_unite))} · ${esc(libelleModePerio(r.mode))}</span>
+        ${etatPerio(r)}
+      </li>`).join('')}</ul>
+    </div>
+  </section>`
+}
+
+function texteRefusPerio (e) {
+  const code = e && e.code
+  if (code === 'personne_sans_acces') return (e && e.message) || t('menages.fiches.perio.refus.personne')
+  if (code === 'intervalle' || code === 'unite') return t('menages.fiches.perio.refus.intervalle')
+  if (code === 'personne') return t('menages.fiches.perio.refus.personne')
+  if (code === 'droit') return t('menages.fiches.perio.refus.droit')
+  return texteRefusFiche(e)
+}
+async function enregistrerPeriodicite (rub) {
+  const d = fiches.perio[rub]
+  if (!d || fiches.enCours) return
+  fiches.enCours = rub; fiches.armer = null; fiches.messages[rub] = null
+  renderFiches()
+  const bien = fiches.bien, lecture = ficheLecture
+  try {
+    const r = await poster('/api/menages', { action: 'fiche_periodique', property_id: bien, rubrique: rub, actif: !!d.actif,
+      intervalle_n: Number(d.n), intervalle_unite: d.unite, mode: d.mode,
+      provider_id: d.mode === 'a_part' ? (d.qui || null) : null, pendant_sejour: d.mode === 'a_part' && !!d.sejour })
+    if (bien !== fiches.bien || lecture !== ficheLecture || !blocLu()) return
+    if (fiches.perio[rub] === d) delete fiches.perio[rub]
+    fiches.periodiques = Array.isArray(r.periodiques) ? r.periodiques : 'indispo'
+    const morceaux = [t(r.placement === 'differe' ? 'menages.fiches.perio.differe' : 'menages.fiches.perio.enregistre')]
+    if (r.annules) morceaux.push(t(r.annules === 1 ? 'menages.fiches.perio.annules_1' : 'menages.fiches.perio.annules_n', { n: r.annules }))
+    fiches.messages[rub] = { texte: morceaux.join(' '), erreur: false }
+    // Un ménage « Périodique » a pu naître ou partir : le planning se relit.
+    if (r.placement === 'fait' || r.annules) rafraichir().catch(() => {})
+  } catch (e) {
+    logger.error('Menages', 'fiche periodique', e)
+    if (bien === fiches.bien && lecture === ficheLecture) fiches.messages[rub] = { texte: texteRefusPerio(e), erreur: true }
+  } finally { fiches.enCours = null; renderFiches() }
+}
+
 // ⚠ LE FOCUS SURVIT AU REPEINT (constat 5 de la review finale) : la fin d'un
 // envoi repeint tout le volet ; l'hôte qui tapait dans un autre champ perdait
 // le focus en pleine frappe, et ce qu'il tapait ensuite n'allait nulle part.
 // On retrouve le champ par son attribut, avec son curseur.
 const CHAMPS_FICHE = ['data-fb-texte', 'data-fb-etape-texte', 'data-fb-nouvelle', 'data-fb-bien',
-  'data-fb-point-texte', 'data-fb-nouveau-point', 'data-fb-bloc-titre', 'data-fb-nouveau-bloc']
+  'data-fb-point-texte', 'data-fb-nouveau-point', 'data-fb-bloc-titre', 'data-fb-nouveau-bloc', 'data-fb-perio-n']
 function focusFiche (corps) {
   const a = document.activeElement
   if (!a || !corps.contains(a)) return null
@@ -1681,7 +1878,8 @@ function peindreFiches (corps) {
   else if (fiches.rubriques === 'panne') blocs = `<p class="caption men-fb__err" role="alert">${esc(t('menages.fiches.erreur_lecture'))}</p>
       <button type="button" class="btn btn--secondary" data-fb-relire>${esc(t('menages.fiches.reessayer'))}</button>`
   else {
-    blocs = ordreDesBlocs().map(r => htmlBlocFiche(r, fiches.rubriques[r] || { texte: '', etapes: [] }, ecrire)).join('') +
+    blocs = htmlListePeriodiques() +
+      ordreDesBlocs().map(r => htmlBlocFiche(r, fiches.rubriques[r] || { texte: '', etapes: [] }, ecrire)).join('') +
       htmlAjoutBloc(ecrire)
   }
   corps.innerHTML = `
@@ -2008,7 +2206,7 @@ function brancherFiches () {
     '[data-fb-point-bas]', '[data-fb-point-suppr]', '[data-fb-nouveau-point-ouvrir]', '[data-fb-nouveau-point-modele]',
     '[data-fb-nouveau-point-sans-modele]', '[data-fb-nouveau-point-valider]', '[data-fb-nouveau-point-annuler]',
     '[data-fb-bloc-ouvrir]', '[data-fb-bloc-valider]', '[data-fb-bloc-annuler]', '[data-fb-bloc-renommer]',
-    '[data-fb-bloc-haut]', '[data-fb-bloc-bas]', '[data-fb-bloc-suppr]'].join(',')
+    '[data-fb-bloc-haut]', '[data-fb-bloc-bas]', '[data-fb-bloc-suppr]', '[data-fb-perio-enregistrer]', '[data-fb-perio-ouvrir]'].join(',')
   vol.addEventListener('click', (ev) => {
     const el = ev.target.closest(SELECTEUR)
     if (!el) { if (fiches.armer) { fiches.armer = null; renderFiches() } return }
@@ -2061,6 +2259,14 @@ function brancherFiches () {
     else if (d.fbBlocHaut) deplacerBlocFiche(d.fbBlocHaut, 'haut')
     else if (d.fbBlocBas) deplacerBlocFiche(d.fbBlocBas, 'bas')
     else if (d.fbBlocSuppr) deuxTouchers('bloc:' + d.fbBlocSuppr, () => supprimerBlocFiche(d.fbBlocSuppr))
+    else if (d.fbPerioEnregistrer) enregistrerPeriodicite(d.fbPerioEnregistrer)
+    // La liste en tête de la fiche OUVRE le bloc (sans le refermer s'il l'est).
+    else if (d.fbPerioOuvrir) {
+      fiches.ouvert = d.fbPerioOuvrir
+      renderFiches()
+      const bloc = vol.querySelector(`[data-fb-ouvrir="${d.fbPerioOuvrir}"]`)
+      if (bloc && bloc.scrollIntoView) bloc.scrollIntoView({ block: 'start' })
+    }
     else if ('fbRelire' in d) chargerFiche(fiches.bien)
     else if ('fbRester' in d) { fiches.quitter = false; fiches.quitterVers = null; renderFiches() }
     else if ('fbQuitter' in d) {
@@ -2128,6 +2334,14 @@ function brancherFiches () {
       allumer(vol.querySelector('[data-fb-bloc-valider]'), !!tnb.value.trim())
       return
     }
+    // La fréquence d'un bloc périodique (lot 3b) : tenue sans repeindre.
+    const pn = ev.target.closest('[data-fb-perio-n]')
+    if (pn) {
+      const rub = pn.dataset.fbPerioN
+      poserBrouillonPerio(rub, { ...brouillonPerio(rub), n: pn.value })
+      allumer(vol.querySelector(`[data-fb-perio-enregistrer="${rub}"]`), !!fiches.perio[rub] && Number.isInteger(Number(pn.value)) && Number(pn.value) >= 1)
+      return
+    }
     const tnp = ev.target.closest('[data-fb-nouveau-point]')
     if (tnp) {
       const cle = 'np:' + tnp.dataset.fbNouveauPoint
@@ -2143,6 +2357,22 @@ function brancherFiches () {
     if (fe) { formeEtapeControle(fe.dataset.fbRub, fe.dataset.fbCtlEtape, fe.value); return }
     const fp = ev.target.closest('[data-fb-point-forme]')
     if (fp) { modifierPointControle(fp.dataset.fbRub, fp.dataset.fbPointForme, fp.value); return }
+    // La périodicité (lot 3b) : la case, l'unité, le mode, la personne,
+    // « Aussi pendant un séjour » — un brouillon, enregistré par son bouton.
+    const pc = ev.target.closest('[data-fb-perio-actif], [data-fb-perio-unite], [data-fb-perio-mode], [data-fb-perio-qui], [data-fb-perio-sejour]')
+    if (pc) {
+      const rub = pc.dataset.fbPerioActif || pc.dataset.fbPerioUnite || pc.dataset.fbPerioMode || pc.dataset.fbPerioQui || pc.dataset.fbPerioSejour
+      const d = { ...brouillonPerio(rub) }
+      if ('fbPerioActif' in pc.dataset) d.actif = pc.checked
+      else if ('fbPerioUnite' in pc.dataset) { d.unite = pc.value; d.n = Math.min(Number(d.n) || 1, MAX_PERIO[d.unite] || 365) }
+      else if ('fbPerioMode' in pc.dataset) d.mode = pc.value
+      else if ('fbPerioQui' in pc.dataset) d.qui = pc.value
+      else d.sejour = pc.checked
+      poserBrouillonPerio(rub, d)
+      fiches.messages[rub] = null
+      renderFiches()
+      return
+    }
     const fnp = ev.target.closest('[data-fb-nouveau-point-forme]')
     if (fnp) {
       const nv = fiches.nouveauxPoints[fnp.dataset.fbNouveauPointForme]

@@ -1307,26 +1307,10 @@ module.exports = async function handler(req, res) {
     // Un ménage « Périodique » pendant un séjour dit « Voyageurs présents » :
     // lu sur les séjours des biens du lien, jamais servi tel quel.
     try {
-      const s = await periodiques.suiviDesMenages(supabase, { userId, menageIds: menagesAssignes.map(m => m.id), statuts: ['prevu'] })
-      if (s.ok) {
-        const parCle = new Map()
-        for (const m of menagesAssignes) {
-          const l = s.suivi.get(String(m.id))
-          if (l && l.length) parCle.set(`${String(m.property_id)}|${String(m.booking_id)}|${String(m.departure_date).slice(0, 10)}`,
-            l.map(x => ({ rubrique: x.rubrique, titre: x.titre })))
-        }
-        for (const b of allBookings) {
-          const l = parCle.get(`${String(b.propId)}|${String(b.id)}|${String(b.departure).slice(0, 10)}`)
-          if (l) b.periodiques = l
-        }
-      } else console.error('[menages-public] blocs periodiques illisibles')
+      const e = await periodiques.enrichirPlanning(supabase, { userId, menages: menagesAssignes,
+        bookings: allBookings, sejours: sejoursDesBiens })
+      if (!e.ok) console.error('[menages-public] blocs periodiques illisibles')
     } catch (eP) { console.error('[menages-public] blocs periodiques :', eP && eP.message) }
-    for (const b of allBookings) {
-      if (b.origine !== 'hote' || b.type !== menageHote.TYPE_PERIODIQUE) continue
-      const j = String(b.departure).slice(0, 10)
-      if (sejoursDesBiens.some(x => x && x.origine !== 'hote' && String(x.propId) === String(b.propId) &&
-        String(x.arrival || '').slice(0, 10) < j && j < String(x.departure || '').slice(0, 10))) b.voyageurs_presents = true
-    }
 
     const push = etatPush(await pushLu)
     const confies = await confiesLu
