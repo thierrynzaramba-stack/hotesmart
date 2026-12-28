@@ -129,13 +129,15 @@ bouton « Connecter mes plateformes ».
 - **Le bandeau « Activez votre abonnement … Voir les offres »**
   (`components/onboarding-banner.js`) ne s'affiche que si
   `onboarding_state.completed` est vrai. Aucun nouveau compte ne termine plus
-  l'ancien parcours : **plus aucun nouvel hôte ne verra ce bandeau.** Thierry a
-  d'abord répondu « ne plus le montrer », sur une question
-  qui le justifiait par la stratégie du 18 décembre — périmée depuis la grille
-  Gratuit / Starter / Pro. **Décision suspendue** : question posée au chef de
-  file sur le lot « offres et grilles tarifaires » (affichage des offres prévu
-  ou non). Le code de ce lot ne change pas le bandeau ; si la réponse le
-  confirme, dette à numéroter.
+  l'ancien parcours : **plus aucun nouvel hôte ne verra ce bandeau.**
+  **Décision de Thierry (28 décembre 2026) : « ne plus le montrer »**, reposée
+  après la grille Gratuit / Starter / Pro — le bandeau vend l'ancien abonnement
+  par module (`subscriptions`, module `guestflow`), que
+  `docs/specs/spec-offres-grilles.md` (branche `offres-grilles-spec`) retire ;
+  les offres de la nouvelle grille seront présentées par ce chantier
+  (Réglages › Abonnement, offre supérieure proposée à la limite), et son lot 6
+  retire les lectures du bandeau. Le code de ce lot ne change pas le bandeau.
+  **Dette à numéroter par le chef de file.**
 - `api/agent-config.js` garde ouvert le chemin « blob legacy » (`POST` de la
   configuration entière) **parce que l'ancien assistant l'utilisait**. Il n'a
   plus d'appelant connu dans le dépôt : le fermer est un lot de la messagerie.
@@ -174,7 +176,7 @@ Archive : `/home/claude/revues/revue-accueil-nouvel-hote-cc68c589.md`.
 
 | constat | nature | suite |
 |---|---|---|
-| 1. Plus aucun nouvel hôte n'atteint `completed` : le bandeau d'abonnement ne s'affiche plus pour eux | défaut | décision suspendue (§8) |
+| 1. Plus aucun nouvel hôte n'atteint `completed` : le bandeau d'abonnement ne s'affiche plus pour eux | défaut | Thierry : « ne plus le montrer » ; dette (§8) |
 | 2. La note est attendue avant le premier affichage | mineur | corrigé : arrière-plan |
 | 3. La note s'écrit quel que soit l'état | mineur | corrigé : `.eq('current_step', 0)` |
 | 4. Un hôte d'avant le lot, à l'étape 0 avec des logements, peut voir l'accueil une fois | mineur, préexistant | corrigé : accueil noté, retour à l'accueil du site |
