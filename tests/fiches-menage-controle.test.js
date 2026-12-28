@@ -764,7 +764,8 @@ test('HÔTE · le contrôle rendu d’un ménage : relu DANS LE COMPTE (un ména
   let h = hote({ repondre: (r) => r.table === 'menages' ? { data: filtre(r, 'user_id') === U && filtre(r, 'booking_id') === 'b1' ? { id: M(1) } : null } : null })
   let res = reponse()
   await h.handler(getH({ action: 'controle_menage', bien: BIEN, booking: 'b-ailleurs', jour: AUJ }), res)
-  assert.deepStrictEqual([res.code, res.body], [200, { ok: true, blocs: [] }])
+  // Lot 3b : la réponse porte aussi les blocs périodiques du ménage (aucun).
+  assert.deepStrictEqual([res.code, res.body], [200, { ok: true, blocs: [], periodiques: [] }])
   assert.ok(!h.requetes.some(r => r.table.startsWith('controle_')))
   res = reponse()
   await h.handler(getH({ action: 'controle_menage', bien: BIEN, booking: 'b1', jour: AUJ }), res)

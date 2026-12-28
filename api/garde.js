@@ -48,6 +48,7 @@ const { isActiveStatus } = require('../lib/bookings-snapshot-status')
 const traductionAvis = require('../lib/avis/traduction')
 const { etoilesProprete } = require('../lib/avis/etoiles-proprete')
 const controle = require('../lib/cleaning/controle')
+const periodiques = require('../lib/cleaning/periodiques')
 let repliTraductionDit = false
 
 // ⚠ UNE VALIDATION NE VAUT QUE POUR QUI L'A POSEE. Un menage change de main —
@@ -585,6 +586,28 @@ module.exports = async function handler (req, res) {
       }
     }
 
+    // ===== LES BLOCS PERIODIQUES (lot 3b du chantier fiches menage) =====
+    // La MARQUE seulement (spec §5.3) : combien de blocs y sont prevus, faits,
+    // pas faits. Les titres se lisent a l'ouverture de la fiche. Meme regle de
+    // panne que le controle : la marque manque, le planning reste.
+    let periodiquesDe = new Map()
+    {
+      const ids = (menagesRows || []).map(m => m.id)
+      if (ids.length) {
+        const e = await periodiques.suiviDesMenages(supabase, { userId, menageIds: ids, avecTitres: false })
+          .catch(() => ({ panne: true }))
+        if (e.ok) {
+          for (const [k, liste] of e.suivi) {
+            periodiquesDe.set(k, {
+              prevus: liste.filter(x => x.statut === 'prevu').length,
+              faits: liste.filter(x => x.statut === 'fait').length,
+              pasFaits: liste.filter(x => x.statut === 'pas_fait').length
+            })
+          }
+        } else console.error('[garde] blocs periodiques illisibles')
+      }
+    }
+
     // ===== LA REPONSE =====
     // ⚠ L'ECRAN NE RECOIT QUE CE QU'IL AFFICHE. Les identifiants de prestataires
     // sortent (l'ecran doit rapprocher garde et menages), mais aucune coordonnee,
@@ -733,6 +756,8 @@ module.exports = async function handler (req, res) {
       // ⚠ ABSENT quand aucun contrôle n'a été demandé sur ce ménage (spec
       // fiches ménage §4.4) : `{ etat: 'attendu' | 'fait', pasFait }`.
       ...(controles.has(String(m.id)) ? { controle: controles.get(String(m.id)) } : {}),
+      // ⚠ ABSENT quand aucun bloc periodique n'y est rattache (lot 3b).
+      ...(periodiquesDe.has(String(m.id)) ? { periodiques: periodiquesDe.get(String(m.id)) } : {}),
       // ⚠ « PERSONNE » ET « PAS ENCORE PROPOSE » NE SONT PAS LA MEME CHOSE.
       // Au-dela de la fenetre de proposition (§12.9b), un menage dont la
       // responsable doit confirmer reste `unassigned` SANS offre : le moteur dit

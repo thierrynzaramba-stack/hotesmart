@@ -38,6 +38,8 @@ const abonnementsPrestataires = require('../lib/push/abonnements-prestataires')
 const { adressePublique } = require('../lib/adresse-publique')
 const fiche = require('../lib/cleaning/fiche')
 const controle = require('../lib/cleaning/controle')
+const periodiques = require('../lib/cleaning/periodiques')
+const { prestataireDuBien: prestataireDuBienLib } = require('../lib/cleaning/prestataire-du-bien')
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -82,6 +84,7 @@ module.exports = async function handler(req, res) {
     if (action === 'reglages_lien') return await ecrireReglagesLien(req, res)
     if (ACTIONS_FICHE.includes(action)) return await ecrireFiche(req, res, action)
     if (ACTIONS_CONTROLE.includes(action)) return await ecrireControle(req, res, action)
+    if (action === 'fiche_periodique') return await ecrirePeriodique(req, res)
     return await reassigner(req, res)
   }
   if (req.method !== 'GET') return res.status(405).json({ error: 'Méthode non autorisée' })
@@ -971,7 +974,7 @@ async function gardeFiche (req, res, niveau, propertyId) {
   const userId = garde.accountUserId
   const b = await fiche.bienDuCompte(supabase, { userId, propertyId: ref })
   if (b.panne || b.refus) { repondreFiche(res, b); return null }
-  return { appelant, userId, ref }
+  return { appelant, userId, ref, contexte: garde.contexte }
 }
 
 async function lireFicheHote (req, res) {
@@ -981,12 +984,18 @@ async function lireFicheHote (req, res) {
   // un écran, un appel. ⚠ Leur panne ne fait pas tomber la fiche — elle rend
   // `controle: null`, et l'écran dit « contrôle indisponible » au lieu de
   // proposer des réglages vides qu'il écraserait.
-  const [r, c] = await Promise.all([
+  // Les blocs PÉRIODIQUES (lot 3b) aussi, en parallèle, et avec la même
+  // règle : leur panne rend `periodiques: null` (« indisponible »), jamais une
+  // liste vide que l'écran prendrait pour « aucun bloc périodique ».
+  const [r, c, p] = await Promise.all([
     fiche.lireFiche(supabase, { userId: g.userId, propertyId: g.ref }),
     controle.lireControle(supabase, { userId: g.userId, propertyId: g.ref })
+      .catch(() => ({ panne: true })),
+    periodiques.lireReglages(supabase, { userId: g.userId, propertyId: g.ref })
       .catch(() => ({ panne: true }))
   ])
-  return repondreFiche(res, r, { ok: true, bien: g.ref, rubriques: r.rubriques, blocs: r.blocs, controle: c.ok ? c.blocs : null })
+  return repondreFiche(res, r, { ok: true, bien: g.ref, rubriques: r.rubriques, blocs: r.blocs,
+    controle: c.ok ? c.blocs : null, periodiques: p.ok ? p.reglages : null })
 }
 
 // La photo arrive comme la page l'envoie : une adresse `data:image/jpeg;base64,`
@@ -1026,6 +1035,13 @@ async function ecrireFiche (req, res, action) {
       const c = await controle.oublierBloc(supabase, { ...base, rubrique: corps.rubrique })
         .catch(e => ({ panne: true, e }))
       if (!c.ok) console.error('[menages] bloc supprimé : contrôle resté', corps.rubrique)
+      // Sa périodicité s'éteint avec lui (lot 3b) : ce qui était prévu est
+      // retiré, un ménage « Périodique » vide est annulé et sa personne
+      // prévenue. Même règle d'échec que le contrôle.
+      const p = await periodiques.oublierBloc(supabase, { userId: base.userId, propertyId: base.propertyId,
+        rubrique: corps.rubrique, aujourdhui: todayEnParis(), notifier: notificateur() })
+        .catch(e => ({ panne: true, e }))
+      if (!p.ok) console.error('[menages] bloc supprimé : périodicité restée', corps.rubrique)
     }
     return repondreFiche(res, r, { ok: true })
   }
@@ -1148,6 +1164,64 @@ async function ecrireControle (req, res, action) {
   return repondreControle(res, r, { ok: true, ordre: r.ordre })
 }
 
+// ===== LES BLOCS PÉRIODIQUES (lot 3b, spec fiches ménage §5.7) =====
+//
+// Le réglage d'un bloc, puis son placement TOUT DE SUITE (le cron quotidien
+// ne repasse que le lendemain). ⚠ LE MODE « À PART » CONFIE DES MÉNAGES À
+// QUELQU'UN : il demande, en plus de `menages: write`, le droit de « Ajouter
+// un ménage » (`prestataires: write`) — pour le poser, le changer ou le
+// retirer. L'écran grise l'option sans ce droit ; la garde est ICI.
+const STATUT_REFUS_PERIODIQUE = {
+  rubrique: 400, bloc_introuvable: 404, unite: 400, intervalle: 400, mode: 400,
+  personne: 400, personne_sans_acces: 400, jour: 400, droit: 403
+}
+const MESSAGE_REFUS_PERIODIQUE = {
+  rubrique: 'Rubrique inconnue',
+  bloc_introuvable: 'Ce bloc a été supprimé : rouvrez la fiche',
+  unite: 'Unité inconnue',
+  intervalle: 'Fréquence hors des bornes',
+  mode: 'Mode inconnu',
+  personne: 'Choisissez la personne',
+  jour: 'Jour invalide',
+  droit: 'Vous ne pouvez pas confier de ménage à une prestataire.'
+}
+
+// Les notifications de la prestataire, avec le lien de sa page.
+function notificateur () {
+  return {
+    assignation: (o) => notifierAssignation({ ...o, lien: LIEN_PRESTATAIRE() }),
+    retrait: (o) => notifierRetrait({ ...o, lien: LIEN_PRESTATAIRE() })
+  }
+}
+
+async function ecrirePeriodique (req, res) {
+  const corps = req.body || {}
+  const g = await gardeFiche(req, res, 'write', corps.property_id)
+  if (!g) return
+  const aujourdhui = todayEnParis()
+  const r = await periodiques.ecrireReglage(supabase, {
+    userId: g.userId, propertyId: g.ref, rubrique: corps.rubrique, corps, par: g.appelant, aujourdhui,
+    peutConfier: peutEcrire(g.contexte, 'prestataires', { ref: g.ref }), notifier: notificateur()
+  })
+  if (r.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
+  if (r.refus) {
+    return res.status(STATUT_REFUS_PERIODIQUE[r.refus] || 400)
+      .json({ error: r.message || MESSAGE_REFUS_PERIODIQUE[r.refus] || 'Demande refusée', code: r.refus })
+  }
+  // Le réglage est écrit. Son placement immédiat peut échouer sans le
+  // défaire : le cron le refera demain, et la réponse le DIT.
+  let placement = 'inchange'
+  if (r.change) {
+    const p = await periodiques.planifier(supabase, { userId: g.userId, propertyId: g.ref, aujourdhui, notifier: notificateur() })
+      .catch(() => ({ panne: true }))
+    placement = p.ok && !p.bilan.pannes ? 'fait' : 'differe'
+    if (placement === 'differe') console.error('[menages] placement periodique differe', g.ref, corps.rubrique)
+  }
+  const l = await periodiques.lireReglages(supabase, { userId: g.userId, propertyId: g.ref }).catch(() => ({ panne: true }))
+  return res.status(200).json({ ok: true, placement, annules: (r.annules || []).length,
+    periodiques: l.ok ? l.reglages : null })
+}
+
 // Le contrôle RENDU d'un ménage, pour sa fiche (§4.4). Le ménage est désigné
 // par sa clé (bien, réservation, jour), relu dans le COMPTE : une clé d'un
 // autre compte ne trouve rien.
@@ -1164,9 +1238,15 @@ async function lireControleMenage (req, res) {
     .eq('user_id', g.userId).eq('property_id', g.ref).eq('booking_id', booking)
     .eq('departure_date', jour).maybeSingle()
   if (error) return res.status(503).json({ error: 'Service temporairement indisponible' })
-  if (!m) return res.status(200).json({ ok: true, blocs: [] })
-  const r = await controle.lireReponses(supabase, { userId: g.userId, menageId: m.id })
-  return repondreControle(res, r, { ok: true, blocs: r.blocs })
+  if (!m) return res.status(200).json({ ok: true, blocs: [], periodiques: [] })
+  // Les blocs PÉRIODIQUES du ménage (lot 3b, spec §5.3), en parallèle : prévus,
+  // faits, pas faits. Leur panne rend `periodiques: null`, pas une liste vide.
+  const [r, p] = await Promise.all([
+    controle.lireReponses(supabase, { userId: g.userId, menageId: m.id }),
+    periodiques.suiviDesMenages(supabase, { userId: g.userId, menageIds: [m.id] }).catch(() => ({ panne: true }))
+  ])
+  return repondreControle(res, r, { ok: true, blocs: r.blocs,
+    periodiques: p.ok ? (p.suivi.get(String(m.id)) || []) : null })
 }
 
 // ===== LA NOTE POUR LA PRESTATAIRE (fiche menage V5, etape 3) =====
@@ -1340,29 +1420,10 @@ const LIEN_PRESTATAIRE = () =>
 // quelqu'un qui ne voit pas ce logement serait un menage que personne ne voit
 // — l'hote croirait l'avoir donne, elle ne le saurait jamais.
 // `property_ids` VIDE = TOUS LES BIENS (convention de `public_tokens`).
-async function prestataireDuBien (userId, providerId, propertyId) {
-  const { data: prof, error: eProf } = await supabase.from('profiles')
-    .select('id, first_name, active, pwa_token').eq('id', String(providerId))
-    .eq('account_user_id', userId).eq('access_mode', 'lien').maybeSingle()
-  if (eProf) {
-    console.error('[menages] menage de l hote : verification profil echec', eProf.message)
-    return { erreur: true }
-  }
-  if (!prof) return { refus: 'Prestataire inconnu' }
-  if (prof.active === false) return { refus: 'Ce prestataire est désactivé' }
-  const sansAcces = `${prof.first_name || 'Cette personne'} n'a pas accès à ce logement sur sa page.`
-  if (!prof.pwa_token) return { refus: sansAcces }
-  const { data: pt, error: ePt } = await supabase.from('public_tokens')
-    .select('property_ids').eq('user_id', userId).eq('token', prof.pwa_token).maybeSingle()
-  if (ePt) {
-    console.error('[menages] menage de l hote : lecture du lien echec', ePt.message)
-    return { erreur: true }
-  }
-  if (!pt) return { refus: sansAcces }
-  const ids = Array.isArray(pt.property_ids) ? pt.property_ids.map(String) : []
-  if (ids.length && !ids.includes(String(propertyId))) return { refus: sansAcces }
-  return { prof }
-}
+// La regle vit dans lib/cleaning/prestataire-du-bien (le placement des blocs
+// periodiques « a part » la partage).
+const prestataireDuBien = (userId, providerId, propertyId) =>
+  prestataireDuBienLib(supabase, userId, providerId, propertyId)
 
 // Le nom du bien, pour les notifications. Best-effort : sans lui, le message
 // part sans nom de logement, il ne part pas moins.
@@ -1614,6 +1675,12 @@ async function modifierMenageHote (req, res) {
 
   const avant = await lireMenageHote(res, userId, corps)
   if (!avant) return
+  // ⚠ UN MÉNAGE « PÉRIODIQUE » GARDE SON TYPE (lot 3b) : il porte un bloc
+  // périodique ; changé en « supplémentaire », il le porterait sans le dire.
+  // Le jour et la personne, eux, se changent comme pour les autres.
+  if (avant.type === menageHote.TYPE_PERIODIQUE && corps.type !== undefined && corps.type !== avant.type) {
+    return res.status(409).json({ error: 'Ce ménage est une tâche périodique : son type ne change pas.' })
+  }
   const type = corps.type !== undefined ? String(corps.type) : avant.type
   const changeJour = nouveauJour !== ancienJour
   const changePersonne = !!corps.provider_id && String(corps.provider_id) !== String(avant.provider_id || '')
@@ -1675,6 +1742,11 @@ async function modifierMenageHote (req, res) {
       .update({ departure_date: nouveauJour, updated_at: maj.updated_at })
       .eq('user_id', userId).eq('booking_id', String(corps.booking_id)).eq('departure_date', ancienJour)
     if (eNote) console.error('[menages] menage de l hote : consigne non deplacee', eNote.message)
+    // Les blocs périodiques prévus suivent le jour (lot 3b).
+    if (avant.type === menageHote.TYPE_PERIODIQUE) {
+      const s = await periodiques.suivreLeJour(supabase, { userId, menageId: avant.id, jour: nouveauJour })
+      if (!s.ok) console.error('[menages] menage periodique : suivi non deplace', avant.id)
+    }
   }
 
   await supabase.from('menage_assignment_log').insert({

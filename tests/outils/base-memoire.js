@@ -1,6 +1,6 @@
 // tests/outils/base-memoire.js — un double de supabase-js qui TIENT des lignes
 // en mémoire et APPLIQUE ses requêtes : filtres (`eq`, `neq`, `in`, `is`,
-// `not … is null`, `lt`, `lte`, `gt`, `gte`), tri, bornes, projection des
+// `not … is null`, `lt`, `lte`, `gt`, `gte`, aussi sur `colonne->>cle`), tri, bornes, projection des
 // colonnes, `insert` / `update` / `delete` / `upsert` (avec `onConflict` et
 // `ignoreDuplicates`), contraintes d'unicité et déclencheurs déclarés par le
 // test. Et un stockage par bucket.
@@ -34,9 +34,18 @@ function baseMemoire ({ tables = {}, uniques = {}, defauts = {}, declencheurs = 
   const table = (t) => { if (!lignes.has(t)) lignes.set(t, []); return lignes.get(t) }
   const bucket = (b) => { if (!fichiers.has(b)) fichiers.set(b, new Map()); return fichiers.get(b) }
 
+  // `colonne->>cle` : une clé d'une colonne JSON, lue en texte, comme
+  // PostgREST (filtres et tri sur `snapshot->>departure`, par exemple).
+  function valeur (l, c) {
+    const i = String(c).indexOf('->>')
+    if (i < 0) return l[c]
+    const o = l[c.slice(0, i)]
+    const v = o && typeof o === 'object' ? o[c.slice(i + 3)] : undefined
+    return v === undefined || v === null ? v : String(v)
+  }
   function passe (l, f) {
     const [op, c, v, w] = f
-    const x = l[c]
+    const x = valeur(l, c)
     switch (op) {
       case 'eq': return x !== undefined && x !== null && String(x) === String(v)
       case 'neq': return x === undefined || x === null || String(x) !== String(v)
@@ -78,8 +87,9 @@ function baseMemoire ({ tables = {}, uniques = {}, defauts = {}, declencheurs = 
         let res = choisies()
         for (const [c, asc] of [...r.ordre].reverse()) {
           res = res.slice().sort((a, b) => {
-            const x = a[c] === null || a[c] === undefined ? '' : String(a[c])
-            const y = b[c] === null || b[c] === undefined ? '' : String(b[c])
+            const va = valeur(a, c), vb = valeur(b, c)
+            const x = va === null || va === undefined ? '' : String(va)
+            const y = vb === null || vb === undefined ? '' : String(vb)
             return (x < y ? -1 : x > y ? 1 : 0) * (asc === false ? -1 : 1)
           })
         }
