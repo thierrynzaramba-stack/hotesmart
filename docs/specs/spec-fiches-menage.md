@@ -597,6 +597,57 @@ par logement, **60 caractères** pour leur titre.
 Le rattachement d'un bloc à un ménage et la création d'un ménage « À part »
 sont faits par le **cron quotidien**, en un seul writer.
 
+### 5.5 Découpage en deux remises (décidé au codage, 28 décembre 2026)
+
+Le lot 3 se remet en deux fois au chef de file, chacune avec ses six éléments :
+
+- **3a — les blocs ajoutés.** L'hôte ajoute, renomme, déplace et supprime un
+  bloc (« Vitres », « Four ») ; il se remplit comme les quatre blocs fixes
+  (introduction, étapes, photos, volet « Contrôle »). Utile seul : un bloc
+  ajouté et non périodique figure dans tous les ménages, comme un bloc fixe.
+- **3b — la périodicité** (§5.1 à §5.4 pour le reste) : volet
+  « Périodicité », cron, étape « Blocs périodiques » au « Fait », ménages
+  « À part », fiche du ménage.
+
+Règles techniques de 3a :
+
+- **L'identifiant d'un bloc ajouté est `bloc-<uuid>`**, rangé dans la colonne
+  `rubrique` des tables des lots 1 et 2 : une seule forme partout, et les
+  writers existants (texte, étapes, photos, contrôle) servent tels quels. Les
+  six contraintes `rubrique in (…)` s'élargissent à ce motif, en base.
+- **Un bloc ajouté n'existe que s'il est dans `menage_fiche_blocs`** pour ce
+  compte et ce logement : tout writer qui reçoit un `bloc-…` le relit avant
+  d'écrire. Le motif seul ne suffit pas.
+- **Supprimer un bloc emporte tout ce qui lui appartient** — introduction,
+  étapes et leurs photos, réglage et lignes de contrôle et leurs modèles —
+  mais **garde l'historique** : les tirages et les réponses déjà rendues
+  restent. Le bloc est **marqué supprimé** (`supprime_le`), pas effacé : son
+  titre reste lisible dans la fiche d'un ménage passé, et il ne compte plus
+  dans les huit.
+- Huit blocs ajoutés au plus par logement, tenu en base ; titre de 1 à 60
+  caractères. Les blocs ajoutés suivent les quatre blocs fixes, dans l'ordre
+  choisi par l'hôte.
+
+### 5.6 Case performance (lot 3)
+
+1. **Un écran = un endpoint** : les blocs ajoutés arrivent dans la lecture de
+   la fiche déjà existante (`/api/menages?action=fiche`, et la fiche servie
+   avec le planning de la prestataire) — aucun appel nouveau.
+2. **Donnée non urgente** : sans objet en 3a. En 3b, la « prochaine échéance »
+   est un calcul sur une ligne (dernière fois + intervalle), fait à la
+   lecture ; le rattachement aux ménages est fait par le cron quotidien.
+3. **Cache navigateur** : la fiche de la prestataire garde ses blocs ajoutés
+   dans le même stockage que la fiche (`menages-fiches-v1`), effacé comme elle.
+4. **`private, no-store`** : les endpoints existants le posent déjà.
+5. **Statiques versionnés** : le service worker de la prestataire change de
+   version en 3a (ses blocs ajoutés).
+6. **Lectures bornées** : `menage_fiche_blocs` a huit lignes au plus par
+   logement ; la lecture de la fiche est bornée au logement.
+7. **Budget** : une lecture de plus, en parallèle, dans la lecture de la fiche
+   (2 → 3 côté hôte).
+8. **Mesure avant / après** : relevée au codage de 3a et de 3b, dans cette
+   section.
+
 ---
 
 ## 5 bis. Lot 4 — Le relevé d'heures

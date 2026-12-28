@@ -3938,7 +3938,7 @@ if ("serviceWorker" in navigator && !APERCU) {
     const reste = lignes.filter(l => !ligneComplete(l)).length
     const msg = s.message
     document.getElementById('ctl-contenu').innerHTML = s.blocs.map(b => `<section class="ctl-bloc">
-        <h3>${echapper(TITRES_FICHE[b.rubrique] || '')}</h3>
+        <h3>${echapper(TITRES_FICHE[b.rubrique] || b.titre || '')}</h3>
         <ol class="ctl-lignes">${(b.lignes || []).map(htmlLigneCtl).join('')}</ol>
       </section>`).join('') + `<div class="ctl-pied">
         ${msg ? `<p class="ctl-msg${msg.sorte === 'erreur' ? ' ctl-msg--erreur' : msg.sorte === 'ok' ? ' ctl-msg--ok' : ''}" role="status">${echapper(msg.texte)}</p>`
@@ -4364,10 +4364,16 @@ if ("serviceWorker" in navigator && !APERCU) {
   // jeton entier est déjà gardé par cette page.)
   const porteurFiches = () => String(currentToken || '').slice(-12)
   const etapesDe = (fiche, r) => (fiche && fiche.rubriques && fiche.rubriques[r] && fiche.rubriques[r].etapes) || []
+  // Les blocs d'une fiche : les quatre fixes, puis les blocs AJOUTÉS par l'hôte
+  // dans son ordre (lot 3a), chacun avec SON titre.
+  const blocsAjoutesDe = (fiche) => ((fiche && Array.isArray(fiche.blocs)) ? fiche.blocs : [])
+    .filter(b => b && typeof b.id === 'string' && b.id.startsWith('bloc-'))
+  const ordreFiche = (fiche) => [...ORDRE_FICHE, ...blocsAjoutesDe(fiche).map(b => b.id)]
+  const titreFiche = (fiche, r) => TITRES_FICHE[r] || ((blocsAjoutesDe(fiche).find(b => b.id === r) || {}).titre) || ''
   // L'identifiant d'une photo est celui de son FICHIER : il change quand
   // l'hôte change la photo d'une étape, donc l'ancienne image gardée n'est
   // jamais resservie sous la nouvelle.
-  const idsPhotosFiche = (fiche) => ORDRE_FICHE.flatMap(r => etapesDe(fiche, r).filter(e => e.photo && e.photo.id).map(e => e.photo.id))
+  const idsPhotosFiche = (fiche) => ordreFiche(fiche).flatMap(r => etapesDe(fiche, r).filter(e => e.photo && e.photo.id).map(e => e.photo.id))
   // { porteur, liste: [{ id, nom }], fiches: { <bien>: fiche sans adresses } }
   // ⚠ CE QUI EST GARDÉ POUR UN AUTRE LIEN EST EFFACÉ, photos comprises : sur
   // un téléphone passé d'une prestataire à une autre, rien ne se transmet.
@@ -4474,7 +4480,7 @@ if ("serviceWorker" in navigator && !APERCU) {
       const cache = await caches.open(CACHE_PHOTOS_FICHE)
       const maintenant = new Set(idsPhotosFiche(fiche))
       for (const id of idsPhotosFiche(avant)) if (!maintenant.has(id)) await cache.delete('/__fiche-photo/' + id)
-      for (const r of ORDRE_FICHE) {
+      for (const r of ordreFiche(fiche)) {
         for (const e of etapesDe(fiche, r)) {
           const p = e.photo
           if (!p) continue
@@ -4512,12 +4518,13 @@ if ("serviceWorker" in navigator && !APERCU) {
       if (n !== ficheEnCours.lecture) return
       if (!res.ok) { const e = new Error('HTTP ' + res.status); e.status = res.status; throw e }
       const d = await res.json()
-      const fiche = { nom: d.nom || '', rubriques: d.rubriques || {}, lu_le: new Date().toISOString() }
+      const fiche = { nom: d.nom || '', rubriques: d.rubriques || {}, blocs: blocsAjoutesDe(d), lu_le: new Date().toISOString() }
       peindreFiche(fiche, 'ok')
       // Les textes et l'identifiant de chaque photo seulement : une adresse
       // signée périme en une heure.
-      const sansAdresses = { nom: fiche.nom, lu_le: fiche.lu_le, rubriques: {} }
-      for (const r of ORDRE_FICHE) {
+      const sansAdresses = { nom: fiche.nom, lu_le: fiche.lu_le, rubriques: {},
+        blocs: fiche.blocs.map(b => ({ id: b.id, titre: String(b.titre || '') })) }
+      for (const r of ordreFiche(fiche)) {
         const c = fiche.rubriques[r] || {}
         sansAdresses.rubriques[r] = { texte: c.texte || '', maj_le: c.maj_le || null,
           etapes: etapesDe(fiche, r).map(e => ({ id: e.id, texte: e.texte || '', photo: e.photo ? { id: e.photo.id } : null })) }
@@ -4559,12 +4566,12 @@ if ("serviceWorker" in navigator && !APERCU) {
       contenu.innerHTML = `<div class="fiche-vide">${echapper(msg)}</div>`
       return
     }
-    const majs = ORDRE_FICHE.map(r => fiche.rubriques[r] && fiche.rubriques[r].maj_le).filter(Boolean).sort()
+    const majs = ordreFiche(fiche).map(r => fiche.rubriques[r] && fiche.rubriques[r].maj_le).filter(Boolean).sort()
     sous.textContent = (etat === 'hors_ligne' || etat === 'garde')
       ? `Fiche du logement · ${etat === 'hors_ligne' ? 'hors ligne, ' : ''}gardée le ${dateCourte(fiche.lu_le)}`
       : `Fiche du logement${majs.length ? ' · mise à jour le ' + dateCourte(majs[majs.length - 1]) : ''}`
     // ⚠ UN BLOC VIDE N'EST PAS MONTRÉ (spec §3.1) : ni titre, ni « rien ».
-    const blocs = ORDRE_FICHE.filter(r => {
+    const blocs = ordreFiche(fiche).filter(r => {
       const c = fiche.rubriques[r]
       return c && ((c.texte || '').trim() || etapesDe(fiche, r).length)
     })
@@ -4579,7 +4586,7 @@ if ("serviceWorker" in navigator && !APERCU) {
       const ouvert = ficheEnCours.ouverts.has(r)
       return `<section class="fiche-bloc">
         <button type="button" class="fiche-bloc-tete" data-fiche-bloc="${r}" aria-expanded="${ouvert}">
-          <b>${echapper(TITRES_FICHE[r])}</b>${etapes.length ? `<span>${etapes.length} étape${etapes.length > 1 ? 's' : ''}</span>` : ''}
+          <b>${echapper(titreFiche(fiche, r))}</b>${etapes.length ? `<span>${etapes.length} étape${etapes.length > 1 ? 's' : ''}</span>` : ''}
         </button>
         ${ouvert ? `<div class="fiche-bloc-corps">
           ${(c.texte || '').trim() ? `<p class="fiche-texte">${echapper(c.texte)}</p>` : ''}
