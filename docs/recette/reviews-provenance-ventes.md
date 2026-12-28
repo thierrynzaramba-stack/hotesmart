@@ -35,3 +35,10 @@ colonne `provenance` seule, bornée au compte, à la réservation et aux biens.
 ## Tests
 
 Suite complète : **11879 tests, 0 rouge**.
+
+## Correctif hors review — libellés de la convention UTM (28 décembre 2026)
+
+Demande marketing, accord de Thierry : `lib/provenance.js` (`canal`, `libelle`)
+suit la convention des campagnes (Meta Ads, E-mail, QR code (logement), valeur
+inconnue telle quelle, campagne seulement pour une pub). Affichage seul, aucune
+garde ni écriture touchée : mineur, sans nouvelle review. Test réécrit.

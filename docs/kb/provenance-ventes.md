@@ -50,3 +50,17 @@ sans paramètre, le nom d'hôte du référent. Caractères : lettres, chiffres,
 - Carte d'avant le lot : `source` est relue par la même liste blanche ; une
   valeur hors règle (majuscules remises en minuscules, espace, caractère
   refusé) retombe sur « Direct / inconnu ».
+
+## Libellés : la convention UTM des campagnes (marketing, 28 décembre 2026)
+
+| utm_source / utm_medium | Libellé |
+|---|---|
+| google / cpc | Google Ads (<campagne>) |
+| meta / paid_social | Meta Ads (<campagne>) |
+| instagram / social | Instagram |
+| facebook / social | Facebook |
+| email / email | E-mail |
+| qr / print | QR code (logement) |
+
+Toute autre valeur s'affiche telle quelle. Seules les pubs portent la campagne
+dans le libellé ; le bilan garde la campagne de chaque ligne à part.

@@ -60,20 +60,24 @@ test('HoteSmart et Stripe ne sont jamais une provenance (serveur)', () => {
 })
 
 // ─── Le libelle ──────────────────────────────────────────────────────────────
-test('LE TEST QUI COMPTE : le libelle dit la source en clair', () => {
+test('LE TEST QUI COMPTE : le libelle suit la convention UTM des campagnes (28 dec. 2026)', () => {
   const L = (o) => P.libelle(P.nettoyer(o))
-  assert.equal(L({ utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'c1' }), 'Google Ads (c1)')
+  assert.equal(L({ utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'c3' }), 'Google Ads (c3)')
+  assert.equal(L({ utm_source: 'meta', utm_medium: 'paid_social', utm_campaign: 'c3' }), 'Meta Ads (c3)')
+  assert.equal(L({ utm_source: 'instagram', utm_medium: 'social', utm_campaign: 'c3' }), 'Instagram')
+  assert.equal(L({ utm_source: 'facebook', utm_medium: 'social', utm_campaign: 'c3' }), 'Facebook')
+  assert.equal(L({ utm_source: 'email', utm_medium: 'email', utm_campaign: 'c3' }), 'E-mail')
+  assert.equal(L({ utm_source: 'qr', utm_medium: 'print', utm_campaign: 'c6' }), 'QR code (logement)')
+  // toute autre valeur : telle quelle
+  assert.equal(L({ utm_source: 'partenaire-spa', utm_campaign: 'x' }), 'partenaire-spa')
   assert.equal(L({ utm_source: 'google', utm_medium: 'cpc' }), 'Google Ads')
-  assert.equal(L({ utm_source: 'instagram' }), 'Instagram')
-  assert.equal(L({ utm_source: 'newsletter' }), 'E-mail / newsletter')
+  assert.equal(L({ utm_source: 'google' }), 'Google')
   assert.equal(L({ utm_source: 'ofurofutari.fr' }), 'Site ofurofutari.fr')
   assert.equal(L({ ref: 'ofurofutari.fr' }), 'Site ofurofutari.fr')
   assert.equal(L({ referrer: 'google.fr' }), 'Google (naturel)')
   assert.equal(L({ referrer: 'chatgpt.com' }), 'ChatGPT')
   assert.equal(L({ referrer: 'blog-voyage.fr' }), 'Site blog-voyage.fr')
-  assert.equal(L({ utm_source: 'partenaire' }), 'Partenaire')
   assert.equal(P.libelle(null), 'Direct / inconnu')
-  // l'utm l'emporte sur le site d'origine
   assert.equal(L({ utm_source: 'instagram', ref: 'ofurofutari.fr' }), 'Instagram')
 })
 
