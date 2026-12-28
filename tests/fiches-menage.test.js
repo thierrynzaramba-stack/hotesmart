@@ -226,7 +226,9 @@ test('modifierEtape : identifiant et texte contrôlés ; un update cloisonné ; 
   assert.strictEqual(requetes.length, 0)
   const vide = baseEnregistreuse(() => ({ data: [] }))
   assert.deepStrictEqual(await fiche.modifierEtape(vide.client, { userId: U, propertyId: BIEN, etapeId: E1, texte: 'a' }), { refus: 'introuvable' })
-  const ok = baseEnregistreuse((r) => r.op === 'update' ? { data: [{ id: E1 }] } : { data: null })
+  // Depuis le lot 3a (review 1, constat 2), l'étape est RELUE avant d'être
+  // modifiée : une étape restée d'un bloc ajouté supprimé ne se modifie plus.
+  const ok = baseEnregistreuse((r) => r.op === 'update' ? { data: [{ id: E1 }] } : r.op === 'select' ? { data: [etapeEnBase()] } : { data: null })
   const r = await fiche.modifierEtape(ok.client, { userId: U, propertyId: BIEN, etapeId: E1, texte: 'Changer les draps\r\n', par: MEMBRE })
   assert.deepStrictEqual(r, { ok: true, etape: { id: E1, texte: 'Changer les draps' } })
   const u = ok.requetes.find(q => q.op === 'update')

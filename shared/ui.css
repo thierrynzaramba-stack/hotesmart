@@ -1286,6 +1286,12 @@ body.men-volet-ouvert { overflow: hidden; }
 .men-fb__quitter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--ink); border-radius: var(--radius-tile); background: var(--surface-2); font-size: var(--fs-small); font-weight: var(--fw-semibold); }
 .men-fb__quitter > span { flex: 1 1 100%; }
 .men-fb__danger { color: var(--danger); border-color: var(--danger); }
+/* Les blocs AJOUTÉS par l'hôte (lot 3a) : titre modifiable, rang, suppression
+   en tête du bloc ouvert ; la création se fait dans une carte en pointillés. */
+.men-fb__bloc-reglage { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.men-fb__champ { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-tile); font: inherit; font-size: var(--fs-small); color: var(--ink); background: var(--surface); }
+.men-fb__bloc.is-nouveau { border: 1.5px dashed var(--info); }
+.men-fb__bloc.is-nouveau .men-fb__contenu { padding-top: 14px; }
 /* ── Le contrôle de fin de ménage (lot 2 du chantier fiches ménage) ──────────
    Le volet « Contrôle » d'un bloc, sous ses étapes : séparé d'un filet, il règle
    ce que la prestataire coche ou photographie au « Fait ». */

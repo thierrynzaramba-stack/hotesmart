@@ -20,6 +20,9 @@ const EA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const EB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const E_NEUVE = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
 const P_NEUF = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
+const BLOC_NEUF = 'bloc-dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+const BLOC_VITRES = 'bloc-b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1'
+const BLOC_FOUR = 'bloc-b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2'
 const FICHE = { ok: true, bien: LA_BULLE, rubriques: {
   acces: { texte: 'Porte vitrée à droite', maj_le: '2026-12-20T10:00:00Z', etapes: [
     { id: EA, texte: 'La boîte à clés est à gauche', photo: { id: 'f1', url: 'https://s/1' } },
@@ -53,6 +56,15 @@ function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServe
     if (c.action === 'fiche_etape_deplacer') {
       const ids = ficheServeur.rubriques.acces.etapes.map(e => e.id)
       const i = ids.indexOf(c.etape_id); const j = c.sens === 'haut' ? i - 1 : i + 1
+      if (i >= 0 && j >= 0 && j < ids.length) [ids[i], ids[j]] = [ids[j], ids[i]]
+      return { ok: true, ordre: ids }
+    }
+    // Lot 3a : les gestes sur un bloc AJOUTÉ (lib/cleaning/fiche.js).
+    if (c.action === 'fiche_bloc_ajouter') return { ok: true, bloc: { id: BLOC_NEUF, titre: String(c.titre).trim() } }
+    if (c.action === 'fiche_bloc_renommer') return { ok: true, titre: String(c.titre).trim() }
+    if (c.action === 'fiche_bloc_deplacer') {
+      const ids = (ficheServeur.blocs || []).map(b => b.id)
+      const i = ids.indexOf(c.rubrique); const j = c.sens === 'haut' ? i - 1 : i + 1
       if (i >= 0 && j >= 0 && j < ids.length) [ids[i], ids[j]] = [ids[j], ids[i]]
       return { ok: true, ordre: ids }
     }
@@ -719,4 +731,136 @@ test('CONTRÔLE · LA FICHE DU MÉNAGE : chaque ligne avec sa réponse, un « Pa
   // Une réponse d'un AUTRE ménage (clé différente) ne s'affiche pas dans celui-ci.
   c.etat.ficheControle = { cle: 'autre|clé|2026-12-01', etat: 'ok', blocs: c.etat.ficheControle.blocs }
   assert.match(c.htmlControleMenage(m), /menages\.controle\.chargement/)
+})
+
+// ─── Lot 3a : les blocs AJOUTÉS par l'hôte (spec §5.5) ──────────────────────
+const FICHE_BLOCS = () => {
+  const f = JSON.parse(JSON.stringify(FICHE))
+  f.blocs = [{ id: BLOC_VITRES, titre: 'Vitres' }, { id: BLOC_FOUR, titre: 'Four' }]
+  f.rubriques[BLOC_VITRES] = { texte: 'Les vitres du séjour', maj_le: null, etapes: [], titre: 'Vitres' }
+  f.rubriques[BLOC_FOUR] = { texte: '', maj_le: null, etapes: [], titre: 'Four' }
+  f.controle = { acces: { frequence: 'jamais', etapes: {}, points: [] }, deroule: { frequence: 'jamais', etapes: {}, points: [] },
+    equipements: { frequence: 'jamais', etapes: {}, points: [] }, mise_en_place: { frequence: 'jamais', etapes: {}, points: [] },
+    [BLOC_VITRES]: { frequence: 'chaque', etapes: {}, points: [] }, [BLOC_FOUR]: { frequence: 'jamais', etapes: {}, points: [] } }
+  return f
+}
+const ouvrirBloc = async (ctx, rub) => cliquer(ctx.d.querySelector(`[data-fb-ouvrir="${rub}"]`))
+
+test('BLOCS AJOUTÉS · servis APRÈS les quatre blocs fixes, sous LEUR titre, avec leur volet Contrôle ; puis « Ajouter un bloc »', async () => {
+  const ctx = await page({ ficheServeur: FICHE_BLOCS() })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  const blocs = [...ctx.d.querySelectorAll('[data-fb-ouvrir]')].map(b => b.dataset.fbOuvrir)
+  assert.deepEqual(blocs, ['acces', 'deroule', 'equipements', 'mise_en_place', BLOC_VITRES, BLOC_FOUR])
+  assert.match(ctx.d.querySelector(`[data-fb-ouvrir="${BLOC_VITRES}"]`).textContent, /Vitres/)
+  await ouvrirBloc(ctx, BLOC_VITRES)
+  assert.equal(ctx.d.querySelector(`[data-fb-texte="${BLOC_VITRES}"]`).value, 'Les vitres du séjour')
+  assert.equal(ctx.d.querySelector(`[data-fb-bloc-titre="${BLOC_VITRES}"]`).value, 'Vitres')
+  assert.equal(ctx.d.querySelector(`[data-fb-ctl-frequence="${BLOC_VITRES}"]`).value, 'chaque', 'son contrôle')
+  assert.equal(ctx.d.querySelector('[data-fb-bloc-titre="acces"]'), null, 'un bloc fixe ne se renomme pas')
+  const ajout = ctx.d.querySelector('[data-fb-bloc-ouvrir]')
+  assert.ok(ajout)
+  assert.equal(ajout.getAttribute('data-aide'), 'menages.fiche-ajouter-bloc')
+})
+
+test('BLOCS AJOUTÉS · AJOUTER : éteint sans titre ; le titre part sur le bon logement ; le bloc neuf s’ouvre, son brouillon soldé', async () => {
+  const ctx = await page({ ficheServeur: FICHE_BLOCS() })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await cliquer(ctx.d.querySelector('[data-fb-bloc-ouvrir]'))
+  const valider = () => ctx.d.querySelector('[data-fb-bloc-valider]')
+  assert.equal(valider().disabled, true)
+  await taper(ctx.d.querySelector('[data-fb-nouveau-bloc]'), 'Terrasse')
+  assert.equal(valider().disabled, false)
+  await cliquer(valider())
+  assert.deepEqual(posts(ctx).map(x => x.corps), [{ action: 'fiche_bloc_ajouter', titre: 'Terrasse', property_id: LA_BULLE }])
+  assert.deepEqual(ctx.c.fiches.blocs.map(b => b.titre), ['Vitres', 'Four', 'Terrasse'])
+  assert.equal(ctx.c.fiches.ouvert, BLOC_NEUF)
+  assert.ok(ctx.d.querySelector(`[data-fb-texte="${BLOC_NEUF}"]`), 'le bloc neuf est ouvert, prêt à remplir')
+  assert.equal(ctx.d.querySelector('[data-fb-nouveau-bloc]'), null, 'la carte est refermée')
+  assert.equal(Object.keys(ctx.c.fiches.brouillons).length, 0)
+})
+
+test('BLOCS AJOUTÉS · à huit, plus de bouton : l’écran dit la borne ; le serveur reste juge (409 dit en clair)', async () => {
+  const f = FICHE_BLOCS()
+  f.blocs = Array.from({ length: 8 }, (_, k) => ({ id: `bloc-0000000${k}-0000-4000-8000-000000000000`, titre: 'Bloc ' + k }))
+  let ctx = await page({ ficheServeur: f })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  assert.equal(ctx.d.querySelector('[data-fb-bloc-ouvrir]'), null)
+  assert.match(ctx.d.querySelector('[data-bind="fiches-corps"]').textContent, /menages\.fiches\.bloc\.max_atteint/)
+  ctx = await page({ ficheServeur: FICHE_BLOCS(), refusEcriture: { status: 409, code: 'trop_de_blocs' } })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await cliquer(ctx.d.querySelector('[data-fb-bloc-ouvrir]'))
+  await taper(ctx.d.querySelector('[data-fb-nouveau-bloc]'), 'Neuvième')
+  await cliquer(ctx.d.querySelector('[data-fb-bloc-valider]'))
+  assert.match(ctx.d.querySelector('[data-bind="fiches-corps"]').textContent, /menages\.fiches\.bloc\.refus\.trop_de_blocs/)
+  assert.equal(ctx.d.querySelector('[data-fb-nouveau-bloc]').value, 'Neuvième', 'le titre tapé n’est pas perdu')
+})
+
+test('BLOCS AJOUTÉS · RENOMMER et DÉPLACER : le titre part et s’affiche ; l’ordre du SERVEUR fait foi', async () => {
+  const ctx = await page({ ficheServeur: FICHE_BLOCS() })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await ouvrirBloc(ctx, BLOC_VITRES)
+  const renommer = () => ctx.d.querySelector(`[data-fb-bloc-renommer="${BLOC_VITRES}"]`)
+  assert.equal(renommer().disabled, true)
+  await taper(ctx.d.querySelector(`[data-fb-bloc-titre="${BLOC_VITRES}"]`), 'Vitres et miroirs')
+  assert.equal(renommer().disabled, false)
+  await cliquer(renommer())
+  assert.deepEqual(posts(ctx).at(-1).corps, { action: 'fiche_bloc_renommer', rubrique: BLOC_VITRES, titre: 'Vitres et miroirs', property_id: LA_BULLE })
+  assert.match(ctx.d.querySelector(`[data-fb-ouvrir="${BLOC_VITRES}"]`).textContent, /Vitres et miroirs/)
+  assert.equal(ctx.d.querySelector(`[data-fb-bloc-haut="${BLOC_VITRES}"]`).disabled, true, 'le premier bloc ajouté ne monte pas')
+  await cliquer(ctx.d.querySelector(`[data-fb-bloc-bas="${BLOC_VITRES}"]`))
+  assert.deepEqual(posts(ctx).at(-1).corps, { action: 'fiche_bloc_deplacer', rubrique: BLOC_VITRES, sens: 'bas', property_id: LA_BULLE })
+  const blocs = [...ctx.d.querySelectorAll('[data-fb-ouvrir]')].map(b => b.dataset.fbOuvrir)
+  assert.deepEqual(blocs.slice(4), [BLOC_FOUR, BLOC_VITRES])
+})
+
+test('BLOCS AJOUTÉS · SUPPRIMER en DEUX TOUCHERS : le premier arme sans rien envoyer ; le second supprime, et ce qui était tapé DANS le bloc part avec lui', async () => {
+  const ctx = await page({ ficheServeur: FICHE_BLOCS() })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await ouvrirBloc(ctx, BLOC_VITRES)
+  await taper(ctx.d.querySelector(`[data-fb-texte="${BLOC_VITRES}"]`), 'Un texte jamais enregistré')
+  const suppr = () => ctx.d.querySelector(`[data-fb-bloc-suppr="${BLOC_VITRES}"]`)
+  assert.equal(suppr().getAttribute('data-aide'), 'menages.fiche-supprimer-bloc')
+  await cliquer(suppr())
+  assert.equal(posts(ctx).length, 0)
+  assert.match(suppr().textContent, /menages\.fiches\.bloc\.supprimer_confirmer/)
+  await cliquer(suppr())
+  assert.deepEqual(posts(ctx).map(x => x.corps), [{ action: 'fiche_bloc_supprimer', rubrique: BLOC_VITRES, property_id: LA_BULLE }])
+  assert.deepEqual(ctx.c.fiches.blocs.map(b => b.id), [BLOC_FOUR])
+  assert.equal(ctx.d.querySelector(`[data-fb-ouvrir="${BLOC_VITRES}"]`), null)
+  assert.equal(Object.keys(ctx.c.fiches.brouillons).length, 0, 'aucun brouillon orphelin : fermer le volet ne demandera rien')
+  assert.equal(ctx.c.fermerFiches(), true)
+})
+
+test('BLOCS AJOUTÉS · un membre en LECTURE voit les blocs ajoutés, mais ni titre modifiable, ni flèches, ni suppression, ni « Ajouter un bloc »', async () => {
+  const ctx = await page({ ficheServeur: FICHE_BLOCS(), ecrire: false })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await ouvrirBloc(ctx, BLOC_VITRES)
+  assert.match(ctx.d.querySelector(`[data-fb-ouvrir="${BLOC_VITRES}"]`).textContent, /Vitres/)
+  for (const sel of ['[data-fb-bloc-titre]', '[data-fb-bloc-suppr]', '[data-fb-bloc-bas]', '[data-fb-bloc-ouvrir]']) {
+    assert.equal(ctx.d.querySelector(sel), null, sel)
+  }
+})
+
+test('BLOCS AJOUTÉS · LA FICHE DU MÉNAGE titre le contrôle rendu d’un bloc ajouté par le titre SERVI — volet Fiches fermé, bloc supprimé depuis compris — et en texte', async () => {
+  const { c, w } = await page()
+  const m = { bienId: LA_BULLE, bookingId: 'b1', date: '2026-12-26', controle: { etat: 'fait', pasFait: 0 } }
+  c.etat.ficheControle = { cle: c.cleControle(m), etat: 'ok', blocs: [
+    { rubrique: 'deroule', titre: null, rendu: true, rendu_le: '2026-12-26T11:00:00Z', lignes: [] },
+    { rubrique: 'bloc-b5b5b5b5-b5b5-4b5b-8b5b-b5b5b5b5b5b5', titre: 'Balcon <i>sud</i>', rendu: true, rendu_le: '2026-12-26T11:00:00Z', lignes: [] }] }
+  const div = w.document.createElement('div')
+  div.innerHTML = c.htmlControleMenage(m)
+  const titres = [...div.querySelectorAll('.men-ctl__titre b')]
+  assert.deepEqual(titres.map(b => b.textContent), ['menages.fiches.r.deroule', 'Balcon <i>sud</i>'])
+  assert.equal(titres[1].querySelector('i'), null)
+})
+
+test('BLOCS AJOUTÉS · REVIEW 1 · C5 · un bloc supprimé dans un autre onglet : l’écran dit « supprimé, rouvrez la fiche », pas « réessayez » ni « l’étape a changé »', async () => {
+  const ctx = await page({ ficheServeur: FICHE_BLOCS(), refusEcriture: { status: 404, code: 'bloc_introuvable' } })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await ouvrirBloc(ctx, BLOC_VITRES)
+  await taper(ctx.d.querySelector(`[data-fb-texte="${BLOC_VITRES}"]`), 'Texte')
+  await cliquer(ctx.d.querySelector(`[data-fb-enregistrer="${BLOC_VITRES}"]`))
+  const texte = ctx.d.querySelector('[data-bind="fiches-corps"]').textContent
+  assert.match(texte, /menages\.fiches\.bloc\.refus\.supprime/)
+  assert.doesNotMatch(texte, /menages\.fiches\.refus\.conflit|menages\.fiches\.erreur/)
 })

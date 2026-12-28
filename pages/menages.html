@@ -926,7 +926,7 @@ function htmlControleMenage (m) {
   else if (!c.blocs.length) corps = `<p class="caption muted" style="margin: 0">${esc(t('menages.controle.attendu'))}</p>`
   else {
     corps = c.blocs.map(b => `<div class="men-ctl__bloc">
-      <p class="men-ctl__titre"><b>${esc(titreBloc(b.rubrique))}</b> · <span class="caption muted">${esc(b.rendu
+      <p class="men-ctl__titre"><b>${esc(b.titre || titreBloc(b.rubrique))}</b> · <span class="caption muted">${esc(b.rendu
         ? t('menages.controle.rendu_le', { quand: heureIntl(b.rendu_le) }) : t('menages.controle.attendu'))}</span></p>
       ${b.lignes.length ? `<ul class="men-ctl__lignes">${b.lignes.map(htmlLigneControle).join('')}</ul>` : ''}
     </div>`).join('')
@@ -1212,14 +1212,22 @@ const RUBRIQUES_FICHE = ['acces', 'deroule', 'equipements', 'mise_en_place']
 const ICONE_RUBRIQUE = { acces: 'i-key', deroule: 'i-cleaning', equipements: 'i-settings', mise_en_place: 'i-home' }
 // Les clés de texte EN TOUTES LETTRES : une clé construite à la volée échappe
 // au contrôle des trois langues (tests/menages-v5.test.js).
+// Un bloc AJOUTÉ par l'hôte (lot 3a, spec §5.5) porte l'identifiant
+// `bloc-<uuid>` et SON titre, lu avec la fiche ; il suit les quatre blocs fixes.
+const estBlocAjoute = (r) => typeof r === 'string' && r.startsWith('bloc-')
+const BLOCS_MAX_FICHE = 8
+const TITRE_BLOC_MAX_FICHE = 60
+const CLE_NOUVEAU_BLOC = 'nb'
+const blocAjoute = (r) => (fiches.blocs || []).find(b => b.id === r) || null
 const titreBloc = (r) => ({
   acces: t('menages.fiches.r.acces'), deroule: t('menages.fiches.r.deroule'),
   equipements: t('menages.fiches.r.equipements'), mise_en_place: t('menages.fiches.r.mise_en_place')
-})[r] || ''
+})[r] || (blocAjoute(r) ? blocAjoute(r).titre : '')
 const aideBloc = (r) => ({
   acces: t('menages.fiches.aide.acces'), deroule: t('menages.fiches.aide.deroule'),
   equipements: t('menages.fiches.aide.equipements'), mise_en_place: t('menages.fiches.aide.mise_en_place')
-})[r] || ''
+})[r] || (estBlocAjoute(r) ? t('menages.fiches.aide.ajoute') : '')
+const ordreDesBlocs = () => [...RUBRIQUES_FICHE, ...(fiches.blocs || []).map(b => b.id)]
 const TEXTE_MAX_FICHE = 2000
 const ETAPE_MAX_FICHE = 500
 const ETAPES_MAX_FICHE = 12
@@ -1262,7 +1270,12 @@ const fiches = {
   // cours de saisie).
   controle: null,
   // Les cartes « nouveau point » ouvertes, une par bloc : { rubrique: { forme, photo } }.
-  nouveauxPoints: {}
+  nouveauxPoints: {},
+  // Les blocs AJOUTÉS (lot 3a), dans l'ordre de l'hôte : [{ id, titre }].
+  // Brouillons : 'bt:<id>' (le titre d'un bloc), 'nb' (le bloc en cours de
+  // création, carte ouverte quand `nouveauBloc`).
+  blocs: [],
+  nouveauBloc: false
 }
 let ficheLecture = 0
 const ficheModifiee = () => Object.keys(fiches.brouillons).length > 0 ||
@@ -1282,6 +1295,11 @@ function texteRefusFiche (e) {
   if (code === 'libelle_vide') return t('menages.fiches.ctl.refus.libelle_vide')
   if (code === 'libelle_trop_long') return t('menages.fiches.refus.texte_trop_long')
   if (code === 'modele') return t('menages.fiches.ctl.refus.modele')
+  if (code === 'titre_vide') return t('menages.fiches.bloc.refus.titre_vide')
+  if (code === 'titre_trop_long') return t('menages.fiches.bloc.refus.titre_trop_long')
+  if (code === 'trop_de_blocs') return t('menages.fiches.bloc.refus.trop_de_blocs')
+  // Un bloc supprimé ailleurs (un autre onglet) : relire, pas réessayer.
+  if (code === 'bloc_introuvable') return t('menages.fiches.bloc.refus.supprime')
   return t('menages.fiches.erreur')
 }
 
@@ -1292,11 +1310,13 @@ async function chargerFiche (ref) {
   fiches.controle = null
   fiches.brouillons = {}; fiches.nouvelles = {}; fiches.nouveauxPoints = {}
   fiches.messages = {}; fiches.armer = null; fiches.quitter = false
+  fiches.blocs = []; fiches.nouveauBloc = false
   renderFiches()
   if (!ref) return
   try {
     const r = await appel('/api/menages?action=fiche&bien=' + encodeURIComponent(ref))
     if (n !== ficheLecture) return
+    fiches.blocs = Array.isArray(r.blocs) ? r.blocs.filter(b => b && estBlocAjoute(b.id)) : []
     fiches.rubriques = r.rubriques || null
     fiches.controle = r.controle && typeof r.controle === 'object' ? r.controle : 'indispo'
   } catch (e) {
@@ -1327,6 +1347,7 @@ function ouvrirFiches () {
 function fermerFiches (force) {
   if (!force && ficheModifiee()) { fiches.quitter = true; fiches.quitterVers = null; renderFiches(); return false }
   fiches.brouillons = {}; fiches.nouvelles = {}; fiches.nouveauxPoints = {}; fiches.quitter = false
+  fiches.nouveauBloc = false
   $('[data-bind="fiches"]').hidden = true
   $('[data-bind="voile"]').hidden = true
   document.body.classList.remove('men-volet-ouvert')
@@ -1410,7 +1431,7 @@ function htmlBlocFiche (rub, contenu, ecrire) {
   const brouillon = rub in fiches.brouillons
   const texte = brouillon ? fiches.brouillons[rub] : (contenu.texte || '')
   const etapes = contenu.etapes || []
-  const modifie = Object.keys(fiches.brouillons).some(k => k === rub || k === 'n:' + rub ||
+  const modifie = Object.keys(fiches.brouillons).some(k => k === rub || k === 'n:' + rub || k === 'bt:' + rub ||
     (k.startsWith('e:') && etapes.some(e => 'e:' + e.id === k))) || !!(fiches.nouvelles[rub] && fiches.nouvelles[rub].photo)
   const vide = !texte.trim() && !etapes.length
   const resume = vide
@@ -1419,7 +1440,7 @@ function htmlBlocFiche (rub, contenu, ecrire) {
   const msg = fiches.messages[rub]
   const tete = `<button type="button" class="men-fb__tete" data-fb-ouvrir="${rub}" aria-expanded="${ouvert}"
       data-aide="menages.fiche-bloc" data-aide-cle="${rub}">
-      <span class="men-fb__ico">${icone(ICONE_RUBRIQUE[rub])}</span>
+      <span class="men-fb__ico">${icone(ICONE_RUBRIQUE[rub] || 'i-edit')}</span>
       <span class="men-fb__titre"><b>${esc(titreBloc(rub))}${modifie ? ' <span class="men-fb__point" aria-hidden="true"></span>' : ''}</b>${ouvert ? '' : resume}</span>
       ${etapes.length && !ouvert ? `<span class="caption muted men-fb__nb">${esc(nbEtapes(etapes.length))}</span>` : ''}
       ${icone('i-chevron', 'icon men-fb__chev')}
@@ -1430,6 +1451,7 @@ function htmlBlocFiche (rub, contenu, ecrire) {
   const peutAjouter = ecrire && !fiches.nouvelles[rub] && etapes.length < ETAPES_MAX_FICHE
   return `<section class="men-fb__bloc is-ouvert">${tete}
     <div class="men-fb__contenu">
+      ${estBlocAjoute(rub) ? htmlReglageBloc(rub, ecrire) : ''}
       <p class="caption muted">${esc(aideBloc(rub))}</p>
       <label class="men-fb__soustitre" for="fb-t-${rub}">${esc(t('menages.fiches.introduction'))}</label>
       <textarea id="fb-t-${rub}" class="men-fb__texte" rows="4" maxlength="${TEXTE_MAX_FICHE}" data-fb-texte="${rub}"
@@ -1451,6 +1473,61 @@ function htmlBlocFiche (rub, contenu, ecrire) {
       ${msg ? `<p class="caption ${msg.erreur ? 'men-fb__err' : 'muted'}" role="status">${esc(msg.texte)}</p>` : ''}
     </div>
   </section>`
+}
+
+// ─── Un bloc AJOUTÉ : son titre, son rang, sa suppression (lot 3a) ──────────
+// En tête du bloc ouvert, pour qui peut écrire. La suppression se fait en DEUX
+// TOUCHERS (jamais `window.confirm`), et le second dit ce qui part.
+function htmlReglageBloc (rub, ecrire) {
+  if (!ecrire) return ''
+  const b = blocAjoute(rub)
+  if (!b) return ''
+  const cle = 'bt:' + rub
+  const brouillon = cle in fiches.brouillons
+  const titre = brouillon ? fiches.brouillons[cle] : b.titre
+  const i = fiches.blocs.findIndex(x => x.id === rub)
+  const occupe = fiches.enCours ? 'disabled' : ''
+  const arme = fiches.armer === 'bloc:' + rub
+  return `<div class="men-fb__bloc-reglage">
+    <label class="men-fb__soustitre" for="fb-bt-${rub}">${esc(t('menages.fiches.bloc.titre'))}</label>
+    <input id="fb-bt-${rub}" class="men-fb__champ" type="text" maxlength="${TITRE_BLOC_MAX_FICHE}" data-fb-bloc-titre="${rub}"
+      value="${esc(titre)}" data-aide="menages.fiche-bloc-titre" data-aide-cle="${rub}">
+    <div class="men-fb__gestes">
+      <button type="button" class="btn ${brouillon ? 'btn--primary' : 'btn--secondary'}" data-fb-bloc-renommer="${rub}" ${brouillon && !fiches.enCours ? '' : 'disabled'}>${esc(t('menages.fiches.enregistrer'))}</button>
+      <button type="button" class="men-fb__geste" data-fb-bloc-haut="${rub}" aria-label="${esc(t('menages.fiches.bloc.monter'))}" ${i <= 0 || fiches.enCours ? 'disabled' : ''}>${icone('i-chevron', 'icon men-fb__chev-haut')}</button>
+      <button type="button" class="men-fb__geste" data-fb-bloc-bas="${rub}" aria-label="${esc(t('menages.fiches.bloc.descendre'))}" ${i === fiches.blocs.length - 1 || fiches.enCours ? 'disabled' : ''}>${icone('i-chevron', 'icon men-fb__chev-bas')}</button>
+      <button type="button" class="men-fb__geste men-fb__geste--danger${arme ? ' is-confirmer' : ''}" data-fb-bloc-suppr="${rub}"
+        data-aide="menages.fiche-supprimer-bloc" data-aide-cle="${rub}" ${occupe}>${esc(arme ? t('menages.fiches.bloc.supprimer_confirmer') : t('menages.fiches.bloc.supprimer'))}</button>
+    </div>
+  </div>`
+}
+
+// Sous les blocs : « Ajouter un bloc » (huit au plus), puis la carte de saisie
+// du titre.
+function htmlAjoutBloc (ecrire) {
+  if (!ecrire) return ''
+  const msg = fiches.messages[CLE_NOUVEAU_BLOC]
+  const pied = msg ? `<p class="caption ${msg.erreur ? 'men-fb__err' : 'muted'}" role="status">${esc(msg.texte)}</p>` : ''
+  if (fiches.nouveauBloc) {
+    const titre = fiches.brouillons[CLE_NOUVEAU_BLOC] || ''
+    return `<section class="men-fb__bloc is-nouveau">
+      <div class="men-fb__contenu">
+        <label class="men-fb__soustitre" for="fb-nb">${esc(t('menages.fiches.bloc.nouveau'))}</label>
+        <input id="fb-nb" class="men-fb__champ" type="text" maxlength="${TITRE_BLOC_MAX_FICHE}" data-fb-nouveau-bloc
+          placeholder="${esc(t('menages.fiches.bloc.placeholder'))}" value="${esc(titre)}">
+        <div class="men-fb__gestes">
+          <button type="button" class="btn btn--primary" data-fb-bloc-valider ${!titre.trim() || fiches.enCours ? 'disabled' : ''}>${esc(t('menages.fiches.bloc.ajouter_valider'))}</button>
+          <button type="button" class="btn btn--secondary" data-fb-bloc-annuler ${fiches.enCours ? 'disabled' : ''}>${esc(t('menages.fiches.annuler'))}</button>
+        </div>
+        ${pied}
+      </div>
+    </section>`
+  }
+  if ((fiches.blocs || []).length >= BLOCS_MAX_FICHE) {
+    return `<p class="caption muted">${esc(t('menages.fiches.bloc.max_atteint', { max: BLOCS_MAX_FICHE }))}</p>${pied}`
+  }
+  return `<button type="button" class="men-fb__ajouter" data-fb-bloc-ouvrir data-aide="menages.fiche-ajouter-bloc"
+    ${fiches.enCours ? 'disabled' : ''}>${icone('i-plus')}<span>${esc(t('menages.fiches.bloc.ajouter'))}</span></button>${pied}`
 }
 
 // ─── Le volet « Contrôle » d'un bloc (lot 2, spec fiches ménage §4.1) ───────
@@ -1566,7 +1643,7 @@ function htmlControle (rub, etapes, ecrire) {
 // le focus en pleine frappe, et ce qu'il tapait ensuite n'allait nulle part.
 // On retrouve le champ par son attribut, avec son curseur.
 const CHAMPS_FICHE = ['data-fb-texte', 'data-fb-etape-texte', 'data-fb-nouvelle', 'data-fb-bien',
-  'data-fb-point-texte', 'data-fb-nouveau-point']
+  'data-fb-point-texte', 'data-fb-nouveau-point', 'data-fb-bloc-titre', 'data-fb-nouveau-bloc']
 function focusFiche (corps) {
   const a = document.activeElement
   if (!a || !corps.contains(a)) return null
@@ -1603,7 +1680,10 @@ function peindreFiches (corps) {
   else if (fiches.rubriques === 'refus') blocs = `<p class="caption men-fb__err" role="alert">${esc(t('menages.fiches.refus_lecture'))}</p>`
   else if (fiches.rubriques === 'panne') blocs = `<p class="caption men-fb__err" role="alert">${esc(t('menages.fiches.erreur_lecture'))}</p>
       <button type="button" class="btn btn--secondary" data-fb-relire>${esc(t('menages.fiches.reessayer'))}</button>`
-  else blocs = RUBRIQUES_FICHE.map(r => htmlBlocFiche(r, fiches.rubriques[r] || { texte: '', etapes: [] }, ecrire)).join('')
+  else {
+    blocs = ordreDesBlocs().map(r => htmlBlocFiche(r, fiches.rubriques[r] || { texte: '', etapes: [] }, ecrire)).join('') +
+      htmlAjoutBloc(ecrire)
+  }
   corps.innerHTML = `
     ${fiches.quitter ? `<div class="men-fb__quitter" role="alert">
       <span>${esc(t('menages.fiches.non_enregistre'))}</span>
@@ -1636,7 +1716,8 @@ async function gesteFiche (rub, fabriquer, appliquer, etiquette, enAttente) {
     const r = await poster('/api/menages', { ...corps, property_id: bien })
     if (bien !== fiches.bien || lecture !== ficheLecture || !blocLu()) return
     fiches.messages[rub] = null
-    appliquer(r, contenuDe(rub))
+    // La création d'un bloc n'a pas encore de contenu : rien à fabriquer.
+    appliquer(r, rub === CLE_NOUVEAU_BLOC ? null : contenuDe(rub))
   } catch (e) {
     logger.error('Menages', etiquette, e)
     if (bien === fiches.bien && lecture === ficheLecture) fiches.messages[rub] = { texte: texteRefusFiche(e), erreur: true }
@@ -1647,6 +1728,55 @@ async function gesteFiche (rub, fabriquer, appliquer, etiquette, enAttente) {
 // review) : on n'efface que s'il est encore identique à ce qui est parti.
 function solderBrouillon (cle, envoye, enregistre) {
   if (fiches.brouillons[cle] === envoye || fiches.brouillons[cle] === enregistre) delete fiches.brouillons[cle]
+}
+
+// ─── Les gestes sur un bloc AJOUTÉ (lot 3a) ──────────────────────────────────
+function ajouterBlocFiche () {
+  const envoye = fiches.brouillons[CLE_NOUVEAU_BLOC] || ''
+  if (!envoye.trim()) return
+  return gesteFiche(CLE_NOUVEAU_BLOC, async () => ({ action: 'fiche_bloc_ajouter', titre: envoye }), (r) => {
+    if (!r.bloc || !estBlocAjoute(r.bloc.id)) return
+    fiches.blocs.push({ id: r.bloc.id, titre: r.bloc.titre })
+    fiches.rubriques[r.bloc.id] = { texte: '', maj_le: null, etapes: [], titre: r.bloc.titre }
+    if (fiches.controle && typeof fiches.controle === 'object') fiches.controle[r.bloc.id] = { frequence: 'jamais', etapes: {}, points: [] }
+    if (fiches.brouillons[CLE_NOUVEAU_BLOC] === envoye) delete fiches.brouillons[CLE_NOUVEAU_BLOC]
+    fiches.nouveauBloc = false
+    fiches.ouvert = r.bloc.id
+  }, 'fiche bloc ajout')
+}
+function renommerBlocFiche (rub) {
+  const cle = 'bt:' + rub
+  if (!(cle in fiches.brouillons)) return
+  const envoye = fiches.brouillons[cle]
+  return gesteFiche(rub, async () => ({ action: 'fiche_bloc_renommer', rubrique: rub, titre: envoye }), (r) => {
+    const b = blocAjoute(rub)
+    if (b) b.titre = r.titre
+    solderBrouillon(cle, envoye, r.titre)
+    fiches.messages[rub] = { texte: t('menages.fiches.enregistre'), erreur: false }
+  }, 'fiche bloc titre')
+}
+function deplacerBlocFiche (rub, sens) {
+  return gesteFiche(rub, async () => ({ action: 'fiche_bloc_deplacer', rubrique: rub, sens }), (r) => {
+    // L'ORDRE DU SERVEUR fait foi, comme pour les étapes.
+    const rang = new Map((r.ordre || []).map((x, k) => [x, k]))
+    fiches.blocs = fiches.blocs.slice().sort((a, b) => (rang.has(a.id) ? rang.get(a.id) : 1e6) - (rang.has(b.id) ? rang.get(b.id) : 1e6))
+  }, 'fiche bloc deplacement')
+}
+// ⚠ Ce qui était tapé DANS le bloc part avec lui : brouillons, cartes ouvertes.
+function supprimerBlocFiche (rub) {
+  return gesteFiche(rub, async () => ({ action: 'fiche_bloc_supprimer', rubrique: rub }), (r, c) => {
+    const ids = new Set([...((c && c.etapes) || []).map(e => 'e:' + e.id),
+      ...(((ctlDe(rub) || {}).points) || []).map(p => 'p:' + p.id)])
+    for (const k of Object.keys(fiches.brouillons)) {
+      if (k === rub || k === 'n:' + rub || k === 'np:' + rub || k === 'bt:' + rub || ids.has(k)) delete fiches.brouillons[k]
+    }
+    delete fiches.nouvelles[rub]; delete fiches.nouveauxPoints[rub]
+    delete fiches.rubriques[rub]
+    if (fiches.controle && typeof fiches.controle === 'object') delete fiches.controle[rub]
+    fiches.blocs = fiches.blocs.filter(b => b.id !== rub)
+    delete fiches.messages[rub]
+    if (fiches.ouvert === rub) fiches.ouvert = null
+  }, 'fiche bloc suppression')
 }
 
 function enregistrerTexteFiche (rub) {
@@ -1876,13 +2006,16 @@ function brancherFiches () {
     '[data-fb-nouvelle-sans-photo]', '[data-fb-nouvelle-valider]', '[data-fb-nouvelle-annuler]',
     '[data-fb-point-enregistrer]', '[data-fb-point-modele]', '[data-fb-point-sans-modele]', '[data-fb-point-haut]',
     '[data-fb-point-bas]', '[data-fb-point-suppr]', '[data-fb-nouveau-point-ouvrir]', '[data-fb-nouveau-point-modele]',
-    '[data-fb-nouveau-point-sans-modele]', '[data-fb-nouveau-point-valider]', '[data-fb-nouveau-point-annuler]'].join(',')
+    '[data-fb-nouveau-point-sans-modele]', '[data-fb-nouveau-point-valider]', '[data-fb-nouveau-point-annuler]',
+    '[data-fb-bloc-ouvrir]', '[data-fb-bloc-valider]', '[data-fb-bloc-annuler]', '[data-fb-bloc-renommer]',
+    '[data-fb-bloc-haut]', '[data-fb-bloc-bas]', '[data-fb-bloc-suppr]'].join(',')
   vol.addEventListener('click', (ev) => {
     const el = ev.target.closest(SELECTEUR)
     if (!el) { if (fiches.armer) { fiches.armer = null; renderFiches() } return }
     const d = el.dataset
     const rub = d.fbRub
-    if (!('fbEtapeSansPhoto' in d) && !('fbEtapeSuppr' in d) && !('fbPointSansModele' in d) && !('fbPointSuppr' in d)) fiches.armer = null
+    if (!('fbEtapeSansPhoto' in d) && !('fbEtapeSuppr' in d) && !('fbPointSansModele' in d) && !('fbPointSuppr' in d) &&
+      !('fbBlocSuppr' in d)) fiches.armer = null
     if (d.fbOuvrir) { fiches.ouvert = fiches.ouvert === d.fbOuvrir ? null : d.fbOuvrir; renderFiches() }
     else if (d.fbEnregistrer) enregistrerTexteFiche(d.fbEnregistrer)
     else if (d.fbEtapeEnregistrer) enregistrerEtapeFiche(rub, d.fbEtapeEnregistrer)
@@ -1917,6 +2050,17 @@ function brancherFiches () {
     else if (d.fbNouveauPointSansModele) { if (fiches.nouveauxPoints[d.fbNouveauPointSansModele]) fiches.nouveauxPoints[d.fbNouveauPointSansModele].photo = null; renderFiches() }
     else if (d.fbNouveauPointValider) ajouterPointControle(d.fbNouveauPointValider)
     else if (d.fbNouveauPointAnnuler) { delete fiches.brouillons['np:' + d.fbNouveauPointAnnuler]; delete fiches.nouveauxPoints[d.fbNouveauPointAnnuler]; renderFiches() }
+    else if ('fbBlocOuvrir' in d) {
+      fiches.nouveauBloc = true; delete fiches.messages[CLE_NOUVEAU_BLOC]
+      renderFiches()
+      const ch = vol.querySelector('[data-fb-nouveau-bloc]'); if (ch) ch.focus()
+    }
+    else if ('fbBlocValider' in d) ajouterBlocFiche()
+    else if ('fbBlocAnnuler' in d) { delete fiches.brouillons[CLE_NOUVEAU_BLOC]; fiches.nouveauBloc = false; delete fiches.messages[CLE_NOUVEAU_BLOC]; renderFiches() }
+    else if (d.fbBlocRenommer) renommerBlocFiche(d.fbBlocRenommer)
+    else if (d.fbBlocHaut) deplacerBlocFiche(d.fbBlocHaut, 'haut')
+    else if (d.fbBlocBas) deplacerBlocFiche(d.fbBlocBas, 'bas')
+    else if (d.fbBlocSuppr) deuxTouchers('bloc:' + d.fbBlocSuppr, () => supprimerBlocFiche(d.fbBlocSuppr))
     else if ('fbRelire' in d) chargerFiche(fiches.bien)
     else if ('fbRester' in d) { fiches.quitter = false; fiches.quitterVers = null; renderFiches() }
     else if ('fbQuitter' in d) {
@@ -1967,6 +2111,21 @@ function brancherFiches () {
       const x = pointDe(ctlDe(rub), id)
       if (x && tp.value === x.libelle) delete fiches.brouillons[cle]; else fiches.brouillons[cle] = tp.value
       allumer(vol.querySelector(`[data-fb-point-enregistrer="${id}"]`), cle in fiches.brouillons)
+      return
+    }
+    // Le titre d'un bloc ajouté, et le bloc en cours de création (lot 3a).
+    const tb = ev.target.closest('[data-fb-bloc-titre]')
+    if (tb) {
+      const rub = tb.dataset.fbBlocTitre, cle = 'bt:' + rub
+      const b = blocAjoute(rub)
+      if (b && tb.value === b.titre) delete fiches.brouillons[cle]; else fiches.brouillons[cle] = tb.value
+      allumer(vol.querySelector(`[data-fb-bloc-renommer="${rub}"]`), cle in fiches.brouillons)
+      return
+    }
+    const tnb = ev.target.closest('[data-fb-nouveau-bloc]')
+    if (tnb) {
+      if (tnb.value) fiches.brouillons[CLE_NOUVEAU_BLOC] = tnb.value; else delete fiches.brouillons[CLE_NOUVEAU_BLOC]
+      allumer(vol.querySelector('[data-fb-bloc-valider]'), !!tnb.value.trim())
       return
     }
     const tnp = ev.target.closest('[data-fb-nouveau-point]')

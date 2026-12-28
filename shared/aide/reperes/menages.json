@@ -39,6 +39,20 @@
       "cle": "bloc"
     },
     {
+      "id": "menages.fiche-ajouter-bloc",
+      "libelle": "le bouton « Ajouter un bloc », sous les blocs de la fiche ménage"
+    },
+    {
+      "id": "menages.fiche-bloc-titre",
+      "libelle": "le champ « Titre du bloc », en haut d'un bloc ajouté de la fiche, quand il est ouvert",
+      "cle": "bloc"
+    },
+    {
+      "id": "menages.fiche-supprimer-bloc",
+      "libelle": "le bouton « Supprimer le bloc », en haut d'un bloc ajouté de la fiche, quand il est ouvert",
+      "cle": "bloc"
+    },
+    {
       "id": "menages.fiche-controle-frequence",
       "libelle": "la liste « Fréquence » du volet Contrôle d'un bloc de la fiche (jamais, à chaque ménage, 1 sur 2…)",
       "cle": "bloc"

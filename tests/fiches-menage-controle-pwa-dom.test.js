@@ -362,3 +362,17 @@ test('M10 · L’APERÇU NE GARDE RIEN ; un lien invalide efface les contrôles 
   assert.equal(await ctx.c.controleAttendu(MENAGE), null, 'plus rien d’annoncé')
   assert.deepEqual(JSON.parse(JSON.stringify(ctx.c.controlesARefaire())), [])
 })
+
+// ─── Lot 3a : un bloc AJOUTÉ par l'hôte porte son titre jusqu'à l'étape ─────
+test('BLOC AJOUTÉ : l’étape du contrôle l’affiche sous SON titre (servi par le serveur), en texte ; un bloc fixe garde le sien', async () => {
+  const ctx = monter()
+  const BV = 'bloc-b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1'
+  ctx.c.ouvrirEtapeControle(MENAGE, { attente: ['deroule', BV], blocs: [
+    { rubrique: 'deroule', titre: null, lignes: [{ id: L_CASE1, source: 'etape', libelle: 'Lit', forme: 'case', modele: null, deja: null }] },
+    { rubrique: BV, titre: 'Vitres <i>salon</i>', lignes: [{ id: L_CASE2, source: 'point', libelle: 'Pas de traces', forme: 'case', modele: null, deja: null }] }] })
+  await souffler()
+  const titres = [...ctx.d.querySelectorAll('.ctl-bloc h3')]
+  assert.deepEqual(titres.map(h => h.textContent), ['Déroulé du ménage', 'Vitres <i>salon</i>'])
+  assert.equal(titres[1].querySelector('i'), null, 'le titre de l’hôte est du TEXTE')
+})
+
