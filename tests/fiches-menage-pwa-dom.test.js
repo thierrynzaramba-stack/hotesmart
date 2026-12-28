@@ -341,3 +341,44 @@ test('AGRANDIR LA PHOTO D’UNE ÉTAPE : sa consigne est écrite dessous', async
   assert.equal(ctx.d.getElementById('fiche-zoom').style.display, '')
   assert.equal(ctx.d.getElementById('fiche-zoom-legende').textContent, 'La boîte "grise" <i>à gauche</i>')
 })
+
+// ─── Lot 3a : les blocs AJOUTÉS par l'hôte (spec §5.5) ──────────────────────
+const BV = 'bloc-b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1'
+const BF = 'bloc-b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2'
+const FICHE_BLOCS = () => {
+  const f = JSON.parse(JSON.stringify(FICHE))
+  // Le Four avant les Vitres : l'ordre est celui de l'hôte, pas l'alphabet.
+  f.blocs = [{ id: BF, titre: 'Four <b>et hotte</b>' }, { id: BV, titre: 'Vitres' }]
+  f.rubriques[BV] = { texte: '', maj_le: null, etapes: [{ id: 'e9', texte: 'Baie vitrée', photo: { id: 'ph9', url: 'https://s/ph9' } }], titre: 'Vitres' }
+  f.rubriques[BF] = { texte: 'Grille et parois', maj_le: '2026-12-27T10:00:00Z', etapes: [], titre: 'Four' }
+  return f
+}
+
+test('BLOCS AJOUTÉS : servis APRÈS les blocs fixes, dans l’ordre de l’hôte, sous LEUR titre (du texte, pas du HTML) ; un bloc ajouté vide n’est pas montré', async () => {
+  const f = FICHE_BLOCS()
+  f.blocs.push({ id: 'bloc-b3b3b3b3-b3b3-4b3b-8b3b-b3b3b3b3b3b3', titre: 'Vide' })
+  f.rubriques['bloc-b3b3b3b3-b3b3-4b3b-8b3b-b3b3b3b3b3b3'] = { texte: '', maj_le: null, etapes: [] }
+  const ctx = monter({ reponse: { ok: true, status: 200, json: f } })
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  await ctx.f.montrerFiche('B1'); await souffler()
+  const contenu = ctx.d.getElementById('fiche-contenu')
+  assert.deepEqual([...contenu.querySelectorAll('[data-fiche-bloc]')].map(b => b.dataset.ficheBloc), ['acces', BF, BV])
+  const tete = contenu.querySelector(`[data-fiche-bloc="${BF}"] b`)
+  assert.equal(tete.textContent, 'Four <b>et hotte</b>')
+  assert.equal(tete.querySelector('b'), null, 'le titre de l’hôte est du TEXTE')
+  assert.match(ctx.d.getElementById('fiche-sous').textContent, /27 décembre/, 'la mise à jour d’un bloc ajouté compte')
+})
+
+test('BLOCS AJOUTÉS : gardés sur le téléphone avec leur titre et l’identifiant de leurs photos ; SANS RÉSEAU, ils se relisent', async () => {
+  const ctx = monter({ reponse: { ok: true, status: 200, json: FICHE_BLOCS() } })
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  await ctx.f.montrerFiche('B1'); await souffler()
+  const g = ctx.lu()
+  assert.deepEqual(g.fiches.B1.blocs, [{ id: BF, titre: 'Four <b>et hotte</b>' }, { id: BV, titre: 'Vitres' }])
+  assert.equal(JSON.stringify(g.fiches.B1.rubriques[BV].etapes), JSON.stringify([{ id: 'e9', texte: 'Baie vitrée', photo: { id: 'ph9' } }]))
+  assert.ok(ctx.caches.cles('menages-fiches-photos-v1').includes('/__fiche-photo/ph9'), 'la photo d’une étape d’un bloc ajouté est gardée')
+  const hl = monter({ enLigne: false, garde: g })
+  await hl.f.montrerFiche('B1'); await souffler()
+  assert.deepEqual([...hl.d.querySelectorAll('[data-fiche-bloc]')].map(b => b.dataset.ficheBloc), ['acces', BF, BV])
+  assert.match(hl.d.getElementById('fiche-contenu').textContent, /Vitres/)
+})

@@ -643,10 +643,24 @@ Règles techniques de 3a :
    version en 3a (ses blocs ajoutés).
 6. **Lectures bornées** : `menage_fiche_blocs` a huit lignes au plus par
    logement ; la lecture de la fiche est bornée au logement.
-7. **Budget** : une lecture de plus, en parallèle, dans la lecture de la fiche
-   (2 → 3 côté hôte).
-8. **Mesure avant / après** : relevée au codage de 3a et de 3b, dans cette
-   section.
+7. **Budget** : la table des blocs est lue en parallèle des autres lectures,
+   aucune n'est mise en série — le temps de réponse ne bouge pas.
+8. **Mesure avant / après (3a, 28 décembre 2026)** — comptée sur la base en
+   mémoire de `tests/outils/base-memoire.js`, code d'avant (`3716c104`) contre
+   le lot, logement sans bloc ajouté :
+
+   | lecture | appels | requêtes avant → après | octets avant → après |
+   |---|---|---|---|
+   | volet Fiche de l'hôte (fiche + réglages du contrôle) | 1 → 1 | 4 → 6 | 494 → 505 |
+   | fiche servie à la prestataire | 1 → 1 | 2 → 3 | — |
+   | tirage du contrôle, 10 ménages | 0 → 0 | 5 → 6 | — |
+
+   Le volet de l'hôte lit la table des blocs **deux fois** (la fiche et le
+   contrôle, chacun la sienne), en parallèle : une table de huit lignes au
+   plus par logement, choisie plutôt qu'une lecture en série qui ajouterait
+   un aller-retour. `lignesDuControle` et `lireReponses` ne lisent les titres
+   des blocs que si un bloc ajouté est en jeu. Les octets d'un logement avec
+   blocs ajoutés croissent avec leur contenu, comme pour les blocs fixes.
 
 ---
 
