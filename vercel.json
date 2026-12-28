@@ -300,7 +300,7 @@
     },
     {
       "source": "/pages/onboarding",
-      "destination": "/logements/nouveau",
+      "destination": "/logements/nouveau?bienvenue=1",
       "permanent": false
     },
     {

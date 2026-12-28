@@ -374,6 +374,10 @@ if (!estTitulaire()) {
 // compte d'avant le lot peut être resté à l'étape 0 sans avoir jamais vu
 // l'ancien assistant. On note l'accueil et on le renvoie à l'accueil du site,
 // sauf s'il a déjà lancé une création.
+// ⚠ DÉCLARÉ AVANT `accueillir()`, qui le lit (review 2, constat 4) : plus bas,
+// la lecture ne tient que tant qu'aucun `await` ne sépare l'appel de la
+// déclaration.
+let enVol = false
 const BIENVENUE = new URLSearchParams(location.search).get('bienvenue') === '1' && estTitulaire()
 if (BIENVENUE) {
   $('[data-bind="bienvenue"]').hidden = false
@@ -445,7 +449,6 @@ function montrerRefus (refus) {
   return true
 }
 
-let enVol = false
 form.addEventListener('submit', async (e) => {
   e.preventDefault()
   if (enVol) return

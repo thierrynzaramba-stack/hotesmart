@@ -77,7 +77,7 @@ latérale, proposait ensuite « Finalisez la configuration de votre compte ».
 | Agent IA | Messages › Réponses de l'IA |
 | SMS d'alerte | Réglages › Notifications |
 | Base de connaissances (étape vide) | Messages › Base de connaissance |
-| Contact (téléphone) | Réglages › Compte |
+| Contact (téléphone) | écarté (décision 1) ; un numéro d'alerte se saisit dans Réglages › Notifications. L'ancien assistant l'écrivait dans `integration_requests`, la fiche de suivi du fondateur : aucun écran ne recueille plus le téléphone d'un nouvel hôte (review 2, constat 1) |
 | `integration_requests` « Airbnb + Booking (direct) » (provisionnement à la main de la bêta) | sans objet : la création provisionne elle-même |
 
 `onboarding_state` reste en base (la garde et le bandeau le lisent) ; aucune
@@ -93,8 +93,8 @@ migration.
 
    | | avant | après | gzip avant → après |
    |---|---|---|---|
-   | `pages/logement-nouveau.html` | 22 197 | 25 690 | 8 004 → 9 245 |
-   | `pages/logement.html` | 59 380 | 60 434 | 19 346 → 19 744 |
+   | `pages/logement-nouveau.html` | 22 197 | 25 865 | 8 004 → 9 318 |
+   | `pages/logement.html` | 59 380 | 60 778 | 19 346 → 19 873 |
    | `shared/logement-fiche.js` | 80 332 | 81 354 | 26 118 → 26 495 |
    | `shared/logement-nouveau.js` | 7 543 | 8 232 | 3 281 → 3 614 |
    | `components/auth-guard.js` | 17 580 | 18 257 | 7 175 → 7 436 |
@@ -165,33 +165,35 @@ bouton « Connecter mes plateformes ».
   `tests/onboarding-heures.test.js` est supprimé avec la page : les heures de la
   création sont tenues par `tests/logement-nouveau-dom.test.js`.
 
-## 10. Relecture
+## 10. Relectures
 
-Relecture par un agent distinct, arbre `/home/claude/hotesmart-accueil`,
-branche `accueil-nouvel-hote`, plage
-`1eab6ca38f3d0ac1435995a88063a661f6e7501e..cc68c589f0a71d3c21c49b2df19093be43afca83`.
-Trace : `docs/recette/reviews-accueil-nouvel-hote.md` — ⚠ **ce n'est pas le
-texte du rapport**, perdu à une reprise de session avant d'être archivé ; la
-trace reprend ce qui en a été relevé à sa lecture. Les fichiers nommés par les
-constats sont tous dans la plage (mesuré).
-**Aucun constat de sécurité.** Suite mesurée par la relecture sur `cc68c589` :
-11 850 / 11 850.
+Trace complète : `docs/recette/reviews-accueil-nouvel-hote.md`.
 
-| constat | nature | suite |
-|---|---|---|
-| 1. Plus aucun nouvel hôte n'atteint `completed` : le bandeau d'abonnement ne s'affiche plus pour eux | défaut | Thierry : « ne plus le montrer » ; dette 219 (§8) |
-| 2. La note est attendue avant le premier affichage | mineur | corrigé : arrière-plan |
-| 3. La note s'écrit quel que soit l'état | mineur | corrigé : `.eq('current_step', 0)` |
-| 4. Un hôte d'avant le lot, à l'étape 0 avec des logements, peut voir l'accueil une fois | mineur, préexistant | corrigé : accueil noté, retour à l'accueil du site |
-| 5. L'invitation à relier s'affiche sur des canaux non lus | mineur | corrigé : `Array.isArray(fiche.canaux)` |
-| 6. La garde sur la page d'accueil n'est tenue que par un test de source | mineur (tests) | corrigé : test d'exécution |
-| 7. Commentaires périmés et colonne `data` inutile dans le bandeau | mineur | corrigé |
+**Relecture sur `cc68c589` : non tracée, non comptée** (décision du chef de
+file du 28 décembre 2026) — son rapport a été perdu à une reprise de session.
+Ses constats ont été corrigés dans `fe45fc63` (constat 1 : dette 219) ; ce qui
+en avait été relevé est gardé dans la trace, pour mémoire.
 
-**Contre-épreuve** (`git archive cc68c589`, nouveaux tests copiés) : rouges
-contre le commit relu — la note filtrée, l'hôte qui a déjà un logement, la page
-utilisable pendant la note, l'invitation sur canaux non lus. Le test de la garde
-(constat 6) reste vert contre `cc68c589`, puisque le comportement y était déjà
-juste : c'est un test de non-régression, et il rougit si l'exception de la
-garde est retirée (mesuré). Le test « lecture des logements en échec » est de
-même nature.
+**Review 2, la première comptée** : agent distinct, arbre
+`/home/claude/hotesmart-accueil`, branche `accueil-nouvel-hote`, plage
+`1eab6ca38f3d0ac1435995a88063a661f6e7501e..245e48204c07750ae29c42f7bd871c70b8a20c0b`,
+HEAD lu `245e48204c07750ae29c42f7bd871c70b8a20c0b` (déclarés par l'agent).
+Rapport recopié mot pour mot dans la trace. **0 constat de sécurité, 0 défaut,
+6 mineurs, 1 remarque** : corrigés sans nouvelle review.
 
+| constat | suite |
+|---|---|
+| 1. Inventaire §4 : « téléphone → Réglages › Compte » est faux | corrigé : écarté (décision 1), numéro d'alerte dans Réglages › Notifications |
+| 2. L'ancienne adresse `/pages/onboarding` arrive sans `?bienvenue=1` : accueil non noté, deux rebonds, pas de fiche sur « Relier » | corrigé : redirection vers `/logements/nouveau?bienvenue=1` |
+| 3. Défilement et focus dans le `try` du rendu : s'ils lèvent, la fiche tombe en panne ; chemin tenu par un test de source seul | corrigé : chacun dans son `try` ; fiche montée avec `?relier=1` dans `logement-page-dom` |
+| 4. `accueillir()` lit `enVol`, déclaré plus bas | corrigé : déclaré avant l'appel |
+| 5. Deux redirections comptées sans leur destination | corrigé : le banc enregistre la destination (option `suivreNavigations`), tests sur `/pages/aujourdhui`, `/logements/b-1?relier=1`, `/logements` |
+| 6. Préexistant : sur panne de la liste des comptes, un membre peut être envoyé sur l'accueil | non corrigé ici (module partagé `shared/compte-courant.js`, hors du lot) : dette à numéroter par le chef de file |
+| Remarque : état vide de l'ancienne page `pages/biens.html` | sans suite : page plus liée nulle part |
+
+**Contre-épreuve** (`git archive bd369f1f`, tests et banc nouveaux copiés) :
+rouges contre le code d'avant les correctifs — l'ordre de `enVol`, la
+redirection de l'ancienne adresse, la fiche qui ne tombe plus en panne sur un
+défilement qui lève. Les tests de destination et du défilement unique restent
+verts contre lui : le comportement y était déjà juste, ils renforcent la
+couverture (constats 3 et 5).

@@ -180,7 +180,24 @@ Aucune modification, aucun commit, aucun changement de branche dans l'arbre.
 
 ### Suites données
 
-_(à compléter avec les correctifs)_
+0 constat de sécurité : les constats se corrigent sans nouvelle review.
+
+| # | constat | suite |
+|---|---|---|
+| 1 | inventaire §4 : téléphone | **corrigé** : la ligne dit « écarté (décision 1) ; un numéro d'alerte se saisit dans Réglages › Notifications » |
+| 2 | `/pages/onboarding` redirigé sans `?bienvenue=1` | **corrigé** : `vercel.json` → `/logements/nouveau?bienvenue=1`. Test `app-android` |
+| 3 | défilement et focus dans le `try` du rendu | **corrigé** : chacun dans son `try`. Fiche montée avec `?relier=1` dans `tests/logement-page-dom.test.js` (défilement unique, focus, défilement qui lève, sans paramètre, déjà relié, sans droit) |
+| 4 | `enVol` lu avant sa déclaration | **corrigé** : déclaré avant `accueillir()`. Test d'ordre |
+| 5 | redirections comptées sans destination | **corrigé** : option `suivreNavigations` du banc (`tests/outils/banc-page.js`), destinations vérifiées |
+| 6 | préexistant : membre envoyé sur l'accueil sur panne de la liste des comptes | **non corrigé dans ce lot** (module partagé hors plage) : dette, numéro demandé au chef de file |
+| — | remarque : `pages/biens.html`, état vide | sans suite (page plus liée) |
+| — | non vérifié : invité qui valide son e-mail avant d'accepter l'invitation | comportement inchangé par le lot (l'ancien assistant le recevait de même) ; à essayer en recette si possible |
+
+**Contre-épreuve** (`git archive bd369f1f`, tests et banc nouveaux copiés) :
+rouges contre le code d'avant les correctifs — ordre de `enVol`, redirection de
+l'ancienne adresse, fiche qui ne tombe plus en panne. Les tests de destination
+et du défilement unique restent verts contre lui (comportement déjà juste ;
+renforcement de la couverture).
 
 ## Relecture sur `cc68c589` — non tracée, non comptée
 

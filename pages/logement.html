@@ -1195,8 +1195,12 @@ async function charger () {
       ? cible.querySelector('[data-bind="connecter"]') : null
     if (lien) {
       relierMontre = true
-      lien.scrollIntoView({ block: 'center' })
-      lien.focus({ preventScroll: true })
+      // ⚠ CHACUN DANS SON `try`, HORS DU RENDU (review 2 du lot accueil,
+      // constat 3) : le défilement et le focus sont un confort. S'ils levaient
+      // dans le `try` du rendu, le `catch` remplacerait toute la fiche par
+      // l'état de panne.
+      try { lien.scrollIntoView({ block: 'center' }) } catch { /* confort seulement */ }
+      try { lien.focus({ preventScroll: true }) } catch { /* confort seulement */ }
     }
   } catch (e) {
     logger.error('Logement', e.message, { status: e.status })

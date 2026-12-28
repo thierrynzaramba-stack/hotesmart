@@ -31,6 +31,8 @@ async function monterCreation ({ url, titulaire = true, langue = 'fr', echecNote
   const cree = []
   const p = await monterPage('pages/logement-nouveau.html', {
     url, langue,
+    // La DESTINATION des départs, pas seulement leur nombre (review 2, constat 5).
+    suivreNavigations: true,
     // `noteEnSuspens` : une écriture qui ne répond jamais (réseau lent) — la
     // page ne doit pas l'attendre pour se rendre utilisable.
     attenteMax: noteEnSuspens ? 300 : undefined,
@@ -101,7 +103,7 @@ test('LE TEST QUI COMPTE : `?bienvenue=1` montre le mot de bienvenue, note l acc
   await remplirEtCreer(p)
   assert.equal(cree.length, 1)
   assert.equal(p.texte('[data-bind="message"]'), DICO.fr['nouveau.cree_relier'])
-  assert.equal(p.journal.navigations.length, 1, 'la page part vers la fiche')
+  assert.equal(JSON.stringify(p.journal.destinations), JSON.stringify(['/logements/b-1?relier=1']), 'la page part vers la fiche ouverte sur « Relier »')
   p.fermer()
 })
 
@@ -112,6 +114,7 @@ test('sans `?bienvenue=1`, la création ne change pas : ni bienvenue, ni note, r
   assert.equal(notes(p).length, 0)
   await remplirEtCreer(p)
   assert.equal(p.texte('[data-bind="message"]'), DICO.fr['nouveau.cree'])
+  assert.equal(JSON.stringify(p.journal.destinations), JSON.stringify(['/logements']), 'retour à la liste')
   p.fermer()
 })
 
@@ -141,7 +144,7 @@ test('LE TEST QUI COMPTE : un hôte qui a déjà un logement n est pas un nouvel
   assert.equal(lecture.length, 1)
   assert.equal(JSON.stringify(lecture[0].filtres), JSON.stringify([['eq', 'user_id', 'u-moi']]), 'ses logements à lui, pas ceux d un autre compte')
   assert.equal(notes(p).length, 1, 'l accueil est noté : il ne revient plus')
-  assert.equal(p.journal.navigations.length, 1, 'il repart vers l accueil du site')
+  assert.equal(JSON.stringify(p.journal.destinations), JSON.stringify(['/pages/aujourdhui']), 'il repart vers l accueil du site')
   p.fermer()
 })
 
@@ -161,6 +164,18 @@ test('LE TEST QUI COMPTE : la page n attend pas la note pour être utilisable (c
   await remplirEtCreer(p)
   assert.equal(cree.length, 1, 'le formulaire n est pas encore branché : la création ne part pas')
   p.fermer()
+})
+
+test('`enVol` est déclaré AVANT l appel d `accueillir()`, qui le lit (review 2, constat 4)', () => {
+  // Juste aujourd'hui seulement parce qu'aucun `await` ne sépare l'appel de la
+  // déclaration : le jour où il y en a un, la lecture tombe dans la zone morte
+  // du `let` et l'hôte qui a déjà un logement n'est plus renvoyé.
+  const page = lire('pages/logement-nouveau.html')
+  const decl = page.indexOf('\nlet enVol = false')
+  const appel = page.indexOf('\n  accueillir()')
+  assert.ok(decl !== -1 && appel !== -1, 'déclaration et appel retrouvés')
+  assert.ok(decl < appel, 'la déclaration précède l appel')
+  assert.equal(page.split('let enVol').length - 1, 1, 'une seule déclaration')
 })
 
 test('l accueil se lit en anglais et en espagnol', async () => {

@@ -345,7 +345,11 @@ test('une page à barre latérale ouverte en premier dans l\'application note le
 test('l\'ancien assistant d\'accueil n\'existe plus, et son adresse mène à la création du logement', () => {
   assert.ok(!fs.existsSync(path.join(RACINE, 'pages/onboarding.html')))
   const redirection = JSON.parse(lire('vercel.json')).redirects.find(r => r.source === '/pages/onboarding')
-  assert.ok(redirection && redirection.destination === '/logements/nouveau', 'un lien ancien ne tombe pas sur une page absente')
+  // ⚠ AVEC `?bienvenue=1` (review 2 du lot accueil, constat 2) : sans lui, un
+  // hôte jamais commencé arrivé par un ancien lien créait son logement sans que
+  // l'accueil soit noté, rebondissait deux fois et ne voyait jamais la fiche
+  // ouverte sur « Relier ». Le mot de bienvenue exige d'être titulaire.
+  assert.ok(redirection && redirection.destination === '/logements/nouveau?bienvenue=1', 'un lien ancien ne tombe pas sur une page absente, et passe par l accueil')
 })
 
 test('dans l\'application, l\'accueil d\'un nouvel hôte ne parle ni d\'offre, ni d\'abonnement, ni d\'essai', () => {
