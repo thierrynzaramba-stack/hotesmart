@@ -1,6 +1,6 @@
 -- CONTROLE de 2026-12-28-menage-fiche-blocs.sql
 -- LECTURE SEULE. A coller APRES la migration.
--- Attendu : 6 lignes, toutes a `ok`.
+-- Attendu : 7 lignes, toutes a `ok`.
 select 'table menage_fiche_blocs' as point,
   case when to_regclass(
     'public.menage_fiche_blocs') is not null
@@ -44,6 +44,15 @@ select 'six contraintes de bloc elargies',
        and pg_get_constraintdef(oid)
          like '%bloc-%') = 6
   then 'ok' else 'CONTRAINTE ANCIENNE' end
+union all
+-- Le titre d'un bloc copie au rendu (C9).
+select 'titre copie au rendu',
+  case when exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public'
+       and table_name = 'controle_tirages'
+       and column_name = 'titre')
+  then 'ok' else 'COLONNE ABSENTE' end
 union all
 select 'lot 2 present (controle)',
   case when to_regclass(

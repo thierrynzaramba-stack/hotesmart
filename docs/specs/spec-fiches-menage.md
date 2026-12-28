@@ -628,6 +628,13 @@ Règles techniques de 3a :
   caractères. Les blocs ajoutés suivent les quatre blocs fixes, dans l'ordre
   choisi par l'hôte.
 
+**Le titre dans l'historique (décision de Thierry du 28 décembre 2026,
+review 1 C9).** Le titre d'un bloc ajouté est COPIÉ au rendu du contrôle
+(`controle_tirages.titre`), comme le libellé des lignes au lot 2 : renommer
+le bloc ensuite ne réétiquette pas les contrôles déjà rendus. Un contrôle
+pas encore rendu suit le titre courant ; un bloc fixe ne copie rien (son
+titre est traduit).
+
 ### 5.6 Case performance (lot 3)
 
 1. **Un écran = un endpoint** : les blocs ajoutés arrivent dans la lecture de
