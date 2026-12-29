@@ -831,6 +831,93 @@ logement montre les blocs périodiques avec leur étiquette.
 
 ---
 
+## 5 ter. Lot 3c — La fiche du logement en fenêtre (page de la prestataire)
+
+Demandes de Thierry pendant la recette du lot 3b (29 décembre 2026), sur
+maquette validée le même soir : « la structure doit être claire, pas de texte
+sans titre ». Ce lot ne touche que la page de la prestataire
+(`apps/menages/public.html`) : aucun endpoint, aucune table, aucune migration.
+
+### 5 ter.1 Ce qui change
+
+1. **La fiche s'ouvre dans une fenêtre**, par-dessus le calendrier, sur
+   téléphone comme sur ordinateur. Elle ne remplace plus la page : le
+   calendrier reste dessous. Elle se ferme par la croix ✕ (« Fermer la
+   fiche » pour un lecteur d'écran), par Échap, ou en appuyant ET relâchant sur
+   le voile autour (une sélection de texte qui finit sur le voile ne ferme
+   rien). Au clavier, Tab reste dans la fenêtre ; le focus revient à ce qui l'a
+   ouverte, ou au bouton « Fiche » du même logement si la carte a été
+   repeinte entre-temps. Fermée avant la réponse, la fiche ne se dessine pas
+   mais se garde encore sur le téléphone, et un refus s'applique encore. Sur ordinateur, elle est centrée (760 px au
+   plus) ; sur téléphone, elle prend l'écran à 8 px des bords. Son contenu
+   défile dans la fenêtre, et la page dessous ne bouge pas. La photo agrandie
+   passe par-dessus la fenêtre. Les deux portes restent : la carte
+   « Mes logements » et le bouton « Fiche du logement » de la fiche d'un
+   ménage.
+2. **À l'ouverture, tous les blocs sont repliés** : la prestataire voit le
+   titre de chaque bloc (et son étiquette périodique), puis touche un titre
+   pour déplier son contenu. Le premier bloc n'est plus ouvert d'office. Une
+   relecture en place (adresses de photos périmées) garde les blocs ouverts
+   et la position dans la fenêtre : le contenu reste affiché jusqu'à la
+   réponse.
+3. **Aucun texte sans titre** : dans un bloc déplié, l'introduction est
+   annoncée par le sous-titre « Introduction », et les étapes par « Étapes »,
+   comme côté hôte. Un bloc sans introduction n'a que « Étapes », et
+   inversement.
+4. **La vignette du logement** : en tête de la fenêtre et sur chaque ligne de
+   la carte, la photo du logement quand l'hôte l'a mise, sinon ses initiales.
+   C'est la fabrique unique `vignetteBien` (déjà celle du fil et de la liste
+   des trente jours), et la photo est celle que le planning sert déjà
+   (`biens[].photo`).
+5. **Une seule carte « Mes logements »**, à la place de « Biens affichés » et
+   de « Fiches des logements ». Par logement, une ligne : la case « afficher
+   sur le calendrier » (elle reste visible : c'est elle qui dit l'état partout),
+   la vignette, le nom, l'état écrit (« Affiché sur le calendrier » ou
+   « Masqué du calendrier »), et le bouton « Fiche » quand la fiche lui est
+   confiée. Un logement confié que le planning ne connaît pas encore (liste
+   gardée hors ligne au démarrage) a sa ligne, avec le bouton, sans case.
+
+### 5 ter.2 Inventaire
+
+- **Conservé** : le filtre d'affichage (même `activeProps`, même repeint du
+  calendrier et de « Mes jours »), la liste des fiches confiées (même source,
+  même garde sur le téléphone, même oubli d'un logement retiré), la lecture
+  hors ligne et ses photos gardées, la photo agrandie avec sa consigne,
+  l'étiquette d'un bloc périodique (lot 3b), le bloc vide non montré, les
+  messages de chargement, de refus, de panne et de fiche vide.
+- **Déplacé** : la fiche, de la pleine page à une fenêtre ; « ‹ Mon
+  calendrier » devient la croix ✕ (le même identifiant, `fiche-retour`).
+- **Retiré, avec raison** : la carte « Fiches des logements » (fusionnée dans
+  « Mes logements ») ; les pilules du filtre (choix du 16 octobre 2026 pour
+  gagner de la hauteur), remplacées par des lignes parce que chaque logement
+  porte désormais sa vignette et son bouton « Fiche » — décision de Thierry ;
+  l'ouverture d'office du premier bloc (demande de Thierry).
+
+### 5 ter.3 Case performance (3c)
+
+1. **Un écran = un endpoint** : sans objet. La fenêtre garde
+   `GET /api/menages-public?action=fiche` ; la carte lit le planning déjà
+   chargé. Aucun appel ajouté.
+2. **Donnée non urgente** : sans objet, aucune donnée neuve.
+3. **Cache navigateur** : inchangé (la fiche gardée hors ligne ne porte aucun
+   code d'accès, décision D2).
+4. **`private, no-store`** : inchangé, aucun endpoint touché.
+5. **Statiques versionnés** : le service worker de la prestataire passe en
+   v14.
+6. **Lectures bornées** : sans objet.
+7. **Budget** : aucun appel, aucune requête de plus ; les vignettes sont des
+   images `loading="lazy"` déjà servies au fil.
+8. **Mesure avant / après (3c, 29 décembre 2026)** : appels 0 → 0 et requêtes
+   0 → 0 à l'ouverture de la carte et de la fiche ; la page passe de
+   411 088 à 422 836 octets (+11 748 : la fenêtre, la carte, leurs styles
+   et leur clavier).
+
+**Guide** : la section « La fiche du logement » (application de la
+prestataire) est mise à jour. **Repères** : sans objet — la page de la
+prestataire n'est pas un écran de l'aide (`lib/aide/ecrans.js`).
+
+---
+
 ## 5 bis. Lot 4 — Le relevé d'heures
 
 Décisions D20 et D21. Il ne dépend que du « Fait » d'aujourd'hui : il peut

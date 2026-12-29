@@ -842,6 +842,7 @@
     .fiche-titre { margin: 0; font-size: 20px; font-weight: var(--fw-black); color: var(--ink); }
     .fiche-sous { margin: 2px 0 14px; font-size: 12px; color: var(--muted); }
     .fiche-bloc { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); margin-bottom: 10px; }
+    .fiche-bloc-titre { margin: 0; font-size: inherit; font-weight: inherit; }
     .fiche-bloc-tete { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 10px 14px;
                        border: 0; background: transparent; font-family: var(--font); color: var(--ink); text-align: left; cursor: pointer; }
     .fiche-bloc-tete b { flex: 1; font-size: 16px; font-weight: var(--fw-black); }
@@ -861,17 +862,41 @@
     .fiche-etape-corps img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .fiche-etape-texte { margin: 0; font-size: 15px; line-height: 1.5; white-space: pre-line; color: var(--ink); }
     .fiche-vide { padding: 16px; border: 1px dashed var(--border); border-radius: var(--radius-card); font-size: 14px; color: var(--muted); }
+    /* ⚠ UNE FENÊTRE, PAS UNE PAGE (lot 3c, recette du 29 décembre 2026,
+       demande de Thierry) : la fiche s'ouvre par-dessus le calendrier, sur
+       téléphone comme sur ordinateur, et son contenu défile DANS la fenêtre —
+       la page dessous ne bouge pas (`overscroll-behavior`). Sous la photo
+       agrandie (400), au-dessus de la fiche d'un ménage (100). */
+    .fiche-fenetre { position: fixed; inset: 0; z-index: 300; background: var(--scrim); display: flex;
+                     align-items: center; justify-content: center; padding: 8px; }
+    .fiche-boite { display: flex; flex-direction: column; width: 100%; max-width: 760px; max-height: 100%;
+                   background: var(--bg); border-radius: var(--radius-card); overflow: hidden; }
+    .fiche-entete { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 14px; border-bottom: 1px solid var(--line); }
+    .fiche-entete .pwa-vignette { width: 44px; height: 44px; }
+    .fiche-entete-textes { flex: 1; min-width: 0; }
+    .fiche-entete .fiche-titre { font-size: 18px; overflow-wrap: anywhere; }
+    .fiche-entete .fiche-sous { margin: 2px 0 0; }
+    .fiche-fermer { flex: none; width: 44px; height: 44px; border: 1px solid var(--border); border-radius: 50%;
+                    background: var(--surface); color: var(--ink); font-family: var(--font); font-size: 18px; cursor: pointer; }
+    .fiche-defile { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px; }
+    /* ⚠ AUCUN TEXTE SANS TITRE (Thierry, 29 décembre 2026) : l'introduction et
+       les étapes d'un bloc déplié ont chacune leur sous-titre, comme côté hôte. */
+    .fiche-sous-titre { margin: 2px 0 8px; font-size: 12px; font-weight: var(--fw-semibold); letter-spacing: .04em;
+                        text-transform: uppercase; color: var(--muted); }
+    .fiche-texte + .fiche-sous-titre { margin-top: 14px; }
     /* ⚠ SUR ORDINATEUR : UNE COLONNE DE LECTURE, ET LA PHOTO À CÔTÉ DE SA
        CONSIGNE (recette du 26 décembre 2026, demande de Thierry). La fiche est
        pensée pour le téléphone — photo pleine largeur au-dessus de la consigne.
        Sur un écran de 1440 px, la même règle donnait une photo de 1340 px de
        large, soit 1000 px de haut pour UNE étape, et des lignes de texte de
-       deux cents caractères. Au-delà de 720 px : colonne de 860 px au centre,
+       deux cents caractères. Au-delà de 720 px : fenêtre de 760 px au centre
+       (lot 3c ; c'était une colonne de 860 px quand la fiche était une page),
        étapes séparées d'un filet, et une étape illustrée met sa photo en
        vignette à droite (240 px), agrandie au clic comme au toucher. Une étape
        sans photo garde toute la largeur. Le téléphone ne change pas. */
     @media (min-width: 720px) {
-      #fiche-vue { max-width: 860px; margin: 0 auto; }
+      .fiche-fenetre { padding: 24px; }
+      .fiche-defile { padding: 16px 20px 20px; }
       .fiche-bloc-tete { padding: 12px 20px; }
       .fiche-bloc-corps { padding: 0 20px 20px; }
       .fiche-texte { margin-bottom: 14px; }
@@ -894,7 +919,6 @@
     .fiche-lien { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px;
                   border: 1.5px solid var(--info); border-radius: var(--radius-pill); background: var(--surface);
                   color: var(--info); font-family: var(--font); font-size: 13px; font-weight: var(--fw-semibold); cursor: pointer; }
-    .fiches-liste { display: flex; flex-wrap: wrap; gap: 8px; }
     /* ─── LE CONTRÔLE DE FIN DE MÉNAGE (spec fiches-menage §4.3) : une ligne
        à cocher = deux gros boutons Fait / Pas fait ; une ligne photo = son
        modèle, la photo prise, et le bouton de l'appareil. */
@@ -956,7 +980,19 @@
        demanderait `:has()`, que les navigateurs d'avant 2022 ne connaissent
        pas : sur un téléphone ancien, l'état du filtre deviendrait INVISIBLE.
        La case dit l'état partout ; la pilule ne fait que l'habiller. */
-    #filter-list { display: flex; flex-wrap: wrap; gap: 8px; }
+    /* ⚠ DES LIGNES, PLUS DES PILULES (lot 3c, décision de Thierry du
+       29 décembre 2026) : chaque logement porte désormais sa vignette et son
+       bouton « Fiche » — la carte « Fiches des logements » est fusionnée ici.
+       La pilule habille toujours la case, qui reste VISIBLE (voir ci-dessus). */
+    #filter-list { display: flex; flex-direction: column; }
+    .logement-ligne { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .logement-ligne:last-child { border-bottom: 0; }
+    .logement-ligne .filter-item { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; border-radius: 0; }
+    .logement-ligne .filter-item:last-child { border-bottom: 0; }
+    .logement-nom { display: flex; flex-direction: column; min-width: 0; }
+    .logement-nom .filter-label { overflow-wrap: anywhere; }
+    .logement-etat { font-size: 12px; color: var(--muted); }
+    .logement-ligne .fiche-lien { flex: none; }
     .filter-item { display: inline-flex; align-items: center; gap: 8px; min-height: 44px;
                    padding: 0 16px 0 12px; cursor: pointer;
                    background: var(--surface); border: 1px solid var(--border);
@@ -1276,15 +1312,23 @@
         <div id="avis-liste"></div>
       </section>
 
-      <!-- La fiche du logement (spec fiches-menage §3.3) : ouverte depuis
-           « Biens affichés » ou depuis la fiche d'un ménage. Comme la vue
-           Avis, elle a son propre retour. -->
-      <section id="fiche-vue" style="display:none">
-        <button type="button" class="avis-retour" id="fiche-retour">‹ Mon calendrier</button>
-        <h2 class="fiche-titre" id="fiche-titre"></h2>
-        <p class="fiche-sous" id="fiche-sous"></p>
-        <div id="fiche-contenu"></div>
-      </section>
+      <!-- La fiche du logement (spec fiches-menage §3.3 et §5 ter, lot 3c) :
+           une FENÊTRE par-dessus le calendrier, sur téléphone comme sur
+           ordinateur. Ouverte depuis la carte « Mes logements » ou depuis la
+           fiche d'un ménage ; fermée par « Fermer », Échap ou le voile. -->
+      <div class="fiche-fenetre" id="fiche-vue" style="display:none" role="dialog" aria-modal="true" aria-labelledby="fiche-titre">
+        <div class="fiche-boite">
+          <div class="fiche-entete">
+            <span class="fiche-entete-vignette" id="fiche-vignette"></span>
+            <div class="fiche-entete-textes">
+              <h2 class="fiche-titre" id="fiche-titre"></h2>
+              <p class="fiche-sous" id="fiche-sous"></p>
+            </div>
+            <button type="button" class="fiche-fermer" id="fiche-retour" aria-label="Fermer la fiche">✕</button>
+          </div>
+          <div class="fiche-defile" id="fiche-contenu"></div>
+        </div>
+      </div>
       <!-- Le contrôle de fin de ménage (spec fiches-menage §4.3) : ouvert par
            « Marquer fait » quand un bloc est demandé ce jour-là. Le ménage
            n'est fait qu'une fois le contrôle validé. -->
@@ -1338,19 +1382,15 @@
           <div class="news-list" id="news-list"></div>
         </div>
 
+        <!-- « Mes logements » (lot 3c, spec fiches-menage §5 ter) : UNE carte
+             pour l'affichage sur le calendrier ET les fiches des logements qui
+             lui sont confiés — une ligne par logement : la case, la vignette,
+             le nom, son état, et le bouton « Fiche ». -->
         <div class="dispo-carte" id="carte-biens">
-          <div class="filter-title">Biens affichés</div>
+          <div class="filter-title">Mes logements</div>
           <div id="filter-list">
             <div style="font-size:11px;color:var(--text2)">Chargement...</div>
           </div>
-        </div>
-
-        <!-- Les fiches des logements qui lui sont CONFIÉS (spec fiches-menage
-             §3.3) : liste servie par le planning, ou, sans réseau au
-             démarrage, celle gardée sur le téléphone. -->
-        <div class="dispo-carte" id="carte-fiches" style="display:none">
-          <div class="filter-title">Fiches des logements</div>
-          <div class="fiches-liste" id="fiches-liste"></div>
         </div>
 
         <div class="avis-etat" id="dispo-etat">Chargement…</div>
@@ -2217,8 +2257,6 @@ if ("serviceWorker" in navigator && !APERCU) {
     // L'état des notifications que le serveur connaît (PWA lot 3) — `null` si
     // le GET ne le porte pas (déploiement d'avant le lot).
     pushServeur = data.push && typeof data.push === 'object' ? data.push : null
-    // Les fiches qu'elle peut lire (spec fiches-menage §3.3).
-    appliquerFichesDuServeur(data.fiches)
     // Le contrôle de fin de ménage qui l'attend (spec §4.3), gardé en mémoire
     // pour s'ouvrir SANS RÉSEAU au « Fait ». Jamais montré avant.
     appliquerControlesDuServeur(data.controles)
@@ -2260,6 +2298,11 @@ if ("serviceWorker" in navigator && !APERCU) {
       ? new Set(properties.map(p => p.id).filter(id => activeProps.has(id) || !biensConnus.has(id)))
       : new Set(properties.map(p => p.id))
     bookings = data.bookings || []
+    // Les fiches qu'elle peut lire (spec fiches-menage §3.3). ⚠ APRÈS la mise
+    // à jour des logements (review 1 du lot 3c, constat 8) : la carte
+    // « Mes logements » se peint avec les logements, les vignettes et les cases
+    // de CETTE lecture, même si la relecture s'arrête avant `renderFilters`.
+    appliquerFichesDuServeur(data.fiches)
 
     ;(data.comments || []).forEach(c => { commentsMap[`${c.booking_id}-${c.departure_date}`] = c.comment })
 
@@ -2392,32 +2435,36 @@ if ("serviceWorker" in navigator && !APERCU) {
       '</span>'
   }
 
+  // ⚠ LA CARTE « MES LOGEMENTS » SE PEINT DANS LE BLOC DE LA FICHE
+  // (`peindreMesLogements`, lot 3c) : elle porte AUSSI les boutons « Fiche »,
+  // dont la liste vient du planning ou de la garde du téléphone. Ici, on la
+  // peint et on branche la case UNE fois, par délégation — la carte est
+  // repeinte à chaque nouvelle liste de fiches, et des écouteurs posés case
+  // par case seraient perdus au premier repeint.
+  let filtreBranche = false
   function renderFilters() {
-    const list = document.getElementById('filter-list')
-    // ⚠ LE `<label>` PORTE TOUTE LA LIGNE, l'`<input>` vit dedans. Un `for=` sur
-    // un libelle a cote laissait la case comme seule cible reelle : 18 px de
-    // large, au pouce. Meme geste que les cases de `.dispo-pastille`.
-    list.innerHTML = properties.map(p => `
-      <label class="filter-item">
-        <input type="checkbox" id="filter-${echapper(p.id)}" ${activeProps.has(p.id) ? 'checked' : ''}>
-        <span class="filter-label">${echapper(p.name)}</span>
-      </label>
-    `).join('')
-    properties.forEach(p => {
-      document.getElementById(`filter-${p.id}`).addEventListener('change', (e) => {
-        if (e.target.checked) activeProps.add(p.id)
-        else activeProps.delete(p.id)
-        // ⚠ UN SEUL REPEINT. `routeRender` distribuait entre le planning et le
-        // calendrier ; depuis que le planning n'existe plus, il EST
-        // `peindreMesJours`. Garder les deux appels repeignait le mois entier
-        // deux fois a chaque case cochee.
-        // ⚠ ET LA VUE « MES JOURS » AUSSI, depuis le lot 2. Le calendrier fusionne
-        // et l'agenda lisent `activeProps` : `routeRender` ne repeint que le
-        // planning, donc masquer un bien y laissait ses bulles et ses lignes
-        // jusqu'au prochain changement d'onglet. Un filtre qui ne filtre qu'une
-        // vue sur deux se lit comme un filtre casse.
-        if (mesJours) peindreMesJours()
-      })
+    peindreMesLogements()
+    if (filtreBranche) return
+    filtreBranche = true
+    document.getElementById('filter-list').addEventListener('change', (e) => {
+      const c = e.target.closest('input[data-filtre-bien]')
+      if (!c) return
+      const p = properties.find(x => String(x.id) === c.dataset.filtreBien)
+      if (!p) return
+      if (c.checked) activeProps.add(p.id)
+      else activeProps.delete(p.id)
+      const etat = c.closest('.logement-ligne') && c.closest('.logement-ligne').querySelector('.logement-etat')
+      if (etat) etat.textContent = c.checked ? 'Affiché sur le calendrier' : 'Masqué du calendrier'
+      // ⚠ UN SEUL REPEINT. `routeRender` distribuait entre le planning et le
+      // calendrier ; depuis que le planning n'existe plus, il EST
+      // `peindreMesJours`. Garder les deux appels repeignait le mois entier
+      // deux fois a chaque case cochee.
+      // ⚠ ET LA VUE « MES JOURS » AUSSI, depuis le lot 2. Le calendrier fusionne
+      // et l'agenda lisent `activeProps` : `routeRender` ne repeint que le
+      // planning, donc masquer un bien y laissait ses bulles et ses lignes
+      // jusqu'au prochain changement d'onglet. Un filtre qui ne filtre qu'une
+      // vue sur deux se lit comme un filtre casse.
+      if (mesJours) peindreMesJours()
     })
   }
 
@@ -3914,7 +3961,8 @@ if ("serviceWorker" in navigator && !APERCU) {
     closeModal()
     document.getElementById('dispo-vue').style.display = 'none'
     document.getElementById('avis-vue').style.display = 'none'
-    document.getElementById('fiche-vue').style.display = 'none'
+    fermerFiche({ rendreFocus: false })
+    vueFiche = false
     document.getElementById('controle-vue').style.display = ''
     window.scrollTo(0, 0)
     peindreControle()
@@ -4367,9 +4415,9 @@ if ("serviceWorker" in navigator && !APERCU) {
   function montrerAvis () {
     vueAvis = true
     vueFiche = false
+    fermerFiche({ rendreFocus: false })
     document.getElementById('avis-vue').style.display = ''
     document.getElementById('dispo-vue').style.display = 'none'
-    document.getElementById('fiche-vue').style.display = 'none'
     if (!avisCharge) {
       chargerAvis().catch(err => {
         console.warn('[Avis] chargement impossible', err)
@@ -4385,8 +4433,8 @@ if ("serviceWorker" in navigator && !APERCU) {
   function montrerCalendrier () {
     vueAvis = false
     vueFiche = false
+    fermerFiche({ rendreFocus: false })
     document.getElementById('avis-vue').style.display = 'none'
-    document.getElementById('fiche-vue').style.display = 'none'
     const vueCtl = document.getElementById('controle-vue')
     if (vueCtl) vueCtl.style.display = 'none'
     document.getElementById('dispo-vue').style.display = ''
@@ -4469,6 +4517,8 @@ if ("serviceWorker" in navigator && !APERCU) {
     if (APERCU) return
     if (biens === null) {
       listeFiches = null
+      // Et la carte perd ses boutons « Fiche » (review 1 du lot 3c, constat 12).
+      peindreCarteFiches([])
       try { localStorage.removeItem(LS_FICHES) } catch (e) {}
       if (!('caches' in window)) return
       try { await caches.delete(CACHE_PHOTOS_FICHE) } catch (e) { console.warn('[Fiche] photos non effacées', e) }
@@ -4505,14 +4555,41 @@ if ("serviceWorker" in navigator && !APERCU) {
     } catch (e) { console.warn('[Fiche] photos non balayées', e) }
   }
 
-  // La carte « Fiches des logements ».
+  // Les fiches que montre la carte « Mes logements » : la liste du serveur,
+  // ou celle gardée sur le téléphone quand le planning n'a pas pu la lire.
+  let fichesDeLaCarte = []
   function peindreCarteFiches (liste) {
-    const carte = document.getElementById('carte-fiches')
-    if (!carte) return
-    const l = Array.isArray(liste) ? liste : []
-    carte.style.display = l.length ? '' : 'none'
-    document.getElementById('fiches-liste').innerHTML = l.map(f =>
-      `<button type="button" class="fiche-lien" data-fiche-bien="${echapper(f.id)}">${echapper(f.nom || f.id)}</button>`).join('')
+    fichesDeLaCarte = Array.isArray(liste) ? liste : []
+    peindreMesLogements()
+  }
+  // ⚠ UNE SEULE CARTE, « MES LOGEMENTS » (lot 3c, spec fiches-menage §5 ter) :
+  // une ligne par logement — la case d'affichage sur le calendrier (elle reste
+  // VISIBLE, c'est elle qui dit l'état partout), la vignette, le nom, l'état
+  // écrit, et le bouton « Fiche » si la fiche lui est CONFIÉE. Un logement
+  // confié que le planning ne connaît pas (liste gardée, démarrage hors ligne)
+  // a sa ligne et son bouton, sans case.
+  // ⚠ LE BOUTON « FICHE » HORS DU `<label>` : à l'intérieur, le toucher
+  // cocherait aussi la case.
+  function peindreMesLogements () {
+    const list = document.getElementById('filter-list')
+    if (!list) return
+    const lignes = (typeof properties !== 'undefined' ? properties : []).map(p => ({ p, id: String(p.id), nom: p.name || '' }))
+    for (const f of fichesDeLaCarte) {
+      if (!lignes.some(l => l.id === String(f.id))) lignes.push({ p: null, id: String(f.id), nom: f.nom || '' })
+    }
+    const confiees = new Set(fichesDeLaCarte.map(f => String(f.id)))
+    list.innerHTML = lignes.map(l => {
+      const affiche = l.p ? activeProps.has(l.p.id) : false
+      const nom = `<span class="logement-nom"><span class="filter-label">${echapper(l.nom || l.id)}</span>` +
+        (l.p ? `<span class="logement-etat">${affiche ? 'Affiché sur le calendrier' : 'Masqué du calendrier'}</span>` : '') + '</span>'
+      const tete = l.p
+        ? `<label class="filter-item"><input type="checkbox" id="filter-${echapper(l.id)}" data-filtre-bien="${echapper(l.id)}" ${affiche ? 'checked' : ''}>${vignetteBien(l.id, l.nom)}${nom}</label>`
+        : `<span class="filter-item">${vignetteBien(l.id, l.nom)}${nom}</span>`
+      const fiche = confiees.has(l.id)
+        ? `<button type="button" class="fiche-lien" data-fiche-bien="${echapper(l.id)}" aria-label="Fiche du logement ${echapper(l.nom || l.id)}">Fiche</button>`
+        : ''
+      return `<div class="logement-ligne">${tete}${fiche}</div>`
+    }).join('')
   }
   // La liste du planning : `null` = le serveur n'a pas pu la lire, on garde ce
   // qu'on avait. Un tableau fait foi : ce qui n'y est plus est OUBLIÉ.
@@ -4563,22 +4640,42 @@ if ("serviceWorker" in navigator && !APERCU) {
   }
 
   // `ouverts` : une RELECTURE en place (adresses périmées) garde les blocs
-  // ouverts et la position dans la page.
-  async function montrerFiche (bien, { ouverts = null } = {}) {
+  // ouverts et la position dans la fenêtre.
+  // ⚠ UNE FENÊTRE PAR-DESSUS LE CALENDRIER (lot 3c) : on ne masque plus la
+  // page — elle reste dessous, et « Fermer » y ramène exactement où elle était.
+  let ouvreurFiche = null
+  // `focus` : le bloc dont la tête doit reprendre le focus après le dessin
+  // (une relecture déclenchée par un dépliage — review 1 du lot 3c, constat 4).
+  async function montrerFiche (bien, { ouverts = null, focus = null } = {}) {
+    const fenetre = document.getElementById('fiche-vue')
+    const contenu = document.getElementById('fiche-contenu')
+    if (!ouverts && fenetre.style.display === 'none') ouvreurFiche = document.activeElement
     vueFiche = true
-    vueAvis = false
-    document.getElementById('fiche-vue').style.display = ''
-    document.getElementById('dispo-vue').style.display = 'none'
-    document.getElementById('avis-vue').style.display = 'none'
-    if (!ouverts) window.scrollTo(0, 0)
+    fenetre.style.display = ''
+    // ⚠ UNE RELECTURE GARDE LA POSITION DANS LA FENÊTRE (constat 6) : on note
+    // où elle en était, et le contenu affiché reste jusqu'à la réponse — pas de
+    // « Chargement… » qui ramènerait en haut.
+    const position = ouverts ? contenu.scrollTop : 0
+    if (!ouverts) {
+      contenu.scrollTop = 0
+      const fermer = document.getElementById('fiche-retour')
+      if (fermer && fermer.focus) fermer.focus()
+    }
     const n = ficheEnCours.lecture + 1
-    ficheEnCours = { bien, lecture: n, ouverts: new Set(ouverts || []), photos: {}, premierOuvert: !!ouverts }
+    // `fermee` : la fenêtre a été fermée pendant la lecture — on ne DESSINE
+    // plus, mais la fiche se garde encore et un refus s'applique encore
+    // (constat 3).
+    ficheEnCours = { bien, lecture: n, ouverts: new Set(ouverts || []), photos: {}, fermee: false }
     const gardee = fichesGardees()[bien] || null
+    const apresDessin = () => {
+      if (ouverts) contenu.scrollTop = position
+      if (focus) { const t = contenu.querySelector(`[data-fiche-bloc="${CSS.escape(focus)}"]`); if (t) t.focus() }
+    }
     // ⚠ EN LIGNE, LE SERVEUR D'ABORD (constat S2) : la copie gardée ne
     // s'affiche que sans réseau, jamais avant la réponse — sinon un logement
     // retiré se relirait le temps qu'elle arrive.
-    if (!navigator.onLine) { peindreFiche(gardee, gardee ? 'hors_ligne' : 'hors_ligne_vide'); return }
-    peindreFiche(null, 'chargement')
+    if (!navigator.onLine) { peindreFiche(gardee, gardee ? 'hors_ligne' : 'hors_ligne_vide'); apresDessin(); return }
+    if (!ouverts) peindreFiche(null, 'chargement')
     try {
       const res = await fetch(`/api/menages-public?action=fiche&bien=${encodeURIComponent(bien)}&token=${currentToken}`)
       if (n !== ficheEnCours.lecture) return
@@ -4587,6 +4684,7 @@ if ("serviceWorker" in navigator && !APERCU) {
       const fiche = { nom: d.nom || '', rubriques: d.rubriques || {}, blocs: blocsAjoutesDe(d),
         periodiques: d.periodiques && typeof d.periodiques === 'object' ? d.periodiques : {}, lu_le: new Date().toISOString() }
       peindreFiche(fiche, 'ok')
+      apresDessin()
       // Les textes et l'identifiant de chaque photo seulement : une adresse
       // signée périme en une heure.
       const sansAdresses = { nom: fiche.nom, lu_le: fiche.lu_le, rubriques: {}, periodiques: fiche.periodiques,
@@ -4611,6 +4709,7 @@ if ("serviceWorker" in navigator && !APERCU) {
       if (e.status === 401) { oublierFiches(null); peindreFiche(null, 'refus') }
       else if (e.status === 403 || e.status === 404) { oublierFiches([bien]); peindreFiche(null, 'refus') }
       else peindreFiche(gardee, gardee ? 'hors_ligne' : 'panne')
+      apresDessin()
     }
   }
 
@@ -4627,10 +4726,14 @@ if ("serviceWorker" in navigator && !APERCU) {
   }
 
   function peindreFiche (fiche, etat) {
+    // Fenêtre fermée pendant la lecture : la réponse ne repeint rien (lot 3c).
+    if (ficheEnCours.fermee) return
     ficheEnCours.derniere = { fiche, etat }
     const bien = ficheEnCours.bien
     const nomBien = (fiche && fiche.nom) || ((properties.find(p => String(p.id) === String(bien)) || {}).name) || ''
     document.getElementById('fiche-titre').textContent = nomBien
+    const vignette = document.getElementById('fiche-vignette')
+    if (vignette) vignette.innerHTML = vignetteBien(bien, nomBien)
     const sous = document.getElementById('fiche-sous')
     const contenu = document.getElementById('fiche-contenu')
     const dateCourte = (iso) => iso ? new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) : ''
@@ -4658,18 +4761,20 @@ if ("serviceWorker" in navigator && !APERCU) {
       contenu.innerHTML = `<div class="fiche-vide">Votre hôte n’a pas encore rempli cette fiche.</div>`
       return
     }
-    if (!ficheEnCours.premierOuvert) { ficheEnCours.ouverts.add(blocs[0]); ficheEnCours.premierOuvert = true }
+    // ⚠ TOUS LES BLOCS REPLIÉS À L'OUVERTURE (lot 3c, demande de Thierry) :
+    // elle voit d'abord la structure — les titres —, puis déplie ce qu'elle
+    // vient chercher. Le premier bloc n'est plus ouvert d'office.
     contenu.innerHTML = blocs.map(r => {
       const c = fiche.rubriques[r]
       const etapes = etapesDe(fiche, r)
       const ouvert = ficheEnCours.ouverts.has(r)
       return `<section class="fiche-bloc">
-        <button type="button" class="fiche-bloc-tete" data-fiche-bloc="${r}" aria-expanded="${ouvert}">
+        <h3 class="fiche-bloc-titre"><button type="button" class="fiche-bloc-tete" data-fiche-bloc="${r}" aria-expanded="${ouvert}">
           <b>${echapper(titreFiche(fiche, r))}${libellePeriodicite(fiche, r) ? `<em class="fiche-perio">${echapper(libellePeriodicite(fiche, r))}</em>` : ''}</b>${etapes.length ? `<span>${etapes.length} étape${etapes.length > 1 ? 's' : ''}</span>` : ''}
-        </button>
+        </button></h3>
         ${ouvert ? `<div class="fiche-bloc-corps">
-          ${(c.texte || '').trim() ? `<p class="fiche-texte">${echapper(c.texte)}</p>` : ''}
-          ${etapes.length ? `<ol class="fiche-etapes">${etapes.map((e, k) => `<li class="fiche-etape${e.photo ? ' fiche-etape--photo' : ''}">
+          ${(c.texte || '').trim() ? `<h4 class="fiche-sous-titre">Introduction</h4><p class="fiche-texte">${echapper(c.texte)}</p>` : ''}
+          ${etapes.length ? `<h4 class="fiche-sous-titre">Étapes</h4><ol class="fiche-etapes">${etapes.map((e, k) => `<li class="fiche-etape${e.photo ? ' fiche-etape--photo' : ''}">
             <span class="fiche-num" aria-hidden="true">${k + 1}</span>
             <div class="fiche-etape-corps">
               ${e.photo ? `<button type="button" data-fiche-photo="${echapper(e.photo.id)}" aria-label="Agrandir la photo de l’étape ${k + 1}">
@@ -4708,13 +4813,69 @@ if ("serviceWorker" in navigator && !APERCU) {
     document.getElementById('fiche-zoom-img').src = img.src
     document.getElementById('fiche-zoom-img').alt = ''
     document.getElementById('fiche-zoom-legende').textContent = p.texte || ''
+    zoomPhoto = id
     document.getElementById('fiche-zoom').style.display = ''
     document.getElementById('fiche-zoom-fermer').focus()
   }
-  function fermerZoomFiche () { document.getElementById('fiche-zoom').style.display = 'none' }
+  // Fermer la photo rend le focus à son bouton dans la fiche (constat 4).
+  let zoomPhoto = null
+  function fermerZoomFiche () {
+    document.getElementById('fiche-zoom').style.display = 'none'
+    const b = zoomPhoto && document.querySelector(`#fiche-contenu [data-fiche-photo="${CSS.escape(zoomPhoto)}"]`)
+    zoomPhoto = null
+    if (b) b.focus()
+  }
+
+  // ⚠ FERMER RAMÈNE AU CALENDRIER TEL QU'IL ÉTAIT (lot 3c) : la fenêtre se
+  // cache, et le focus revient sur ce qui l'avait ouverte — un lecteur d'écran
+  // ne se retrouve pas en haut de la page.
+  // ⚠ L'OUVREUR PEUT AVOIR DISPARU (review 1, constat 2) : la carte est
+  // repeinte à chaque relecture du planning, et le bouton de la fiche d'un
+  // ménage vit dans une fenêtre déjà refermée. On se rabat alors sur le bouton
+  // « Fiche » du même logement dans la carte, puis sur la carte elle-même.
+  // `rendreFocus: false` : un passage à une autre vue (avis, contrôle).
+  const afficheALEcran = (el) => {
+    for (let x = el; x && x.nodeType === 1; x = x.parentElement) if (x.hidden || x.style.display === 'none') return false
+    return !!(el && el.isConnected)
+  }
+  function fermerFiche ({ rendreFocus = true } = {}) {
+    const fenetre = document.getElementById('fiche-vue')
+    if (fenetre.style.display === 'none') return
+    fenetre.style.display = 'none'
+    vueFiche = false
+    // On ne dessine plus ; la lecture en cours garde encore la fiche (constat 3).
+    ficheEnCours.fermee = true
+    const o = ouvreurFiche
+    ouvreurFiche = null
+    if (!rendreFocus) return
+    const bien = ficheEnCours.bien
+    const repli = [o, bien != null && document.querySelector(`#filter-list [data-fiche-bien="${CSS.escape(String(bien))}"]`),
+      document.getElementById('carte-biens')]
+    const cible = repli.find(el => el && el.focus && afficheALEcran(el))
+    if (cible) {
+      if (cible.id === 'carte-biens' && !cible.hasAttribute('tabindex')) cible.setAttribute('tabindex', '-1')
+      cible.focus()
+    }
+  }
+
+  // Les éléments qu'on atteint au clavier dans la fenêtre, dans l'ordre.
+  const atteignables = (racine) => [...racine.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+    .filter(el => !el.disabled && afficheALEcran(el))
 
   function brancherFiche () {
-    document.getElementById('fiche-retour').addEventListener('click', montrerCalendrier)
+    const fenetre = document.getElementById('fiche-vue')
+    document.getElementById('fiche-retour').addEventListener('click', () => fermerFiche())
+    // Toucher le voile autour de la fenêtre la ferme ; toucher dedans, non.
+    // ⚠ L'APPUI ET LE RELÂCHER SUR LE VOILE (review 1, constat 5) : une
+    // sélection de texte commencée dans la fenêtre et relâchée sur le voile
+    // envoie son `click` à leur ancêtre commun, le voile — elle ne ferme rien.
+    let appuiSurVoile = false
+    fenetre.addEventListener('pointerdown', (e) => { appuiSurVoile = e.target === fenetre })
+    fenetre.addEventListener('click', (e) => {
+      const surVoile = e.target === fenetre && appuiSurVoile
+      appuiSurVoile = false
+      if (surVoile) fermerFiche()
+    })
     document.getElementById('fiche-zoom-fermer').addEventListener('click', fermerZoomFiche)
     document.getElementById('fiche-zoom').addEventListener('click', (e) => { if (e.target.id === 'fiche-zoom') fermerZoomFiche() })
     document.getElementById('fiche-contenu').addEventListener('click', (e) => {
@@ -4726,17 +4887,23 @@ if ("serviceWorker" in navigator && !APERCU) {
         // Des adresses signées près de périmer : on RELIT, blocs ouverts gardés.
         if (d && d.etat === 'ok' && navigator.onLine && d.fiche && d.fiche.lu_le &&
             Date.now() - Date.parse(d.fiche.lu_le) > ADRESSES_FRAICHES_MS) {
-          montrerFiche(ficheEnCours.bien, { ouverts: ficheEnCours.ouverts })
+          montrerFiche(ficheEnCours.bien, { ouverts: ficheEnCours.ouverts, focus: r })
           return
         }
-        // Sinon on repeint ce qui est AFFICHÉ (en ligne ou gardé), sans relire.
-        if (d) peindreFiche(d.fiche, d.etat)
+        // Sinon on repeint ce qui est AFFICHÉ (en ligne ou gardé), sans relire —
+        // et la tête touchée reprend le focus, que le repeint a remplacée
+        // (review 1, constat 4).
+        if (d) {
+          peindreFiche(d.fiche, d.etat)
+          const t = document.querySelector(`#fiche-contenu [data-fiche-bloc="${CSS.escape(r)}"]`)
+          if (t) t.focus()
+        }
         return
       }
       const ph = e.target.closest('[data-fiche-photo]')
       if (ph) agrandirPhotoFiche(ph.dataset.fichePhoto)
     })
-    // Les deux portes : la carte « Fiches des logements » et la fiche d'un ménage.
+    // Les deux portes : la carte « Mes logements » et la fiche d'un ménage.
     document.addEventListener('click', (e) => {
       const lien = e.target.closest('[data-fiche-bien]')
       if (!lien) return
@@ -4744,7 +4911,27 @@ if ("serviceWorker" in navigator && !APERCU) {
       montrerFiche(lien.dataset.ficheBien)
     })
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && document.getElementById('fiche-zoom').style.display !== 'none') fermerZoomFiche()
+      const zoom = document.getElementById('fiche-zoom')
+      const zoomOuvert = zoom.style.display !== 'none'
+      const ficheOuverte = fenetre.style.display !== 'none'
+      // Échap ferme d'abord la photo agrandie, puis la fenêtre de la fiche.
+      if (e.key === 'Escape') {
+        if (zoomOuvert) fermerZoomFiche()
+        else if (ficheOuverte) fermerFiche()
+        return
+      }
+      // ⚠ TAB RESTE DANS LA FENÊTRE (review 1, constat 4) : sans cette boucle,
+      // le clavier passait sous le voile, dans le calendrier, et pouvait y
+      // ouvrir la fiche d'un ménage cachée sous la fenêtre.
+      if (e.key !== 'Tab' || !(zoomOuvert || ficheOuverte)) return
+      const liste = atteignables(zoomOuvert ? zoom : fenetre)
+      if (!liste.length) { e.preventDefault(); return }
+      const premier = liste[0]
+      const dernier = liste[liste.length - 1]
+      const ici = document.activeElement
+      if (!liste.includes(ici)) { e.preventDefault(); (e.shiftKey ? dernier : premier).focus() }
+      else if (e.shiftKey && ici === premier) { e.preventDefault(); dernier.focus() }
+      else if (!e.shiftKey && ici === dernier) { e.preventDefault(); premier.focus() }
     })
   }
 

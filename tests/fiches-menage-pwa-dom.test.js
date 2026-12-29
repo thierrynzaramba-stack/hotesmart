@@ -20,6 +20,14 @@ const debut = SRC.indexOf('  // ─── LA FICHE DU LOGEMENT (spec docs/specs/
 const fin = SRC.indexOf('  function etatAvis (titre, message) {')
 assert.ok(debut > 0 && fin > debut, 'le bloc de la fiche est introuvable')
 const BLOC = SRC.slice(debut, fin)
+// La vignette (fabrique unique) et la carte « Mes logements » : extraites
+// telles quelles aussi (lot 3c), pour monter le vrai rendu.
+const dV = SRC.indexOf('  function vignetteBien (propId, nomSecours) {')
+const fV = SRC.indexOf('  // ⚠ LA CARTE « MES LOGEMENTS » SE PEINT DANS LE BLOC DE LA FICHE')
+const fF = SRC.indexOf('  // ⚠ UNE ANNONCE PERIME A 72 h (lot D).')
+assert.ok(dV > 0 && fV > dV && fF > fV, 'la vignette ou le filtre sont introuvables')
+const VIGNETTE = SRC.slice(dV, fV)
+const FILTRE = SRC.slice(fV, fF)
 
 const souffler = async (n = 20) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)) }
 const JETON = 'jeton-de-regina-0123456789ab'
@@ -59,13 +67,17 @@ function fauxCaches () {
 function retenue () { let lacher; const promesse = new Promise(r => { lacher = r }); return { promesse, lacher } }
 
 function monter ({ enLigne = true, apercu = false, reponse = { ok: true, status: 200, json: FICHE }, token = JETON, garde = null,
-                   ficheRetenue = null, photoRetenue = null, stockagePlein = false } = {}) {
+                   ficheRetenue = null, photoRetenue = null, stockagePlein = false,
+                   proprietes = [{ id: 'B1', name: 'La bulle' }], biens = {}, affiches = ['B1'], mesJoursActif = false } = {}) {
+  // La page telle qu'elle est (lot 3c) : la fenêtre de la fiche, et la carte
+  // « Mes logements » dans la vue du calendrier.
   const dom = new JSDOM(`<!doctype html><body>
-    <section id="dispo-vue"></section><section id="avis-vue"></section>
-    <section id="fiche-vue" style="display:none"><button id="fiche-retour"></button>
-      <h2 id="fiche-titre"></h2><p id="fiche-sous"></p><div id="fiche-contenu"></div></section>
+    <section id="dispo-vue"><div class="dispo-carte" id="carte-biens"><div id="filter-list"></div></div>
+      <button id="ouvreur">ouvreur</button></section><section id="avis-vue"></section>
+    <div id="fiche-vue" style="display:none" role="dialog" aria-modal="true"><div class="fiche-boite"><div class="fiche-entete">
+      <span id="fiche-vignette"></span><div><h2 id="fiche-titre"></h2><p id="fiche-sous"></p></div><button id="fiche-retour"></button></div>
+      <div id="fiche-contenu"></div></div></div>
     <div id="fiche-zoom" style="display:none"><img id="fiche-zoom-img"><p id="fiche-zoom-legende"></p><button id="fiche-zoom-fermer"></button></div>
-    <div id="carte-fiches" style="display:none"><div id="fiches-liste"></div></div>
     <div id="modal" style="display:none"></div></body>`, { runScripts: 'outside-only', url: 'https://hotesmart.vercel.app/apps/menages/public.html' })
   const w = dom.window
   const appels = []
@@ -94,16 +106,34 @@ function monter ({ enLigne = true, apercu = false, reponse = { ok: true, status:
     const APERCU = ${apercu}
     let currentToken = ${JSON.stringify(token)}
     let vueAvis = false
-    let properties = [{ id: 'B1', name: 'La bulle' }]
+    let properties = ${JSON.stringify(proprietes)}
+    const biensParId = ${JSON.stringify(biens)}
+    const activeProps = new Set(${JSON.stringify(affiches)})
+    const mesJours = ${mesJoursActif}
+    let repeintsMesJours = 0
+    function peindreMesJours () { repeintsMesJours++ }
     function echapper (t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;') }
     function montrerCalendrier () { document.getElementById('fiche-vue').style.display = 'none' }
     function closeModal () {}
+    ${VIGNETTE}
+    ${FILTRE}
     ${BLOC}
     brancherFiche()
-    globalThis.__f = { montrerFiche, appliquerFichesDuServeur, lireGarde, peindreCarteFiches, estConfie, oublierFiches }
+    globalThis.__f = { montrerFiche, fermerFiche, appliquerFichesDuServeur, lireGarde, peindreCarteFiches, estConfie, oublierFiches,
+                       renderFilters, activeProps, repeintsMesJours: () => repeintsMesJours }
   })()`)
   return { w, d: w.document, appels, caches, f: w.__f, lu: () => JSON.parse(w.localStorage.getItem('menages-fiches-v1') || 'null') }
 }
+
+// Déplie tous les blocs de la fiche ouverte (lot 3c : ils sont repliés à
+// l'ouverture).
+async function deplierTout (ctx) {
+  for (const r of [...ctx.d.querySelectorAll('[data-fiche-bloc]')].map(b => b.dataset.ficheBloc)) {
+    const tete = ctx.d.querySelector(`[data-fiche-bloc="${r}"]`)
+    if (tete.getAttribute('aria-expanded') !== 'true') { tete.dispatchEvent(new ctx.w.Event('click', { bubbles: true })); await souffler() }
+  }
+}
+const boutonsFiche = (ctx) => [...ctx.d.querySelectorAll('#filter-list [data-fiche-bien]')].map(b => b.dataset.ficheBien)
 
 const GARDE = (porteur = JETON.slice(-12)) => ({ porteur, liste: [{ id: 'B1', nom: 'La bulle' }],
   fiches: { B1: { nom: 'La bulle', lu_le: '2026-12-21T08:00:00Z', rubriques: { acces: { texte: 'Copie gardée', etapes: [{ id: 'e1', texte: 'Étape gardée', photo: { id: 'ph1' } }] } } } } })
@@ -115,6 +145,7 @@ test('EN LIGNE : la fiche s’affiche (texte échappé, bloc vide absent) et res
   ctx.f.appliquerFichesDuServeur(LISTE)
   await ctx.f.montrerFiche('B1'); await souffler()
   assert.equal(ctx.d.getElementById('fiche-vue').style.display, '')
+  await deplierTout(ctx)
   const contenu = ctx.d.getElementById('fiche-contenu')
   assert.match(contenu.textContent, /Porte vitrée à droite <b>gras<\/b>/, 'le texte de l’hôte est du TEXTE')
   const texte = contenu.querySelector('.fiche-texte')
@@ -141,6 +172,7 @@ test('SUR ORDINATEUR, LA PHOTO PASSE EN VIGNETTE À CÔTÉ DE SA CONSIGNE (recet
   const ctx = monter()
   ctx.f.appliquerFichesDuServeur(LISTE)
   await ctx.f.montrerFiche('B1'); await souffler()
+  await deplierTout(ctx)
   const etapes = [...ctx.d.querySelectorAll('#fiche-contenu .fiche-etape')]
   assert.deepEqual(etapes.map(e => e.classList.contains('fiche-etape--photo')), [true, false],
     'une étape sans photo garde toute la largeur')
@@ -148,7 +180,7 @@ test('SUR ORDINATEUR, LA PHOTO PASSE EN VIGNETTE À CÔTÉ DE SA CONSIGNE (recet
   // et la vignette à droite de la consigne.
   const m = SRC.match(/@media \(min-width: 720px\) \{([\s\S]*?)\n {4}\}/)
   assert.ok(m, 'la règle ordinateur de la fiche')
-  assert.match(m[1], /#fiche-vue \{ max-width: 860px; margin: 0 auto; \}/)
+  assert.match(m[1], /\.fiche-fenetre \{ padding: 24px; \}/, 'lot 3c : une fenêtre au centre, plus une colonne de page')
   assert.match(m[1], /\.fiche-etape--photo \.fiche-etape-corps \{ display: grid; grid-template-columns: minmax\(0, 1fr\) 240px;/)
   assert.match(m[1], /\.fiche-etape--photo \.fiche-etape-corps button \{ grid-column: 2; grid-row: 1; \}/)
   // Hors de cette règle, le téléphone garde la photo pleine largeur, au-dessus
@@ -166,6 +198,7 @@ test('EN LIGNE, LE SERVEUR D’ABORD (constat S2) : la copie gardée ne s’affi
 test('SANS RÉSEAU : la copie gardée s’affiche, dite hors ligne, photos depuis le cache à part', async () => {
   const ctx = monter({ enLigne: false, garde: GARDE() })
   await ctx.f.montrerFiche('B1'); await souffler()
+  await deplierTout(ctx)
   assert.match(ctx.d.getElementById('fiche-contenu').textContent, /Copie gardée/)
   assert.match(ctx.d.getElementById('fiche-sous').textContent, /hors ligne/)
   assert.equal(ctx.appels.filter(u => u.includes('action=fiche')).length, 0)
@@ -174,6 +207,7 @@ test('SANS RÉSEAU : la copie gardée s’affiche, dite hors ligne, photos depui
 test('UN RÉSEAU EN ÉCHEC (en ligne annoncé) : la copie gardée, pas un message de panne', async () => {
   const ctx = monter({ reponse: 'reseau', garde: GARDE() })
   await ctx.f.montrerFiche('B1'); await souffler()
+  await deplierTout(ctx)
   assert.match(ctx.d.getElementById('fiche-contenu').textContent, /Copie gardée/)
 })
 
@@ -184,13 +218,16 @@ test('LE TEST QUI COMPTE (constat S2) : un logement qui ne lui est plus confié 
   assert.match(ctx.d.getElementById('fiche-contenu').textContent, /pas disponible/)
   assert.equal(ctx.lu().fiches.B1, undefined)
   assert.equal(JSON.stringify(ctx.lu().liste), '[]', 'et il sort de la carte')
-  assert.equal(ctx.d.getElementById('carte-fiches').style.display, 'none')
+  assert.deepEqual(boutonsFiche(ctx), [], 'plus de bouton « Fiche » sur la carte')
   assert.deepEqual(ctx.caches.cles('menages-fiches-photos-v1'), [])
 })
 
-test('UN LIEN INVALIDE (401) EFFACE TOUT ce qui est gardé', async () => {
+test('UN LIEN INVALIDE (401) EFFACE TOUT ce qui est gardé — et les boutons « Fiche » de la carte (review 1 du lot 3c, constat 12)', async () => {
   const ctx = monter({ reponse: { ok: false, status: 401, json: {} }, garde: GARDE() })
+  ctx.f.peindreCarteFiches(LISTE)
+  assert.deepEqual(boutonsFiche(ctx), ['B1'])
   await ctx.f.montrerFiche('B1'); await souffler()
+  assert.deepEqual(boutonsFiche(ctx), [], 'plus de bouton qui redonnerait le refus')
   assert.equal(ctx.lu(), null)
   assert.ok(ctx.caches.supprimes.includes('*menages-fiches-photos-v1'))
 })
@@ -199,11 +236,11 @@ test('LA LISTE DU SERVEUR FAIT FOI : un logement qui n’y est plus est oublié 
   const ctx = monter({ garde: GARDE() })
   ctx.f.appliquerFichesDuServeur(null); await souffler()
   assert.ok(ctx.lu().fiches.B1, 'une panne n’efface pas')
-  assert.equal(ctx.d.getElementById('carte-fiches').style.display, '', 'la carte reste avec la liste gardée')
+  assert.deepEqual(boutonsFiche(ctx), ['B1'], 'la carte garde le bouton de la liste gardée')
   ctx.f.appliquerFichesDuServeur([{ id: 'B2', nom: 'Cœur de vie 23' }]); await souffler()
   assert.equal(ctx.lu().fiches.B1, undefined)
   assert.equal(JSON.stringify(ctx.lu().liste), JSON.stringify([{ id: 'B2', nom: 'Cœur de vie 23' }]))
-  assert.deepEqual([...ctx.d.querySelectorAll('#fiches-liste [data-fiche-bien]')].map(b => b.dataset.ficheBien), ['B2'])
+  assert.deepEqual(boutonsFiche(ctx), ['B2'])
 })
 
 test('UN AUTRE LIEN SUR LE MÊME TÉLÉPHONE n’hérite de rien : tout ce qui était gardé est effacé', async () => {
@@ -219,22 +256,28 @@ test('EN APERÇU (le cadre de l’hôte), rien n’est gardé ni effacé sur sa 
   ctx.f.appliquerFichesDuServeur(LISTE)
   assert.equal(ctx.f.estConfie('B1'), true, 'le bouton de la fiche d’un ménage s’affiche aussi en aperçu')
   await ctx.f.montrerFiche('B1'); await souffler()
+  await deplierTout(ctx)
   assert.match(ctx.d.getElementById('fiche-contenu').textContent, /Porte vitrée/)
   assert.equal(ctx.lu(), null)
   assert.deepEqual(ctx.caches.cles('menages-fiches-photos-v1'), [])
 })
 
-test('LA PORTE : un bouton de la carte ouvre la fiche, et les blocs se replient', async () => {
-  const ctx = monter()
+test('LA PORTE : le bouton « Fiche » de la carte « Mes logements » ouvre la fiche, blocs REPLIÉS ; un titre se déplie et se replie', async () => {
+  const ctx = monter({ proprietes: [] })
   ctx.f.peindreCarteFiches([{ id: 'B1', nom: 'La <bulle>' }])
-  const bouton = ctx.d.querySelector('#fiches-liste [data-fiche-bien="B1"]')
-  assert.equal(bouton.textContent, 'La <bulle>')
+  const bouton = ctx.d.querySelector('#filter-list [data-fiche-bien="B1"]')
+  assert.equal(bouton.textContent, 'Fiche')
+  assert.equal(bouton.getAttribute('aria-label'), 'Fiche du logement La <bulle>')
+  assert.equal(ctx.d.querySelector('#filter-list .filter-label').textContent, 'La <bulle>', 'le nom est du TEXTE')
   bouton.dispatchEvent(new ctx.w.Event('click', { bubbles: true })); await souffler()
   assert.ok(ctx.appels.some(u => u.includes('action=fiche&bien=B1')))
-  const tete = ctx.d.querySelector('[data-fiche-bloc="acces"]')
-  assert.equal(tete.getAttribute('aria-expanded'), 'true')
-  tete.dispatchEvent(new ctx.w.Event('click', { bubbles: true })); await souffler()
-  assert.equal(ctx.d.querySelector('[data-fiche-bloc="acces"]').getAttribute('aria-expanded'), 'false')
+  const tete = () => ctx.d.querySelector('[data-fiche-bloc="acces"]')
+  assert.equal(tete().getAttribute('aria-expanded'), 'false', 'repliés à l’ouverture')
+  assert.equal(ctx.d.querySelector('.fiche-bloc-corps'), null)
+  tete().dispatchEvent(new ctx.w.Event('click', { bubbles: true })); await souffler()
+  assert.equal(tete().getAttribute('aria-expanded'), 'true')
+  tete().dispatchEvent(new ctx.w.Event('click', { bubbles: true })); await souffler()
+  assert.equal(tete().getAttribute('aria-expanded'), 'false')
 })
 
 test('LA COURSE (constat C1 de la re-review) : un logement retiré PENDANT le téléchargement des photos n’en laisse aucune', async () => {
@@ -274,6 +317,7 @@ test('STOCKAGE PLEIN : la fiche n’a pas pu être gardée, donc aucune photo n�
   const ctx = monter({ stockagePlein: true })
   ctx.f.appliquerFichesDuServeur(LISTE)
   await ctx.f.montrerFiche('B1'); await souffler(40)
+  await deplierTout(ctx)
   assert.match(ctx.d.getElementById('fiche-contenu').textContent, /Porte vitrée/, 'lisible en ligne quand même')
   assert.deepEqual(ctx.caches.cles('menages-fiches-photos-v1'), [])
 })
@@ -293,28 +337,37 @@ test('UN NOUVEAU LIEN SUR UN TÉLÉPHONE QUI GARDAIT L’ANCIEN : le planning ap
   const ctx = monter({ garde: GARDE('autre-porteur') })
   assert.doesNotThrow(() => ctx.f.appliquerFichesDuServeur(LISTE))
   await souffler()
-  assert.equal(ctx.d.getElementById('carte-fiches').style.display, '', 'la carte est visible')
+  assert.deepEqual(boutonsFiche(ctx), ['B1'], 'le bouton « Fiche » est sur la carte')
   assert.equal(ctx.f.estConfie('B1'), true)
   assert.equal(JSON.stringify(ctx.lu().liste), JSON.stringify(LISTE))
   assert.equal(ctx.lu().porteur, JETON.slice(-12), 'la garde est celle du NOUVEAU lien')
   assert.equal(JSON.stringify(ctx.lu().fiches), '{}', 'rien de l’ancien lien')
 })
 
-test('DES ADRESSES PRÈS DE PÉRIMER : replier un bloc après 50 minutes RELIT la fiche, blocs ouverts gardés (constat 4 de la review finale)', async () => {
-  const ctx = monter()
+test('DES ADRESSES PRÈS DE PÉRIMER : replier un bloc après 50 minutes RELIT la fiche, les AUTRES blocs ouverts restent ouverts, et rien ne clignote en « Chargement » (constat 4 de la review finale ; review 1 du lot 3c, constats 1 et 6)', async () => {
+  const ctx = monter({ reponse: { ok: true, status: 200, json: FICHE_BLOCS() } })
   ctx.f.appliquerFichesDuServeur(LISTE)
   await ctx.f.montrerFiche('B1'); await souffler()
   const lectures = () => ctx.appels.filter(u => u.includes('action=fiche')).length
-  assert.equal(lectures(), 1)
-  const tete = () => ctx.d.querySelector('[data-fiche-bloc="acces"]')
-  tete().dispatchEvent(new ctx.w.Event('click', { bubbles: true })); await souffler()
+  const tete = (r) => ctx.d.querySelector(`[data-fiche-bloc="${r}"]`)
+  tete('acces').dispatchEvent(new ctx.w.Event('click', { bubbles: true })); await souffler()
+  tete(BF).dispatchEvent(new ctx.w.Event('click', { bubbles: true })); await souffler()
   assert.equal(lectures(), 1, 'avant 50 minutes : on repeint, sans relire')
-  assert.equal(tete().getAttribute('aria-expanded'), 'false')
+  assert.deepEqual([tete('acces'), tete(BF)].map(t => t.getAttribute('aria-expanded')), ['true', 'true'])
+  // La relecture est retenue : pendant qu'elle court, la fiche reste à l'écran.
+  const lente = retenue()
+  const servir = ctx.w.fetch
+  ctx.w.fetch = async (url) => { if (String(url).includes('action=fiche')) await lente.promesse; return servir(url) }
   const vrai = ctx.w.Date.now
   ctx.w.Date.now = () => vrai() + 51 * 60 * 1000
-  tete().dispatchEvent(new ctx.w.Event('click', { bubbles: true })); await souffler(40)
+  tete(BF).dispatchEvent(new ctx.w.Event('click', { bubbles: true })); await souffler()
+  assert.doesNotMatch(ctx.d.getElementById('fiche-contenu').textContent, /Chargement/, 'pas de « Chargement » qui ramènerait en haut')
+  assert.ok(tete('acces'), 'la fiche reste affichée pendant la relecture')
+  lente.lacher(); await souffler(40)
   assert.equal(lectures(), 2, 'après 50 minutes : relue')
-  assert.equal(tete().getAttribute('aria-expanded'), 'true', 'le geste de la prestataire est appliqué')
+  assert.equal(tete(BF).getAttribute('aria-expanded'), 'false', 'le geste de la prestataire est appliqué')
+  assert.equal(tete('acces').getAttribute('aria-expanded'), 'true', 'l’autre bloc ouvert le reste après la relecture')
+  assert.equal(ctx.d.activeElement, tete(BF), 'la tête touchée reprend le focus après le dessin')
 })
 
 test('LA PHOTO D’UNE ÉTAPE CHANGE : l’ancienne image gardée sort du cache, la nouvelle y entre (identifiant = le fichier)', async () => {
@@ -337,6 +390,7 @@ test('AGRANDIR LA PHOTO D’UNE ÉTAPE : sa consigne est écrite dessous', async
   const ctx = monter()
   ctx.f.appliquerFichesDuServeur(LISTE)
   await ctx.f.montrerFiche('B1'); await souffler()
+  await deplierTout(ctx)
   ctx.d.querySelector('[data-fiche-photo="ph1"]').dispatchEvent(new ctx.w.Event('click', { bubbles: true }))
   assert.equal(ctx.d.getElementById('fiche-zoom').style.display, '')
   assert.equal(ctx.d.getElementById('fiche-zoom-legende').textContent, 'La boîte "grise" <i>à gauche</i>')
@@ -407,4 +461,183 @@ test('BLOCS PÉRIODIQUES (lot 3b) : « À faire aussi » sur le ménage — la l
   const enrichi = SRC.slice(SRC.indexOf('  function enrichirMenage (b) {'), SRC.indexOf('  function getMenages() {'))
   assert.match(enrichi, /periodiques: Array\.isArray\(b\.periodiques\) \? b\.periodiques\.filter\(x => x && x\.rubrique\) : \[\]/)
   assert.match(enrichi, /voyageursPresents: !!b\.voyageurs_presents/)
+})
+
+// ─── Lot 3c : la fiche en FENÊTRE, la carte « Mes logements » (spec §5 ter) ──
+test('3c · UNE FENÊTRE, PAS UNE PAGE : le calendrier reste dessous ; « Fermer », Échap et le voile la ferment, un toucher dedans non ; le focus revient à ce qui l’a ouverte', async () => {
+  const ctx = monter()
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  const ouvreur = ctx.d.getElementById('ouvreur')
+  ouvreur.focus()
+  await ctx.f.montrerFiche('B1'); await souffler()
+  const fenetre = ctx.d.getElementById('fiche-vue')
+  assert.equal(fenetre.style.display, '')
+  assert.equal(ctx.d.getElementById('dispo-vue').style.display, '', 'le calendrier n’est plus masqué')
+  assert.match(SRC, /<div class="fiche-fenetre" id="fiche-vue" style="display:none" role="dialog" aria-modal="true" aria-labelledby="fiche-titre">/,
+    'la PAGE porte le dialogue (pas le banc de test)')
+  assert.equal(ctx.d.activeElement.id, 'fiche-retour', 'le focus va sur « Fermer »')
+  ctx.d.getElementById('fiche-contenu').dispatchEvent(new ctx.w.Event('click', { bubbles: true }))
+  assert.equal(fenetre.style.display, '', 'un toucher dans la fenêtre ne la ferme pas')
+  ctx.d.getElementById('fiche-retour').dispatchEvent(new ctx.w.Event('click', { bubbles: true }))
+  assert.equal(fenetre.style.display, 'none')
+  assert.equal(ctx.d.activeElement.id, 'ouvreur', 'le focus revient à l’ouvreur')
+  await ctx.f.montrerFiche('B1'); await souffler()
+  ctx.d.dispatchEvent(new ctx.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  assert.equal(fenetre.style.display, 'none', 'Échap ferme la fenêtre')
+  await ctx.f.montrerFiche('B1'); await souffler()
+  // Appui dans la fenêtre, relâché sur le voile (une sélection de texte) : rien.
+  ctx.d.getElementById('fiche-contenu').dispatchEvent(new ctx.w.Event('pointerdown', { bubbles: true }))
+  fenetre.dispatchEvent(new ctx.w.Event('click', { bubbles: true }))
+  assert.equal(fenetre.style.display, '', 'une sélection qui finit sur le voile ne ferme pas')
+  fenetre.dispatchEvent(new ctx.w.Event('pointerdown', { bubbles: true }))
+  fenetre.dispatchEvent(new ctx.w.Event('click', { bubbles: true }))
+  assert.equal(fenetre.style.display, 'none', 'appuyer et relâcher sur le voile la ferme')
+})
+
+test('3c · ÉCHAP FERME D’ABORD LA PHOTO AGRANDIE, puis la fenêtre ; une réponse arrivée après la fermeture ne rouvre rien', async () => {
+  const ctx = monter()
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  await ctx.f.montrerFiche('B1'); await souffler()
+  await deplierTout(ctx)
+  ctx.d.querySelector('[data-fiche-photo="ph1"]').dispatchEvent(new ctx.w.Event('click', { bubbles: true }))
+  ctx.d.dispatchEvent(new ctx.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  assert.equal(ctx.d.getElementById('fiche-zoom').style.display, 'none')
+  assert.equal(ctx.d.getElementById('fiche-vue').style.display, '', 'la fiche reste ouverte')
+  const lente = retenue()
+  const l = monter({ ficheRetenue: lente })
+  l.f.appliquerFichesDuServeur(LISTE)
+  const p = l.f.montrerFiche('B1'); await souffler()
+  l.f.fermerFiche()
+  lente.lacher(); await p; await souffler()
+  assert.equal(l.d.getElementById('fiche-vue').style.display, 'none')
+  assert.equal(l.d.querySelector('[data-fiche-bloc]'), null, 'la réponse tardive n’a rien peint')
+  assert.ok(l.lu().fiches.B1, 'mais la fiche est GARDÉE pour la lecture sans réseau (review 1, constat 3)')
+  // Et un refus arrivé après la fermeture s'applique encore.
+  const refus = retenue()
+  const r = monter({ ficheRetenue: refus, reponse: { ok: false, status: 403, json: {} }, garde: GARDE() })
+  r.f.appliquerFichesDuServeur(LISTE)
+  const pr = r.f.montrerFiche('B1'); await souffler()
+  r.f.fermerFiche()
+  refus.lacher(); await pr; await souffler()
+  assert.equal(r.lu().fiches.B1, undefined, 'le logement retiré s’efface même fenêtre fermée')
+})
+
+test('3c · AUCUN TEXTE SANS TITRE : un bloc déplié annonce « Introduction » puis « Étapes » ; un bloc sans introduction n’a que « Étapes », un bloc sans étape que « Introduction »', async () => {
+  const ctx = monter({ reponse: { ok: true, status: 200, json: FICHE_BLOCS() } })
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  await ctx.f.montrerFiche('B1'); await souffler()
+  await deplierTout(ctx)
+  const sousTitres = (r) => [...ctx.d.querySelector(`[data-fiche-bloc="${r}"]`).closest('.fiche-bloc').querySelectorAll('.fiche-sous-titre')].map(h => h.textContent)
+  assert.deepEqual(sousTitres('acces'), ['Introduction', 'Étapes'])
+  assert.deepEqual(sousTitres(BV), ['Étapes'])
+  assert.deepEqual(sousTitres(BF), ['Introduction'])
+  // Chaque texte et chaque liste d'étapes suit son sous-titre.
+  for (const el of ctx.d.querySelectorAll('#fiche-contenu .fiche-texte, #fiche-contenu .fiche-etapes')) {
+    assert.ok(el.previousElementSibling && el.previousElementSibling.classList.contains('fiche-sous-titre'), 'pas de texte sans titre')
+  }
+})
+
+test('3c · LA VIGNETTE DU LOGEMENT : sa photo en tête de la fenêtre et sur sa ligne quand l’hôte l’a mise ; ses initiales sinon', async () => {
+  const ctx = monter({ biens: { B1: { nom: 'La bulle', photo: 'https://p/b1.jpg' } } })
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  await ctx.f.montrerFiche('B1'); await souffler()
+  assert.equal(ctx.d.querySelector('#fiche-vignette img').getAttribute('src'), 'https://p/b1.jpg')
+  assert.equal(ctx.d.querySelector('#fiche-vignette img').getAttribute('alt'), '', 'décorative : le nom est écrit à côté')
+  assert.equal(ctx.d.querySelector('#filter-list .logement-ligne img').getAttribute('src'), 'https://p/b1.jpg')
+  const sans = monter()
+  sans.f.appliquerFichesDuServeur(LISTE)
+  await sans.f.montrerFiche('B1'); await souffler()
+  assert.equal(sans.d.querySelector('#fiche-vignette img'), null)
+  assert.equal(sans.d.querySelector('#fiche-vignette .pwa-vignette__ini').textContent, 'LA')
+})
+
+test('3c · UNE SEULE CARTE « MES LOGEMENTS » : la case (et son état écrit), la vignette, le nom, et « Fiche » si elle lui est confiée ; un logement confié inconnu du planning a sa ligne sans case', async () => {
+  const ctx = monter({ proprietes: [{ id: 'B1', name: 'La bulle' }, { id: 'B2', name: 'Studio' }], affiches: ['B1'] })
+  ctx.f.renderFilters()
+  ctx.f.peindreCarteFiches([{ id: 'B1', nom: 'La bulle' }, { id: 'B9', nom: 'Gîte' }])
+  const lignes = [...ctx.d.querySelectorAll('#filter-list .logement-ligne')]
+  assert.deepEqual(lignes.map(l => l.querySelector('.filter-label').textContent), ['La bulle', 'Studio', 'Gîte'])
+  const caseDe = (l) => l.querySelector('input[type="checkbox"]')
+  assert.deepEqual(lignes.map(l => caseDe(l) ? caseDe(l).checked : null), [true, false, null])
+  assert.deepEqual(lignes.map(l => (l.querySelector('.logement-etat') || {}).textContent || null),
+    ['Affiché sur le calendrier', 'Masqué du calendrier', null])
+  assert.deepEqual(boutonsFiche(ctx), ['B1', 'B9'], '« Fiche » seulement pour les logements confiés')
+  assert.equal(ctx.d.querySelector('#filter-list [data-fiche-bien="B1"]').closest('label'), null, 'le bouton est HORS de la case')
+  assert.equal(lignes[0].querySelectorAll('.pwa-vignette').length, 1)
+  // Décocher : l'affichage suit, l'état écrit aussi, et un repeint de la carte le garde.
+  const c = ctx.d.getElementById('filter-B1')
+  c.checked = false
+  c.dispatchEvent(new ctx.w.Event('change', { bubbles: true }))
+  assert.equal(ctx.f.activeProps.has('B1'), false)
+  assert.equal(c.closest('.logement-ligne').querySelector('.logement-etat').textContent, 'Masqué du calendrier')
+  ctx.f.peindreCarteFiches([{ id: 'B1', nom: 'La bulle' }])
+  assert.equal(ctx.d.getElementById('filter-B1').checked, false)
+  ctx.d.getElementById('filter-B1').checked = true
+  ctx.d.getElementById('filter-B1').dispatchEvent(new ctx.w.Event('change', { bubbles: true }))
+  assert.equal(ctx.f.activeProps.has('B1'), true, 'la case marche encore APRÈS un repeint (délégation)')
+})
+
+test('3c · LE FOCUS SE RABAT quand l’ouvreur a disparu : la carte repeinte pendant la lecture, ou la fiche d’un ménage refermée — le bouton « Fiche » du même logement le reprend (review 1, constat 2)', async () => {
+  const ctx = monter()
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  const bouton = ctx.d.querySelector('#filter-list [data-fiche-bien="B1"]')
+  bouton.focus()
+  bouton.dispatchEvent(new ctx.w.Event('click', { bubbles: true })); await souffler()
+  ctx.f.appliquerFichesDuServeur(LISTE)   // la relecture du planning repeint la carte
+  assert.equal(bouton.isConnected, false, 'l’ancien bouton n’existe plus')
+  ctx.f.fermerFiche()
+  assert.equal(ctx.d.activeElement, ctx.d.querySelector('#filter-list [data-fiche-bien="B1"]'), 'le NOUVEAU bouton du logement')
+  // Porte « ménage » : l'ouvreur est dans une fenêtre déjà refermée.
+  const modal = ctx.d.getElementById('modal')
+  modal.innerHTML = '<button id="dans-le-menage">Fiche du logement</button>'
+  modal.style.display = ''
+  ctx.d.getElementById('dans-le-menage').focus()
+  modal.style.display = 'none'
+  await ctx.f.montrerFiche('B1'); await souffler()
+  ctx.f.fermerFiche()
+  assert.equal(ctx.d.activeElement, ctx.d.querySelector('#filter-list [data-fiche-bien="B1"]'))
+})
+
+test('3c · AU CLAVIER : Tab reste dans la fenêtre (et dans la photo agrandie), fermer la photo rend le focus à son bouton (review 1, constat 4)', async () => {
+  const ctx = monter()
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  ctx.d.getElementById('ouvreur').focus()
+  await ctx.f.montrerFiche('B1'); await souffler()
+  const tab = (shiftKey = false) => ctx.d.dispatchEvent(new ctx.w.KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }))
+  const derniere = ctx.d.querySelector('[data-fiche-bloc="acces"]')
+  derniere.focus()
+  tab()
+  assert.equal(ctx.d.activeElement.id, 'fiche-retour', 'du dernier élément, Tab revient au premier')
+  tab(true)
+  assert.equal(ctx.d.activeElement, derniere, 'du premier, Maj+Tab va au dernier')
+  ctx.d.getElementById('ouvreur').focus()
+  tab()
+  assert.equal(ctx.d.activeElement.id, 'fiche-retour', 'un focus resté dehors est ramené dans la fenêtre')
+  // Déplier rend le focus à la tête touchée.
+  derniere.dispatchEvent(new ctx.w.Event('click', { bubbles: true })); await souffler()
+  assert.equal(ctx.d.activeElement, ctx.d.querySelector('[data-fiche-bloc="acces"]'))
+  // La photo agrandie : Tab y reste, la fermer rend le focus au bouton de la photo.
+  ctx.d.querySelector('[data-fiche-photo="ph1"]').dispatchEvent(new ctx.w.Event('click', { bubbles: true }))
+  tab()
+  assert.equal(ctx.d.activeElement.id, 'fiche-zoom-fermer')
+  ctx.d.getElementById('fiche-zoom-fermer').dispatchEvent(new ctx.w.Event('click', { bubbles: true }))
+  assert.equal(ctx.d.activeElement, ctx.d.querySelector('[data-fiche-photo="ph1"]'))
+})
+
+test('3c · UN SEUL ÉCOUTEUR sur la carte, même après plusieurs relectures : une case touchée repeint « Mes jours » UNE fois (review 1, constat 9)', async () => {
+  const ctx = monter({ proprietes: [{ id: 'B1', name: 'La bulle' }], mesJoursActif: true })
+  ctx.f.renderFilters(); ctx.f.renderFilters(); ctx.f.renderFilters()
+  const c = ctx.d.getElementById('filter-B1')
+  c.checked = false
+  c.dispatchEvent(new ctx.w.Event('change', { bubbles: true }))
+  assert.equal(ctx.f.repeintsMesJours(), 1)
+})
+
+test('3c · LES TITRES : la tête d’un bloc est un titre de niveau 3, « Introduction » et « Étapes » des sous-titres de niveau 4 (review 1, constat 11)', async () => {
+  const ctx = monter()
+  ctx.f.appliquerFichesDuServeur(LISTE)
+  await ctx.f.montrerFiche('B1'); await souffler()
+  await deplierTout(ctx)
+  assert.equal(ctx.d.querySelector('[data-fiche-bloc="acces"]').parentElement.tagName, 'H3')
+  assert.deepEqual([...ctx.d.querySelectorAll('.fiche-sous-titre')].map(h => h.tagName), ['H4', 'H4'])
 })
