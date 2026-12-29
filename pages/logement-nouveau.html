@@ -357,49 +357,64 @@ if (!estTitulaire()) {
   form.hidden = false
 }
 
-// ⚠ L'ACCUEIL D'UN NOUVEL HÔTE, UNE SEULE FOIS (décisions de Thierry du
-// 21 décembre 2026 : « Plus tard » arrête le parcours pour de bon). La garde
+// ⚠ L'ACCUEIL D'UN NOUVEL HÔTE S'ARRÊTE AU CHOIX DE L'HÔTE, PAS À SON AFFICHAGE
+// (décision de Thierry du 29 décembre 2026, en recette). La garde
 // (`components/auth-guard.js`) n'envoie ici qu'un hôte dont le parcours n'a
-// jamais commencé (`current_step` à 0) ; le passer à 1 dès l'affichage fait
-// qu'il ne revient plus, sur aucun appareil — la garde locale de la garde ne
-// vaut que pour ce navigateur. `completed` reste tel quel : le bandeau des
-// anciennes pages lit ce drapeau pour proposer l'abonnement, et l'accueil ne
-// doit pas l'y faire entrer. Un échec d'écriture ne bloque pas l'hôte : au pire
-// l'accueil revient une fois sur un autre appareil.
-// ⚠ RIEN NE S'ATTEND AVANT LE PREMIER AFFICHAGE (review du lot, constat 2) :
-// la note et la lecture partent en arrière-plan, le formulaire est déjà là.
-// ⚠ LA NOTE NE S'ÉCRIT QUE SUR UN PARCOURS JAMAIS COMMENCÉ (`current_step` à 0,
-// constat 3) : elle ne fait jamais reculer un état plus avancé.
-// ⚠ UN HÔTE QUI A DÉJÀ UN LOGEMENT N'EST PAS UN NOUVEL HÔTE (constat 4) : un
-// compte d'avant le lot peut être resté à l'étape 0 sans avoir jamais vu
-// l'ancien assistant. On note l'accueil et on le renvoie à l'accueil du site,
-// sauf s'il a déjà lancé une création.
-// ⚠ DÉCLARÉ AVANT `accueillir()`, qui le lit (review 2, constat 4) : plus bas,
-// la lecture ne tient que tant qu'aucun `await` ne sépare l'appel de la
-// déclaration.
+// jamais commencé (`current_step` à 0), une fois par navigateur. Noter dès
+// l'affichage perdait l'accueil dans le navigateur qui avait ouvert l'e-mail de
+// confirmation — le téléphone, quand l'hôte s'était inscrit sur son ordinateur :
+// mesuré en recette, accueil affiché et noté sur le téléphone, puis connexion
+// sur un autre navigateur vingt secondes plus tard, et « Bonjour » sans accueil.
+// On note donc quand l'hôte CHOISIT : « Plus tard » (qui arrête le parcours pour
+// de bon, décision du 21 décembre 2026) ou la création de son logement. Jusque-
+// là, l'accueil revient une fois sur chaque appareil.
+// `completed` reste tel quel (dette 219).
+// ⚠ LA NOTE NE S'ÉCRIT QUE SUR UN PARCOURS JAMAIS COMMENCÉ (`current_step` à 0) :
+// elle ne fait jamais reculer un état plus avancé. Elle ne retient jamais
+// l'hôte : un échec est journalisé, et au-delà de `DELAI_NOTE` on part sans
+// elle — au pire l'accueil revient une fois.
+// ⚠ UN HÔTE QUI A DÉJÀ UN LOGEMENT N'EST PAS UN NOUVEL HÔTE (review, constat 4) :
+// un compte d'avant le lot peut être resté à l'étape 0. On note l'accueil et on
+// le renvoie à l'accueil du site, sauf s'il a déjà lancé une création. La
+// lecture part en arrière-plan : rien ne s'attend avant le premier affichage.
+// ⚠ DÉCLARÉS AVANT `accueillir()`, qui les lit (review 2, constat 4).
 let enVol = false
+const DELAI_NOTE = 1500
+function noterAccueil () {
+  const note = (async () => {
+    try {
+      const { error } = await supabase.from('onboarding_state')
+        .update({ current_step: 1 }).eq('user_id', user.id).eq('current_step', 0)
+      if (error) logger.warn('logement-nouveau', 'accueil non noté', { message: error.message })
+    } catch (e) {
+      logger.warn('logement-nouveau', 'accueil non noté', { message: e && e.message })
+    }
+  })()
+  return Promise.race([note, new Promise(resolve => setTimeout(resolve, DELAI_NOTE))])
+}
 const BIENVENUE = new URLSearchParams(location.search).get('bienvenue') === '1' && estTitulaire()
 if (BIENVENUE) {
   $('[data-bind="bienvenue"]').hidden = false
+  $('[data-bind="plus-tard"]').addEventListener('click', async (e) => {
+    e.preventDefault()
+    await noterAccueil()
+    window.location.href = '/pages/aujourdhui'
+  })
   accueillir()
 }
 async function accueillir () {
   try {
-    const [note, biens] = await Promise.all([
-      supabase.from('onboarding_state')
-        .update({ current_step: 1 }).eq('user_id', user.id).eq('current_step', 0),
-      supabase.from('properties').select('id').eq('user_id', user.id).limit(1)
-    ])
-    if (note && note.error) logger.warn('logement-nouveau', 'accueil non noté', { message: note.error.message })
+    const biens = await supabase.from('properties').select('id').eq('user_id', user.id).limit(1)
     if (!biens || biens.error) {
       logger.warn('logement-nouveau', 'logements non lus', { message: biens && biens.error && biens.error.message })
       return
     }
     if (Array.isArray(biens.data) && biens.data.length > 0 && !enVol) {
-      window.location.replace('/pages/aujourdhui')
+      await noterAccueil()
+      if (!enVol) window.location.replace('/pages/aujourdhui')
     }
   } catch (e) {
-    logger.warn('logement-nouveau', 'accueil non noté', { message: e && e.message })
+    logger.warn('logement-nouveau', 'logements non lus', { message: e && e.message })
   }
 }
 // ⚠ APRES la decision, pas avant : entre les deux, l'ecran ne doit pas etre
@@ -473,9 +488,12 @@ form.addEventListener('submit', async (e) => {
     // dans le module (`suiteApresCreation`).
     const suite = suiteApresCreation({ bienvenue: BIENVENUE, id: r && r.property && r.property.id })
     direMessage(t(suite === '/logements' ? 'nouveau.cree' : 'nouveau.cree_relier'), false)
+    // Le premier logement est un choix de l'hôte : l'accueil est noté, pendant
+    // que la confirmation se lit.
+    const noter = BIENVENUE ? noterAccueil() : Promise.resolve()
     // La redirection laisse le temps de LIRE la confirmation : une bascule
     // immédiate fait douter que quelque chose ait été enregistré.
-    setTimeout(() => { window.location.href = suite }, 1200)
+    setTimeout(async () => { await noter; window.location.href = suite }, 1200)
   } catch (err) {
     logger.error('logement-nouveau', err && err.message)
     // ⚠ LE MESSAGE DU SERVEUR, PAS UN CODE. Les refus de cet endpoint sont

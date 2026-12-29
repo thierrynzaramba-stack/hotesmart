@@ -19,6 +19,13 @@ Branche `accueil-nouvel-hote`, partie de `main` `1eab6ca3`. Fil logements.
 5. **Les réponses de l'inscription (nombre de biens, attentes) ne changent pas
    le parcours** : avec une seule étape, il n'y a rien à adapter (hypothèse
    dite à Thierry le 21 décembre, sans objection).
+6. **L'accueil s'arrête au choix de l'hôte, pas à son affichage** (décision du
+   29 décembre 2026, en recette sur staging). Mesuré ce soir-là : le lien de
+   confirmation ouvert sur le téléphone a affiché l'accueil et l'a noté ; vingt
+   secondes plus tard, une connexion sur un autre navigateur arrivait sur
+   « Bonjour », sans accueil. L'accueil revient donc une fois sur chaque
+   appareil, tant que l'hôte n'a ni appuyé sur « Plus tard » ni créé de
+   logement.
 
 ## 2. Ce qui se passait avant
 
@@ -38,11 +45,14 @@ latérale, proposait ensuite « Finalisez la configuration de votre compte ».
   pas depuis la page d'accueil elle-même.
 - **`pages/logement-nouveau.html`, `?bienvenue=1`**, titulaire seulement :
   - un mot de bienvenue au-dessus du formulaire, et « Plus tard » vers l'accueil ;
-  - dès l'affichage, `onboarding_state.current_step` passe à 1 : la garde ne
-    renvoie plus jamais, sur aucun appareil. La note ne s'écrit que sur un
-    parcours jamais commencé (`current_step` à 0) et part en arrière-plan : la
-    page ne l'attend pas. `completed` n'est pas touché (voir §8, le bandeau
-    d'abonnement). Un échec d'écriture ne bloque pas l'hôte ;
+  - **au choix de l'hôte** — « Plus tard », ou la création du logement —,
+    `onboarding_state.current_step` passe à 1 : la garde ne renvoie plus
+    jamais, sur aucun appareil (décision 6). L'affichage seul ne note rien :
+    la garde ne renvoie qu'une fois par navigateur, donc l'accueil revient une
+    fois sur chaque appareil tant que l'hôte n'a pas choisi. La note ne s'écrit
+    que sur un parcours jamais commencé (`current_step` à 0) et ne retient
+    jamais l'hôte : un échec est journalisé, et au-delà de 1,5 s on part sans
+    elle. `completed` n'est pas touché (voir §8, le bandeau d'abonnement) ;
   - un compte qui a **déjà un logement** n'est pas un nouvel hôte (un compte
     d'avant le lot peut être resté à l'étape 0) : l'accueil est noté et l'hôte
     repart vers l'accueil du site, sauf s'il a déjà lancé une création. Une
@@ -93,7 +103,7 @@ migration.
 
    | | avant | après | gzip avant → après |
    |---|---|---|---|
-   | `pages/logement-nouveau.html` | 22 197 | 25 865 | 8 004 → 9 318 |
+   | `pages/logement-nouveau.html` | 22 197 | 26 706 | 8 004 → 9 553 |
    | `pages/logement.html` | 59 380 | 60 778 | 19 346 → 19 873 |
    | `shared/logement-fiche.js` | 80 332 | 81 354 | 26 118 → 26 495 |
    | `shared/logement-nouveau.js` | 7 543 | 8 232 | 3 281 → 3 614 |
@@ -103,9 +113,10 @@ migration.
    | `pages/onboarding.html` | 87 343 | supprimée | |
 
 6. Lecture tronquée : sans objet.
-7. Budget : une écriture et une lecture Supabase de plus (la note de
-   l'accueil, `properties` limité à une ligne), en parallèle, **une fois dans
-   la vie d'un compte**, et **après** le premier affichage ; la fiche, rien.
+7. Budget : une lecture Supabase de plus (`properties` limité à une ligne),
+   **après** le premier affichage, à chaque accueil montré (une fois par
+   appareil avant le choix de l'hôte) ; une écriture (la note) **une fois dans
+   la vie d'un compte**, au choix de l'hôte ; la fiche, rien.
 8. Mesure avant / après : à la recette, sur staging.
 
 ## 6. Mobile

@@ -33,9 +33,8 @@ async function monterCreation ({ url, titulaire = true, langue = 'fr', echecNote
     url, langue,
     // La DESTINATION des départs, pas seulement leur nombre (review 2, constat 5).
     suivreNavigations: true,
-    // `noteEnSuspens` : une écriture qui ne répond jamais (réseau lent) — la
-    // page ne doit pas l'attendre pour se rendre utilisable.
-    attenteMax: noteEnSuspens ? 300 : undefined,
+    // `noteEnSuspens` : une écriture qui ne répond jamais (réseau lent) — elle
+    // ne doit jamais retenir l'hôte.
     tables: {
       onboarding_state: noteEnSuspens
         ? () => new Promise(() => {})
@@ -80,7 +79,12 @@ async function remplirEtCreer (p) {
   await new Promise(r => setTimeout(r, 1300))
 }
 
-test('LE TEST QUI COMPTE : `?bienvenue=1` montre le mot de bienvenue, note l accueil, et mène à la fiche ouverte sur « Relier »', async () => {
+async function plusTard (p, attente = 50) {
+  p.$('[data-bind="plus-tard"]').dispatchEvent(new p.w.MouseEvent('click', { bubbles: true, cancelable: true }))
+  await new Promise(r => setTimeout(r, attente))
+}
+
+test('LE TEST QUI COMPTE : `?bienvenue=1` montre le mot de bienvenue SANS le noter, puis la création le note et mène à la fiche ouverte sur « Relier »', async () => {
   const { p, cree } = await monterCreation({ url: 'https://hs.test/logements/nouveau?bienvenue=1' })
   assert.deepEqual(p.journal.erreurs, [], p.journal.erreurs.join('\n'))
   const bloc = p.$('[data-bind="bienvenue"]')
@@ -90,18 +94,21 @@ test('LE TEST QUI COMPTE : `?bienvenue=1` montre le mot de bienvenue, note l acc
   const plusTard = p.$('[data-bind="plus-tard"]')
   assert.equal(plusTard.getAttribute('href'), '/pages/aujourdhui')
   assert.equal(plusTard.textContent.trim(), DICO.fr['nouveau.plus_tard'])
-  // L'accueil est noté une fois montré : il ne revient plus, sur aucun appareil.
+  // ⚠ L'AFFICHAGE NE NOTE RIEN (décision de Thierry du 29 décembre 2026, en
+  // recette) : montré dans le navigateur qui a ouvert l'e-mail, l'accueil se
+  // perdait pour l'ordinateur de l'hôte. Il s'arrête à son CHOIX.
+  assert.equal(notes(p).length, 0, 'l affichage seul ne note pas l accueil')
+  assert.equal(p.journal.navigations.length, 0, 'un hôte sans logement reste sur l accueil')
+  // La création, puis la fiche : le premier logement est un choix, il note.
+  await remplirEtCreer(p)
+  assert.equal(cree.length, 1)
   const n = notes(p)
-  assert.equal(n.length, 1)
+  assert.equal(n.length, 1, 'la création note l accueil')
   // (Comparés en JSON : les objets viennent de la fenêtre du banc, un autre realm.)
   assert.equal(JSON.stringify(n[0].corps), JSON.stringify({ current_step: 1 }), '`completed` n est pas touché : le bandeau d abonnement ne s ouvre pas')
   // ⚠ Sur un parcours JAMAIS COMMENCÉ seulement (review, constat 3) : la note
   // ne fait jamais reculer un état plus avancé.
   assert.equal(JSON.stringify(n[0].filtres), JSON.stringify([['eq', 'user_id', 'u-moi'], ['eq', 'current_step', 0]]))
-  assert.equal(p.journal.navigations.length, 0, 'un hôte sans logement reste sur l accueil')
-  // La création, puis la fiche.
-  await remplirEtCreer(p)
-  assert.equal(cree.length, 1)
   assert.equal(p.texte('[data-bind="message"]'), DICO.fr['nouveau.cree_relier'])
   assert.equal(JSON.stringify(p.journal.destinations), JSON.stringify(['/logements/b-1?relier=1']), 'la page part vers la fiche ouverte sur « Relier »')
   p.fermer()
@@ -118,6 +125,34 @@ test('sans `?bienvenue=1`, la création ne change pas : ni bienvenue, ni note, r
   p.fermer()
 })
 
+test('LE TEST QUI COMPTE : « Plus tard » note l accueil — il ne revient plus — puis mène à l accueil du site', async () => {
+  const { p, cree } = await monterCreation({ url: 'https://hs.test/logements/nouveau?bienvenue=1' })
+  assert.deepEqual(p.journal.erreurs, [], p.journal.erreurs.join('\n'))
+  assert.equal(notes(p).length, 0)
+  await plusTard(p)
+  const n = notes(p)
+  assert.equal(n.length, 1, '« Plus tard » arrête le parcours pour de bon')
+  assert.equal(JSON.stringify(n[0].corps), JSON.stringify({ current_step: 1 }))
+  assert.equal(JSON.stringify(n[0].filtres), JSON.stringify([['eq', 'user_id', 'u-moi'], ['eq', 'current_step', 0]]))
+  assert.equal(JSON.stringify(p.journal.destinations), JSON.stringify(['/pages/aujourdhui']), 'puis l accueil du site')
+  assert.equal(cree.length, 0)
+  p.fermer()
+})
+
+test('LE TEST QUI COMPTE : une note qui ne répond pas ne retient jamais l hôte — ni « Plus tard », ni la création', async () => {
+  const a = await monterCreation({ url: 'https://hs.test/logements/nouveau?bienvenue=1', noteEnSuspens: true })
+  assert.equal(a.p.$('[data-bind="chargement"]').hidden, true, 'la page est utilisable')
+  await plusTard(a.p, 1800)
+  assert.equal(JSON.stringify(a.p.journal.destinations), JSON.stringify(['/pages/aujourdhui']), '« Plus tard » part quand même, après le délai')
+  a.p.fermer()
+  const b = await monterCreation({ url: 'https://hs.test/logements/nouveau?bienvenue=1', noteEnSuspens: true })
+  await remplirEtCreer(b.p)
+  await new Promise(r => setTimeout(r, 500))
+  assert.equal(b.cree.length, 1)
+  assert.equal(JSON.stringify(b.p.journal.destinations), JSON.stringify(['/logements/b-1?relier=1']), 'la création part quand même vers la fiche')
+  b.p.fermer()
+})
+
 test('un membre délégué ne reçoit jamais l accueil d un nouvel hôte, même avec `?bienvenue=1`', async () => {
   const { p } = await monterCreation({ url: 'https://hs.test/logements/nouveau?bienvenue=1', titulaire: false })
   assert.equal(p.$('[data-bind="bienvenue"]').hidden, true)
@@ -126,11 +161,13 @@ test('un membre délégué ne reçoit jamais l accueil d un nouvel hôte, même 
   p.fermer()
 })
 
-test('une note qui échoue ne bloque pas l hôte : le formulaire reste là', async () => {
+test('une note qui échoue ne bloque pas l hôte : « Plus tard » part quand même', async () => {
   const { p } = await monterCreation({ url: 'https://hs.test/logements/nouveau?bienvenue=1', echecNote: true })
   assert.deepEqual(p.journal.erreurs, [], p.journal.erreurs.join('\n'))
   assert.equal(p.$('[data-bind="form"]').hidden, false)
   assert.equal(p.$('[data-bind="bienvenue"]').hidden, false)
+  await plusTard(p)
+  assert.equal(JSON.stringify(p.journal.destinations), JSON.stringify(['/pages/aujourdhui']))
   p.fermer()
 })
 
@@ -156,17 +193,7 @@ test('une lecture des logements en échec ne déplace pas l hôte : l accueil re
   p.fermer()
 })
 
-test('LE TEST QUI COMPTE : la page n attend pas la note pour être utilisable (constat 2)', async () => {
-  // Une écriture qui ne répond pas ne doit retenir ni la fin du chargement,
-  // ni la navigation, ni le formulaire.
-  const { p, cree } = await monterCreation({ url: 'https://hs.test/logements/nouveau?bienvenue=1', noteEnSuspens: true })
-  assert.equal(p.$('[data-bind="chargement"]').hidden, true, '« Chargement… » reste affiché tant que la note n a pas répondu')
-  await remplirEtCreer(p)
-  assert.equal(cree.length, 1, 'le formulaire n est pas encore branché : la création ne part pas')
-  p.fermer()
-})
-
-test('`enVol` est déclaré AVANT l appel d `accueillir()`, qui le lit (review 2, constat 4)', () => {
+test('`enVol` et `DELAI_NOTE` sont déclarés AVANT l appel d `accueillir()`, qui les lit (review 2, constat 4)', () => {
   // Juste aujourd'hui seulement parce qu'aucun `await` ne sépare l'appel de la
   // déclaration : le jour où il y en a un, la lecture tombe dans la zone morte
   // du `let` et l'hôte qui a déjà un logement n'est plus renvoyé.
@@ -175,6 +202,8 @@ test('`enVol` est déclaré AVANT l appel d `accueillir()`, qui le lit (review 2
   const appel = page.indexOf('\n  accueillir()')
   assert.ok(decl !== -1 && appel !== -1, 'déclaration et appel retrouvés')
   assert.ok(decl < appel, 'la déclaration précède l appel')
+  const delai = page.indexOf('\nconst DELAI_NOTE')
+  assert.ok(delai !== -1 && delai < appel, 'DELAI_NOTE aussi')
   assert.equal(page.split('let enVol').length - 1, 1, 'une seule déclaration')
 })
 
