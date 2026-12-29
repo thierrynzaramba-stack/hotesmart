@@ -856,6 +856,20 @@ test('PAGE MÉNAGES : le bouton « Fiches », son volet, lu À L’OUVERTURE seu
   assert.ok(!/window\.confirm|confirm\(/.test(code.match(/function brancherFiches[\s\S]*?\n\}/)[0]), 'jamais window.confirm')
 })
 
+test('APP DE LA PRESTATAIRE (lot 3c, review 1) : la fenêtre ne se cache que par `fermerFiche` ; la carte se peint APRÈS la mise à jour des logements', () => {
+  const p = lire('apps', 'menages', 'public.html')
+  const code = sansCommentaires(p)
+  assert.doesNotMatch(code, /getElementById\('fiche-vue'\)\.style\.display = 'none'/, 'aucun chemin ne masque la fenêtre en direct (constat 7)')
+  for (const f of ['function montrerAvis ()', 'function montrerCalendrier ()', 'function ouvrirEtapeControle (']) {
+    const i = code.indexOf(f)
+    assert.ok(i > 0, f)
+    assert.match(code.slice(i, i + 1500), /fermerFiche\(\{ rendreFocus: false \}\)/, f + ' passe par fermerFiche')
+  }
+  const lecture = code.slice(code.indexOf('const data = await res.json()'), code.indexOf('newsItems = data.events'))
+  assert.ok(lecture.indexOf('appliquerFichesDuServeur(data.fiches)') > lecture.indexOf('activeProps = biensConnus'),
+    'la carte se peint avec les logements de CETTE lecture (constat 8)')
+})
+
 test('APP DE LA PRESTATAIRE : deux portes vers la fiche, une FENÊTRE avec son « Fermer » (lot 3c), rien gardé en aperçu', () => {
   const p = lire('apps', 'menages', 'public.html')
   const code = sansCommentaires(p)

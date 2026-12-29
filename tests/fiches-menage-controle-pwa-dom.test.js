@@ -99,6 +99,9 @@ function monter ({ enLigne = true, apercu = false, repondre = () => ({ status: 2
     function echapper (t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;') }
     function fetchWithRetry (url, opts) { return fetch(url, opts) }
     function closeModal () {}
+    // La fiche du logement en fenêtre (lot 3c) : l'étape du contrôle la ferme.
+    let vueFiche = false
+    function fermerFiche () { document.getElementById('fiche-vue').style.display = 'none' }
     function montrerCalendrier () { __monde.fermetures++; document.getElementById('controle-vue').style.display = 'none' }
     function enqueuePending (a) { pendingQueue.push(a) }
     function savePendingQueue () {}
