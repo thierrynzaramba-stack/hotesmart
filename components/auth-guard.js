@@ -308,10 +308,12 @@ export async function requireAuth() {
     console.error('[auth-guard] ensure onboarding_state failed:', e)
   }
 
-  // 1er login : envoyer UNE fois vers l'accueil d'un nouvel hote. Un hote qui a deja
-  // avance (current_step > 0) ou termine n'y est jamais renvoye : la page d'accueil passe
-  // `current_step` a 1 des qu'elle s'affiche. La garde localStorage (par utilisateur)
-  // evite de repiéger a chaque page un hote dont l'ecriture aurait echoue.
+  // 1er login : envoyer vers l'accueil d'un nouvel hote, UNE fois par navigateur. Un hote
+  // qui a deja avance (current_step > 0) ou termine n'y est jamais renvoye : la page
+  // d'accueil passe `current_step` a 1 au CHOIX de l'hote (« Plus tard » ou la creation
+  // d'un logement ; decision de Thierry du 29 decembre 2026), pas a l'affichage. Tant
+  // qu'il n'a pas choisi, c'est la marque localStorage (par utilisateur) qui evite de le
+  // renvoyer a chaque page de ce navigateur.
   try {
     const chemin = window.location.pathname
     const onOnboarding = chemin.indexOf('onboarding') !== -1
