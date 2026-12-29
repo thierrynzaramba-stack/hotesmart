@@ -624,6 +624,17 @@ test('CONTRÔLE · le volet de chaque bloc : la fréquence EN TOUTES LETTRES (se
   assert.ok(sel(ctx, '[data-fb-nouveau-point-ouvrir="acces"]'), 'on peut ajouter un point')
 })
 
+test('CONTRÔLE · la LIGNE d’un point ajouté n’est pas le point « modifié » : la classe men-fb__point (8 px, shared/ui.css) ne sert qu’à la marque vide du titre', async () => {
+  const ctx = await page({ ficheServeur: avecControle(CONTROLE) })
+  await cliquer(sel(ctx, '[data-bind="ouvrir-fiches"]'))
+  const ligne = sel(ctx, `[data-fb-point="${P1}"]`)
+  assert.ok(ligne, 'le point ajouté est rendu')
+  assert.ok(!ligne.classList.contains('men-fb__point'), 'la ligne ne porte pas la classe du point de 8 px : elle s’y réduisait, et ses boutons débordaient')
+  for (const e of ctx.d.querySelectorAll('.men-fb__point')) assert.equal(e.children.length + e.textContent.trim().length, 0, 'men-fb__point reste une marque vide')
+  const css = fs.readFileSync(path.join(__dirname, '..', 'shared', 'ui.css'), 'utf8')
+  assert.match(css, /\.men-fb__point\s*\{[^}]*width:\s*8px/, 'la règle de 8 px est toujours là : c’est elle qui rétrécissait la ligne')
+})
+
 test('CONTRÔLE · choisir une fréquence l’ENREGISTRE AU GESTE (pas de bouton) ; un échec remet l’ancienne valeur et le dit dans le bloc', async () => {
   let ctx = await page({ ficheServeur: avecControle(CONTROLE) })
   await cliquer(sel(ctx, '[data-bind="ouvrir-fiches"]'))

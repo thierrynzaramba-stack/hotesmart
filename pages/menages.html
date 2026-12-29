@@ -1585,7 +1585,9 @@ function htmlPoint (rub, p, n, total, ecrire) {
   const texte = brouillon ? fiches.brouillons[cle] : (p.libelle || '')
   const occupe = fiches.enCours || !ecrire ? 'disabled' : ''
   const arme = (k) => fiches.armer === k
-  return `<li class="men-fb__etape men-fb__point" data-fb-point="${esc(p.id)}">
+  // ⚠ PAS la classe men-fb__point : c'est la marque « modifié » de 8 px
+  // (shared/ui.css) — la ligne s'y réduisait (recette 3b, 29 déc. 2026).
+  return `<li class="men-fb__etape" data-fb-point="${esc(p.id)}">
     <span class="men-fb__num" aria-hidden="true">${n}</span>
     <div class="men-fb__etape-corps">
       ${p.modele && p.modele.url ? `<img class="men-fb__etape-photo" src="${esc(p.modele.url)}" alt="" loading="lazy">` : ''}
