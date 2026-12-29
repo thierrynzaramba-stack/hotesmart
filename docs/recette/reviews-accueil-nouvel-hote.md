@@ -199,6 +199,116 @@ l'ancienne adresse, fiche qui ne tombe plus en panne. Les tests de destination
 et du défilement unique restent verts contre lui (comportement déjà juste ;
 renforcement de la couverture).
 
+## Review 3 — correctif de recette (2e review comptée, la dernière)
+
+- **Plage** : `fb7631c240dcbf81a9b2709bcdccf3fb3fc02f7f..e4db2e132e3cea775e3697ece35ef25c936440fe`
+  (le correctif né de la recette du 29 décembre 2026 : l'accueil noté au choix
+  de l'hôte).
+- **Rapport recopié MOT POUR MOT** ci-dessous (seuls les niveaux de titres sont
+  décalés d'un cran).
+
+---
+
+**Relecture du correctif « accueil noté au choix de l'hôte » (e4db2e13)**
+
+### 1. En-tête (établi par commandes)
+- Arbre lu : `/home/claude/hotesmart-accueil` (`git rev-parse --show-toplevel`)
+- Branche lue : `accueil-nouvel-hote`
+- HEAD lu : `e4db2e132e3cea775e3697ece35ef25c936440fe`. C'est le SHA attendu.
+- Plage relue : `fb7631c240dcbf81a9b2709bcdccf3fb3fc02f7f..e4db2e132e3cea775e3697ece35ef25c936440fe`. Un commit, 3 fichiers : `docs/specs/spec-accueil-nouvel-hote.md`, `pages/logement-nouveau.html`, `tests/accueil-nouvel-hote.test.js`.
+- L'arbre est intact après la relecture : `git status --short` ne montre que `?? node_modules`, déjà là avant.
+
+### 2. Verdict
+**0 constat de sécurité, 1 défaut (un test), 5 mineurs.**
+
+Le code fait ce qu'il annonce. Aucun chemin ne bloque l'hôte : la note ne peut pas échouer en exception (erreurs attrapées à l'intérieur), et elle est bornée à 1,5 s (`Promise.race`). Aucune boucle sur un même navigateur : la marque `hs_ob_forced_<id>` est posée par la garde avant le renvoi, et la déconnexion ne l'efface pas. `purgerCachesLocaux` n'efface que `hs.ecran.*`, le compte courant et l'abonnement aux notifications.
+
+### 3. Constats
+
+**1. DÉFAUT (test) — le premier affichage n'est plus protégé contre l'attente de la lecture des logements (constat 2 de la review du lot)**
+- **Où :** `tests/accueil-nouvel-hote.test.js:142-147`, et la suppression de l'ancien test « la page n attend pas la note pour être utilisable ».
+- **Pourquoi :** l'ancien test tenait cette garantie parce que la note et la lecture de `properties` partaient ensemble (`Promise.all`). Désormais, la note n'est plus sur le chemin de l'affichage. L'assertion « la page est utilisable » avec `noteEnSuspens` passe donc quoi qu'il arrive.
+- **Mesure, sur le code d'après :** j'ai fait masquer « Chargement… » seulement après la lecture des logements (dans `accueillir`, avec `if (!BIENVENUE)` sur la ligne 424). Résultat : **15/15 verts**.
+- **Même mutation sur le code et les tests d'avant :** **1 rouge**, l'ancien test 7.
+- **Scénario :** un futur `await accueillir()` ou un déplacement du masquage ferait attendre l'hôte, sur réseau lent, la réponse de `properties`. Aucun test ne le verrait.
+  - Un `await accueillir()` littéral n'est attrapé que par hasard : le test 9 cherche la chaîne `\n  accueillir()`.
+- **Correction :** ajouter une option `biensEnSuspens` (`properties: () => new Promise(() => {})`) et un test qui vérifie trois choses pendant que la lecture pend : `chargement` est masqué, le formulaire est visible, et « Plus tard » part vers `/pages/aujourdhui`.
+
+**2. MINEUR (tests) — trois assertions ne mesurent pas ce qu'elles annoncent**
+- **(a) Le départ n'attend pas forcément la réponse de la note.** C'est pourtant la raison d'être du `await` : une navigation immédiate peut couper l'UPDATE en vol.
+  - Mutation « Plus tard sans `await` » : 15/15 verts.
+  - Mutation « création sans `await noter` » : 15/15 verts.
+  - Le test 4a vérifie la destination à 1 800 ms, jamais son absence avant.
+  - Correction : une note qui répond en 300 ms ; aucune destination à 100 ms, une destination après. Avec `noteEnSuspens` : rien à 1 000 ms, départ à 1 800 ms.
+- **(b) « sans `?bienvenue=1` … ni note » (ligne 121)** ne vérifie l'absence de note qu'avant la création. Mutation « toute création note » : 15/15 verts. Il faut répéter l'assertion après `remplirEtCreer`.
+- **(c) « rien n est écrit pour lui » pour un membre (ligne 159)** est devenu creux : l'affichage ne note plus rien pour personne. La protection réelle reste l'assertion `bienvenue.hidden`.
+
+**3. MINEUR — clic du milieu ou « ouvrir dans un nouvel onglet » : la note n'est pas tentée ; Ctrl/Cmd+clic est détourné**
+- **Où :** `pages/logement-nouveau.html:398-402`.
+- **Clic du milieu :** il déclenche `auxclick`, pas `click`. Même chose pour le menu contextuel et l'appui long au téléphone. Le nouvel onglet ouvre `/pages/aujourdhui` sans note.
+- **Conséquence bornée :** l'onglet d'origine reste sur l'accueil, et l'accueil revient une fois sur chaque autre navigateur. Si l'hôte est arrivé par l'ancienne adresse `/pages/onboarding` (pas de marque locale), le nouvel onglet est renvoyé une fois sur l'accueil.
+- **Ctrl/Cmd/Maj+clic :** `preventDefault` annule l'ouverture dans un nouvel onglet et navigue dans l'onglet courant.
+- **Correction :** si `e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey`, appeler `noterAccueil()` sans `preventDefault` ni navigation (la page reste ouverte, la requête aboutit). Ajouter un écouteur `auxclick` (`button === 1`) qui appelle `noterAccueil()`.
+
+**4. MINEUR (existait déjà, non aggravé) — « Plus tard » pendant une création n'est pas ignoré**
+- **Où :** `pages/logement-nouveau.html:398-402`.
+- **Scénario :** l'hôte clique « Créer ». Pendant l'appel au serveur, ou pendant les 1,2 s de confirmation, il touche « Plus tard ». La note répond vite et la page part vers `/pages/aujourdhui`. Le logement est créé, mais l'hôte ne voit jamais sa fiche ouverte sur « Relier ».
+- Avant le correctif, le lien partait aussi tout de suite.
+- **Correction :** `e.preventDefault(); if (enVol) return` en tête du gestionnaire. La création note et navigue elle-même, et un échec remet `enVol` à `false`.
+
+**5. MINEUR — une création faite hors `?bienvenue=1` ne note pas**
+- **Où :** `pages/logement-nouveau.html:493`.
+- **Scénario :** l'hôte quitte l'accueil par « Retour » ou « Annuler » vers `/logements`. Il clique « Ajouter » sur la liste vide (`/logements/nouveau`, sans paramètre) et crée son logement : rien n'est noté. Sur le navigateur suivant, l'accueil s'affiche le temps de la lecture, puis de la note (jusqu'à 1,5 s, désormais l'une après l'autre), puis l'hôte est renvoyé.
+- La phrase de la spec « tant que l'hôte n'a ni appuyé sur « Plus tard » ni créé de logement » n'est donc vraie qu'au prix de ce passage éclair.
+- **Correction :** noter à toute création par le titulaire. Le filtre `current_step = 0` rend la note sans risque et sans effet si elle est répétée. Il faudrait alors adapter le test 2.
+
+**6. MINEUR (exactitude de la spec et des commentaires)**
+- **Spec ligne 26, décision 6 :** elle dit « une fois sur chaque appareil », mais le §3 (l. 51) et le code disent « une fois par navigateur ». La vérité est par navigateur : une fenêtre privée, la PWA iOS et l'appli Android comptent chacune à part. En navigation privée, l'accueil revient à chaque nouvelle session tant que l'hôte n'a pas choisi.
+  - Quitter par « Retour », « Annuler », le logo ou la barre de navigation ne compte pas comme un choix. À dire à Thierry.
+- **Spec lignes 70-71 (hors diff, déjà présent avant) :** « Son adresse redirige vers `/logements/nouveau` ». Or `vercel.json:302-303` redirige vers `/logements/nouveau?bienvenue=1`. De plus, cette entrée ne pose pas la marque locale : par ce chemin, l'accueil peut s'afficher deux fois sur le même navigateur.
+- **Spec lignes 116-119, budget :** la branche « déjà un logement » écrit à l'affichage, pas au choix de l'hôte. Et la lecture se refait aussi à chaque rechargement ou retour arrière.
+- **`components/auth-guard.js:311-314` (hors plage) :** le commentaire dit encore « la page d'accueil passe `current_step` a 1 des qu'elle s'affiche ». C'est devenu faux : c'est maintenant la marque locale qui empêche le renvoi tant que l'hôte n'a pas choisi.
+- **Deux autres commentaires périmés :**
+  - `pages/logement-nouveau.html:147-150` : « y envoie, UNE fois ».
+  - `tests/accueil-nouvel-hote.test.js:11-12` : « la note « accueil montré » ».
+
+**Vérifié sans constat :**
+- **Écritures :** elles ne visent que la ligne de la personne connectée (`.eq('user_id', user.id).eq('current_step', 0)`, avec `user` issu de `getUser()`). La page est réservée au compte propre (`exigerCompteProprePage`). La politique RLS est `can_write(user_id,'reglages')`. La lecture de `properties` est filtrée sur `user.id`.
+- **Membre délégué :** inchangé (`BIENVENUE` exige `estTitulaire()`, et la garde exclut `membreAilleurs`).
+- **Compte d'avant le lot avec un logement :** inchangé (noté puis renvoyé).
+- **Compte d'avant le lot à l'étape 0 sans logement :** il voit maintenant l'accueil une fois par navigateur jusqu'à son choix. C'est la conséquence directe de la décision 6, pas un écart du code.
+- **Double clic :** deux UPDATE, le second sans effet, et la même destination.
+- **Octets annoncés :** 26 706 octets, 9 553 en gzip, conformes.
+
+### 4. Fichiers cités
+- **Dans la plage :** `pages/logement-nouveau.html`, `tests/accueil-nouvel-hote.test.js`, `docs/specs/spec-accueil-nouvel-hote.md`.
+- **Lus hors plage, pour contexte :** `components/auth-guard.js`, `tests/outils/banc-page.js`, `shared/supabase.js`, `shared/cache-ecran.js`, `shared/compte-courant.js`, `vercel.json`, `migrations/2026-09-02-droits-lot1.sql`, `pages/guide.html`.
+
+### 5. Ce que j'ai exécuté
+- `node --test tests/accueil-nouvel-hote.test.js` dans l'arbre : **15/15**. À horloge décalée J+60 : **15/15**.
+- Les 11 fichiers de tests voisins (`accueil-rapide`, `aide-regles`, `aide-reperes`, `app-android`, `bascule-logements-v5`, `logement-nouveau-dom`, `logement-page-dom`, `logements-liste-dom`, `notifications-reprise-listes`, `pages-non-delegables`, `masquage-hidden`) : **445/445**.
+- **Contre-épreuves**, sur des copies `git archive` dans `/tmp/revue-accueil-3/`, jamais dans l'arbre :
+
+| copie | ce qui change | résultat |
+|---|---|---|
+| avant | page d'avant, tests d'après | 5 rouges (1, 3, 4, 6, 9), chacun pour la bonne raison ; le 9 parce que `DELAI_NOTE` est absent |
+| mut1 | `await accueillir()` | 1 rouge, seulement le test textuel 9 |
+| mut2 | la création ne note plus | 1 rouge (test 1) |
+| mut3 | « déjà un logement » ne note plus | 1 rouge (test 7) |
+| mut4 | « Plus tard » part sans attendre la note | 0 rouge |
+| mut5 | la création part sans attendre la note | 0 rouge |
+| mut6 | « Chargement… » attend la lecture des logements | 0 rouge |
+| mut6-avant | même mutation, code et tests d'avant | 1 rouge (l'ancien test 7) |
+| mut7 | toute création note | 0 rouge |
+
+- **Non vérifié en vrai navigateur :** le comportement du clic du milieu (`auxclick`) et la coupure d'un fetch en vol au départ de la page. Je les tiens du comportement connu des navigateurs, sans mesure ici.
+
+---
+
+### Suites données
+
+_(à compléter avec les correctifs)_
+
 ## Relecture sur `cc68c589` — non tracée, non comptée
 
 ⚠ **CE N'EST PAS LE TEXTE DU RAPPORT.** Le rapport rendu par l'agent n'a pas
