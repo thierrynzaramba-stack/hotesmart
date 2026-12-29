@@ -23,9 +23,11 @@ Branche `accueil-nouvel-hote`, partie de `main` `1eab6ca3`. Fil logements.
    29 décembre 2026, en recette sur staging). Mesuré ce soir-là : le lien de
    confirmation ouvert sur le téléphone a affiché l'accueil et l'a noté ; vingt
    secondes plus tard, une connexion sur un autre navigateur arrivait sur
-   « Bonjour », sans accueil. L'accueil revient donc une fois sur chaque
-   appareil, tant que l'hôte n'a ni appuyé sur « Plus tard » ni créé de
-   logement.
+   « Bonjour », sans accueil. L'accueil revient donc **une fois par
+   navigateur** (une fenêtre privée, l'appli installée et chaque appareil
+   comptent à part), tant que l'hôte n'a ni appuyé sur « Plus tard » ni créé de
+   logement. Quitter l'accueil par « Retour », « Annuler », le logo ou la barre
+   de navigation n'est pas un choix.
 
 ## 2. Ce qui se passait avant
 
@@ -49,7 +51,10 @@ latérale, proposait ensuite « Finalisez la configuration de votre compte ».
     `onboarding_state.current_step` passe à 1 : la garde ne renvoie plus
     jamais, sur aucun appareil (décision 6). L'affichage seul ne note rien :
     la garde ne renvoie qu'une fois par navigateur, donc l'accueil revient une
-    fois sur chaque appareil tant que l'hôte n'a pas choisi. La note ne s'écrit
+    fois par navigateur tant que l'hôte n'a pas choisi. Toute création d'un
+    logement par le titulaire note aussi, même hors `?bienvenue=1`. Un clic
+    qui ouvre un nouvel onglet note sans détourner l'ouverture ; « Plus tard »
+    ne fait rien pendant une création. La note ne s'écrit
     que sur un parcours jamais commencé (`current_step` à 0) et ne retient
     jamais l'hôte : un échec est journalisé, et au-delà de 1,5 s on part sans
     elle. `completed` n'est pas touché (voir §8, le bandeau d'abonnement) ;
@@ -68,7 +73,9 @@ latérale, proposait ensuite « Finalisez la configuration de votre compte ».
   principal, et l'écran s'y place une seule fois (pas à chaque relecture de la
   fiche).
 - **`pages/onboarding.html` est supprimée.** Son adresse redirige vers
-  `/logements/nouveau` (`vercel.json`). Ses deux liens restants (calendrier vide,
+  `/logements/nouveau?bienvenue=1` (`vercel.json`) ; ce chemin ne pose pas la
+  marque locale de la garde, donc l'accueil peut s'y montrer une fois de plus
+  sur le même navigateur. Ses deux liens restants (calendrier vide,
   ancienne page des biens) mènent à `/logements/nouveau`.
 - **Le bandeau des anciennes pages** ne propose plus « Finalisez la
   configuration » : il menait à la page supprimée. La proposition d'abonnement
@@ -103,7 +110,7 @@ migration.
 
    | | avant | après | gzip avant → après |
    |---|---|---|---|
-   | `pages/logement-nouveau.html` | 22 197 | 26 706 | 8 004 → 9 553 |
+   | `pages/logement-nouveau.html` | 22 197 | 27 661 | 8 004 → 9 895 |
    | `pages/logement.html` | 59 380 | 60 778 | 19 346 → 19 873 |
    | `shared/logement-fiche.js` | 80 332 | 81 354 | 26 118 → 26 495 |
    | `shared/logement-nouveau.js` | 7 543 | 8 232 | 3 281 → 3 614 |
@@ -114,9 +121,10 @@ migration.
 
 6. Lecture tronquée : sans objet.
 7. Budget : une lecture Supabase de plus (`properties` limité à une ligne),
-   **après** le premier affichage, à chaque accueil montré (une fois par
-   appareil avant le choix de l'hôte) ; une écriture (la note) **une fois dans
-   la vie d'un compte**, au choix de l'hôte ; la fiche, rien.
+   **après** le premier affichage, à chaque affichage de l'accueil (rechargement
+   et retour arrière compris) ; une écriture (la note) au choix de l'hôte, ou à
+   l'affichage pour un compte qui a déjà un logement, et à chaque création d'un
+   logement par le titulaire (sans effet hors étape 0) ; la fiche, rien.
 8. Mesure avant / après : à la recette, sur staging.
 
 ## 6. Mobile
@@ -208,3 +216,16 @@ redirection de l'ancienne adresse, la fiche qui ne tombe plus en panne sur un
 défilement qui lève. Les tests de destination et du défilement unique restent
 verts contre lui : le comportement y était déjà juste, ils renforcent la
 couverture (constats 3 et 5).
+
+**Review 3, la deuxième et dernière comptée** — sur le correctif né de la
+recette du 29 décembre 2026 (décision 6), plage
+`fb7631c240dcbf81a9b2709bcdccf3fb3fc02f7f..e4db2e132e3cea775e3697ece35ef25c936440fe`,
+HEAD lu `e4db2e132e3cea775e3697ece35ef25c936440fe` (déclarés par l'agent).
+Rapport recopié mot pour mot dans la trace. **0 constat de sécurité, 1 défaut
+(un test), 5 mineurs** : tous corrigés sans nouvelle review — tests qui
+mesurent ce qu'ils annoncent (premier affichage sans attendre la lecture,
+départ qui attend la note), clic modifié et clic du milieu, « Plus tard »
+ignoré pendant une création, note à toute création par le titulaire,
+exactitude de la spec et des commentaires. Détail, contre-épreuve et
+mutations : la trace.
+

@@ -145,9 +145,10 @@
   </div>
 
   <!-- ⚠ L'ACCUEIL D'UN NOUVEL HÔTE (`?bienvenue=1`) : la garde d'authentification
-       y envoie, UNE fois, l'hôte qui vient de s'inscrire (décisions de Thierry
-       du 21 décembre 2026, spec-accueil-nouvel-hote.md). « Plus tard » mène à
-       l'accueil, et le parcours ne revient pas. -->
+       y envoie l'hôte qui vient de s'inscrire, une fois par navigateur, tant
+       qu'il n'a pas choisi (décisions de Thierry des 21 et 29 décembre 2026,
+       spec-accueil-nouvel-hote.md). « Plus tard » mène à l'accueil, et le
+       parcours ne revient plus. -->
   <section class="card nou-bienvenue" data-bind="bienvenue" hidden>
     <h2 class="h3" data-i18n="nouveau.bienvenue_titre"></h2>
     <p data-i18n="nouveau.bienvenue_texte"></p>
@@ -395,11 +396,20 @@ function noterAccueil () {
 const BIENVENUE = new URLSearchParams(location.search).get('bienvenue') === '1' && estTitulaire()
 if (BIENVENUE) {
   $('[data-bind="bienvenue"]').hidden = false
-  $('[data-bind="plus-tard"]').addEventListener('click', async (e) => {
+  const lienPlusTard = $('[data-bind="plus-tard"]')
+  lienPlusTard.addEventListener('click', async (e) => {
+    // ⚠ UN CLIC MODIFIÉ OUVRE UN NOUVEL ONGLET : on le laisse faire, et on note
+    // (review 3, constat 3). Le détourner naviguerait dans l'onglet courant.
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) { noterAccueil(); return }
     e.preventDefault()
+    // ⚠ PENDANT UNE CRÉATION, « PLUS TARD » NE FAIT RIEN (review 3, constat 4) :
+    // la création note et part elle-même vers la fiche ouverte sur « Relier ».
+    if (enVol) return
     await noterAccueil()
-    window.location.href = '/pages/aujourdhui'
+    if (!enVol) window.location.href = '/pages/aujourdhui'
   })
+  // Le clic du milieu ne déclenche pas `click` : la note part quand même.
+  lienPlusTard.addEventListener('auxclick', (e) => { if (e.button === 1) noterAccueil() })
   accueillir()
 }
 async function accueillir () {
@@ -489,8 +499,11 @@ form.addEventListener('submit', async (e) => {
     const suite = suiteApresCreation({ bienvenue: BIENVENUE, id: r && r.property && r.property.id })
     direMessage(t(suite === '/logements' ? 'nouveau.cree' : 'nouveau.cree_relier'), false)
     // Le premier logement est un choix de l'hôte : l'accueil est noté, pendant
-    // que la confirmation se lit.
-    const noter = BIENVENUE ? noterAccueil() : Promise.resolve()
+    // que la confirmation se lit — même hors `?bienvenue=1` (review 3,
+    // constat 5 : l'hôte qui a quitté l'accueil puis créé depuis la liste).
+    // Le filtre `current_step = 0` rend la note sans effet pour un compte
+    // déjà avancé.
+    const noter = estTitulaire() ? noterAccueil() : Promise.resolve()
     // La redirection laisse le temps de LIRE la confirmation : une bascule
     // immédiate fait douter que quelque chose ait été enregistré.
     setTimeout(async () => { await noter; window.location.href = suite }, 1200)

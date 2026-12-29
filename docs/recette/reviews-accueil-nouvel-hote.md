@@ -307,7 +307,28 @@ Le code fait ce qu'il annonce. Aucun chemin ne bloque l'hôte : la note ne peut 
 
 ### Suites données
 
-_(à compléter avec les correctifs)_
+0 constat de sécurité : corrigés sans nouvelle review (et c'était la dernière
+review comptée du lot).
+
+| # | constat | suite |
+|---|---|---|
+| 1 | le premier affichage n'est plus protégé contre l'attente de la lecture des logements | **corrigé (test)** : option `biensEnSuspens`, test « le premier affichage n'attend pas la lecture des logements » (chargement masqué, formulaire visible, « Plus tard » part) |
+| 2a | le départ n'attend pas forcément la note | **corrigé (tests)** : note qui répond en 300 ms (rien à 100 ms, départ après) ; note sans réponse (rien à 1 s, départ à 1,8 s ; création : rien à 1,3 s, départ après) |
+| 2b | « sans `?bienvenue=1` … ni note » ne vérifiait qu'avant la création | **corrigé** avec le constat 5 : le test vérifie la note après la création |
+| 2c | « rien n'est écrit pour lui » (membre) devenu creux | **corrigé (test)** : les vraies protections assertées (refus affiché, formulaire masqué, aucune lecture) |
+| 3 | clic modifié détourné, clic du milieu sans note | **corrigé** : clic modifié → note, ouverture non détournée ; `auxclick` (bouton du milieu) → note. Test |
+| 4 | « Plus tard » pendant une création | **corrigé** : ignoré pendant une création. Test |
+| 5 | création hors `?bienvenue=1` sans note | **corrigé** : toute création par le titulaire note (sans effet hors étape 0). Test |
+| 6 | spec et commentaires | **corrigé** : « une fois par navigateur » (décision 6, §3), redirection `?bienvenue=1` et marque locale, budget, commentaire de la garde, de la page et du test |
+
+**Contre-épreuve** (`git archive e4db2e13`, tests nouveaux copiés) : rouges —
+constats 3, 4, 5. **Mutations** sur une copie de la tête : « Plus tard » sans
+attendre la note → 2 rouges ; création sans attendre la note → 1 rouge ;
+« Chargement… » après la lecture des logements → 1 rouge.
+
+**À dire à Thierry** (constat 6) : quitter l'accueil par « Retour »,
+« Annuler », le logo ou la barre de navigation n'est pas un choix — l'accueil
+reviendra une fois sur le navigateur suivant.
 
 ## Relecture sur `cc68c589` — non tracée, non comptée
 
