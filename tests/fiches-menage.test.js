@@ -856,13 +856,14 @@ test('PAGE MÉNAGES : le bouton « Fiches », son volet, lu À L’OUVERTURE seu
   assert.ok(!/window\.confirm|confirm\(/.test(code.match(/function brancherFiches[\s\S]*?\n\}/)[0]), 'jamais window.confirm')
 })
 
-test('APP DE LA PRESTATAIRE : deux portes vers la fiche, une vue avec son retour, rien gardé en aperçu', () => {
+test('APP DE LA PRESTATAIRE : deux portes vers la fiche, une FENÊTRE avec son « Fermer » (lot 3c), rien gardé en aperçu', () => {
   const p = lire('apps', 'menages', 'public.html')
   const code = sansCommentaires(p)
-  assert.match(p, /<section id="fiche-vue"/)
-  assert.match(p, /id="fiche-retour"/)
-  assert.ok((code.match(/data-fiche-bien="\$\{echapper\(/g) || []).length >= 2, 'la carte « Fiches des logements » ET la fiche d’un ménage')
-  assert.match(p, /id="carte-fiches"/)
+  assert.match(p, /<div class="fiche-fenetre" id="fiche-vue" style="display:none" role="dialog" aria-modal="true" aria-labelledby="fiche-titre">/)
+  assert.match(p, /id="fiche-retour" aria-label="Fermer la fiche"/)
+  assert.ok((code.match(/data-fiche-bien="\$\{echapper\(/g) || []).length >= 2, 'la carte « Mes logements » ET la fiche d’un ménage')
+  assert.doesNotMatch(p, /id="carte-fiches"/, 'une seule carte : « Mes logements »')
+  assert.match(p, /<div class="filter-title">Mes logements<\/div>/)
   assert.ok(code.includes('action=fiche&bien='), 'la lecture')
   const garder = code.match(/function garderFiche \(bien, fiche\) \{[\s\S]*?\n {2}\}/)[0]
   assert.match(garder, /if \(APERCU\) return/)

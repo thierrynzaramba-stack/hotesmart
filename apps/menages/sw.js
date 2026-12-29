@@ -42,7 +42,7 @@
 // ⚠ REBUMPE LE 28 DECEMBRE 2026 (fiches ménage, lot 3b : les blocs périodiques) :
 // une ancienne coquille hors ligne ne montrerait ni « À faire aussi » ni l'étape
 // « Blocs périodiques » du « Fait » — le bloc reviendrait, noté « pas fait ».
-const CACHE_VERSION = 'hotesmart-clean-v13-periodiques';
+const CACHE_VERSION = 'hotesmart-clean-v14-fiche-fenetre';
 // ⚠ LES PHOTOS DES FICHES MÉNAGE (spec fiches-menage §3.3) vivent dans leur
 // PROPRE cache, rempli par la page pour la lecture hors ligne. Il survit aux
 // versions de la coquille : une mise à jour de l'app ne doit pas effacer ce
