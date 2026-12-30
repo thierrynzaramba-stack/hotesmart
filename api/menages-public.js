@@ -2192,7 +2192,7 @@ async function ficheDuLogement (req, res, token) {
 
   const r = await fiche.lireFiche(supabase, { userId: pt.user_id, propertyId: bien })
   if (r.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
-  return res.status(200).json({ ok: true, bien, nom: b.nom, rubriques: r.rubriques })
+  return res.status(200).json({ ok: true, bien, nom: b.nom, rubriques: r.rubriques, blocs: r.blocs })
 }
 
 async function avisDeLaPrestataire (req, res, token) {

@@ -36,7 +36,10 @@
 // ménage) : `public.html` porte l'étape « Contrôle » du « Fait » ; une ancienne
 // coquille hors ligne enverrait « Marquer fait » sans le contrôle, que le
 // serveur refuse désormais (409).
-const CACHE_VERSION = 'hotesmart-clean-v11-controle';
+// ⚠ REBUMPE LE 28 DECEMBRE 2026 (fiches ménage, lot 3a : les blocs ajoutés par
+// l'hôte) : une ancienne coquille hors ligne ne montrerait que les quatre blocs
+// fixes, et l'étape « Contrôle » d'un bloc ajouté s'afficherait sans titre.
+const CACHE_VERSION = 'hotesmart-clean-v12-blocs';
 // ⚠ LES PHOTOS DES FICHES MÉNAGE (spec fiches-menage §3.3) vivent dans leur
 // PROPRE cache, rempli par la page pour la lecture hors ligne. Il survit aux
 // versions de la coquille : une mise à jour de l'app ne doit pas effacer ce

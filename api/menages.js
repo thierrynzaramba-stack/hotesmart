@@ -923,10 +923,12 @@ async function fichePrestataire (req, res, garde, userId, profilId) {
 // Le texte d'introduction d'un bloc, puis les ÉTAPES (décision D13 de Thierry,
 // 23 décembre 2026 : texte de l'action, photo facultative).
 const ACTIONS_FICHE = ['fiche_texte', 'fiche_etape_ajouter', 'fiche_etape_texte',
-  'fiche_etape_photo', 'fiche_etape_photo_retirer', 'fiche_etape_retirer', 'fiche_etape_deplacer']
+  'fiche_etape_photo', 'fiche_etape_photo_retirer', 'fiche_etape_retirer', 'fiche_etape_deplacer',
+  'fiche_bloc_ajouter', 'fiche_bloc_renommer', 'fiche_bloc_deplacer', 'fiche_bloc_supprimer']
 const STATUT_REFUS_FICHE = {
   rubrique: 400, texte_trop_long: 400, texte_vide: 400, type: 400, taille: 413,
-  trop_d_etapes: 409, etape: 400, sens: 400, introuvable: 404, conflit: 409, bien: 404
+  trop_d_etapes: 409, etape: 400, sens: 400, introuvable: 404, conflit: 409, bien: 404,
+  titre_vide: 400, titre_trop_long: 400, trop_de_blocs: 409, bloc_introuvable: 404
 }
 const MESSAGE_REFUS_FICHE = {
   rubrique: 'Rubrique inconnue',
@@ -939,7 +941,11 @@ const MESSAGE_REFUS_FICHE = {
   sens: 'Sens invalide',
   introuvable: 'Étape introuvable',
   conflit: 'L’étape a changé entre-temps : rechargez la fiche',
-  bien: 'Logement introuvable'
+  bien: 'Logement introuvable',
+  titre_vide: 'Un bloc a besoin d’un titre',
+  titre_trop_long: `Titre trop long (${fiche.TITRE_BLOC_MAX} caractères au plus)`,
+  trop_de_blocs: `${fiche.BLOCS_MAX} blocs ajoutés au plus par logement`,
+  bloc_introuvable: 'Ce bloc a été supprimé : rouvrez la fiche'
 }
 function repondreFiche (res, r, corps) {
   if (r.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
@@ -980,7 +986,7 @@ async function lireFicheHote (req, res) {
     controle.lireControle(supabase, { userId: g.userId, propertyId: g.ref })
       .catch(() => ({ panne: true }))
   ])
-  return repondreFiche(res, r, { ok: true, bien: g.ref, rubriques: r.rubriques, controle: c.ok ? c.blocs : null })
+  return repondreFiche(res, r, { ok: true, bien: g.ref, rubriques: r.rubriques, blocs: r.blocs, controle: c.ok ? c.blocs : null })
 }
 
 // La photo arrive comme la page l'envoie : une adresse `data:image/jpeg;base64,`
@@ -998,6 +1004,31 @@ async function ecrireFiche (req, res, action) {
   if (!g) return
   const base = { userId: g.userId, propertyId: g.ref, par: g.appelant }
   const etapeId = corps.etape_id
+  // ─── Les blocs ajoutés (lot 3a, spec §5.5) ───
+  if (action === 'fiche_bloc_ajouter') {
+    const r = await fiche.ajouterBloc(supabase, { ...base, titre: corps.titre })
+    return repondreFiche(res, r, { ok: true, bloc: r.bloc })
+  }
+  if (action === 'fiche_bloc_renommer') {
+    const r = await fiche.renommerBloc(supabase, { ...base, rubrique: corps.rubrique, titre: corps.titre })
+    return repondreFiche(res, r, { ok: true, titre: r.titre })
+  }
+  if (action === 'fiche_bloc_deplacer') {
+    const r = await fiche.deplacerBloc(supabase, { ...base, rubrique: corps.rubrique, sens: corps.sens })
+    return repondreFiche(res, r, { ok: true, ordre: r.ordre })
+  }
+  if (action === 'fiche_bloc_supprimer') {
+    // Le bloc est MARQUÉ d'abord (plus rien n'en est servi), son contrôle
+    // ensuite. Un échec du second laisse des lignes que personne ne lit : il
+    // est journalisé, le geste de l'hôte reste fait.
+    const r = await fiche.supprimerBloc(supabase, { ...base, rubrique: corps.rubrique })
+    if (r.ok) {
+      const c = await controle.oublierBloc(supabase, { ...base, rubrique: corps.rubrique })
+        .catch(e => ({ panne: true, e }))
+      if (!c.ok) console.error('[menages] bloc supprimé : contrôle resté', corps.rubrique)
+    }
+    return repondreFiche(res, r, { ok: true })
+  }
   if (action === 'fiche_texte') {
     const r = await fiche.ecrireTexte(supabase, { ...base, rubrique: corps.rubrique, texte: corps.texte })
     return repondreFiche(res, r, { ok: true, texte: r.texte, maj_le: r.maj_le })
@@ -1043,7 +1074,7 @@ const ACTIONS_CONTROLE = ['controle_frequence', 'controle_etape', 'controle_poin
 const STATUT_REFUS_CONTROLE = {
   rubrique: 400, frequence: 400, forme: 400, etape: 400, point: 400, libelle_vide: 400,
   libelle_trop_long: 400, modele: 400, type: 400, taille: 413, trop_de_points: 409,
-  introuvable: 404, conflit: 409, sens: 400, menage: 400, bien: 404
+  introuvable: 404, conflit: 409, sens: 400, menage: 400, bien: 404, bloc_introuvable: 404
 }
 const MESSAGE_REFUS_CONTROLE = {
   rubrique: 'Rubrique inconnue',
@@ -1061,7 +1092,8 @@ const MESSAGE_REFUS_CONTROLE = {
   conflit: 'Le point a changé entre-temps : rechargez la fiche',
   sens: 'Sens invalide',
   menage: 'Ménage invalide',
-  bien: 'Logement introuvable'
+  bien: 'Logement introuvable',
+  bloc_introuvable: 'Ce bloc a été supprimé : rouvrez la fiche'
 }
 function repondreControle (res, r, corps) {
   if (r.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })

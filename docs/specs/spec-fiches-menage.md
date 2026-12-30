@@ -597,6 +597,84 @@ par logement, **60 caractères** pour leur titre.
 Le rattachement d'un bloc à un ménage et la création d'un ménage « À part »
 sont faits par le **cron quotidien**, en un seul writer.
 
+### 5.5 Découpage en deux remises (décidé au codage, 28 décembre 2026)
+
+Le lot 3 se remet en deux fois au chef de file, chacune avec ses six éléments :
+
+- **3a — les blocs ajoutés.** L'hôte ajoute, renomme, déplace et supprime un
+  bloc (« Vitres », « Four ») ; il se remplit comme les quatre blocs fixes
+  (introduction, étapes, photos, volet « Contrôle »). Utile seul : un bloc
+  ajouté et non périodique figure dans tous les ménages, comme un bloc fixe.
+- **3b — la périodicité** (§5.1 à §5.4 pour le reste) : volet
+  « Périodicité », cron, étape « Blocs périodiques » au « Fait », ménages
+  « À part », fiche du ménage.
+
+Règles techniques de 3a :
+
+- **L'identifiant d'un bloc ajouté est `bloc-<uuid>`**, rangé dans la colonne
+  `rubrique` des tables des lots 1 et 2 : une seule forme partout, et les
+  writers existants (texte, étapes, photos, contrôle) servent tels quels. Les
+  six contraintes `rubrique in (…)` s'élargissent à ce motif, en base.
+- **Un bloc ajouté n'existe que s'il est dans `menage_fiche_blocs`** pour ce
+  compte et ce logement : tout writer qui reçoit un `bloc-…` le relit avant
+  d'écrire. Le motif seul ne suffit pas.
+- **Supprimer un bloc emporte tout ce qui lui appartient** — introduction,
+  étapes et leurs photos, réglage et lignes de contrôle et leurs modèles —
+  mais **garde l'historique** : les tirages et les réponses déjà rendues
+  restent. Le bloc est **marqué supprimé** (`supprime_le`), pas effacé : son
+  titre reste lisible dans la fiche d'un ménage passé, et il ne compte plus
+  dans les huit.
+- Huit blocs ajoutés au plus par logement, tenu en base ; titre de 1 à 60
+  caractères. Les blocs ajoutés suivent les quatre blocs fixes, dans l'ordre
+  choisi par l'hôte.
+
+**Le titre dans l'historique (décision de Thierry du 28 décembre 2026,
+review 1 C9).** Le titre d'un bloc ajouté est COPIÉ au rendu du contrôle
+(`controle_tirages.titre`), comme le libellé des lignes au lot 2 : renommer
+le bloc ensuite ne réétiquette pas les contrôles déjà rendus. Un contrôle
+pas encore rendu suit le titre courant ; un bloc fixe ne copie rien (son
+titre est traduit).
+
+### 5.6 Case performance (lot 3)
+
+1. **Un écran = un endpoint** : les blocs ajoutés arrivent dans la lecture de
+   la fiche déjà existante (`/api/menages?action=fiche`, et la fiche servie
+   avec le planning de la prestataire) — aucun appel nouveau.
+2. **Donnée non urgente** : sans objet en 3a. En 3b, la « prochaine échéance »
+   est un calcul sur une ligne (dernière fois + intervalle), fait à la
+   lecture ; le rattachement aux ménages est fait par le cron quotidien.
+3. **Cache navigateur** : la fiche de la prestataire garde ses blocs ajoutés
+   dans le même stockage que la fiche (`menages-fiches-v1`), effacé comme elle.
+4. **`private, no-store`** : les endpoints existants le posent déjà.
+5. **Statiques versionnés** : le service worker de la prestataire change de
+   version en 3a (ses blocs ajoutés).
+6. **Lectures bornées** : `menage_fiche_blocs` a huit lignes au plus par
+   logement ; la lecture de la fiche est bornée au logement.
+7. **Budget** : la table des blocs est lue en parallèle des autres lectures,
+   aucune n'est mise en série — le temps de réponse ne bouge pas.
+8. **Mesure avant / après (3a, 28 décembre 2026)** — comptée sur la base en
+   mémoire de `tests/outils/base-memoire.js`, code d'avant (`3716c104`) contre
+   le lot, logement sans bloc ajouté :
+
+   | lecture | appels | requêtes avant → après | octets avant → après |
+   |---|---|---|---|
+   | volet Fiche de l'hôte (fiche + réglages du contrôle) | 1 → 1 | 4 → 6 | 494 → 505 |
+   | fiche servie à la prestataire | 1 → 1 | 2 → 3 | — |
+   | tirage du contrôle, 10 ménages | 0 → 0 | 5 → 6 | — |
+
+   Le volet de l'hôte lit la table des blocs **deux fois** (la fiche et le
+   contrôle, chacun la sienne), en parallèle : une table de huit lignes au
+   plus par logement, choisie plutôt qu'une lecture en série qui ajouterait
+   un aller-retour. `lignesDuControle` et `lireReponses` ne lisent les titres
+   des blocs que si un bloc ajouté est en jeu. Les octets d'un logement avec
+   blocs ajoutés croissent avec leur contenu, comme pour les blocs fixes.
+   Avec des blocs ajoutés (review 1, constats 4, 6 et 8) : un ménage porte
+   jusqu'à 12 tirages, donc les lectures des tirages sont **paginées** ; les
+   titres se lisent **par identifiants** (jamais tout l'historique des blocs
+   supprimés) ; et le dernier contrôle de chaque bloc en fréquence de jours se
+   lit **en parallèle** pour un même ménage, au lieu de 12 allers-retours en
+   série.
+
 ---
 
 ## 5 bis. Lot 4 — Le relevé d'heures
