@@ -39,6 +39,25 @@
       "cle": "bloc"
     },
     {
+      "id": "menages.fiche-controle-frequence",
+      "libelle": "la liste « Fréquence » du volet Contrôle d'un bloc de la fiche (jamais, à chaque ménage, 1 sur 2…)",
+      "cle": "bloc"
+    },
+    {
+      "id": "menages.fiche-controle-ligne",
+      "libelle": "la liste à côté d'une étape, dans le volet Contrôle d'un bloc : Pas contrôlée, À cocher ou Photo",
+      "cle": "bloc"
+    },
+    {
+      "id": "menages.fiche-controle-ajouter-point",
+      "libelle": "le bouton « Ajouter un point de contrôle », en bas du volet Contrôle d'un bloc",
+      "cle": "bloc"
+    },
+    {
+      "id": "menages.controle-menage",
+      "libelle": "la section « Contrôle de fin de ménage » de la fiche d'un ménage : les cases cochées et les photos de la prestataire"
+    },
+    {
       "id": "menages.bouton-ajouter-menage",
       "libelle": "le bouton « Ajouter un ménage », en haut de la page"
     },

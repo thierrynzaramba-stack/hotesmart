@@ -1286,6 +1286,33 @@ body.men-volet-ouvert { overflow: hidden; }
 .men-fb__quitter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--ink); border-radius: var(--radius-tile); background: var(--surface-2); font-size: var(--fs-small); font-weight: var(--fw-semibold); }
 .men-fb__quitter > span { flex: 1 1 100%; }
 .men-fb__danger { color: var(--danger); border-color: var(--danger); }
+/* ── Le contrôle de fin de ménage (lot 2 du chantier fiches ménage) ──────────
+   Le volet « Contrôle » d'un bloc, sous ses étapes : séparé d'un filet, il règle
+   ce que la prestataire coche ou photographie au « Fait ». */
+.men-fb__ctl { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.men-fb__ctl-indispo { margin: 0; color: var(--amber-text); }
+.men-fb__ctl-freq { display: flex; flex-direction: column; gap: 4px; }
+.men-fb__ctl-freq select, .men-fb__forme { min-height: 40px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius-tile); font: inherit; font-size: var(--fs-small); background: var(--surface); color: var(--ink); }
+.men-fb__ctl-freq select { min-height: 44px; font-weight: var(--fw-semibold); }
+.men-fb__ctl-lignes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.men-fb__ctl-ligne { display: flex; align-items: center; gap: 8px; }
+.men-fb__ctl-texte { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-small); }
+/* La marque du planning, dans l'angle opposé à l'encoche « Vu ». */
+.men-mk__ctl { position: absolute; bottom: -5px; inset-inline-start: -6px; width: 16px; height: 16px; border-radius: var(--radius-pill); display: flex; align-items: center; justify-content: center; background: var(--info); color: var(--surface); box-shadow: 0 0 0 2px var(--surface); }
+.men-mk__ctl .icon { width: 10px; height: 10px; }
+.men-mk__ctl--attendu { background: var(--surface-2); color: var(--muted); box-shadow: 0 0 0 2px var(--surface), inset 0 0 0 1px var(--line); }
+.men-mk__ctl--alerte { background: var(--danger); }
+/* La section « Contrôle de fin de ménage » de la fiche d'un ménage. */
+.men-ctl__bloc + .men-ctl__bloc { margin-top: 10px; }
+.men-ctl__titre { margin: 0 0 6px; font-size: var(--fs-small); }
+.men-ctl__lignes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.men-ctl__ligne { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-small); }
+.men-ctl__ligne > .icon { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--ok); }
+.men-ctl__ligne.is-pas-fait > .icon, .men-ctl__ligne.is-pas-fait b { color: var(--danger); }
+.men-ctl__texte { flex: 1; min-width: 0; }
+.men-ctl__pourquoi { display: block; color: var(--muted); }
+.men-ctl__photo { flex: none; display: block; width: 96px; aspect-ratio: 4 / 3; border-radius: var(--radius-tile); overflow: hidden; background: var(--surface-2); }
+.men-ctl__photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 /* ⚠ C'EST UN <button>, PAS UN LIEN (il ouvre une fenêtre, il ne navigue pas) —
    et un bouton arrive avec SES défauts de navigateur : bordure, fond gris,
    largeur au contenu, police système, texte centré. Sans ces remises à zéro,

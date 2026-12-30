@@ -19,6 +19,7 @@ const souffler = async (n = 30) => { for (let i = 0; i < n; i++) await new Promi
 const EA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const EB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const E_NEUVE = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+const P_NEUF = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
 const FICHE = { ok: true, bien: LA_BULLE, rubriques: {
   acces: { texte: 'Porte vitrée à droite', maj_le: '2026-12-20T10:00:00Z', etapes: [
     { id: EA, texte: 'La boîte à clés est à gauche', photo: { id: 'f1', url: 'https://s/1' } },
@@ -55,6 +56,10 @@ function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServe
       if (i >= 0 && j >= 0 && j < ids.length) [ids[i], ids[j]] = [ids[j], ids[i]]
       return { ok: true, ordre: ids }
     }
+    // Lot 2 : les gestes du volet « Contrôle » (lib/cleaning/controle.js).
+    if (c.action === 'controle_frequence') return { ok: true, frequence: c.frequence }
+    if (c.action === 'controle_etape') return { ok: true, forme: c.forme }
+    if (c.action === 'controle_point_ajouter') return { ok: true, point: { id: P_NEUF, libelle: String(c.libelle).trim(), forme: c.forme, modele: c.data ? PHOTO_NEUVE : null } }
     return { ok: true }
   }
   const fiche = {
@@ -74,7 +79,7 @@ function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServe
       if (lectureRefusee) return { ok: false, status: 403, json: async () => ({ error: 'Logement hors de votre périmètre' }) }
       return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(ficheServeur)) }
     }
-    if (String(url) === '/api/menages' && corps && String(corps.action || '').startsWith('fiche_')) {
+    if (String(url) === '/api/menages' && corps && /^(fiche|controle)_/.test(String(corps.action || ''))) {
       // Une réponse RETENUE : le test décide quand elle arrive (et si elle échoue).
       if (ecritureRetenue) await ecritureRetenue.promesse
       if (ecrituresEnPanne) return { ok: false, status: 503, json: async () => ({ error: 'x' }) }
@@ -160,7 +165,8 @@ function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServe
     .replace(/^\s*import\s+[\s\S]*?from\s*'[^']*'\s*$/gm, '')
     .replace(/^\s*init\(\)[\s\S]*?$/gm, '')
   src += `
-    globalThis.__c = { etat, fiches, ouvrirFiches, fermerFiches, brancherFiches, renderFiches }
+    globalThis.__c = { etat, fiches, ouvrirFiches, fermerFiches, brancherFiches, renderFiches,
+                       coucheControle, etatControle, htmlControleMenage, cleControle }
   `
   w.eval(`(async () => {${src}})()`)
   return { w, appels, fiche, equipe, __c: () => w.__c }
@@ -572,4 +578,156 @@ test('LE REPÈRE « photo » DÉSIGNE UN SEUL ÉLÉMENT PAR BLOC : la carte de n
   await cliquer(ctx.d.querySelector('[data-fb-nouvelle-ouvrir="acces"]'))
   const r = [...ctx.d.querySelectorAll('[data-aide="menages.fiche-ajouter-photo"]')]
   assert.deepEqual(r.map(e => [e.dataset.fbNouvellePhoto, e.dataset.aideCle]), [['acces', 'acces']])
+})
+
+// ─── Lot 2 : le volet « Contrôle » de chaque bloc (spec fiches ménage §4.1) ──
+const P1 = '12121212-1212-4121-8121-121212121212'
+const avecControle = (controle) => ({ ...JSON.parse(JSON.stringify(FICHE)), controle })
+const CONTROLE = {
+  acces: { frequence: 'semaine', etapes: { [EA]: 'photo' }, points: [{ id: P1, libelle: 'Boîte à clés refermée', forme: 'case', modele: null }] },
+  deroule: { frequence: 'jamais', etapes: {}, points: [] },
+  equipements: { frequence: 'jamais', etapes: {}, points: [] },
+  mise_en_place: { frequence: 'jamais', etapes: {}, points: [] }
+}
+const sel = (ctx, s) => ctx.d.querySelector(s)
+const choisir = async (el, v) => { el.value = v; el.dispatchEvent(new el.ownerDocument.defaultView.Event('change', { bubbles: true })); await souffler() }
+
+test('CONTRÔLE · le volet de chaque bloc : la fréquence EN TOUTES LETTRES (sept choix, D16), la forme de chaque étape (D15), les points ajoutés — tels que le serveur les rend', async () => {
+  const ctx = await page({ ficheServeur: avecControle(CONTROLE) })
+  await cliquer(sel(ctx, '[data-bind="ouvrir-fiches"]'))
+  const f = sel(ctx, '[data-fb-ctl-frequence="acces"]')
+  assert.deepEqual([...f.options].map(o => o.value), ['jamais', 'chaque', 'un_sur_2', 'un_sur_3', 'jour', 'deux_jours', 'semaine'])
+  assert.equal(f.value, 'semaine')
+  assert.equal(f.getAttribute('data-aide'), 'menages.fiche-controle-frequence')
+  assert.equal(sel(ctx, `[data-fb-ctl-etape="${EA}"]`).value, 'photo')
+  assert.equal(sel(ctx, `[data-fb-ctl-etape="${EB}"]`).value, 'aucune', 'une étape sans ligne est « Pas contrôlée »')
+  assert.deepEqual([...sel(ctx, `[data-fb-ctl-etape="${EB}"]`).options].map(o => o.value), ['aucune', 'case', 'photo'])
+  assert.equal(sel(ctx, `[data-fb-point-texte="${P1}"]`).value, 'Boîte à clés refermée')
+  assert.ok(sel(ctx, '[data-fb-nouveau-point-ouvrir="acces"]'), 'on peut ajouter un point')
+})
+
+test('CONTRÔLE · la LIGNE d’un point ajouté n’est pas le point « modifié » : la classe men-fb__point (8 px, shared/ui.css) ne sert qu’à la marque vide du titre', async () => {
+  const ctx = await page({ ficheServeur: avecControle(CONTROLE) })
+  await cliquer(sel(ctx, '[data-bind="ouvrir-fiches"]'))
+  const ligne = sel(ctx, `[data-fb-point="${P1}"]`)
+  assert.ok(ligne, 'le point ajouté est rendu')
+  assert.ok(!ligne.classList.contains('men-fb__point'), 'la ligne ne porte pas la classe du point de 8 px : elle s’y réduisait, et ses boutons débordaient')
+  for (const e of ctx.d.querySelectorAll('.men-fb__point')) assert.equal(e.children.length + e.textContent.trim().length, 0, 'men-fb__point reste une marque vide')
+  const css = fs.readFileSync(path.join(__dirname, '..', 'shared', 'ui.css'), 'utf8')
+  assert.match(css, /\.men-fb__point\s*\{[^}]*width:\s*8px/, 'la règle de 8 px est toujours là : c’est elle qui rétrécissait la ligne')
+})
+
+test('CONTRÔLE · choisir une fréquence l’ENREGISTRE AU GESTE (pas de bouton) ; un échec remet l’ancienne valeur et le dit dans le bloc', async () => {
+  let ctx = await page({ ficheServeur: avecControle(CONTROLE) })
+  await cliquer(sel(ctx, '[data-bind="ouvrir-fiches"]'))
+  await choisir(sel(ctx, '[data-fb-ctl-frequence="acces"]'), 'un_sur_2')
+  assert.deepEqual(posts(ctx).map(x => x.corps), [{ action: 'controle_frequence', rubrique: 'acces', frequence: 'un_sur_2', property_id: LA_BULLE }])
+  assert.equal(sel(ctx, '[data-fb-ctl-frequence="acces"]').value, 'un_sur_2')
+  assert.match(sel(ctx, '[data-bind="fiches-corps"]').textContent, /menages\.fiches\.ctl\.f_aide_hasard/, 'le hasard est dit en mots')
+  ctx = await page({ ficheServeur: avecControle(CONTROLE), ecrituresEnPanne: true })
+  await cliquer(sel(ctx, '[data-bind="ouvrir-fiches"]'))
+  await choisir(sel(ctx, '[data-fb-ctl-frequence="acces"]'), 'chaque')
+  assert.equal(sel(ctx, '[data-fb-ctl-frequence="acces"]').value, 'semaine', 'rien n’a changé au serveur : l’écran non plus')
+  assert.ok(sel(ctx, '.men-fb__err'))
+})
+
+test('CONTRÔLE · la forme d’une ÉTAPE part pour CETTE étape ; « Pas contrôlée » la retire du contrôle', async () => {
+  const ctx = await page({ ficheServeur: avecControle(CONTROLE) })
+  await cliquer(sel(ctx, '[data-bind="ouvrir-fiches"]'))
+  await choisir(sel(ctx, `[data-fb-ctl-etape="${EB}"]`), 'case')
+  await choisir(sel(ctx, `[data-fb-ctl-etape="${EA}"]`), 'aucune')
+  assert.deepEqual(posts(ctx).map(x => x.corps), [
+    { action: 'controle_etape', etape_id: EB, forme: 'case', property_id: LA_BULLE },
+    { action: 'controle_etape', etape_id: EA, forme: 'aucune', property_id: LA_BULLE }])
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.c.fiches.controle.acces.etapes)), { [EB]: 'case' })
+})
+
+test('CONTRÔLE · AJOUTER UN POINT : « Ajouter le point » éteint tant que le texte est vide ; le point part avec sa forme, et s’ajoute à la fin', async () => {
+  const ctx = await page({ ficheServeur: avecControle(CONTROLE) })
+  await cliquer(sel(ctx, '[data-bind="ouvrir-fiches"]'))
+  await cliquer(sel(ctx, '[data-fb-nouveau-point-ouvrir="acces"]'))
+  const valider = () => sel(ctx, '[data-fb-nouveau-point-valider="acces"]')
+  assert.equal(valider().disabled, true)
+  await taper(sel(ctx, '[data-fb-nouveau-point="acces"]'), 'Chauffage sur 17 °C')
+  assert.equal(valider().disabled, false)
+  await cliquer(valider())
+  assert.deepEqual(posts(ctx).map(x => x.corps), [{ action: 'controle_point_ajouter', rubrique: 'acces', libelle: 'Chauffage sur 17 °C', forme: 'case', property_id: LA_BULLE }])
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.c.fiches.controle.acces.points.map(p => p.id))), [P1, P_NEUF])
+  assert.equal(sel(ctx, '[data-fb-nouveau-point="acces"]'), null, 'la carte se ferme : un second toucher ne recrée pas le point')
+})
+
+test('CONTRÔLE · SANS LE DROIT D’ÉCRIRE : tout se lit, rien ne se règle — listes éteintes, aucun ajout, aucun geste parti', async () => {
+  const ctx = await page({ ficheServeur: avecControle(CONTROLE), ecrire: false })
+  await cliquer(sel(ctx, '[data-bind="ouvrir-fiches"]'))
+  assert.equal(sel(ctx, '[data-fb-ctl-frequence="acces"]').disabled, true)
+  assert.equal(sel(ctx, `[data-fb-ctl-etape="${EA}"]`).disabled, true)
+  assert.equal(sel(ctx, '[data-fb-nouveau-point-ouvrir="acces"]'), null)
+  assert.equal(sel(ctx, `[data-fb-point-suppr="${P1}"]`), null)
+  assert.equal(posts(ctx).length, 0)
+})
+
+test('CONTRÔLE · UNE PANNE N’EST PAS « JAMAIS » : un serveur qui ne sait pas lire les réglages fait dire « indisponible », sans aucune liste à régler', async () => {
+  for (const controle of [null, undefined]) {
+    const ctx = await page({ ficheServeur: avecControle(controle) })
+    await cliquer(sel(ctx, '[data-bind="ouvrir-fiches"]'))
+    assert.equal(sel(ctx, '[data-fb-ctl-frequence="acces"]'), null)
+    assert.match(sel(ctx, '.men-fb__ctl-indispo').textContent, /menages\.fiches\.ctl\.indisponible/)
+    assert.equal(sel(ctx, '[data-fb-texte="acces"]').value, 'Porte vitrée à droite', 'la fiche, elle, reste lisible')
+  }
+})
+
+test('CONTRÔLE · une fréquence réglée SANS AUCUNE LIGNE contrôlée est signalée : rien ne serait demandé à la prestataire', async () => {
+  const ctx = await page({ ficheServeur: avecControle({ ...CONTROLE, deroule: { frequence: 'chaque', etapes: {}, points: [] } }) })
+  await cliquer(sel(ctx, '[data-bind="ouvrir-fiches"]'))
+  const acces = sel(ctx, '[data-fb-ctl-frequence="acces"]').closest('.men-fb__ctl')
+  assert.doesNotMatch(acces.textContent, /menages\.fiches\.ctl\.aucune_ligne/)
+  // Un bloc ouvert à la fois : ouvrir le Déroulé replie Accès.
+  await cliquer(sel(ctx, '[data-fb-ouvrir="deroule"]'))
+  const deroule = sel(ctx, '[data-fb-ctl-frequence="deroule"]').closest('.men-fb__ctl')
+  assert.match(deroule.textContent, /menages\.fiches\.ctl\.aucune_ligne/)
+})
+
+// ─── Lot 2 : ce que l'hôte voit d'un contrôle rendu (spec §4.4) ─────────────
+test('CONTRÔLE · LA MARQUE DU PLANNING : attendu, fait, ou « Pas fait » en couleur d’alerte — et toujours dit en mots au survol (jamais la couleur seule)', async () => {
+  const { c, w } = await page()
+  const el = (m) => { const d = w.document.createElement('div'); d.innerHTML = c.coucheControle(m); return d.firstElementChild }
+  assert.equal(c.coucheControle({}), '', 'pas de contrôle demandé : pas de marque')
+  const a = el({ controle: { etat: 'attendu', pasFait: 0 } })
+  assert.ok(a.classList.contains('men-mk__ctl--attendu'))
+  assert.equal(a.getAttribute('title'), 'menages.controle.tt_attendu')
+  const f = el({ controle: { etat: 'fait', pasFait: 0 } })
+  assert.deepEqual([...f.classList], ['men-mk__ctl'])
+  assert.equal(f.getAttribute('title'), 'menages.controle.tt_fait')
+  const p = el({ controle: { etat: 'fait', pasFait: 2 } })
+  assert.ok(p.classList.contains('men-mk__ctl--alerte'))
+  assert.equal(p.getAttribute('title'), 'menages.controle.tt_pas_fait {"n":2}')
+})
+
+test('CONTRÔLE · LA FICHE DU MÉNAGE : chaque ligne avec sa réponse, un « Pas fait » mis en évidence avec son pourquoi, une photo effacée DITE — le texte de la prestataire reste du texte', async () => {
+  const { c, w } = await page()
+  const m = { bienId: LA_BULLE, bookingId: 'b1', date: '2026-12-26', controle: { etat: 'fait', pasFait: 1 } }
+  assert.equal(c.htmlControleMenage({ ...m, controle: null }), '', 'sans contrôle demandé, aucune section')
+  c.etat.ficheControle = { cle: c.cleControle(m), etat: 'chargement' }
+  assert.match(c.htmlControleMenage(m), /menages\.controle\.chargement/)
+  c.etat.ficheControle = { cle: c.cleControle(m), etat: 'panne' }
+  assert.match(c.htmlControleMenage(m), /menages\.controle\.erreur/)
+  c.etat.ficheControle = { cle: c.cleControle(m), etat: 'ok', blocs: [{ rubrique: 'deroule', rendu: true, rendu_le: '2026-12-26T11:00:00Z', lignes: [
+    { libelle: 'Vider les poubelles', forme: 'case', reponse: 'pas_fait', pourquoi: '<img src=x onerror=alert(1)>Plus de sacs', photo: null, efface: false, le: '2026-12-26T10:59:00Z' },
+    { libelle: 'Chauffage', forme: 'case', reponse: 'fait', pourquoi: null, photo: null, efface: false, le: null },
+    { libelle: 'Le lit', forme: 'photo', reponse: null, pourquoi: null, photo: null, efface: true, le: '2026-06-01T10:00:00Z' },
+    { libelle: 'La terrasse', forme: 'photo', reponse: null, pourquoi: null, photo: { id: 'x', url: 'https://s/ctl.jpg' }, efface: false, le: '2026-12-26T10:58:00Z' }] }] }
+  const d = w.document.createElement('div')
+  d.innerHTML = c.htmlControleMenage(m)
+  assert.equal(d.firstElementChild.getAttribute('data-aide'), 'menages.controle-menage')
+  const lignes = [...d.querySelectorAll('.men-ctl__ligne')]
+  assert.equal(lignes.length, 4)
+  assert.ok(lignes[0].classList.contains('is-pas-fait'))
+  assert.ok(!lignes[1].classList.contains('is-pas-fait'))
+  assert.match(lignes[0].textContent, /Plus de sacs/)
+  assert.equal(d.querySelector('img[src="x"]'), null, 'ni balise ni script venus du « Pourquoi »')
+  assert.match(lignes[2].textContent, /menages\.controle\.photo_effacee/)
+  assert.ok(lignes[3].querySelector('img[src="https://s/ctl.jpg"]'))
+  // Une réponse d'un AUTRE ménage (clé différente) ne s'affiche pas dans celui-ci.
+  c.etat.ficheControle = { cle: 'autre|clé|2026-12-01', etat: 'ok', blocs: c.etat.ficheControle.blocs }
+  assert.match(c.htmlControleMenage(m), /menages\.controle\.chargement/)
 })

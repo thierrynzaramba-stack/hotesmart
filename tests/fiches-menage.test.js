@@ -876,7 +876,9 @@ test('APP DE LA PRESTATAIRE : le planning CÂBLE les effacements (M1 de la re-re
   const charger = code.match(/async function loadData\(token[\s\S]*?\n {4}appliquerFichesDuServeur\(data\.fiches\)/)
   assert.ok(charger, 'loadData applique la liste servie, juste après avoir lu la réponse')
   const corps = charger[0]
-  assert.match(corps, /if \(!res\.ok\) \{[\s\S]*?if \(res\.status === 401\) oublierFiches\(null\)/, 'un lien invalide oublie tout')
+  assert.match(corps, /if \(!res\.ok\) \{[\s\S]*?if \(res\.status === 401\) \{? ?oublierFiches\(null\)/, 'un lien invalide oublie tout')
+  // Lot 2 (review 1, C1 et M10) : et les contrôles gardés, photos comprises.
+  assert.match(corps, /if \(res\.status === 401\) \{ oublierFiches\(null\); oublierControles\(\) \}/)
   assert.match(corps, /catch \(err\) \{[\s\S]*?peindreCarteFiches\(lireGarde\(\)\.liste\)[\s\S]*?return \{ ok: false, reseau: true \}/, 'sans réseau, la carte gardée')
   const json = corps.indexOf('await res.json()')
   assert.ok(json > 0 && json < corps.lastIndexOf('appliquerFichesDuServeur(data.fiches)'))
@@ -886,7 +888,10 @@ test('LE SERVICE WORKER DE LA PRESTATAIRE A CHANGÉ DE VERSION AVEC LE MODÈLE D
   const sw = lire('apps', 'menages', 'sw.js')
   const version = sw.match(/const CACHE_VERSION = '([^']+)'/)[1]
   assert.notStrictEqual(version, 'hotesmart-clean-v9-fiches', 'la coquille du modèle « galerie »')
-  assert.match(version, /etapes/)
+  // Rebumpé depuis par le lot 2 (le contrôle de fin de ménage) : la version
+  // doit être celle des étapes ou une plus récente, jamais la galerie.
+  const n = Number((version.match(/-v(\d+)-/) || [])[1])
+  assert.ok(n >= 10, `version ${version}`)
 })
 
 test('LE SERVICE WORKER DE LA PRESTATAIRE GARDE LES PHOTOS DES FICHES à chaque mise à jour', () => {
