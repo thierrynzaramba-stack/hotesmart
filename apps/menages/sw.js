@@ -28,7 +28,16 @@
 // ⚠ REBUMPE LE 20 DECEMBRE 2026 (étoiles de propreté dans l'onglet Avis,
 // spec-avis-proprete-etoiles.md) : `public.html` a changé, et plusieurs lots
 // l'avaient modifiée depuis le 18 novembre sans bump — celui-ci les couvre.
-const CACHE_VERSION = 'hotesmart-clean-v8-etoiles';
+// ⚠ REBUMPE LE 23 DECEMBRE 2026 (fiches ménage, décision D13 : des étapes à la
+// place d'une galerie) : hors ligne, la coquille gardée sert `public.html` ; une
+// ancienne coquille lirait les fiches gardées au nouveau format et n'en
+// afficherait aucune étape (review des étapes, constat C3).
+const CACHE_VERSION = 'hotesmart-clean-v10-fiches-etapes';
+// ⚠ LES PHOTOS DES FICHES MÉNAGE (spec fiches-menage §3.3) vivent dans leur
+// PROPRE cache, rempli par la page pour la lecture hors ligne. Il survit aux
+// versions de la coquille : une mise à jour de l'app ne doit pas effacer ce
+// que la prestataire a gardé pour un logement sans réseau.
+const CACHE_FICHES = 'menages-fiches-photos-v1';
 // ⚠ LES DEUX FEUILLES DE STYLE SONT DANS LA COQUILLE DEPUIS LA CHARTE V5
 // (constat de la revue de 41d4afe). `public.html` remappe les seize variables
 // de `public/style.css` SUR les tokens de `theme.css` : sans `theme.css`, les
@@ -57,7 +66,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(
-        keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k))
+        keys.filter((k) => k !== CACHE_VERSION && k !== CACHE_FICHES).map((k) => caches.delete(k))
       )
     )
   );

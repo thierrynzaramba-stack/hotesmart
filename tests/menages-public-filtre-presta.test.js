@@ -250,7 +250,11 @@ test('un ménage ANNULÉ ne revient pas au planning', async () => {
   const journal = preparer({ menages: [MENAGE('b1', REGINA, DEP_A)] })
   const handler = require('../api/menages-public')
   await handler(req(), reponse())
-  const q = journal.find(a => a.table === 'menages')
+  // ⚠ LA LECTURE DE SA LISTE, celle qui porte le `.or()` (constat C2 de la
+  // re-review du 23 décembre 2026) : la première lecture de `menages` est
+  // désormais celle des fiches (`biensConfies`), et ce test ne vérifiait plus
+  // qu'elle — retirer le `neq` du planning le laissait vert.
+  const q = journal.find(a => a.table === 'menages' && a.or)
   assert.ok(q, 'les ménages doivent être lus')
   assert.deepStrictEqual(q.neq, { c: 'status', v: 'cancelled' })
 })
@@ -262,10 +266,18 @@ test('la lecture des ménages est filtrée par COMPTE et par PERSONNE', async ()
   const journal = preparer({ menages: [MENAGE('b1', REGINA, DEP_A)] })
   const handler = require('../api/menages-public')
   await handler(req(), reponse())
-  const q = journal.find(a => a.table === 'menages')
-  assert.strictEqual(q.f.user_id, U)
-  assert.ok(q.or && q.or.includes(`provider_id.eq.${REGINA}`), 'ce qu\'elle porte')
-  assert.ok(q.or && q.or.includes(`proposee_a.cs.{${REGINA}}`), 'et ce qu\'on lui propose (elle est dans le tour)')
+  // ⚠ LE PLANNING LIT `menages` DEUX FOIS depuis le lot 1 des fiches ménage :
+  // sa liste (le `.or()`), et les logements dont elle peut lire la fiche
+  // (`biensConfies`, ménages qu'elle PORTE). Les deux sont cloisonnées.
+  const lectures = journal.filter(a => a.table === 'menages')
+  assert.ok(lectures.length >= 1)
+  for (const l of lectures) {
+    assert.strictEqual(l.f.user_id, U, 'chaque lecture des ménages est bornée au compte')
+    assert.ok(l.or || l.f.provider_id === REGINA, 'chaque lecture des ménages est bornée à la personne')
+  }
+  const q = lectures.find(a => a.or)
+  assert.ok(q.or.includes(`provider_id.eq.${REGINA}`), 'ce qu\'elle porte')
+  assert.ok(q.or.includes(`proposee_a.cs.{${REGINA}}`), 'et ce qu\'on lui propose (elle est dans le tour)')
 })
 
 test('un ménage PROPOSÉ à quelqu\'un d\'autre reste dans SON planning', async () => {
@@ -487,7 +499,9 @@ test('le `.or()` ne ramène QUE ses deux colonnes', async () => {
   const journal = preparer({ menages: [MENAGE('b1', REGINA, DEP_A)] })
   const handler = require('../api/menages-public')
   await handler(req(), reponse())
-  const q = journal.find(a => a.table === 'menages')
+  // La lecture de SA LISTE est celle qui porte le `.or()` (l'autre, celle des
+  // fiches, est tenue par le test du cloisonnement ci-dessus).
+  const q = journal.find(a => a.table === 'menages' && a.or)
   const termes = String(q.or).split(',').map(t => t.split('.')[0])
   assert.deepStrictEqual(termes.sort(), ['proposee_a', 'provider_id'])
 })

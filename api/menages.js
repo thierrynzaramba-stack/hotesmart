@@ -36,6 +36,7 @@ const { colonneAbsente } = require('../lib/colonne-absente')
 const { ratioProprete } = require('../lib/stats-avis')
 const abonnementsPrestataires = require('../lib/push/abonnements-prestataires')
 const { adressePublique } = require('../lib/adresse-publique')
+const fiche = require('../lib/cleaning/fiche')
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -78,9 +79,13 @@ module.exports = async function handler(req, res) {
     if (action === 'fait' || action === 'defaire') return await marquerDepuisLHote(req, res, action === 'fait')
     if (action === 'note') return await ecrireNote(req, res)
     if (action === 'reglages_lien') return await ecrireReglagesLien(req, res)
+    if (ACTIONS_FICHE.includes(action)) return await ecrireFiche(req, res, action)
     return await reassigner(req, res)
   }
   if (req.method !== 'GET') return res.status(405).json({ error: 'Méthode non autorisée' })
+  // La fiche ménage d'UN logement (spec fiches ménage §3) : lue à l'ouverture
+  // du volet « Fiches », jamais au chargement du planning.
+  if (req.query && req.query.action === 'fiche') return await lireFicheHote(req, res)
   const t = chrono()
 
   // ===== DROITS =====
@@ -900,6 +905,117 @@ async function fichePrestataire (req, res, garde, userId, profilId) {
             : (peutLire(garde.contexte, 'avis', null) ? 'read' : 'none')
     }
   })
+}
+
+// ─── La fiche ménage d'un logement (spec docs/specs/spec-fiches-menage.md §3) ─
+// Writer unique : lib/cleaning/fiche.js. Ici, les GARDES seulement :
+//   - session, puis `menages` (lecture pour lire, écriture pour écrire), compte
+//     délégué accepté — un membre limité à certains biens n'en voit pas d'autre ;
+//   - le bien dans le PÉRIMÈTRE de l'appelant ;
+//   - le bien EXISTANT dans le compte (une référence inventée ne crée rien).
+// ⚠ Un refus de la fiche est un 4xx, une panne un 503 : jamais une fiche vide
+// rendue à la place d'une lecture ratée.
+// Le texte d'introduction d'un bloc, puis les ÉTAPES (décision D13 de Thierry,
+// 23 décembre 2026 : texte de l'action, photo facultative).
+const ACTIONS_FICHE = ['fiche_texte', 'fiche_etape_ajouter', 'fiche_etape_texte',
+  'fiche_etape_photo', 'fiche_etape_photo_retirer', 'fiche_etape_retirer', 'fiche_etape_deplacer']
+const STATUT_REFUS_FICHE = {
+  rubrique: 400, texte_trop_long: 400, texte_vide: 400, type: 400, taille: 413,
+  trop_d_etapes: 409, etape: 400, sens: 400, introuvable: 404, conflit: 409, bien: 404
+}
+const MESSAGE_REFUS_FICHE = {
+  rubrique: 'Rubrique inconnue',
+  texte_trop_long: 'Texte trop long',
+  texte_vide: 'Une étape a besoin d’un texte',
+  type: 'Seul le JPEG est accepté',
+  taille: 'Image trop lourde (2 Mo max)',
+  trop_d_etapes: `${fiche.ETAPES_MAX} étapes au plus par bloc`,
+  etape: 'Étape invalide',
+  sens: 'Sens invalide',
+  introuvable: 'Étape introuvable',
+  conflit: 'L’étape a changé entre-temps : rechargez la fiche',
+  bien: 'Logement introuvable'
+}
+function repondreFiche (res, r, corps) {
+  if (r.panne) return res.status(503).json({ error: 'Service temporairement indisponible' })
+  if (r.refus) {
+    return res.status(STATUT_REFUS_FICHE[r.refus] || 400)
+      .json({ error: MESSAGE_REFUS_FICHE[r.refus] || 'Demande refusée', code: r.refus })
+  }
+  return res.status(200).json(corps)
+}
+
+async function gardeFiche (req, res, niveau, propertyId) {
+  const appelant = await verifierSession(req, res)
+  if (!appelant) return null
+  const garde = await requirePermission(req, res, {
+    domaine: 'menages', niveau, userId: appelant, compteDelegue: true })
+  if (!garde.ok) return null
+  const ref = String(propertyId || '').trim()
+  if (!ref || ref.length > 64) { res.status(400).json({ error: 'Logement requis' }); return null }
+  const refs = refsDuPerimetre(garde.contexte)
+  if (Array.isArray(refs) && !refs.map(String).includes(ref)) {
+    res.status(403).json({ error: 'Bien hors périmètre' }); return null
+  }
+  const userId = garde.accountUserId
+  const b = await fiche.bienDuCompte(supabase, { userId, propertyId: ref })
+  if (b.panne || b.refus) { repondreFiche(res, b); return null }
+  return { appelant, userId, ref }
+}
+
+async function lireFicheHote (req, res) {
+  const g = await gardeFiche(req, res, 'read', req.query.bien)
+  if (!g) return
+  const r = await fiche.lireFiche(supabase, { userId: g.userId, propertyId: g.ref })
+  return repondreFiche(res, r, { ok: true, bien: g.ref, rubriques: r.rubriques })
+}
+
+// La photo arrive comme la page l'envoie : une adresse `data:image/jpeg;base64,`
+// (ou du base64 nu). Décodée APRÈS les gardes. Le writer juge le CONTENU (JPEG,
+// 2 Mo) : le préfixe ne prouve rien.
+function octetsDe (data) {
+  const brut = typeof data === 'string' ? data : ''
+  if (!brut) return null
+  return Buffer.from(brut.replace(/^data:image\/jpeg;base64,/, ''), 'base64')
+}
+
+async function ecrireFiche (req, res, action) {
+  const corps = req.body || {}
+  const g = await gardeFiche(req, res, 'write', corps.property_id)
+  if (!g) return
+  const base = { userId: g.userId, propertyId: g.ref, par: g.appelant }
+  const etapeId = corps.etape_id
+  if (action === 'fiche_texte') {
+    const r = await fiche.ecrireTexte(supabase, { ...base, rubrique: corps.rubrique, texte: corps.texte })
+    return repondreFiche(res, r, { ok: true, texte: r.texte, maj_le: r.maj_le })
+  }
+  if (action === 'fiche_etape_ajouter') {
+    // Photo FACULTATIVE : absente, l'étape n'est qu'une consigne.
+    const octets = corps.data == null || corps.data === '' ? null : octetsDe(corps.data)
+    if (corps.data != null && corps.data !== '' && !octets) return res.status(400).json({ error: 'Photo illisible', code: 'type' })
+    const r = await fiche.ajouterEtape(supabase, { ...base, rubrique: corps.rubrique, texte: corps.texte, octets })
+    return repondreFiche(res, r, { ok: true, etape: r.etape })
+  }
+  if (action === 'fiche_etape_texte') {
+    const r = await fiche.modifierEtape(supabase, { ...base, etapeId, texte: corps.texte })
+    return repondreFiche(res, r, { ok: true, etape: r.etape })
+  }
+  if (action === 'fiche_etape_photo') {
+    const octets = octetsDe(corps.data)
+    if (!octets) return res.status(400).json({ error: 'Photo requise', code: 'type' })
+    const r = await fiche.photoEtape(supabase, { ...base, etapeId, octets })
+    return repondreFiche(res, r, { ok: true, photo: r.photo })
+  }
+  if (action === 'fiche_etape_photo_retirer') {
+    const r = await fiche.retirerPhotoEtape(supabase, { ...base, etapeId })
+    return repondreFiche(res, r, { ok: true })
+  }
+  if (action === 'fiche_etape_retirer') {
+    const r = await fiche.supprimerEtape(supabase, { ...base, etapeId })
+    return repondreFiche(res, r, { ok: true })
+  }
+  const r = await fiche.deplacerEtape(supabase, { ...base, etapeId, sens: corps.sens })
+  return repondreFiche(res, r, { ok: true, ordre: r.ordre })
 }
 
 // ===== LA NOTE POUR LA PRESTATAIRE (fiche menage V5, etape 3) =====

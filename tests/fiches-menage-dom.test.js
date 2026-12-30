@@ -1,0 +1,575 @@
+// tests/fiches-menage-dom.test.js
+// Le volet « Fiche ménage » de la page Ménages (spec fiches-menage §3.2),
+// monté dans jsdom avec le VRAI script de la page — même banc que
+// tests/menages-sans-reservation-dom.test.js.
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { JSDOM } = require('jsdom')
+
+const HTML = fs.readFileSync(path.join(__dirname, '..', 'pages', 'menages.html'), 'utf8')
+const PROFIL = 'p-ana'
+const LA_BULLE = '209413'
+const CDV23 = '169567'
+const iso = d => d.toISOString().slice(0, 10)
+const souffler = async (n = 30) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)) }
+// Décision D13 : chaque bloc = une introduction, puis des ÉTAPES (texte,
+// photo facultative).
+const EA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const EB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const E_NEUVE = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+const FICHE = { ok: true, bien: LA_BULLE, rubriques: {
+  acces: { texte: 'Porte vitrée à droite', maj_le: '2026-12-20T10:00:00Z', etapes: [
+    { id: EA, texte: 'La boîte à clés est à gauche', photo: { id: 'f1', url: 'https://s/1' } },
+    { id: EB, texte: 'Allumer le chauffe-eau', photo: null }] },
+  deroule: { texte: '', maj_le: null, etapes: [] },
+  equipements: { texte: '', maj_le: null, etapes: [] },
+  mise_en_place: { texte: 'Le lit fait', maj_le: null, etapes: [] } } }
+
+function chargerShared (w, fichier, noms) {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'shared', fichier), 'utf8')
+    .replace(/^export /gm, '')
+  w.eval(`(() => {${src}\n${noms.map(n => `globalThis.${n} = ${n}`).join(';')}})()`)
+}
+
+// L'équipe telle que `/api/menages?equipe=1` la rend (`confies`, ajouté par ce lot).
+const REGINA_R1 = { id: 'p-regina', prenom: 'Régina', actif: true,
+                    confies: [{ bien: LA_BULLE, office: true, rang: 1 }] }
+
+function monter ({ liaisons, equipe = [REGINA_R1], droits = 'write', equipeServeur = null, ficheServeur = FICHE, lecturesEnPanne = false, lectureRefusee = false, ecrituresEnPanne = false, ecritureRetenue = null, refusEcriture = null, ecrire = true } = {}) {
+  const dom = new JSDOM(HTML, { runScripts: 'outside-only',
+                                url: 'https://hotesmart.vercel.app/menages' })
+  const w = dom.window
+  const appels = []
+  // Ce que rend /api/menages pour chaque geste de la fiche (lib/cleaning/fiche.js).
+  const PHOTO_NEUVE = { id: 'f9', url: 'https://s/9' }
+  const repondreFiche = (c) => {
+    if (c.action === 'fiche_texte') return { ok: true, texte: c.texte, maj_le: '2026-12-22T22:00:00Z' }
+    if (c.action === 'fiche_etape_ajouter') return { ok: true, etape: { id: E_NEUVE, texte: String(c.texte).trim(), photo: c.data ? PHOTO_NEUVE : null } }
+    if (c.action === 'fiche_etape_texte') return { ok: true, etape: { id: c.etape_id, texte: c.texte } }
+    if (c.action === 'fiche_etape_photo') return { ok: true, photo: PHOTO_NEUVE }
+    if (c.action === 'fiche_etape_deplacer') {
+      const ids = ficheServeur.rubriques.acces.etapes.map(e => e.id)
+      const i = ids.indexOf(c.etape_id); const j = c.sens === 'haut' ? i - 1 : i + 1
+      if (i >= 0 && j >= 0 && j < ids.length) [ids[i], ids[j]] = [ids[j], ids[i]]
+      return { ok: true, ordre: ids }
+    }
+    return { ok: true }
+  }
+  const fiche = {
+    personne: { id: PROFIL, prenom: 'Ana', nom: 'M.', tel: null, email: null,
+                self_availability: true, vue_le: null },
+    biens: [{ id: LA_BULLE, nom: 'La bulle' }, { id: CDV23, nom: 'Cœur de vie 23' }],
+    liaisons: (liaisons || [{ property_id: CDV23, rang: 1, requires_ack: false, weekdays: null, active: true }])
+      .map(l => ({ ...l })),
+    droits: { prestataires: droits, equipe: droits, avis: 'none', perimetre_complet: true }
+  }
+
+  w.fetch = async (url, opts = {}) => {
+    const corps = opts.body ? JSON.parse(opts.body) : null
+    appels.push({ url: String(url), methode: opts.method || 'GET', corps })
+    if (String(url).startsWith('/api/menages?action=fiche')) {
+      if (lecturesEnPanne) return { ok: false, status: 503, json: async () => ({ error: 'Service temporairement indisponible' }) }
+      if (lectureRefusee) return { ok: false, status: 403, json: async () => ({ error: 'Logement hors de votre périmètre' }) }
+      return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(ficheServeur)) }
+    }
+    if (String(url) === '/api/menages' && corps && String(corps.action || '').startsWith('fiche_')) {
+      // Une réponse RETENUE : le test décide quand elle arrive (et si elle échoue).
+      if (ecritureRetenue) await ecritureRetenue.promesse
+      if (ecrituresEnPanne) return { ok: false, status: 503, json: async () => ({ error: 'x' }) }
+      if (refusEcriture) return { ok: false, status: refusEcriture.status, json: async () => ({ error: 'refus', code: refusEcriture.code }) }
+      const r = repondreFiche(corps)
+      return { ok: true, status: 200, json: async () => r }
+    }
+    if (String(url).startsWith('/api/menages?equipe=1')) {
+      return { ok: true, status: 200, json: async () => ({ prestataires: equipeServeur || [], avec_avis: false }) }
+    }
+    if (String(url).startsWith('/api/menages?presta=')) {
+      return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(fiche)) }
+    }
+    if (String(url) === '/api/menages' && corps && corps.action === 'liaisons') {
+      // Ce que fait `ecrireLiaisons` : la liste reçue REMPLACE les actives.
+      const recues = new Map(corps.liaisons.map(l => [String(l.property_id), l]))
+      for (const l of fiche.liaisons) if (!recues.has(String(l.property_id))) l.active = false
+      for (const [ref, l] of recues) {
+        const avant = fiche.liaisons.find(x => String(x.property_id) === ref)
+        const jours = l.weekdays === undefined || l.weekdays === null ? (avant ? avant.weekdays : null) : l.weekdays
+        const ligne = { property_id: ref, rang: l.rang, requires_ack: l.requires_ack !== false,
+                        weekdays: jours, active: true }
+        if (avant) Object.assign(avant, ligne); else fiche.liaisons.push(ligne)
+      }
+      return { ok: true, status: 200, json: async () => ({ success: true }) }
+    }
+    if (String(url).startsWith('/api/disponibilites?')) {
+      return { ok: true, status: 200, json: async () => ({
+        regles: [], exceptions: [], conges: [], jours: [], visibilite: null }) }
+    }
+    return { ok: true, status: 200, json: async () => ({ success: true }) }
+  }
+
+  // ─── Les imports de la page, remplacés par des doubles ────────────────────
+  w.requireAuth = async () => ({ access_token: 'jwt' })
+  w.getUser = async () => ({ id: 'compte-1', email: 'h@ex.fr' })
+  w.signOut = async () => {}
+  w.initErrorHandler = () => {}
+  w.logger = { error () {}, warn () {}, info () {}, debug () {} }
+  w.escapeHtml = s => String(s === null || s === undefined ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+  // ⚠ LES ALIAS COMPTENT : la page importe `escapeHtml as esc` et
+  // `classesWE as classesWEDuJour`. C'est le nom LOCAL que le script utilise.
+  w.esc = w.escapeHtml
+  w.classesWEDuJour = () => ''
+  w.compteCourant = () => null
+  w.peutLire = () => true
+  w.peutEcrire = (d) => d === 'menages' ? ecrire : true
+  w.estTitulaire = () => true
+  w.comptes = () => []
+  w.basculerVers = async () => {}
+  w.enteteCompte = () => ({})
+  w.toISO = d => iso(new Date(d))
+  w.couleurDe = () => '#888'
+  w.bandeJoursHtml = () => ''
+  w.classesWE = () => ''
+  w.lignesATraiter = () => []
+  w.nonVuPar = () => null
+  w.limiteDeLImminence = (d) => iso(new Date(Date.parse(d + 'T12:00:00Z') + 30 * 86400000))
+  // ⚠ CE MODULE-LÀ EST LE VRAI, pas un double. Il décide de l'état affiché en
+  // haut de la fiche ; un stub le rendrait toujours « ok » et masquerait une
+  // exception au premier rendu — c'est-à-dire exactement ce que ces tests
+  // doivent pouvoir voir.
+  chargerShared(w, 'presta-etat.js',
+    ['etatDeLaPrestataire', 'defautDeLaLiaison', 'joursAffiches', 'joursApresClic', 'gesteDuJour'])
+  w.hsBus = { demander: async () => null, publier () {}, ecouter () {} }
+  w.brancherReordonnancement = () => {}
+  w.PhotoRefusee = class PhotoRefusee extends Error { constructor (c) { super(c); this.code = c } }
+  w.preparerJpeg = async () => new w.Blob(['x'], { type: 'image/jpeg' })
+  w.renderSidebar = async () => {}
+  w.supabase = {
+    auth: { getSession: async () => ({ data: { session: { access_token: 'jwt' } } }) },
+    from () { const q = { select: () => q, eq: () => q, order: () => q, limit: () => q,
+                          maybeSingle: async () => ({ data: null, error: null }),
+                          then: ok => ok({ data: [], error: null }) }; return q }
+  }
+  // ⚠ L'i18n REND SA CLÉ, et c'est voulu : ces tests jugent des GESTES, pas des
+  // phrases. Les phrases sont tenues par `tests/i18n-*` et par i18n-check.
+  w.I18n = { lang: 'fr', apply () {}, t: (k, v) => k + (v ? ' ' + JSON.stringify(v) : '') }
+
+  let src = /<script type="module">([\s\S]*?)<\/script>/.exec(HTML)[1]
+    .replace(/^\s*import\s+[\s\S]*?from\s*'[^']*'\s*$/gm, '')
+    .replace(/^\s*init\(\)[\s\S]*?$/gm, '')
+  src += `
+    globalThis.__c = { etat, fiches, ouvrirFiches, fermerFiches, brancherFiches, renderFiches }
+  `
+  w.eval(`(async () => {${src}})()`)
+  return { w, appels, fiche, equipe, __c: () => w.__c }
+}
+
+
+
+async function page (o = {}) {
+  const ctx = monter(o)
+  ctx.w.HSNav = { render () {}, renderMenu () {} }
+  await souffler(5)
+  const c = ctx.__c()
+  assert.ok(c, 'le script de la page s\'est exécuté')
+  c.etat.biens = [{ id: LA_BULLE, name: 'La bulle' }, { id: CDV23, name: 'Cœur de vie 23' }]
+  c.brancherFiches()
+  return { ...ctx, c, d: ctx.w.document }
+}
+const cliquer = async (el) => { el.dispatchEvent(new el.ownerDocument.defaultView.Event('click', { bubbles: true })); await souffler() }
+const taper = async (el, v) => { el.value = v; el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', { bubbles: true })); await souffler() }
+const posts = (ctx) => ctx.appels.filter(a => a.methode === 'POST')
+
+function retenue () { let lacher; const promesse = new Promise(r => { lacher = r }); return { promesse, lacher } }
+
+// ⚠ « RIEN AU CHARGEMENT » N'EST PAS PROUVÉ ICI (constat T2 de la review) :
+// le banc retire `init()`, donc le chargement de la page n'y tourne pas. La
+// garantie vient de la lecture : `chargerFiche` n'a que des appelants de geste
+// (ouverture du volet, changement de logement, « Réessayer », « Quitter »).
+test('LA FICHE N’EST LUE QUE SUR UN GESTE : aucun appel de `chargerFiche` hors du volet', () => {
+  const appelants = [...HTML.matchAll(/chargerFiche\(/g)].map(m => {
+    const avant = HTML.slice(0, m.index)
+    const f = [...avant.matchAll(/\n(?:async )?function (\w+)|\n  (vol|sel|document)\.addEventListener/g)].pop()
+    return f ? (f[1] || f[2]) : '?'
+  })
+  for (const a of appelants) assert.ok(['chargerFiche', 'ouvrirFiches', 'brancherFiches', 'vol', 'sel'].includes(a), 'appelant inattendu : ' + a)
+})
+
+test('OUVRIR : le volet lit la fiche du PREMIER logement, À L’OUVERTURE seulement', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  assert.equal(ctx.d.querySelector('[data-bind="fiches"]').hidden, false)
+  const lus = ctx.appels.filter(a => a.url.includes('action=fiche'))
+  assert.deepEqual(lus.map(a => a.url), ['/api/menages?action=fiche&bien=' + LA_BULLE])
+  const blocs = [...ctx.d.querySelectorAll('[data-fb-ouvrir]')].map(b => b.dataset.fbOuvrir)
+  assert.deepEqual(blocs, ['acces', 'deroule', 'equipements', 'mise_en_place'])
+  assert.equal(ctx.d.querySelector('[data-fb-texte="acces"]').value, 'Porte vitrée à droite')
+  assert.deepEqual([...ctx.d.querySelectorAll('[data-fb-etape]')].map(e => e.dataset.fbEtape), [EA, EB], 'les étapes du bloc, dans l’ordre')
+  assert.ok(ctx.d.querySelector(`[data-fb-etape="${EA}"] img[src="https://s/1"]`), 'l’étape avec sa photo')
+  assert.equal(ctx.d.querySelector(`[data-fb-etape="${EB}"] img`), null, 'une étape sans photo n’en montre pas')
+  assert.equal(ctx.d.querySelector(`[data-fb-etape-texte="${EA}"]`).value, 'La boîte à clés est à gauche')
+  assert.match(ctx.d.querySelector('[data-bind="fiches-corps"]').textContent, /menages\.fiches\.pas_de_code/)
+  assert.match(ctx.d.querySelector('[data-fb-ouvrir="equipements"]').textContent, /menages\.fiches\.a_remplir/, 'un bloc vide dit « À remplir »')
+})
+
+test('ENREGISTRER : éteint tant que rien n’a changé ; le texte tapé part, sur le bon logement et le bon bloc', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  const bouton = () => ctx.d.querySelector('[data-fb-enregistrer="acces"]')
+  assert.equal(bouton().disabled, true)
+  await taper(ctx.d.querySelector('[data-fb-texte="acces"]'), 'Clés dans la boîte grise')
+  assert.equal(bouton().disabled, false)
+  await cliquer(bouton())
+  const p = posts(ctx)
+  assert.deepEqual(p.map(x => x.corps), [{ action: 'fiche_texte', property_id: LA_BULLE, rubrique: 'acces', texte: 'Clés dans la boîte grise' }])
+  assert.equal(ctx.c.fiches.rubriques.acces.texte, 'Clés dans la boîte grise')
+  assert.equal(Object.keys(ctx.c.fiches.brouillons).length, 0)
+})
+
+test('UN ÉCHEC NE PERD RIEN : le texte tapé reste, et l’écran le dit', async () => {
+  const ctx = await page({ ecrituresEnPanne: true })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await taper(ctx.d.querySelector('[data-fb-texte="acces"]'), 'Nouveau texte')
+  await cliquer(ctx.d.querySelector('[data-fb-enregistrer="acces"]'))
+  assert.equal(ctx.d.querySelector('[data-fb-texte="acces"]').value, 'Nouveau texte')
+  assert.match(ctx.d.querySelector('.men-fb__err').textContent, /menages\.fiches\.erreur/)
+})
+
+test('FERMER OU CHANGER DE LOGEMENT avec un texte non enregistré : on demande d’abord, rien n’est relu', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await taper(ctx.d.querySelector('[data-fb-texte="acces"]'), 'Pas encore enregistré')
+  const sel = ctx.d.querySelector('[data-fb-bien]')
+  sel.value = CDV23
+  sel.dispatchEvent(new ctx.w.Event('change', { bubbles: true })); await souffler()
+  assert.equal(ctx.appels.filter(a => a.url.includes('action=fiche')).length, 1, 'aucune lecture du second logement')
+  assert.ok(ctx.d.querySelector('[data-fb-quitter]'), 'la barre « quitter sans enregistrer »')
+  await cliquer(ctx.d.querySelector('[data-bind="fermer-fiches"]'))
+  assert.equal(ctx.d.querySelector('[data-bind="fiches"]').hidden, false, 'le volet reste ouvert')
+  await cliquer(ctx.d.querySelector('[data-fb-quitter]'))
+  assert.equal(ctx.d.querySelector('[data-bind="fiches"]').hidden, true)
+})
+
+test('UNE PANNE N’EST PAS UNE FICHE VIDE : message et « Réessayer », aucun bloc à remplir', async () => {
+  const ctx = await page({ lecturesEnPanne: true })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  assert.equal(ctx.d.querySelectorAll('[data-fb-ouvrir]').length, 0)
+  assert.ok(ctx.d.querySelector('[data-fb-relire]'))
+  assert.match(ctx.d.querySelector('[data-bind="fiches-corps"]').textContent, /menages\.fiches\.erreur_lecture/)
+})
+
+test('RETIRER LA PHOTO D’UNE ÉTAPE, SUPPRIMER UNE ÉTAPE : deux touchers, jamais un seul ; toucher ailleurs désarme', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  const sansPhoto = () => ctx.d.querySelector(`[data-fb-etape-sans-photo="${EA}"]`)
+  await cliquer(sansPhoto())
+  assert.equal(posts(ctx).length, 0, 'le premier toucher arme seulement')
+  assert.match(sansPhoto().textContent, /retirer_confirmer/)
+  await cliquer(ctx.d.querySelector('[data-bind="fiches-corps"]'))
+  assert.doesNotMatch(sansPhoto().textContent, /retirer_confirmer/, 'toucher ailleurs désarme')
+  await cliquer(sansPhoto()); await cliquer(sansPhoto())
+  assert.deepEqual(posts(ctx).map(p => p.corps), [{ action: 'fiche_etape_photo_retirer', etape_id: EA, property_id: LA_BULLE }])
+  assert.equal(ctx.c.fiches.rubriques.acces.etapes[0].photo, null, 'la photo est retirée de l’écran')
+  assert.equal(ctx.d.querySelector(`[data-fb-etape="${EA}"] img`), null)
+  const suppr = () => ctx.d.querySelector(`[data-fb-etape-suppr="${EB}"]`)
+  await cliquer(suppr())
+  assert.equal(posts(ctx).length, 1)
+  await cliquer(suppr())
+  assert.deepEqual(posts(ctx)[1].corps, { action: 'fiche_etape_retirer', etape_id: EB, property_id: LA_BULLE })
+  assert.deepEqual([...ctx.d.querySelectorAll('[data-fb-etape]')].map(e => e.dataset.fbEtape), [EA])
+})
+
+test('AJOUTER UNE ÉTAPE SANS PHOTO : « Ajouter l’étape » éteint tant que le texte est vide ; l’étape s’ajoute à la fin', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-ouvrir="acces"]'))
+  const valider = () => ctx.d.querySelector('[data-fb-nouvelle-valider="acces"]')
+  assert.equal(valider().disabled, true)
+  await taper(ctx.d.querySelector('[data-fb-nouvelle="acces"]'), '   ')
+  assert.equal(valider().disabled, true, 'des blancs ne font pas une consigne')
+  await taper(ctx.d.querySelector('[data-fb-nouvelle="acces"]'), 'Fermer les volets')
+  assert.equal(valider().disabled, false)
+  await cliquer(valider())
+  assert.deepEqual(posts(ctx).map(p => p.corps), [{ action: 'fiche_etape_ajouter', rubrique: 'acces', texte: 'Fermer les volets', property_id: LA_BULLE }])
+  assert.deepEqual([...ctx.d.querySelectorAll('[data-fb-etape]')].map(e => e.dataset.fbEtape), [EA, EB, E_NEUVE])
+  assert.equal(ctx.d.querySelector('[data-fb-nouvelle="acces"]'), null, 'la saisie est refermée')
+  assert.ok(ctx.d.querySelector('[data-fb-nouvelle-ouvrir="acces"]'), 'on peut en ajouter une autre')
+  assert.equal(Object.keys(ctx.c.fiches.brouillons).length, 0)
+})
+
+test('MODIFIER UNE ÉTAPE : « Enregistrer » s’allume au premier changement, SANS repeindre le champ (M3) ; le texte part pour CETTE étape', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  assert.equal(ctx.d.querySelector(`[data-fb-etape-enregistrer="${EB}"]`).disabled, true, 'éteint tant que rien n’a changé')
+  const champ = ctx.d.querySelector(`[data-fb-etape-texte="${EB}"]`)
+  await taper(champ, 'Allumer le chauffe-eau (interrupteur rouge)')
+  assert.equal(ctx.d.querySelector(`[data-fb-etape-texte="${EB}"]`), champ, 'le champ en cours de saisie n’est pas remplacé')
+  const bouton = ctx.d.querySelector(`[data-fb-etape-enregistrer="${EB}"]`)
+  assert.equal(bouton.disabled, false)
+  await taper(champ, 'Allumer le chauffe-eau')
+  assert.equal(bouton.disabled, true, 'revenu au texte enregistré : éteint')
+  await taper(champ, 'Allumer le chauffe-eau (interrupteur rouge)')
+  await cliquer(bouton)
+  assert.deepEqual(posts(ctx).map(p => p.corps), [{ action: 'fiche_etape_texte', etape_id: EB, texte: 'Allumer le chauffe-eau (interrupteur rouge)', property_id: LA_BULLE }])
+  assert.equal(ctx.c.fiches.rubriques.acces.etapes[1].texte, 'Allumer le chauffe-eau (interrupteur rouge)')
+  assert.equal(ctx.d.querySelector(`[data-fb-etape-enregistrer="${EB}"]`).disabled, true, 'enregistré : le bouton s’éteint')
+})
+
+test('DÉPLACER UNE ÉTAPE : la première ne monte pas, la dernière ne descend pas ; l’ordre du serveur fait foi', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  assert.equal(ctx.d.querySelector(`[data-fb-etape-haut="${EA}"]`).disabled, true)
+  assert.equal(ctx.d.querySelector(`[data-fb-etape-bas="${EB}"]`).disabled, true)
+  await cliquer(ctx.d.querySelector(`[data-fb-etape-bas="${EA}"]`))
+  assert.deepEqual(posts(ctx).map(p => p.corps), [{ action: 'fiche_etape_deplacer', etape_id: EA, sens: 'bas', property_id: LA_BULLE }])
+  assert.deepEqual([...ctx.d.querySelectorAll('[data-fb-etape]')].map(e => e.dataset.fbEtape), [EB, EA])
+  assert.deepEqual([...ctx.d.querySelectorAll('[data-fb-etape] .men-fb__num')].map(n => n.textContent), ['1', '2'])
+})
+
+test('UNE NOUVELLE ÉTAPE EN COURS DE SAISIE compte comme un changement : fermer le volet le demande', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-ouvrir="acces"]'))
+  await taper(ctx.d.querySelector('[data-fb-nouvelle="acces"]'), 'Vider la poubelle')
+  await cliquer(ctx.d.querySelector('[data-bind="fermer-fiches"]'))
+  assert.equal(ctx.d.querySelector('[data-bind="fiches"]').hidden, false)
+  assert.ok(ctx.d.querySelector('[data-fb-quitter]'))
+})
+
+test('SANS LE DROIT D’ÉCRIRE : la fiche se lit, étapes comprises, sans aucun geste d’écriture', async () => {
+  const ctx = await page({ ecrire: false })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  assert.equal(ctx.d.querySelector('[data-fb-texte="acces"]').readOnly, true)
+  assert.equal(ctx.d.querySelector(`[data-fb-etape-texte="${EA}"]`).readOnly, true)
+  assert.ok(ctx.d.querySelector(`[data-fb-etape="${EA}"] img`), 'la photo se voit')
+  for (const sel of ['[data-fb-enregistrer]', '[data-fb-nouvelle-ouvrir]', '[data-fb-etape-photo]', '[data-fb-etape-sans-photo]',
+                     '[data-fb-etape-suppr]', '[data-fb-etape-haut]', '[data-fb-etape-bas]']) {
+    assert.equal(ctx.d.querySelector(sel), null, sel)
+  }
+})
+
+test('CE QUI EST TAPÉ PENDANT L’ENVOI RESTE (constat C3) : le brouillon plus récent n’est pas effacé', async () => {
+  const r = retenue()
+  const ctx = await page({ ecritureRetenue: r })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await taper(ctx.d.querySelector('[data-fb-texte="acces"]'), 'Version 1')
+  await cliquer(ctx.d.querySelector('[data-fb-enregistrer="acces"]'))
+  await taper(ctx.d.querySelector('[data-fb-texte="acces"]'), 'Version 2, tapée pendant l’envoi')
+  r.lacher(); await souffler()
+  assert.equal(ctx.c.fiches.rubriques.acces.texte, 'Version 1', 'le serveur a reçu la version 1')
+  assert.equal(ctx.c.fiches.brouillons.acces, 'Version 2, tapée pendant l’envoi')
+  assert.equal(ctx.d.querySelector('[data-fb-texte="acces"]').value, 'Version 2, tapée pendant l’envoi')
+  assert.equal(ctx.d.querySelector('[data-fb-enregistrer="acces"]').disabled, false, 'la version 2 reste à enregistrer')
+})
+
+test('PENDANT UN ENVOI, ON NE CHANGE PAS DE LOGEMENT (constat C4) : le sélecteur est éteint', async () => {
+  const r = retenue()
+  const ctx = await page({ ecritureRetenue: r })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await taper(ctx.d.querySelector('[data-fb-texte="acces"]'), 'x')
+  await cliquer(ctx.d.querySelector('[data-fb-enregistrer="acces"]'))
+  assert.equal(ctx.d.querySelector('[data-fb-bien]').disabled, true)
+  r.lacher(); await souffler()
+  assert.equal(ctx.d.querySelector('[data-fb-bien]').disabled, false)
+})
+
+test('UN REFUS N’EST PAS UNE PANNE : le message le dit, sans « Réessayer »', async () => {
+  const ctx = await page({ lectureRefusee: true })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  assert.match(ctx.d.querySelector('[data-bind="fiches-corps"]').textContent, /menages\.fiches\.refus_lecture/)
+  assert.equal(ctx.d.querySelector('[data-fb-relire]'), null)
+  assert.equal(ctx.d.querySelectorAll('[data-fb-ouvrir]').length, 0)
+})
+
+test('« QUITTER SANS ENREGISTRER » APRÈS UN CHANGEMENT DE LOGEMENT mène au logement demandé, volet ouvert', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await taper(ctx.d.querySelector('[data-fb-texte="acces"]'), 'Abandonné')
+  const sel = ctx.d.querySelector('[data-fb-bien]')
+  sel.value = CDV23
+  sel.dispatchEvent(new ctx.w.Event('change', { bubbles: true })); await souffler()
+  await cliquer(ctx.d.querySelector('[data-fb-quitter]'))
+  assert.equal(ctx.d.querySelector('[data-bind="fiches"]').hidden, false)
+  const lus = ctx.appels.filter(a => a.url.includes('action=fiche')).map(a => a.url)
+  assert.deepEqual(lus, ['/api/menages?action=fiche&bien=' + LA_BULLE, '/api/menages?action=fiche&bien=' + CDV23])
+  assert.equal(ctx.d.querySelector('[data-fb-bien]').value, CDV23)
+  assert.equal(Object.keys(ctx.c.fiches.brouillons).length, 0, 'le brouillon abandonné ne suit pas')
+})
+
+test('UN TEXTE PIÉGÉ RESTE DU TEXTE (constat T5) : ni balise ni script dans le volet de l’hôte', async () => {
+  const piege = '</textarea><img src=x onerror="globalThis.__pwn=1"><b>gras</b>'
+  const ficheServeur = JSON.parse(JSON.stringify(FICHE))
+  ficheServeur.rubriques.acces.texte = piege
+  ficheServeur.rubriques.acces.etapes[0].texte = '"><img src=y onerror="globalThis.__pwn=2"></textarea><b>gras</b>'
+  ficheServeur.rubriques.acces.etapes[0].photo.url = 'https://s/1" onerror="globalThis.__pwn=3'
+  const ctx = await page({ ficheServeur })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  assert.equal(ctx.d.querySelector('[data-fb-texte="acces"]').value, piege)
+  assert.equal(ctx.d.querySelector(`[data-fb-etape-texte="${EA}"]`).value, ficheServeur.rubriques.acces.etapes[0].texte)
+  assert.equal(ctx.d.querySelector('[data-bind="fiches-corps"] img[src="x"]'), null)
+  assert.equal(ctx.d.querySelector('[data-bind="fiches-corps"] img[src="y"]'), null)
+  const corps = ctx.d.querySelector('[data-bind="fiches-corps"]')
+  assert.equal([...corps.querySelectorAll('b')].filter(b => b.textContent === 'gras').length, 0, 'aucune balise venue du texte')
+  assert.equal(corps.querySelectorAll('img').length, 1, 'la seule image est la photo')
+  assert.equal(ctx.w.__pwn, undefined)
+})
+
+test('UN ÉCHEC SUR UN LOGEMENT ne s’affiche pas dans la fiche d’un AUTRE (M5 de la re-review)', async () => {
+  // Le chemin réel : texte tapé sur La bulle, l'hôte choisit Cœur de vie 23
+  // (la barre « quitter » s'ouvre), enregistre quand même La bulle, puis
+  // touche « Quitter sans enregistrer » pendant l'envoi.
+  const r = retenue()
+  const ctx = await page({ ecritureRetenue: r, ecrituresEnPanne: true })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await taper(ctx.d.querySelector('[data-fb-texte="acces"]'), 'Envoi qui échouera')
+  const sel = ctx.d.querySelector('[data-fb-bien]')
+  sel.value = CDV23
+  sel.dispatchEvent(new ctx.w.Event('change', { bubbles: true })); await souffler()
+  await cliquer(ctx.d.querySelector('[data-fb-enregistrer="acces"]'))
+  await cliquer(ctx.d.querySelector('[data-fb-quitter]'))
+  assert.equal(ctx.c.fiches.bien, CDV23)
+  r.lacher(); await souffler()
+  assert.equal(ctx.d.querySelector('.men-fb__err'), null, 'aucun message d’échec dans la fiche de Cœur de vie 23')
+  assert.equal(ctx.c.fiches.messages.acces || null, null)
+})
+
+const choisirFichier = async (ctx) => {
+  const entree = ctx.d.querySelector('[data-bind="fiches-fichier"]')
+  Object.defineProperty(entree, 'files', { configurable: true, value: [new ctx.w.File(['x'], 'cle.jpg', { type: 'image/jpeg' })] })
+  entree.dispatchEvent(new ctx.w.Event('change', { bubbles: true }))
+  await souffler(60)
+}
+
+test('UNE ÉTAPE AVEC SA PHOTO, DE BOUT EN BOUT (constat 3 de la review finale) : la photo jointe se voit avant l’envoi, part en adresse `data:image/jpeg` avec le texte', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-ouvrir="acces"]'))
+  await taper(ctx.d.querySelector('[data-fb-nouvelle="acces"]'), 'La boîte aux lettres')
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-photo="acces"]'))
+  await choisirFichier(ctx)
+  assert.equal(posts(ctx).length, 0, 'joindre une photo n’envoie rien encore')
+  const apercu = ctx.d.querySelector('.men-fb__etape.is-nouvelle img')
+  assert.ok(apercu && /^data:image\/jpeg;base64,/.test(apercu.getAttribute('src')), 'la photo jointe est montrée')
+  assert.equal(ctx.d.querySelector('[data-fb-nouvelle="acces"]').value, 'La boîte aux lettres', 'le texte tapé n’est pas perdu')
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-valider="acces"]'))
+  const envoi = posts(ctx).find(p => p.corps.action === 'fiche_etape_ajouter')
+  assert.ok(envoi, 'un envoi')
+  assert.deepEqual({ bien: envoi.corps.property_id, rub: envoi.corps.rubrique, texte: envoi.corps.texte },
+                   { bien: LA_BULLE, rub: 'acces', texte: 'La boîte aux lettres' })
+  assert.match(envoi.corps.data, /^data:image\/jpeg;base64,/, 'la forme que l’endpoint décode')
+  assert.equal(JSON.stringify(ctx.c.fiches.rubriques.acces.etapes.map(e => e.id)), JSON.stringify([EA, EB, E_NEUVE]))
+  assert.equal(JSON.stringify(ctx.c.fiches.nouvelles), '{}', 'la carte et sa photo jointe sont refermées')
+  assert.ok(ctx.d.querySelector(`[data-fb-etape="${E_NEUVE}"] img[src="https://s/9"]`), 'la photo est affichée')
+})
+
+test('AJOUTER OU CHANGER LA PHOTO D’UNE ÉTAPE DÉJÀ LÀ : envoyée aussitôt, pour CETTE étape', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await cliquer(ctx.d.querySelector(`[data-fb-etape-photo="${EB}"]`))
+  await choisirFichier(ctx)
+  const envoi = posts(ctx).find(p => p.corps.action === 'fiche_etape_photo')
+  assert.deepEqual({ e: envoi.corps.etape_id, b: envoi.corps.property_id }, { e: EB, b: LA_BULLE })
+  assert.match(envoi.corps.data, /^data:image\/jpeg;base64,/)
+  assert.ok(ctx.d.querySelector(`[data-fb-etape="${EB}"] img[src="https://s/9"]`))
+})
+
+test('ROUVRIR LE VOLET RELIT LA FICHE, même logement (constat 4 : des adresses signées pour une heure)', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await cliquer(ctx.d.querySelector('[data-bind="fermer-fiches"]'))
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  const lus = ctx.appels.filter(a => a.url.includes('action=fiche')).map(a => a.url)
+  assert.deepEqual(lus, ['/api/menages?action=fiche&bien=' + LA_BULLE, '/api/menages?action=fiche&bien=' + LA_BULLE])
+})
+
+test('LE FOCUS SURVIT À LA FIN D’UN ENVOI (constat 5) : l’hôte qui tape pendant l’enregistrement garde son champ et son curseur', async () => {
+  const r = retenue()
+  const ctx = await page({ ecritureRetenue: r })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await taper(ctx.d.querySelector('[data-fb-texte="acces"]'), 'Version 1')
+  await cliquer(ctx.d.querySelector('[data-fb-enregistrer="acces"]'))
+  const ta = ctx.d.querySelector('[data-fb-texte="acces"]')
+  ta.focus()
+  await taper(ta, 'Version 1 et la suite')
+  ta.setSelectionRange(10, 12)
+  r.lacher(); await souffler()
+  const actif = ctx.d.activeElement
+  assert.equal(actif && actif.getAttribute('data-fb-texte'), 'acces', 'le focus est sur le même champ')
+  assert.notEqual(actif, ta, 'c’est bien un champ REPEINT')
+  assert.deepEqual([actif.selectionStart, actif.selectionEnd], [10, 12], 'avec le même curseur')
+  assert.equal(actif.value, 'Version 1 et la suite')
+})
+
+test('UNE NOUVELLE ÉTAPE AVEC PHOTO, ET L’HÔTE TAPE PENDANT L’ENVOI (constats C2 et T3) : UNE seule étape créée ; ce qui est tapé devient le brouillon de CETTE étape, jamais une seconde', async () => {
+  const r = retenue()
+  const ctx = await page({ ecritureRetenue: r })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-ouvrir="acces"]'))
+  await taper(ctx.d.querySelector('[data-fb-nouvelle="acces"]'), 'Faire le lit')
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-photo="acces"]'))
+  await choisirFichier(ctx)
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-valider="acces"]'))
+  await taper(ctx.d.querySelector('[data-fb-nouvelle="acces"]'), 'Faire le lit avec les draps blancs')
+  r.lacher(); await souffler(20)
+  assert.equal(ctx.d.querySelector('[data-fb-nouvelle="acces"]'), null, 'la carte est fermée')
+  assert.equal(ctx.d.querySelector('[data-fb-nouvelle-valider="acces"]'), null, 'plus rien à revalider')
+  assert.equal(JSON.stringify(ctx.c.fiches.nouvelles), '{}', 'la photo jointe est partie avec l’étape')
+  assert.equal(ctx.d.querySelector(`[data-fb-etape-texte="${E_NEUVE}"]`).value, 'Faire le lit avec les draps blancs', 'ce qui a été tapé n’est pas perdu')
+  const enregistrer = ctx.d.querySelector(`[data-fb-etape-enregistrer="${E_NEUVE}"]`)
+  assert.equal(enregistrer.disabled, false, 'à enregistrer sur l’étape créée')
+  await cliquer(enregistrer)
+  assert.deepEqual(posts(ctx).map(p => p.corps.action), ['fiche_etape_ajouter', 'fiche_etape_texte'], 'une seule étape créée')
+  assert.equal(posts(ctx)[1].corps.etape_id, E_NEUVE)
+})
+
+test('LE TEXTE D’UNE ÉTAPE TAPÉ PENDANT SON ENREGISTREMENT RESTE (constat T3)', async () => {
+  const r = retenue()
+  const ctx = await page({ ecritureRetenue: r })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await taper(ctx.d.querySelector(`[data-fb-etape-texte="${EB}"]`), 'Version 1')
+  await cliquer(ctx.d.querySelector(`[data-fb-etape-enregistrer="${EB}"]`))
+  await taper(ctx.d.querySelector(`[data-fb-etape-texte="${EB}"]`), 'Version 2, tapée pendant l’envoi')
+  r.lacher(); await souffler()
+  assert.equal(ctx.c.fiches.rubriques.acces.etapes[1].texte, 'Version 1', 'le serveur a reçu la version 1')
+  assert.equal(ctx.c.fiches.brouillons['e:' + EB], 'Version 2, tapée pendant l’envoi')
+  assert.equal(ctx.d.querySelector(`[data-fb-etape-texte="${EB}"]`).value, 'Version 2, tapée pendant l’envoi')
+  assert.equal(ctx.d.querySelector(`[data-fb-etape-enregistrer="${EB}"]`).disabled, false)
+})
+
+test('UNE PHOTO JOINTE DANS UN BLOC SURVIT À L’OUVERTURE D’UNE CARTE DANS UN AUTRE (constat M1)', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-ouvrir="acces"]'))
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-photo="acces"]'))
+  await choisirFichier(ctx)
+  await cliquer(ctx.d.querySelector('[data-fb-ouvrir="deroule"]'))
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-ouvrir="deroule"]'))
+  assert.ok(ctx.c.fiches.nouvelles.acces && ctx.c.fiches.nouvelles.acces.photo, 'la photo jointe à Accès est gardée')
+  await cliquer(ctx.d.querySelector('[data-fb-ouvrir="acces"]'))
+  assert.ok(ctx.d.querySelector('.men-fb__etape.is-nouvelle img'), 'et toujours montrée dans sa carte')
+  await cliquer(ctx.d.querySelector('[data-bind="fermer-fiches"]'))
+  assert.equal(ctx.d.querySelector('[data-bind="fiches"]').hidden, false, 'fermer le volet le demande d’abord')
+  assert.ok(ctx.d.querySelector('[data-fb-quitter]'))
+})
+
+test('UNE ÉTAPE SUPPRIMÉE AILLEURS (404 « introuvable ») : le message dit de rouvrir la fiche, pas de réessayer (constat M6)', async () => {
+  const ctx = await page({ refusEcriture: { status: 404, code: 'introuvable' } })
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  await taper(ctx.d.querySelector(`[data-fb-etape-texte="${EB}"]`), 'Autre chose')
+  await cliquer(ctx.d.querySelector(`[data-fb-etape-enregistrer="${EB}"]`))
+  const err = ctx.d.querySelector('.men-fb__err')
+  assert.ok(err)
+  assert.match(err.textContent, /menages\.fiches\.refus\.conflit/)
+  assert.doesNotMatch(err.textContent, /menages\.fiches\.erreur\b/)
+})
+
+test('LE REPÈRE « photo » DÉSIGNE UN SEUL ÉLÉMENT PAR BLOC : la carte de nouvelle étape (constat M4)', async () => {
+  const ctx = await page()
+  await cliquer(ctx.d.querySelector('[data-bind="ouvrir-fiches"]'))
+  assert.equal(ctx.d.querySelectorAll('[data-aide="menages.fiche-ajouter-photo"]').length, 0, 'pas sur les étapes déjà là')
+  await cliquer(ctx.d.querySelector('[data-fb-nouvelle-ouvrir="acces"]'))
+  const r = [...ctx.d.querySelectorAll('[data-aide="menages.fiche-ajouter-photo"]')]
+  assert.deepEqual(r.map(e => [e.dataset.fbNouvellePhoto, e.dataset.aideCle]), [['acces', 'acces']])
+})
